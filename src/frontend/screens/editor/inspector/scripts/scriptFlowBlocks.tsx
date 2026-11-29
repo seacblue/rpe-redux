@@ -108,9 +108,7 @@ export function LegacyExpressionEditor({
     ];
     const bindingIsOutOfScope =
       reference.kind === "binding" &&
-      !bindings.some(
-        (binding) => binding.name === reference.name && binding.object === reference.object,
-      );
+      !bindings.some((binding) => binding.name === reference.name);
     const objectLabel: FieldObject =
       reference.kind === "object" ? reference.object : variable === "note" ? "notes" : "events";
     controls = (
