@@ -6,14 +6,14 @@
  * prevents one package from consuming another package's plan by id.
  */
 import type { ParamValue } from "./scriptUi.ts";
-import type { StepsPlan } from "./steps.ts";
+import type { RuntimePlan } from "./compiler/runtime.ts";
 
 export interface StoredRecipePlan {
   readonly id: string;
   readonly owner: string;
   readonly label: string;
   readonly params: Readonly<Record<string, ParamValue>>;
-  readonly plan: StepsPlan;
+  readonly plan: RuntimePlan;
   readonly createdAt: number;
 }
 
@@ -41,7 +41,7 @@ function prunePlans(now = Date.now()): void {
 /** Store one plan under the owner that created it and return its plan id. */
 export function storeRecipePlan(
   owner: string,
-  plan: StepsPlan,
+  plan: RuntimePlan,
   label: string,
   params: Readonly<Record<string, ParamValue>>,
 ): string {

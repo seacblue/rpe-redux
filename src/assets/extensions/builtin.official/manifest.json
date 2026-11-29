@@ -1,17 +1,428 @@
 {
-  "kind": "extension",
   "id": "builtin.official",
   "version": "1.0.0",
   "engines": { "rpe-redux": 1 },
-  "entry": "index.js",
+  "kind": "data-only",
   "i18n": "i18n.json",
-  "pagedChartSafe": true,
-  "capabilities": [
-    "scripts",
-    "chart.read",
-    "selection.read",
-    "chart.write",
-    "shortcuts",
-    "ui.notice"
+  "capabilities": ["scripts", "chart.read", "selection.read", "chart.write"],
+  "scripts": [
+    {
+      "id": "mirror-y",
+      "label": { "key": "script.MirrorY.label" },
+      "description": { "key": "script.MirrorY.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "positionX"
+              },
+              "value": {
+                "kind": "unary",
+                "operator": "negate",
+                "value": {
+                  "kind": "field",
+                  "field": "positionX",
+                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "events" },
+          "binding": "event",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "event", "object": "events" },
+                "name": "start"
+              },
+              "value": {
+                "kind": "unary",
+                "operator": "negate",
+                "value": {
+                  "kind": "field",
+                  "field": "start",
+                  "reference": { "kind": "binding", "name": "event", "object": "events" }
+                }
+              }
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "event", "object": "events" },
+                "name": "end"
+              },
+              "value": {
+                "kind": "unary",
+                "operator": "negate",
+                "value": {
+                  "kind": "field",
+                  "field": "end",
+                  "reference": { "kind": "binding", "name": "event", "object": "events" }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mirror-mid",
+      "label": { "key": "script.MirrorMid.label" },
+      "description": { "key": "script.MirrorMid.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "positionX"
+              },
+              "value": {
+                "kind": "binary",
+                "operator": "subtract",
+                "left": {
+                  "kind": "binary",
+                  "operator": "multiply",
+                  "left": 2,
+                  "right": {
+                    "kind": "binary",
+                    "operator": "divide",
+                    "left": {
+                      "kind": "binary",
+                      "operator": "add",
+                      "left": {
+                        "kind": "method",
+                        "method": "min",
+                        "receiver": {
+                          "kind": "member",
+                          "receiver": { "kind": "selection" },
+                          "name": "notes"
+                        },
+                        "field": "positionX"
+                      },
+                      "right": {
+                        "kind": "method",
+                        "method": "max",
+                        "receiver": {
+                          "kind": "member",
+                          "receiver": { "kind": "selection" },
+                          "name": "notes"
+                        },
+                        "field": "positionX"
+                      }
+                    },
+                    "right": 2
+                  }
+                },
+                "right": {
+                  "kind": "field",
+                  "field": "positionX",
+                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "side-switch",
+      "label": { "key": "script.SideSwitch.label" },
+      "description": { "key": "script.SideSwitch.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "above"
+              },
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "field",
+                    "field": "type",
+                    "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                  },
+                  "right": 2
+                },
+                "whenTrue": {
+                  "kind": "conditional",
+                  "condition": {
+                    "kind": "binary",
+                    "operator": "equal",
+                    "left": {
+                      "kind": "field",
+                      "field": "above",
+                      "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                    },
+                    "right": 1
+                  },
+                  "whenTrue": 0,
+                  "whenFalse": 1
+                },
+                "whenFalse": {
+                  "kind": "conditional",
+                  "condition": {
+                    "kind": "binary",
+                    "operator": "equal",
+                    "left": {
+                      "kind": "field",
+                      "field": "above",
+                      "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                    },
+                    "right": 1
+                  },
+                  "whenTrue": 2,
+                  "whenFalse": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "side-up",
+      "label": { "key": "script.SideUp.label" },
+      "description": { "key": "script.SideUp.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "above"
+              },
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "side-down",
+      "label": { "key": "script.SideDown.label" },
+      "description": { "key": "script.SideDown.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "above"
+              },
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "field",
+                    "field": "type",
+                    "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                  },
+                  "right": 2
+                },
+                "whenTrue": 0,
+                "whenFalse": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-real",
+      "label": { "key": "script.ToReal.label" },
+      "description": { "key": "script.ToReal.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "isFake"
+              },
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-fake",
+      "label": { "key": "script.ToFake.label" },
+      "description": { "key": "script.ToFake.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "isFake"
+              },
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-tap",
+      "label": { "key": "script.ToTap.label" },
+      "description": { "key": "script.ToTap.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "type"
+              },
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-flick",
+      "label": { "key": "script.ToFlick.label" },
+      "description": { "key": "script.ToFlick.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "type"
+              },
+              "value": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-drag",
+      "label": { "key": "script.ToDrag.label" },
+      "description": { "key": "script.ToDrag.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "type"
+              },
+              "value": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-hold",
+      "label": { "key": "script.ToHold.label" },
+      "description": { "key": "script.ToHold.description" },
+      "steps": [
+        {
+          "op": "forEach",
+          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "type"
+              },
+              "value": 2
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "name": "endTime"
+              },
+              "value": {
+                "kind": "beatOffset",
+                "value": {
+                  "kind": "field",
+                  "field": "startTime",
+                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                },
+                "numerator": 1,
+                "denominator": "lineCount"
+              }
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

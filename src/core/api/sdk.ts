@@ -282,14 +282,18 @@ export type {
   ExtensionParameterSchema,
   ExtensionParameterValue,
 } from "../extensions/parameters.ts";
+export type { ExtensionScriptStep, NoticeStep, StepValue } from "../extensions/steps.ts";
 export type {
-  BatchStep,
-  ExtensionScriptStep,
-  NoticeStep,
-  SelectStep,
-  StepValue,
-  TransactionStep,
-} from "../extensions/steps.ts";
+  ExpressionEnumOption,
+  ExpressionEvaluationContext,
+  ExpressionFieldDefinition,
+  ExpressionInlineVariableDefinition,
+  ExpressionMethodDefinition,
+  ExpressionObject,
+  ExpressionRegistration,
+  ExpressionRegistrationRef,
+  ExpressionValueType,
+} from "../extensions/expressionRegistry.ts";
 export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
 export type { ScriptUiCapability, ScriptUiRequest } from "../extensions/scriptUi.ts";
 export type {

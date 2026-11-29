@@ -1,0 +1,249 @@
+/** Owns the editor-facing script block language and its lossless source projection. */
+import { escapeStepString } from "./steps.ts";
+import type {
+  ExtensionScriptStep,
+  StepAssignmentValue,
+  StepBinaryOperator,
+  StepConditionalExpression,
+  StepFieldReference,
+  StepMethodExpression,
+  StepUnaryOperator,
+} from "./steps.ts";
+
+const field = (name: string, reference: StepFieldReference): StepAssignmentValue => ({
+  kind: "field",
+  field: name,
+  reference,
+});
+const binary = (
+  operator: StepBinaryOperator,
+  left: StepAssignmentValue,
+  right: StepAssignmentValue,
+): StepAssignmentValue => ({ kind: "binary", operator, left, right });
+const unary = (operator: StepUnaryOperator, value: StepAssignmentValue): StepAssignmentValue => ({
+  kind: "unary",
+  operator,
+  value,
+});
+function sourceValue(value: unknown, variable: "note" | "event"): string {
+  if (typeof value === "string") {
+    return `"${escapeStepString(value)}"`;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => sourceValue(entry, variable)).join(", ")}]`;
+  }
+  if (!value || typeof value !== "object") {
+    return "undefined";
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.parameter === "string") {
+    return `params.${record.parameter}`;
+  }
+  if (typeof record.expression === "string") {
+    return `params.${record.expression}`;
+  }
+  if (record.kind === "field" && typeof record.field === "string") {
+    const reference = record.reference as StepFieldReference | undefined;
+    if (reference?.kind === "binding") {
+      return `${reference.name}.${record.field}`;
+    }
+    if (reference?.kind === "object") {
+      const object =
+        reference.object === "notes" ? "note" : reference.object === "events" ? "event" : "line";
+      return `${object}[${reference.id}].${record.field}`;
+    }
+    if (reference?.kind === "metadata") {
+      return `metadata.${record.field}`;
+    }
+    return `${record.field}`;
+  }
+  if (record.kind === "binding") {
+    return String(record.name ?? "");
+  }
+  if (record.kind === "object") {
+    const object =
+      record.object === "notes" ? "note" : record.object === "events" ? "event" : "line";
+    return `${object}[${String(record.id ?? "")}]`;
+  }
+  if (record.kind === "metadata") {
+    return "metadata";
+  }
+  if (record.kind === "selection") {
+    return "selection";
+  }
+  if (record.kind === "chart") {
+    const filters = [
+      record.judgeLine === undefined ? "" : `judgeLine: ${sourceValue(record.judgeLine, variable)}`,
+      record.layer === undefined ? "" : `layer: ${sourceValue(record.layer, variable)}`,
+      record.type === undefined ? "" : `type: ${String(record.type)}`,
+    ].filter(Boolean);
+    return filters.length > 0 ? `chart(${filters.join(", ")})` : "chart";
+  }
+  if (record.kind === "member") {
+    return `${sourceValue(record.receiver, variable)}.${String(record.name ?? "")}`;
+  }
+  if (record.kind === "index") {
+    return `${sourceValue(record.receiver, variable)}[${sourceValue(record.index, variable)}]`;
+  }
+  if (record.kind === "unary") {
+    const operand = sourceValue(record.value, variable);
+    switch (record.operator) {
+      case "negate":
+        return `(-${operand})`;
+      case "not":
+        return `(!${operand})`;
+    }
+  }
+  if (record.kind === "binary") {
+    const operators: Record<string, string> = {
+      add: "+",
+      subtract: "-",
+      multiply: "*",
+      divide: "/",
+      modulo: "%",
+      equal: "===",
+      notEqual: "!==",
+      less: "<",
+      lessOrEqual: "<=",
+      greater: ">",
+      greaterOrEqual: ">=",
+      and: "&&",
+      or: "||",
+    };
+    return `(${sourceValue(record.left, variable)} ${operators[String(record.operator)] ?? "?"} ${sourceValue(record.right, variable)})`;
+  }
+  if (record.kind === "method") {
+    const method = record as unknown as StepMethodExpression;
+    const receiver = method.receiver;
+    const argumentsText =
+      method.args !== undefined
+        ? method.args.map((argument) => sourceValue(argument, variable)).join(", ")
+        : method.field === undefined
+          ? ""
+          : method.field;
+    return `${sourceValue(receiver, variable)}.${method.method}(${argumentsText})`;
+  }
+  if (record.kind === "inlineVariable" && typeof record.name === "string") {
+    return record.name;
+  }
+  if (record.kind === "beatOffset") {
+    return `addBeat(${sourceValue(record.value, variable)}, ${String(record.numerator)}, ${String(record.denominator)})`;
+  }
+  if (record.kind === "conditional") {
+    return `(${sourceValue(record.condition, variable)} ? ${sourceValue(record.whenTrue, variable)} : ${sourceValue(record.whenFalse, variable)})`;
+  }
+  if (record.kind === "variable" && typeof record.name === "string") {
+    return record.name;
+  }
+  return "undefined";
+}
+
+/** Render one structured expression in the code-shaped language shown inside a block. */
+export function expressionToSource(
+  value: StepAssignmentValue,
+  variable: "note" | "event" = "note",
+): string {
+  return sourceValue(value, variable);
+}
+
+/** Render an executable step as source without claiming it is arbitrary JavaScript. */
+export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
+  const padding = " ".repeat(indent);
+  if (step.op === "assign") {
+    const target = expressionToSource(step.target as StepAssignmentValue);
+    return `${padding}${target} = ${expressionToSource(step.value)};`;
+  }
+  if (step.op === "if") {
+    return `if (${step.condition.source}.${step.condition.kind}.${step.condition.test}) { ... }`;
+  }
+  if (step.op === "repeat") {
+    return `for (${String(step.count)} times) { ... }`;
+  }
+  if (step.op === "forEach") {
+    const body = step.steps.map((child) => stepToSource(child, indent + 2)).join("\n");
+    return `${padding}for (${step.binding} of ${expressionToSource(step.source)}) {\n${body}\n${padding}}`;
+  }
+  if (step.op === "notice") {
+    const message =
+      typeof step.message === "string" ? `"${escapeStepString(step.message)}"` : step.message.key;
+    return `notice(${message});`;
+  }
+  if (step.op === "define") {
+    return `let ${step.name} = ${expressionToSource(step.value)};`;
+  }
+  if (step.op === "set") {
+    return `${step.name} = ${expressionToSource(step.value)};`;
+  }
+  if (step.op === "for") {
+    return `for (${step.variable} = ${expressionToSource(step.from)}; ${step.variable} <= ${expressionToSource(step.to)}; ${step.variable} += ${expressionToSource(step.step ?? 1)}) { ... }`;
+  }
+  if (step.op === "while") {
+    return `while (${expressionToSource(step.condition)}) { ... }`;
+  }
+  return `${step.op}(...)`;
+}
+
+/** Return true when a program can be represented by the editable block language. */
+export function isEditableScriptStep(step: ExtensionScriptStep): boolean {
+  if (step.op === "if") {
+    return (
+      step.then.every(isEditableScriptStep) && (step.else?.every(isEditableScriptStep) ?? true)
+    );
+  }
+  if (step.op === "repeat") {
+    return step.steps.every(isEditableScriptStep);
+  }
+  if (step.op === "forEach") {
+    return step.steps.every(isEditableScriptStep);
+  }
+  if (step.op === "for" || step.op === "while") {
+    return step.steps.every(isEditableScriptStep);
+  }
+  return true;
+}
+
+/** Return true when all steps can be edited without hiding a host operation. */
+export function canEditScriptSteps(steps: readonly ExtensionScriptStep[]): boolean {
+  return steps.every(isEditableScriptStep);
+}
+
+/** Return an assignment expression with a field reference, useful for the palette. */
+export function fieldExpression(
+  fieldName: string,
+  object: "lines" | "notes" | "events",
+  binding = object === "lines" ? "line" : object === "notes" ? "note" : "event",
+): StepAssignmentValue {
+  return field(fieldName, { kind: "binding", name: binding, object });
+}
+
+/** Return a structured binary expression, keeping operator semantics outside the UI. */
+export function binaryExpression(
+  operator: StepBinaryOperator,
+  left: StepAssignmentValue,
+  right: StepAssignmentValue,
+): StepAssignmentValue {
+  return binary(operator, left, right);
+}
+
+/** Return a structured numeric or boolean unary expression. */
+export function unaryExpression(
+  operator: StepUnaryOperator,
+  value: StepAssignmentValue,
+): StepAssignmentValue {
+  return unary(operator, value);
+}
+
+/** Type guard for the conditional expression used by the visual editor. */
+export function isConditionalExpression(
+  value: StepAssignmentValue,
+): value is StepConditionalExpression {
+  return Boolean(
+    value && typeof value === "object" && "kind" in value && value.kind === "conditional",
+  );
+}

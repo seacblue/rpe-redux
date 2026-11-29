@@ -76,6 +76,7 @@ export function createCodeCellHostContext(
       invoke: () => unavailable("hooks.invoke"),
     },
     scripts: { register: () => unavailable("scripts.register") },
+    expressions: { register: () => unavailable("expressions.register") },
     settings: deniedStore("settings"),
     storage: deniedJsonStore("storage"),
     timers: {

@@ -119,7 +119,7 @@ Extensions are installed and enabled from **Settings → Extensions**. Start wit
 
 ## If something fails
 
-- **The window fails to start:** the startup failure page offers Retry and Extension safe mode. Safe mode starts the application with user Extensions disabled, which is the quickest way to identify a package that breaks startup.
+- **The window fails to start:** the startup failure page offers Retry and an option to start with all Extensions disabled. This is the quickest way to identify a package that breaks startup.
 - **The chart library is unavailable:** the library page shows a retry action. The local service may still be starting; retry once before closing the app.
 - **An import or export reports warnings:** the compatibility report lists the differences and the operation already completed; nothing is lost silently.
 

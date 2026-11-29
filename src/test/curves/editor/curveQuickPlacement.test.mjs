@@ -5,7 +5,11 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clampFloatingPanelPosition } from "../../../design/components/floatingPanel/floatingPanelPlacement.ts";
+import {
+  centerFloatingPanel,
+  clampFloatingPanelPosition,
+  clampFloatingPanelSize,
+} from "../../../design/components/floatingPanel/floatingPanelPlacement.ts";
 
 const size = { width: 400, height: 181 };
 const windowSize = { width: 1424, height: 958 };
@@ -33,4 +37,33 @@ test("a hidden workspace falls back to the window's own top edge", () => {
     left: 300,
     top: 0,
   });
+});
+
+test("resizing never crosses configured or viewport bounds", () => {
+  assert.deepEqual(
+    clampFloatingPanelSize(
+      { width: 1200, height: 900 },
+      { min: { width: 420, height: 260 }, max: { width: 760, height: 720 } },
+      { width: 800, height: 600 },
+    ),
+    { width: 760, height: 600 },
+  );
+  assert.deepEqual(
+    clampFloatingPanelSize(
+      { width: 100, height: 100 },
+      { min: { width: 420, height: 260 } },
+      { width: 800, height: 600 },
+    ),
+    { width: 420, height: 260 },
+  );
+});
+
+test("a new panel starts centred inside the usable viewport", () => {
+  assert.deepEqual(
+    centerFloatingPanel({ width: 520, height: 380 }, 40, { width: 1424, height: 958 }),
+    {
+      left: 452,
+      top: 309,
+    },
+  );
 });

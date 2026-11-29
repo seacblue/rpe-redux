@@ -196,8 +196,10 @@ export default {
     "An enabled Extension depends on this Extension: {value}.",
   "settings.extensions.installed.title": "Extensions",
   "settings.extensions.install.github": "Install from GitHub",
+  "settings.extensions.install.extensionsDisabledHint":
+    "All Extensions are disabled. Restart normally before installing a package.",
   "settings.extensions.install.safeModeHint":
-    "Extension safe mode is active; restart without the safe-mode flag before installing a package.",
+    "All Extensions are disabled. Restart normally before installing a package.",
   "settings.extensions.install.localArchive": "Choose ZIP",
   "settings.extensions.install.localArchiveTitle": "Choose an Extension ZIP",
   "settings.extensions.install.source": "GitHub link",
@@ -268,7 +270,7 @@ export default {
   "settings.extensions.install.error.removeFailed":
     "The Extension is still in use and was not removed.",
   "settings.extensions.install.error.safeMode":
-    "Extension installation is disabled while Extension safe mode is active.",
+    "Extension installation is disabled while all Extensions are disabled.",
   "settings.extensions.install.error.notInstalled": "The Extension is not installed.",
   "settings.extensions.install.error.marketplaceInvalid":
     "The marketplace URL or JSON document is invalid.",
@@ -299,11 +301,13 @@ export default {
     "Sensitive capabilities can change documents, library assets, or host dialogs on your behalf. Allow it only if you trust this package.",
   "settings.extensions.consent.sensitiveConfirm.confirm": "Allow capability",
   "settings.extensions.consent.sensitiveConfirm.cancel": "Keep unchecked",
-  "settings.extensions.review.safeMode": "Extension safe mode is active: {value}",
-  "settings.extensions.safeMode.query": "the launch URL requested it",
-  "settings.extensions.safeMode.flag": "the desktop host requested it",
-  "settings.extensions.safeMode.interrupted": "the previous Extension startup did not finish",
-  "settings.extensions.safeMode.unknown": "Extension code was skipped",
+  "settings.extensions.review.extensionsDisabled": "All Extensions are disabled.",
+  "settings.extensions.review.safeMode": "All Extensions are disabled: {value}",
+  "settings.extensions.safeMode.query": "the launch URL requested all Extensions to be disabled",
+  "settings.extensions.safeMode.flag": "the desktop host requested all Extensions to be disabled",
+  "settings.extensions.safeMode.interrupted":
+    "the previous Extension startup did not finish, so all Extensions were disabled",
+  "settings.extensions.safeMode.unknown": "all Extension code was disabled",
   "settings.extensions.action.enable": "Enable",
   "settings.extensions.action.disable": "Disable",
   "settings.extensions.action.reload": "Reload",

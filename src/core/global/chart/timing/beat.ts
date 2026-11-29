@@ -185,6 +185,27 @@ export function subtractBeats(left: readonly number[], right: readonly number[])
   return addBeats(left, [-right[0], -right[1], right[2]]);
 }
 
+/** Multiply two beats exactly and return the reduced triple. */
+export function multiplyBeats(left: readonly number[], right: readonly number[]): Beat {
+  const [a, b, c] = left.map((value: number) => BigInt(value));
+  const [d, e, f] = right.map((value: number) => BigInt(value));
+  return beatFromBigFraction((a * c + b) * (d * f + e), c * f);
+}
+
+/** Divide two beats exactly and return the reduced triple. */
+export function divideBeats(left: readonly number[], right: readonly number[]): Beat {
+  const [a, b, c] = left.map((value: number) => BigInt(value));
+  const [d, e, f] = right.map((value: number) => BigInt(value));
+  const numerator = (a * c + b) * f;
+  const denominator = (d * f + e) * c;
+  if (denominator === 0n) {
+    throw new Error(t("model.beat.invalid"));
+  }
+  return denominator > 0n
+    ? beatFromBigFraction(numerator, denominator)
+    : beatFromBigFraction(-numerator, -denominator);
+}
+
 /**
  * Compare two beats by value without going through a float: `-1`, `0` or `1`.
  *

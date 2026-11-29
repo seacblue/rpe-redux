@@ -4,7 +4,10 @@ import test from "node:test";
 import { createChart, createEvent, createLine, createNote } from "../../core/global/chart/chart.ts";
 import { ChartDocument } from "../../core/global/chart/streaming/chartDocument.ts";
 import { chart } from "../../core/api/chart.ts";
+import { transaction } from "../../core/api/transaction.ts";
 import { connectChartApi, createChartApi, readAllChartItems } from "../../core/edit/chart/api.ts";
+import { connectTransactionApi } from "../../core/edit/transaction/service.ts";
+import { EditorSession } from "../../core/edit/session/session.ts";
 
 function fixture() {
   const chart = createChart();
@@ -69,6 +72,64 @@ test("note and event pages keep stable ownership metadata", () => {
   assert.equal(events.items[0].lineId, chart.judgeLineList[0].id);
   assert.equal(events.items[0].eventType, "moveXEvents");
   assert.notEqual(events.items[0].event, chart.judgeLineList[0].eventLayers[0].moveXEvents[0]);
+});
+
+test("public reads compose with one atomic transaction without a business-specific step", () => {
+  const session = new EditorSession(fixture());
+  const disconnects = [
+    connectChartApi({ chart: () => session.chart }),
+    connectTransactionApi({ session: () => session }),
+  ];
+  try {
+    const sourceLineId = session.chart.judgeLineList[0].id;
+    const targetLineId = session.chart.judgeLineList[1].id;
+    const notes = chart.readAll("notes");
+    const events = chart.readAll("events");
+    assert.equal(notes.ok, true);
+    assert.equal(events.ok, true);
+    if (!notes.ok || !events.ok) {
+      return;
+    }
+
+    const sourceNote = notes.value.find((entry) => entry.lineId === sourceLineId);
+    const sourceEvent = events.value.find((entry) => entry.lineId === sourceLineId);
+    assert.ok(sourceNote);
+    assert.ok(sourceEvent);
+    if (!sourceNote || !sourceEvent) {
+      return;
+    }
+
+    const { id: noteId, ...note } = sourceNote.note;
+    const { id: eventId, ...event } = sourceEvent.event;
+    const applied = transaction.apply({
+      label: "generic read/write composition",
+      notes: { insert: [{ lineId: targetLineId, note }] },
+      events: {
+        insert: [
+          {
+            lineId: targetLineId,
+            eventType: sourceEvent.eventType,
+            layer: sourceEvent.layer,
+            event,
+          },
+        ],
+      },
+    });
+    assert.equal(applied.ok, true);
+    if (!applied.ok) {
+      return;
+    }
+    assert.equal(applied.value.status, "committed");
+    assert.equal(session.chart.judgeLineList[0].notes.length, 2);
+    assert.equal(session.chart.judgeLineList[1].notes.length, 3);
+    assert.equal(session.chart.judgeLineList[1].eventLayers[0].moveXEvents.length, 2);
+    void noteId;
+    void eventId;
+  } finally {
+    for (const disconnect of disconnects.reverse()) {
+      disconnect();
+    }
+  }
 });
 
 test("full snapshots remain detached without building a JSON string", () => {

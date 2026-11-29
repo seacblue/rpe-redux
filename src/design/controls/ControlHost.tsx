@@ -1,8 +1,9 @@
 /**
- * Mounts the single fixed-position host for design-system popups.
+ * Mounts the single host for design-system popups.
  *
  * Controls request a popup through `controlActions`; this component chooses the
- * reusable panel and portals it above clipped surfaces. It does not own control
+ * reusable panel and portals it above clipped surfaces, while honouring an
+ * explicit boundary supplied by the owning surface. It does not own control
  * values or decide which product field opened the popup.
  */
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
@@ -16,7 +17,7 @@ import {
 } from "./controlActions.ts";
 import { trackFloatingAnchor } from "../patterns/floatingAnchor.ts";
 import { useHoldFloatingSurface } from "../patterns/floatingSurface.ts";
-import { useAppRootHost } from "../patterns/portalHost.tsx";
+import { useAppRootHost, useFloatingHost } from "../patterns/portalHost.tsx";
 import { SelectPopup } from "./SelectPopup.tsx";
 import { ColorPopup } from "./ColorPopup.tsx";
 import { StepperPopup } from "./StepperPopup.tsx";
@@ -28,13 +29,14 @@ import { installControls } from "./enhance.ts";
  * It is one host rather than a popup per control because a control's popup has
  * to escape its own subtree: panels live inside scrolling, clipped rails, and a
  * panel rendered in place would be cut off by the first `overflow: hidden`
- * ancestor. `position: fixed` from a single top-level host is what keeps them
- * whole, and it also means only one can ever be open — which is the behaviour a
- * dropdown and a colour picker both want anyway.
+ * ancestor. The anchor may provide a surface boundary when that clipping is
+ * intentional; otherwise the popup remains viewport-bound. Only one can ever
+ * be open, which is the behaviour a dropdown and a colour picker both want.
  */
 export function ControlHost() {
   useEffect(() => installControls(), []);
   const appRoot = useAppRootHost();
+  const floatingHost = useFloatingHost();
   const popup = useSyncExternalStore(subscribePopup, getPopup);
   const attached = Boolean(popup && popupAnchorVisible(popup.element));
   useHoldFloatingSurface(attached);
@@ -67,10 +69,15 @@ export function ControlHost() {
     ) : (
       <StepperPopup key={popup.seq} state={popup} />
     );
-  // Keep the popup in the app root rather than the owning dialog. Dialogs clip
-  // overflow by design, while the fixed popup must be able to use the viewport
-  // below or above a control. Modal policy explicitly exempts this overlay so
-  // it remains interactive while the rest of the page is inert.
-  const host = appRoot ?? popup.element.ownerDocument.body;
+  // Keep ordinary popups in the app root. Surfaces such as the embedded script
+  // editor can opt into a clipping boundary so a zoomed control cannot paint
+  // over its surrounding rail.
+  const host =
+    (popup.kind === "select"
+      ? (popup.anchor.modal?.element ?? popup.anchor.boundary?.element)
+      : null) ??
+    floatingHost ??
+    appRoot ??
+    popup.element.ownerDocument.body;
   return createPortal(panel, host);
 }

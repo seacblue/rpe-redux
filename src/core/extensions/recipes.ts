@@ -1,7 +1,12 @@
 /** Builds the host recipe view from declarative scripts contributed by enabled Extensions. */
 import { getSelectionSession } from "../edit/selection/api.ts";
-import type { StepsApplyResult, StepsPlanResult, StepsPlan } from "./steps.ts";
-import { applySteps, planSteps, type ExtensionScriptStep } from "./steps.ts";
+import type { RuntimeApplyResult, RuntimePlan, RuntimePlanResult } from "./compiler/runtime.ts";
+import { applyProgram, executeProgram } from "./compiler/runtime.ts";
+import type { ScriptProgram } from "./scriptProgram.ts";
+import type { CompileEnvironment } from "./compiler/compile.ts";
+import { BOOLEAN, NUMBER, STRING, type Type } from "./compiler/types.ts";
+import type { ExtensionParameter } from "./parameters.ts";
+import type { ExtensionScriptStep } from "./steps.ts";
 import { scriptRegistry, type ExtensionScriptSnapshot } from "./scripts.ts";
 import type { ExtensionParameterSchema, ExtensionParameterValue } from "./parameters.ts";
 import { tRaw } from "../../i18n/index.ts";
@@ -18,7 +23,9 @@ export interface RecipeSnapshot {
   readonly label: ExtensionText;
   readonly description?: ExtensionText;
   readonly parameters?: ExtensionParameterSchema;
-  readonly steps: readonly ExtensionScriptStep[];
+  readonly program: ScriptProgram;
+  /** The editor's step view of the program, when the editor can show it. */
+  readonly steps?: readonly ExtensionScriptStep[];
   readonly translations?: ExtensionTranslations;
   readonly manifest?: TrustedExtensionManifest;
 }
@@ -32,10 +39,9 @@ function scriptIdOf(script: ExtensionScriptSnapshot): string {
   const prefix = `${script.owner}:`;
   return script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.id;
 }
-
-/** Convert a declarative script into a recipe; scripts without steps are skipped. */
+/** Convert a script program into a recipe; scripts that run their own code are skipped. */
 function recipeFromScript(script: ExtensionScriptSnapshot): RecipeSnapshot | null {
-  if (!script.steps) {
+  if (!script.program) {
     return null;
   }
   const id = scriptIdOf(script);
@@ -46,7 +52,8 @@ function recipeFromScript(script: ExtensionScriptSnapshot): RecipeSnapshot | nul
     label: script.label,
     ...(script.description === undefined ? {} : { description: script.description }),
     ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
-    steps: script.steps,
+    program: script.program,
+    ...(script.steps === undefined ? {} : { steps: script.steps }),
     translations: script.manifest.translations,
     manifest: script.manifest,
   });
@@ -109,17 +116,56 @@ export function recipeText(recipe: RecipeSnapshot, value: ExtensionText | undefi
     ? tRaw(value)
     : resolveExtensionText(recipe.owner, recipe.translations, value);
 }
-
 /** Plan a recipe against the live selection session without mutating it. */
 export function planRecipe(
   recipe: RecipeSnapshot,
   params: Readonly<Record<string, ExtensionParameterValue>> = {},
-): StepsPlanResult {
-  return planSteps(getSelectionSession(), recipe.steps, params);
+): RuntimePlanResult {
+  return executeProgram(
+    getSelectionSession(),
+    {
+      name: recipe.id,
+      source: recipe.program.source,
+      statements: recipe.program.statements,
+    },
+    environmentFor(recipe),
+    { params },
+  );
+}
+
+/**
+ * The compile environment a recipe's program is checked against.
+ *
+ * A recipe's parameters are the ones its package declared, so the environment is
+ * built from that schema rather than from anything the recipe says itself.
+ */
+function environmentFor(recipe: RecipeSnapshot): CompileEnvironment {
+  const parameters = new Map<string, Type>();
+  for (const [name, parameter] of Object.entries(recipe.parameters?.parameters ?? {})) {
+    parameters.set(name, parameterType(parameter));
+  }
+  return { declarations: { properties: [], methods: [] }, parameters };
+}
+
+/** The declared type of one parameter, from the kind its package chose. */
+function parameterType(parameter: ExtensionParameter): Type {
+  switch (parameter.kind) {
+    case "number":
+    case "beat":
+      return NUMBER;
+    case "boolean":
+      return BOOLEAN;
+    case "text":
+    case "select":
+    case "color":
+      return STRING;
+    default:
+      return { kind: "unknown", reason: "the caller supplies this value" };
+  }
 }
 
 /** Map an apply result to the persisted run status. */
-function runStatus(result: StepsApplyResult): ScriptRunStatus {
+function runStatus(result: RuntimeApplyResult): ScriptRunStatus {
   return result.status === "committed"
     ? "committed"
     : result.status === "unchanged"
@@ -128,26 +174,22 @@ function runStatus(result: StepsApplyResult): ScriptRunStatus {
 }
 
 /** Apply a planned recipe and record the run for recency ranking. */
-export function applyRecipe(
-  recipe: RecipeSnapshot,
-  plan: StepsPlan,
-  params: Readonly<Record<string, ExtensionParameterValue>> = {},
-): StepsApplyResult {
+export function applyRecipe(recipe: RecipeSnapshot, plan: RuntimePlan): RuntimeApplyResult {
   const session = getSelectionSession();
-  const result: StepsApplyResult = session
-    ? applySteps(session, plan, recipeText(recipe, recipe.label), {
+  const result: RuntimeApplyResult = session
+    ? applyProgram(session, plan, recipeText(recipe, recipe.label), {
         recipe: {
           id: recipe.key,
           name: recipeText(recipe, recipe.label),
           version: Number.parseInt(recipe.manifest?.version ?? "1", 10) || 1,
-          params,
+          params: {},
         },
       })
     : { status: "rejected", reason: "Editor runtime is unavailable", plan };
   appendScriptRun({
     owner: recipe.owner,
     scriptId: recipe.id,
-    params,
+    params: {},
     affectedCount: result.plan.affectedObjectIds.length,
     status: runStatus(result),
   });

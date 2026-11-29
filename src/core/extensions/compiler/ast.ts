@@ -1,0 +1,290 @@
+/**
+ * The canonical script AST the compiler consumes.
+ *
+ * Two rules shape this file. First, an expression that reads a chart array is
+ * ordinary member access: `selection.notes` is `member(member(selection,
+ * "notes"))`, never a special collection node, so the compiler has one path for
+ * every property read. Second, every node carries a `range` into the source the
+ * node was parsed from, so a diagnostic always points at the text it is about.
+ *
+ * The AST is the compiler's input and the editor's storage format. It is not the
+ * legacy step vocabulary in `steps.ts`: nodes named `collection`, `binding`,
+ * `field`, or a `kind + field + target` assignment do not exist here, and
+ * `astGuards.ts` rejects anything that tries to enter as one.
+ */
+
+/** A half-open range into the source text a node was parsed from. */
+export interface SourceRange {
+  /** Inclusive character offset of the first character. */
+  readonly start: number;
+  /** Exclusive character offset just past the last character. */
+  readonly end: number;
+}
+
+/** A source range whose origin is known, for objects built by the editor rather than parsed. */
+export const SYNTHETIC_RANGE: SourceRange = Object.freeze({ start: 0, end: 0 });
+
+/** The primitive literal spellings the parser produces. */
+export type LiteralKind = "number" | "string" | "boolean" | "beat";
+
+/** A literal value. Beat literals are stored in their canonical triple form. */
+export type LiteralValue = number | string | boolean | readonly [number, number, number];
+
+/** A literal expression. */
+export interface LiteralExpression {
+  readonly kind: "literal";
+  readonly literalKind: LiteralKind;
+  readonly value: LiteralValue;
+  readonly range: SourceRange;
+}
+
+/** A reference to a file-level parameter, resolved from the script's parameters. */
+export interface ParameterExpression {
+  readonly kind: "parameter";
+  readonly name: string;
+  readonly range: SourceRange;
+}
+
+/** A reference to a name in the enclosing lexical scope. */
+export interface IdentifierExpression {
+  readonly kind: "identifier";
+  readonly name: string;
+  readonly range: SourceRange;
+}
+
+/** Read a named member of a value. Chart array reads and user fields both use this. */
+export interface MemberExpression {
+  readonly kind: "member";
+  readonly receiver: Expression;
+  readonly name: string;
+  readonly range: SourceRange;
+}
+
+/** Read the element at a position. */
+export interface IndexExpression {
+  readonly kind: "index";
+  readonly receiver: Expression;
+  readonly index: Expression;
+  readonly range: SourceRange;
+}
+
+/** The operators the runtime implements. */
+export type BinaryOperator =
+  | "add"
+  | "subtract"
+  | "multiply"
+  | "divide"
+  | "modulo"
+  | "equal"
+  | "notEqual"
+  | "less"
+  | "lessOrEqual"
+  | "greater"
+  | "greaterOrEqual"
+  | "and"
+  | "or";
+
+/** A binary expression. */
+export interface BinaryExpression {
+  readonly kind: "binary";
+  readonly operator: BinaryOperator;
+  readonly left: Expression;
+  readonly right: Expression;
+  readonly range: SourceRange;
+}
+
+/** The boolean and numeric prefix operators. */
+export type UnaryOperator = "negate" | "not";
+
+/** A unary expression. */
+export interface UnaryExpression {
+  readonly kind: "unary";
+  readonly operator: UnaryOperator;
+  readonly operand: Expression;
+  readonly range: SourceRange;
+}
+
+/** A method call: receiver, method name, and arguments. */
+export interface MethodExpression {
+  readonly kind: "method";
+  readonly receiver: Expression;
+  readonly method: string;
+  readonly args: readonly Expression[];
+  readonly range: SourceRange;
+}
+
+/** `when <condition> then <value> else <value>`. */
+export interface ConditionalExpression {
+  readonly kind: "conditional";
+  readonly condition: Expression;
+  readonly whenTrue: Expression;
+  readonly whenFalse: Expression;
+  readonly range: SourceRange;
+}
+
+/** Every expression shape the compiler accepts. */
+export type Expression =
+  | LiteralExpression
+  | ParameterExpression
+  | IdentifierExpression
+  | MemberExpression
+  | IndexExpression
+  | BinaryExpression
+  | UnaryExpression
+  | MethodExpression
+  | ConditionalExpression;
+
+/** A value the editor can produce without naming a variable. */
+export type ExpressionKind = Expression["kind"];
+
+/** The operations that cannot nest a body. */
+export interface AssignStatement {
+  readonly op: "assign";
+  readonly target: MemberExpression | IndexExpression;
+  readonly value: Expression;
+  readonly range: SourceRange;
+}
+
+/** Declare one variable in the current scope. */
+export interface DefineStatement {
+  readonly op: "define";
+  readonly name: string;
+  readonly value: Expression;
+  readonly range: SourceRange;
+}
+
+/** Write one already-declared variable. */
+export interface SetStatement {
+  readonly op: "set";
+  readonly name: string;
+  readonly value: Expression;
+  readonly range: SourceRange;
+}
+
+/** Emit one message. `template` interpolation is resolved by the runtime. */
+export interface NoticeStatement {
+  readonly op: "notice";
+  readonly message: string;
+  readonly range: SourceRange;
+}
+
+/** Branch on a boolean condition. */
+export interface IfStatement {
+  readonly op: "if";
+  readonly condition: Expression;
+  readonly then: readonly Statement[];
+  readonly otherwise: readonly Statement[] | undefined;
+  readonly range: SourceRange;
+}
+
+/** Run a body once per element of an array. */
+export interface ForEachStatement {
+  readonly op: "forEach";
+  readonly source: Expression;
+  readonly binding: string;
+  readonly body: readonly Statement[];
+  readonly range: SourceRange;
+}
+
+/** Run a body a bounded number of times. */
+export interface RepeatStatement {
+  readonly op: "repeat";
+  readonly count: Expression;
+  readonly body: readonly Statement[];
+  readonly range: SourceRange;
+}
+
+/** Count from `from` to `to` by `step`, binding `variable` each iteration. */
+export interface ForStatement {
+  readonly op: "for";
+  readonly variable: string;
+  readonly from: Expression;
+  readonly to: Expression;
+  readonly step: Expression | undefined;
+  readonly body: readonly Statement[];
+  readonly range: SourceRange;
+}
+
+/** Run a body while a condition holds, bounded by the runtime's iteration cap. */
+export interface WhileStatement {
+  readonly op: "while";
+  readonly condition: Expression;
+  readonly body: readonly Statement[];
+  readonly range: SourceRange;
+}
+
+/** One field of the record a `create` or `update` statement fills. */
+export interface FieldEntry {
+  /** The script spelling of a note or event field. */
+  readonly field: string;
+  readonly value: Expression;
+  readonly range: SourceRange;
+}
+
+/** The chart families a script may add to, patch, or remove from. */
+export type MutableObjectName = "notes" | "events";
+
+/**
+ * Add one note or event from a filled record.
+ *
+ * The new object's id is the handle every later `update` and `delete` addresses,
+ * so the statement declares one variable: `binding` receives that id. Reading
+ * `id` off an existing note or event yields the same kind of handle, which is
+ * why there is no separate type for it.
+ */
+export interface CreateStatement {
+  readonly op: "create";
+  readonly object: MutableObjectName;
+  readonly binding: string;
+  readonly fields: readonly FieldEntry[];
+  readonly range: SourceRange;
+}
+
+/** Patch one note or event addressed by its id. */
+export interface UpdateStatement {
+  readonly op: "update";
+  readonly object: MutableObjectName;
+  /** The id of the object to patch. */
+  readonly id: Expression;
+  readonly fields: readonly FieldEntry[];
+  readonly range: SourceRange;
+}
+
+/** Remove one note or event addressed by its id. */
+export interface DeleteStatement {
+  readonly op: "delete";
+  readonly object: MutableObjectName;
+  readonly id: Expression;
+  readonly range: SourceRange;
+}
+
+/** Every statement shape the compiler accepts. */
+export type Statement =
+  | AssignStatement
+  | DefineStatement
+  | SetStatement
+  | NoticeStatement
+  | IfStatement
+  | ForEachStatement
+  | RepeatStatement
+  | ForStatement
+  | WhileStatement
+  | CreateStatement
+  | UpdateStatement
+  | DeleteStatement;
+
+/** The statement operations a statement can have. */
+export type StatementOp = Statement["op"];
+
+/** One compiled program: a file name, the program text, and its statements. */
+export interface Program {
+  readonly name: string;
+  readonly source: string;
+  readonly statements: readonly Statement[];
+}
+
+/** A path from the program root to one node. Stable across recompiles of the same shape. */
+export type NodePath = readonly (number | string)[];
+
+/** An integer literal triple `[whole, numerator, denominator]` used by beat values. */
+export type BeatValue = readonly [number, number, number];

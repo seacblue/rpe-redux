@@ -7,10 +7,7 @@ import { EditorSession } from "../../../core/edit/session/session.ts";
 import { applyChartTransaction } from "../../../core/edit/transaction/preview.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
 
-const renameStep = {
-  op: "transaction",
-  request: { label: "rename", metadata: { name: "Changed" } },
-};
+const renameRequest = { label: "rename", metadata: { name: "Changed" } };
 
 test("planning a recipe does not write the chart or history", () => {
   const session = new EditorSession(createChart());
@@ -18,7 +15,7 @@ test("planning a recipe does not write the chart or history", () => {
   const disconnect = connectSelectionApi({ session: () => session });
   try {
     const planned = recipe.plan({
-      steps: [renameStep],
+      request: renameRequest,
       label: "Rename chart",
     });
     assert.equal(planned.ok, true);
@@ -48,17 +45,12 @@ test("a parameterized recipe can create and populate a line folder", () => {
   const disconnect = connectSelectionApi({ session: () => session });
   try {
     const planned = recipe.plan({
-      steps: [
-        {
-          op: "transaction",
-          request: {
-            lineGroups: {
-              create: [{ name: { expression: "folder" } }],
-              assign: [{ group: { expression: "folder" }, lineIndices: { expression: "lines" } }],
-            },
-          },
+      request: {
+        lineGroups: {
+          create: [{ name: { expression: "folder" } }],
+          assign: [{ group: { expression: "folder" }, lineIndices: { expression: "lines" } }],
         },
-      ],
+      },
       params: { folder: "Lead", lines: [0] },
       label: "Create Lead folder",
     });
@@ -80,7 +72,7 @@ test("cancelling a plan makes it unavailable", () => {
   const session = new EditorSession(createChart());
   const disconnect = connectSelectionApi({ session: () => session });
   try {
-    const planned = recipe.plan({ steps: [renameStep] });
+    const planned = recipe.plan({ request: renameRequest });
     assert.equal(planned.ok, true);
     assert.equal(recipe.cancel(planned.value.planId).value, true);
     const applied = recipe.apply(planned.value.planId);
@@ -95,7 +87,7 @@ test("a chart edit drops an existing plan", () => {
   const session = new EditorSession(createChart());
   const disconnect = connectSelectionApi({ session: () => session });
   try {
-    const planned = recipe.plan({ steps: [renameStep] });
+    const planned = recipe.plan({ request: renameRequest });
     assert.equal(planned.ok, true);
     const changed = applyChartTransaction(session, {
       label: "unrelated",
@@ -119,7 +111,7 @@ test("plans belong to the handle owner", () => {
   try {
     const first = createRecipeHandle("owner.a");
     const second = createRecipeHandle("owner.b");
-    const planned = first.plan({ steps: [renameStep] });
+    const planned = first.plan({ request: renameRequest });
     assert.equal(planned.ok, true);
     const foreign = second.apply(planned.value.planId);
     assert.equal(foreign.ok, false);
@@ -135,12 +127,27 @@ test("a plan rejects a request for a different chart fingerprint", () => {
   const disconnect = connectSelectionApi({ session: () => session });
   try {
     const planned = recipe.plan({
-      steps: [renameStep],
+      request: renameRequest,
       chartFingerprint: "not-the-current-fingerprint",
     });
     assert.equal(planned.ok, false);
     assert.equal(planned.error.code, "stale_read");
     assert.equal(session.history.undoStack.length, 0);
+  } finally {
+    disconnect();
+  }
+});
+
+test("a request that names an unsupplied parameter is rejected without a write", () => {
+  const session = new EditorSession(createChart());
+  const disconnect = connectSelectionApi({ session: () => session });
+  try {
+    const planned = recipe.plan({
+      request: { lineGroups: { create: [{ name: { expression: "missing" } }] } },
+    });
+    assert.equal(planned.ok, true);
+    assert.equal(planned.value.status, "rejected");
+    assert.deepEqual(session.chart.judgeLineGroup, ["Default"]);
   } finally {
     disconnect();
   }

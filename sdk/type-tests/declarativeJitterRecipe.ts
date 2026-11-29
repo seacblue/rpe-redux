@@ -1,51 +1,57 @@
 /**
- * Compile-time check for the code-free recipe path.
+ * Compile-time check for the code-free script path.
  *
- * A recipe can be `parameters` plus `steps`, with no `run` body. The host owns
- * the step planner, so the same data can be recorded, stored, and re-run
- * without shipping arbitrary code. This example composes two batches: a
- * seeded random X offset, then a fade on exactly the notes the first batch
- * changed.
+ * A package script can be `parameters` plus `steps`, with no `run` body. The host
+ * converts those steps into its own program and compiles it, so the same data can
+ * be recorded, stored, and re-run without shipping arbitrary code. This example
+ * walks the selected notes and offsets each one by a parameter, then fades it.
  */
 import type { ExtensionScriptDefinition } from "@rpe-redux/extension-sdk";
 
 const recipe: ExtensionScriptDefinition = {
-  id: "jitter-x-recipe",
+  id: "jitter-x-script",
   label: "Jitter and fade X",
-  description: "Move the selected notes by a seeded random X offset, then fade them.",
+  description: "Move the selected notes by a parameter X offset, then fade them.",
   parameters: {
     parameters: {
       amount: { kind: "number", label: "Max X offset", default: 20, min: 0, step: 1 },
-      seed: { kind: "number", label: "Seed", default: 1, step: 1 },
     },
-    order: ["amount", "seed"],
+    order: ["amount"],
   },
   steps: [
     {
-      op: "batch",
-      kind: "notes",
-      parameters: {
-        field: "x",
-        operation: "By",
-        lower: 0,
-        upper: 0,
-        disturbance: { parameter: "amount" },
-        seed: { parameter: "seed" },
-        cycle: "1",
-        easingType: 1,
-      },
-    },
-    { op: "select", target: "changed" },
-    {
-      op: "batch",
-      kind: "notes",
-      parameters: {
-        field: "alpha",
-        operation: "To",
-        lower: 180,
-        upper: 255,
-        easingType: 3,
-      },
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+      binding: "note",
+      steps: [
+        {
+          op: "assign",
+          target: {
+            kind: "member",
+            receiver: { kind: "binding", name: "note", object: "notes" },
+            name: "positionX",
+          },
+          value: {
+            kind: "binary",
+            operator: "add",
+            left: {
+              kind: "field",
+              field: "positionX",
+              reference: { kind: "binding", name: "note", object: "notes" },
+            },
+            right: { kind: "expression", name: "amount" },
+          },
+        },
+        {
+          op: "assign",
+          target: {
+            kind: "member",
+            receiver: { kind: "binding", name: "note", object: "notes" },
+            name: "alpha",
+          },
+          value: 180,
+        },
+      ],
     },
   ],
 };

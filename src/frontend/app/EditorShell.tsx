@@ -10,7 +10,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Shell } from "./Shell.tsx";
 import { EditorBackdrop } from "./EditorBackdrop.tsx";
 import { useTooltipHost, setShortcutLookup } from "../../design/patterns/TooltipHost.tsx";
-import { ControlHost } from "../../design/controls/ControlHost.tsx";
 import { SettingsWindow } from "../screens/settings/SettingsWindow.tsx";
 import { initializeUpdates } from "../screens/settings/updates/updateStore.ts";
 import { actionShortcuts, toolbar } from "../../core/shell/registries/toolbar.ts";
@@ -232,7 +231,6 @@ function EditorShellContent({
                 <SessionPrompts />
                 <ScriptGuideHost />
                 {ready && <OnboardingHost />}
-                <ControlHost />
                 <SettingsWindow theme={theme} setTheme={setTheme} />
                 <ExperimentalWarning enabled={ready} />
                 <ChartLoading />

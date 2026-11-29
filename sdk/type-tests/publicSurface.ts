@@ -190,7 +190,9 @@ async function readAllRevisions(): Promise<void> {
 
 /** A recipe plan is a detached summary that is committed once. */
 async function planRecipe(): Promise<void> {
-  const planned = await api.recipe.plan({ steps: [] });
+  const planned = await api.recipe.plan({
+    request: { label: "rename", metadata: { name: "Changed" } },
+  });
   if (planned.ok) {
     void planned.value.planId;
     void planned.value.counts.notes;

@@ -29,6 +29,11 @@ const LADDER = [
   "--z-performance-hud",
 ];
 
+// These are deliberate sub-rungs used by portaled controls. They sit between
+// the documented root surfaces and therefore do not participate in the
+// 100-step root ladder above.
+const INTERMEDIATE_RANKS = ["--z-under-nav", "--z-control-popup", "--z-sidebar"];
+
 /** Read one numeric rung from the token sheet, failing when it is absent. */
 function rungValue(name) {
   const match = tokens.match(new RegExp(`${name}\\s*:\\s*(\\d+)\\s*;`, "u"));
@@ -67,11 +72,25 @@ test("root rungs stay compact and on the 100-step ladder", () => {
   }
 });
 
+test("control sub-rungs stay between their owning surfaces", () => {
+  const underNav = rungValue("--z-under-nav");
+  const nav = rungValue("--z-nav");
+  const floating = rungValue("--z-floating");
+  const controlPopup = rungValue("--z-control-popup");
+  const sidebar = rungValue("--z-sidebar");
+  const menu = rungValue("--z-menu");
+
+  assert.ok(underNav < nav, "under-nav controls must remain below the navigation rail");
+  assert.ok(floating < controlPopup, "control popups must remain above floating workspace panels");
+  assert.ok(controlPopup < sidebar, "the navigation rail must cover control popups");
+  assert.ok(sidebar < menu, "global menus must remain above the navigation rail");
+});
+
 test("only documented ranks exist, and the title-row popup stays local", () => {
   const defined = [...tokens.matchAll(/^\s*(--z-[a-z0-9-]+)\s*:\s*[^;]+;/gmu)].map(
     (match) => match[1],
   );
-  const known = new Set([...LADDER, "--z-titlebar-popup"]);
+  const known = new Set([...LADDER, ...INTERMEDIATE_RANKS, "--z-titlebar-popup"]);
   assert.deepEqual(
     defined.filter((name) => !known.has(name)),
     [],

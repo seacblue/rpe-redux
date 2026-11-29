@@ -855,7 +855,35 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   background: var(--surface-raised);
 }
 
+.redux-floating-panel-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--space-4);
+  height: var(--space-4);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.redux-floating-panel-resize-handle::after {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-right: 2px solid var(--foreground-muted);
+  border-bottom: 2px solid var(--foreground-muted);
+  content: "";
+  opacity: 0.7;
+}
+
+.redux-floating-panel-resize-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .redux-control-popup {
+  --redux-control-scale: 1;
   position: fixed;
   // Control popups may be opened from a modal. They must sit above the modal
   // scrim and dialog while still remaining below toasts and diagnostics.
@@ -866,18 +894,37 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   box-shadow: 0 16px 44px var(--shadow-color);
+  transform: scale(var(--redux-control-scale));
   transform-origin: var(--control-origin-x, 50%) var(--control-origin-y, 0%);
   animation: redux-control-in var(--design-dur-overlay) var(--design-ease-enter);
+}
+
+.redux-control-popup-host {
+  position: fixed;
+  z-index: var(--z-control-popup);
+  inset: 0;
+  pointer-events: none;
+}
+
+.redux-control-popup-host > .redux-control-popup {
+  pointer-events: auto;
+}
+
+// An escaping popup may opt into the sub-layer below the navigation rail. The
+// clipping policy is independent: this only changes which surface paints over
+// the popup when both surfaces occupy the same viewport area.
+.redux-control-popup.is-below-sidebar {
+  z-index: var(--z-under-nav);
 }
 
 @keyframes redux-control-in {
   from {
     opacity: 0;
-    transform: translateY(-2px) scale(0.97);
+    transform: translateY(-2px) scale(calc(var(--redux-control-scale) * 0.97));
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0) scale(var(--redux-control-scale));
   }
 }
 
@@ -889,6 +936,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 
 .redux-select-popup {
   box-sizing: border-box;
+  z-index: var(--z-control-popup);
   padding: 1px 0;
   max-height: 280px;
   overflow-x: hidden;
@@ -942,6 +990,10 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 
 .redux-select[data-select-tone="muted"] {
   color: var(--foreground-muted);
+}
+
+.redux-select[data-select-tone="danger"] {
+  border-color: var(--danger);
 }
 
 .redux-select-empty {

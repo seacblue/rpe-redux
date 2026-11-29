@@ -1,35 +1,28 @@
-/** Declarative extension steps: planning and applying a bounded, host-owned recipe vocabulary. */
-import {
-  assertChart,
-  normalizeChartObjectIds,
-  EVENT_TYPES,
-  EXTENDED_TYPES,
-  type Chart,
-} from "../global/chart/chart.ts";
+/**
+ * The editor's step vocabulary, and the analysis the block editor shows live.
+ *
+ * A step is what the editor authors; a program is what runs. `stepProgram.ts`
+ * projects one onto the other and the compiler decides meaning, so nothing here
+ * plans a script, executes one, or touches the document. What remains is the type
+ * vocabulary plus the per-expression analysis the editor needs to colour a field,
+ * name a loop binding, and point at an invalid reference.
+ */
+/* eslint-disable max-lines -- the step vocabulary and its per-expression analysis share one table. */
 import { isChartObjectId, type ChartObjectId } from "../global/chart/identity.ts";
-import { eventKey, eventListAt } from "../edit/events/eventTracks.ts";
-import {
-  applyRequest,
-  fingerprint,
-  transactionChart,
-  type MutableTransactionState,
-} from "../edit/transaction/service.ts";
-import {
-  isChartTransactionRequest,
-  type ChartTransactionRequest,
-  type TransactionIssue,
-} from "../edit/transaction/contract.ts";
-import { collectChartObjectIds } from "../edit/transaction/locations.ts";
-import { commitSelectionEdit, type SelectionEditResult } from "../edit/selection/edits.ts";
-import { captureSelection, type SelectionSnapshot } from "../edit/selection/snapshot.ts";
-import type { EditorFocus, EditorSession } from "../edit/session/session.ts";
-import type { HistoryEntryMetadata } from "../edit/session/history.ts";
-import { previewMultiEdit } from "../edit/multiEdit/plan.ts";
-import type { MultiEditKind } from "../edit/multiEdit/parameters.ts";
-import type { BatchEditOptions, MultiEditResult } from "../edit/multiEdit/planVocabulary.ts";
+import { isBeat } from "../global/chart/timing/beat.ts";
 import type { ExtensionText } from "./i18n.ts";
-import type { ParamValue } from "./scriptUi.ts";
+import type { ExtensionCapability } from "./capabilities.ts";
 import { isRecord } from "../utils/guards.ts";
+import {
+  expressionRegistry,
+  type ExpressionRegistrationRef,
+  type ExpressionValueType,
+} from "./expressionRegistry.ts";
+
+/** The deepest control-flow nesting the editor accepts, matching the runtime's bound. */
+const MAX_CONTROL_DEPTH = 8;
+/** The largest iteration count a while loop may declare, matching the runtime's bound. */
+const MAX_LOOP_ITERATIONS = 64;
 
 /** A parameter reference is resolved to a validated script parameter, never evaluated as code. */
 export interface StepParameterReference {
@@ -56,25 +49,735 @@ export type StepValue =
   | readonly StepValue[]
   | StepRecord;
 
-/** Preview one multi-edit batch against the current step selection. */
-export interface BatchStep {
-  readonly op: "batch";
-  readonly kind: MultiEditKind;
-  readonly parameters?: Readonly<Record<string, StepValue>>;
-  readonly options?: Readonly<Record<string, StepValue>>;
+/** A reference to one field on the current object, a stable chart object, or metadata. */
+export interface StepFieldExpression {
+  readonly kind: "field";
+  readonly field: string;
+  /** The explicit binding, stable object, or metadata record that supplies the field. */
+  readonly reference: StepFieldReference;
+  /** Optional Extension field identity; absent for built-in chart fields. */
+  readonly extension?: ExpressionRegistrationRef;
 }
 
-/** Apply one validated chart transaction request. */
-export interface TransactionStep {
-  readonly op: "transaction";
-  /** A declarative request may contain parameter references at any leaf. */
-  readonly request: ChartTransactionRequest | StepRecord;
+/** A loop binding that can be used as an expression receiver. */
+export interface StepBindingExpression {
+  readonly kind: "binding";
+  readonly name: string;
+  readonly object: "lines" | "notes" | "events";
 }
 
-/** Choose the selection the next mutating step uses. */
-export interface SelectStep {
-  readonly op: "select";
-  readonly target: "original" | "changed";
+/** A stable chart object that can be used as an expression receiver. */
+export interface StepObjectExpression {
+  readonly kind: "object";
+  readonly object: "lines" | "notes" | "events";
+  readonly id: ChartObjectId;
+}
+
+/** The chart metadata record used as an expression receiver. */
+export interface StepMetadataExpression {
+  readonly kind: "metadata";
+}
+
+/** The host-provided selection context whose properties expose typed arrays. */
+export interface StepSelectionExpression {
+  readonly kind: "selection";
+}
+
+/** The host-provided chart context whose properties expose typed arrays. */
+export interface StepChartExpression {
+  readonly kind: "chart";
+  /** Optional chart filters retained by the chart context, not by the property name. */
+  readonly judgeLine?: StepAssignmentValue;
+  readonly layer?: StepAssignmentValue;
+  readonly type?: number | string;
+}
+
+/** Read or write one named member on a value, object, or collection. */
+export interface StepMemberExpression {
+  readonly kind: "member";
+  readonly receiver: StepAssignmentValue;
+  readonly name: string;
+  /** Optional Extension field identity for this member. */
+  readonly extension?: ExpressionRegistrationRef;
+}
+
+/** Read or write one indexed item on a stable value or member path. */
+export interface StepIndexExpression {
+  readonly kind: "index";
+  readonly receiver: StepAssignmentValue;
+  readonly index: StepAssignmentValue;
+}
+
+/** A field expression target resolved without exposing array positions or metadata internals. */
+export type StepFieldReference =
+  | {
+      /** A user-named binding introduced by a for-each step. */
+      readonly kind: "binding";
+      readonly name: string;
+      readonly object: "lines" | "notes" | "events";
+    }
+  | {
+      readonly kind: "object";
+      readonly object: "lines" | "notes" | "events";
+      readonly id: ChartObjectId;
+    }
+  | { readonly kind: "metadata" };
+
+/** Operators implemented by the host expression evaluator. */
+export type StepBinaryOperator =
+  | "add"
+  | "subtract"
+  | "multiply"
+  | "divide"
+  | "modulo"
+  | "equal"
+  | "notEqual"
+  | "less"
+  | "lessOrEqual"
+  | "greater"
+  | "greaterOrEqual"
+  | "and"
+  | "or";
+
+/** A binary expression whose operands are evaluated by the host. */
+export interface StepBinaryExpression {
+  readonly kind: "binary";
+  readonly operator: StepBinaryOperator;
+  readonly left: StepAssignmentValue;
+  readonly right: StepAssignmentValue;
+}
+
+/** Numeric and boolean unary operators implemented by the host expression evaluator. */
+export type StepUnaryOperator = "negate" | "not";
+
+/** A unary expression whose operand is evaluated by the host. */
+export interface StepUnaryExpression {
+  readonly kind: "unary";
+  readonly operator: StepUnaryOperator;
+  readonly value: StepAssignmentValue;
+}
+
+/** Built-in method names understood by the host expression evaluator. */
+export type StepBuiltinMethodName =
+  | "count"
+  | "min"
+  | "max"
+  | "sum"
+  | "concat"
+  | "toUpperCase"
+  | "toLowerCase"
+  | "trim"
+  | "includes"
+  | "startsWith"
+  | "endsWith"
+  | "slice"
+  | "replace";
+
+/** Apply a method to an expression receiver. */
+export interface StepMethodExpression {
+  readonly kind: "method";
+  readonly method: string;
+  /** The value on which the method is invoked. */
+  readonly receiver: StepAssignmentValue;
+  readonly field?: string;
+  /** Arguments for scalar methods; collection aggregation keeps using field for compatibility. */
+  readonly args?: readonly StepAssignmentValue[];
+  /** Optional Extension method identity; absent for built-in collection methods. */
+  readonly extension?: ExpressionRegistrationRef;
+}
+
+/** A host- or Extension-provided inline value inferred at compile time. */
+export interface StepInlineVariableExpression {
+  readonly kind: "inlineVariable";
+  readonly name: string;
+  readonly extension: ExpressionRegistrationRef;
+}
+
+/** Select one of two values using a boolean expression. */
+export interface StepConditionalExpression {
+  readonly kind: "conditional";
+  readonly condition: StepAssignmentValue;
+  readonly whenTrue: StepAssignmentValue;
+  readonly whenFalse: StepAssignmentValue;
+}
+
+/** Add a beat fraction to a chart time using the chart's judge-line count. */
+export interface StepBeatOffsetExpression {
+  readonly kind: "beatOffset";
+  readonly value: StepAssignmentValue;
+  readonly numerator: number;
+  readonly denominator: number | "lineCount";
+}
+
+/** Read a named value from the current declarative variable scope. */
+export interface StepVariableExpression {
+  readonly kind: "variable";
+  readonly name: string;
+}
+
+/** The non-evaluating expression vocabulary accepted by an assignment step. */
+export type StepExpression =
+  | StepBindingExpression
+  | StepObjectExpression
+  | StepMetadataExpression
+  | StepSelectionExpression
+  | StepChartExpression
+  | StepFieldExpression
+  | StepMemberExpression
+  | StepIndexExpression
+  | StepBinaryExpression
+  | StepUnaryExpression
+  | StepMethodExpression
+  | StepInlineVariableExpression
+  | StepConditionalExpression
+  | StepBeatOffsetExpression
+  | StepVariableExpression;
+
+/** A literal, parameter reference, or bounded field expression. */
+export type StepAssignmentValue = StepValue | StepExpression;
+
+/** Return the value on which a method operates. */
+export function stepMethodReceiver(value: StepMethodExpression): StepAssignmentValue | undefined {
+  return value.receiver;
+}
+
+/** Return whether a built-in method is implemented for scalar strings. */
+export function isStepStringMethod(
+  value: string,
+): value is Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum"> {
+  return [
+    "concat",
+    "toUpperCase",
+    "toLowerCase",
+    "trim",
+    "includes",
+    "startsWith",
+    "endsWith",
+    "slice",
+    "replace",
+  ].includes(value as Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum">);
+}
+
+/** Return whether a built-in method is implemented for chart-object arrays. */
+export function isStepCollectionMethod(value: string): value is "count" | "min" | "max" | "sum" {
+  return ["count", "min", "max", "sum"].includes(value);
+}
+
+/** The chart-object element families supported by array-producing expressions. */
+export type StepArrayElement = "lines" | "notes" | "events";
+
+/** The scalar names understood by the declarative expression type system. */
+export type StepPrimitiveName =
+  "number" | "string" | "boolean" | "beat" | "color" | "enum" | "value";
+
+/** A scalar value type with one stable discriminant and one concrete name. */
+export interface StepPrimitiveType {
+  readonly kind: "primitive";
+  readonly name: StepPrimitiveName;
+}
+
+/** A value whose type cannot be inferred statically. */
+export interface StepUnknownType {
+  readonly kind: "unknown";
+}
+
+/** A value explicitly allowed to remain dynamic. */
+export interface StepAnyType {
+  readonly kind: "any";
+}
+
+/** The one static representation used for every array, optionally with a known element family. */
+export interface StepArrayType {
+  readonly kind: "array";
+  readonly element?: StepArrayElement;
+}
+
+/** A host object type that can expose typed properties through member access. */
+export interface StepObjectType {
+  readonly kind: "object";
+  readonly name: "selection" | "chart" | "metadata" | "lines" | "notes" | "events" | "value";
+}
+
+/** The compile-time value family used to validate expressions. */
+export type StepValueType =
+  StepPrimitiveType | StepUnknownType | StepAnyType | StepArrayType | StepObjectType;
+
+/** The static type a script slot requires from an expression. */
+export type StepValueExpectation = StepPrimitiveType | StepAnyType | StepArrayType;
+
+/** Construct one scalar Step type without repeating its discriminant at call sites. */
+export function stepPrimitiveType(name: StepPrimitiveName): StepPrimitiveType {
+  return { kind: "primitive", name };
+}
+
+/** Return whether a static Step type is the unknown type. */
+export function isUnknownStepValueType(type: StepValueType): type is StepUnknownType {
+  return type.kind === "unknown";
+}
+
+/** Return whether a statically inferred value is an array, optionally typed by element object. */
+export function isArrayStepValueType(type: StepValueType): type is StepArrayType {
+  return typeof type === "object" && type.kind === "array";
+}
+
+/** Return the known chart-object element family carried by an array type. */
+export function stepArrayElement(type: StepValueType): StepArrayElement | undefined {
+  return isArrayStepValueType(type) ? type.element : undefined;
+}
+
+/** Return whether an inferred expression type is accepted by a slot expectation. */
+export function stepValueTypeMatches(
+  actual: StepValueType,
+  expected: StepValueExpectation,
+): boolean {
+  if (expected.kind === "any" || isUnknownStepValueType(actual) || actual.kind === "any") {
+    return true;
+  }
+  if (expected.kind === "array") {
+    return (
+      isArrayStepValueType(actual) &&
+      (expected.element === undefined || expected.element === stepArrayElement(actual))
+    );
+  }
+  if (expected.kind !== "primitive") {
+    return false;
+  }
+  if (expected.name === "value") {
+    return true;
+  }
+  if (expected.name === "number") {
+    return (
+      actual.kind === "primitive" &&
+      (actual.name === "number" ||
+        actual.name === "string" ||
+        actual.name === "boolean" ||
+        actual.name === "value")
+    );
+  }
+  if (expected.name === "beat") {
+    return (
+      actual.kind === "primitive" &&
+      (actual.name === "beat" ||
+        actual.name === "number" ||
+        actual.name === "string" ||
+        actual.name === "value")
+    );
+  }
+  if (expected.name === "enum") {
+    return actual.kind === "primitive" && (actual.name === "string" || actual.name === "number");
+  }
+  if (expected.name === "color") {
+    return actual.kind === "primitive" && (actual.name === "string" || actual.name === "value");
+  }
+  return actual.kind === "primitive" && actual.name === expected.name;
+}
+
+/** Convert a concrete inferred type into the expectation used by a writable slot. */
+export function stepValueExpectationForType(type: StepValueType): StepValueExpectation | undefined {
+  if (isArrayStepValueType(type)) {
+    return type;
+  }
+  return type.kind === "primitive" || type.kind === "any" ? type : undefined;
+}
+
+/** Return a compact diagnostic name for a slot expectation. */
+export function stepValueExpectationName(expected: StepValueExpectation): string {
+  if (expected.kind === "primitive") {
+    return expected.name;
+  }
+  if (expected.kind === "any") {
+    return "any";
+  }
+  return expected.element === undefined ? "array" : `${expected.element} array`;
+}
+
+/** Public note and event fields that an assignment block may write. */
+export const ASSIGNABLE_STEP_FIELDS = Object.freeze({
+  notes: Object.freeze([
+    "positionX",
+    "above",
+    "type",
+    "isFake",
+    "speed",
+    "size",
+    "yOffset",
+    "visibleTime",
+    "alpha",
+    "color",
+    "startTime",
+    "endTime",
+  ]),
+  events: Object.freeze([
+    "start",
+    "end",
+    "startTime",
+    "endTime",
+    "easingType",
+    "easingLeft",
+    "easingRight",
+    "bezier",
+    "bezierPoints",
+    "linkgroup",
+  ]),
+} as const);
+
+/** The conservative value family used by the execution-side assignment fallback. */
+export type StepFieldValueKind = "number" | "beat" | "value";
+
+/** Field families that can be known before looking at a particular chart object. */
+export const ASSIGNABLE_STEP_FIELD_TYPES = Object.freeze({
+  notes: Object.freeze({
+    positionX: "number",
+    above: "number",
+    type: "number",
+    isFake: "number",
+    speed: "number",
+    size: "number",
+    yOffset: "number",
+    visibleTime: "number",
+    alpha: "number",
+    color: "value",
+    startTime: "beat",
+    endTime: "beat",
+  }),
+  events: Object.freeze({
+    start: "value",
+    end: "value",
+    startTime: "beat",
+    endTime: "beat",
+    easingType: "number",
+    easingLeft: "number",
+    easingRight: "number",
+    bezier: "value",
+    bezierPoints: "value",
+    linkgroup: "number",
+  }),
+} as const satisfies Record<"notes" | "events", Record<string, StepFieldValueKind>>);
+
+function registeredValueType(
+  valueType: ExpressionValueType,
+  collectionObject: "lines" | "notes" | "events" | undefined,
+): StepValueType {
+  if (valueType === "array" || valueType === "collection") {
+    return collectionObject === undefined
+      ? { kind: "unknown" }
+      : { kind: "array", element: collectionObject };
+  }
+  return stepPrimitiveType(valueType);
+}
+
+/** Infer the value family of one built-in field on a chart object. */
+function builtInFieldValueType(object: "lines" | "notes" | "events", field: string): StepValueType {
+  if (object === "lines") {
+    return stepPrimitiveType("value");
+  }
+  const fieldTypes = ASSIGNABLE_STEP_FIELD_TYPES[object];
+  return stepPrimitiveType(
+    (fieldTypes[field as keyof typeof fieldTypes] as StepFieldValueKind | undefined) ?? "value",
+  );
+}
+
+/** Resolve the chart-object family of a receiver when the static context knows it. */
+function knownReceiverObject(
+  value: unknown,
+  variables: ReadonlyMap<string, StepValueType>,
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events">,
+): "lines" | "notes" | "events" | undefined {
+  if (isRecord(value)) {
+    if (
+      (value.kind === "binding" || value.kind === "object") &&
+      (value.object === "lines" || value.object === "notes" || value.object === "events")
+    ) {
+      return value.object;
+    }
+  }
+  const inferred = inferStepValueType(value, variables, bindings);
+  return isArrayStepValueType(inferred) ? stepArrayElement(inferred) : undefined;
+}
+
+/** Infer the static value family of one expression without evaluating chart state. */
+export function inferStepValueType(
+  value: unknown,
+  variables: ReadonlyMap<string, StepValueType> = new Map(),
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events"> = new Map(),
+): StepValueType {
+  if (typeof value === "number") {
+    return stepPrimitiveType("number");
+  }
+  if (typeof value === "string") {
+    return stepPrimitiveType("string");
+  }
+  if (typeof value === "boolean") {
+    return stepPrimitiveType("boolean");
+  }
+  if (Array.isArray(value)) {
+    return isBeat(value) ? stepPrimitiveType("beat") : { kind: "array" };
+  }
+  if (!isRecord(value) || typeof value.kind !== "string") {
+    return { kind: "unknown" };
+  }
+  switch (value.kind) {
+    case "binding":
+    case "object":
+      return {
+        kind: "object",
+        name: value.object === "lines" ? "lines" : value.object === "notes" ? "notes" : "events",
+      };
+    case "metadata":
+      return { kind: "object", name: "metadata" };
+    case "selection":
+      return { kind: "object", name: "selection" };
+    case "chart":
+      return { kind: "object", name: "chart" };
+    case "field": {
+      const reference = isRecord(value.reference) ? value.reference : undefined;
+      const registered =
+        isRecord(value.extension) &&
+        typeof value.extension.owner === "string" &&
+        typeof value.extension.id === "string"
+          ? expressionRegistry.field(value.extension as unknown as ExpressionRegistrationRef)
+          : undefined;
+      if (registered) {
+        return registeredValueType(registered.valueType, registered.collectionObject);
+      }
+      const object = reference?.object;
+      if (
+        (object === "notes" || object === "events") &&
+        typeof value.field === "string" &&
+        Object.hasOwn(ASSIGNABLE_STEP_FIELD_TYPES[object], value.field)
+      ) {
+        return builtInFieldValueType(object, value.field);
+      }
+      return stepPrimitiveType("value");
+    }
+    case "member": {
+      const registered =
+        isRecord(value.extension) &&
+        typeof value.extension.owner === "string" &&
+        typeof value.extension.id === "string"
+          ? expressionRegistry.field(value.extension as unknown as ExpressionRegistrationRef)
+          : undefined;
+      if (registered) {
+        return registeredValueType(registered.valueType, registered.collectionObject);
+      }
+      const receiver = isRecord(value.receiver) ? value.receiver : undefined;
+      const receiverObject =
+        (receiver?.kind === "binding" || receiver?.kind === "object") &&
+        (receiver.object === "lines" || receiver.object === "notes" || receiver.object === "events")
+          ? receiver.object
+          : undefined;
+      if (receiverObject) {
+        return builtInFieldValueType(receiverObject, String(value.name));
+      }
+      const receiverType = inferStepValueType(value.receiver, variables, bindings);
+      if (receiverType.kind === "object") {
+        if (receiverType.name === "selection" || receiverType.name === "chart") {
+          return ["lines", "notes", "events"].includes(String(value.name))
+            ? { kind: "array", element: value.name as StepArrayElement }
+            : stepPrimitiveType("value");
+        }
+        if (receiverType.name === "metadata") {
+          return stepPrimitiveType("value");
+        }
+        if (
+          receiverType.name === "lines" ||
+          receiverType.name === "notes" ||
+          receiverType.name === "events"
+        ) {
+          return builtInFieldValueType(receiverType.name, String(value.name));
+        }
+      }
+      if (isArrayStepValueType(receiverType)) {
+        const object = stepArrayElement(receiverType);
+        return object === undefined
+          ? stepPrimitiveType("value")
+          : builtInFieldValueType(object, String(value.name));
+      }
+      return stepPrimitiveType("value");
+    }
+    case "index":
+      return stepPrimitiveType("value");
+    case "binary":
+      return [
+        "equal",
+        "notEqual",
+        "less",
+        "lessOrEqual",
+        "greater",
+        "greaterOrEqual",
+        "and",
+        "or",
+      ].includes(String(value.operator))
+        ? stepPrimitiveType("boolean")
+        : stepPrimitiveType("number");
+    case "unary":
+      return value.operator === "not" ? stepPrimitiveType("boolean") : stepPrimitiveType("number");
+    case "method": {
+      const registered =
+        isRecord(value.extension) &&
+        typeof value.extension.owner === "string" &&
+        typeof value.extension.id === "string"
+          ? expressionRegistry.method(value.extension as unknown as ExpressionRegistrationRef)
+          : undefined;
+      if (registered) {
+        return registeredValueType(registered.valueType, registered.collectionObject);
+      }
+      const receiver = stepMethodReceiver(value as unknown as StepMethodExpression);
+      const receiverType = inferStepValueType(receiver, variables, bindings);
+      if (isStepStringMethod(String(value.method))) {
+        return ["includes", "startsWith", "endsWith"].includes(String(value.method))
+          ? stepPrimitiveType("boolean")
+          : stepPrimitiveType("string");
+      }
+      if (value.method === "count") {
+        return stepPrimitiveType("number");
+      }
+      // Chart and selection collection helpers return arrays; preserve their
+      // element family so forEach exposes its binding to nested steps.
+      if (
+        receiverType.kind === "object" &&
+        (receiverType.name === "chart" || receiverType.name === "selection") &&
+        (value.method === "lines" || value.method === "notes" || value.method === "events")
+      ) {
+        return { kind: "array", element: value.method };
+      }
+      const object = stepArrayElement(receiverType);
+      return object !== undefined && typeof value.field === "string"
+        ? builtInFieldValueType(object, value.field)
+        : stepPrimitiveType("number");
+    }
+    case "inlineVariable": {
+      const registered =
+        isRecord(value.extension) &&
+        typeof value.extension.owner === "string" &&
+        typeof value.extension.id === "string"
+          ? expressionRegistry.inlineVariable(
+              value.extension as unknown as ExpressionRegistrationRef,
+            )
+          : undefined;
+      return registered
+        ? registeredValueType(registered.valueType, registered.collectionObject)
+        : { kind: "unknown" };
+    }
+    case "conditional": {
+      const whenTrue = inferStepValueType(value.whenTrue, variables, bindings);
+      const whenFalse = inferStepValueType(value.whenFalse, variables, bindings);
+      return JSON.stringify(whenTrue) === JSON.stringify(whenFalse)
+        ? whenTrue
+        : { kind: "unknown" };
+    }
+    case "beatOffset":
+      return stepPrimitiveType("beat");
+    case "variable":
+      return typeof value.name === "string"
+        ? (variables.get(value.name) ?? { kind: "unknown" })
+        : { kind: "unknown" };
+    default:
+      return { kind: "unknown" };
+  }
+}
+
+/** Describe the read/write/call capabilities of one expression without evaluating it. */
+export interface StepExpressionCapabilities {
+  readonly readable: boolean;
+  readonly writable: boolean;
+  readonly callable: boolean;
+}
+
+const READ_ONLY_EXPRESSION_CAPABILITIES: StepExpressionCapabilities = Object.freeze({
+  readable: true,
+  writable: false,
+  callable: false,
+});
+
+const READ_WRITE_EXPRESSION_CAPABILITIES: StepExpressionCapabilities = Object.freeze({
+  readable: true,
+  writable: true,
+  callable: false,
+});
+
+/**
+ * Infer expression capabilities at the same seam as value inference.
+ *
+ * A collection is readable but not itself writable; a member projected from a
+ * collection may still be writable because it resolves to chart-object fields.
+ */
+export function getStepExpressionCapabilities(
+  value: unknown,
+  variables: ReadonlyMap<string, StepValueType> = new Map(),
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events"> = new Map(),
+): StepExpressionCapabilities {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return READ_ONLY_EXPRESSION_CAPABILITIES;
+  }
+  if (!isRecord(value) || typeof value.kind !== "string") {
+    return READ_ONLY_EXPRESSION_CAPABILITIES;
+  }
+  switch (value.kind) {
+    case "variable":
+      return typeof value.name === "string" && variables.has(value.name)
+        ? READ_WRITE_EXPRESSION_CAPABILITIES
+        : READ_ONLY_EXPRESSION_CAPABILITIES;
+    case "binding":
+    case "object":
+    case "metadata":
+      return READ_WRITE_EXPRESSION_CAPABILITIES;
+    case "selection":
+    case "chart":
+      return READ_ONLY_EXPRESSION_CAPABILITIES;
+    case "field":
+      return READ_ONLY_EXPRESSION_CAPABILITIES;
+    case "member": {
+      const extension =
+        isRecord(value.extension) &&
+        typeof value.extension.owner === "string" &&
+        typeof value.extension.id === "string"
+          ? expressionRegistry.field(value.extension as unknown as ExpressionRegistrationRef)
+          : undefined;
+      if (extension?.writable === false && extension.write === undefined) {
+        return READ_ONLY_EXPRESSION_CAPABILITIES;
+      }
+      const receiver = value.receiver;
+      const receiverCapabilities = getStepExpressionCapabilities(receiver, variables, bindings);
+      const receiverType = inferStepValueType(receiver, variables, bindings);
+      const receiverObject = stepArrayElement(receiverType);
+      const receiverKind = isRecord(receiver) ? receiver.kind : undefined;
+      const canProjectWritableMember =
+        receiverKind === "binding" ||
+        receiverKind === "object" ||
+        receiverKind === "metadata" ||
+        receiverKind === "member" ||
+        receiverKind === "index" ||
+        receiverObject !== undefined ||
+        (receiverKind === "variable" &&
+          (receiverType.kind === "unknown" ||
+            receiverType.kind === "any" ||
+            (receiverType.kind === "primitive" && receiverType.name === "value")));
+      return {
+        readable: receiverCapabilities.readable,
+        writable: receiverCapabilities.readable && canProjectWritableMember,
+        callable: false,
+      };
+    }
+    case "index": {
+      const receiver = value.receiver;
+      const receiverCapabilities = getStepExpressionCapabilities(receiver, variables, bindings);
+      const receiverKind = isRecord(receiver) ? receiver.kind : undefined;
+      return {
+        readable: receiverCapabilities.readable,
+        writable:
+          receiverCapabilities.writable &&
+          receiverKind !== "method" &&
+          receiverKind !== "binary" &&
+          receiverKind !== "unary",
+        callable: false,
+      };
+    }
+    case "method":
+      return READ_ONLY_EXPRESSION_CAPABILITIES;
+    default:
+      return READ_ONLY_EXPRESSION_CAPABILITIES;
+  }
 }
 
 /** Emit one localized notice when the plan is applied. */
@@ -82,470 +785,1386 @@ export interface NoticeStep {
   readonly op: "notice";
   readonly message: ExtensionText;
 }
+/** A composable expression that resolves to one or more writable locations. */
+export type StepAssignableExpression = StepMemberExpression | StepIndexExpression;
 
-/** The complete v1 operation vocabulary; there is deliberately no arbitrary code step. */
-export type ExtensionScriptStep = BatchStep | TransactionStep | SelectStep | NoticeStep;
-
-/** The detached chart and affected ids after one step completed. */
-export interface StepIntermediateState {
-  readonly index: number;
-  readonly op: ExtensionScriptStep["op"];
-  readonly chart: Chart;
-  readonly affectedObjectIds: readonly ChartObjectId[];
+/** Assign one expression to a composable writable target. */
+export interface AssignStep {
+  readonly op: "assign";
+  readonly target: StepAssignableExpression;
+  readonly value: StepAssignmentValue;
 }
 
-/** One fully evaluated recipe, ready to commit against the fingerprint it started from. */
-export interface StepsPlan {
-  readonly beforeFingerprint: string;
-  readonly afterFingerprint: string;
-  readonly chart: Chart;
-  readonly affectedObjectIds: readonly ChartObjectId[];
-  readonly changedObjectIds: readonly ChartObjectId[];
-  readonly currentObjectIds: readonly ChartObjectId[];
-  readonly focus: EditorFocus;
-  readonly lineIndex: number;
-  readonly eventLayer: number;
-  readonly notices: readonly ExtensionText[];
-  readonly intermediate: readonly StepIntermediateState[];
-}
-
-/** A plan, or the reason planning failed. */
-export type StepsPlanResult =
-  | { readonly ok: true; readonly plan: StepsPlan }
-  | { readonly ok: false; readonly reason: string; readonly issues?: readonly TransactionIssue[] };
-
-/** Whether a plan was committed, made no change, or was rejected. */
-export type StepsApplyResult =
-  | { readonly status: "committed"; readonly plan: StepsPlan }
-  | { readonly status: "unchanged"; readonly plan: StepsPlan }
-  | { readonly status: "rejected"; readonly reason: string; readonly plan: StepsPlan };
-
-/** Plan-and-apply options for one script invocation. */
-export interface RunStepsOptions {
-  readonly params?: Readonly<Record<string, ParamValue>>;
-  readonly label?: string;
-  readonly metadata?: HistoryEntryMetadata;
-  readonly onNotice?: (message: ExtensionText) => void;
-}
-
-export type RunStepsResult =
-  | { readonly ok: true; readonly status: "committed" | "unchanged"; readonly plan: StepsPlan }
-  | { readonly ok: false; readonly reason: string; readonly plan?: StepsPlan };
-
-interface StepState {
-  chart: Chart;
-  readonly originalObjectIds: Set<ChartObjectId>;
-  currentObjectIds: Set<ChartObjectId>;
-  changedObjectIds: Set<ChartObjectId>;
-  affectedObjectIds: Set<ChartObjectId>;
-  focus: EditorFocus;
-  lineIndex: number;
-  eventLayer: number;
-  shaderAutoAlign?: boolean;
-  readonly notices: ExtensionText[];
-  readonly intermediate: StepIntermediateState[];
-}
-
-interface LocatedEvent {
-  readonly id: ChartObjectId;
-  readonly type: string;
-  readonly index: number;
-  readonly lineIndex: number;
-}
-
-/** Resolve a parameter reference, rejecting names the caller did not supply. */
-function parameterValue(
-  reference: StepParameterReference | StepNamedParameterReference,
-  params: Readonly<Record<string, ParamValue>>,
-): ParamValue {
-  const name = "expression" in reference ? reference.expression : reference.parameter;
-  if (!name || !Object.hasOwn(params, name)) {
-    throw new Error(`Unknown step parameter: ${name || "<empty>"}`);
-  }
-  return params[name];
-}
-
-/** Recursively replace single-key parameter references with their values. */
-function resolveValue(value: unknown, params: Readonly<Record<string, ParamValue>>): unknown {
-  if (Array.isArray(value)) {
-    return value.map((entry) => resolveValue(entry, params));
-  }
-  if (!isRecord(value)) {
-    return value;
-  }
-  const keys = Object.keys(value);
-  if (keys.length === 1 && keys[0] === "expression" && typeof value.expression === "string") {
-    return parameterValue(value as unknown as StepParameterReference, params);
-  }
-  if (keys.length === 1 && keys[0] === "parameter" && typeof value.parameter === "string") {
-    return parameterValue(value as unknown as StepNamedParameterReference, params);
-  }
-  return Object.fromEntries(keys.map((key) => [key, resolveValue(value[key], params)]));
-}
-
-/** Flatten a transaction issue into one diagnostic message. */
-function issueReason(issue: TransactionIssue): string {
-  return [issue.code, issue.path, issue.message].filter(Boolean).join(": ");
-}
-
-/** Add only values that are valid chart object ids. */
-function addIds(target: Set<ChartObjectId>, values: Iterable<unknown>): void {
-  for (const value of values) {
-    if (isChartObjectId(value)) {
-      target.add(value);
-    }
-  }
-}
-
-/** Capture the note and event ids selected before planning began. */
-function originalObjectIds(session: EditorSession): Set<ChartObjectId> {
-  const snapshot = captureSelection(session);
-  const ids = new Set<ChartObjectId>();
-  addIds(
-    ids,
-    snapshot.notes.map((entry) => entry.note.id),
-  );
-  addIds(
-    ids,
-    snapshot.events.map((entry) => entry.event.id),
-  );
-  return ids;
-}
-
-/** Locate the given event ids by line, type, and index. */
-function eventLocations(
-  chart: Chart,
-  ids: ReadonlySet<ChartObjectId>,
-  eventLayer: number,
-): LocatedEvent[] {
-  const found: LocatedEvent[] = [];
-  const types = [...EVENT_TYPES, ...EXTENDED_TYPES];
-  for (const [lineIndex] of (chart.judgeLineList ?? []).entries()) {
-    for (const type of types) {
-      const events = eventListAt({ chart, lineIndex, eventLayer }, lineIndex, type, eventLayer);
-      for (const [index, event] of events.entries()) {
-        if (isChartObjectId(event.id) && ids.has(event.id)) {
-          found.push({ id: event.id, type, index, lineIndex });
-        }
-      }
-    }
-  }
-  return found;
-}
-
-/** Build the selection snapshot for the current ids in the requested layer. */
-function snapshotFor(state: StepState, kind: MultiEditKind): SelectionSnapshot {
-  const notes = (state.chart.judgeLineList ?? []).flatMap((line, lineIndex) =>
-    (line.notes ?? []).flatMap((note, index) =>
-      isChartObjectId(note.id) && state.currentObjectIds.has(note.id)
-        ? [{ lineIndex, index, note }]
-        : [],
-    ),
-  );
-  const events = eventLocations(state.chart, state.currentObjectIds, state.eventLayer).map(
-    ({ type, index, lineIndex, id }) => ({
-      type,
-      index,
-      lineIndex,
-      event: eventListAt(
-        { chart: state.chart, lineIndex, eventLayer: state.eventLayer },
-        lineIndex,
-        type,
-        state.eventLayer,
-      )[index],
-      id,
-    }),
-  );
-  return {
-    chart: state.chart,
-    lineIndex: state.lineIndex,
-    eventLayer: state.eventLayer,
-    focus: kind,
-    shaderAutoAlign: state.shaderAutoAlign,
-    notes: kind === "notes" ? notes : [],
-    events: kind === "events" ? events : [],
-  };
-}
-
-/** Split changed ids into pre-edit ids and ids that still exist afterwards. */
-function objectIdsFromBatch(
-  result: MultiEditResult,
-  chart: Chart,
-): { before: Set<ChartObjectId>; after: Set<ChartObjectId> } {
-  const before = new Set<ChartObjectId>();
-  const after = new Set<ChartObjectId>();
-  for (const change of result.changes) {
-    if (isChartObjectId(change.before.id)) {
-      before.add(change.before.id);
-    }
-    if (isChartObjectId(change.after.id)) {
-      after.add(change.after.id);
-    }
-  }
-  const existing = collectChartObjectIds(chart);
-  return {
-    before,
-    after: new Set([...after].filter((id) => existing.has(id))),
-  };
-}
-
-/** Apply one batch step to the detached chart and carry its ids forward. */
-function planBatch(
-  state: StepState,
-  step: BatchStep,
-  params: Readonly<Record<string, ParamValue>>,
-): void {
-  const parameters = resolveValue(step.parameters ?? {}, params);
-  const options = resolveValue(step.options ?? {}, params);
-  const plannerOptions = { ...(parameters as object), ...(options as object) } as BatchEditOptions;
-  const result = previewMultiEdit(snapshotFor(state, step.kind), step.kind, plannerOptions);
-  normalizeChartObjectIds(result.chart);
-  assertChart(result.chart);
-  const ids = objectIdsFromBatch(result, result.chart);
-  addIds(state.affectedObjectIds, ids.before);
-  addIds(state.affectedObjectIds, ids.after);
-  state.chart = result.chart;
-  state.changedObjectIds = ids.after;
-  state.currentObjectIds = new Set(ids.after);
-  state.focus = step.kind;
-}
-
-/** Apply one transaction step to the detached chart, keeping surviving ids. */
-function planTransaction(
-  state: StepState,
-  step: TransactionStep,
-  params: Readonly<Record<string, ParamValue>>,
-): void {
-  const request = resolveValue(step.request, params);
-  if (!isChartTransactionRequest(request)) {
-    throw new Error("Step transaction request must be an object");
-  }
-  const chart = transactionChart(state.chart);
-  const transactionState: MutableTransactionState = {
-    chart,
-    issues: [],
-    affected: [],
-    usedIds: collectChartObjectIds(chart),
-    relationTouched: new Set(),
-    clonedLines: new Set(),
-  };
-  applyRequest(transactionState, request);
-  if (transactionState.issues.length) {
-    throw new Error(issueReason(transactionState.issues[0]));
-  }
-  normalizeChartObjectIds(chart);
-  assertChart(chart);
-  addIds(state.affectedObjectIds, transactionState.affected);
-  state.chart = chart;
-  state.changedObjectIds = new Set(
-    transactionState.affected.filter((id) => collectChartObjectIds(chart).has(id)),
-  );
-  state.currentObjectIds = new Set(
-    [...state.currentObjectIds].filter((id) => collectChartObjectIds(chart).has(id)),
-  );
-}
-
-/** Record an immutable chart snapshot after one completed step. */
-function rememberIntermediate(
-  state: StepState,
-  index: number,
-  op: ExtensionScriptStep["op"],
-): void {
-  state.intermediate.push({
-    index,
-    op,
-    chart: structuredClone(state.chart),
-    affectedObjectIds: Object.freeze([...state.affectedObjectIds]),
-  });
-}
-
-function isStep(value: unknown): value is ExtensionScriptStep {
-  return Boolean(isRecord(value) && typeof value.op === "string");
+/** One field of the record a create or update step fills. */
+export interface StepSchemaField {
+  readonly field: string;
+  readonly value: StepAssignmentValue;
 }
 
 /**
- * Plan every step against a detached chart. `select(original)` restores the
- * ids captured before the recipe; `select(changed)` selects ids affected by
- * the most recent mutating step. In both cases the choice controls the next
- * batch's scope, and never mutates the live editor selection during planning.
+ * Add one note or event from a filled record.
+ *
+ * The host assigns the new object an id, and this step binds it to `binding`, so
+ * a later `update` or `delete` addresses exactly this object. Reading `id` off a
+ * note or event yields the same handle.
  */
-export function planSteps(
-  session: EditorSession | null,
+export interface CreateObjectStep {
+  readonly op: "create";
+  readonly object: "notes" | "events";
+  readonly binding: string;
+  readonly fields: readonly StepSchemaField[];
+}
+
+/** Patch one note or event addressed by its id. */
+export interface UpdateObjectStep {
+  readonly op: "update";
+  readonly object: "notes" | "events";
+  readonly id: StepAssignmentValue;
+  readonly fields: readonly StepSchemaField[];
+}
+
+/** Remove one note or event addressed by its id. */
+export interface DeleteObjectStep {
+  readonly op: "delete";
+  readonly object: "notes" | "events";
+  readonly id: StepAssignmentValue;
+}
+
+/** A bounded, host-owned condition used by control-flow blocks. */
+export interface StepCondition {
+  readonly source: "selection" | "chart";
+  readonly kind: "lines" | "notes" | "events";
+  readonly test: "hasAny" | "isEmpty" | "count";
+  readonly operator?: Exclude<StepBinaryOperator, "and" | "or">;
+  readonly value?: StepAssignmentValue;
+}
+
+/** Branch between two declarative step lists without evaluating JavaScript. */
+export interface IfStep {
+  readonly op: "if";
+  readonly condition: StepCondition;
+  readonly then: readonly ExtensionScriptStep[];
+  readonly else?: readonly ExtensionScriptStep[];
+}
+
+/** Repeat a declarative step list a bounded number of times. */
+export interface RepeatStep {
+  readonly op: "repeat";
+  readonly count: StepValue;
+  readonly steps: readonly ExtensionScriptStep[];
+}
+
+/** Execute a nested program once for every stable object in a selection array. */
+export interface ForEachStep {
+  readonly op: "forEach";
+  /** Any expression whose compile-time result is a chart-object collection. */
+  readonly source: StepAssignmentValue;
+  /** The safe DSL identifier bound to the current collection element. */
+  readonly binding: string;
+  readonly steps: readonly ExtensionScriptStep[];
+}
+
+/** Define one named value in the current declarative variable scope. */
+export interface DefineVariableStep {
+  readonly op: "define";
+  readonly name: string;
+  readonly value: StepAssignmentValue;
+}
+
+/** Update one previously defined declarative variable. */
+export interface SetVariableStep {
+  readonly op: "set";
+  readonly name: string;
+  readonly value: StepAssignmentValue;
+}
+
+/** Run a bounded numeric loop using a named loop variable. */
+export interface ForStep {
+  readonly op: "for";
+  readonly variable: string;
+  readonly from: StepAssignmentValue;
+  readonly to: StepAssignmentValue;
+  readonly step?: StepAssignmentValue;
+  readonly steps: readonly ExtensionScriptStep[];
+}
+
+/** Run a bounded condition loop; the body must update its state through Steps. */
+export interface WhileStep {
+  readonly op: "while";
+  readonly condition: StepAssignmentValue;
+  readonly maxIterations?: number;
+  readonly steps: readonly ExtensionScriptStep[];
+}
+
+/** The complete bounded operation vocabulary; arbitrary code is never a step. */
+export type ExtensionScriptStep =
+  | NoticeStep
+  | AssignStep
+  | CreateObjectStep
+  | UpdateObjectStep
+  | DeleteObjectStep
+  | IfStep
+  | RepeatStep
+  | ForEachStep
+  | DefineVariableStep
+  | SetVariableStep
+  | ForStep
+  | WhileStep;
+
+/** The minimum capability a declarative program must disclose, with one useful diagnostic path. */
+export interface StepCapabilityRequirement {
+  readonly capability: ExtensionCapability;
+  readonly action: string;
+}
+
+/**
+ * Derive the least capability set used by a declarative program.
+ *
+ * A transaction is already the write boundary, so it does not imply chart or
+ * selection reads. Selection changes are planned against the host-owned
+ * snapshot and therefore need selection.read, but never selection.write.
+ */
+export function requiredStepCapabilities(
   steps: readonly ExtensionScriptStep[],
-  params: Readonly<Record<string, ParamValue>> = {},
-): StepsPlanResult {
-  if (!session) {
-    return { ok: false, reason: "Editor runtime is unavailable" };
-  }
-  if (session.readOnly) {
-    return { ok: false, reason: "Editor is read-only" };
-  }
-  if (!Array.isArray(steps) || steps.length === 0) {
-    return { ok: false, reason: "Steps must not be empty" };
-  }
-  const beforeFingerprint = fingerprint(session.chart);
-  try {
-    const chart = structuredClone(session.chart) as Chart;
-    normalizeChartObjectIds(chart);
-    const originalIds = originalObjectIds(session);
-    const state: StepState = {
-      chart,
-      originalObjectIds: originalIds,
-      currentObjectIds: new Set(originalIds),
-      changedObjectIds: new Set(),
-      affectedObjectIds: new Set(),
-      focus: session.focus,
-      lineIndex: session.lineIndex,
-      eventLayer: session.eventLayer,
-      shaderAutoAlign: session.shaderAutoAlign,
-      notices: [],
-      intermediate: [],
-    };
-    for (const [index, rawStep] of steps.entries()) {
-      if (!isStep(rawStep)) {
-        throw new Error(`Invalid step at index ${index}`);
-      }
-      switch (rawStep.op) {
-        case "batch":
-          if (rawStep.kind !== "notes" && rawStep.kind !== "events") {
-            throw new Error(`Invalid batch kind at index ${index}`);
-          }
-          planBatch(state, rawStep, params);
+): readonly StepCapabilityRequirement[] {
+  const requirements = new Map<ExtensionCapability, string>();
+  const add = (capability: ExtensionCapability, action: string): void => {
+    if (!requirements.has(capability)) {
+      requirements.set(capability, action);
+    }
+  };
+  const visit = (nested: readonly ExtensionScriptStep[]): void => {
+    for (const step of nested) {
+      switch (step.op) {
+        case "assign":
+          add("chart.read", `steps.${step.op}`);
+          add("chart.write", `steps.${step.op}`);
+          add("selection.read", `steps.${step.op}`);
           break;
-        case "transaction":
-          planTransaction(state, rawStep, params);
-          break;
-        case "select":
-          if (rawStep.target === "original") {
-            state.currentObjectIds = new Set(state.originalObjectIds);
-          } else if (rawStep.target === "changed") {
-            state.currentObjectIds = new Set(state.changedObjectIds);
-          } else {
-            throw new Error(`Invalid select target at index ${index}`);
-          }
+        case "create":
+        case "update":
+        case "delete":
+          add("chart.write", `steps.${step.op}`);
+          add("chart.read", `steps.${step.op}`);
           break;
         case "notice":
-          if (
-            typeof rawStep.message !== "string" &&
-            !(isRecord(rawStep.message) && typeof rawStep.message.key === "string")
-          ) {
-            throw new Error(`Invalid notice message at index ${index}`);
-          }
-          state.notices.push(rawStep.message);
+          add("ui.notice", "steps.notice");
           break;
-        default:
-          throw new Error(`Unsupported step operation at index ${index}`);
+        case "if":
+          add(
+            step.condition.source === "chart" ? "chart.read" : "selection.read",
+            "steps.if.condition",
+          );
+          visit(step.then);
+          if (step.else) {
+            visit(step.else);
+          }
+          break;
+        case "repeat":
+          visit(step.steps);
+          break;
+        case "forEach":
+          add("chart.read", "steps.forEach");
+          add("selection.read", "steps.forEach");
+          visit(step.steps);
+          break;
+        case "define":
+          if (stepValueUsesChart(step.value)) {
+            add("chart.read", "steps.define");
+          }
+          break;
+        case "set":
+          add("chart.read", "steps.set");
+          break;
+        case "for":
+          add("chart.read", "steps.for");
+          visit(step.steps);
+          break;
+        case "while":
+          add("chart.read", "steps.while");
+          visit(step.steps);
+          break;
       }
-      rememberIntermediate(state, index, rawStep.op);
     }
-    assertChart(state.chart);
-    const afterFingerprint = fingerprint(state.chart);
-    const plan: StepsPlan = Object.freeze({
-      beforeFingerprint,
-      afterFingerprint,
-      chart: state.chart,
-      affectedObjectIds: Object.freeze([...state.affectedObjectIds]),
-      changedObjectIds: Object.freeze([...state.changedObjectIds]),
-      currentObjectIds: Object.freeze([...state.currentObjectIds]),
-      focus: state.focus,
-      lineIndex: state.lineIndex,
-      eventLayer: state.eventLayer,
-      notices: Object.freeze([...state.notices]),
-      intermediate: Object.freeze([...state.intermediate]),
-    });
-    return { ok: true, plan };
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** Convert the plan's current ids into the selection edit applied on commit. */
-function selectionResultForPlan(plan: StepsPlan): SelectionEditResult {
-  const noteEntries = (plan.chart.judgeLineList ?? []).flatMap((line, lineIndex) =>
-    (line.notes ?? []).flatMap((note, index) =>
-      isChartObjectId(note.id) && plan.currentObjectIds.includes(note.id)
-        ? [{ lineIndex, index }]
-        : [],
-    ),
-  );
-  const eventEntries = eventLocations(plan.chart, new Set(plan.currentObjectIds), plan.eventLayer);
-  const selection = new Set(
-    noteEntries.filter((entry) => entry.lineIndex === plan.lineIndex).map((entry) => entry.index),
-  );
-  const eventSelection = new Set(
-    eventEntries
-      .filter((entry) => entry.lineIndex === plan.lineIndex)
-      .map((entry) => eventKey(entry.type, entry.index)),
-  );
-  const multiLineSelection = new Map<number, Set<number>>();
-  for (const entry of noteEntries) {
-    if (!multiLineSelection.has(entry.lineIndex)) {
-      multiLineSelection.set(entry.lineIndex, new Set());
-    }
-    multiLineSelection.get(entry.lineIndex)?.add(entry.index);
-  }
-  const multiEventSelection = new Map<number, Set<string>>();
-  for (const entry of eventEntries) {
-    if (!multiEventSelection.has(entry.lineIndex)) {
-      multiEventSelection.set(entry.lineIndex, new Set());
-    }
-    multiEventSelection.get(entry.lineIndex)?.add(eventKey(entry.type, entry.index));
-  }
-  return {
-    chart: plan.chart,
-    lineIndex: plan.lineIndex,
-    eventLayer: plan.eventLayer,
-    focus: plan.focus,
-    selection,
-    eventSelection,
-    ...(multiLineSelection.size > 1 ? { multiLineSelection } : {}),
-    ...(multiEventSelection.size > 1 ? { multiEventSelection } : {}),
   };
-}
-
-/** Consume a plan once. The fingerprint guard makes dry-run and apply share one exact plan. */
-export function applySteps(
-  session: EditorSession,
-  plan: StepsPlan,
-  label: string,
-  metadata: HistoryEntryMetadata = {},
-): StepsApplyResult {
-  if (fingerprint(session.chart) !== plan.beforeFingerprint) {
-    return { status: "rejected", reason: "Step plan is stale", plan };
-  }
-  if (plan.afterFingerprint === plan.beforeFingerprint) {
-    return { status: "unchanged", plan };
-  }
-  const committed = commitSelectionEdit(session, selectionResultForPlan(plan), label, {
-    ...metadata,
-    affectedObjectIds: plan.affectedObjectIds,
-  });
-  return committed
-    ? { status: "committed", plan }
-    : { status: "rejected", reason: "Step plan could not be committed", plan };
-}
-
-/** Convenience path used by scripts; callers that need dry-run retain the returned plan. */
-export function runSteps(
-  session: EditorSession | null,
-  steps: readonly ExtensionScriptStep[],
-  options: RunStepsOptions = {},
-): RunStepsResult {
-  const planned = planSteps(session, steps, options.params);
-  if (!planned.ok) {
-    return planned;
-  }
-  const result = applySteps(
-    session as EditorSession,
-    planned.plan,
-    options.label ?? "Extension steps",
-    options.metadata,
+  visit(steps);
+  return Object.freeze(
+    [...requirements].map(([capability, action]) => Object.freeze({ capability, action })),
   );
-  if (result.status === "rejected") {
-    return { ok: false, reason: result.reason, plan: result.plan };
+}
+
+/** Determine whether an expression reads detached chart or selection state. */
+function stepValueUsesChart(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(stepValueUsesChart);
   }
-  for (const notice of planned.plan.notices) {
-    options.onNotice?.(notice);
+  if (!isRecord(value)) {
+    return false;
   }
-  return { ok: true, status: result.status, plan: result.plan };
+  if (
+    value.kind === "field" ||
+    value.kind === "selection" ||
+    value.kind === "chart" ||
+    value.kind === "method" ||
+    value.kind === "inlineVariable"
+  ) {
+    return true;
+  }
+  return Object.values(value).some(stepValueUsesChart);
+}
+
+/** Validate the declarative shape before a package can register executable steps. */
+export function validateStepProgram(steps: readonly ExtensionScriptStep[]): string | null {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    return "Steps must not be empty";
+  }
+  return validateStepList(steps, 0, new Set(), new Map(), new Map());
+}
+
+/** Describe one loop binding that is visible at a script step. */
+export type StepScopeBinding = {
+  readonly name: string;
+  readonly object: "lines" | "notes" | "events";
+};
+
+/** Describe one unresolved binding or variable reference in a script step. */
+export type StepScopeIssue = {
+  readonly step: ExtensionScriptStep;
+  readonly kind: "binding" | "variable";
+  readonly name: string;
+  readonly object?: "lines" | "notes" | "events";
+  /** Distinguishes an assignment target from a binding used inside an expression. */
+  readonly location?: "target" | "expression";
+};
+
+/** Publish the lexical scope and scope issues for every step in a script. */
+export type StepScopeInfo = {
+  readonly variables: readonly string[];
+  /** Static value families visible to the step, including collection object types. */
+  readonly variableTypes: ReadonlyMap<string, StepValueType>;
+  readonly bindings: readonly StepScopeBinding[];
+  readonly issues: readonly StepScopeIssue[];
+};
+
+type StepScopeState = {
+  readonly variables: Set<string>;
+  readonly bindings: Map<string, "lines" | "notes" | "events">;
+};
+
+/** Match a lexical binding by name; object metadata is optional editor-derived detail. */
+function hasScopeBinding(
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events">,
+  name: string,
+  object: unknown,
+): boolean {
+  return bindings.has(name);
+}
+
+/** Return the scope issues for one step under an explicitly supplied scope. */
+export function stepScopeIssues(
+  step: ExtensionScriptStep,
+  scope: Pick<StepScopeInfo, "variables" | "bindings">,
+): readonly StepScopeIssue[] {
+  const issues: StepScopeIssue[] = [];
+  collectStepScopeValues(
+    step,
+    {
+      variables: new Set(scope.variables),
+      bindings: new Map(scope.bindings.map((binding) => [binding.name, binding.object])),
+    },
+    issues,
+  );
+  return issues;
+}
+
+function collectScopeExpressionIssues(
+  value: unknown,
+  step: ExtensionScriptStep,
+  state: StepScopeState,
+  issues: StepScopeIssue[],
+): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      collectScopeExpressionIssues(entry, step, state, issues);
+    }
+    return;
+  }
+  if (!isRecord(value) || typeof value.kind !== "string") {
+    return;
+  }
+  switch (value.kind) {
+    case "field": {
+      const reference = value.reference;
+      if (isRecord(reference) && reference.kind === "binding") {
+        const name = typeof reference.name === "string" ? reference.name : "";
+        const object = reference.object;
+        if (
+          !name ||
+          !hasScopeBinding(state.bindings, name, object)
+        ) {
+          issues.push({
+            step,
+            kind: "binding",
+            name,
+            ...(object === "lines" || object === "notes" || object === "events" ? { object } : {}),
+          });
+        }
+      }
+      return;
+    }
+    case "binding": {
+      const name = typeof value.name === "string" ? value.name : "";
+      const object =
+        value.object === "lines" || value.object === "notes" || value.object === "events"
+          ? value.object
+          : undefined;
+      if (!name || !hasScopeBinding(state.bindings, name, object)) {
+        issues.push({
+          step,
+          kind: "binding",
+          name,
+          ...(object ? { object } : {}),
+          location: "expression",
+        });
+      }
+      return;
+    }
+    case "member":
+      collectScopeExpressionIssues(value.receiver, step, state, issues);
+      return;
+    case "index":
+      collectScopeExpressionIssues(value.receiver, step, state, issues);
+      collectScopeExpressionIssues(value.index, step, state, issues);
+      return;
+    case "unary":
+      collectScopeExpressionIssues(value.value, step, state, issues);
+      return;
+    case "binary":
+      collectScopeExpressionIssues(value.left, step, state, issues);
+      collectScopeExpressionIssues(value.right, step, state, issues);
+      return;
+    case "conditional":
+      collectScopeExpressionIssues(value.condition, step, state, issues);
+      collectScopeExpressionIssues(value.whenTrue, step, state, issues);
+      collectScopeExpressionIssues(value.whenFalse, step, state, issues);
+      return;
+    case "chart":
+      collectScopeExpressionIssues(value.judgeLine, step, state, issues);
+      collectScopeExpressionIssues(value.layer, step, state, issues);
+      return;
+    case "method":
+      collectScopeExpressionIssues(
+        stepMethodReceiver(value as unknown as StepMethodExpression),
+        step,
+        state,
+        issues,
+      );
+      for (const argument of Array.isArray(value.args) ? value.args : []) {
+        collectScopeExpressionIssues(argument, step, state, issues);
+      }
+      return;
+    case "beatOffset":
+      collectScopeExpressionIssues(value.value, step, state, issues);
+      return;
+    case "variable": {
+      const name = typeof value.name === "string" ? value.name : "";
+      if (!state.variables.has(name)) {
+        issues.push({ step, kind: "variable", name });
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function collectStepScopeValues(
+  step: ExtensionScriptStep,
+  state: StepScopeState,
+  issues: StepScopeIssue[],
+): void {
+  const collectExpression = (value: unknown): void => {
+    const start = issues.length;
+    collectScopeExpressionIssues(value, step, state, issues);
+    for (let index = start; index < issues.length; index += 1) {
+      issues[index] = { ...issues[index], location: "expression" };
+    }
+  };
+  if (step.op === "assign") {
+    const start = issues.length;
+    collectScopeExpressionIssues(step.target, step, state, issues);
+    for (let index = start; index < issues.length; index += 1) {
+      issues[index] = { ...issues[index], location: "target" };
+    }
+    collectExpression(step.value);
+  } else if (step.op === "create" || step.op === "update") {
+    for (const entry of step.fields) {
+      collectExpression(entry.value);
+    }
+    if (step.op === "update") {
+      collectExpression(step.id);
+    }
+  } else if (step.op === "delete") {
+    collectExpression(step.id);
+  } else if (step.op === "define") {
+    collectExpression(step.value);
+  } else if (step.op === "set") {
+    if (!state.variables.has(step.name)) {
+      issues.push({ step, kind: "variable", name: step.name });
+    }
+    collectExpression(step.value);
+  } else if (step.op === "if") {
+    if (isRecord(step.condition) && "value" in step.condition) {
+      collectExpression(step.condition.value);
+    }
+  } else if (step.op === "for") {
+    collectExpression(step.from);
+    collectExpression(step.to);
+    collectExpression(step.step);
+  } else if (step.op === "while") {
+    collectExpression(step.condition);
+  } else if (step.op === "forEach") {
+    collectExpression(step.source);
+  }
+}
+
+/** Analyze every step against the same lexical scope rules used by validation. */
+export function analyzeStepScopes(
+  steps: readonly ExtensionScriptStep[],
+): ReadonlyMap<ExtensionScriptStep, StepScopeInfo> {
+  const result = new Map<ExtensionScriptStep, StepScopeInfo>();
+  const visit = (
+    list: readonly ExtensionScriptStep[],
+    inheritedVariables: ReadonlySet<string>,
+    inheritedBindings: ReadonlyMap<string, "lines" | "notes" | "events">,
+    inheritedVariableTypes: ReadonlyMap<string, StepValueType>,
+  ): void => {
+    const variables = new Set(inheritedVariables);
+    const bindings = new Map(inheritedBindings);
+    const variableTypes = new Map(inheritedVariableTypes);
+    for (const step of list) {
+      const issues = stepScopeIssues(step, {
+        variables: [...variables],
+        bindings: [...bindings].map(([name, object]) => ({ name, object })),
+      });
+      result.set(step, {
+        variables: [...variables],
+        variableTypes: new Map(variableTypes),
+        bindings: [...bindings].map(([name, object]) => ({ name, object })),
+        issues,
+      });
+      if (step.op === "if") {
+        visit(step.then, variables, bindings, variableTypes);
+        if (step.else) {
+          visit(step.else, variables, bindings, variableTypes);
+        }
+      } else if (step.op === "repeat" || step.op === "while") {
+        visit(step.steps, variables, bindings, variableTypes);
+      } else if (step.op === "forEach") {
+        const loopBindings = new Map(bindings);
+        const sourceType = inferStepValueType(step.source, variableTypes, bindings);
+        if (isArrayStepValueType(sourceType) && stepArrayElement(sourceType) !== undefined) {
+          loopBindings.set(step.binding, stepArrayElement(sourceType)!);
+        }
+        visit(step.steps, variables, loopBindings, variableTypes);
+      } else if (step.op === "for") {
+        const loopVariables = new Set(variables);
+        loopVariables.add(step.variable);
+        const loopVariableTypes = new Map(variableTypes);
+        loopVariableTypes.set(step.variable, stepPrimitiveType("number"));
+        visit(step.steps, loopVariables, bindings, loopVariableTypes);
+      }
+      if (step.op === "define") {
+        variables.add(step.name);
+        variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+      } else if (step.op === "set") {
+        variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+      } else if (step.op === "create") {
+        variables.add(step.binding);
+        variableTypes.set(step.binding, stepPrimitiveType("string"));
+      }
+    }
+  };
+  visit(steps, new Set(), new Map(), new Map());
+  return result;
+}
+
+/**
+ * Validate the record a create or update step fills.
+ *
+ * Each entry needs a name and a value the expression validator accepts; whether
+ * the name is one the chart family defines is the compiler's decision, because
+ * the editor's validator has no schema to read.
+ */
+function validateSchemaFields(
+  fields: readonly StepSchemaField[],
+  path: string,
+  variables: Set<string>,
+  bindings: Map<string, "lines" | "notes" | "events">,
+  variableTypes: Map<string, StepValueType>,
+): string | null {
+  for (const [index, entry] of fields.entries()) {
+    if (!isRecord(entry) || typeof entry.field !== "string" || entry.field.length === 0) {
+      return `Invalid field name at ${path}[${index}]`;
+    }
+    const error = validateAssignmentValue(
+      entry.value,
+      `${path}[${index}].value`,
+      variables,
+      bindings,
+      variableTypes,
+    );
+    if (error) {
+      return error;
+    }
+  }
+  return null;
+}
+
+function validateStepList(
+  steps: readonly ExtensionScriptStep[],
+  depth: number,
+  variables: Set<string>,
+  bindings: Map<string, "lines" | "notes" | "events">,
+  variableTypes: Map<string, StepValueType>,
+): string | null {
+  if (depth > MAX_CONTROL_DEPTH) {
+    return `Step control nesting exceeds ${MAX_CONTROL_DEPTH} levels`;
+  }
+  for (const [index, step] of steps.entries()) {
+    if (!isRecord(step) || typeof step.op !== "string") {
+      return `Invalid step at index ${index}`;
+    }
+    switch (step.op) {
+      case "notice":
+        if (
+          typeof step.message !== "string" &&
+          !(isRecord(step.message) && typeof step.message.key === "string")
+        ) {
+          return `Invalid notice message at index ${index}`;
+        }
+        break;
+      case "assign":
+        {
+          const targetError = validateAssignableExpression(
+            step.target,
+            `${index}.target`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (targetError) {
+            return targetError;
+          }
+          const targetType = stepValueExpectationForType(
+            inferStepValueType(step.target, variableTypes, bindings),
+          );
+          const valueError = validateAssignmentValue(
+            step.value,
+            `${index}.value`,
+            variables,
+            bindings,
+            variableTypes,
+            targetType,
+          );
+          if (valueError) {
+            return valueError;
+          }
+        }
+        break;
+      case "create": {
+        if (
+          (step.object !== "notes" && step.object !== "events") ||
+          !Array.isArray(step.fields) ||
+          !isStepVariableName(step.binding)
+        ) {
+          return `Invalid create operation at index ${index}`;
+        }
+        if (variables.has(step.binding)) {
+          return `Invalid variable name at index ${index}`;
+        }
+        const createError = validateSchemaFields(
+          step.fields,
+          `${index}.fields`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (createError) {
+          return createError;
+        }
+        variables.add(step.binding);
+        variableTypes.set(step.binding, stepPrimitiveType("string"));
+        break;
+      }
+      case "update": {
+        if ((step.object !== "notes" && step.object !== "events") || !Array.isArray(step.fields)) {
+          return `Invalid update operation at index ${index}`;
+        }
+        const idError = validateAssignmentValue(
+          step.id,
+          `${index}.id`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("string"),
+        );
+        if (idError) {
+          return idError;
+        }
+        const updateError = validateSchemaFields(
+          step.fields,
+          `${index}.fields`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (updateError) {
+          return updateError;
+        }
+        break;
+      }
+      case "delete": {
+        if (step.object !== "notes" && step.object !== "events") {
+          return `Invalid delete operation at index ${index}`;
+        }
+        const idError = validateAssignmentValue(
+          step.id,
+          `${index}.id`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("string"),
+        );
+        if (idError) {
+          return idError;
+        }
+        break;
+      }
+      case "if": {
+        if (
+          !isRecord(step.condition) ||
+          (step.condition.source !== "selection" && step.condition.source !== "chart") ||
+          !["lines", "notes", "events"].includes(step.condition.kind) ||
+          !["hasAny", "isEmpty", "count"].includes(step.condition.test) ||
+          !Array.isArray(step.then)
+        ) {
+          return `Invalid if condition at index ${index}`;
+        }
+        if (step.condition.test === "count") {
+          const comparisonOperators = new Set([
+            "equal",
+            "notEqual",
+            "less",
+            "lessOrEqual",
+            "greater",
+            "greaterOrEqual",
+          ]);
+          if (
+            step.condition.source !== "selection" ||
+            !comparisonOperators.has(step.condition.operator ?? "") ||
+            step.condition.value === undefined
+          ) {
+            return `Selection count conditions need a comparison at index ${index}`;
+          }
+          const countError = validateAssignmentValue(
+            step.condition.value,
+            `${index}.condition.value`,
+            variables,
+            bindings,
+            variableTypes,
+            stepPrimitiveType("number"),
+          );
+          if (countError) {
+            return countError;
+          }
+        }
+        const thenError = validateStepList(
+          step.then as readonly ExtensionScriptStep[],
+          depth + 1,
+          new Set(variables),
+          new Map(bindings),
+          new Map(variableTypes),
+        );
+        if (thenError) {
+          return thenError;
+        }
+        if (step.else !== undefined) {
+          if (!Array.isArray(step.else)) {
+            return `Invalid if else branch at index ${index}`;
+          }
+          const elseError = validateStepList(
+            step.else as readonly ExtensionScriptStep[],
+            depth + 1,
+            new Set(variables),
+            new Map(bindings),
+            new Map(variableTypes),
+          );
+          if (elseError) {
+            return elseError;
+          }
+        }
+        break;
+      }
+      case "repeat": {
+        if (!Object.hasOwn(step, "count") || !Array.isArray(step.steps)) {
+          return `Invalid repeat block at index ${index}`;
+        }
+        const repeatError = validateStepList(
+          step.steps as readonly ExtensionScriptStep[],
+          depth + 1,
+          new Set(variables),
+          new Map(bindings),
+          new Map(variableTypes),
+        );
+        if (repeatError) {
+          return repeatError;
+        }
+        break;
+      }
+      case "forEach": {
+        if (
+          step.source === undefined ||
+          !Array.isArray(step.steps) ||
+          !isStepBindingName(step.binding)
+        ) {
+          return `Invalid for-each source at index ${index}`;
+        }
+        const sourceError = validateAssignmentValue(
+          step.source,
+          `${index}.source`,
+          variables,
+          bindings,
+          variableTypes,
+          { kind: "array" },
+        );
+        if (sourceError) {
+          return sourceError;
+        }
+        const sourceType = inferStepValueType(step.source, variableTypes, bindings);
+        if (!isArrayStepValueType(sourceType)) {
+          return `For-each source must produce an array at index ${index}`;
+        }
+        const sourceObject = stepArrayElement(sourceType);
+        if (sourceObject === undefined) {
+          return `For-each source must identify its array element type at index ${index}`;
+        }
+        const loopBindings = new Map(bindings);
+        loopBindings.set(step.binding, sourceObject);
+        const forEachError = validateStepList(
+          step.steps as readonly ExtensionScriptStep[],
+          depth + 1,
+          new Set(variables),
+          loopBindings,
+          new Map(variableTypes),
+        );
+        if (forEachError) {
+          return forEachError;
+        }
+        break;
+      }
+      case "define":
+        if (!isStepVariableName(step.name) || variables.has(step.name)) {
+          return `Invalid variable name at index ${index}`;
+        }
+        {
+          const valueError = validateAssignmentValue(
+            step.value,
+            `${index}.value`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (valueError) {
+            return valueError;
+          }
+        }
+        variables.add(step.name);
+        variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+        break;
+      case "set":
+        if (!isStepVariableName(step.name)) {
+          return `Invalid variable name at index ${index}`;
+        }
+        if (!variables.has(step.name)) {
+          return `Unknown step variable at index ${index}: ${step.name}`;
+        }
+        {
+          const valueError = validateAssignmentValue(
+            step.value,
+            `${index}.value`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (valueError) {
+            return valueError;
+          }
+        }
+        variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+        break;
+      case "for": {
+        if (
+          !isStepVariableName(step.variable) ||
+          !Object.hasOwn(step, "from") ||
+          !Object.hasOwn(step, "to") ||
+          !Array.isArray(step.steps)
+        ) {
+          return `Invalid for loop at index ${index}`;
+        }
+        const fromError = validateAssignmentValue(
+          step.from,
+          `${index}.from`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("number"),
+        );
+        if (fromError) {
+          return fromError;
+        }
+        const toError = validateAssignmentValue(
+          step.to,
+          `${index}.to`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("number"),
+        );
+        if (toError) {
+          return toError;
+        }
+        if (step.step !== undefined) {
+          const stepError = validateAssignmentValue(
+            step.step,
+            `${index}.step`,
+            variables,
+            bindings,
+            variableTypes,
+            stepPrimitiveType("number"),
+          );
+          if (stepError) {
+            return stepError;
+          }
+        }
+        const loopVariables = new Set(variables);
+        loopVariables.add(step.variable);
+        const loopVariableTypes = new Map(variableTypes);
+        loopVariableTypes.set(step.variable, stepPrimitiveType("number"));
+        const forError = validateStepList(
+          step.steps,
+          depth + 1,
+          loopVariables,
+          new Map(bindings),
+          loopVariableTypes,
+        );
+        if (forError) {
+          return forError;
+        }
+        break;
+      }
+      case "while": {
+        if (!Array.isArray(step.steps)) {
+          return `Invalid while loop at index ${index}`;
+        }
+        if (
+          step.maxIterations !== undefined &&
+          (!Number.isInteger(step.maxIterations) ||
+            step.maxIterations < 1 ||
+            step.maxIterations > MAX_LOOP_ITERATIONS)
+        ) {
+          return `Invalid while loop limit at index ${index}`;
+        }
+        const conditionError = validateAssignmentValue(
+          step.condition,
+          `${index}.condition`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("boolean"),
+        );
+        if (conditionError) {
+          return conditionError;
+        }
+        const whileError = validateStepList(
+          step.steps,
+          depth + 1,
+          new Set(variables),
+          new Map(bindings),
+          new Map(variableTypes),
+        );
+        if (whileError) {
+          return whileError;
+        }
+        break;
+      }
+      default:
+        return `Unsupported step operation at index ${index}`;
+    }
+  }
+  return null;
+}
+
+function writableReceiver(
+  value: unknown,
+  variables: ReadonlyMap<string, StepValueType>,
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events">,
+): boolean {
+  if (!isRecord(value) || typeof value.kind !== "string") {
+    return false;
+  }
+  const inferred = inferStepValueType(value, variables, bindings);
+  return (
+    isArrayStepValueType(inferred) ||
+    getStepExpressionCapabilities(value, variables, bindings).writable
+  );
+}
+
+/** Validate the structural and scope rules shared by every writable target. */
+export function validateAssignableExpression(
+  value: unknown,
+  path: string,
+  variables: ReadonlySet<string> = new Set(),
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events"> = new Map(),
+  variableTypes: ReadonlyMap<string, StepValueType> = new Map(),
+): string | null {
+  if (!isRecord(value) || (value.kind !== "member" && value.kind !== "index")) {
+    return `Invalid assignment target at ${path}`;
+  }
+  if (!getStepExpressionCapabilities(value, variableTypes, bindings).writable) {
+    return `Expression at ${path} is not writable`;
+  }
+  if (value.kind === "member") {
+    if (typeof value.name !== "string" || value.name.length === 0) {
+      return `Invalid assignment member at ${path}`;
+    }
+    if (!writableReceiver(value.receiver, variableTypes, bindings)) {
+      return `Assignment member receiver is not writable at ${path}`;
+    }
+    if (value.extension !== undefined) {
+      const field = expressionRegistry.field(value.extension as ExpressionRegistrationRef);
+      if (!field) {
+        return `Unknown Extension member at ${path}`;
+      }
+      if (field.writable === false && field.write === undefined) {
+        return `Read-only Extension member at ${path}`;
+      }
+      const receiverObject = knownReceiverObject(value.receiver, variableTypes, bindings);
+      if (receiverObject !== undefined && receiverObject !== field.object) {
+        return `Extension member ${value.name} expects a ${field.object} receiver at ${path}`;
+      }
+    } else {
+      const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
+      const receiverObject = stepArrayElement(receiverType);
+      if (receiverObject !== undefined && receiverObject !== "lines") {
+        const fields = ASSIGNABLE_STEP_FIELDS[receiverObject] as readonly string[];
+        if (!fields.includes(value.name)) {
+          return `Invalid assignment member at ${path}`;
+        }
+      }
+    }
+    return validateAssignmentValue(
+      value.receiver,
+      `${path}.receiver`,
+      variables,
+      bindings,
+      variableTypes,
+    );
+  }
+  if (!writableReceiver(value.receiver, variableTypes, bindings)) {
+    return `Assignment index receiver is not writable at ${path}`;
+  }
+  const receiverError = validateAssignmentValue(
+    value.receiver,
+    `${path}.receiver`,
+    variables,
+    bindings,
+    variableTypes,
+  );
+  return (
+    receiverError ??
+    validateAssignmentValue(value.index, `${path}.index`, variables, bindings, variableTypes)
+  );
+}
+
+/** Validate one expression and then enforce the expectation of its owning slot. */
+function validateAssignmentValue(
+  value: unknown,
+  path: string,
+  variables: ReadonlySet<string> = new Set(),
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events"> = new Map(),
+  variableTypes: ReadonlyMap<string, StepValueType> = new Map(),
+  expected?: StepValueExpectation,
+): string | null {
+  const shapeError = validateAssignmentValueShape(value, path, variables, bindings, variableTypes);
+  if (shapeError) {
+    return shapeError;
+  }
+  if (
+    expected !== undefined &&
+    !stepValueTypeMatches(inferStepValueType(value, variableTypes, bindings), expected)
+  ) {
+    const expectationName = stepValueExpectationName(expected);
+    const article = /^[aeiou]/u.test(expectationName) ? "an" : "a";
+    return `Expression at ${path} must produce ${article} ${expectationName}`;
+  }
+  return null;
+}
+
+/** Validate the structured expression tree without parsing or executing source text. */
+function validateAssignmentValueShape(
+  value: unknown,
+  path: string,
+  variables: ReadonlySet<string> = new Set(),
+  bindings: ReadonlyMap<string, "lines" | "notes" | "events"> = new Map(),
+  variableTypes: ReadonlyMap<string, StepValueType> = new Map(),
+): string | null {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, child] of value.entries()) {
+      const error = validateAssignmentValue(
+        child,
+        `${path}[${index}]`,
+        variables,
+        bindings,
+        variableTypes,
+      );
+      if (error) {
+        return error;
+      }
+    }
+    return null;
+  }
+  if (!isRecord(value) || typeof value.kind !== "string") {
+    return `Invalid assignment expression at ${path}`;
+  }
+  switch (value.kind) {
+    case "binding":
+      return isStepBindingName(value.name) &&
+        (value.object === "lines" || value.object === "notes" || value.object === "events") &&
+        bindings.get(value.name) === value.object
+        ? null
+        : `Unknown assignment binding at ${path}`;
+    case "object":
+      return (value.object === "lines" || value.object === "notes" || value.object === "events") &&
+        isChartObjectId(value.id)
+        ? null
+        : `Invalid chart object reference at ${path}`;
+    case "metadata":
+      return null;
+    case "field":
+      if (typeof value.field !== "string" || value.field.length === 0) {
+        return `Invalid field expression at ${path}`;
+      }
+      if (value.reference === undefined) {
+        return `Field expressions need an explicit binding or object at ${path}`;
+      }
+      if (!isRecord(value.reference) || typeof value.reference.kind !== "string") {
+        return `Invalid field reference at ${path}`;
+      }
+      if (value.extension) {
+        const field = expressionRegistry.field(value.extension as ExpressionRegistrationRef);
+        if (
+          !field ||
+          (value.reference.kind !== "binding" && value.reference.kind !== "object") ||
+          field.object !== value.reference.object ||
+          field.name !== value.field
+        ) {
+          return `Unknown Extension field at ${path}`;
+        }
+      }
+      if (value.reference.kind === "metadata") {
+        return null;
+      }
+      if (value.reference.kind === "binding") {
+        return isStepBindingName(value.reference.name) &&
+          (value.reference.object === "lines" ||
+            value.reference.object === "notes" ||
+            value.reference.object === "events") &&
+          bindings.get(value.reference.name) === value.reference.object
+          ? null
+          : `Unknown assignment binding at ${path}`;
+      }
+      return value.reference.kind === "object" &&
+        typeof value.reference.object === "string" &&
+        ["lines", "notes", "events"].includes(value.reference.object) &&
+        isChartObjectId(value.reference.id)
+        ? null
+        : `Invalid field reference at ${path}`;
+    case "member":
+      if (typeof value.name !== "string" || value.name.length === 0) {
+        return `Invalid member expression at ${path}`;
+      }
+      {
+        const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
+        if (
+          receiverType.kind === "object" &&
+          (receiverType.name === "selection" || receiverType.name === "chart") &&
+          !["lines", "notes", "events"].includes(value.name)
+        ) {
+          return `Unknown ${receiverType.name} property at ${path}`;
+        }
+      }
+      if (value.extension !== undefined) {
+        const field = expressionRegistry.field(value.extension as ExpressionRegistrationRef);
+        if (!field || field.name !== value.name) {
+          return `Unknown Extension member at ${path}`;
+        }
+        const receiverObject = knownReceiverObject(value.receiver, variableTypes, bindings);
+        if (receiverObject !== undefined && receiverObject !== field.object) {
+          return `Extension member ${value.name} expects a ${field.object} receiver at ${path}`;
+        }
+      } else {
+        const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
+        const receiverObject = stepArrayElement(receiverType);
+        if (receiverObject !== undefined && receiverObject !== "lines") {
+          const fields = ASSIGNABLE_STEP_FIELDS[receiverObject] as readonly string[];
+          if (!fields.includes(value.name)) {
+            return `Invalid assignment member at ${path}`;
+          }
+        }
+      }
+      return validateAssignmentValue(
+        value.receiver,
+        `${path}.receiver`,
+        variables,
+        bindings,
+        variableTypes,
+      );
+    case "index":
+      return (
+        validateAssignmentValue(
+          value.receiver,
+          `${path}.receiver`,
+          variables,
+          bindings,
+          variableTypes,
+        ) ??
+        validateAssignmentValue(value.index, `${path}.index`, variables, bindings, variableTypes)
+      );
+    case "binary": {
+      const operators = new Set([
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "modulo",
+        "equal",
+        "notEqual",
+        "less",
+        "lessOrEqual",
+        "greater",
+        "greaterOrEqual",
+        "and",
+        "or",
+      ]);
+      if (typeof value.operator !== "string" || !operators.has(value.operator)) {
+        return `Invalid binary operator at ${path}`;
+      }
+      return (
+        validateAssignmentValue(value.left, `${path}.left`, variables, bindings, variableTypes) ??
+        validateAssignmentValue(value.right, `${path}.right`, variables, bindings, variableTypes)
+      );
+    }
+    case "unary": {
+      const operators = new Set(["negate", "not"]);
+      if (typeof value.operator !== "string" || !operators.has(value.operator)) {
+        return `Invalid unary operator at ${path}`;
+      }
+      return validateAssignmentValue(
+        value.value,
+        `${path}.value`,
+        variables,
+        bindings,
+        variableTypes,
+      );
+    }
+    case "selection":
+      return Object.keys(value).every((key) => key === "kind")
+        ? null
+        : `Unsupported assignment expression at ${path}`;
+    case "chart": {
+      if (
+        !Object.keys(value).every((key) => ["kind", "judgeLine", "layer", "type"].includes(key))
+      ) {
+        return `Unsupported assignment expression at ${path}`;
+      }
+      if (value.judgeLine !== undefined) {
+        const error = validateAssignmentValue(
+          value.judgeLine,
+          `${path}.judgeLine`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (error) {
+          return error;
+        }
+      }
+      if (value.layer !== undefined) {
+        const error = validateAssignmentValue(
+          value.layer,
+          `${path}.layer`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (error) {
+          return error;
+        }
+      }
+      return typeof value.type === "undefined" ||
+        typeof value.type === "string" ||
+        Number.isSafeInteger(value.type)
+        ? null
+        : `Invalid chart query type at ${path}`;
+    }
+    case "method": {
+      const builtin =
+        isStepCollectionMethod(String(value.method)) || isStepStringMethod(String(value.method));
+      if (
+        !builtin &&
+        (!value.extension ||
+          !expressionRegistry.method(value.extension as ExpressionRegistrationRef))
+      ) {
+        return `Invalid collection method at ${path}`;
+      }
+      if (
+        value.extension &&
+        !expressionRegistry.method(value.extension as ExpressionRegistrationRef)
+      ) {
+        return `Unknown Extension method at ${path}`;
+      }
+      const receiver = stepMethodReceiver(value as unknown as StepMethodExpression);
+      if (receiver === undefined) {
+        return `Method ${String(value.method)} needs a receiver at ${path}`;
+      }
+      const receiverObject = knownReceiverObject(receiver, variableTypes, bindings);
+      const receiverType = inferStepValueType(receiver, variableTypes, bindings);
+      const isDynamicReceiver = isUnknownStepValueType(receiverType) || receiverType.kind === "any";
+      const isStringReceiver = receiverType.kind === "primitive" && receiverType.name === "string";
+      if (isStepStringMethod(String(value.method))) {
+        if (!isStringReceiver && !isDynamicReceiver) {
+          return `String method ${String(value.method)} needs a string receiver at ${path}`;
+        }
+      } else if (receiverObject === undefined && !isDynamicReceiver) {
+        return `Collection method ${String(value.method)} needs an array receiver at ${path}`;
+      }
+      const registeredMethod = value.extension
+        ? expressionRegistry.method(value.extension as ExpressionRegistrationRef)
+        : undefined;
+      if (
+        registeredMethod &&
+        registeredMethod.receiver !== "collection" &&
+        receiverObject !== undefined &&
+        registeredMethod.receiver !== receiverObject
+      ) {
+        return `Extension method ${registeredMethod.name} expects a ${registeredMethod.receiver} receiver at ${path}`;
+      }
+      const collectionError = validateAssignmentValue(
+        receiver,
+        `${path}.receiver`,
+        variables,
+        bindings,
+        variableTypes,
+        isStepStringMethod(String(value.method)) ? stepPrimitiveType("string") : { kind: "array" },
+      );
+      if (collectionError) {
+        return collectionError;
+      }
+      if (value.args !== undefined) {
+        if (!Array.isArray(value.args)) {
+          return `Method arguments must be an array at ${path}`;
+        }
+        for (const [index, argument] of value.args.entries()) {
+          const error = validateAssignmentValue(
+            argument,
+            `${path}.args[${index}]`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (error) {
+            return error;
+          }
+        }
+      }
+      return isStepStringMethod(String(value.method)) ||
+        value.method === "count" ||
+        value.extension !== undefined ||
+        typeof value.field === "string"
+        ? null
+        : `Collection method ${value.method} needs a field at ${path}`;
+    }
+    case "conditional":
+      return (
+        validateAssignmentValue(
+          value.condition,
+          `${path}.condition`,
+          variables,
+          bindings,
+          variableTypes,
+          stepPrimitiveType("boolean"),
+        ) ??
+        validateAssignmentValue(
+          value.whenTrue,
+          `${path}.whenTrue`,
+          variables,
+          bindings,
+          variableTypes,
+        ) ??
+        validateAssignmentValue(
+          value.whenFalse,
+          `${path}.whenFalse`,
+          variables,
+          bindings,
+          variableTypes,
+        )
+      );
+    case "beatOffset":
+      return Number.isFinite(value.numerator) &&
+        (value.denominator === "lineCount" ||
+          (Number.isFinite(value.denominator) && value.denominator !== 0))
+        ? validateAssignmentValue(value.value, `${path}.value`, variables, bindings, variableTypes)
+        : `Invalid beat offset expression at ${path}`;
+    case "variable":
+      if (!isStepVariableName(value.name)) {
+        return `Invalid variable reference at ${path}`;
+      }
+      return variables.has(value.name) ? null : `Unknown step variable at ${path}: ${value.name}`;
+    case "inlineVariable":
+      return expressionRegistry.inlineVariable(value.extension as ExpressionRegistrationRef)
+        ? null
+        : `Unknown Extension inline variable at ${path}`;
+    default:
+      return `Unsupported assignment expression at ${path}`;
+  }
+}
+/** Keep loop bindings inside the expression language, never inside JavaScript. */
+function isStepBindingName(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(value);
+}
+
+/** Keep named variables distinct from host-provided pseudo objects. */
+function isStepVariableName(value: unknown): value is string {
+  return (
+    isStepBindingName(value) && !new Set(["self", "selection", "metadata", "params"]).has(value)
+  );
+}
+
+/** Escape a string using the script language's own string literal rules. */
+export function escapeStepString(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("\n", "\\n")
+    .replaceAll("\r", "\\r")
+    .replaceAll("\t", "\\t");
 }

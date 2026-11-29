@@ -1,0 +1,387 @@
+/**
+ * Flow-graph rendering: node visuals, insertion slots, blocks, lists, and the palette.
+ *
+ * These render the shape of a program and the places a drop can land. They take
+ * layout and selection as inputs and never compute them, so the graph's pointer
+ * state has exactly one owner.
+ */
+
+import { type ReactNode } from "react";
+import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
+
+import { displayHexColor } from "../../../../../core/utils/colors.ts";
+import { inferStepValueType, stepValueTypeMatches } from "../../../../../core/extensions/steps.ts";
+
+import type {
+  AssignStep,
+  ExtensionScriptStep,
+  StepAssignmentValue,
+  StepCondition,
+  StepScopeInfo,
+} from "../../../../../core/extensions/steps.ts";
+import { Button } from "../../../../../design/components/button/Button.tsx";
+
+import { useTranslation } from "../../../../../i18n/react.ts";
+
+import type { DragGhostPosition } from "./scriptEditorTypes.ts";
+import { assignmentVariable } from "./scriptEditorOperations.tsx";
+import { ExpressionPreview } from "./scriptNodeEditors.tsx";
+export function conditionSummary(condition: StepCondition, tRaw: (key: string) => string): string {
+  const entity = tRaw(
+    condition.kind === "lines"
+      ? "workspace.scripts.studio.entity.lines"
+      : condition.kind === "notes"
+        ? "workspace.scripts.studio.entity.notes"
+        : "workspace.scripts.studio.entity.events",
+  );
+  const countComparison =
+    condition.test === "count"
+      ? ` ${tRaw(`workspace.scripts.studio.condition.operator.${condition.operator ?? "greater"}`)} ${expressionToSource(condition.value ?? 0)}`
+      : "";
+  return `${tRaw(`workspace.scripts.studio.condition.source.${condition.source}`)} · ${entity} · ${tRaw(`workspace.scripts.studio.condition.test.${condition.test}`)}${countComparison}`;
+}
+
+/** Format an RGBA literal as a CSS-compatible hexadecimal color for the flow summary. */
+export function colorHex(value: StepAssignmentValue): string | null {
+  if (typeof value === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(value)) {
+    return value.toUpperCase();
+  }
+  if (!Array.isArray(value) || (value.length !== 3 && value.length !== 4)) {
+    return null;
+  }
+  const channels = value.map((channel) => Number(channel));
+  if (channels.some((channel) => !Number.isFinite(channel))) {
+    return null;
+  }
+  return `#${channels
+    .map((channel) =>
+      Math.max(0, Math.min(255, Math.round(channel)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`.toUpperCase();
+}
+
+export function assignmentNodeSummary(
+  step: AssignStep,
+  tRaw: (key: string) => string,
+  targetInvalid: boolean,
+  valueInvalid: boolean,
+): ReactNode {
+  const targetExpression = step.target;
+  const variable = assignmentVariable(step);
+  const targetName = targetExpression?.kind === "member" ? targetExpression.name : undefined;
+  const colorValue = targetName === "color" ? colorHex(step.value) : null;
+  const colorLabel = colorValue ? displayHexColor(colorValue) : null;
+  return (
+    <>
+      <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
+      <span aria-hidden="true">{"\u00a0"}</span>
+      <span
+        className={`redux-script-assignment-expression redux-script-assignment-expression-target${targetInvalid ? " is-scope-invalid" : ""}`}
+        data-expression-anchor="target"
+      >
+        {targetExpression ? (
+          <ExpressionPreview
+            value={targetExpression as unknown as StepAssignmentValue}
+            variable={variable}
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
+        ) : (
+          <span className="redux-script-summary-muted">?</span>
+        )}
+      </span>
+      <span>
+        {"\u00a0"}
+        {tRaw("workspace.scripts.studio.assign.propertyTo")}
+        {"\u00a0"}
+      </span>
+      <span
+        className={`redux-script-assignment-expression redux-script-assignment-expression-value${valueInvalid ? " is-scope-invalid" : ""}`}
+        data-expression-anchor="value"
+      >
+        {colorLabel && colorValue ? (
+          <span className="redux-script-color-value" translate="no">
+            <code className="redux-script-syntax">{colorLabel}</code>
+            <span
+              className="redux-script-color-preview"
+              style={{ backgroundColor: colorValue }}
+              aria-hidden="true"
+            />
+          </span>
+        ) : (
+          <ExpressionPreview
+            value={step.value}
+            variable={variable}
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
+        )}
+      </span>
+    </>
+  );
+}
+
+/** Resolve the compact display label for a for-each collection source. */
+export function forEachSourceLabel(step: Extract<ExtensionScriptStep, { op: "forEach" }>): string {
+  return expressionToSource(step.source);
+}
+
+/** Render the complete for-each summary as one step-level click surface. */
+export function forEachSourceIsInvalid(
+  step: Extract<ExtensionScriptStep, { op: "forEach" }>,
+  scope: StepScopeInfo | undefined,
+): boolean {
+  if (!scope) {
+    return false;
+  }
+  const bindingTypes = new Map(
+    scope.bindings.map((binding) => [binding.name, binding.object] as const),
+  );
+  return !stepValueTypeMatches(inferStepValueType(step.source, scope.variableTypes, bindingTypes), {
+    kind: "array",
+  });
+}
+
+export function forEachSummary(
+  step: Extract<ExtensionScriptStep, { op: "forEach" }>,
+  tRaw: (key: string) => string,
+  sourceInvalid = false,
+): ReactNode {
+  const sourceLabel = forEachSourceLabel(step);
+  return (
+    <>
+      <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
+      <code
+        className="redux-script-for-each-token redux-script-code-label"
+        data-expression-anchor="binding"
+        translate="no"
+      >
+        {step.binding}
+      </code>
+      <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
+      <code
+        className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
+        data-expression-anchor="source"
+        aria-invalid={sourceInvalid}
+        title={
+          sourceInvalid
+            ? tRaw("workspace.scripts.studio.expression.forEachSourceInvalid")
+            : undefined
+        }
+      >
+        {sourceLabel}
+      </code>
+    </>
+  );
+}
+
+export function nodeSummary(
+  step: ExtensionScriptStep,
+  tRaw: (key: string) => string,
+  scopeInvalid = false,
+  expressionTypeInvalid = false,
+): ReactNode {
+  // Captured before the switch below narrows `step` to never, so the fallback keeps
+  // naming an operation a future step grows without waiting for an exhaustive branch.
+  const unknownOp: string = step.op;
+  if (step.op === "assign") {
+    const targetExpression = step.target;
+    const variable = assignmentVariable(step);
+    const targetName = targetExpression?.kind === "member" ? targetExpression.name : undefined;
+    const colorValue = targetName === "color" ? colorHex(step.value) : null;
+    const colorLabel = colorValue ? displayHexColor(colorValue) : null;
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
+        <span aria-hidden="true">{"\u00a0"}</span>
+        <span
+          className={`redux-script-semantic-target${scopeInvalid ? " is-scope-invalid" : ""}`}
+          translate="no"
+        >
+          {targetExpression ? (
+            <ExpressionPreview
+              value={targetExpression as unknown as StepAssignmentValue}
+              variable={variable}
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            />
+          ) : (
+            "?"
+          )}
+        </span>
+        <span>
+          {"\u00a0"}
+          {tRaw("workspace.scripts.studio.assign.propertyTo")}
+          {"\u00a0"}
+        </span>
+        {colorLabel && colorValue ? (
+          <span className="redux-script-color-value" translate="no">
+            <code className="redux-script-syntax">{colorLabel}</code>
+            <span
+              className="redux-script-color-preview"
+              style={{ backgroundColor: colorValue }}
+              aria-hidden="true"
+            />
+          </span>
+        ) : (
+          <code className="redux-script-syntax" translate="no">
+            <ExpressionPreview
+              value={step.value}
+              variable={variable}
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            />
+          </code>
+        )}
+      </>
+    );
+  }
+  if (step.op === "if") {
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.node.if")}</span>
+        <span className="redux-script-summary-muted">{conditionSummary(step.condition, tRaw)}</span>
+      </>
+    );
+  }
+  if (step.op === "repeat") {
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.node.repeat")}</span>
+        <code className="redux-script-code-label">{String(step.count)}</code>
+        <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
+      </>
+    );
+  }
+  if (step.op === "forEach") {
+    return forEachSummary(step, tRaw, expressionTypeInvalid);
+  }
+  if (step.op === "notice") {
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.node.notice")}</span>
+        <code className="redux-script-code-label">
+          {typeof step.message === "string" ? step.message : step.message.key}
+        </code>
+      </>
+    );
+  }
+  if (step.op === "define" || step.op === "set") {
+    return (
+      <>
+        <span>
+          {step.op === "define"
+            ? tRaw("workspace.scripts.studio.node.defineVariable")
+            : tRaw("workspace.scripts.studio.node.setVariable")}
+        </span>
+        <code className="redux-script-code-label" translate="no">
+          {step.name} = {expressionToSource(step.value)}
+        </code>
+      </>
+    );
+  }
+  if (step.op === "for") {
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.node.for")}</span>
+        <code className="redux-script-code-label" translate="no">
+          {step.variable} = {expressionToSource(step.from)}…{expressionToSource(step.to)}
+        </code>
+      </>
+    );
+  }
+  if (step.op === "while") {
+    return (
+      <>
+        <span>{tRaw("workspace.scripts.studio.node.while")}</span>
+        <code className="redux-script-code-label" translate="no">
+          {expressionToSource(step.condition)}
+        </code>
+      </>
+    );
+  }
+  if (step.op === "create" || step.op === "update" || step.op === "delete") {
+    return (
+      <>
+        <span>{tRaw(`workspace.scripts.studio.action.${step.op}`)}</span>
+        <code className="redux-script-code-label">
+          {tRaw(`workspace.scripts.studio.entity.${step.object}`)}
+        </code>
+        {step.op === "create" ? (
+          <>
+            <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
+            <code className="redux-script-code-label">{step.binding}</code>
+          </>
+        ) : null}
+        {step.op === "update" && step.fields.length > 0 ? (
+          <>
+            <span>{tRaw("workspace.scripts.studio.crud.fieldSuffix")}</span>
+            <code className="redux-script-code-label">
+              {step.fields.map((entry) => entry.field).join(", ")}
+            </code>
+          </>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <span>{tRaw(`workspace.scripts.studio.operation.${unknownOp}`)}</span>
+      <span className="redux-script-summary-muted">
+        {tRaw(`workspace.scripts.studio.operation.${unknownOp}`)}
+      </span>
+    </>
+  );
+}
+
+/** Render the translucent preview that follows the pointer during a native step drag. */
+export function ScriptDragGhost({
+  step,
+  width,
+  position,
+}: {
+  step: ExtensionScriptStep;
+  width: number;
+  position: DragGhostPosition | null;
+}) {
+  const { tRaw } = useTranslation();
+  return (
+    <div
+      className="redux-script-drag-overlay redux-script-drag-ghost"
+      data-script-drag-ghost
+      aria-hidden="true"
+      style={{
+        width: `${width}px`,
+        transform: position ? `translate3d(${position.x}px, ${position.y}px, 0)` : undefined,
+      }}
+    >
+      <StepVisual step={step} tRaw={tRaw} />
+    </div>
+  );
+}
+
+/** Render the shared compact card used by both a live step and its drag ghost. */
+export function StepVisual({
+  step,
+  tRaw,
+  scopeInvalid = false,
+  className = "",
+}: {
+  step: ExtensionScriptStep;
+  tRaw: (key: string) => string;
+  scopeInvalid?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`redux-script-block ${className}${scopeInvalid ? " is-scope-invalid" : ""}`}
+      data-step-visual-root="true"
+    >
+      <Button variant="plain" className="redux-script-flow-node">
+        {nodeSummary(step, tRaw, scopeInvalid)}
+      </Button>
+    </div>
+  );
+}

@@ -3,7 +3,7 @@
  * Resolves, validates, installs, and live-loads Extensions from GitHub.
  *
  * Package text is fetched through the host WebView and validated with the same
- * manifest rules as discovery before the native host writes the managed folder.
+ * manifest rules as discovery before the active host stores and loads the package.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { BUILD_APP_VERSION } from "../../core/platform/buildInfo.ts";
@@ -28,6 +28,7 @@ import type {
 } from "../../core/extensions/extensionContract.ts";
 import { resolveExtensionText, type ExtensionTranslations } from "../../core/extensions/i18n.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
+import { clearExtensionReview } from "./extensionReview.ts";
 import { assetDigest, extensionFingerprint } from "./extensionTrust.ts";
 import {
   isSafeAssetPath,
@@ -35,11 +36,13 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSET_TOTAL_BYTES,
 } from "../../core/extensions/assets.ts";
+import { readZip } from "../../core/utils/zip.ts";
 import {
   clearPackagedExtensionRemoval,
   getExtensionStartupState,
   refreshPackagedExtensions,
 } from "./extensionLoader.ts";
+import { deleteWebExtensionPackage, putWebExtensionPackage } from "./webExtensionStore.ts";
 
 const GITHUB_API = "https://api.github.com";
 const RAW_HOST = "https://raw.githubusercontent.com";
@@ -126,13 +129,13 @@ export interface ResolvedExtensionPackage {
 export async function installResolvedExtension(
   resolved: ResolvedExtensionPackage,
 ): Promise<{ enabled: boolean }> {
-  ensureDesktop();
+  const desktop = isDesktopHost();
   if (getExtensionStartupState().safeMode) {
     throw new ExtensionInstallFailure({
       code: "safeMode",
       phase: "load",
-      message: "Extension installation is disabled while Extension safe mode is active.",
-      hint: "Restart without the safe-mode flag and resolve the last startup failure first.",
+      message: "Extension installation is disabled while all Extensions are disabled.",
+      hint: "Restart normally and resolve the last startup failure first.",
       source: resolved.source.canonicalUrl,
     });
   }
@@ -185,20 +188,52 @@ export async function installResolvedExtension(
     contents: file.text ?? "",
     ...(file.base64 === undefined ? {} : { base64: file.base64 }),
   }));
-  try {
-    await invoke<string>("install_extension", {
-      id: resolved.manifest.id,
-      files,
-      source: resolved.source.canonicalUrl,
-    });
-  } catch (error) {
-    throw asExtensionInstallFailure(error, {
-      code: "writeFailed",
-      phase: "persist",
-      message: `Unable to write Extension ${resolved.manifest.id} into the managed package folder.`,
-      source: resolved.source.canonicalUrl,
-      hint: "Check that the application data folder is writable.",
-    });
+  const storedFiles = resolved.files.map((file) => ({
+    path: file.path,
+    ...(file.text === undefined ? {} : { text: file.text }),
+    ...(file.base64 === undefined ? {} : { base64: file.base64 }),
+    ...(file.bytes === undefined ? {} : { bytes: file.bytes }),
+  }));
+  if (desktop) {
+    try {
+      await invoke<string>("install_extension", {
+        id: resolved.manifest.id,
+        files,
+        source: resolved.source.canonicalUrl,
+      });
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to write Extension ${resolved.manifest.id} into the managed package folder.`,
+        source: resolved.source.canonicalUrl,
+        hint: "Check that the application data folder is writable.",
+      });
+    }
+  } else {
+    try {
+      await putWebExtensionPackage({
+        id: resolved.manifest.id,
+        source: resolved.source.canonicalUrl,
+        commit: resolved.commit,
+        manifest: resolved.manifest,
+        manifestText: resolved.manifestText,
+        i18nPath: resolved.i18nPath,
+        i18nText: resolved.i18nText,
+        entryPath: resolved.entryPath,
+        entryText: resolved.entryText,
+        fingerprint: resolved.fingerprint,
+        files: storedFiles,
+      });
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to persist Extension ${resolved.manifest.id} in browser storage.`,
+        source: resolved.source.canonicalUrl,
+        hint: "Allow browser storage for this site and try again.",
+      });
+    }
   }
   clearPackagedExtensionRemoval(resolved.manifest.id);
   await refreshPackagedExtensions([resolved.manifest.id]);
@@ -243,6 +278,31 @@ export async function installResolvedExtension(
 
 /** Delete a managed package and remove its live runtime record and saved state. */
 export async function removeInstalledExtension(id: string): Promise<void> {
+  if (!isDesktopHost()) {
+    const unloaded = extensionRuntime.uninstall(id);
+    if (!unloaded.ok && unloaded.code !== "notLoaded") {
+      throw new ExtensionInstallFailure({
+        code: "removeFailed",
+        phase: "load",
+        message: `Extension ${id} is still in use and was not removed.`,
+        detail: `${unloaded.code ?? "unknown"}: ${unloaded.reason}`,
+        hint: "Disable or remove an Extension that depends on this package first.",
+      });
+    }
+    try {
+      await deleteWebExtensionPackage(id);
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to remove Extension ${id} from browser storage.`,
+        hint: "Allow browser storage for this site and try again.",
+      });
+    }
+    clearPackagedExtensionRemoval(id);
+    clearExtensionReview(id);
+    return;
+  }
   ensureDesktop();
   const unloaded = extensionRuntime.uninstall(id);
   if (!unloaded.ok && unloaded.code !== "notLoaded") {
@@ -364,7 +424,6 @@ export async function loadMarketplaceCatalog(url: string): Promise<MarketplaceCa
 export async function resolveGitHubExtension(
   input: string | GitHubPackageSource,
 ): Promise<ResolvedExtensionPackage> {
-  ensureDesktop();
   if (typeof input !== "string") {
     return resolveSource(input);
   }
@@ -406,6 +465,67 @@ export async function resolveLocalExtension(path: string): Promise<ResolvedExten
     });
   }
   return reviewLocalPackage(path, payload);
+}
+
+/** Read a browser-selected ZIP without granting the package filesystem access. */
+export async function resolveLocalExtensionFile(file: File): Promise<ResolvedExtensionPackage> {
+  if (!file.name.trim()) {
+    throw new ExtensionInstallFailure({
+      code: "unknown",
+      phase: "input",
+      message: "Choose an Extension ZIP.",
+    });
+  }
+  let entries: Map<string, Uint8Array>;
+  try {
+    entries = await readZip(new Uint8Array(await file.arrayBuffer()), {
+      maxEntries: 512,
+      maxTotalBytes: MAX_ENTRY_BYTES + MAX_I18N_BYTES + MAX_MANIFEST_BYTES + MAX_ASSET_TOTAL_BYTES,
+      maxEntryBytes: Math.max(MAX_ENTRY_BYTES, MAX_ASSET_BYTES),
+    });
+  } catch (error) {
+    throw asExtensionInstallFailure(error, {
+      code: "packageFileInvalid",
+      phase: "resolve",
+      message: "Unable to read the local Extension ZIP.",
+      source: file.name,
+    });
+  }
+  const manifestPaths = entries.has("manifest.json")
+    ? ["manifest.json"]
+    : [...entries.keys()].filter((path) => path.endsWith("/manifest.json"));
+  if (manifestPaths.length === 0) {
+    throw new ExtensionInstallFailure({
+      code: "manifestMissing",
+      phase: "resolve",
+      message: "The local package has no manifest.json.",
+      source: file.name,
+    });
+  }
+  if (manifestPaths.length > 1) {
+    throw new ExtensionInstallFailure({
+      code: "manifestMultiple",
+      phase: "resolve",
+      message: "The local ZIP contains multiple Extension packages.",
+      detail: manifestPaths.join(", "),
+      source: file.name,
+    });
+  }
+  const manifestPath = manifestPaths[0];
+  const prefix = manifestPath.slice(0, -"manifest.json".length);
+  const payload: LocalExtensionPackage = {
+    files: [...entries].flatMap(([path, bytes]) => {
+      if (prefix && !path.startsWith(prefix)) {
+        return [];
+      }
+      const relative = prefix ? path.slice(prefix.length) : path;
+      if (!relative) {
+        return [];
+      }
+      return [{ path: relative, base64: bytesToBase64(bytes), bytes: bytes.byteLength }];
+    }),
+  };
+  return reviewLocalPackage(file.name, payload);
 }
 
 /** Resolve a local package payload into validated, reviewable bytes. */
@@ -731,7 +851,7 @@ async function resolveSource(source: GitHubPackageSource): Promise<ResolvedExten
 
 /** Reject non-desktop hosts before any network or filesystem work. */
 function ensureDesktop(): void {
-  if (!("__TAURI_INTERNALS__" in window)) {
+  if (!isDesktopHost()) {
     throw new ExtensionInstallFailure({
       code: "desktopOnly",
       phase: "input",
@@ -739,6 +859,11 @@ function ensureDesktop(): void {
       hint: "Run the packaged desktop build; the browser preview can discover packages but cannot write them.",
     });
   }
+}
+
+/** Identify the desktop adapter without importing native APIs into browser code. */
+function isDesktopHost(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 /** Picks the package's manifest path from the tree, rejecting ambiguous repositories. */

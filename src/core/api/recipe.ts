@@ -1,27 +1,31 @@
 /**
  * Owns the detached recipe-plan lifecycle exposed to packages.
  *
- * A plan is a host-side `StepsPlan` produced by the same planner that runs a
- * declarative script. The package receives counts and ids, never the detached
- * chart. Plans are owner-scoped and applying one consumes it once.
+ * A recipe is one chart transaction request, optionally carrying parameter
+ * references. Planning it runs the transaction kernel against a detached chart and
+ * keeps the result host-side; the package receives counts and ids, never the chart.
+ * Plans are owner-scoped and applying one consumes it once.
  */
 import { chartFingerprint } from "../edit/document/chartRevision.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
-import { applySteps, planSteps, type ExtensionScriptStep } from "../extensions/steps.ts";
+import { planChartTransaction } from "../extensions/compiler/transactionPlan.ts";
+import { applyProgram } from "../extensions/compiler/runtime.ts";
 import { cancelRecipePlan, storeRecipePlan, takeRecipePlan } from "../extensions/recipePlans.ts";
 import type { ParamValue } from "../extensions/scriptUi.ts";
+import type { ChartTransactionRequest } from "../edit/transaction/contract.ts";
 import type { Chart } from "../global/chart/chart.ts";
 import type { ChartObjectId } from "../global/chart/identity.ts";
 import type { TransactionIssue } from "../edit/transaction/contract.ts";
 import type { ApiAvailability, ApiResult } from "./contract.ts";
 import { availabilityFor, unavailableResult } from "./support.ts";
 
-/** One parameter map accepted by a declarative step plan. */
+/** One parameter map accepted by a declarative recipe plan. */
 export type RecipeParameterValues = Readonly<Record<string, ParamValue>>;
 
 /** A request to plan, but not commit, one declarative recipe. */
 export interface RecipePlanRequest {
-  readonly steps: readonly ExtensionScriptStep[];
+  /** One chart transaction, whose leaves may be parameter references. */
+  readonly request: ChartTransactionRequest;
   readonly params?: RecipeParameterValues;
   /** Reject when the chart no longer matches this revision. */
   readonly chartFingerprint?: string | null;
@@ -74,7 +78,7 @@ function validRequest(value: unknown): value is RecipePlanRequest {
     return false;
   }
   const request = value as Record<string, unknown>;
-  if (!Array.isArray(request.steps) || request.steps.length === 0) {
+  if (!request.request || typeof request.request !== "object" || Array.isArray(request.request)) {
     return false;
   }
   if (
@@ -114,7 +118,8 @@ function planRecipe(owner: string, request: unknown): ApiResult<RecipePlanSummar
       error: { code: "stale_read", message: "The chart changed before the recipe was planned" },
     };
   }
-  const planned = planSteps(session, request.steps, request.params ?? {});
+  const params = request.params ?? {};
+  const planned = planChartTransaction(session, request.request, { params });
   if (!planned.ok) {
     return {
       ok: true,
@@ -129,7 +134,9 @@ function planRecipe(owner: string, request: unknown): ApiResult<RecipePlanSummar
     };
   }
   const label = request.label?.trim() || "Recipe";
-  const planId = storeRecipePlan(owner, planned.plan, label, request.params ?? {});
+  // Store the request, not the resolved one: replaying a plan must not depend on a
+  // parameter map the caller could have changed since it was planned.
+  const planId = storeRecipePlan(owner, planned.plan, label, params);
   return {
     ok: true,
     value: {
@@ -163,7 +170,7 @@ function applyRecipe(owner: string, planId: string): ApiResult<RecipeApplyResult
   if (!session) {
     return unavailableResult("No editor recipe runtime connected");
   }
-  const applied = applySteps(session, entry.plan, entry.label, {
+  const applied = applyProgram(session, entry.plan, entry.label, {
     recipe: {
       id: entry.id,
       name: entry.label,

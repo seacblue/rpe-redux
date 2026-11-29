@@ -1093,6 +1093,39 @@
                 return makeDisposer(localId);
               },
             },
+            expressions: {
+              register(definition) {
+                const localId = `expression:${nextId++}`;
+                const methodIds = {};
+                for (const method of definition.methods ?? []) {
+                  if (typeof method.evaluate !== "function") {
+                    throw new Error(`Expression method evaluator is not callable: ${method.id}`);
+                  }
+                  methodIds[method.id] = registerCallback(method.evaluate);
+                }
+                const inlineVariableIds = {};
+                for (const variable of definition.inlineVariables ?? []) {
+                  if (typeof variable.evaluate !== "function") {
+                    throw new Error(
+                      `Expression inline variable evaluator is not callable: ${variable.id}`,
+                    );
+                  }
+                  inlineVariableIds[variable.id] = registerCallback(variable.evaluate);
+                }
+                void rpc("expressions.register", [
+                  localId,
+                  {
+                    fields: definition.fields,
+                    methods: (definition.methods ?? []).map(({ evaluate, ...method }) => method),
+                    inlineVariables: (definition.inlineVariables ?? []).map(
+                      ({ evaluate, ...variable }) => variable,
+                    ),
+                  },
+                  { methods: methodIds, inlineVariables: inlineVariableIds },
+                ]).catch((error) => fail(error, "expressions.register"));
+                return makeDisposer(localId);
+              },
+            },
             settings: makeStore("settings"),
             storage: makeJsonStore(makeStore("storage")),
             timers,

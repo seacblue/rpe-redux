@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- discovery, package parsing, and live refresh share one host loader. */
 /**
- * Loads Extension modules from the desktop host.
+ * Loads Extension modules from the active host.
  *
  * Packaged roots and external directories arrive as source text and are handed
  * to the iframe sandbox; this loader never imports package code into the host.
@@ -67,6 +67,7 @@ import {
   markExtensionRemoved,
   packageContentIdentity,
 } from "./extensionReconciliation.ts";
+import { listWebExtensionPackages, type StoredWebExtensionFile } from "./webExtensionStore.ts";
 
 /** A package discovered in one of the desktop host's Extension roots. */
 interface PackagedExtension {
@@ -482,6 +483,68 @@ function nativeAssetResolver(
   };
 }
 
+/** Read one persisted browser asset without exposing package bytes to the host UI. */
+function webAssetResolver(
+  manifest: TrustedExtensionManifest,
+  files: readonly StoredWebExtensionFile[],
+): ExtensionAssetResolver | undefined {
+  const names = manifestAssetNames(manifest);
+  if (!names.length) {
+    return undefined;
+  }
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const cache = new Map<string, Promise<Uint8Array>>();
+  let totalBytes = 0;
+  const read = (name: string): Promise<Uint8Array> => {
+    const relative = manifestAssetPath(manifest, name);
+    if (!relative) {
+      return Promise.reject(new Error(`Unknown Extension asset: ${name}`));
+    }
+    const cached = cache.get(relative);
+    if (cached) {
+      return cached;
+    }
+    const file = byPath.get(relative);
+    if (!file) {
+      return Promise.reject(new Error(`Extension asset is missing: ${relative}`));
+    }
+    const pending = Promise.resolve().then(() => {
+      const bytes =
+        file.base64 === undefined
+          ? new TextEncoder().encode(file.text ?? "")
+          : Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+      if (
+        bytes.byteLength > MAX_ASSET_BYTES ||
+        totalBytes + bytes.byteLength > MAX_ASSET_TOTAL_BYTES
+      ) {
+        throw new Error(`Extension asset is too large: ${relative}`);
+      }
+      totalBytes += bytes.byteLength;
+      return bytes;
+    });
+    cache.set(relative, pending);
+    return pending;
+  };
+  return {
+    names,
+    read,
+    async url(name: string) {
+      const relative = manifestAssetPath(manifest, name);
+      if (!relative) {
+        throw new Error(`Unknown Extension asset: ${name}`);
+      }
+      return assetDataUrl(relative, await read(name));
+    },
+    async info(name: string) {
+      const relative = manifestAssetPath(manifest, name);
+      if (!relative) {
+        throw new Error(`Unknown Extension asset: ${name}`);
+      }
+      return packageAssetInfo(manifest, name, relative, await read(name));
+    },
+  };
+}
+
 /** Hash every asset resolved by one package resolver. */
 async function resolverDigest(
   resolver: ExtensionAssetResolver | undefined,
@@ -787,6 +850,108 @@ async function loadPortableExtensions(
   }
 }
 
+/** Register packages persisted by the browser host and restore their consented state. */
+async function loadWebExtensions(
+  skipExisting = false,
+  forceIds: readonly string[] = [],
+): Promise<void> {
+  const packages = await listWebExtensionPackages();
+  const present = new Set(packages.map((packaged) => packaged.id));
+  for (const snapshot of extensionRuntime.list()) {
+    if (snapshot.source !== "installed" || present.has(snapshot.manifest.id)) {
+      continue;
+    }
+    extensionRuntime.suspendDependents(
+      snapshot.manifest.id,
+      `Dependency ${snapshot.manifest.id} is missing from browser storage`,
+    );
+    const unloaded = extensionRuntime.unload(snapshot.manifest.id);
+    if (unloaded.ok) {
+      clearExtensionReview(snapshot.manifest.id);
+      extensionContent.forget(snapshot.manifest.id);
+    }
+  }
+  for (const packaged of packages) {
+    try {
+      const manifest = packaged.manifest as TrustedExtensionManifest;
+      const assets = webAssetResolver(manifest, packaged.files);
+      const assetsDigest = await resolverDigest(assets);
+      const identity = packageContentIdentity(manifest, packaged.i18nText, assetsDigest);
+      const existing = extensionRuntime.list().find((entry) => entry.manifest.id === packaged.id);
+      const removed = isExtensionRemoved(preferences, packaged.id, identity);
+      const action = extensionContent.reconcile(packaged.id, identity, {
+        existing: existing !== undefined,
+        userManaged: existing?.source === "installed",
+        skipExisting,
+        force: forceIds.includes(packaged.id),
+        removed,
+      });
+      if (action === "skip") {
+        continue;
+      }
+      if (action === "reload" && existing) {
+        extensionRuntime.suspendDependents(packaged.id);
+        const unloaded = extensionRuntime.unload(packaged.id);
+        if (!unloaded.ok) {
+          console.error("[redux.extensions] unable to reload browser Extension", unloaded);
+          continue;
+        }
+        clearExtensionReview(packaged.id);
+        extensionContent.forget(packaged.id);
+      }
+      if (removed) {
+        continue;
+      }
+      const i18nValue =
+        packaged.i18nText === null
+          ? undefined
+          : (JSON.parse(packaged.i18nText) as SandboxedExtensionSource["translations"]);
+      await registerReview(manifest, "installed", packaged.source, packaged.fingerprint, [
+        { path: "manifest.json", text: packaged.manifestText },
+        ...(packaged.i18nPath === null || packaged.i18nText === null
+          ? []
+          : [{ path: packaged.i18nPath, text: packaged.i18nText }]),
+        ...(packaged.entryPath === null || packaged.entryText === null
+          ? []
+          : [{ path: packaged.entryPath, text: packaged.entryText }]),
+      ]);
+      const result = extensionRuntime.loadManifest(
+        withPackageTranslations(manifest, i18nValue),
+        packaged.entryText === null
+          ? undefined
+          : async () => ({
+              source: packaged.entryText ?? "",
+              translations: i18nValue,
+              assets,
+            }),
+        {
+          fingerprint: packaged.fingerprint,
+          source: "installed",
+          sourceLabel: packaged.source,
+          verifiedBuiltin: false,
+        },
+      );
+      if (!result.ok) {
+        recordStartupFailure(
+          caughtStartupFailure(manifest.id, manifest.name, manifest.version, result.reason),
+        );
+        continue;
+      }
+      extensionContent.remember(packaged.id, identity);
+    } catch (error) {
+      recordStartupFailure(
+        caughtStartupFailure(
+          packaged.id,
+          packaged.manifest.name,
+          packaged.manifest.version,
+          errorMessage(error),
+        ),
+      );
+      console.error(`[redux.extensions] unable to load browser Extension ${packaged.id}`, error);
+    }
+  }
+}
+
 /** Advances past whitespace and JavaScript comments. */
 function skipTrivia(source: string, start: number): number {
   let index = start;
@@ -1046,12 +1211,16 @@ export async function loadPackagedExtensions(): Promise<void> {
           await loadPortableExtensions(false, [], false);
         } else {
           await loadBundledExtensions(false);
+          await loadWebExtensions(false, []);
         }
       } catch (error) {
-        console.error("Unable to register Extension metadata in safe mode", error);
+        console.error(
+          "Unable to register Extension metadata while all Extensions are disabled",
+          error,
+        );
       }
       console.warn(
-        "[redux.extensions] safe mode: Extension metadata only; no Extension code was evaluated",
+        "[redux.extensions] all Extensions disabled: metadata only; no Extension code was evaluated",
       );
       return;
     }
@@ -1070,6 +1239,7 @@ export async function loadPackagedExtensions(): Promise<void> {
         await loadPortableExtensions();
       } else {
         await loadBundledExtensions();
+        await loadWebExtensions();
       }
       for (const result of await extensionRuntime.restorePersisted()) {
         recordStartupResult(result);
@@ -1097,13 +1267,18 @@ let refreshPromise: Promise<void> | null = null;
  * is best-effort: a malformed package logs and leaves the current set alone.
  */
 export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
-  if (!isTauri() || startupState.safeMode || startupPassActive || !startupComplete) {
+  if (startupState.safeMode || startupPassActive || !startupComplete) {
     return Promise.resolve();
   }
   if (refreshPromise) {
     return refreshPromise;
   }
   refreshPromise = (async () => {
+    if (!isTauri()) {
+      await loadWebExtensions(true, forceIds);
+      await extensionRuntime.restorePersisted();
+      return;
+    }
     const packages = await invoke<PackagedExtension[]>("list_extensions");
     const present = new Set(packages.map((entry) => entry.id));
     for (const snapshot of extensionRuntime.list()) {

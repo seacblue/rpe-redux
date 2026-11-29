@@ -41,11 +41,11 @@ const disposeTool = registerInspectorTool({
 const disposeDivider = registerSidebarDivider({
   kind: "divider",
   id: "code-cell.divider",
-  order: 92,
+  order: 102,
 });
 const disposeSidebar = registerInspectorSidebar({
   id: "code-cell",
-  order: 95,
+  order: 105,
   panelId: "code-cell",
   icon: "bot",
   label: "editorPanels.aiActivity.title",

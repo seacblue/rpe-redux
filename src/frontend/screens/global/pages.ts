@@ -7,3 +7,4 @@
 import "./sections/timing/page.tsx";
 import "./sections/lines/page.tsx";
 import "./sections/assets/page.tsx";
+import "./sections/macroRecorder/page.tsx";

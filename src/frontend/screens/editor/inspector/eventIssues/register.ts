@@ -22,7 +22,7 @@ const disposePanel = registerInspectorPanel({
 });
 const disposeSidebar = registerInspectorSidebar({
   id: "issues",
-  order: 85,
+  order: 90,
   panelId: "issues",
   icon: "shield",
   label: "chrome.pane.issues",

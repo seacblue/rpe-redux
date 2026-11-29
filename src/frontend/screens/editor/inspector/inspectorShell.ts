@@ -13,6 +13,7 @@ import { toolbar } from "../../../../core/shell/registries/toolbar.ts";
 import { registerSidebarItem } from "../../../../core/shell/registries/sidebar.ts";
 import type { SidebarItem } from "../../../../core/shell/registries/sidebar.ts";
 import { openPane } from "./controller.ts";
+import { closeWorkspaceMode } from "../workspace/container/workspaceModes.ts";
 import { getEditorVisibility } from "../../../../core/edit/state/visibility.ts";
 import type { ValueCell } from "../../../../core/state/values.ts";
 
@@ -62,6 +63,10 @@ export function registerInspectorSidebar(definition: InspectorSidebarDefinition)
       badgeTone: definition.badgeTone,
     },
     onActivate: () => {
+      // A rail click must leave any expanded workspace before selecting the new pane.
+      // Otherwise the mode surface keeps covering the inspector and the click appears
+      // to do nothing even though the active pane changed underneath it.
+      closeWorkspaceMode();
       openPane(definition.panelId);
     },
   };
@@ -82,6 +87,7 @@ export function registerInspectorTool(definition: InspectorToolDefinition): () =
     // The panel's primary control is the sidebar button, so no toolbar row draws it.
     toolbar: false,
     run: () => {
+      closeWorkspaceMode();
       openPane(definition.panelId);
     },
     enabled: () => {

@@ -23,10 +23,26 @@ const sidebarSource = read("frontend/chrome/sidebar/Sidebar.tsx");
 const modeActionsSource = read(
   "frontend/screens/editor/workspace/container/workspaceModeActions.ts",
 );
+const inspectorShellSource = read("frontend/screens/editor/inspector/inspectorShell.ts");
 const iconSourcesSource = readFileSync(
   new URL("../../../../scripts/iconSources.mjs", import.meta.url),
   "utf8",
 );
+
+test("rail and toolbar pane routes leave an expanded mode before opening", () => {
+  assert.match(
+    inspectorShellSource,
+    /import \{ closeWorkspaceMode \} from "\.\.\/workspace\/container\/workspaceModes\.ts";/u,
+  );
+  assert.match(
+    inspectorShellSource,
+    /onActivate: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);/u,
+  );
+  assert.match(
+    inspectorShellSource,
+    /run: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);/u,
+  );
+});
 
 test("an expanded mode is the mounted page, not a second page copy", () => {
   // The frame shows the pane the mode names and never mounts a studio surface.

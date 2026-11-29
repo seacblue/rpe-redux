@@ -33,7 +33,7 @@ Extension 在独立的 iframe 沙箱中运行，用于添加快捷键、工具�
   i18n.json
 ```
 
-带 `entry` 的包是可执行代码；没有 `entry` 的 manifest 是 data-only 包。内置包位于 `src/assets/extensions/`，外部包从配置的资源目录发现。包内路径保持相对路径。一个包可以注册任意数量的脚本，代码包和数据型包都一样。从 GitHub、插件市场或本地文件夹/ZIP 安装的包写入 `user-data/extensions/`，来源显示为 `installed`；移除时会删除该目录。
+带 `entry` 的包是可执行代码；没有 `entry` 的 manifest 是 data-only 包。内置包位于 `src/assets/extensions/`，桌面外部包从配置的资源目录发现，网页版外部包保存在浏览器的 Extension 包存储中。包内路径保持相对路径。一个包可以注册任意数量的脚本，代码包和数据型包都一样。从 GitHub、插件市场或本地文件夹/ZIP 安装的包来源显示为 `installed`；桌面端移除时会删除托管目录，网页版移除时会删除浏览器存储记录。
 
 ## Manifest
 
@@ -55,7 +55,7 @@ Extension 在独立的 iframe 沙箱中运行，用于添加快捷键、工具�
 
 **从 Github 安装**用于粘贴仓库链接；**选择 ZIP**位于它左侧，也会走同一个审阅流程。安装弹窗只保留 Github 链接输入框，不再提供选择文件夹按钮。原生宿主只读取 manifest、声明的 entry/i18n 和声明的资源；ZIP 不会解压到磁盘。本地包同样写入托管安装目录，之后更新仍需重新审阅和指纹确认；直接放入 portable 扩展目录的文件夹仍可被扫描发现。
 
-检查包时只读取 `manifest.json`、声明的 `entry` 以及声明或约定的 `i18n.json`。审阅对话框会显示包名、作者、描述、版本、宿主版本范围、能力、来源提交和文件列表。确认后，宿主把完全相同的字节写入 `user-data/extensions/<id>`，并在不重启的情况下启用。安装失败会返回稳定错误码和失败阶段（`input`、`marketplace`、`resolve`、`download`、`validate`、`persist`、 `load` 或 `enable`），同时显示请求 URL、HTTP 状态、技术细节、底层原因和恢复建议。检查和安装只在桌面应用中可用，浏览器预览无法读取仓库或写入托管目录。
+检查包时只读取 `manifest.json`、声明的 `entry` 以及声明或约定的 `i18n.json`。审阅对话框会显示包名、作者、描述、版本、宿主版本范围、能力、来源提交和文件列表。确认后，桌面宿主把完全相同的字节写入 `user-data/extensions/<id>`，网页版写入浏览器 Extension 包存储，并在不重启的情况下启用。安装失败会返回稳定错误码和失败阶段（`input`、`marketplace`、`resolve`、`download`、`validate`、`persist`、 `load` 或 `enable`），同时显示请求 URL、HTTP 状态、技术细节、底层原因和恢复建议。GitHub 包两端都支持检查和安装；桌面端支持本地文件夹，网页版通过文件选择器接收 ZIP。
 
 ## 插件市场
 
@@ -142,6 +142,8 @@ Capability 检查作用在 iframe 与宿主之间的每次桥接调用上。ifra
 
 代码包通过入口里的 `context.scripts.register` 注册任意数量的脚本。脚本收到声明过的异步 handle 上下文：`api.chart`、`api.document`、`api.selection`、 `api.playback`、`api.settings`、`api.preview`、 `api.layout` 以及 Extension UI helper。所有桥接调用都返回 Promise。包级 `events` 订阅和公开 `hooks` 位于 context 上；沙箱不提供宿主 DOM `listeners`。上下文不会暴露编辑器 session、timeline、canvas 或 React state。
 
+拥有 `scripts` capability 的 Extension 也可以调用 `context.expressions.register`。它可以按声明式值类型注册带命名空间的谱面字段、集合方法和内联变量；方法与内联变量会收到受限的求值上下文，也可以返回 Promise。持久化引用保存 owner 和注册 id，因此不同 Extension 可以使用相同的显示名称。卸载 owner 时只移除运行时注册，AST 引用仍然保留；受影响的脚本会显示为无效，并在 owner 重新加载前禁止应用或执行。
+
 声明 `hooks` capability 的扩展可以发布和调用带命名空间的 Hook。每个 Hook 都要发布字段 schema，宿主会在调用前以及每个处理器返回后检查必填字段和基础类型。Hook 名称必须使用提供者扩展 id 作为命名空间；处理器先按 priority 从高到低执行，同优先级按注册顺序执行。处理器返回的 JSON 对象会浅合并到载荷，返回 `{ cancel: true }` 会停止后续处理并设置 `result.cancelled`。未知名称、非法载荷、取消、超时和处理器错误都会返回稳定的 `PublicHookError` code；扩展禁用或卸载时，注册会随激活生命周期自动移除。
 
 ### Provider 数据与 epoch
@@ -182,14 +184,28 @@ const off = context.services.onDataChange("example.summary", (next) => {
 
 数据型包和脚本定义可以使用以下步骤操作：
 
-| 操作          | 契约                                                 |
-| ------------- | ---------------------------------------------------- |
-| `batch`       | 按声明的参数对 `notes` 或 `events` 执行 multi-edit。 |
-| `transaction` | 通过事务所有者应用一个 `ChartTransactionRequest`。   |
-| `select`      | 从前面的步骤中选择 `original` 或 `changed` 对象。    |
-| `notice`      | 发出一条本地化通知。                                 |
+| 操作 | 契约 |
+| --- | --- |
+| `notice` | 发出一条本地化通知。 |
+| `if` | 根据选择集或谱面对象进行分支；`test: "count"` 可比较选择集大小。 |
+| `repeat` | 在宿主限制内重复执行嵌套步骤。 |
+| `forEach` | 遍历稳定的 `selection.lines`、`selection.notes` 或 `selection.events`，并把当前对象绑定到声明的变量。 |
+| `assign` | 用宿主求值的表达式，通过事务内核写入公开音符或事件字段。 |
+| `define` / `set` | 定义或更新声明式变量。 |
+| `for` / `while` | 执行带宿主上限的数值循环或条件循环。 |
+| `create` | 用填好的记录添加一个音符或事件，并把宿主分配的 id 绑定为具名句柄。需要 `chart.write`；字段读取谱面时另需 `chart.read`。 |
+| `update` | 按 id 句柄修改一个音符或事件。需要 `chart.write`；句柄或字段读取谱面时另需 `chart.read`。 |
+| `delete` | 按 id 句柄删除一个音符或事件。需要 `chart.write`。 |
 
 步骤值可以是字面量、校验过的参数引用（`{ "parameter": "name" }` 或 `{ "expression": "..." }`）、数组或记录。没有任意代码步骤。
+
+一次运行本身就是一批、一次事务和一次选择变更，所以脚本不能分别要求它们。要求这些能力的步骤会在脚本注册时按名字被拒绝，而不是被近似执行；需要这类工作流时，请用 `run(context)` 脚本里的公开 `api.transaction` 请求。
+
+对象用 id 寻址，id 就是句柄：读取音符、事件或判定线上的 `id` 就得到它，`create` 绑定它刚拿到的 id。`create` 的记录必须写出所属判定线（`lineId`），事件还必须写出轨道（`eventType`，可选 `layer`）；同时要填满宿主必需的字段——音符是 `type`、`startTime`、`endTime` 和 `positionX`，事件是 `startTime` 和 `endTime`。`update` 可以填任何可修改字段，但不能填寻址字段。不属于该族的字段名会被报出，而不是静默写入。
+
+谱面 metadata 是带类型的记录，不是步骤：读 `metadata.composer`，给 `metadata.composer` 赋值就是通过同一个事务写入。判定线对脚本只读。文档之外的 metadata 键会被报出，拼错的键不会变成新的谱面属性。
+
+字段表达式必须显式写出来源：`forEach` 通过 `binding` 把稳定选择数组中的当前判定线、音符或事件暴露给循环体；字段读取和写入都引用这个变量。不会保存数组下标。协议没有隐式的 `self` 对象；编辑器会把循环体显示在节点下方并缩进，执行时仍然是有限的 Step 程序。
 
 ## 叠加层与声明式面板
 
@@ -395,11 +411,11 @@ if (lines.ok && lines.value.length > 0) {
 
 iframe 沙箱是运行时边界；启用确认仍是本地信任决定，因为包仍可调用它声明过的全部 capability。正式构建不会把宿主 facade 暴露给沙箱，桥接只返回纯数据：布局读取返回矩形和标签，不会暴露 DOM 节点或输入值。内置包与外部包使用同一套沙箱。
 
-## 安全模式
+## 关闭所有扩展后启动
 
-安全模式会在本次启动中跳过所有扩展代码。宿主仍会注册 manifest 并读取包内文本，但不会执行入口，也不会自动启用内置包，因此“设置 → 扩展”仍然可用，可以停用或移除导致上次启动失败的扩展。
+关闭所有扩展后启动会在本次启动中跳过所有扩展代码。宿主仍会注册 manifest 并读取包内文本，但不会执行入口，也不会自动启用内置包，因此“设置 → 扩展”仍然可用，可以停用或移除导致上次启动失败的扩展。
 
-启动 URL 使用 `extensions=off`（或旧写法 `mods=off`）、桌面宿主带 `--extensions-off` 启动、看门狗发现上次激活没有完成，或用户在启动失败界面选择“以安全模式启动”时，都会进入安全模式。最后一种请求只生效一次，并在下次启动读取后清除，之后的正常启动会恢复扩展加载。
+启动 URL 使用 `extensions=off`（或旧写法 `mods=off`）、桌面宿主带 `--extensions-off` 启动、看门狗发现上次激活没有完成，或用户在启动失败界面选择“关闭所有扩展后启动”时，都会关闭所有扩展。最后一种请求只生效一次，并在下次启动读取后清除，之后的正常启动会恢复扩展加载。
 
 ## 预览几何
 
