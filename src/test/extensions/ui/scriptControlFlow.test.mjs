@@ -444,6 +444,28 @@ test("scope analysis follows lexical bindings and declarations", () => {
     { name: "note", object: "notes" },
   ]);
   assert.deepEqual(chartMethodScopes.get(chartMethodInner)?.issues, []);
+
+  const fieldShapedContextInner = assign(
+    "notes",
+    "positionX",
+    0,
+    { kind: "binding", name: "note", object: "notes" },
+  );
+  const fieldShapedContextLoop = {
+    op: "forEach",
+    source: {
+      kind: "field",
+      field: "notes",
+      reference: { kind: "object", object: "chart", id: "" },
+    },
+    binding: "note",
+    steps: [fieldShapedContextInner],
+  };
+  const fieldShapedContextScopes = analyzeStepScopes([fieldShapedContextLoop]);
+  assert.deepEqual(fieldShapedContextScopes.get(fieldShapedContextInner)?.bindings, [
+    { name: "note", object: "notes" },
+  ]);
+  assert.deepEqual(fieldShapedContextScopes.get(fieldShapedContextInner)?.issues, []);
   assert.equal(scopes.get(outsideBinding)?.issues[0]?.name, "selectedNote");
   assert.deepEqual(scopes.get(loopVariable.steps[0])?.variables, ["index"]);
   assert.deepEqual(scopes.get(loopVariable.steps[0])?.issues, []);

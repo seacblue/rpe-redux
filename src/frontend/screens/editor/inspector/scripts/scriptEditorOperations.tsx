@@ -1027,9 +1027,12 @@ export function scopeAtInsertionTarget(
         new Map([...bindings].map(([name, binding]) => [name, binding.object] as const)),
       );
       const object = isArrayStepValueType(sourceType) ? stepArrayElement(sourceType) : undefined;
-      if (object !== undefined) {
-        bindings.set(owner.binding, { name: owner.binding, object });
-      }
+      // A loop declaration owns its binding even while its source is an
+      // incomplete draft. Source validity must not erase the body's lexical scope.
+      bindings.set(owner.binding, {
+        name: owner.binding,
+        object: object ?? (owner.binding === "event" ? "events" : "notes"),
+      });
     } else if (owner.op === "for") {
       variables.add(owner.variable);
     }

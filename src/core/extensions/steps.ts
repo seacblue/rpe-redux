@@ -541,12 +541,21 @@ export function inferStepValueType(
         return registeredValueType(registered.valueType, registered.collectionObject);
       }
       const object = reference?.object;
+      const fieldName = typeof value.field === "string" ? value.field : "";
+      // The editor can still emit a field-shaped context member while a draft is
+      // being edited (for example chart.notes). Preserve its collection type so
+      // forEach introduces the loop binding before validating the body.
+      if (
+        (fieldName === "lines" || fieldName === "notes" || fieldName === "events") &&
+        (reference?.kind === "object" || reference?.kind === "selection" || reference?.kind === "chart")
+      ) {
+        return { kind: "array", element: fieldName };
+      }
       if (
         (object === "notes" || object === "events") &&
-        typeof value.field === "string" &&
-        Object.hasOwn(ASSIGNABLE_STEP_FIELD_TYPES[object], value.field)
+        Object.hasOwn(ASSIGNABLE_STEP_FIELD_TYPES[object], fieldName)
       ) {
-        return builtInFieldValueType(object, value.field);
+        return builtInFieldValueType(object, fieldName);
       }
       return stepPrimitiveType("value");
     }
@@ -1228,6 +1237,27 @@ function collectStepScopeValues(
   }
 }
 
+/** Recover the declared collection family for a loop binding from its source syntax. */
+function loopBindingObject(value: unknown): "lines" | "notes" | "events" {
+  if (isRecord(value)) {
+    const field = typeof value.field === "string" ? value.field : undefined;
+    if (field === "lines" || field === "notes" || field === "events") {
+      return field;
+    }
+    const method = typeof value.method === "string" ? value.method : undefined;
+    if (method === "lines" || method === "notes" || method === "events") {
+      return method;
+    }
+    if (value.kind === "member") {
+      const name = typeof value.name === "string" ? value.name : undefined;
+      if (name === "lines" || name === "notes" || name === "events") {
+        return name;
+      }
+    }
+  }
+  return "notes";
+}
+
 /** Analyze every step against the same lexical scope rules used by validation. */
 export function analyzeStepScopes(
   steps: readonly ExtensionScriptStep[],
@@ -1263,9 +1293,11 @@ export function analyzeStepScopes(
       } else if (step.op === "forEach") {
         const loopBindings = new Map(bindings);
         const sourceType = inferStepValueType(step.source, variableTypes, bindings);
-        if (isArrayStepValueType(sourceType) && stepArrayElement(sourceType) !== undefined) {
-          loopBindings.set(step.binding, stepArrayElement(sourceType)!);
-        }
+        // The binding is introduced by the forEach declaration itself.  Do not
+        // make lexical visibility depend on whether a draft source currently
+        // has a usable inferred array type; source validity is a separate issue.
+        const element = isArrayStepValueType(sourceType) ? stepArrayElement(sourceType) : undefined;
+        loopBindings.set(step.binding, element ?? loopBindingObject(step.source));
         visit(step.steps, variables, loopBindings, variableTypes);
       } else if (step.op === "for") {
         const loopVariables = new Set(variables);
