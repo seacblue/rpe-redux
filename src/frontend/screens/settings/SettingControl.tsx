@@ -165,6 +165,7 @@ export function SettingControl({
   onCommitValue,
   onOpenCategory,
   describedBy,
+  ariaLabel,
 }: {
   field: SettingDefinition;
   /** The owning row already evaluated its dependency conditions. */
@@ -172,6 +173,7 @@ export function SettingControl({
   onCommitValue(field: SettingDefinition, value: SettingValue): void;
   onOpenCategory(category: string): void;
   describedBy?: string;
+  ariaLabel?: string;
 }) {
   const { t } = useTranslation();
   const value = useSetting<SettingValue>(field.key, field.default ?? "");
@@ -250,6 +252,7 @@ export function SettingControl({
           options={options}
           onChange={commit}
           describedBy={describedBy}
+          ariaLabel={ariaLabel}
           disabled={!enabled}
         />
       );

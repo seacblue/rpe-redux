@@ -668,3 +668,65 @@
   background: var(--surface-raised);
   color: var(--foreground);
 }
+
+// Numeric step settings share one row: the label names the property and the two
+// compact controls edit the inner and outer button increments independently.
+.redux-setting-pair .redux-field-control {
+  justify-content: flex-start;
+}
+
+.redux-setting-pair-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-setting-pair-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-setting-pair-headings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--settings-control-width, 320px));
+  column-gap: var(--space-5);
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.redux-setting-pair-heading-columns {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.redux-setting-pair-heading-columns > span {
+  min-width: 0;
+  width: 100%;
+  text-align: right;
+}
+
+.redux-setting-pair-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-setting-pair-input > .redux-setting-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-setting-pair-input > .redux-setting-reset {
+  flex: 0 0 var(--control-height-compact);
+}
