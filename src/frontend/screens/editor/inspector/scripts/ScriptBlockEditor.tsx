@@ -1022,8 +1022,8 @@ export function ScriptBlockEditor({
       publishFlowInteraction({
         kind: "insert",
         surface: "editor",
-        source: nextStep.kind,
-        target: `${insertionTarget.pathPrefix.join(".")}:${insertionTarget.index}`,
+        source: nextStep.op,
+        target: `${insertionTarget.listOwner ?? "root"}:${insertionTarget.index}`,
       });
       onChange?.(insertStepAtTarget(workingSteps, insertionTarget, nextStep, idForStep));
     } else if (activePath) {
