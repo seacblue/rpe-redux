@@ -6,7 +6,7 @@ import { NOISE_ACTIVE_EVENTS } from "../events/eventTracks.ts";
 export type EventValueFamily = "number" | "rgb" | "text" | "shader";
 
 /** Fields that operate on every event family without reading its endpoint value. */
-export const EVENT_COMMON_FIELDS = ["easing", "t1", "t2", "line", "linkgroup"] as const;
+export const EVENT_COMMON_FIELDS = ["easing", "bezier", "t1", "t2", "line", "linkgroup"] as const;
 
 /** Numeric endpoint fields available to ordinary number-valued event tracks. */
 export const EVENT_NUMBER_FIELDS = ["both", "start", "end"] as const;

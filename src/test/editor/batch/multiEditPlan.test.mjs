@@ -6,6 +6,7 @@ import { HOOK_TAIL_FIELD } from "../../../core/global/chart/chart.ts";
 import {
   EVENT_BATCH_FIELDS,
   noteBatchFields,
+  noteBatchFieldsFor,
   BATCH_OPERATIONS,
 } from "../../../core/edit/multiEdit/planVocabulary.ts";
 import { previewMultiEdit } from "../../../core/edit/multiEdit/plan.ts";
@@ -16,8 +17,36 @@ import { noteFields } from "../../../core/global/chart/noteFields.ts";
 test("event multi-edit omits duration and order and lists start before end", () => {
   assert.deepEqual(
     EVENT_BATCH_FIELDS.map(([key]) => key),
-    ["both", "start", "end", "red", "green", "blue", "easing", "t1", "t2", "line", "linkgroup"],
+    [
+      "both",
+      "start",
+      "end",
+      "red",
+      "green",
+      "blue",
+      "easing",
+      "bezier",
+      "t1",
+      "t2",
+      "line",
+      "linkgroup",
+    ],
   );
+});
+
+test("note channels without an editing switch stay available", () => {
+  const offered = noteBatchFieldsFor({ speed: false, alpha: false, hitSound: true }).map(
+    ([key]) => key,
+  );
+
+  // Position and both timing channels have no switch, so an unrelated
+  // note-properties setting cannot filter them out.
+  for (const key of ["x", "t1", "t2", "line", "judgeArea"]) {
+    assert.ok(offered.includes(key), `expected ${key} to be offered`);
+  }
+  assert.ok(!offered.includes("speed"));
+  assert.ok(!offered.includes("alpha"));
+  assert.ok(offered.includes("hitSound"));
 });
 
 test("batch labels resolve after the editor catalog is registered", () => {
@@ -303,4 +332,145 @@ test("a batch edit keeps a hooked event's pair pinned and caches a new tail", ()
   assert.equal(headEdit.changes[0].after.start, 15);
   assert.equal(headEdit.changes[0].after.end, 15);
   assert.equal(headEdit.changes[0].after[HOOK_TAIL_FIELD], 20);
+});
+
+/** A note-only snapshot on one line. */
+function noteSnapshot(notes) {
+  return {
+    chart: { judgeLineList: [{ notes, numOfNotes: notes.length }] },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "notes",
+    notes: notes.map((note, index) => ({ index, lineIndex: 0, note })),
+    events: [],
+  };
+}
+
+test("note batch edits can set the start and end beat", () => {
+  const tap = { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0 };
+  const hold = {
+    type: 2,
+    startTime: [1, 0, 1],
+    endTime: [2, 0, 1],
+    positionX: 1,
+  };
+  const snapshot = noteSnapshot([tap, hold]);
+
+  const startEdit = previewMultiEdit(snapshot, "notes", {
+    field: "t1",
+    operation: "To",
+    lower: "0:1/2",
+    upper: "0:1/2",
+  });
+  assert.deepEqual(startEdit.changes[0].after.startTime, fromNumber(0.5));
+  assert.deepEqual(startEdit.changes[0].after.endTime, fromNumber(0.5));
+  assert.deepEqual(startEdit.changes[1].after.startTime, fromNumber(0.5));
+
+  const endEdit = previewMultiEdit(snapshot, "notes", {
+    field: "t2",
+    operation: "To",
+    lower: "4",
+    upper: "4",
+  });
+  // A tap keeps its single beat: the end sets the one time it has.
+  assert.deepEqual(endEdit.changes[0].after.startTime, fromNumber(4));
+  assert.deepEqual(endEdit.changes[0].after.endTime, fromNumber(4));
+  // A hold moves only its end.
+  assert.deepEqual(endEdit.changes[1].after.startTime, fromNumber(1));
+  assert.deepEqual(endEdit.changes[1].after.endTime, fromNumber(4));
+});
+
+test("an event bezier batch writes one curve to every selected event", () => {
+  const first = {
+    startTime: [0, 0, 1],
+    endTime: [1, 0, 1],
+    start: 0,
+    end: 1,
+    easingType: 1,
+  };
+  const second = {
+    startTime: [1, 0, 1],
+    endTime: [2, 0, 1],
+    start: 1,
+    end: 2,
+    easingType: 2,
+  };
+  const snapshot = {
+    chart: {
+      judgeLineList: [{ eventLayers: [{ moveXEvents: [first, second] }] }],
+    },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [
+      { type: "moveXEvents", index: 0, lineIndex: 0, event: first },
+      { type: "moveXEvents", index: 1, lineIndex: 0, event: second },
+    ],
+  };
+
+  const result = previewMultiEdit(snapshot, "events", {
+    field: "bezier",
+    operation: "To",
+    bezierPoints: [0.2, 0, 0.8, 1],
+  });
+
+  assert.equal(result.changes.length, 2);
+  for (const change of result.changes) {
+    assert.equal(change.after.bezier, 1);
+    assert.deepEqual(change.after.bezierPoints, [0.2, 0, 0.8, 1]);
+  }
+  // Each event owns its array, so editing one result cannot alias the other.
+  result.changes[0].after.bezierPoints[0] = 0.9;
+  assert.deepEqual(result.changes[1].after.bezierPoints, [0.2, 0, 0.8, 1]);
+
+  // An unusable control-point set falls back to the identity curve.
+  const repaired = previewMultiEdit(snapshot, "events", {
+    field: "bezier",
+    operation: "To",
+    bezierPoints: [0, 0],
+  });
+  assert.deepEqual(repaired.changes[0].after.bezierPoints, [0, 0, 1, 1]);
+});
+
+test("a bezier batch is legal for every event value family", () => {
+  const colour = {
+    startTime: [0, 0, 1],
+    endTime: [1, 0, 1],
+    start: [255, 0, 0],
+    end: [0, 0, 255],
+    easingType: 1,
+  };
+  const snapshot = {
+    chart: { judgeLineList: [{ eventLayers: [{ colorEvents: [colour] }] }] },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [{ type: "colorEvents", index: 0, lineIndex: 0, event: colour }],
+  };
+
+  // A curve rewrites no endpoint value, so the field is common to every family
+  // and survives the event-type selection the panel now sends.
+  const result = previewMultiEdit(snapshot, "events", {
+    field: "bezier",
+    operation: "To",
+    eventTypes: ["colorEvents"],
+    bezierPoints: [0.1, 0, 0.9, 1],
+  });
+
+  assert.equal(result.changes.length, 1);
+  assert.equal(result.changes[0].after.bezier, 1);
+  assert.deepEqual(result.changes[0].after.bezierPoints, [0.1, 0, 0.9, 1]);
+});
+
+test("notes do not accept the bezier event field", () => {
+  const tap = { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0 };
+  assert.throws(() =>
+    previewMultiEdit(noteSnapshot([tap]), "notes", {
+      field: "bezier",
+      operation: "To",
+      bezierPoints: [0, 0, 1, 1],
+    }),
+  );
 });

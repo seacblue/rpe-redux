@@ -322,6 +322,7 @@ export default {
   "editor.commands.multiEdit.eventField.green": "Green, green channel",
   "editor.commands.multiEdit.eventField.blue": "Blue, blue channel",
   "editor.commands.multiEdit.eventField.easing": "Easing, easing",
+  "editor.commands.multiEdit.eventField.bezier": "Bezier, control points",
   "editor.commands.multiEdit.eventField.t1": "StartTime, start beat",
   "editor.commands.multiEdit.eventField.t2": "EndTime, end beat",
   "editor.commands.multiEdit.eventField.line": "Line, copy to line",

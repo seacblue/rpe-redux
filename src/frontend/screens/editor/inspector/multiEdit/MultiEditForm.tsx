@@ -17,15 +17,18 @@ import { SchemaControl } from "../../../../../design/components/field/SchemaCont
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
+import { BezierEditor } from "../../../../../design/components/easing/BezierEditor.tsx";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import { formatBeat, parseBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import {
   BATCH_OPERATIONS,
-  noteBatchFields,
+  EVENT_BEZIER_FIELD,
+  noteBatchFieldsFor,
   EVENT_BATCH_FIELDS,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { noteFields } from "../../../../../core/global/chart/noteFields.ts";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
+import { usableBezierPoints } from "../../sampling/samplingCurveModel.ts";
 import {
   defaultBatchParameters,
   type BatchParameters,
@@ -189,6 +192,7 @@ export function MultiEditForm({
     noteFields.getRevision.bind(noteFields),
   );
   const linkgroupEnabled = useEditingFeature("linkgroup");
+  const bezierEnabled = useEditingFeature("bezier");
   const noteSpeedEnabled = useEditingFeature("noteSpeed");
   const noteSizeEnabled = useEditingFeature("noteSize");
   const noteAlphaEnabled = useEditingFeature("noteAlpha");
@@ -235,7 +239,12 @@ export function MultiEditForm({
             ? eventTypesForSelection((next as Partial<MultiEditFormValues>).eventTypes ?? [])
             : eventTypesForSelection(availableEventTypes).slice(0, 1),
         } as MultiEditFormValues;
-        if (kind === "events" && !EVENT_BATCH_FIELDS.some(([key]) => key === value.field)) {
+        value.bezierPoints = usableBezierPoints(value.bezierPoints);
+        if (
+          kind === "events" &&
+          (!EVENT_BATCH_FIELDS.some(([key]) => key === value.field) ||
+            (value.field === EVENT_BEZIER_FIELD && !bezierEnabled))
+        ) {
           value.field = "both";
         }
         if (kind === "events" && value.eventTypes.length > 0) {
@@ -253,6 +262,11 @@ export function MultiEditForm({
           ) {
             value.lower = "";
           }
+        }
+        if (kind === "events" && value.field === EVENT_BEZIER_FIELD) {
+          // The field has one behavior, so a draft that kept a stale operation
+          // still loads as the curve write it now is.
+          value.operation = "To";
         }
         if (noiseActivation && !["t1", "t2"].includes(value.field)) {
           value.field = "t1";
@@ -293,7 +307,7 @@ export function MultiEditForm({
       },
       isPreviewEnabled: () => previewEnabled,
     }),
-    [values, previewEnabled, kind, noiseActivation, availableEventTypes, onChange],
+    [values, previewEnabled, kind, noiseActivation, availableEventTypes, bezierEnabled, onChange],
   );
   useLayoutEffect(() => onReady(handle), [handle, onReady]);
 
@@ -316,14 +330,23 @@ export function MultiEditForm({
     [noteFieldRevision],
   );
   const selectedEventFamily = kind === "events" ? eventFamilyForTypes(values.eventTypes) : null;
+  // A note channel is hidden only when its own switch is off; channels with no
+  // switch keep their place in the vocabulary. The Bezier field follows its own
+  // editing switch, like the event inspector's curve mode.
   const fields: readonly Option[] = (
     kind === "notes"
-      ? noteBatchFields().filter(([key]) => noteFieldsEnabled[key] ?? contributedFields.has(key))
+      ? noteBatchFieldsFor(noteFieldsEnabled)
       : EVENT_BATCH_FIELDS.filter(([key]) => {
           const familyAllowsField =
             values.eventTypes.length === 0 || isEventFieldAllowed(key, selectedEventFamily);
           const noiseAllowsField = noiseActivation ? ["t1", "t2"].includes(key) : true;
-          return familyAllowsField && noiseAllowsField && (key !== "linkgroup" || linkgroupEnabled);
+          const bezierAllowsField = key !== EVENT_BEZIER_FIELD || bezierEnabled;
+          return (
+            familyAllowsField &&
+            noiseAllowsField &&
+            bezierAllowsField &&
+            (key !== "linkgroup" || linkgroupEnabled)
+          );
         })
   ).map(
     ([key, label]) =>
@@ -334,13 +357,15 @@ export function MultiEditForm({
     !noiseActivation &&
     (values.eventTypes.length === 0 || !isEventFieldAllowed(values.field, selectedEventFamily));
   const selectedNoteField = kind === "notes" ? noteFields.findByField(values.field) : null;
+  // A whole curve is one value, so the field offers `To` only.
+  const curveField = kind === "events" && values.field === EVENT_BEZIER_FIELD;
   const operations = (
-    selectedNoteField?.kind === "select"
+    selectedNoteField?.kind === "select" || curveField
       ? BATCH_OPERATIONS.filter(([key]) => key === "To")
       : BATCH_OPERATIONS
   ).map(([key, label]) => [key, shortLabel(t(label))] as const);
   const contributedField = selectedNoteField !== null;
-  const beatBounds = kind === "events" && (values.field === "t1" || values.field === "t2");
+  const beatBounds = values.field === "t1" || values.field === "t2";
   const historyIndex = Number(historySelection);
   const selectedHistoryIndex =
     Number.isInteger(historyIndex) && historyIndex >= 0 && historyIndex < history.length
@@ -398,7 +423,8 @@ export function MultiEditForm({
           options={fields}
           onChange={(field) => {
             const noteField = kind === "notes" ? noteFields.findByField(field) : null;
-            update({ field, ...(noteField?.kind === "select" ? { operation: "To" } : {}) });
+            const toOnly = noteField?.kind === "select" || field === EVENT_BEZIER_FIELD;
+            update({ field, ...(toOnly ? { operation: "To" } : {}) });
           }}
         />
         <Field
@@ -407,18 +433,27 @@ export function MultiEditForm({
           options={operations}
           onChange={(operation) => update({ operation })}
         />
-        <Field
-          title={
-            contributedField
-              ? (selectedNoteField?.label ?? t("editorPanels.multiEdit.distribution.lower"))
-              : t("editorPanels.multiEdit.distribution.lower")
-          }
-          value={values.lower}
-          options={selectedNoteField?.kind === "select" ? selectedNoteField.options : undefined}
-          beat={beatBounds ? batchBeat(values.lower) : undefined}
-          onChange={(lower) => update({ lower })}
-        />
-        {!contributedField && (
+        {curveField && (
+          <BezierEditor
+            points={usableBezierPoints(values.bezierPoints)}
+            commit={(points) => update({ bezierPoints: points })}
+            label={t("editorPanels.inspector.event.bezierPoints")}
+          />
+        )}
+        {!curveField && (
+          <Field
+            title={
+              contributedField
+                ? (selectedNoteField?.label ?? t("editorPanels.multiEdit.distribution.lower"))
+                : t("editorPanels.multiEdit.distribution.lower")
+            }
+            value={values.lower}
+            options={selectedNoteField?.kind === "select" ? selectedNoteField.options : undefined}
+            beat={beatBounds ? batchBeat(values.lower) : undefined}
+            onChange={(lower) => update({ lower })}
+          />
+        )}
+        {!contributedField && !curveField && (
           <>
             <Field
               title={t("editorPanels.multiEdit.distribution.upper")}
@@ -443,7 +478,7 @@ export function MultiEditForm({
             />
           </>
         )}
-        {multiEventEdit && (
+        {multiEventEdit && !curveField && (
           <Field
             title={t("editorPanels.multiEdit.applicationMode")}
             value={values.eventApplicationMode ?? "per-line"}

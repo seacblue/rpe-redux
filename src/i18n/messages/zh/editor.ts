@@ -301,6 +301,7 @@ export default {
   "editor.commands.multiEdit.eventField.green": "Green，绿色通道",
   "editor.commands.multiEdit.eventField.blue": "Blue，蓝色通道",
   "editor.commands.multiEdit.eventField.easing": "Easing，缓动",
+  "editor.commands.multiEdit.eventField.bezier": "Bezier，控制点",
   "editor.commands.multiEdit.eventField.t1": "StartTime，开始拍",
   "editor.commands.multiEdit.eventField.t2": "EndTime，结束拍",
   "editor.commands.multiEdit.eventField.line": "Line，复制到线",

@@ -16,6 +16,17 @@ import { EVENT_TRACKS, isNoteType } from "./chartVocabulary.ts";
 import { CONTROL_TRACKS } from "./chartTracks.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote, LineEventValue } from "./chart.ts";
 
+/**
+ * Whether a value is a stored cubic Bézier control-point set.
+ *
+ * The chart stores `[x1, y1, x2, y2]` and evaluates it only while `bezier` is
+ * truthy. Edits that write control points use this rule instead of restating it,
+ * so a batch edit and the chart gate cannot disagree.
+ */
+export function isBezierPoints(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
+}
+
 /** Return a stable signature for an object's beat range when either endpoint is negative. */
 function negativeBeatSignature(item: { startTime?: unknown; endTime?: unknown }): string | null {
   if (!isBeat(item.startTime) || !isBeat(item.endTime)) {
@@ -336,12 +347,7 @@ export function assertEventStructure(
       }),
     );
   }
-  if (
-    current.bezier &&
-    (!Array.isArray(current.bezierPoints) ||
-      current.bezierPoints.length !== 4 ||
-      !current.bezierPoints.every(Number.isFinite))
-  ) {
+  if (current.bezier && !isBezierPoints(current.bezierPoints)) {
     throw new Error(t("model.chart.invalidBezierPoints", { path: `${trackPath}[${index}]` }));
   }
 }
