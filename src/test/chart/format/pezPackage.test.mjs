@@ -157,8 +157,9 @@ test("package layout uses the project id as the root chart entry", () => {
     "nested/Package Test.pez",
   );
   const id = chartExportId(chart, "nested/Package Test.pez");
+  const flattenedCover = flattenPezAssetName("cover.png");
 
-  assert.deepEqual([...entries.keys()].sort(), ["cover.png", "info.txt", `${id}.json`].sort());
+  assert.deepEqual([...entries.keys()].sort(), [flattenedCover, "info.txt", `${id}.json`].sort());
   const chartEntry = JSON.parse(decoder.decode(entries.get(`${id}.json`)));
   assert.equal(chartEntry.META.id, id);
   assert.equal(chartEntry.judgeLineList[0].sizeControl.length, 2);

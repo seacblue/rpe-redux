@@ -13,10 +13,10 @@ import { serializeShaderEvent } from "../chart/shader/shaderEvents.ts";
 import { normalizePath } from "../../utils/paths.ts";
 import { buildInfoText } from "./info.ts";
 
-/** Return a stable eight-digit folder id used by flat PEZ packages. */
-function folderHash(path: string): string {
+/** Return a stable eight-digit hash for a normalized source path. */
+function pathHash(path: string): string {
   let hash = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(path)) {
+  for (const byte of new TextEncoder().encode(path.toLowerCase())) {
     hash ^= byte;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
@@ -24,26 +24,25 @@ function folderHash(path: string): string {
 }
 
 /**
- * Flatten a relative asset path for players that only read package-root files.
+ * Flatten a relative asset path and append a stable full-path hash.
  *
- * Each directory keeps its readable name and receives a stable hash of its
- * position, so `images/background.png` becomes `images<hash>_background.png`.
- * The hash is deterministic rather than regenerated on every export: chart
- * references remain stable and repeated exports do not create needless diffs.
+ * Package readers that only inspect the archive root need every resource to
+ * have a unique root-level name. `images/background.png` therefore becomes
+ * `images_background_<hash>.png`; the extension remains intact for readers
+ * that infer the asset type from its suffix.
  */
 export function flattenPezAssetName(name: string): string {
   const normalized = normalizePath(name);
   const parts = normalized.split("/").filter(Boolean);
-  if (parts.length < 2) {
-    return normalized;
-  }
-  const file = parts.pop()!;
-  const folders: string[] = [];
-  for (let index = 0; index < parts.length; index += 1) {
-    const path = parts.slice(0, index + 1).join("/");
-    folders.push(`${parts[index]}${folderHash(path)}`);
-  }
-  return [...folders, file].join("_");
+  const file = parts.at(-1) ?? normalized;
+  const dot = file.lastIndexOf(".");
+  const hasExtension = dot > 0;
+  const stem = hasExtension ? file.slice(0, dot) : file;
+  const extension = hasExtension ? file.slice(dot + 1) : "";
+  const prefix = parts.slice(0, -1).join("_");
+  const readable = prefix ? `${prefix}_${stem}` : stem;
+  const suffix = `_${pathHash(normalized)}`;
+  return `${readable}${suffix}${extension ? `.${extension}` : ""}`;
 }
 
 /** Rewrite chart fields that carry resource names after a package flatten. */

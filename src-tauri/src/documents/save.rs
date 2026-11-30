@@ -1253,12 +1253,21 @@ pub(crate) fn write_document(
         writer.start_file("info.txt", options).map_err(error)?;
         writer.write_all(&info).map_err(error)?;
         let mut asset_remap = HashMap::new();
+        let mut used_names = std::collections::HashSet::new();
+        used_names.insert(chart_name.to_ascii_lowercase());
+        used_names.insert("info.txt".into());
         for name in assets.names() {
             if is_info_name(&name) || name == chart_name {
                 continue;
             }
             save_zip_name(&name)?;
-            let output = flatten_pez_name(&name);
+            let flattened = flatten_pez_name(&name);
+            let mut output = flattened.clone();
+            let mut suffix = 1;
+            while !used_names.insert(output.to_ascii_lowercase()) {
+                output = format!("{suffix}-{flattened}");
+                suffix += 1;
+            }
             asset_remap.insert(name.clone(), output.clone());
             writer.start_file(&output, options).map_err(error)?;
             assets.copy_to(&name, &mut writer)?;
@@ -1287,7 +1296,9 @@ pub(crate) fn write_document(
 
 #[cfg(test)]
 mod tests {
-    use super::{update_info, write_document, AssetSource, SaveFailure, SaveOutcome};
+    use super::{
+        flatten_pez_name, update_info, write_document, AssetSource, SaveFailure, SaveOutcome,
+    };
     use crate::documents::{watch, Document};
     use serde_json::json;
     use std::{
@@ -1332,10 +1343,52 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(written.chart["META"]["song"], "song.ogg");
+        let exported_song = flatten_pez_name("song.ogg");
+        assert_eq!(written.chart["META"]["song"], exported_song);
         let mut archive = zip::ZipArchive::new(fs::File::open(&target).unwrap()).unwrap();
-        assert!(archive.by_name("song.ogg").is_ok());
+        assert!(archive.by_name(&exported_song).is_ok());
         assert!(archive.by_name("info.txt").is_ok());
+    }
+
+    #[test]
+    fn pez_export_names_resources_by_their_full_source_path() {
+        let root = tempdir().unwrap();
+        let target = root.path().join("export.pez");
+        let first = "images/background.png";
+        let second = "audio/background.png";
+        let updates = [
+            crate::documents::AssetUpdate {
+                name: first.into(),
+                bytes: b"first".to_vec(),
+            },
+            crate::documents::AssetUpdate {
+                name: second.into(),
+                bytes: b"second".to_vec(),
+            },
+        ];
+
+        write_document(
+            None,
+            &target,
+            json!({"META": {"id": "1234567890123456"}}),
+            AssetSource::Memory(&updates),
+            Vec::new(),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let archive = fs::File::open(target).unwrap();
+        let mut archive = zip::ZipArchive::new(archive).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| archive.by_index(index).unwrap().name().to_owned())
+            .collect();
+        let normalized: std::collections::HashSet<String> =
+            names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        assert_eq!(normalized.len(), names.len());
+        assert!(names.iter().any(|name| name == &flatten_pez_name(first)));
+        assert!(names.iter().any(|name| name == &flatten_pez_name(second)));
+        assert_ne!(flatten_pez_name(first), flatten_pez_name(second));
     }
 
     #[test]
