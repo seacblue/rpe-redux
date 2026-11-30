@@ -1019,6 +1019,12 @@ export function ScriptBlockEditor({
       return;
     }
     if (creating) {
+      publishFlowInteraction({
+        kind: "insert",
+        surface: "editor",
+        source: nextStep.kind,
+        target: `${insertionTarget.pathPrefix.join(".")}:${insertionTarget.index}`,
+      });
       onChange?.(insertStepAtTarget(workingSteps, insertionTarget, nextStep, idForStep));
     } else if (activePath) {
       onChange?.(replaceStepAtPath(workingSteps, activePath, nextStep));
