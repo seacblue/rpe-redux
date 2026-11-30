@@ -3,6 +3,8 @@
 import {
   createContext,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -28,8 +30,8 @@ type DragContextValue = {
   dragOverPath: ExpressionPath | null;
   begin(path: ExpressionPath, event: PointerEvent<HTMLSpanElement>): void;
   over(path: ExpressionPath): void;
-  end(path: ExpressionPath): void;
   cancel(): void;
+  consumeSuppressedClick(): boolean;
 };
 
 const ExpressionDragContext = createContext<DragContextValue | null>(null);
@@ -153,8 +155,6 @@ function SelectableExpression({
       draggable={false}
       onPointerDown={draggable && drag ? (event) => drag.begin(path, event) : undefined}
       onPointerEnter={dragging && drag ? () => drag.over(path) : undefined}
-      onPointerUp={dragging && drag ? () => drag.end(path) : undefined}
-      onPointerCancel={dragging && drag ? () => drag.cancel() : undefined}
       {...(interactive
         ? {
             role: "button",
@@ -162,6 +162,10 @@ function SelectableExpression({
             "aria-label": label,
             onClick: (event: MouseEvent<HTMLSpanElement>) => {
               event.stopPropagation();
+              if (drag?.consumeSuppressedClick()) {
+                event.preventDefault();
+                return;
+              }
               select();
             },
             onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => {
@@ -438,37 +442,59 @@ export function ExpressionTree({
   const { t } = useTranslation();
   const [draggingPath, setDraggingPath] = useState<ExpressionPath | null>(null);
   const [dragOverPath, setDragOverPath] = useState<ExpressionPath | null>(null);
+  const pendingPointer = useRef<{ path: ExpressionPath; pointerId: number; x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
   const begin = (path: ExpressionPath, event: PointerEvent<HTMLSpanElement>) => {
-    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    setDraggingPath(path);
-    setDragOverPath(path);
+    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {return;}
+    pendingPointer.current = { path, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   };
   const over = (path: ExpressionPath) => {
-    if (draggingPath) {
-      setDragOverPath(path);
-    }
+    if (draggingPath) {setDragOverPath(path);}
   };
   const cancel = () => {
+    pendingPointer.current = null;
     setDraggingPath(null);
     setDragOverPath(null);
   };
-  const end = (path: ExpressionPath) => {
-    if (draggingPath && onMove) {
-      onMove(draggingPath, path);
-    }
-    cancel();
+  const consumeSuppressedClick = () => {
+    const wasSuppressed = suppressClick.current;
+    suppressClick.current = false;
+    return wasSuppressed;
   };
+  useEffect(() => {
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const pending = pendingPointer.current;
+      if (!pending || pending.pointerId !== event.pointerId) {return;}
+      if (!draggingPath && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) {return;}
+      if (!draggingPath) {
+        event.preventDefault();
+        suppressClick.current = true;
+        setDraggingPath(pending.path);
+        setDragOverPath(pending.path);
+      }
+    };
+    const onPointerUp = (event: globalThis.PointerEvent) => {
+      const pending = pendingPointer.current;
+      if (!pending || pending.pointerId !== event.pointerId) {return;}
+      if (draggingPath && onMove && dragOverPath) {onMove(draggingPath, dragOverPath);}
+      cancel();
+    };
+    window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });
+    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", cancel, true);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", cancel, true);
+    };
+  }, [dragOverPath, draggingPath, onMove]);
   const dragContext: DragContextValue = {
     draggingPath,
     dragOverPath,
     begin,
     over,
-    end,
     cancel,
+    consumeSuppressedClick,
   };
   return (
     <ExpressionDragContext.Provider value={dragContext}>
