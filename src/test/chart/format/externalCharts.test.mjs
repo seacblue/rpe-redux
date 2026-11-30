@@ -178,6 +178,11 @@ test("PEC export writes the basic command set and survives a re-import", () => {
   assert.equal(roundTrip.chart.judgeLineList[0].notes.length, 4);
 });
 
+test("PEC command text stored under a JSON filename is detected by content", () => {
+  const parsed = parseExternalChartText(PEC);
+  assert.equal(parsed?.format, "pec");
+});
+
 test("RPE JSON is left to the native document path", () => {
   const rpe = JSON.stringify({
     META: { RPEVersion: 170 },

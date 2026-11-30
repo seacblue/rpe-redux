@@ -32,7 +32,7 @@ import { t } from "../../../../../../i18n/index.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
 import { nudgeBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { createEditorHomeRuntime } from "../../../../welcome/editorHome.ts";
-import { CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
+import { CHART_BROWSER_FILE_ACCEPT, CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
 import { connectPeImport } from "../../../../welcome/peImportService.ts";
 import { connectRpeImport } from "../../../../welcome/rpeImportService.ts";
@@ -927,7 +927,11 @@ export function createEditorAssembly(
     if (documents) {
       imported = await home.importPaths(await documents.chooseImportPaths());
     } else {
-      const files = await pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true });
+      const files = await pickFiles({
+        accept: CHART_FILE_ACCEPT,
+        browserAccept: CHART_BROWSER_FILE_ACCEPT,
+        multiple: true,
+      });
       if (!files?.length) {
         return;
       }

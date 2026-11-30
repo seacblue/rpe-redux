@@ -328,16 +328,23 @@ async function loadBrowserExternalFiles(
   if (!files.length) {
     return null;
   }
-  // `.pez` is RPE's native package extension. Do not fully unzip it during the
-  // external-format preflight: browserImport creates the visible RPE task
-  // only after this probe returns, so large native packages otherwise leave the
-  // task list empty while the preflight is reading the archive.
+  // Native PEZ packages take the regular RPE archive path below; probing them
+  // here would inflate the package twice before the visible import task starts.
   if (files.length === 1 && /\.pez$/i.test(files[0].name)) {
     return null;
   }
-  if (files.length === 1 && /\.(?:zip|pez)$/i.test(files[0].name)) {
+  if (files.length === 1 && /\.(?:zip|pec)$/i.test(files[0].name)) {
     const bytes = new Uint8Array(await files[0].arrayBuffer());
-    return loadArchiveBytes(files[0].name, async () => bytes);
+    // PEC may be either a plain command file or a PhiEdit ZIP package. A failed
+    // ZIP probe falls through to content detection for the plain-text form.
+    try {
+      const archived = await loadArchiveBytes(files[0].name, async () => bytes);
+      if (archived) {
+        return archived;
+      }
+    } catch {
+      // A plain PEC text file is not a ZIP; let content detection handle it.
+    }
   }
 
   const entries = await Promise.all(

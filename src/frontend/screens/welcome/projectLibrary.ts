@@ -24,7 +24,7 @@ function dropPathKey(value: string): string {
 
 /** True when a classified RPE chart already names a file the native opener owns. */
 function isNativeChartFile(path: string): boolean {
-  return /\.(?:json|pez|zip)$/i.test(path);
+  return /\.(?:json|pec|pez|zip)$/i.test(path);
 }
 
 /** Host callbacks the home library needs to open, import, export, and report. */

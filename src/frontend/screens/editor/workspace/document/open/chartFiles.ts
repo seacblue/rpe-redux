@@ -10,6 +10,10 @@ import {
   type LoadTask,
 } from "../../../../../../core/global/document/loading.ts";
 import { openFiles } from "../../../../../../core/global/document/import.ts";
+import {
+  CHART_BROWSER_FILE_ACCEPT,
+  CHART_FILE_ACCEPT,
+} from "../../../../../../core/global/document/chartFormats.ts";
 import type { AssetMap, OpenCandidate } from "../../../../../../core/global/document/types.ts";
 import { parseChartEntriesOffThread } from "./chartParseOffThread.ts";
 import { openChartDocumentFromBytes, openChartStreamFromChunks } from "./chartStreamOffThread.ts";
@@ -22,8 +26,10 @@ interface ChartFileOpenOptions {
   reportError: (error: unknown) => void;
 }
 
-/** Chart file extensions the web picker offers; the desktop store filters natively. */
-export const CHART_FILE_ACCEPT = ".json,.pec,.pez,.zip";
+export {
+  CHART_BROWSER_FILE_ACCEPT,
+  CHART_FILE_ACCEPT,
+} from "../../../../../../core/global/document/chartFormats.ts";
 
 /**
  * Loads chart files chosen from the platform picker.
