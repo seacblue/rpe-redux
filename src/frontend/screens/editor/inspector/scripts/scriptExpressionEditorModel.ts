@@ -410,6 +410,26 @@ export function expressionPathLabel(
   return [labels.value, ...path.map((part) => labels[part])].join(" > ");
 }
 
+/** Move one expression subtree into another editable slot without mutating the source tree. */
+export function moveExpressionValue(
+  value: ExpressionDraftValue,
+  from: ExpressionPath,
+  to: ExpressionPath,
+): ExpressionDraftValue {
+  if (from.length === 0 || to.length === 0 || expressionPathKey(from) === expressionPathKey(to)) {
+    return value;
+  }
+  if (isExpressionPathPrefix(from, to)) {
+    return value;
+  }
+  const moved = expressionValueAtPath(value, from);
+  if (moved === undefined || isEmptyExpression(moved)) {
+    return value;
+  }
+  const cleared = updateExpressionValueAtPath(value, from, () => EMPTY_EXPRESSION);
+  return updateExpressionValueAtPath(cleared, to, () => moved);
+}
+
 /** Return whether a path is contained by another path. */
 export function isExpressionPathPrefix(prefix: ExpressionPath, path: ExpressionPath): boolean {
   return prefix.every((part, index) => path[index] === part);
