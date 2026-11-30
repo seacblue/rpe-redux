@@ -72,6 +72,39 @@ function numberText(value: ExpressionDraftValue): string {
   return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }
 
+function nodeDescriptionKey(kind: string): string {
+  if (
+    kind === "member" ||
+    kind === "method" ||
+    kind === "binary" ||
+    kind === "unary" ||
+    kind === "conditional" ||
+    kind === "index"
+  ) {
+    return `workspace.scripts.studio.expression.nodeDescription.${kind}`;
+  }
+  return "workspace.scripts.studio.expression.nodeDescription.literal";
+}
+
+function editablePartCount(kind: string): number {
+  switch (kind) {
+    case "member":
+      return 2;
+    case "method":
+      return 1;
+    case "binary":
+      return 2;
+    case "conditional":
+      return 3;
+    case "unary":
+    case "index":
+    case "beatOffset":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 function BeatInspector({
   value,
   readOnly,
@@ -687,8 +720,33 @@ export function ExpressionInspector({
     );
   }
 
+  const nodeLabel = t(`workspace.scripts.studio.expression.${kind}` as never);
+  const description = t(nodeDescriptionKey(kind) as never);
+  const partCount = editablePartCount(kind);
+  const isMember = kind === "member" && isRecord(value);
+  const memberReceiver =
+    isMember && isRecord(value.receiver)
+      ? expressionValueKind(value.receiver as ExpressionDraftValue)
+      : "";
+  const memberName = isMember ? String(value.name ?? "") : "";
   return (
     <div className="redux-script-expression-inspector">
+      <div className="redux-script-expression-inspector-summary">
+        <div className="redux-script-expression-inspector-summary-title">
+          <span className="redux-script-expression-inspector-summary-label">
+            {t("workspace.scripts.studio.expression.nodeType" as never)}
+          </span>
+          <strong>{nodeLabel}</strong>
+        </div>
+        <p className="redux-script-expression-inspector-summary-description">
+          {isMember
+            ? t("workspace.scripts.studio.expression.memberResult" as never, {
+                receiver: memberReceiver,
+                field: memberName,
+              })
+            : description}
+        </p>
+      </div>
       <div
         className={`redux-script-expression-inspector-editor${
           kind === "unary" || kind === "binary" || kind === "conditional" || kind === "beatOffset"
@@ -697,6 +755,16 @@ export function ExpressionInspector({
         }`}
       >
         {editor}
+      </div>
+      <div className="redux-script-expression-inspector-footer">
+        <span className="redux-script-expression-inspector-footer-label">
+          {t("workspace.scripts.studio.expression.editableParts" as never)}
+        </span>
+        {partCount > 0
+          ? t("workspace.scripts.studio.expression.editablePartCount" as never, {
+              count: partCount,
+            })
+          : description}
       </div>
     </div>
   );

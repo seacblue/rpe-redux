@@ -401,6 +401,26 @@ export default {
   "workspace.scripts.studio.expression.addOrReplace": "Add or replace expression",
   "workspace.scripts.studio.expression.selectChildHint":
     "Select a child item in the preview to edit it",
+  "workspace.scripts.studio.expression.nodeType": "AST node",
+  "workspace.scripts.studio.expression.nodeDescription.member":
+    "Read a named property from the receiver.",
+  "workspace.scripts.studio.expression.nodeDescription.method": "Call a method on the receiver.",
+  "workspace.scripts.studio.expression.nodeDescription.binary":
+    "Combine two values with an operator.",
+  "workspace.scripts.studio.expression.nodeDescription.unary": "Apply an operator to one value.",
+  "workspace.scripts.studio.expression.nodeDescription.conditional":
+    "Choose one of two values from a condition.",
+  "workspace.scripts.studio.expression.nodeDescription.index":
+    "Read one item from an indexed value.",
+  "workspace.scripts.studio.expression.nodeDescription.literal":
+    "A literal value used by the expression.",
+  "workspace.scripts.studio.expression.resultType": "Result type",
+  "workspace.scripts.studio.expression.receiver": "Receiver",
+  "workspace.scripts.studio.expression.propertyName": "Property",
+  "workspace.scripts.studio.expression.editableParts": "Editable parts",
+  "workspace.scripts.studio.expression.editablePartCount":
+    "This node has {count} editable part(s). Select one in the preview to edit it.",
+  "workspace.scripts.studio.expression.memberResult": "Reads the {field} property from {receiver}.",
   "workspace.scripts.studio.expression.noUnary": "No unary operator",
   "workspace.scripts.studio.expression.field": "Property",
   "workspace.scripts.studio.expression.member": "Member",
