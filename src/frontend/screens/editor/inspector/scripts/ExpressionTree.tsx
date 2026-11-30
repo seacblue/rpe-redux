@@ -14,6 +14,7 @@ import {
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { publishFlowInteraction } from "./flowInteractionEvents.ts";
 import {
   expressionPathKey,
   expressionValueKind,
@@ -137,7 +138,14 @@ function SelectableExpression({
   const selected =
     path.length === selectedPath.length &&
     path.every((part, index) => selectedPath[index] === part);
-  const select = () => onSelect(path);
+  const select = () => {
+    publishFlowInteraction({
+      kind: "select",
+      surface: "expression",
+      source: expressionPathKey(path),
+    });
+    onSelect(path);
+  };
   const tokenClassName =
     interactive || (selected && showSelected) ? "redux-script-expression-token" : "";
   const interactionClassName = interactive ? "is-interactive" : "is-static";
@@ -442,14 +450,34 @@ export function ExpressionTree({
   const { t } = useTranslation();
   const [draggingPath, setDraggingPath] = useState<ExpressionPath | null>(null);
   const [dragOverPath, setDragOverPath] = useState<ExpressionPath | null>(null);
-  const pendingPointer = useRef<{ path: ExpressionPath; pointerId: number; x: number; y: number } | null>(null);
+  const pendingPointer = useRef<{
+    path: ExpressionPath;
+    pointerId: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const suppressClick = useRef(false);
   const begin = (path: ExpressionPath, event: PointerEvent<HTMLSpanElement>) => {
-    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {return;}
-    pendingPointer.current = { path, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {
+      return;
+    }
+    pendingPointer.current = {
+      path,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
   };
   const over = (path: ExpressionPath) => {
-    if (draggingPath) {setDragOverPath(path);}
+    if (draggingPath) {
+      setDragOverPath(path);
+      publishFlowInteraction({
+        kind: "drag-over",
+        surface: "expression",
+        source: expressionPathKey(draggingPath),
+        target: expressionPathKey(path),
+      });
+    }
   };
   const cancel = () => {
     pendingPointer.current = null;
@@ -464,19 +492,40 @@ export function ExpressionTree({
   useEffect(() => {
     const onPointerMove = (event: globalThis.PointerEvent) => {
       const pending = pendingPointer.current;
-      if (!pending || pending.pointerId !== event.pointerId) {return;}
-      if (!draggingPath && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) {return;}
+      if (!pending || pending.pointerId !== event.pointerId) {
+        return;
+      }
+      if (!draggingPath && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) {
+        return;
+      }
       if (!draggingPath) {
         event.preventDefault();
         suppressClick.current = true;
         setDraggingPath(pending.path);
         setDragOverPath(pending.path);
+        publishFlowInteraction({
+          kind: "drag-start",
+          surface: "expression",
+          source: expressionPathKey(pending.path),
+          pointerId: event.pointerId,
+        });
       }
     };
     const onPointerUp = (event: globalThis.PointerEvent) => {
       const pending = pendingPointer.current;
-      if (!pending || pending.pointerId !== event.pointerId) {return;}
-      if (draggingPath && onMove && dragOverPath) {onMove(draggingPath, dragOverPath);}
+      if (!pending || pending.pointerId !== event.pointerId) {
+        return;
+      }
+      if (draggingPath && onMove && dragOverPath) {
+        publishFlowInteraction({
+          kind: "drop",
+          surface: "expression",
+          source: expressionPathKey(draggingPath),
+          target: expressionPathKey(dragOverPath),
+          pointerId: event.pointerId,
+        });
+        onMove(draggingPath, dragOverPath);
+      }
       cancel();
     };
     window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });

@@ -27,6 +27,7 @@ import {
   type ExtensionScriptStep,
 } from "../../../../../core/extensions/steps.ts";
 import { expressionEditorModeForPath } from "./scriptExpressionEditorModel.ts";
+import { publishFlowInteraction } from "./flowInteractionEvents.ts";
 
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 
@@ -775,7 +776,15 @@ export function ScriptBlockEditor({
         target.index,
         selectedPaths.length > 0 ? selectedPaths : [gesture.sourcePath],
       );
+      publishFlowInteraction({
+        kind: "reorder",
+        surface: "step",
+        source: stepId,
+        target: `${target.pathPrefix.join(".")}:${target.index}`,
+      });
       onChange?.(nextSteps);
+    } else {
+      publishFlowInteraction({ kind: "cancel", surface: "step", source: stepId });
     }
     suppressClickId.current = stepId;
     setTimeout(() => {
