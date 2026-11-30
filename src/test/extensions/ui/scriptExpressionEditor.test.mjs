@@ -15,6 +15,7 @@ import {
   expressionValueKind,
   hasEmptyExpression,
   isBeatValue,
+  moveExpressionValue,
   updateExpressionValueAtPath,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptExpressionEditorModel.ts";
 
@@ -142,6 +143,16 @@ test("expression paths read and update nested operands without mutation", () => 
   const next = updateExpressionValueAtPath(value, ["right", "operand"], () => 3);
   assert.equal(next.right.value, 3);
   assert.equal(value.right.value, 2);
+});
+
+test("dragging a subtree moves it into another editable slot", () => {
+  const value = { kind: "binary", operator: "add", left: 1, right: 2 };
+  const next = moveExpressionValue(value, ["left"], ["right"]);
+
+  assert.equal(next.left.kind, "empty");
+  assert.equal(next.right, 1);
+  assert.equal(value.left, 1);
+  assert.equal(value.right, 2);
 });
 
 test("deleting an expression creates a draft empty slot", () => {
