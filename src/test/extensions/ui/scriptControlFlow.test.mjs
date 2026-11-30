@@ -107,15 +107,13 @@ test("selection iterators edit selected fields through the transaction boundary"
               kind: "unary",
               operator: "negate",
               value: {
-                kind: "field",
-                field: "positionX",
-                reference: { kind: "binding", name: "note", object: "notes" },
+                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
               },
             },
-            { kind: "binding", name: "note", object: "notes" },
+            { kind: "identifier", name: "note" },
           ),
         },
-        assign("notes", "above", 0, { kind: "binding", name: "note", object: "notes" }),
+        assign("notes", "above", 0, { kind: "identifier", name: "note" }),
       ],
     },
   ]);
@@ -148,13 +146,11 @@ test("for-each steps expose selection arrays and bind an iterator to each stable
               kind: "binary",
               operator: "add",
               left: {
-                kind: "field",
-                field: "positionX",
-                reference: { kind: "binding", name: "selectedNote", object: "notes" },
+                kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
               },
               right: 10,
             },
-            { kind: "binding", name: "selectedNote", object: "notes" },
+            { kind: "identifier", name: "selectedNote" },
           ),
         },
       ],
@@ -234,13 +230,11 @@ test("for-each bindings can be referenced by nested expression ASTs", () => {
               kind: "binary",
               operator: "multiply",
               left: {
-                kind: "field",
-                field: "positionX",
-                reference: { kind: "binding", name: "selectedNote", object: "notes" },
+                kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
               },
               right: 2,
             },
-            { kind: "binding", name: "selectedNote", object: "notes" },
+            { kind: "identifier", name: "selectedNote" },
           ),
         },
       ],
@@ -386,11 +380,9 @@ test("scope analysis follows lexical bindings and declarations", () => {
     "notes",
     "positionX",
     {
-      kind: "field",
-      field: "positionX",
-      reference: { kind: "binding", name: "selectedNote", object: "notes" },
+      kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
     },
-    { kind: "binding", name: "selectedNote", object: "notes" },
+    { kind: "identifier", name: "selectedNote" },
   );
   const outsideBinding = { ...innerBinding };
   const loop = {
@@ -427,11 +419,9 @@ test("scope analysis follows lexical bindings and declarations", () => {
     "notes",
     "positionX",
     {
-      kind: "field",
-      field: "positionX",
-      reference: { kind: "binding", name: "note", object: "notes" },
+      kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
     },
-    { kind: "binding", name: "note", object: "notes" },
+    { kind: "identifier", name: "note" },
   );
   const chartMethodLoop = {
     op: "forEach",
@@ -449,7 +439,7 @@ test("scope analysis follows lexical bindings and declarations", () => {
     "notes",
     "positionX",
     0,
-    { kind: "binding", name: "note", object: "notes" },
+    { kind: "identifier", name: "note" },
   );
   const fieldShapedContextLoop = {
     op: "forEach",
@@ -503,11 +493,9 @@ test("scope analysis keeps a same-name loop binding valid when object metadata i
     "notes",
     "positionX",
     {
-      kind: "field",
-      field: "positionX",
-      reference: { kind: "binding", name: "note", object: "notes" },
+      kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
     },
-    { kind: "binding", name: "note", object: "notes" },
+    { kind: "identifier", name: "note" },
   );
   const loop = {
     op: "forEach",
@@ -521,7 +509,7 @@ test("scope analysis keeps a same-name loop binding valid when object metadata i
 
   const stale = {
     ...inside,
-    target: { ...inside.target, receiver: { kind: "binding", name: "note", object: "events" } },
+    target: { ...inside.target, receiver: { kind: "identifier", name: "note" } },
   };
   const staleLoop = { ...loop, steps: [stale] };
   assert.deepEqual(analyzeStepScopes([staleLoop]).get(stale)?.issues, []);
@@ -530,22 +518,14 @@ test("scope analysis keeps a same-name loop binding valid when object metadata i
 test("scope analysis does not invent an implicit current-object binding", () => {
   const literalAssignment = assign("notes", "positionX", 0);
   const implicitBindingAssignment = assign("notes", "positionX", {
-    kind: "field",
-    field: "positionX",
-    reference: { kind: "binding", name: "note", object: "notes" },
+    kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
   });
 
   const scopes = analyzeStepScopes([literalAssignment, implicitBindingAssignment]);
 
   assert.deepEqual(scopes.get(literalAssignment)?.issues, []);
   assert.deepEqual(scopes.get(implicitBindingAssignment)?.issues, [
-    {
-      step: implicitBindingAssignment,
-      kind: "binding",
-      name: "note",
-      object: "notes",
-      location: "expression",
-    },
+    { step: implicitBindingAssignment, kind: "binding", name: "note", location: "expression" },
   ]);
 });
 
@@ -554,7 +534,7 @@ test("assignment targets remain explicit when a node leaves a for-each scope", (
     op: "assign",
     target: {
       kind: "member",
-      receiver: { kind: "binding", name: "note", object: "notes" },
+      receiver: { kind: "identifier", name: "note" },
       name: "positionX",
     },
     value: 0,
@@ -574,11 +554,10 @@ test("assignment targets remain explicit when a node leaves a for-each scope", (
       step: outside,
       kind: "binding",
       name: "note",
-      object: "notes",
       location: "target",
     },
   ]);
-  assert.match(validateStepProgram([outside]), /Unknown assignment binding/);
+  assert.match(validateStepProgram([outside]), /not writable/);
 });
 
 test("explicit assignment targets execute only through their matching binding", () => {
@@ -588,7 +567,7 @@ test("explicit assignment targets execute only through their matching binding", 
     op: "assign",
     target: {
       kind: "member",
-      receiver: { kind: "binding", name: "note", object: "notes" },
+      receiver: { kind: "identifier", name: "note" },
       name: "positionX",
     },
     value: 1,

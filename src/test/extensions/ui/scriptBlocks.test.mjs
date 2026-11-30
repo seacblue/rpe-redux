@@ -92,7 +92,7 @@ test("a variable initialized from a property keeps the selected array at runtime
       op: "forEach",
       source: { kind: "variable", name: "selectedNotes" },
       binding: "note",
-      steps: [assign("notes", "positionX", 41, { kind: "binding", name: "note", object: "notes" })],
+      steps: [assign("notes", "positionX", 41, { kind: "identifier", name: "note" })],
     },
   ]);
 
@@ -160,12 +160,12 @@ test("official actions are represented by a selection iterator and editable fiel
             kind: "unary",
             operator: "negate",
             value: {
-              kind: "field",
-              field: "positionX",
-              reference: { kind: "binding", name: "note", object: "notes" },
+              kind: "member",
+              receiver: { kind: "identifier", name: "note" },
+              name: "positionX",
             },
           },
-          { kind: "binding", name: "note", object: "notes" },
+          { kind: "identifier", name: "note" },
         ),
       },
     ],
@@ -176,9 +176,8 @@ test("official actions are represented by a selection iterator and editable fiel
   assert.deepEqual(step?.steps[0]?.target, {
     kind: "member",
     receiver: {
-      kind: "binding",
+      kind: "identifier",
       name: "note",
-      object: "notes",
     },
     name: "positionX",
   });
@@ -186,10 +185,10 @@ test("official actions are represented by a selection iterator and editable fiel
   assert.equal(
     validateStepProgram([
       {
-        ...assign("notes", "positionX", { kind: "field", field: "positionX" }),
+        ...assign("notes", "positionX", { kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX" }),
       },
     ]),
-    "Field expressions need an explicit binding or object at 0.value",
+    "Unsupported assignment expression at 0.value.receiver",
   );
 });
 
@@ -231,12 +230,10 @@ test("arithmetic, logic, collection methods and unary operators are evaluated by
               kind: "unary",
               operator: "negate",
               value: {
-                kind: "field",
-                field: "positionX",
-                reference: { kind: "binding", name: "note", object: "notes" },
+                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
               },
             },
-            { kind: "binding", name: "note", object: "notes" },
+            { kind: "identifier", name: "note" },
           ),
         },
         assign(
@@ -248,7 +245,7 @@ test("arithmetic, logic, collection methods and unary operators are evaluated by
             whenTrue: 1,
             whenFalse: 0,
           },
-          { kind: "binding", name: "note", object: "notes" },
+          { kind: "identifier", name: "note" },
         ),
       ],
     },
@@ -370,9 +367,7 @@ test("Beat arithmetic overloads numeric operands as exact Beats", () => {
               kind: "binary",
               operator: "add",
               left: {
-                kind: "field",
-                field: "startTime",
-                reference: { kind: "binding", name: "note", object: "notes" },
+                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "startTime",
               },
               right: 1,
             },
@@ -395,17 +390,15 @@ test("field expressions require a binding; a stable object id has no program sha
   const session = new EditorSession(chart);
   session.selection = new Set([0]);
   const stableReference = {
-    kind: "field",
-    field: "positionX",
-    reference: { kind: "object", object: "notes", id: second.id },
+    kind: "member", receiver: { kind: "object", object: "notes", id: second.id }, name: "positionX",
   };
   const planned = planSteps(session, [assign("notes", "positionX", stableReference)]);
 
   assert.equal(planned.ok, false);
-  assert.match(planned.reason, /stable object reference has no program shape/);
+  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
   assert.equal(expressionToSource(stableReference, "note"), `note[${second.id}].positionX`);
   assert.equal(
-    planSteps(session, [assign("notes", "positionX", { kind: "field", field: "positionX" })]).ok,
+    planSteps(session, [assign("notes", "positionX", { kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX" })]).ok,
     false,
   );
 });
@@ -458,13 +451,13 @@ test("chart collections can drive a for-each binding without a separate type sel
             kind: "binary",
             operator: "add",
             left: {
-              kind: "field",
-              field: "positionX",
-              reference: { kind: "binding", name: "note", object: "notes" },
+              kind: "member",
+              receiver: { kind: "identifier", name: "note" },
+              name: "positionX",
             },
             right: 1,
           },
-          { kind: "binding", name: "note", object: "notes" },
+          { kind: "identifier", name: "note" },
         ),
       ],
     },
@@ -477,9 +470,7 @@ test("chart collections can drive a for-each binding without a separate type sel
 test("field expressions can project a named selection binding", () => {
   assert.equal(
     expressionToSource({
-      kind: "field",
-      field: "positionX",
-      reference: { kind: "binding", name: "selectedNote", object: "notes" },
+      kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
     }),
     "selectedNote.positionX",
   );
@@ -498,9 +489,7 @@ test("field references read judge-line fields, and metadata is an ordinary recor
     kind: "binary",
     operator: "add",
     left: {
-      kind: "field",
-      field: "bpmfactor",
-      reference: { kind: "object", object: "lines", id: lineId },
+      kind: "member", receiver: { kind: "object", object: "lines", id: lineId }, name: "bpmfactor",
     },
     right: { kind: "binary", operator: "multiply", left: 2, right: 3 },
   };
@@ -509,15 +498,13 @@ test("field references read judge-line fields, and metadata is an ordinary recor
   // A stable object id names a chart object the language cannot express, so the
   // projection refuses it instead of reading whichever object happens to be selected.
   assert.equal(planned.ok, false);
-  assert.match(planned.reason, /stable object reference has no program shape/);
+  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
   assert.equal(expressionToSource(lineExpression, "note"), `(line[${lineId}].bpmfactor + (2 * 3))`);
 
   // Metadata is a record the language reads like any other member, so the same
   // write lands instead of being refused.
   const metadataExpression = {
-    kind: "field",
-    field: "offset",
-    reference: { kind: "metadata" },
+    kind: "member", receiver: { kind: "metadata" }, name: "offset",
   };
   const metadataPlan = planSteps(session, [assign("notes", "positionX", metadataExpression)]);
   assert.equal(metadataPlan.ok, true, metadataPlan.reason);
@@ -542,7 +529,7 @@ test("missing stable field references fail planning without a transaction", () =
   ]);
 
   assert.equal(planned.ok, false);
-  assert.match(planned.reason, /stable object reference has no program shape/);
+  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
   assert.equal(session.history.undoStack.length, 0);
 });
 

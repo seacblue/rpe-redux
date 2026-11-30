@@ -20,15 +20,10 @@ import {
 } from "../../../../../core/extensions/scriptBlocks.ts";
 import { createSchema, updateSchema } from "../../../../../core/extensions/compiler/schema.ts";
 
-import { isChartObjectId, type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
 
-import {
-  inferStepValueType,
-  isArrayStepValueType,
-  stepArrayElement,
-  stepScopeIssues,
-} from "../../../../../core/extensions/steps.ts";
+import { stepScopeIssues } from "../../../../../core/extensions/steps.ts";
 
 import type {
   AssignStep,
@@ -56,22 +51,39 @@ import {
 } from "./scriptExpressionEditorModel.ts";
 import { type EmbeddedEditorPosition } from "./scriptEditorModel.ts";
 
+/** Resolve a canonical collection member without invoking legacy type inference. */
+function collectionObjectFromExpression(value: unknown): "notes" | "events" | "lines" | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  if (record.kind === "member") {
+    const name = record.name;
+    if (name === "notes" || name === "events" || name === "lines") {
+      return name;
+    }
+    return collectionObjectFromExpression(record.receiver);
+  }
+  if (record.kind === "method") {
+    const name = record.method;
+    if (name === "notes" || name === "events" || name === "lines") {
+      return name;
+    }
+  }
+  return undefined;
+}
+
 import type {
   BindingInfo,
   ExpressionEditSide,
   ExpressionPath,
-  FieldObject,
   Variable,
 } from "./scriptEditorTypes.ts";
 import {
   binaryOperators,
   unaryOperators,
-  noteFields,
-  eventFields,
   valueKind,
   isRecord,
-  fieldReference,
-  fieldsForReference,
   updateRecord,
   noteTypeOrder,
   type ExpressionOperation,
@@ -114,147 +126,9 @@ export function LegacyExpressionEditor({
   depth?: number;
 }) {
   const { t } = useTranslation();
-  const fields = variable === "note" ? noteFields : eventFields;
   const kind = valueKind(value);
   let controls: ReactNode;
-  if (kind === "field") {
-    const fieldName = isRecord(value) && typeof value.field === "string" ? value.field : fields[0];
-    const reference = fieldReference(value, variable);
-    const fieldOptions = fieldsForReference(reference, variable);
-    const visibleBindings = [
-      ...bindings,
-      ...(reference.kind === "binding" &&
-      !bindings.some((binding) => binding.name === reference.name)
-        ? [{ name: reference.name, object: reference.object }]
-        : []),
-    ];
-    const bindingIsOutOfScope =
-      reference.kind === "binding" &&
-      !bindings.some(
-        (binding) => binding.name === reference.name,
-      );
-    const objectLabel: FieldObject =
-      reference.kind === "object" ? reference.object : variable === "note" ? "notes" : "events";
-    controls = (
-      <span className="redux-script-field-reference">
-        <Select
-          className="redux-script-expression-input"
-          data-select-tone={bindingIsOutOfScope ? "danger" : undefined}
-          value={
-            reference.kind === "binding"
-              ? `binding:${reference.name}`
-              : reference.kind === "metadata"
-                ? "metadata"
-                : "object"
-          }
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.reference" as never)}
-          onChange={(event) =>
-            onChange(
-              updateRecord(value, {
-                reference: event.currentTarget.value.startsWith("binding:")
-                  ? {
-                      kind: "binding",
-                      name: event.currentTarget.value.slice("binding:".length),
-                      object:
-                        bindings.find(
-                          (binding) => `binding:${binding.name}` === event.currentTarget.value,
-                        )?.object ?? (variable === "note" ? "notes" : "events"),
-                    }
-                  : event.currentTarget.value === "metadata"
-                    ? { kind: "metadata" }
-                    : { kind: "object", object: objectLabel, id: "" as ChartObjectId },
-              }),
-            )
-          }
-        >
-          {visibleBindings.map((binding) => (
-            <option
-              value={`binding:${binding.name}`}
-              key={`binding:${binding.name}:${binding.object}`}
-              data-select-tone={
-                bindingIsOutOfScope &&
-                reference.kind === "binding" &&
-                binding.name === reference.name
-                  ? "danger"
-                  : undefined
-              }
-              translate="no"
-            >
-              {binding.name}
-            </option>
-          ))}
-          <option value="object">
-            {t("workspace.scripts.studio.expression.specificObject" as never)}
-          </option>
-          <option value="metadata" translate="no">
-            metadata
-          </option>
-        </Select>
-        {reference.kind === "object" && (
-          <>
-            <Select
-              className="redux-script-expression-input"
-              value={reference.object}
-              disabled={readOnly}
-              aria-label={t("workspace.scripts.studio.expression.objectType" as never)}
-              onChange={(event) =>
-                onChange(
-                  updateRecord(value, {
-                    reference: { ...reference, object: event.currentTarget.value },
-                  }),
-                )
-              }
-            >
-              <option value="notes" translate="no">
-                note
-              </option>
-              <option value="events" translate="no">
-                event
-              </option>
-              <option value="lines" translate="no">
-                line
-              </option>
-            </Select>
-            <Input
-              className="redux-script-expression-input is-uuid"
-              value={reference.id}
-              disabled={readOnly}
-              spellCheck={false}
-              translate="no"
-              aria-invalid={!isChartObjectId(reference.id)}
-              aria-label={t("workspace.scripts.studio.expression.objectId" as never)}
-              onChange={(event) =>
-                onChange(
-                  updateRecord(value, {
-                    reference: { ...reference, id: event.currentTarget.value as ChartObjectId },
-                  }),
-                )
-              }
-            />
-          </>
-        )}
-        <Select
-          className="redux-script-expression-input"
-          value={fieldOptions.includes(fieldName) ? fieldName : fieldOptions[0]}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.field" as never)}
-          onChange={(event) => onChange(updateRecord(value, { field: event.currentTarget.value }))}
-        >
-          {fieldOptions.map((field) => (
-            <option value={field} key={field} translate="no">
-              {field}
-            </option>
-          ))}
-        </Select>
-        {reference.kind === "object" && !isChartObjectId(reference.id) && (
-          <small className="redux-script-expression-error" aria-live="polite">
-            {t("workspace.scripts.studio.expression.invalidObjectId" as never)}
-          </small>
-        )}
-      </span>
-    );
-  } else if (kind === "literal-number") {
+  if (kind === "literal-number") {
     controls = (
       <input
         className="redux-script-expression-input"
@@ -933,24 +807,6 @@ export function ExpressionPreview({
   if (kind === "inlineVariable") {
     return token("variable", isRecord(value) ? String(value.name ?? "") : "");
   }
-  if (kind === "field") {
-    const reference = fieldReference(value, variable);
-    const fieldName = isRecord(value) ? String(value.field ?? "") : "";
-    const target =
-      reference.kind === "binding"
-        ? reference.name
-        : reference.kind === "metadata"
-          ? "metadata"
-          : `${reference.object === "notes" ? "note" : reference.object === "events" ? "event" : "line"}[${reference.id}]`;
-    return (
-      <>
-        {token("object", target)}
-        {punctuation(memberJoinLabel)}
-        {token("field", fieldName)}
-        {punctuation(propertySuffixLabel)}
-      </>
-    );
-  }
   if (kind === "member" && isRecord(value)) {
     return (
       <>
@@ -1398,17 +1254,6 @@ export function WhileEditor({
   );
 }
 
-/** Return the top-level expression slots that can be rotated from the node header. */
-export function editableExpressionPaths(step: ExtensionScriptStep): readonly ExpressionPath[] {
-  if (step.op === "assign") {
-    return [["target"], ["value"]];
-  }
-  if (step.op === "forEach") {
-    return [["binding"], ["source"]];
-  }
-  return [];
-}
-
 /** Localize the focused expression slot shown by the node editor header. */
 export function expressionEditorItemLabel(
   path: ExpressionPath | null,
@@ -1433,6 +1278,19 @@ export function expressionEditorItemLabel(
   return t(`workspace.scripts.studio.expression.path.${part}` as never);
 }
 
+/** Return the top-level expression fields that can be switched in the editor header. */
+export function editableExpressionSides(
+  step: ExtensionScriptStep,
+): readonly (ExpressionEditSide | "binding" | "source")[] {
+  if (step.op === "assign") {
+    return ["target", "value"];
+  }
+  if (step.op === "forEach") {
+    return ["binding", "source"];
+  }
+  return [];
+}
+
 export function EmbeddedNodeEditor({
   step,
   isNew,
@@ -1454,6 +1312,7 @@ export function EmbeddedNodeEditor({
   onExpressionPath,
   onClose,
   onApply,
+  validateStep,
 }: {
   step: ExtensionScriptStep;
   isNew: boolean;
@@ -1475,6 +1334,7 @@ export function EmbeddedNodeEditor({
   onExpressionPath(path: ExpressionPath): void;
   onClose(): void;
   onApply(step: ExtensionScriptStep): void;
+  validateStep?(step: ExtensionScriptStep): boolean;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(step);
@@ -1490,18 +1350,12 @@ export function EmbeddedNodeEditor({
     currentY: number;
     frame: number | null;
   } | null>(null);
-  const sourceType =
-    draft.op === "forEach"
-      ? inferStepValueType(
-          draft.source,
-          variableTypes,
-          new Map(bindings.map((binding) => [binding.name, binding.object] as const)),
-        )
-      : ({ kind: "unknown" } as const);
+  const sourceCollection =
+    draft.op === "forEach" ? collectionObjectFromExpression(draft.source) : undefined;
   const expressionVariable: Variable =
     draft.op === "assign"
       ? assignmentVariable(draft)
-      : isArrayStepValueType(sourceType) && stepArrayElement(sourceType) === "events"
+      : sourceCollection === "events"
         ? "event"
         : "note";
   useEffect(() => {
@@ -1621,18 +1475,32 @@ export function EmbeddedNodeEditor({
     panelGesture.current = null;
   };
   const invalidReference = hasInvalidFieldReference(draft, validObjectIds);
-  const draftScopeInvalid = stepScopeIssues(draft, { variables, bindings }).length > 0;
+  // The compiler projection is authoritative for the draft when the parent supplies it.
+  // Keep the legacy check only for callers that have not migrated yet.
+  const draftCompilerInvalid = validateStep !== undefined && !validateStep(draft);
+  const draftScopeInvalid =
+    validateStep === undefined ? stepScopeIssues(draft, { variables, bindings }).length > 0 : false;
   const draftHasEmptyExpression = hasEmptyExpression(draft);
   const assignmentSide: ExpressionEditSide | null =
     draft.op === "assign" &&
     (activeExpressionPath?.[0] === "target" || activeExpressionPath?.[0] === "value")
       ? activeExpressionPath[0]
       : null;
-  const cyclePaths = editableExpressionPaths(draft);
-  const activeCycleIndex = cyclePaths.findIndex(
-    (path) => path.join(".") === activeExpressionPath?.slice(0, 1).join("."),
-  );
   const focusedItem = expressionEditorItemLabel(activeExpressionPath, t);
+  const expressionSides = editableExpressionSides(draft);
+  const activeSideIndex = expressionSides.findIndex((side) => side === activeExpressionPath?.[0]);
+  const cycleExpressionSide = () => {
+    if (expressionSides.length < 2) {
+      return;
+    }
+    const nextIndex = (activeSideIndex + 1 + expressionSides.length) % expressionSides.length;
+    const nextSide = expressionSides[nextIndex];
+    if (nextSide === "target" || nextSide === "value") {
+      onExpressionSide(nextSide);
+    } else {
+      onExpressionPath([nextSide]);
+    }
+  };
   const headerTitle =
     !isNew && focusedItem
       ? t("workspace.scripts.studio.editor.editing" as never, { item: focusedItem })
@@ -1641,13 +1509,6 @@ export function EmbeddedNodeEditor({
             ? "workspace.scripts.studio.editor.addTitle"
             : "workspace.scripts.studio.editor.editTitle") as never,
         );
-  const cycleExpressionPath = () => {
-    if (cyclePaths.length < 2) {
-      return;
-    }
-    const nextIndex = activeCycleIndex < 0 ? 0 : (activeCycleIndex + 1) % cyclePaths.length;
-    onExpressionPath(cyclePaths[nextIndex]);
-  };
   return (
     <section
       className={`redux-script-editor-card${!isNew ? " is-connected" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}`}
@@ -1670,20 +1531,17 @@ export function EmbeddedNodeEditor({
         onPointerCancel={endPanelDrag}
       >
         <strong>{headerTitle}</strong>
-        {cyclePaths.length > 1 && !isNew && (
+        {expressionSides.length > 1 && !isNew && (
           <Button
             variant="plain"
             size="sm"
             className="redux-script-editor-cycle-field"
             aria-label={t("workspace.scripts.studio.editor.cycleField" as never)}
-            onClick={cycleExpressionPath}
+            onClick={cycleExpressionSide}
           >
             {t("workspace.scripts.studio.editor.cycleField" as never)}
-            <span aria-hidden="true">
-              {t("workspace.scripts.studio.editor.cycleFieldPosition" as never, {
-                current: activeCycleIndex < 0 ? 1 : activeCycleIndex + 1,
-                count: cyclePaths.length,
-              })}
+            <span aria-hidden>
+              {activeSideIndex >= 0 ? activeSideIndex + 1 : 1}/{expressionSides.length}
             </span>
           </Button>
         )}
@@ -1823,7 +1681,9 @@ export function EmbeddedNodeEditor({
         <Button
           variant="solid"
           size="md"
-          disabled={invalidReference || draftScopeInvalid || draftHasEmptyExpression}
+          disabled={
+            invalidReference || draftScopeInvalid || draftCompilerInvalid || draftHasEmptyExpression
+          }
           onClick={() => onApply(draft)}
         >
           {t(

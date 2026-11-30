@@ -5,15 +5,14 @@ import type {
   StepAssignmentValue,
   StepBinaryOperator,
   StepConditionalExpression,
-  StepFieldReference,
   StepMethodExpression,
   StepUnaryOperator,
 } from "./steps.ts";
 
-const field = (name: string, reference: StepFieldReference): StepAssignmentValue => ({
-  kind: "field",
-  field: name,
-  reference,
+const member = (receiver: StepAssignmentValue, name: string): StepAssignmentValue => ({
+  kind: "member",
+  receiver,
+  name,
 });
 const binary = (
   operator: StepBinaryOperator,
@@ -48,20 +47,8 @@ function sourceValue(value: unknown, variable: "note" | "event"): string {
   if (typeof record.expression === "string") {
     return `params.${record.expression}`;
   }
-  if (record.kind === "field" && typeof record.field === "string") {
-    const reference = record.reference as StepFieldReference | undefined;
-    if (reference?.kind === "binding") {
-      return `${reference.name}.${record.field}`;
-    }
-    if (reference?.kind === "object") {
-      const object =
-        reference.object === "notes" ? "note" : reference.object === "events" ? "event" : "line";
-      return `${object}[${reference.id}].${record.field}`;
-    }
-    if (reference?.kind === "metadata") {
-      return `metadata.${record.field}`;
-    }
-    return `${record.field}`;
+  if (record.kind === "identifier") {
+    return String(record.name ?? "");
   }
   if (record.kind === "binding") {
     return String(record.name ?? "");
@@ -219,7 +206,7 @@ export function fieldExpression(
   object: "lines" | "notes" | "events",
   binding = object === "lines" ? "line" : object === "notes" ? "note" : "event",
 ): StepAssignmentValue {
-  return field(fieldName, { kind: "binding", name: binding, object });
+  return member({ kind: "identifier", name: binding }, fieldName);
 }
 
 /** Return a structured binary expression, keeping operator semantics outside the UI. */

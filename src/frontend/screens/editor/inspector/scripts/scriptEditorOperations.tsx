@@ -23,13 +23,13 @@ import {
   expressionRegistry,
   type ExpressionRegistrationRef,
 } from "../../../../../core/extensions/expressionRegistry.ts";
+import type { EditorCompileResult } from "../../../../../core/extensions/editorProgram.ts";
 import type {
   AssignStep,
   ExtensionScriptStep,
   StepAssignmentValue,
   StepAssignableExpression,
   StepBinaryOperator,
-  StepFieldReference,
   StepScopeInfo,
   StepUnaryOperator,
 } from "../../../../../core/extensions/steps.ts";
@@ -53,7 +53,6 @@ import type {
   Variable,
 } from "./scriptEditorTypes.ts";
 export type ExpressionOperation = ExpressionOperationModel;
-
 export function applyExpressionOperation(
   value: StepAssignmentValue,
   operation: ExpressionOperation,
@@ -78,12 +77,8 @@ export function applyExpressionOperation(
     return { parameter: "value" };
   }
   if (operation.startsWith("binding:")) {
-    const [, name, object] = operation.split(":");
-    return {
-      kind: "binding",
-      name: name ?? "",
-      object: object === "lines" || object === "events" || object === "notes" ? object : "notes",
-    };
+    const [, name] = operation.split(":");
+    return { kind: "identifier", name: name ?? "" };
   }
   if (operation.startsWith("variable:")) {
     return { kind: "variable", name: operation.slice("variable:".length) };
@@ -410,69 +405,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Read a field target while treating legacy field nodes as the current object. */
-export function fieldReference(value: StepAssignmentValue, variable: Variable): StepFieldReference {
-  if (!isRecord(value) || !isRecord(value.reference)) {
-    return {
-      kind: "binding",
-      name: variable,
-      object: variable === "note" ? "notes" : "events",
-    };
-  }
-  if (value.reference.kind === "object") {
-    return {
-      kind: "object",
-      object: ["lines", "notes", "events"].includes(String(value.reference.object))
-        ? (value.reference.object as Exclude<FieldObject, "metadata">)
-        : "notes",
-      id: String(value.reference.id ?? "") as ChartObjectId,
-    };
-  }
-  if (value.reference.kind === "metadata") {
-    return { kind: "metadata" };
-  }
-  if (value.reference.kind === "binding") {
-    return {
-      kind: "binding",
-      name: String(value.reference.name ?? ""),
-      object:
-        value.reference.object === "lines"
-          ? "lines"
-          : value.reference.object === "events"
-            ? "events"
-            : "notes",
-    };
-  }
-  return {
-    kind: "binding",
-    name: variable,
-    object: variable === "note" ? "notes" : "events",
-  };
-}
-
-export function fieldsForReference(
-  reference: StepFieldReference,
-  variable: Variable,
-): readonly string[] {
-  if (reference.kind === "metadata") {
-    return metadataFields;
-  }
-  if (reference.kind === "object") {
-    return reference.object === "lines"
-      ? lineFields
-      : reference.object === "notes"
-        ? noteFields
-        : eventFields;
-  }
-  if (reference.kind === "binding") {
-    return reference.object === "lines"
-      ? lineFields
-      : reference.object === "notes"
-        ? noteFields
-        : eventFields;
-  }
-  return variable === "note" ? noteFields : eventFields;
-}
-
 /** Reject incomplete explicit object references before a node can be applied. */
 export function hasInvalidFieldReference(
   value: unknown,
@@ -484,10 +416,10 @@ export function hasInvalidFieldReference(
   if (!isRecord(value)) {
     return false;
   }
-  if (value.kind === "field" && isRecord(value.reference) && value.reference.kind === "object") {
+  if (value.kind === "member" && isRecord(value.receiver) && value.receiver.kind === "object") {
     if (
-      !isChartObjectId(value.reference.id) ||
-      (validObjectIds !== undefined && !validObjectIds.has(value.reference.id))
+      !isChartObjectId(value.receiver.id) ||
+      (validObjectIds !== undefined && !validObjectIds.has(value.receiver.id))
     ) {
       return true;
     }
@@ -1009,15 +941,32 @@ export function scopeAtInsertionTarget(
   target: InsertionTarget,
   scopeInfo: ReadonlyMap<ExtensionScriptStep, StepScopeInfo>,
   idForStep: (step: ExtensionScriptStep) => string,
+  compilerResult?: EditorCompileResult,
 ): Pick<StepScopeInfo, "variables" | "variableTypes" | "bindings"> {
   const ownerPath = target.listOwner ? findPathByStepId(steps, target.listOwner, idForStep) : null;
   const owner = ownerPath ? stepAtPath(steps, ownerPath) : undefined;
   const ownerScope = owner ? scopeInfo.get(owner) : undefined;
+  const compilerRecord = owner ? compilerResult?.statements.get(owner) : undefined;
   const variables = new Set(ownerScope?.variables ?? []);
   const variableTypes = new Map(ownerScope?.variableTypes ?? new Map());
   const bindings = new Map<string, BindingInfo>(
     (ownerScope?.bindings ?? []).map((binding) => [binding.name, binding]),
   );
+  if (compilerRecord) {
+    for (const binding of compilerRecord.bindings) {
+      if (
+        binding.type.kind === "object" &&
+        (binding.type.name === "lines" ||
+          binding.type.name === "notes" ||
+          binding.type.name === "events")
+      ) {
+        bindings.set(binding.name, { name: binding.name, object: binding.type.name });
+      } else if (binding.bindTo === "variable") {
+        variables.add(binding.name);
+        variableTypes.set(binding.name, { kind: "unknown" });
+      }
+    }
+  }
   const list = owner ? stepCollection(owner, target.branch) : target.branch === "root" ? steps : [];
   if (owner && target.branch === "steps") {
     if (owner.op === "forEach") {

@@ -132,6 +132,11 @@ function flatten(analyses: readonly StatementAnalysis[]): StatementRecord[] {
           state: item.state,
           blockedBy: item.blockedBy,
           diagnostics: item.diagnostics,
+          bindings: Object.freeze(
+            [...item.entry.bindings.values()].map((binding) =>
+              Object.freeze({ name: binding.name, type: binding.type, bindTo: binding.bindTo }),
+            ),
+          ),
         }),
       );
       for (const body of item.children.values()) {

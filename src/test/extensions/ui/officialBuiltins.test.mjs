@@ -30,10 +30,14 @@ test("MirrorY is represented by exact selection iterator blocks", () => {
   assert.equal(mirror?.steps[0]?.binding, "note");
   assert.deepEqual(mirror?.steps[0]?.steps[0]?.target, {
     kind: "member",
-    receiver: { kind: "binding", name: "note", object: "notes" },
+    receiver: { kind: "identifier", name: "note" },
     name: "positionX",
   });
-  assert.equal(mirror?.steps[0]?.steps[0]?.value?.value?.reference?.kind, "binding");
+  assert.deepEqual(mirror?.steps[0]?.steps[0]?.value?.value, {
+    kind: "member",
+    receiver: { kind: "identifier", name: "note" },
+    name: "positionX",
+  });
   assert.equal(mirror?.steps[1]?.op, "forEach");
   assert.equal(mirror?.steps[1]?.binding, "event");
   assert.equal(mirror?.steps[1]?.steps.length, 2);

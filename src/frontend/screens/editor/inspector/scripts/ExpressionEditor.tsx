@@ -9,8 +9,11 @@ import { ExpressionInspector } from "./ExpressionInspector.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
 import {
   EMPTY_EXPRESSION,
+  childExpressionPathAt,
   expressionValueAtPath,
-  firstEditableExpressionPath,
+  firstSelectableExpressionPath,
+  hasParentExpression,
+  parentExpressionPath,
   updateExpressionValueAtPath,
   type ExpressionDraftValue,
   type ExpressionPath,
@@ -50,11 +53,16 @@ export function ExpressionEditor({
 }) {
   const { t } = useTranslation();
   const [selectedPath, setSelectedPath] = useState<ExpressionPath>(() =>
-    firstEditableExpressionPath(value),
+    firstSelectableExpressionPath(value),
   );
+  const [parentSelectionLocked, setParentSelectionLocked] = useState(false);
   const selectedValue = expressionValueAtPath(value, selectedPath) ?? value;
-  const selectPath = (path: ExpressionPath) => {
+  const selectPath = (path: ExpressionPath, fromParentButton = false) => {
+    if (parentSelectionLocked && !fromParentButton) {
+      return;
+    }
     setSelectedPath(path);
+    setParentSelectionLocked(fromParentButton);
     onFocus?.([...expressionPath, ...path]);
   };
   const updateSelected = (next: ExpressionDraftValue) => {
@@ -83,7 +91,35 @@ export function ExpressionEditor({
           variable={variable}
           onSelect={selectPath}
         />
-        {!readOnly && allowRemove && (
+      </div>
+      {!readOnly && allowRemove && (
+        <div className="redux-script-expression-actions" role="group">
+          <IconButton
+            icon="chevronUp"
+            size="small"
+            variant="plain"
+            disabled={!hasParentExpression(selectedValue, selectedPath)}
+            label={t("workspace.scripts.studio.editor.parentExpression" as never)}
+            onClick={() => {
+              const parent = parentExpressionPath(selectedValue, selectedPath);
+              if (parent) {
+                selectPath(parent, true);
+              }
+            }}
+          />
+          <IconButton
+            icon="chevronDown"
+            size="small"
+            variant="plain"
+            disabled={childExpressionPathAt(value, selectedPath).length === 0}
+            label={t("workspace.scripts.studio.editor.childExpression" as never)}
+            onClick={() => {
+              const child = childExpressionPathAt(value, selectedPath);
+              if (child.length > 0) {
+                selectPath(child, true);
+              }
+            }}
+          />
           <IconButton
             icon="trash"
             size="small"
@@ -91,12 +127,17 @@ export function ExpressionEditor({
             label={t("workspace.scripts.studio.expression.clear" as never)}
             onClick={() => {
               setSelectedPath([]);
+              setParentSelectionLocked(false);
               onFocus?.(expressionPath);
-              onChange(EMPTY_EXPRESSION);
+              onChange(
+                selectedPath.length === 0
+                  ? EMPTY_EXPRESSION
+                  : updateExpressionValueAtPath(value, selectedPath, () => EMPTY_EXPRESSION),
+              );
             }}
           />
-        )}
-      </div>
+        </div>
+      )}
       <ExpressionInspector
         value={selectedValue}
         variable={variable}

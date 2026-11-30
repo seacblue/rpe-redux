@@ -69,6 +69,7 @@ export const ICON_ASSETS = {
   x: "icons/close.png",
   check: "icons/complete.png",
   chevronDown: "icons/chevron_down.png",
+  chevronUp: "icons/chevron_up.png",
   chevronRight: "icons/enter.png",
   forward: "icons/forward.png",
   plus: "icons/plus.png",

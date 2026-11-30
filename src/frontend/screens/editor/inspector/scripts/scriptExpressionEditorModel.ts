@@ -23,6 +23,7 @@ export type ExpressionPathPart =
   | "whenFalse"
   | "aggregateField"
   | "receiver"
+  | "memberName"
   | "index"
   | "methodField"
   | "argument0"
@@ -53,8 +54,25 @@ export function expressionEditorModeForPath(path: ExpressionPath | null): "value
   return path?.length === 1 && path[0] === "target" ? "target" : "value";
 }
 
-/** Return the first child that can be edited when an expression editor opens. */
+/** Return the AST parent path for the current selectable node, if one exists. */
+export function parentExpressionPath(
+  _value: ExpressionDraftValue,
+  path: ExpressionPath,
+): ExpressionPath | null {
+  return path.length > 0 ? path.slice(0, -1) : null;
+}
+
+/** Return whether the current selectable node has an AST parent. */
+export function hasParentExpression(value: ExpressionDraftValue, path: ExpressionPath): boolean {
+  return parentExpressionPath(value, path) !== null;
+}
+
 export function firstEditableExpressionPath(value: ExpressionDraftValue): ExpressionPath {
+  return childExpressionPath(value);
+}
+
+/** Return the first AST child path used by the explicit child-navigation button. */
+export function childExpressionPath(value: ExpressionDraftValue): ExpressionPath {
   if (!isRecord(value) || isEmptyExpression(value)) {
     return [];
   }
@@ -71,6 +89,50 @@ export function firstEditableExpressionPath(value: ExpressionDraftValue): Expres
       return ["receiver"];
     case "beatOffset":
       return ["beatValue"];
+    default:
+      return [];
+  }
+}
+
+/** Resolve the first AST child from a selected path, including selectable member-name slots. */
+export function childExpressionPathAt(
+  value: ExpressionDraftValue,
+  path: ExpressionPath,
+): ExpressionPath {
+  const ownerPath = path.at(-1) === "memberName" ? path.slice(0, -1) : path;
+  const owner = expressionValueAtPath(value, ownerPath);
+  const child = childExpressionPath(owner ?? EMPTY_EXPRESSION);
+  return child.length > 0 ? [...ownerPath, ...child] : [];
+}
+
+/** Return the path opened by direct selection, stopping at the first selectable leaf. */
+export function firstSelectableExpressionPath(value: ExpressionDraftValue): ExpressionPath {
+  if (!isRecord(value) || isEmptyExpression(value)) {
+    return [];
+  }
+  switch (value.kind) {
+    case "unary":
+      return ["operand", ...firstSelectableExpressionPath(asExpressionDraftValue(value.value))];
+    case "binary":
+      return ["left", ...firstSelectableExpressionPath(asExpressionDraftValue(value.left))];
+    case "conditional":
+      return [
+        "condition",
+        ...firstSelectableExpressionPath(asExpressionDraftValue(value.condition)),
+      ];
+    case "index":
+      return ["index", ...firstSelectableExpressionPath(asExpressionDraftValue(value.index))];
+    case "method": {
+      const args = Array.isArray(value.args) ? value.args : [];
+      if (args.length > 0) {
+        return ["argument0", ...firstSelectableExpressionPath(asExpressionDraftValue(args[0]))];
+      }
+      return [];
+    }
+    case "beatOffset":
+      return ["beatValue", ...firstSelectableExpressionPath(asExpressionDraftValue(value.value))];
+    case "member":
+      return ["receiver", ...firstSelectableExpressionPath(asExpressionDraftValue(value.receiver))];
     default:
       return [];
   }
@@ -137,6 +199,13 @@ export function expressionValueKind(value: ExpressionDraftValue): string {
   return "unknown";
 }
 
+/** Return whether a value is a leaf that can be selected without entering a composite expression. */
+export function isDirectlySelectableExpression(value: ExpressionDraftValue): boolean {
+  return !["unary", "member", "index", "binary", "conditional", "method", "beatOffset"].includes(
+    expressionValueKind(value),
+  );
+}
+
 /** Return whether an array is a chart beat tuple rather than a generic value array. */
 export function isBeatValue(value: unknown): value is readonly [number, number, number] {
   return (
@@ -193,21 +262,23 @@ export function expressionValueAtPath(
                 ? record.whenFalse
                 : part === "receiver"
                   ? record.receiver
-                  : part === "argument0"
-                    ? Array.isArray(record.args)
-                      ? record.args[0]
-                      : undefined
-                    : part === "argument1"
+                  : part === "memberName"
+                    ? value
+                    : part === "argument0"
                       ? Array.isArray(record.args)
-                        ? record.args[1]
+                        ? record.args[0]
                         : undefined
-                      : part === "index"
-                        ? record.index
-                        : part === "numerator"
-                          ? record.numerator
-                          : part === "denominator"
-                            ? record.denominator
-                            : undefined;
+                      : part === "argument1"
+                        ? Array.isArray(record.args)
+                          ? record.args[1]
+                          : undefined
+                        : part === "index"
+                          ? record.index
+                          : part === "numerator"
+                            ? record.numerator
+                            : part === "denominator"
+                              ? record.denominator
+                              : undefined;
   return isExpressionDraftValue(child) ? expressionValueAtPath(child, rest) : undefined;
 }
 
@@ -268,6 +339,9 @@ export function updateExpressionValueAtPath(
         update,
       ),
     } as ExpressionDraftValue;
+  }
+  if (part === "memberName" && record.kind === "member") {
+    return rest.length === 0 ? update(value) : value;
   }
   if (part === "receiver" && "receiver" in record) {
     return {

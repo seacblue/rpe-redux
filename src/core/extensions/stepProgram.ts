@@ -23,7 +23,6 @@ import type {
   ExtensionScriptStep,
   StepAssignmentValue,
   StepCondition,
-  StepFieldReference,
   StepSchemaField,
   StepValue,
 } from "./steps.ts";
@@ -159,6 +158,7 @@ export function expressionOf(
       }
       return identifier("chart");
     case "variable":
+    case "identifier":
       return identifier(String(record.name));
     case "binding":
       return identifier(String(record.name));
@@ -166,16 +166,6 @@ export function expressionOf(
       throw new StepProgramRefused("object", "a stable object reference has no program shape");
     case "metadata":
       return identifier("metadata");
-    case "field": {
-      const reference = record.reference as StepFieldReference;
-      if (reference.kind === "metadata") {
-        return member(identifier("metadata"), String(record.field));
-      }
-      if (reference.kind === "object") {
-        throw new StepProgramRefused("field", "a stable object reference has no program shape");
-      }
-      return member(identifier(reference.name), String(record.field));
-    }
     case "member":
       return member(
         expressionOf(record.receiver as StepAssignmentValue, resolveText),

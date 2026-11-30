@@ -8,6 +8,7 @@
 
 import { type ReactNode } from "react";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
+import type { StatementRecord } from "../../../../../core/extensions/compiler/ir.ts";
 
 import { displayHexColor } from "../../../../../core/utils/colors.ts";
 import { inferStepValueType, stepValueTypeMatches } from "../../../../../core/extensions/steps.ts";
@@ -80,6 +81,8 @@ export function assignmentNodeSummary(
       <span
         className={`redux-script-assignment-expression redux-script-assignment-expression-target${targetInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="target"
+        data-tip-title={targetInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
+        data-tip-desc={targetInvalid ? tRaw("workspace.scripts.studio.scope.invalid") : undefined}
       >
         {targetExpression ? (
           <ExpressionPreview
@@ -100,6 +103,8 @@ export function assignmentNodeSummary(
       <span
         className={`redux-script-assignment-expression redux-script-assignment-expression-value${valueInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="value"
+        data-tip-title={valueInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
+        data-tip-desc={valueInvalid ? tRaw("workspace.scripts.studio.scope.invalid") : undefined}
       >
         {colorLabel && colorValue ? (
           <span className="redux-script-color-value" translate="no">
@@ -132,7 +137,11 @@ export function forEachSourceLabel(step: Extract<ExtensionScriptStep, { op: "for
 export function forEachSourceIsInvalid(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   scope: StepScopeInfo | undefined,
+  compilerRecord?: StatementRecord,
 ): boolean {
+  if (compilerRecord) {
+    return compilerRecord.diagnostics.some((item) => item.code === "type.expectedArray");
+  }
   if (!scope) {
     return false;
   }
@@ -165,7 +174,8 @@ export function forEachSummary(
         className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="source"
         aria-invalid={sourceInvalid}
-        title={
+        data-tip-title={sourceInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
+        data-tip-desc={
           sourceInvalid
             ? tRaw("workspace.scripts.studio.expression.forEachSourceInvalid")
             : undefined

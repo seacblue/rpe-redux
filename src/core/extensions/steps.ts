@@ -49,16 +49,6 @@ export type StepValue =
   | readonly StepValue[]
   | StepRecord;
 
-/** A reference to one field on the current object, a stable chart object, or metadata. */
-export interface StepFieldExpression {
-  readonly kind: "field";
-  readonly field: string;
-  /** The explicit binding, stable object, or metadata record that supplies the field. */
-  readonly reference: StepFieldReference;
-  /** Optional Extension field identity; absent for built-in chart fields. */
-  readonly extension?: ExpressionRegistrationRef;
-}
-
 /** A loop binding that can be used as an expression receiver. */
 export interface StepBindingExpression {
   readonly kind: "binding";
@@ -92,6 +82,12 @@ export interface StepChartExpression {
   readonly type?: number | string;
 }
 
+/** Read a lexical name as a canonical expression receiver. */
+export interface StepIdentifierExpression {
+  readonly kind: "identifier";
+  readonly name: string;
+}
+
 /** Read or write one named member on a value, object, or collection. */
 export interface StepMemberExpression {
   readonly kind: "member";
@@ -107,21 +103,6 @@ export interface StepIndexExpression {
   readonly receiver: StepAssignmentValue;
   readonly index: StepAssignmentValue;
 }
-
-/** A field expression target resolved without exposing array positions or metadata internals. */
-export type StepFieldReference =
-  | {
-      /** A user-named binding introduced by a for-each step. */
-      readonly kind: "binding";
-      readonly name: string;
-      readonly object: "lines" | "notes" | "events";
-    }
-  | {
-      readonly kind: "object";
-      readonly object: "lines" | "notes" | "events";
-      readonly id: ChartObjectId;
-    }
-  | { readonly kind: "metadata" };
 
 /** Operators implemented by the host expression evaluator. */
 export type StepBinaryOperator =
@@ -222,7 +203,7 @@ export type StepExpression =
   | StepMetadataExpression
   | StepSelectionExpression
   | StepChartExpression
-  | StepFieldExpression
+  | StepIdentifierExpression
   | StepMemberExpression
   | StepIndexExpression
   | StepBinaryExpression
@@ -517,6 +498,15 @@ export function inferStepValueType(
     return { kind: "unknown" };
   }
   switch (value.kind) {
+    case "identifier": {
+      const name = typeof value.name === "string" ? value.name : "";
+      const declared = variables.get(name);
+      if (declared) {
+        return declared;
+      }
+      const object = bindings.get(name);
+      return object ? { kind: "object", name: object } : { kind: "unknown" };
+    }
     case "binding":
     case "object":
       return {
@@ -547,7 +537,9 @@ export function inferStepValueType(
       // forEach introduces the loop binding before validating the body.
       if (
         (fieldName === "lines" || fieldName === "notes" || fieldName === "events") &&
-        (reference?.kind === "object" || reference?.kind === "selection" || reference?.kind === "chart")
+        (reference?.kind === "object" ||
+          reference?.kind === "selection" ||
+          reference?.kind === "chart")
       ) {
         return { kind: "array", element: fieldName };
       }
@@ -906,7 +898,7 @@ export interface WhileStep {
 }
 
 /** The complete bounded operation vocabulary; arbitrary code is never a step. */
-export type ExtensionScriptStep =
+export type ExtensionScriptStep = (
   | NoticeStep
   | AssignStep
   | CreateObjectStep
@@ -918,7 +910,11 @@ export type ExtensionScriptStep =
   | DefineVariableStep
   | SetVariableStep
   | ForStep
-  | WhileStep;
+  | WhileStep
+) & {
+  /** Optional author note shown with the node in the editor. */
+  readonly description?: string;
+};
 
 /** The minimum capability a declarative program must disclose, with one useful diagnostic path. */
 export interface StepCapabilityRequirement {
@@ -1107,10 +1103,7 @@ function collectScopeExpressionIssues(
       if (isRecord(reference) && reference.kind === "binding") {
         const name = typeof reference.name === "string" ? reference.name : "";
         const object = reference.object;
-        if (
-          !name ||
-          !hasScopeBinding(state.bindings, name, object)
-        ) {
+        if (!name || !hasScopeBinding(state.bindings, name, object)) {
           issues.push({
             step,
             kind: "binding",
@@ -1121,6 +1114,7 @@ function collectScopeExpressionIssues(
       }
       return;
     }
+    case "identifier":
     case "binding": {
       const name = typeof value.name === "string" ? value.name : "";
       const object =

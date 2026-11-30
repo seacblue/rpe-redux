@@ -3,8 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EMPTY_EXPRESSION,
+  childExpressionPath,
+  childExpressionPathAt,
   expressionEditorModeForPath,
   firstEditableExpressionPath,
+  firstSelectableExpressionPath,
+  hasParentExpression,
+  isDirectlySelectableExpression,
+  parentExpressionPath,
   expressionValueAtPath,
   expressionValueKind,
   hasEmptyExpression,
@@ -17,6 +23,19 @@ test("expression traversal uses the assignable insertion vocabulary", () => {
   assert.equal(expressionEditorModeForPath(["target"]), "target");
   assert.equal(expressionEditorModeForPath(["target", "receiver"]), "value");
   assert.equal(expressionEditorModeForPath(["value"]), "value");
+});
+
+test("explicit child navigation follows the AST child path", () => {
+  assert.deepEqual(
+    childExpressionPath({
+      kind: "binary",
+      operator: "add",
+      left: 1,
+      right: 2,
+    }),
+    ["left"],
+  );
+  assert.deepEqual(childExpressionPath(42), []);
 });
 
 test("new expression editors focus the first editable child", () => {
@@ -45,6 +64,69 @@ test("new expression editors focus the first editable child", () => {
       name: "notes",
     }),
     ["receiver"],
+  );
+});
+
+test("direct selection starts on the member receiver leaf", () => {
+  assert.deepEqual(
+    firstSelectableExpressionPath({
+      kind: "member",
+      receiver: { kind: "chart" },
+      name: "notes",
+    }),
+    ["receiver"],
+  );
+  assert.deepEqual(
+    firstSelectableExpressionPath({
+      kind: "index",
+      receiver: { kind: "chart" },
+      index: { kind: "variable", name: "index" },
+    }),
+    ["index"],
+  );
+});
+
+test("member receiver and property leaves share the complete member parent", () => {
+  const member = {
+    kind: "member",
+    receiver: { kind: "chart" },
+    name: "notes",
+  };
+  assert.deepEqual(parentExpressionPath(member, ["receiver"]), []);
+  assert.deepEqual(parentExpressionPath(member, ["memberName"]), []);
+  assert.equal(expressionValueAtPath(member, ["memberName"]), member);
+  assert.deepEqual(childExpressionPathAt(member, []), ["receiver"]);
+  assert.deepEqual(childExpressionPathAt(member, ["receiver"]), []);
+  assert.deepEqual(childExpressionPathAt(member, ["memberName"]), ["receiver"]);
+});
+
+test("AST parent navigation stops at the root node", () => {
+  const member = {
+    kind: "member",
+    receiver: { kind: "chart" },
+    name: "notes",
+  };
+  assert.equal(parentExpressionPath(member, []), null);
+  assert.equal(hasParentExpression(member, []), false);
+  assert.deepEqual(parentExpressionPath({ kind: "variable", name: "index" }, []), null);
+  assert.deepEqual(
+    parentExpressionPath(
+      { kind: "index", receiver: { kind: "chart" }, index: { kind: "variable", name: "index" } },
+      ["index"],
+    ),
+    [],
+  );
+});
+
+test("member receivers expose leaf constants without making composite parents clickable", () => {
+  assert.equal(isDirectlySelectableExpression({ kind: "chart" }), true);
+  assert.equal(
+    isDirectlySelectableExpression({
+      kind: "member",
+      receiver: { kind: "chart" },
+      name: "notes",
+    }),
+    false,
   );
 });
 

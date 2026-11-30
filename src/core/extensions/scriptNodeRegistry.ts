@@ -45,7 +45,7 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
         op: "assign",
         target: {
           kind: "member",
-          receiver: { kind: "binding", name: binding, object },
+          receiver: { kind: "identifier", name: binding },
           name: kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime",
         },
         value: fieldExpression(

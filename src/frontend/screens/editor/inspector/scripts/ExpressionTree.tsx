@@ -1,11 +1,12 @@
 /** Renders a compact, selectable expression preview without embedding editing controls in every slot. */
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
   expressionValueKind,
+  isDirectlySelectableExpression,
   isEmptyExpression,
   type ExpressionDraftValue,
   type ExpressionPath,
@@ -31,22 +32,6 @@ const binarySymbols: Readonly<Record<string, string>> = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function fieldTarget(value: Record<string, unknown>, variable: Variable): string {
-  const reference = isRecord(value.reference) ? value.reference : undefined;
-  if (reference?.kind === "binding") {
-    return String(reference.name ?? variable);
-  }
-  if (reference?.kind === "metadata") {
-    return "metadata";
-  }
-  if (reference?.kind === "object") {
-    const object =
-      reference.object === "events" ? "event" : reference.object === "lines" ? "line" : "note";
-    return `${object}[${String(reference.id ?? "")}]`;
-  }
-  return variable;
 }
 
 function expressionText(
@@ -77,21 +62,8 @@ function expressionText(
   if (kind === "variable" && isRecord(value)) {
     return String(value.name ?? "");
   }
-  if (kind === "binding" && isRecord(value)) {
-    return String(value.name ?? "");
-  }
   if (kind === "inlineVariable" && isRecord(value)) {
     return String(value.name ?? "");
-  }
-  if (kind === "field" && isRecord(value)) {
-    return (
-      <>
-        <span className="redux-script-expression-token-object">{fieldTarget(value, variable)}</span>
-        <span className="redux-script-expression-token-punctuation">{memberJoinLabel}</span>
-        <span className="redux-script-expression-token-field">{String(value.field ?? "")}</span>
-        <span className="redux-script-expression-token-punctuation">{propertySuffixLabel}</span>
-      </>
-    );
   }
   if (kind === "method" && isRecord(value)) {
     const methodLabel = value.method === "count" ? methodSizeLabel : methodAggregateLabel;
@@ -113,6 +85,12 @@ function expressionText(
   return expressionToSource(value as StepAssignmentValue, variable);
 }
 
+function isDescendantPath(path: ExpressionPath, ancestorPath: ExpressionPath): boolean {
+  return (
+    path.length > ancestorPath.length && ancestorPath.every((part, index) => path[index] === part)
+  );
+}
+
 function SelectableExpression({
   path,
   selectedPath,
@@ -120,6 +98,8 @@ function SelectableExpression({
   children,
   onSelect,
   className = "",
+  interactive = true,
+  showSelected = true,
 }: {
   path: ExpressionPath;
   selectedPath: ExpressionPath;
@@ -127,28 +107,37 @@ function SelectableExpression({
   children: ReactNode;
   onSelect(path: ExpressionPath): void;
   className?: string;
+  interactive?: boolean;
+  showSelected?: boolean;
 }) {
   const selected =
     path.length === selectedPath.length &&
     path.every((part, index) => selectedPath[index] === part);
   const select = () => onSelect(path);
+  const tokenClassName =
+    interactive || (selected && showSelected) ? "redux-script-expression-token" : "";
+  const interactionClassName = interactive ? "is-interactive" : "is-static";
   return (
     <span
-      className={`redux-script-expression-token ${selected ? "is-selected" : ""} ${className}`.trim()}
-      role="button"
-      tabIndex={0}
-      aria-label={label}
-      onClick={(event) => {
-        event.stopPropagation();
-        select();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          event.stopPropagation();
-          select();
-        }
-      }}
+      className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${className}`.trim()}
+      {...(interactive
+        ? {
+            role: "button",
+            tabIndex: 0,
+            "aria-label": label,
+            onClick: (event: MouseEvent<HTMLSpanElement>) => {
+              event.stopPropagation();
+              select();
+            },
+            onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                select();
+              }
+            },
+          }
+        : {})}
     >
       {children}
     </span>
@@ -161,6 +150,7 @@ function ExpressionTreeNode({
   selectedPath,
   variable,
   onSelect,
+  interactive = true,
   emptyLabel,
   itemLabel,
   unaryLabel,
@@ -176,6 +166,7 @@ function ExpressionTreeNode({
   selectedPath: ExpressionPath;
   variable: Variable;
   onSelect(path: ExpressionPath): void;
+  interactive?: boolean;
   emptyLabel: string;
   itemLabel: string;
   unaryLabel: string;
@@ -187,13 +178,18 @@ function ExpressionTreeNode({
   methodAggregateLabel: string;
 }) {
   const kind = expressionValueKind(value);
-  const child = (next: ExpressionDraftValue, part: ExpressionPath[number]) => (
+  const child = (
+    next: ExpressionDraftValue,
+    part: ExpressionPath[number],
+    childInteractive = true,
+  ) => (
     <ExpressionTreeNode
       value={next}
       path={[...path, part]}
       selectedPath={selectedPath}
       variable={variable}
       onSelect={onSelect}
+      interactive={childInteractive && !isDescendantPath([...path, part], selectedPath)}
       emptyLabel={emptyLabel}
       itemLabel={itemLabel}
       unaryLabel={unaryLabel}
@@ -214,6 +210,7 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={unaryLabel}
           className="is-operator"
+          interactive={false}
           onSelect={onSelect}
         >
           {String(expression.operator) === "not" ? "!" : "−"}
@@ -228,13 +225,20 @@ function ExpressionTreeNode({
     const expression = value as Record<string, unknown>;
     return (
       <span className="redux-script-expression-composite">
-        {child((expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver")}
+        {child(
+          (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
+          "receiver",
+          isDirectlySelectableExpression(
+            (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
+          ),
+        )}
         <span className="redux-script-expression-punctuation">{memberJoinLabel}</span>
         <SelectableExpression
-          path={path}
+          path={[...path, "memberName"]}
           selectedPath={selectedPath}
           label={itemLabel}
           className="is-member"
+          interactive={interactive && !isDescendantPath([...path, "memberName"], selectedPath)}
           onSelect={onSelect}
         >
           {String(expression.name ?? "")}
@@ -247,7 +251,13 @@ function ExpressionTreeNode({
     const expression = value as Record<string, unknown>;
     return (
       <span className="redux-script-expression-composite">
-        {child((expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver")}
+        {child(
+          (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
+          "receiver",
+          isDirectlySelectableExpression(
+            (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
+          ),
+        )}
         <span className="redux-script-expression-punctuation">[</span>
         {child((expression.index ?? { kind: "empty" }) as ExpressionDraftValue, "index")}
         <span className="redux-script-expression-punctuation">]</span>
@@ -265,6 +275,7 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={binaryLabel}
           className="is-operator"
+          interactive={false}
           onSelect={onSelect}
         >
           {` ${binarySymbols[String(expression.operator)] ?? "?"} `}
@@ -285,6 +296,7 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={conditionalLabel}
           className="is-operator"
+          interactive={false}
           onSelect={onSelect}
         >
           {" ? "}
@@ -295,6 +307,7 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={conditionalLabel}
           className="is-operator is-colon"
+          interactive={false}
           onSelect={onSelect}
         >
           {" : "}
@@ -310,13 +323,14 @@ function ExpressionTreeNode({
     const args = Array.isArray(expression.args) ? expression.args : [];
     return (
       <span className="redux-script-expression-composite">
-        {child((receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver")}
+        {child((receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver", false)}
         <span className="redux-script-expression-punctuation">.</span>
         <SelectableExpression
           path={path}
           selectedPath={selectedPath}
           label={binaryLabel}
           className="is-operator"
+          interactive={false}
           onSelect={onSelect}
         >
           {expression.method === "count" ? methodSizeLabel : methodAggregateLabel}
@@ -346,6 +360,7 @@ function ExpressionTreeNode({
       path={path}
       selectedPath={selectedPath}
       label={itemLabel}
+      interactive={interactive}
       onSelect={onSelect}
     >
       {expressionText(
@@ -379,22 +394,32 @@ export function ExpressionTree({
       className="redux-script-expression-tree redux-script-expression-preview"
       aria-label={t("workspace.scripts.studio.expression.preview" as never)}
     >
-      <ExpressionTreeNode
-        value={value}
+      <SelectableExpression
         path={[]}
         selectedPath={selectedPath}
-        variable={variable}
+        label={t("workspace.scripts.studio.expression.item" as never)}
         onSelect={onSelect}
-        emptyLabel={t("workspace.scripts.studio.expression.emptySlot" as never)}
-        itemLabel={t("workspace.scripts.studio.expression.item" as never)}
-        unaryLabel={t("workspace.scripts.studio.expression.unary" as never)}
-        binaryLabel={t("workspace.scripts.studio.expression.binary" as never)}
-        conditionalLabel={t("workspace.scripts.studio.expression.conditional" as never)}
-        memberJoinLabel={t("workspace.scripts.studio.expression.memberJoin" as never)}
-        propertySuffixLabel={t("workspace.scripts.studio.expression.propertySuffix" as never)}
-        methodSizeLabel={t("workspace.scripts.studio.expression.method.count" as never)}
-        methodAggregateLabel={t("workspace.scripts.studio.expression.method.aggregate" as never)}
-      />
+        className="is-expression-root"
+        interactive={false}
+        showSelected
+      >
+        <ExpressionTreeNode
+          value={value}
+          path={[]}
+          selectedPath={selectedPath}
+          variable={variable}
+          onSelect={onSelect}
+          emptyLabel={t("workspace.scripts.studio.expression.emptySlot" as never)}
+          itemLabel={t("workspace.scripts.studio.expression.item" as never)}
+          unaryLabel={t("workspace.scripts.studio.expression.unary" as never)}
+          binaryLabel={t("workspace.scripts.studio.expression.binary" as never)}
+          conditionalLabel={t("workspace.scripts.studio.expression.conditional" as never)}
+          memberJoinLabel={t("workspace.scripts.studio.expression.memberJoin" as never)}
+          propertySuffixLabel={t("workspace.scripts.studio.expression.propertySuffix" as never)}
+          methodSizeLabel={t("workspace.scripts.studio.expression.method.count" as never)}
+          methodAggregateLabel={t("workspace.scripts.studio.expression.method.aggregate" as never)}
+        />
+      </SelectableExpression>
     </div>
   );
 }

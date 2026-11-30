@@ -1,16 +1,11 @@
 /** Edits only the currently selected expression node and keeps incomplete input local. */
-/* eslint-disable max-lines */
-
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { isChartObjectId, type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import {
   ASSIGNABLE_STEP_FIELDS,
   inferStepValueType,
-  isArrayStepValueType,
   stepMethodReceiver,
-  stepArrayElement,
   type StepMethodExpression,
-  type StepFieldReference,
   type StepScopeBinding,
   type StepValueType,
 } from "../../../../../core/extensions/steps.ts";
@@ -24,13 +19,9 @@ import {
   isEmptyExpression,
   type ExpressionDraftValue,
 } from "./scriptExpressionEditorModel.ts";
-import {
-  expressionRegistry,
-  type ExpressionFieldSnapshot,
-} from "../../../../../core/extensions/expressionRegistry.ts";
+import { expressionRegistry } from "../../../../../core/extensions/expressionRegistry.ts";
 
 type Variable = "note" | "event";
-type FieldObject = "lines" | "notes" | "events" | "metadata";
 type BindingInfo = StepScopeBinding;
 
 const noteFields = ASSIGNABLE_STEP_FIELDS.notes;
@@ -66,12 +57,6 @@ const metadataFields = [
   "background",
   "offset",
 ] as const;
-type MemberField =
-  | (typeof noteFields)[number]
-  | Exclude<EventField, "start" | "end">
-  | (typeof lineFields)[number]
-  | (typeof metadataFields)[number];
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -81,53 +66,6 @@ function updateRecord(
   patch: Record<string, unknown>,
 ): ExpressionDraftValue {
   return { ...(isRecord(value) ? value : {}), ...patch } as ExpressionDraftValue;
-}
-
-function fieldReference(value: ExpressionDraftValue, variable: Variable): StepFieldReference {
-  if (!isRecord(value) || isEmptyExpression(value) || !isRecord(value.reference)) {
-    return { kind: "binding", name: variable, object: variable === "note" ? "notes" : "events" };
-  }
-  const record = value as Record<string, unknown>;
-  const reference = record.reference as Record<string, unknown>;
-  if (reference.kind === "metadata") {
-    return { kind: "metadata" };
-  }
-  if (reference.kind === "object") {
-    return {
-      kind: "object",
-      object:
-        reference.object === "lines" || reference.object === "events" ? reference.object : "notes",
-      id: String(reference.id ?? "") as ChartObjectId,
-    };
-  }
-  return {
-    kind: "binding",
-    name: String(reference.name ?? variable),
-    object:
-      reference.object === "lines" || reference.object === "events" ? reference.object : "notes",
-  };
-}
-
-function fieldsForReference(
-  reference: StepFieldReference,
-  variable: Variable,
-  registeredFields: readonly ExpressionFieldSnapshot[] = [],
-): readonly MemberField[] {
-  if (reference.kind === "metadata") {
-    return metadataFields;
-  }
-  if (reference.object === "lines") {
-    return lineFields;
-  }
-  if (reference.object === "events") {
-    return eventFields;
-  }
-  const builtIn = reference.kind === "binding" || variable === "note" ? noteFields : eventFields;
-  const object = reference.object;
-  return [
-    ...builtIn,
-    ...registeredFields.filter((field) => field.object === object).map((field) => field.name),
-  ] as readonly MemberField[];
 }
 
 function numberText(value: ExpressionDraftValue): string {
@@ -448,191 +386,14 @@ export function ExpressionInspector({
     );
   } else if (kind === "selection" || kind === "chart") {
     editor = (
-      <Select
-        className="redux-script-expression-inspector-input"
-        value={kind}
-        disabled={readOnly}
+      <span
+        className="redux-script-expression-inspector-input redux-script-expression-constant"
         aria-label={t("workspace.scripts.studio.expression.constants" as never)}
-        onChange={(event) =>
-          onChange(
-            event.currentTarget.value === "chart" ? { kind: "chart" } : { kind: "selection" },
-          )
-        }
       >
-        <option value="selection">
-          {t("workspace.scripts.studio.expression.selectionConstant" as never)}
-        </option>
-        <option value="chart">
-          {t("workspace.scripts.studio.expression.chartConstant" as never)}
-        </option>
-      </Select>
-    );
-  } else if (kind === "field") {
-    const reference = fieldReference(value, variable);
-    const fieldOptions = fieldsForReference(reference, variable, registeredFields);
-    const fieldName =
-      isRecord(value) && typeof value.field === "string" ? value.field : fieldOptions[0];
-    const referenceObject = reference.kind === "metadata" ? undefined : reference.object;
-    const extensionReference =
-      isRecord(value) && isRecord(value.extension)
-        ? { owner: String(value.extension.owner ?? ""), id: String(value.extension.id ?? "") }
-        : undefined;
-    const registeredField = registeredFields.find(
-      (field) => field.object === referenceObject && field.name === fieldName,
-    );
-    const selectedExtensionField =
-      extensionReference &&
-      registeredFields.find(
-        (field) =>
-          field.ref.owner === extensionReference.owner && field.ref.id === extensionReference.id,
-      );
-    const scopeInvalid =
-      reference.kind === "binding" &&
-      !bindings.some(
-        (binding) =>
-          binding.name === reference.name &&
-          (binding.object === reference.object ||
-            !bindings.some(
-              (candidate) => candidate.name === reference.name && candidate !== binding,
-            )),
-      );
-    // Keep every binding visible so the source selector can switch domains;
-    // changing the source also resets the field to that domain's first option.
-    const visibleBindings = bindings;
-    const objectLabel: FieldObject =
-      reference.kind === "object" ? reference.object : variable === "note" ? "notes" : "events";
-    const updateReference = (nextReference: StepFieldReference) => {
-      const nextFields = fieldsForReference(nextReference, variable, registeredFields);
-      const nextField = nextFields[0] ?? fieldName;
-      const nextReferenceObject =
-        nextReference.kind === "metadata" ? undefined : nextReference.object;
-      const nextRegistration = registeredFields.find(
-        (field) => field.object === nextReferenceObject && field.name === nextField,
-      );
-      onChange(
-        updateRecord(value, {
-          reference: nextReference,
-          field: nextField,
-          ...(nextRegistration ? { extension: nextRegistration.ref } : { extension: undefined }),
-        }),
-      );
-    };
-    editor = (
-      <div className="redux-script-expression-inspector-fields">
-        <Select
-          className={scopeInvalid ? "is-scope-invalid" : undefined}
-          data-select-tone={scopeInvalid ? "danger" : undefined}
-          value={reference.kind === "binding" ? `binding:${reference.name}` : reference.kind}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.reference" as never)}
-          onChange={(event) => {
-            const selected = event.currentTarget.value;
-            const binding = visibleBindings.find(
-              (candidate) => `binding:${candidate.name}` === selected,
-            );
-            updateReference(
-              binding
-                ? { kind: "binding", name: binding.name, object: binding.object }
-                : selected === "metadata"
-                  ? { kind: "metadata" }
-                  : { kind: "object", object: objectLabel, id: "" as ChartObjectId },
-            );
-          }}
-        >
-          {visibleBindings.map((binding) => (
-            <option
-              value={`binding:${binding.name}`}
-              key={`${binding.name}:${binding.object}`}
-              translate="no"
-            >
-              {binding.name}
-            </option>
-          ))}
-          {scopeInvalid && reference.kind === "binding" && (
-            <option value={`binding:${reference.name}`} translate="no">
-              {reference.name}
-            </option>
-          )}
-          <option value="object">
-            {t("workspace.scripts.studio.expression.specificObject" as never)}
-          </option>
-          <option value="metadata">
-            {t("workspace.scripts.studio.expression.metadata" as never)}
-          </option>
-        </Select>
-        {reference.kind === "object" && (
-          <>
-            <Select
-              value={reference.object}
-              disabled={readOnly}
-              aria-label={t("workspace.scripts.studio.expression.objectType" as never)}
-              onChange={(event) =>
-                updateReference({
-                  ...reference,
-                  object: event.currentTarget.value as Exclude<FieldObject, "metadata">,
-                })
-              }
-            >
-              <option value="notes" translate="no">
-                note
-              </option>
-              <option value="events" translate="no">
-                event
-              </option>
-              <option value="lines" translate="no">
-                line
-              </option>
-            </Select>
-            <Input
-              className="is-uuid"
-              value={reference.id}
-              disabled={readOnly}
-              aria-invalid={
-                !isChartObjectId(reference.id) ||
-                (validObjectIds !== undefined && !validObjectIds.has(reference.id))
-              }
-              aria-label={t("workspace.scripts.studio.expression.objectId" as never)}
-              onChange={(event) =>
-                onChange(
-                  updateRecord(value, {
-                    reference: { ...reference, id: event.currentTarget.value as ChartObjectId },
-                  }),
-                )
-              }
-            />
-          </>
-        )}
-        <Select
-          className={
-            extensionReference && (!registeredField || !selectedExtensionField)
-              ? "is-scope-invalid"
-              : undefined
-          }
-          value={fieldOptions.some((field) => field === fieldName) ? fieldName : fieldOptions[0]}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.field" as never)}
-          onChange={(event) => {
-            const nextField = event.currentTarget.value;
-            const nextRegistration = registeredFields.find(
-              (field) => field.object === referenceObject && field.name === nextField,
-            );
-            onChange(
-              updateRecord(value, {
-                field: nextField,
-                ...(nextRegistration
-                  ? { extension: nextRegistration.ref }
-                  : { extension: undefined }),
-              }),
-            );
-          }}
-        >
-          {fieldOptions.map((field) => (
-            <option value={field} key={field} translate="no">
-              {field}
-            </option>
-          ))}
-        </Select>
-      </div>
+        {kind === "chart"
+          ? t("workspace.scripts.studio.expression.chartConstant" as never)
+          : t("workspace.scripts.studio.expression.selectionConstant" as never)}
+      </span>
     );
   } else if (kind === "member" && isRecord(value)) {
     const receiver = isRecord(value.receiver) ? value.receiver : undefined;
@@ -644,13 +405,26 @@ export function ExpressionInspector({
           : variable === "note"
             ? "notes"
             : "events";
-    const inferredReceiverType = inferStepValueType(value.receiver, variableTypes, bindingTypes);
-    const isContextReceiver =
-      inferredReceiverType.kind === "object" &&
-      (inferredReceiverType.name === "selection" || inferredReceiverType.name === "chart");
-    const receiverObject = isArrayStepValueType(inferredReceiverType)
-      ? (stepArrayElement(inferredReceiverType) ?? receiverKindObject)
-      : receiverKindObject;
+    // Canonical member receivers carry their object family structurally. This keeps
+    // field candidates independent from the legacy value-type inference path.
+    const receiverRecord = receiver as Record<string, unknown> | undefined;
+    const receiverIsContext =
+      receiverRecord?.kind === "selection" || receiverRecord?.kind === "chart";
+    const nestedCollection =
+      receiverRecord?.kind === "member" &&
+      (receiverRecord.name === "lines" ||
+        receiverRecord.name === "notes" ||
+        receiverRecord.name === "events")
+        ? receiverRecord.name
+        : undefined;
+    const isContextReceiver = receiverIsContext;
+    const receiverType = inferStepValueType(receiver, variableTypes, bindingTypes);
+    const receiverIsArray = receiverType.kind === "array";
+    const receiverObject =
+      nestedCollection ??
+      (receiver?.kind === "binding" || receiver?.kind === "object"
+        ? receiver.object
+        : receiverKindObject);
     const contextProperties = ["lines", "notes", "events"] as const;
     const builtInFields = isContextReceiver
       ? []
@@ -665,14 +439,16 @@ export function ExpressionInspector({
       receiverObject === "metadata"
         ? []
         : registeredFields.filter((field) => field.object === receiverObject);
-    const fieldOptions = isContextReceiver
-      ? contextProperties
-      : [
-          ...builtInFields,
-          ...memberFields
-            .filter((field) => mode !== "target" || field.writable !== false || field.write)
-            .map((field) => field.name),
-        ];
+    const fieldOptions = receiverIsArray
+      ? []
+      : isContextReceiver
+        ? contextProperties
+        : [
+            ...builtInFields,
+            ...memberFields
+              .filter((field) => mode !== "target" || field.writable !== false || field.write)
+              .map((field) => field.name),
+          ];
     const currentName = String(value.name ?? fieldOptions[0] ?? "");
     const selectedField = memberFields.find((field) => field.name === currentName);
     const isInvalidTarget =
@@ -680,37 +456,42 @@ export function ExpressionInspector({
       selectedField !== undefined &&
       selectedField.writable === false &&
       selectedField.write === undefined;
-    editor = (
-      <div className="redux-script-expression-inspector-fields">
-        <Select
-          className={isInvalidTarget ? "is-scope-invalid" : undefined}
-          data-select-tone={isInvalidTarget ? "danger" : undefined}
-          value={
-            fieldOptions.some((field) => field === currentName) ? currentName : fieldOptions[0]
-          }
-          disabled={readOnly || fieldOptions.length === 0}
-          aria-label={t("workspace.scripts.studio.expression.field" as never)}
-          onChange={(event) => {
-            const nextName = event.currentTarget.value;
-            const nextField = isContextReceiver
-              ? undefined
-              : memberFields.find((field) => field.name === nextName);
-            onChange(
-              updateRecord(value, {
-                name: nextName,
-                ...(nextField ? { extension: nextField.ref } : { extension: undefined }),
-              }),
-            );
-          }}
-        >
-          {fieldOptions.map((field) => (
-            <option value={field} key={field} translate="no">
-              {field}
-            </option>
-          ))}
-        </Select>
-      </div>
-    );
+    editor =
+      fieldOptions.length === 0 ? (
+        <span className="redux-script-expression-inspector-hint">
+          {t("workspace.scripts.studio.expression.selectChildHint" as never)}
+        </span>
+      ) : (
+        <div className="redux-script-expression-inspector-fields">
+          <Select
+            className={isInvalidTarget ? "is-scope-invalid" : undefined}
+            data-select-tone={isInvalidTarget ? "danger" : undefined}
+            value={
+              fieldOptions.some((field) => field === currentName) ? currentName : fieldOptions[0]
+            }
+            disabled={readOnly || fieldOptions.length === 0}
+            aria-label={t("workspace.scripts.studio.expression.field" as never)}
+            onChange={(event) => {
+              const nextName = event.currentTarget.value;
+              const nextField = isContextReceiver
+                ? undefined
+                : memberFields.find((field) => field.name === nextName);
+              onChange(
+                updateRecord(value, {
+                  name: nextName,
+                  ...(nextField ? { extension: nextField.ref } : { extension: undefined }),
+                }),
+              );
+            }}
+          >
+            {fieldOptions.map((field) => (
+              <option value={field} key={field} translate="no">
+                {field}
+              </option>
+            ))}
+          </Select>
+        </div>
+      );
   } else if (kind === "index") {
     editor = (
       <span className="redux-script-expression-inspector-hint">

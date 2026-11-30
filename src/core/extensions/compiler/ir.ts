@@ -289,4 +289,10 @@ export interface StatementRecord {
   readonly state: StepState;
   readonly blockedBy: NodePath | undefined;
   readonly diagnostics: readonly Diagnostic[];
+  /** Visible lexical bindings at statement entry, projected for editor consumers. */
+  readonly bindings: readonly {
+    readonly name: string;
+    readonly type: Type;
+    readonly bindTo: string;
+  }[];
 }

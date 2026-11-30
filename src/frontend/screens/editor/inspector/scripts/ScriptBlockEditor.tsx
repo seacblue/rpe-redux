@@ -19,6 +19,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { canEditScriptSteps } from "../../../../../core/extensions/scriptBlocks.ts";
+import { compileEditorSteps } from "../../../../../core/extensions/editorProgram.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 import {
@@ -270,26 +271,67 @@ export function ScriptBlockEditor({
   const activeExpressionPath = activeExpressionEditor?.expressionPath ?? null;
   const activeExpressionPart = activeExpressionPath?.[0] ?? null;
   const scopeInfo = useMemo(() => analyzeStepScopes(workingSteps), [workingSteps]);
-  const scopeInvalidIds = new Set(
-    [...scopeInfo.entries()]
-      .filter(([, info]) => info.issues.length > 0)
-      .map(([step]) => idForStep(step)),
+  const compilerResult = useMemo(() => {
+    try {
+      return compileEditorSteps(workingSteps);
+    } catch {
+      // Incomplete draft slots are a temporary editor state; the legacy scope
+      // projection remains available until the slot is complete.
+      return null;
+    }
+  }, [workingSteps]);
+  const compilerInvalidIds = new Set(
+    compilerResult
+      ? [...compilerResult.statements.entries()]
+          .filter(([, record]) => record.state !== "valid")
+          .map(([step]) => idForStep(step))
+      : [],
   );
-  const scopeTargetInvalidIds = new Set(
-    [...scopeInfo.entries()]
-      .filter(([, info]) => info.issues.some((issue) => issue.location === "target"))
-      .map(([step]) => idForStep(step)),
-  );
-  const scopeExpressionInvalidIds = new Set(
-    [...scopeInfo.entries()]
-      .filter(([, info]) => info.issues.some((issue) => issue.location === "expression"))
-      .map(([step]) => idForStep(step)),
-  );
-  const expressionTypeInvalidIds = new Set(
-    [...scopeInfo.entries()]
-      .filter(([step, info]) => step.op === "forEach" && forEachSourceIsInvalid(step, info))
-      .map(([step]) => idForStep(step)),
-  );
+  const scopeInvalidIds =
+    compilerResult?.canExecute === true
+      ? compilerInvalidIds
+      : new Set(
+          [...scopeInfo.entries()]
+            .filter(([, info]) => info.issues.length > 0)
+            .map(([step]) => idForStep(step)),
+        );
+  const scopeTargetInvalidIds = compilerResult
+    ? new Set(
+        [...compilerResult.statements.entries()]
+          .filter(([, record]) => record.diagnostics.some((item) => item.node.includes("target")))
+          .map(([step]) => idForStep(step)),
+      )
+    : new Set(
+        [...scopeInfo.entries()]
+          .filter(([, info]) => info.issues.some((issue) => issue.location === "target"))
+          .map(([step]) => idForStep(step)),
+      );
+  const scopeExpressionInvalidIds = compilerResult
+    ? new Set(
+        [...compilerResult.statements.entries()]
+          .filter(([, record]) => record.diagnostics.some((item) => !item.node.includes("target")))
+          .map(([step]) => idForStep(step)),
+      )
+    : new Set(
+        [...scopeInfo.entries()]
+          .filter(([, info]) => info.issues.some((issue) => issue.location === "expression"))
+          .map(([step]) => idForStep(step)),
+      );
+  const expressionTypeInvalidIds = compilerResult
+    ? new Set(
+        [...compilerResult.statements.entries()]
+          .filter(
+            ([step, record]) =>
+              step.op === "forEach" &&
+              record.diagnostics.some((item) => item.code === "type.expectedArray"),
+          )
+          .map(([step]) => idForStep(step)),
+      )
+    : new Set(
+        [...scopeInfo.entries()]
+          .filter(([step, info]) => step.op === "forEach" && forEachSourceIsInvalid(step, info))
+          .map(([step]) => idForStep(step)),
+      );
   const editorVisible = Boolean(activeStep || pendingStep);
   const expressionContext = Boolean(
     editorVisible &&
@@ -951,7 +993,22 @@ export function ScriptBlockEditor({
     setCreating(true);
     setPendingStep(step);
   };
+  const validatePanelStep = (nextStep: ExtensionScriptStep): boolean => {
+    try {
+      const candidate = creating
+        ? insertStepAtTarget(workingSteps, insertionTarget, nextStep, idForStep)
+        : activePath
+          ? replaceStepAtPath(workingSteps, activePath, nextStep)
+          : workingSteps;
+      return compileEditorSteps(candidate).canExecute;
+    } catch {
+      return false;
+    }
+  };
   const applyPanel = (nextStep: ExtensionScriptStep) => {
+    if (!validatePanelStep(nextStep)) {
+      return;
+    }
     if (creating) {
       onChange?.(insertStepAtTarget(workingSteps, insertionTarget, nextStep, idForStep));
     } else if (activePath) {
@@ -1030,6 +1087,7 @@ export function ScriptBlockEditor({
     insertionTarget,
     scopeInfo,
     idForStep,
+    compilerResult ?? undefined,
   );
   const activeScope = activeStep ? scopeInfo.get(activeStep) : undefined;
   const editorScope = creating ? insertionScope : activeScope;
@@ -1145,6 +1203,7 @@ export function ScriptBlockEditor({
               onExpressionPath={onExpressionPath}
               onClose={closePanel}
               onApply={applyPanel}
+              validateStep={validatePanelStep}
             />
           )}
         </div>

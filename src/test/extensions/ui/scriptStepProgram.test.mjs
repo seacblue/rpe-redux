@@ -31,13 +31,13 @@ const writeEveryNote = () => [
         op: "assign",
         target: {
           kind: "member",
-          receiver: { kind: "binding", name: "note", object: "notes" },
+          receiver: { kind: "identifier", name: "note" },
           name: "positionX",
         },
         value: {
-          kind: "field",
-          field: "positionX",
-          reference: { kind: "binding", name: "note", object: "notes" },
+          kind: "member",
+          receiver: { kind: "identifier", name: "note" },
+          name: "positionX",
         },
       },
     ],
@@ -150,9 +150,9 @@ test("an object operation survives a step projection and comes back unchanged", 
             {
               field: "lineId",
               value: {
-                kind: "field",
-                field: "id",
-                reference: { kind: "binding", name: "line", object: "lines" },
+                kind: "member",
+                receiver: { kind: "identifier", name: "line" },
+                name: "id",
               },
             },
             { field: "type", value: 1 },
@@ -181,7 +181,7 @@ test("metadata is an ordinary record the program reads and writes", () => {
     {
       op: "assign",
       target: { kind: "member", receiver: { kind: "metadata" }, name: "composer" },
-      value: { kind: "field", field: "charter", reference: { kind: "metadata" } },
+      value: { kind: "member", receiver: { kind: "metadata" }, name: "charter" },
     },
   ]);
   assert.deepEqual(program.statements[0].target, {

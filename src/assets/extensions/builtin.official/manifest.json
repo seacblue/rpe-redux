@@ -20,16 +20,16 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "positionX"
               },
               "value": {
                 "kind": "unary",
                 "operator": "negate",
                 "value": {
-                  "kind": "field",
-                  "field": "positionX",
-                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "positionX"
                 }
               }
             }
@@ -44,16 +44,16 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "event", "object": "events" },
+                "receiver": { "kind": "identifier", "name": "event" },
                 "name": "start"
               },
               "value": {
                 "kind": "unary",
                 "operator": "negate",
                 "value": {
-                  "kind": "field",
-                  "field": "start",
-                  "reference": { "kind": "binding", "name": "event", "object": "events" }
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "event" },
+                  "name": "start"
                 }
               }
             },
@@ -61,16 +61,16 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "event", "object": "events" },
+                "receiver": { "kind": "identifier", "name": "event" },
                 "name": "end"
               },
               "value": {
                 "kind": "unary",
                 "operator": "negate",
                 "value": {
-                  "kind": "field",
-                  "field": "end",
-                  "reference": { "kind": "binding", "name": "event", "object": "events" }
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "event" },
+                  "name": "end"
                 }
               }
             }
@@ -92,7 +92,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "positionX"
               },
               "value": {
@@ -133,9 +133,9 @@
                   }
                 },
                 "right": {
-                  "kind": "field",
-                  "field": "positionX",
-                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "positionX"
                 }
               }
             }
@@ -157,7 +157,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "above"
               },
               "value": {
@@ -166,9 +166,9 @@
                   "kind": "binary",
                   "operator": "equal",
                   "left": {
-                    "kind": "field",
-                    "field": "type",
-                    "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "type"
                   },
                   "right": 2
                 },
@@ -178,9 +178,9 @@
                     "kind": "binary",
                     "operator": "equal",
                     "left": {
-                      "kind": "field",
-                      "field": "above",
-                      "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                      "kind": "member",
+                      "receiver": { "kind": "identifier", "name": "note" },
+                      "name": "above"
                     },
                     "right": 1
                   },
@@ -193,9 +193,9 @@
                     "kind": "binary",
                     "operator": "equal",
                     "left": {
-                      "kind": "field",
-                      "field": "above",
-                      "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                      "kind": "member",
+                      "receiver": { "kind": "identifier", "name": "note" },
+                      "name": "above"
                     },
                     "right": 1
                   },
@@ -222,7 +222,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "above"
               },
               "value": 1
@@ -245,7 +245,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "above"
               },
               "value": {
@@ -254,9 +254,9 @@
                   "kind": "binary",
                   "operator": "equal",
                   "left": {
-                    "kind": "field",
-                    "field": "type",
-                    "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "type"
                   },
                   "right": 2
                 },
@@ -282,7 +282,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "isFake"
               },
               "value": 0
@@ -305,7 +305,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "isFake"
               },
               "value": 1
@@ -328,7 +328,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 1
@@ -351,7 +351,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 3
@@ -374,7 +374,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 4
@@ -397,7 +397,7 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 2
@@ -406,15 +406,15 @@
               "op": "assign",
               "target": {
                 "kind": "member",
-                "receiver": { "kind": "binding", "name": "note", "object": "notes" },
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "endTime"
               },
               "value": {
                 "kind": "beatOffset",
                 "value": {
-                  "kind": "field",
-                  "field": "startTime",
-                  "reference": { "kind": "binding", "name": "note", "object": "notes" }
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "startTime"
                 },
                 "numerator": 1,
                 "denominator": "lineCount"

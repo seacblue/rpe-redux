@@ -24,16 +24,19 @@ const field = (
   object: "lines" | "notes" | "events" | "metadata",
   name: string,
 ): StepAssignmentValue => ({
-  kind: "field",
-  field: name,
-  reference:
-    object === "metadata"
-      ? { kind: "metadata" }
-      : {
-          kind: "binding",
-          name: object === "lines" ? "line" : object === "notes" ? "note" : "event",
-          object,
-        },
+  kind: "member",
+  receiver: {
+    kind: "identifier",
+    name:
+      object === "metadata"
+        ? "metadata"
+        : object === "lines"
+          ? "line"
+          : object === "notes"
+            ? "note"
+            : "event",
+  },
+  name,
 });
 
 const contextProperty = (
@@ -60,11 +63,14 @@ const bindingField = (
   object: "lines" | "notes" | "events",
   binding: string,
   name: string,
-): StepAssignmentValue => ({
-  kind: "field",
-  field: name,
-  reference: { kind: "binding", name: binding, object },
-});
+): StepAssignmentValue => {
+  void object;
+  return {
+    kind: "member",
+    receiver: { kind: "identifier", name: binding },
+    name,
+  };
+};
 
 const binary = (
   operator:
@@ -96,9 +102,8 @@ const assign = (
   target: string,
   value: StepAssignmentValue,
   receiver: StepAssignmentValue = {
-    kind: "binding",
+    kind: "identifier",
     name: kind === "notes" ? "note" : "event",
-    object: kind,
   },
 ): ExtensionScriptStep => ({
   op: "assign",
@@ -171,9 +176,8 @@ const definitions: readonly ExtensionScriptDefinition[] = [
       ]),
       each(contextProperty("chart", "notes"), "methodNote", [
         assign("notes", "positionX", bindingField("notes", "methodNote", "positionX"), {
-          kind: "binding",
+          kind: "identifier",
           name: "methodNote",
-          object: "notes",
         }),
       ]),
       each(contextProperty("chart", "events"), "event", [

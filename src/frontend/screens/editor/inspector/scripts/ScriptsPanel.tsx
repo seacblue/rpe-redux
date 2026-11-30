@@ -253,13 +253,13 @@ const defaultAssignmentStep: ExtensionScriptStep = {
       op: "assign",
       target: {
         kind: "member",
-        receiver: { kind: "binding", name: "note", object: "notes" },
+        receiver: { kind: "identifier", name: "note" },
         name: "positionX",
       },
       value: {
-        kind: "field",
-        field: "positionX",
-        reference: { kind: "binding", name: "note", object: "notes" },
+        kind: "member",
+        receiver: { kind: "identifier", name: "note" },
+        name: "positionX",
       },
     },
   ],

@@ -33,8 +33,6 @@ import { StepPath } from "./scriptEditorTypes.ts";
 import { type ReactNode } from "react";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 
-import { isChartObjectId, type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
-
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
@@ -49,16 +47,12 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 
-import type { BindingInfo, ExpressionPath, FieldObject, Variable } from "./scriptEditorTypes.ts";
+import type { BindingInfo, ExpressionPath, Variable } from "./scriptEditorTypes.ts";
 import {
   binaryOperators,
   unaryOperators,
-  noteFields,
-  eventFields,
   valueKind,
   isRecord,
-  fieldReference,
-  fieldsForReference,
   updateRecord,
 } from "./scriptEditorOperations.tsx";
 
@@ -92,145 +86,9 @@ export function LegacyExpressionEditor({
   depth?: number;
 }) {
   const { t } = useTranslation();
-  const fields = variable === "note" ? noteFields : eventFields;
   const kind = valueKind(value);
   let controls: ReactNode;
-  if (kind === "field") {
-    const fieldName = isRecord(value) && typeof value.field === "string" ? value.field : fields[0];
-    const reference = fieldReference(value, variable);
-    const fieldOptions = fieldsForReference(reference, variable);
-    const visibleBindings = [
-      ...bindings,
-      ...(reference.kind === "binding" &&
-      !bindings.some((binding) => binding.name === reference.name)
-        ? [{ name: reference.name, object: reference.object }]
-        : []),
-    ];
-    const bindingIsOutOfScope =
-      reference.kind === "binding" &&
-      !bindings.some((binding) => binding.name === reference.name);
-    const objectLabel: FieldObject =
-      reference.kind === "object" ? reference.object : variable === "note" ? "notes" : "events";
-    controls = (
-      <span className="redux-script-field-reference">
-        <Select
-          className="redux-script-expression-input"
-          data-select-tone={bindingIsOutOfScope ? "danger" : undefined}
-          value={
-            reference.kind === "binding"
-              ? `binding:${reference.name}`
-              : reference.kind === "metadata"
-                ? "metadata"
-                : "object"
-          }
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.reference" as never)}
-          onChange={(event) =>
-            onChange(
-              updateRecord(value, {
-                reference: event.currentTarget.value.startsWith("binding:")
-                  ? {
-                      kind: "binding",
-                      name: event.currentTarget.value.slice("binding:".length),
-                      object:
-                        bindings.find(
-                          (binding) => `binding:${binding.name}` === event.currentTarget.value,
-                        )?.object ?? (variable === "note" ? "notes" : "events"),
-                    }
-                  : event.currentTarget.value === "metadata"
-                    ? { kind: "metadata" }
-                    : { kind: "object", object: objectLabel, id: "" as ChartObjectId },
-              }),
-            )
-          }
-        >
-          {visibleBindings.map((binding) => (
-            <option
-              value={`binding:${binding.name}`}
-              key={`binding:${binding.name}:${binding.object}`}
-              data-select-tone={
-                bindingIsOutOfScope &&
-                reference.kind === "binding" &&
-                binding.name === reference.name
-                  ? "danger"
-                  : undefined
-              }
-              translate="no"
-            >
-              {binding.name}
-            </option>
-          ))}
-          <option value="object">
-            {t("workspace.scripts.studio.expression.specificObject" as never)}
-          </option>
-          <option value="metadata" translate="no">
-            metadata
-          </option>
-        </Select>
-        {reference.kind === "object" && (
-          <>
-            <Select
-              className="redux-script-expression-input"
-              value={reference.object}
-              disabled={readOnly}
-              aria-label={t("workspace.scripts.studio.expression.objectType" as never)}
-              onChange={(event) =>
-                onChange(
-                  updateRecord(value, {
-                    reference: { ...reference, object: event.currentTarget.value },
-                  }),
-                )
-              }
-            >
-              <option value="notes" translate="no">
-                note
-              </option>
-              <option value="events" translate="no">
-                event
-              </option>
-              <option value="lines" translate="no">
-                line
-              </option>
-            </Select>
-            <Input
-              className="redux-script-expression-input is-uuid"
-              value={reference.id}
-              disabled={readOnly}
-              spellCheck={false}
-              translate="no"
-              aria-invalid={!isChartObjectId(reference.id)}
-              aria-label={t("workspace.scripts.studio.expression.objectId" as never)}
-              onChange={(event) =>
-                onChange(
-                  updateRecord(value, {
-                    reference: { ...reference, id: event.currentTarget.value as ChartObjectId },
-                  }),
-                )
-              }
-            />
-          </>
-        )}
-        <Select
-          className="redux-script-expression-input"
-          value={fieldOptions.includes(fieldName) ? fieldName : fieldOptions[0]}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.field" as never)}
-          onChange={(event) => onChange(updateRecord(value, { field: event.currentTarget.value }))}
-        >
-          {fieldOptions.map((field) => (
-            <option value={field} key={field} translate="no">
-              {field}
-            </option>
-          ))}
-        </Select>
-        {reference.kind === "object" && !isChartObjectId(reference.id) && (
-          <small className="redux-script-expression-error" aria-live="polite">
-            {t("workspace.scripts.studio.expression.invalidObjectId" as never)}
-          </small>
-        )}
-      </span>
-    );
-  } else if (kind === "literal-number") {
+  if (kind === "literal-number") {
     controls = (
       <input
         className="redux-script-expression-input"

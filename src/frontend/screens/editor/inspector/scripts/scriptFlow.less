@@ -738,20 +738,6 @@
   padding-inline-start: var(--space-2);
 }
 
-.redux-script-editor-cycle-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-inline-start: auto;
-  color: var(--foreground-muted);
-}
-
-.redux-script-editor-cycle-field span {
-  color: var(--foreground-muted);
-  font-family: var(--font-mono);
-  font-size: var(--type-micro);
-}
-
 .redux-script-assignment-side {
   display: inline-flex;
   align-items: center;
@@ -817,6 +803,16 @@
 
 .redux-script-editor-card.is-dragging {
   transition: none;
+}
+
+.redux-script-editor-cycle-field {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.redux-script-editor-cycle-field span {
+  margin-inline-start: var(--space-1);
+  color: var(--foreground-muted);
 }
 
 .redux-script-editor-card-header {
@@ -971,6 +967,23 @@
   flex: 1 1 auto;
 }
 
+.redux-script-expression-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-height: var(--control-height);
+}
+
+.redux-script-editor-focused-item {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .redux-script-expression-composer.is-scope-invalid .redux-script-expression-preview {
   border-color: var(--danger);
 }
@@ -1069,8 +1082,8 @@
     background var(--design-dur-tint) var(--design-ease-move);
 }
 
-.redux-script-expression-token:hover,
-.redux-script-expression-token:focus-visible {
+.redux-script-expression-token.is-interactive:hover,
+.redux-script-expression-token.is-interactive:focus-visible {
   border-color: var(--input-border-hover);
   outline: none;
 }
