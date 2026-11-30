@@ -1,10 +1,19 @@
 /** Renders a compact, selectable expression preview without embedding editing controls in every slot. */
 
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
+  expressionPathKey,
   expressionValueKind,
   isDirectlySelectableExpression,
   isEmptyExpression,
@@ -13,6 +22,17 @@ import {
 } from "./scriptExpressionEditorModel.ts";
 
 type Variable = "note" | "event";
+
+type DragContextValue = {
+  draggingPath: ExpressionPath | null;
+  dragOverPath: ExpressionPath | null;
+  begin(path: ExpressionPath, event: PointerEvent<HTMLSpanElement>): void;
+  over(path: ExpressionPath): void;
+  end(path: ExpressionPath): void;
+  cancel(): void;
+};
+
+const ExpressionDragContext = createContext<DragContextValue | null>(null);
 
 const binarySymbols: Readonly<Record<string, string>> = {
   add: "+",
@@ -120,43 +140,21 @@ function SelectableExpression({
     interactive || (selected && showSelected) ? "redux-script-expression-token" : "";
   const interactionClassName = interactive ? "is-interactive" : "is-static";
   const movablePath = path.length > 0 && path.at(-1) !== "memberName";
+  const drag = useContext(ExpressionDragContext);
+  const dragging = drag?.draggingPath !== null && drag?.draggingPath !== undefined;
+  const dragOver = drag?.dragOverPath
+    ? expressionPathKey(drag.dragOverPath) === expressionPathKey(path)
+    : false;
+  const slotClass = path.at(-1) ? `is-slot-${path.at(-1)}` : "";
   const draggable = Boolean(onMove && movablePath);
   return (
     <span
-      className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${draggable ? "is-draggable" : ""} ${className}`.trim()}
-      draggable={draggable}
-      onDragStart={
-        draggable
-          ? (event) => {
-              event.stopPropagation();
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("application/x-rpe-expression-path", path.join("."));
-            }
-          : undefined
-      }
-      onDragOver={
-        onMove && movablePath
-          ? (event) => {
-              if (event.dataTransfer.types.includes("application/x-rpe-expression-path")) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-              }
-            }
-          : undefined
-      }
-      onDrop={
-        onMove && movablePath
-          ? (event) => {
-              const rawPath = event.dataTransfer.getData("application/x-rpe-expression-path");
-              if (!rawPath) {
-                return;
-              }
-              event.preventDefault();
-              event.stopPropagation();
-              onMove(rawPath.split(".") as ExpressionPath, path);
-            }
-          : undefined
-      }
+      className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${draggable ? "is-draggable" : ""} ${dragging ? "is-drag-session" : ""} ${dragOver ? "is-drag-over" : ""} ${slotClass} ${className}`.trim()}
+      draggable={false}
+      onPointerDown={draggable && drag ? (event) => drag.begin(path, event) : undefined}
+      onPointerEnter={dragging && drag ? () => drag.over(path) : undefined}
+      onPointerUp={dragging && drag ? () => drag.end(path) : undefined}
+      onPointerCancel={dragging && drag ? () => drag.cancel() : undefined}
       {...(interactive
         ? {
             role: "button",
@@ -438,39 +436,77 @@ export function ExpressionTree({
   onMove?(from: ExpressionPath, to: ExpressionPath): void;
 }) {
   const { t } = useTranslation();
+  const [draggingPath, setDraggingPath] = useState<ExpressionPath | null>(null);
+  const [dragOverPath, setDragOverPath] = useState<ExpressionPath | null>(null);
+  const begin = (path: ExpressionPath, event: PointerEvent<HTMLSpanElement>) => {
+    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setDraggingPath(path);
+    setDragOverPath(path);
+  };
+  const over = (path: ExpressionPath) => {
+    if (draggingPath) {
+      setDragOverPath(path);
+    }
+  };
+  const cancel = () => {
+    setDraggingPath(null);
+    setDragOverPath(null);
+  };
+  const end = (path: ExpressionPath) => {
+    if (draggingPath && onMove) {
+      onMove(draggingPath, path);
+    }
+    cancel();
+  };
+  const dragContext: DragContextValue = {
+    draggingPath,
+    dragOverPath,
+    begin,
+    over,
+    end,
+    cancel,
+  };
   return (
-    <div
-      className="redux-script-expression-tree redux-script-expression-preview"
-      aria-label={t("workspace.scripts.studio.expression.preview" as never)}
-    >
-      <SelectableExpression
-        path={[]}
-        selectedPath={selectedPath}
-        label={t("workspace.scripts.studio.expression.item" as never)}
-        onMove={onMove}
-        onSelect={onSelect}
-        className="is-expression-root"
-        interactive={false}
-        showSelected
+    <ExpressionDragContext.Provider value={dragContext}>
+      <div
+        className="redux-script-expression-tree redux-script-expression-preview"
+        aria-label={t("workspace.scripts.studio.expression.preview" as never)}
       >
-        <ExpressionTreeNode
-          value={value}
+        <SelectableExpression
           path={[]}
           selectedPath={selectedPath}
-          variable={variable}
+          label={t("workspace.scripts.studio.expression.item" as never)}
           onMove={onMove}
           onSelect={onSelect}
-          emptyLabel={t("workspace.scripts.studio.expression.emptySlot" as never)}
-          itemLabel={t("workspace.scripts.studio.expression.item" as never)}
-          unaryLabel={t("workspace.scripts.studio.expression.unary" as never)}
-          binaryLabel={t("workspace.scripts.studio.expression.binary" as never)}
-          conditionalLabel={t("workspace.scripts.studio.expression.conditional" as never)}
-          memberJoinLabel={t("workspace.scripts.studio.expression.memberJoin" as never)}
-          propertySuffixLabel={t("workspace.scripts.studio.expression.propertySuffix" as never)}
-          methodSizeLabel={t("workspace.scripts.studio.expression.method.count" as never)}
-          methodAggregateLabel={t("workspace.scripts.studio.expression.method.aggregate" as never)}
-        />
-      </SelectableExpression>
-    </div>
+          className="is-expression-root"
+          interactive={false}
+          showSelected
+        >
+          <ExpressionTreeNode
+            value={value}
+            path={[]}
+            selectedPath={selectedPath}
+            variable={variable}
+            onMove={onMove}
+            onSelect={onSelect}
+            emptyLabel={t("workspace.scripts.studio.expression.emptySlot" as never)}
+            itemLabel={t("workspace.scripts.studio.expression.item" as never)}
+            unaryLabel={t("workspace.scripts.studio.expression.unary" as never)}
+            binaryLabel={t("workspace.scripts.studio.expression.binary" as never)}
+            conditionalLabel={t("workspace.scripts.studio.expression.conditional" as never)}
+            memberJoinLabel={t("workspace.scripts.studio.expression.memberJoin" as never)}
+            propertySuffixLabel={t("workspace.scripts.studio.expression.propertySuffix" as never)}
+            methodSizeLabel={t("workspace.scripts.studio.expression.method.count" as never)}
+            methodAggregateLabel={t(
+              "workspace.scripts.studio.expression.method.aggregate" as never,
+            )}
+          />
+        </SelectableExpression>
+      </div>
+    </ExpressionDragContext.Provider>
   );
 }

@@ -16,6 +16,8 @@ import {
   hasEmptyExpression,
   isBeatValue,
   moveExpressionValue,
+  previewExpressionMove,
+  recomposeExpression,
   updateExpressionValueAtPath,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptExpressionEditorModel.ts";
 
@@ -153,6 +155,33 @@ test("dragging a subtree moves it into another editable slot", () => {
   assert.equal(next.right, 1);
   assert.equal(value.left, 1);
   assert.equal(value.right, 2);
+});
+
+test("human drag simulation previews occupied targets before applying", () => {
+  const value = { kind: "binary", operator: "add", left: 1, right: 2 };
+  const preview = previewExpressionMove(value, ["left"], ["right"]);
+  assert.equal(preview.status, "ready");
+  assert.equal(preview.target, 2);
+  assert.deepEqual(recomposeExpression(value, ["left"], ["right"], "swap"), {
+    kind: "binary",
+    operator: "add",
+    left: 2,
+    right: 1,
+  });
+});
+
+test("human drag simulation rejects empty, same, and descendant drops", () => {
+  const value = {
+    kind: "unary",
+    operator: "negate",
+    value: { kind: "binary", operator: "add", left: 1, right: 2 },
+  };
+  assert.equal(previewExpressionMove(value, ["value"], ["value", "left"]).status, "descendant");
+  assert.equal(previewExpressionMove(value, ["value", "left"], ["value", "left"]).status, "same");
+  assert.equal(
+    previewExpressionMove(value, ["value", "missing"], ["value", "right"]).status,
+    "empty-source",
+  );
 });
 
 test("deleting an expression creates a draft empty slot", () => {

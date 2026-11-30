@@ -1095,14 +1095,41 @@
 
 .redux-script-expression-token.is-draggable {
   cursor: grab;
+  touch-action: none;
 }
 
-.redux-script-expression-token.is-draggable:active {
+.redux-script-expression-token.is-draggable:active,
+.redux-script-expression-token.is-drag-session {
   cursor: grabbing;
 }
 
-.redux-script-expression-token.is-draggable:hover {
+.redux-script-expression-token.is-draggable:hover,
+.redux-script-expression-token.is-drag-over {
   border-style: dashed;
+}
+
+.redux-script-expression-token.is-drag-over {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised));
+  border-color: var(--accent);
+}
+
+.redux-script-expression-token.is-slot-receiver {
+  border-bottom-color: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.redux-script-expression-token.is-slot-memberName {
+  border-bottom-color: color-mix(in srgb, var(--warning) 65%, transparent);
+}
+
+.redux-script-expression-token.is-slot-left,
+.redux-script-expression-token.is-slot-right {
+  border-bottom-color: color-mix(in srgb, var(--success) 65%, transparent);
+}
+
+.redux-script-expression-token.is-slot-condition,
+.redux-script-expression-token.is-slot-whenTrue,
+.redux-script-expression-token.is-slot-whenFalse {
+  border-bottom-color: color-mix(in srgb, var(--info) 65%, transparent);
 }
 
 .redux-script-expression-token.is-operator {
