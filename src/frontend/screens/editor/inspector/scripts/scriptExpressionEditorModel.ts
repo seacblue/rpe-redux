@@ -448,34 +448,18 @@ export function previewExpressionMove(
   return { status: "ready", from, to, source, target };
 }
 
-/** Apply a confirmed subtree move, replacing or swapping the target without mutating the draft. */
-export function recomposeExpression(
-  value: ExpressionDraftValue,
-  from: ExpressionPath,
-  to: ExpressionPath,
-  operation: "replace" | "swap" = "replace",
-): ExpressionDraftValue {
-  const preview = previewExpressionMove(value, from, to);
-  if (preview.status !== "ready") {
-    return value;
-  }
-  if (operation === "swap") {
-    const clearedSource = updateExpressionValueAtPath(value, from, () => EMPTY_EXPRESSION);
-    const clearedTarget = updateExpressionValueAtPath(clearedSource, to, () => EMPTY_EXPRESSION);
-    const withSource = updateExpressionValueAtPath(clearedTarget, from, () => preview.target);
-    return updateExpressionValueAtPath(withSource, to, () => preview.source);
-  }
-  const cleared = updateExpressionValueAtPath(value, from, () => EMPTY_EXPRESSION);
-  return updateExpressionValueAtPath(cleared, to, () => preview.source);
-}
-
-/** Preserve the original move API for callers that intentionally replace a target. */
+/** Apply a confirmed subtree move by replacing the target without mutating the draft. */
 export function moveExpressionValue(
   value: ExpressionDraftValue,
   from: ExpressionPath,
   to: ExpressionPath,
 ): ExpressionDraftValue {
-  return recomposeExpression(value, from, to, "replace");
+  const preview = previewExpressionMove(value, from, to);
+  if (preview.status !== "ready") {
+    return value;
+  }
+  const cleared = updateExpressionValueAtPath(value, from, () => EMPTY_EXPRESSION);
+  return updateExpressionValueAtPath(cleared, to, () => preview.source);
 }
 
 /** Return whether a path is contained by another path. */

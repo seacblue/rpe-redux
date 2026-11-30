@@ -17,7 +17,6 @@ import {
   isBeatValue,
   moveExpressionValue,
   previewExpressionMove,
-  recomposeExpression,
   updateExpressionValueAtPath,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptExpressionEditorModel.ts";
 
@@ -157,15 +156,15 @@ test("dragging a subtree moves it into another editable slot", () => {
   assert.equal(value.right, 2);
 });
 
-test("human drag simulation previews occupied targets before applying", () => {
+test("human drag simulation replaces an occupied target", () => {
   const value = { kind: "binary", operator: "add", left: 1, right: 2 };
   const preview = previewExpressionMove(value, ["left"], ["right"]);
   assert.equal(preview.status, "ready");
   assert.equal(preview.target, 2);
-  assert.deepEqual(recomposeExpression(value, ["left"], ["right"], "swap"), {
+  assert.deepEqual(moveExpressionValue(value, ["left"], ["right"]), {
     kind: "binary",
     operator: "add",
-    left: 2,
+    left: { kind: "empty" },
     right: 1,
   });
 });
