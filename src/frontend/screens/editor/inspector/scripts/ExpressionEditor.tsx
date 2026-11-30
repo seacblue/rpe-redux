@@ -13,6 +13,7 @@ import {
   expressionValueAtPath,
   firstSelectableExpressionPath,
   hasParentExpression,
+  moveExpressionValue,
   parentExpressionPath,
   updateExpressionValueAtPath,
   type ExpressionDraftValue,
@@ -68,6 +69,18 @@ export function ExpressionEditor({
   const updateSelected = (next: ExpressionDraftValue) => {
     onChange(updateExpressionValueAtPath(value, selectedPath, () => next));
   };
+  const moveSelected = (from: ExpressionPath, to: ExpressionPath) => {
+    if (readOnly) {
+      return;
+    }
+    const next = moveExpressionValue(value, from, to);
+    if (next !== value) {
+      setSelectedPath(to);
+      setParentSelectionLocked(false);
+      onFocus?.([...expressionPath, ...to]);
+      onChange(next);
+    }
+  };
   return (
     <div
       className="redux-script-expression-composer"
@@ -90,6 +103,7 @@ export function ExpressionEditor({
           selectedPath={selectedPath}
           variable={variable}
           onSelect={selectPath}
+          onMove={moveSelected}
         />
       </div>
       {!readOnly && allowRemove && (

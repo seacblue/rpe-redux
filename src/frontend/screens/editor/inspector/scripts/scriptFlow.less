@@ -1093,6 +1093,18 @@
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
 }
 
+.redux-script-expression-token.is-draggable {
+  cursor: grab;
+}
+
+.redux-script-expression-token.is-draggable:active {
+  cursor: grabbing;
+}
+
+.redux-script-expression-token.is-draggable:hover {
+  border-style: dashed;
+}
+
 .redux-script-expression-token.is-operator {
   color: var(--accent);
 }

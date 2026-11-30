@@ -97,6 +97,7 @@ function SelectableExpression({
   label,
   children,
   onSelect,
+  onMove,
   className = "",
   interactive = true,
   showSelected = true,
@@ -106,6 +107,7 @@ function SelectableExpression({
   label: string;
   children: ReactNode;
   onSelect(path: ExpressionPath): void;
+  onMove?: (from: ExpressionPath, to: ExpressionPath) => void;
   className?: string;
   interactive?: boolean;
   showSelected?: boolean;
@@ -117,9 +119,44 @@ function SelectableExpression({
   const tokenClassName =
     interactive || (selected && showSelected) ? "redux-script-expression-token" : "";
   const interactionClassName = interactive ? "is-interactive" : "is-static";
+  const movablePath = path.length > 0 && path.at(-1) !== "memberName";
+  const draggable = Boolean(onMove && movablePath);
   return (
     <span
-      className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${className}`.trim()}
+      className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${draggable ? "is-draggable" : ""} ${className}`.trim()}
+      draggable={draggable}
+      onDragStart={
+        draggable
+          ? (event) => {
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("application/x-rpe-expression-path", path.join("."));
+            }
+          : undefined
+      }
+      onDragOver={
+        onMove && movablePath
+          ? (event) => {
+              if (event.dataTransfer.types.includes("application/x-rpe-expression-path")) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }
+            }
+          : undefined
+      }
+      onDrop={
+        onMove && movablePath
+          ? (event) => {
+              const rawPath = event.dataTransfer.getData("application/x-rpe-expression-path");
+              if (!rawPath) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              onMove(rawPath.split(".") as ExpressionPath, path);
+            }
+          : undefined
+      }
       {...(interactive
         ? {
             role: "button",
@@ -150,6 +187,7 @@ function ExpressionTreeNode({
   selectedPath,
   variable,
   onSelect,
+  onMove,
   interactive = true,
   emptyLabel,
   itemLabel,
@@ -166,6 +204,7 @@ function ExpressionTreeNode({
   selectedPath: ExpressionPath;
   variable: Variable;
   onSelect(path: ExpressionPath): void;
+  onMove?(from: ExpressionPath, to: ExpressionPath): void;
   interactive?: boolean;
   emptyLabel: string;
   itemLabel: string;
@@ -188,6 +227,7 @@ function ExpressionTreeNode({
       path={[...path, part]}
       selectedPath={selectedPath}
       variable={variable}
+      onMove={onMove}
       onSelect={onSelect}
       interactive={childInteractive && !isDescendantPath([...path, part], selectedPath)}
       emptyLabel={emptyLabel}
@@ -211,6 +251,7 @@ function ExpressionTreeNode({
           label={unaryLabel}
           className="is-operator"
           interactive={false}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {String(expression.operator) === "not" ? "!" : "−"}
@@ -239,6 +280,7 @@ function ExpressionTreeNode({
           label={itemLabel}
           className="is-member"
           interactive={interactive && !isDescendantPath([...path, "memberName"], selectedPath)}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {String(expression.name ?? "")}
@@ -276,6 +318,7 @@ function ExpressionTreeNode({
           label={binaryLabel}
           className="is-operator"
           interactive={false}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {` ${binarySymbols[String(expression.operator)] ?? "?"} `}
@@ -297,6 +340,7 @@ function ExpressionTreeNode({
           label={conditionalLabel}
           className="is-operator"
           interactive={false}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {" ? "}
@@ -308,6 +352,7 @@ function ExpressionTreeNode({
           label={conditionalLabel}
           className="is-operator is-colon"
           interactive={false}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {" : "}
@@ -331,6 +376,7 @@ function ExpressionTreeNode({
           label={binaryLabel}
           className="is-operator"
           interactive={false}
+          onMove={onMove}
           onSelect={onSelect}
         >
           {expression.method === "count" ? methodSizeLabel : methodAggregateLabel}
@@ -361,6 +407,7 @@ function ExpressionTreeNode({
       selectedPath={selectedPath}
       label={itemLabel}
       interactive={interactive}
+      onMove={onMove}
       onSelect={onSelect}
     >
       {expressionText(
@@ -382,11 +429,13 @@ export function ExpressionTree({
   selectedPath,
   variable,
   onSelect,
+  onMove,
 }: {
   value: ExpressionDraftValue;
   selectedPath: ExpressionPath;
   variable: Variable;
   onSelect(path: ExpressionPath): void;
+  onMove?(from: ExpressionPath, to: ExpressionPath): void;
 }) {
   const { t } = useTranslation();
   return (
@@ -398,6 +447,7 @@ export function ExpressionTree({
         path={[]}
         selectedPath={selectedPath}
         label={t("workspace.scripts.studio.expression.item" as never)}
+        onMove={onMove}
         onSelect={onSelect}
         className="is-expression-root"
         interactive={false}
@@ -408,6 +458,7 @@ export function ExpressionTree({
           path={[]}
           selectedPath={selectedPath}
           variable={variable}
+          onMove={onMove}
           onSelect={onSelect}
           emptyLabel={t("workspace.scripts.studio.expression.emptySlot" as never)}
           itemLabel={t("workspace.scripts.studio.expression.item" as never)}
