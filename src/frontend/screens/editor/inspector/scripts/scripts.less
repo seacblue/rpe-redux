@@ -1263,22 +1263,6 @@
   background: var(--edge-divider);
 }
 
-// Insertion is a drag-time affordance. The graph keeps its drop geometry in
-// the DOM, but the empty slots do not occupy space or invite clicks at rest.
-.redux-script-insertion-slot:not(.is-dragging) {
-  display: none;
-}
-
-.redux-script-insertion-slot.is-dragging {
-  display: block;
-  min-height: var(--space-2);
-  pointer-events: auto;
-}
-
-.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
-  display: flex;
-}
-
 .redux-script-else-block-row {
   width: fit-content;
 }
@@ -2943,9 +2927,9 @@
   }
 }
 
-// Final flow-graph geometry: readable blocks, continuous rails, and drag-only
-// insertion checks. This stays last so legacy preview rules cannot collapse the
-// block height or make insertion slots look like permanent controls.
+// Final flow-graph geometry: readable blocks and continuous rails. Insertion
+// slots keep their small, invisible geometry so pointer hit testing remains
+// stable before React paints the drag state.
 .redux-script-block,
 .redux-script-block-control,
 .redux-script-scope-header {
@@ -2967,19 +2951,6 @@
 
 .redux-script-scope-body {
   padding-block: var(--space-2);
-}
-
-.redux-script-insertion-slot:not(.is-dragging) {
-  display: none;
-}
-
-.redux-script-insertion-slot.is-dragging {
-  display: block;
-  min-height: var(--space-2);
-}
-
-.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
-  display: flex;
 }
 
 .redux-script-else-block-row {

@@ -36,7 +36,6 @@ import { useTranslation } from "../../../../../i18n/react.ts";
 
 import {
   clientRectToCanvasPoint,
-  chooseDropSlotGeometry,
   editorConnectorPath,
   insertStepAtTarget,
   insertionTargetsForStep,
@@ -46,7 +45,6 @@ import {
   type EmbeddedEditorPosition,
   type InsertionTarget,
   type ClientRectLike,
-  type DropSlotGeometry,
 } from "./scriptEditorModel.ts";
 
 import {
@@ -56,7 +54,6 @@ import {
   findPathByStepId,
   listKeyForStep,
   listAtPath,
-  pathFromKey,
   moveStepsBetweenLists,
   initialExpressionPath,
   replaceStepAtPath,
@@ -68,7 +65,7 @@ import { forEachSourceIsInvalid, ScriptDragGhost } from "./scriptFlowNodes.tsx";
 import { NodePalette, StepList, connectorAnchor } from "./scriptFlowBlocks.tsx";
 import { EmbeddedNodeEditor, ExpressionOperationPalette } from "./scriptNodeEditors.tsx";
 import { ScriptActionLibrary } from "./ScriptActionLibrary.tsx";
-import { stripLegacyChartActions } from "./scriptChartActions.ts";
+import { nativeDropTargetAtPoint, stepRootElements } from "./scriptDragModel.ts";
 
 import type {
   ActiveExpressionEditor,
@@ -79,20 +76,7 @@ import type {
   ExpressionPath,
   NativeDropTarget,
   StepPath,
-  StepPathPart,
 } from "./scriptEditorTypes.ts";
-/** Capture the first DOM element for each step so FLIP moves the whole step as one unit. */
-function stepRootElements(surface: HTMLElement): Map<string, HTMLElement> {
-  const elements = new Map<string, HTMLElement>();
-  for (const element of surface.querySelectorAll<HTMLElement>("[data-script-step-id]")) {
-    const stepId = element.dataset.scriptStepId;
-    if (stepId && !elements.has(stepId)) {
-      elements.set(stepId, element);
-    }
-  }
-  return elements;
-}
-
 const FLOW_SCALE_MIN = 0.55;
 const FLOW_SCALE_MAX = 1.8;
 const FLOW_REVEAL_MARGIN = 24;
@@ -115,7 +99,11 @@ export function ScriptBlockEditor({
 }) {
   const { t } = useTranslation();
   void unusedLanguage;
-  const normalizedSteps = useMemo(() => stripLegacyChartActions(steps), [steps]);
+  // Preserve the caller's step objects while a pointer gesture is active. The
+  // drag model assigns stable session ids by object identity; normalizing a
+  // semantic action here would replace its wrapper during render and make the
+  // source path disappear between pointerdown and pointerup.
+  const normalizedSteps = steps;
   const [activePath, setActivePath] = useState<StepPath | null>(null);
   const [creating, setCreating] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -746,49 +734,7 @@ export function ScriptBlockEditor({
     if (!surface) {
       return null;
     }
-    const slots: DropSlotGeometry[] = [];
-    const lists = [
-      ...surface.querySelectorAll<HTMLElement>(".redux-script-block-list[data-script-drop-list]"),
-    ].map((element) => {
-      const listKeyValue = element.dataset.scriptDropList;
-      const pathPrefix = pathFromKey(element.dataset.scriptDropPath ?? "");
-      return { element, listKeyValue, pathPrefix, rect: element.getBoundingClientRect() };
-    });
-    for (const { element, listKeyValue, pathPrefix } of lists) {
-      const branch = element.dataset.scriptDropBranch as StepPathPart["branch"] | undefined;
-      if (!listKeyValue || !branch) {
-        continue;
-      }
-      for (const slot of element.querySelectorAll<HTMLElement>("[data-script-drop-slot]")) {
-        if (slot.dataset.scriptDropList !== listKeyValue) {
-          continue;
-        }
-        const index = Number(slot.dataset.scriptDropIndex ?? -1);
-        if (index < 0) {
-          continue;
-        }
-        const rect = slot.getBoundingClientRect();
-        slots.push({
-          listKey: listKeyValue,
-          pathPrefix,
-          branch,
-          index,
-          rect,
-          depth: pathPrefix.length,
-          empty: slot.dataset.scriptDropEmpty === "true",
-          end: slot.dataset.scriptDropEnd === "true",
-        });
-      }
-    }
-    const candidate = chooseDropSlotGeometry(slots, clientX, clientY, sourcePath);
-    return candidate
-      ? {
-          listKey: candidate.listKey,
-          index: candidate.index,
-          pathPrefix: candidate.pathPrefix,
-          branch: candidate.branch,
-        }
-      : null;
+    return nativeDropTargetAtPoint(surface, clientX, clientY, sourcePath);
   };
   const updateDragGhostPosition = useCallback(() => {
     const viewport = flowViewportRef.current;
