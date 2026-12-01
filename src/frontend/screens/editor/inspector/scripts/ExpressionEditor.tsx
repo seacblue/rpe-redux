@@ -4,30 +4,23 @@ import { useState } from "react";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import type { StepScopeBinding, StepValueType } from "../../../../../core/extensions/steps.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
-import { Button } from "../../../../../design/components/button/Button.tsx";
-import { ExpressionInsertMenu } from "./ExpressionInsertMenu.tsx";
-import { ScriptFormulaEditor } from "./ScriptFormulaEditor.tsx";
-import { applyExpressionOperation } from "./scriptEditorOperations.tsx";
-import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { ExpressionInspector } from "./ExpressionInspector.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
 import {
   EMPTY_EXPRESSION,
-  childExpressionPathAt,
   expressionValueAtPath,
+  expressionValueKind,
   firstSelectableExpressionPath,
-  hasParentExpression,
   moveExpressionValue,
-  parentExpressionPath,
   updateExpressionValueAtPath,
   type ExpressionDraftValue,
   type ExpressionPath,
 } from "./scriptExpressionEditorModel.ts";
 
-type Variable = "note" | "event";
+type Variable = "line" | "note" | "event";
 type BindingInfo = StepScopeBinding;
-export type ExpressionEditorMode = "value" | "target";
+export type ExpressionEditorMode = "value" | "target" | "predicate";
 
 /** Render one expression field with a single selection model and inspector. */
 export function ExpressionEditor({
@@ -43,7 +36,7 @@ export function ExpressionEditor({
   onChange,
   onFocus,
   mode = "value",
-  showPalette = false,
+  workspace = false,
 }: {
   value: ExpressionDraftValue;
   variable: Variable;
@@ -57,15 +50,28 @@ export function ExpressionEditor({
   onChange(value: ExpressionDraftValue): void;
   onFocus?: (path: ExpressionPath) => void;
   mode?: ExpressionEditorMode;
-  showPalette?: boolean;
+  /** Keep the complete tree and inspector visible for complex predicates. */
+  workspace?: boolean;
 }) {
   const { t } = useTranslation();
-  const [selectedPath, setSelectedPath] = useState<ExpressionPath>(() =>
-    firstSelectableExpressionPath(value),
-  );
-  const [palette, setPalette] = useState(false);
-  const [textMode, setTextMode] = useState(false);
+  const expandableKinds = new Set([
+    "unary",
+    "member",
+    "index",
+    "binary",
+    "conditional",
+    "method",
+    "beatOffset",
+    "array",
+  ]);
+  const [selectedPath, setSelectedPath] = useState<ExpressionPath>(() => {
+    const rootKind = expressionValueKind(value);
+    return expandableKinds.has(rootKind) ? [] : firstSelectableExpressionPath(value);
+  });
+  const [detailsOpen, setDetailsOpen] = useState(workspace);
   const selectedValue = expressionValueAtPath(value, selectedPath) ?? value;
+  const canExpandDetails =
+    expandableKinds.has(expressionValueKind(selectedValue)) || mode === "predicate";
   const selectPath = (path: ExpressionPath) => {
     setSelectedPath(path);
     onFocus?.([...expressionPath, ...path]);
@@ -84,23 +90,9 @@ export function ExpressionEditor({
       onChange(next);
     }
   };
-  if (textMode) {
-    return (
-      <ScriptFormulaEditor
-        value={value as StepAssignmentValue}
-        symbols={[...variables, ...bindings.map((binding) => binding.name)]}
-        onCancel={() => setTextMode(false)}
-        onApply={(next) => {
-          onChange(next);
-          setSelectedPath([]);
-          setTextMode(false);
-        }}
-      />
-    );
-  }
   return (
     <div
-      className="redux-script-expression-composer"
+      className={`redux-script-expression-composer${workspace ? " is-workspace" : ""}`}
       onKeyDown={(event) => {
         const target = event.target as HTMLElement;
         if (
@@ -125,32 +117,20 @@ export function ExpressionEditor({
       </div>
       {!readOnly && allowRemove && (
         <div className="redux-script-expression-actions" role="group">
-          <IconButton
-            icon="chevronUp"
-            size="small"
-            variant="plain"
-            disabled={!hasParentExpression(selectedValue, selectedPath)}
-            label={t("workspace.scripts.studio.editor.parentExpression" as never)}
-            onClick={() => {
-              const parent = parentExpressionPath(selectedValue, selectedPath);
-              if (parent) {
-                selectPath(parent);
-              }
-            }}
-          />
-          <IconButton
-            icon="chevronDown"
-            size="small"
-            variant="plain"
-            disabled={childExpressionPathAt(value, selectedPath).length === 0}
-            label={t("workspace.scripts.studio.editor.childExpression" as never)}
-            onClick={() => {
-              const child = childExpressionPathAt(value, selectedPath);
-              if (child.length > 0) {
-                selectPath(child);
-              }
-            }}
-          />
+          {canExpandDetails && (
+            <IconButton
+              icon={detailsOpen ? "chevronUp" : "chevronDown"}
+              size="small"
+              variant="plain"
+              aria-expanded={detailsOpen}
+              label={t(
+                (detailsOpen
+                  ? "workspace.scripts.studio.editor.collapseComputedValue"
+                  : "workspace.scripts.studio.editor.expandComputedValue") as never,
+              )}
+              onClick={() => setDetailsOpen((open) => !open)}
+            />
+          )}
           <IconButton
             icon="trash"
             size="small"
@@ -168,59 +148,18 @@ export function ExpressionEditor({
           />
         </div>
       )}
-      <ExpressionInspector
-        value={selectedValue}
-        variable={variable}
-        bindings={bindings}
-        variables={variables}
-        variableTypes={variableTypes}
-        readOnly={readOnly}
-        validObjectIds={validObjectIds}
-        mode={mode}
-        onChange={updateSelected}
-      />
-      {showPalette && !readOnly && (
-        <>
-          {mode === "value" && (
-            <Button
-              variant="plain"
-              size="sm"
-              data-script-formula="true"
-              onClick={() => setTextMode(true)}
-            >
-              {t("workspace.scripts.studio.expression.formula")}
-            </Button>
-          )}
-          <Button
-            variant="outlined"
-            size="sm"
-            aria-expanded={palette}
-            onClick={() => setPalette(!palette)}
-          >
-            {t("workspace.scripts.studio.expression.addOrReplace")}
-          </Button>
-          {palette && (
-            <div className="redux-script-field-expression-palette">
-              <ExpressionInsertMenu
-                mode={mode}
-                bindings={bindings}
-                variables={variables}
-                onChoose={(operation) => {
-                  const next = applyExpressionOperation(
-                    selectedValue as StepAssignmentValue,
-                    operation,
-                    variable,
-                    variables,
-                    bindings,
-                    mode,
-                  );
-                  updateSelected(next);
-                  setPalette(false);
-                }}
-              />
-            </div>
-          )}
-        </>
+      {detailsOpen && canExpandDetails && (
+        <ExpressionInspector
+          value={selectedValue}
+          variable={variable}
+          bindings={bindings}
+          variables={variables}
+          variableTypes={variableTypes}
+          readOnly={readOnly}
+          validObjectIds={validObjectIds}
+          mode={mode}
+          onChange={updateSelected}
+        />
       )}
     </div>
   );

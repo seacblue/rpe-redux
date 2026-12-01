@@ -223,7 +223,6 @@ class Lowering {
       blockedBy: analysis.blockedBy,
       diagnostics: analysis.diagnostics,
     };
-    const entry = analysis.entry;
     switch (statement.op) {
       case "assign":
         return Object.freeze({
@@ -245,7 +244,7 @@ class Lowering {
           op: "set",
           ...common,
           name: statement.name,
-          frame: this.frameOf(entry, statement.name),
+          frame: this.frameOf(analysis.exit, statement.name),
           value: this.expression(statement.value, analysis.types.get("value")),
         });
       case "notice":

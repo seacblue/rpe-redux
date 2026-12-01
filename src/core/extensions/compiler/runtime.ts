@@ -515,6 +515,9 @@ class Machine {
 
   /** Patch one note or event addressed by its handle. */
   private update(statement: Extract<IrStatement, { op: "update" }>): void {
+    if (statement.fields.length !== 1) {
+      throw new RuntimeRefusal("An update must change exactly one field");
+    }
     const id = this.handleOf(statement.id);
     const patch: Record<string, unknown> = {};
     for (const field of statement.fields) {

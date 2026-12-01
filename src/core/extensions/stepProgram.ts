@@ -76,28 +76,7 @@ function conditionArray(condition: StepCondition): Expression {
 /** Turn the host's count condition into the program's own comparison. */
 function conditionExpression(condition: StepCondition): Expression {
   const count = method(conditionArray(condition), "count", []);
-  if (condition.test === "hasAny") {
-    return {
-      kind: "binary",
-      operator: "greater",
-      left: count,
-      right: literal("number", 0),
-      range: SYNTHETIC_RANGE,
-    };
-  }
-  if (condition.test === "isEmpty") {
-    return {
-      kind: "binary",
-      operator: "equal",
-      left: count,
-      right: literal("number", 0),
-      range: SYNTHETIC_RANGE,
-    };
-  }
   const operator = condition.operator;
-  if (operator === undefined) {
-    throw new StepProgramRefused("if", "a count condition needs a comparison operator");
-  }
   return {
     kind: "binary",
     operator,
@@ -491,7 +470,13 @@ function stepConditionOf(
     return { condition: conditionOf(condition) };
   } catch {
     return {
-      condition: { source: "selection", kind: "notes", test: "hasAny" },
+      condition: {
+        source: "selection",
+        kind: "notes",
+        test: "count",
+        operator: "greater",
+        value: 0,
+      },
       when: valueOf(condition),
     };
   }
@@ -507,7 +492,7 @@ function conditionOf(condition: Expression): StepCondition {
         return counted;
       }
       if (condition.operator === "equal" && threshold === 0) {
-        return { ...counted, test: "isEmpty" };
+        return { ...counted, test: "count", operator: "equal", value: 0 };
       }
       if (condition.operator === "and" || condition.operator === "or") {
         throw new Error("a logical operator has no count comparison");
@@ -539,7 +524,13 @@ function countedArray(expression: Expression): StepCondition | undefined {
   if (receiver.name !== "lines" && receiver.name !== "notes" && receiver.name !== "events") {
     return undefined;
   }
-  return { source: source.name, kind: receiver.name, test: "hasAny" };
+  return {
+    source: source.name,
+    kind: receiver.name,
+    test: "count",
+    operator: "greater",
+    value: 0,
+  };
 }
 
 /** Convert one program expression back into an editor value. */

@@ -12,6 +12,8 @@ export type ExpressionPathPart =
   | "target"
   | "binding"
   | "source"
+  | "where"
+  | "predicate"
   | "operand"
   | "left"
   | "right"

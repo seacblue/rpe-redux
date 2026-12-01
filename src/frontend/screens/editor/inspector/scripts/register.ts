@@ -7,7 +7,7 @@
  */
 import { registerInspectorPanel } from "../controller.ts";
 import { registerInspectorSidebar, registerInspectorTool } from "../inspectorShell.ts";
-import { ScriptWorkbenchPanel, ScriptsPanel } from "./ScriptsPanel.tsx";
+import { ScriptStudioPanel, ScriptsPanel } from "./ScriptsPanel.tsx";
 import { installParameterFormHost } from "./ParameterForm.tsx";
 import { registerSidebarDivider } from "../../../../../core/shell/registries/sidebar.ts";
 import { INSPECTOR_TUTORIALS } from "../tutorials.ts";
@@ -30,7 +30,7 @@ const disposePanel = registerInspectorPanel({
 });
 const disposeWorkbenchPanel = registerInspectorPanel({
   id: "script-workbench",
-  component: ScriptWorkbenchPanel,
+  component: ScriptStudioPanel,
   layout: "split",
   label: "workspace.scripts.studio.title",
   icon: "layout",

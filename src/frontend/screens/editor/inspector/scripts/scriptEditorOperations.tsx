@@ -404,7 +404,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Read a field target while treating legacy field nodes as the current object. */
 /** Reject incomplete explicit object references before a node can be applied. */
 export function hasInvalidFieldReference(
   value: unknown,

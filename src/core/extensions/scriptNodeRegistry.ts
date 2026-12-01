@@ -65,7 +65,13 @@ function notice(): NoticeStep {
 function conditional(): IfStep {
   return {
     op: "if",
-    condition: { source: "selection", kind: "notes", test: "hasAny" },
+    condition: {
+      source: "selection",
+      kind: "notes",
+      test: "count",
+      operator: "greater",
+      value: 0,
+    },
     then: [assignment("notes")],
   };
 }
@@ -188,16 +194,6 @@ function updateObjects(
   };
 }
 
-/** Build a query block whose result is available to nested API operations. */
-function queryObjects(object: "lines" | "notes" | "events", binding: string): ExtensionScriptStep {
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "chart" }, name: object },
-    binding,
-    steps: [],
-  };
-}
-
 function metadataAssignment(): AssignStep {
   return {
     op: "assign",
@@ -283,27 +279,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: deleteEvents,
   },
   {
-    id: "query-lines",
-    category: "selection",
-    labelKey: "workspace.scripts.studio.node.queryLines",
-    capabilities: ["chart.read"],
-    create: () => queryObjects("lines", "line"),
-  },
-  {
-    id: "query-notes",
-    category: "selection",
-    labelKey: "workspace.scripts.studio.node.queryNotes",
-    capabilities: ["chart.read"],
-    create: () => queryObjects("notes", "note"),
-  },
-  {
-    id: "query-events",
-    category: "selection",
-    labelKey: "workspace.scripts.studio.node.queryEvents",
-    capabilities: ["chart.read"],
-    create: () => queryObjects("events", "event"),
-  },
-  {
     id: "edit-metadata",
     category: "control",
     labelKey: "workspace.scripts.studio.node.editMetadata",
@@ -325,11 +300,16 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: (): ExtensionScriptStep => ({ op: "repeat", count: 2, steps: [assignment("notes")] }),
   },
   {
-    id: "define-variable",
+    id: "forEach",
     category: "control",
-    labelKey: "workspace.scripts.studio.node.defineVariable",
-    capabilities: [],
-    create: (): ExtensionScriptStep => ({ op: "define", name: "value", value: 0 }),
+    labelKey: "workspace.scripts.studio.node.forEach",
+    capabilities: ["chart.read"],
+    create: (): ExtensionScriptStep => ({
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
+      binding: "note",
+      steps: [],
+    }),
   },
   {
     id: "set-variable",

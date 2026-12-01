@@ -26,29 +26,31 @@ export function compileEditorSteps(
 ): EditorCompileResult {
   const source = programFromSteps(steps);
   const compiled = compileProgram({ ...source, name: "editor-draft" }, environment);
-  const statementSteps: ExtensionScriptStep[] = [];
-  collectSteps(steps, statementSteps);
   const statements = new Map<ExtensionScriptStep, StatementRecord>();
-  for (const [index, step] of statementSteps.entries()) {
-    const record = compiled.analysis[index];
-    if (record) {
-      statements.set(step, record);
-    }
-  }
+  collectStatements(steps, compiled.analysis, statements);
   return Object.freeze({ ...compiled, statements });
 }
 
-/** Flatten steps in the same pre-order used by programFromSteps and compiler analysis. */
-function collectSteps(steps: readonly ExtensionScriptStep[], output: ExtensionScriptStep[]): void {
+/** Map authored steps to compiler records without losing nested block identities. */
+function collectStatements(
+  steps: readonly ExtensionScriptStep[],
+  records: readonly StatementRecord[],
+  output: Map<ExtensionScriptStep, StatementRecord>,
+  cursor: { value: number } = { value: 0 },
+): void {
   for (const step of steps) {
-    output.push(step);
+    const record = records[cursor.value];
+    cursor.value += 1;
+    if (record) {
+      output.set(step, record);
+    }
     if (step.op === "if") {
-      collectSteps(step.then, output);
+      collectStatements(step.then, records, output, cursor);
       if (step.else) {
-        collectSteps(step.else, output);
+        collectStatements(step.else, records, output, cursor);
       }
     } else if ("steps" in step && Array.isArray(step.steps)) {
-      collectSteps(step.steps, output);
+      collectStatements(step.steps, records, output, cursor);
     }
   }
 }

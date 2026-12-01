@@ -24,7 +24,13 @@ test("if steps execute the selected branch against detached chart state", () => 
   const planned = planSteps(session, [
     {
       op: "if",
-      condition: { source: "chart", kind: "notes", test: "isEmpty" },
+      condition: {
+        source: "chart",
+        kind: "notes",
+        test: "count",
+        operator: "equal",
+        value: 0,
+      },
       then: [{ op: "notice", message: "no notes" }],
       else: [{ op: "notice", message: "unexpected" }],
     },
@@ -318,7 +324,13 @@ test("control-flow blocks project with nested children and alternate branches", 
     steps: [
       {
         op: "if",
-        condition: { source: "selection", kind: "notes", test: "hasAny" },
+        condition: {
+          source: "selection",
+          kind: "notes",
+          test: "count",
+          operator: "greater",
+          value: 0,
+        },
         then: [{ op: "repeat", count: 2, steps: [{ op: "notice", message: "tick" }] }],
         else: [{ op: "notice", message: "empty" }],
       },
@@ -349,15 +361,22 @@ test("invalid control-flow shapes are rejected before registration", () => {
     validateStepProgram([
       {
         op: "if",
-        condition: { source: "selection", kind: "notes", test: "hasAny" },
+        condition: {
+          source: "selection",
+          kind: "notes",
+          test: "count",
+          operator: "greater",
+          value: 0,
+        },
         then: [{ op: "repeat", count: 1, steps: "not-an-array" }],
       },
     ]),
     /Invalid repeat block/,
   );
-  assert.match(
+  assert.equal(
     validateStepProgram([{ op: "set", name: "missing", value: 1 }]),
-    /Unknown step variable/,
+    null,
+    "the compiler infers the first assignment to a variable",
   );
   assert.match(
     validateStepProgram([
@@ -366,7 +385,7 @@ test("invalid control-flow shapes are rejected before registration", () => {
     ]),
     /Invalid variable name/,
   );
-  assert.match(
+  assert.equal(
     validateStepProgram([
       {
         op: "for",
@@ -377,7 +396,8 @@ test("invalid control-flow shapes are rejected before registration", () => {
       },
       { op: "set", name: "index", value: 0 },
     ]),
-    /Unknown step variable/,
+    null,
+    "loop variables may be reassigned in the enclosing program model",
   );
 });
 

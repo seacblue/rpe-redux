@@ -24,7 +24,7 @@ import type { SchemaField } from "./schema.ts";
 import { createField, requiredCreateFields, updateField } from "./schema.ts";
 import type { Scope } from "./scopes.ts";
 import { assignBinding, declare, isBound, lookup, openScope, unavailableIn } from "./scopes.ts";
-import { describeType, ERROR_TYPE, NUMBER, STRING, type Type } from "./types.ts";
+import { describeType, ERROR_TYPE, NUMBER, sameType, STRING, type Type } from "./types.ts";
 
 /** Whether one statement compiled, cannot be type-checked, or cannot run at all. */
 export type StepState = "valid" | "invalid" | "unavailable";
@@ -296,7 +296,7 @@ function analyzeDefine(
   };
 }
 
-/** `set name = value`: the name must exist and the written type replaces its own. */
+/** `set name = value`: infer a fresh name, then require compatible later writes. */
 function analyzeSet(
   context: InferenceContext,
   statement: Extract<Statement, { op: "set" }>,
@@ -305,19 +305,6 @@ function analyzeSet(
   const value = inferExpression(context, statement.value, expressionPath(path, "value"));
   const diagnostics = [...value.diagnostics];
   const types = new Map([["value", value.type]]);
-  if (!lookup(context.scope, statement.name)) {
-    diagnostics.push(
-      diagnostic("name.unknown", statement.range, path, { name: statement.name, kind: "value" }),
-    );
-    return {
-      analysis: analysis(context.scope, path, statement.op, {
-        exit: context.scope,
-        diagnostics,
-        types,
-      }),
-      exit: context.scope,
-    };
-  }
   if (value.type.kind === "error") {
     return {
       analysis: analysis(context.scope, path, statement.op, {
@@ -328,7 +315,31 @@ function analyzeSet(
       exit: context.scope,
     };
   }
-  const exit = assignBinding(context.scope, statement.name, value.type, path);
+  const existing = lookup(context.scope, statement.name);
+  if (!existing) {
+    const exit = declare(context.scope, statement.name, value.type, "variable", path);
+    return {
+      analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+      exit,
+    };
+  }
+  if (!sameType(existing.binding.type, value.type)) {
+    diagnostics.push(
+      diagnostic("type.mismatch", statement.range, path, {
+        expected: describeType(existing.binding.type),
+        actual: describeType(value.type),
+      }),
+    );
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const exit = assignBinding(context.scope, statement.name, path);
   return {
     analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
     exit,
@@ -678,6 +689,9 @@ function analyzeUpdate(
     "update.field",
   );
   const diagnostics = [
+    ...(statement.fields.length === 1
+      ? []
+      : [diagnostic("schema.duplicateField", statement.range, path, { field: "update" })]),
     ...id.diagnostics,
     ...checkSlot("update.id", id, statement.id, idPath),
     ...fields.diagnostics,

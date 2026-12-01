@@ -17,7 +17,7 @@ import type { ExpressionPath as ExpressionPathModel } from "./scriptExpressionEd
 import type { InsertionTarget } from "./scriptEditorModel.ts";
 
 /** The object family an expression field belongs to, from the editor's point of view. */
-export type Variable = "note" | "event";
+export type Variable = "line" | "note" | "event";
 
 /** The chart record kind an assignment targets. */
 export type FieldObject = "lines" | "notes" | "events" | "metadata";
@@ -43,8 +43,16 @@ export type PaletteCategory = ScriptNodeCategory;
 /** Which side of an assignment an open expression editor belongs to. */
 export type ExpressionEditSide = "target" | "value";
 
+/** The one selected Step currently shown by the workbench editor. */
+export type CurrentStepEditor = {
+  readonly stepId: string;
+  readonly stepPath: StepPath;
+};
+
 /** The expression editor currently open over one step. */
 export type ActiveExpressionEditor = {
+  /** This value is only present for a second-level expression window. */
+  readonly level?: "expression";
   readonly stepId: string;
   readonly side: ExpressionEditSide;
   readonly expressionPath: ExpressionPath;

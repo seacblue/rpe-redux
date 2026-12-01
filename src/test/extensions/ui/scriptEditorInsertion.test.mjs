@@ -106,6 +106,14 @@ test("embedded editor connector is a visual cubic curve", () => {
   );
 });
 
+test("embedded editor connector routes around another step", () => {
+  const path = editorConnectorPath({ x: 10, y: 20 }, { x: 210, y: 80 }, 72, [
+    { x: 70, y: 0, width: 80, height: 60 },
+  ]);
+  assert.match(path, /M 10 20 C 10 -24/);
+  assert.match(path, /210 80$/);
+});
+
 test("drop-slot selection prefers the deepest empty nested body", () => {
   const root = {
     listKey: "root|root",

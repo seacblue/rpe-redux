@@ -23,6 +23,12 @@ export type CanvasPoint = {
   readonly y: number;
 };
 
+/** A rectangle in the editor canvas coordinate system used for connector routing. */
+export type CanvasRect = CanvasPoint & {
+  readonly width: number;
+  readonly height: number;
+};
+
 /** A rectangle measured in client coordinates. */
 export type ClientRectLike = {
   readonly left: number;
@@ -170,10 +176,38 @@ export function positionEditorInViewport(
   return { ...point, detached: false };
 }
 
-/** Build a smooth visual connector between a block and its embedded editor. */
-export function editorConnectorPath(start: CanvasPoint, end: CanvasPoint, bend = 72): string {
-  const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
-  return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
+/** Build a smooth connector that routes above or below visible Step rectangles. */
+export function editorConnectorPath(
+  start: CanvasPoint,
+  end: CanvasPoint,
+  bend = 72,
+  obstacles: readonly CanvasRect[] = [],
+): string {
+  const directMinX = Math.min(start.x, end.x);
+  const directMaxX = Math.max(start.x, end.x);
+  const directMinY = Math.min(start.y, end.y);
+  const directMaxY = Math.max(start.y, end.y);
+  const blocked = obstacles.some(
+    (rect) =>
+      rect.x <= directMaxX &&
+      rect.x + rect.width >= directMinX &&
+      rect.y <= directMaxY &&
+      rect.y + rect.height >= directMinY,
+  );
+  if (!blocked) {
+    const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
+    return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
+  }
+  const clearance = 24;
+  const upperRoute = Math.min(
+    ...obstacles
+      .filter((rect) => rect.x <= directMaxX && rect.x + rect.width >= directMinX)
+      .map((rect) => rect.y - clearance),
+    directMinY - clearance,
+  );
+  const routeY = upperRoute < Math.min(start.y, end.y) ? upperRoute : directMaxY + clearance;
+  const midpoint = (start.x + end.x) / 2;
+  return `M ${start.x} ${start.y} C ${start.x} ${routeY}, ${midpoint} ${routeY}, ${midpoint} ${routeY} C ${midpoint} ${routeY}, ${end.x} ${routeY}, ${end.x} ${end.y}`;
 }
 
 function childrenOf(

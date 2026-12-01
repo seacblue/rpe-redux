@@ -18,12 +18,9 @@ import {
   viewportShrank,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
 
-test("the object palette exposes query and CRUD actions without numeric for loops", () => {
+test("the object palette exposes CRUD actions without query or numeric for loops", () => {
   const definitions = new Map(SCRIPT_NODE_REGISTRY.map((entry) => [entry.id, entry]));
   for (const id of [
-    "query-lines",
-    "query-notes",
-    "query-events",
     "create-note",
     "create-event",
     "update-notes",
@@ -34,8 +31,10 @@ test("the object palette exposes query and CRUD actions without numeric for loop
     assert.ok(definitions.has(id), `missing object action: ${id}`);
   }
   assert.equal(definitions.has("for-loop"), false);
-  assert.equal(definitions.has("for-each"), false);
-  assert.equal(definitions.get("query-notes")?.create().op, "forEach");
+  assert.equal(definitions.has("forEach"), true);
+  assert.equal(definitions.has("query-lines"), false);
+  assert.equal(definitions.has("query-notes"), false);
+  assert.equal(definitions.has("query-events"), false);
 });
 
 test("scoped formula drives numeric movement across a tempo change without committing", () => {

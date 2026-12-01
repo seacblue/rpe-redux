@@ -1,5 +1,5 @@
 /** Lists the actions available at the current insertion point. */
-import { useState } from "react";
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -10,9 +10,11 @@ import { useTranslation } from "../../../../../i18n/react.ts";
 export function ScriptActionLibrary({
   busy,
   choose,
+  startDrag,
 }: {
   busy: boolean;
   choose(step: ExtensionScriptStep): void;
+  startDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t, tRaw } = useTranslation();
   const [query, setQuery] = useState("");
@@ -33,16 +35,13 @@ export function ScriptActionLibrary({
       group: [
         "create-event",
         "create-note",
-        "query-lines",
-        "query-notes",
-        "query-events",
         "update-notes",
         "update-events",
         "delete-notes",
         "delete-events",
       ].includes(item.id)
         ? "objects"
-        : ["if", "repeat", "while-loop"].includes(item.id)
+        : ["if", "repeat", "forEach", "while-loop"].includes(item.id)
           ? "flow"
           : ["define-variable", "set-variable"].includes(item.id)
             ? "data"
@@ -91,6 +90,7 @@ export function ScriptActionLibrary({
                     className="redux-script-node-palette-item"
                     data-script-action={item.id}
                     disabled={busy}
+                    onPointerDown={(event) => startDrag(item.create(), event)}
                     onClick={() => choose(item.create())}
                   >
                     {tRaw(item.labelKey)}

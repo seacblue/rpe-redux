@@ -24,7 +24,7 @@ export interface Binding {
   readonly bindTo: "parameter" | "variable" | "binding" | "loopVariable" | "constant";
   /** Set when a `define` or loop header created the binding. */
   readonly declaredAt: NodePath | undefined;
-  /** Set when a later `set` changed the binding's type. */
+  /** Set when a later `set` wrote a value compatible with the declared type. */
   readonly writtenAt: NodePath | undefined;
   /**
    * True only in the scope that declared this name.
@@ -145,17 +145,14 @@ export function declare(
   return Object.freeze({ ...scope, bindings: Object.freeze(bindings) });
 }
 
-/** Record the type written by `set` on an existing binding without changing where it lives. */
-export function assignBinding(scope: Scope, name: string, type: Type, writtenAt: NodePath): Scope {
+/** Record a validated `set` write without changing the binding's declared type. */
+export function assignBinding(scope: Scope, name: string, writtenAt: NodePath): Scope {
   const bindings = new Map(scope.bindings);
   const existing = bindings.get(name);
   if (!existing) {
     return scope;
   }
-  bindings.set(
-    name,
-    Object.freeze({ ...existing, type, writtenAt: Object.freeze([...writtenAt]) }),
-  );
+  bindings.set(name, Object.freeze({ ...existing, writtenAt: Object.freeze([...writtenAt]) }));
   return Object.freeze({ ...scope, bindings: Object.freeze(bindings) });
 }
 

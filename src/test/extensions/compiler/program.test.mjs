@@ -223,22 +223,44 @@ test("a for-each binding carries the element type into the body", () => {
   assert.equal(result.diagnostics[0].node.join("/"), "0/body/1/value");
 });
 
-test("define then set: the variable keeps one identity but takes the written type", () => {
+test("define then set: the variable keeps one declared type", () => {
   const result = compile([
     { op: "define", name: "count", value: number(1), range: at(0) },
     { op: "set", name: "count", value: text("two"), range: at(1) },
-    // After the set, count is a string: writing it into a number slot fails.
+    // The set itself is rejected because count was declared as a number.
     assign(member(selectionNotes(), "alpha", 2), identifier("count", 2), 2),
   ]);
   assert.deepEqual(codes(result.diagnostics), ["type.mismatch"]);
   assert.equal(result.diagnostics[0].params.actual, "string");
 });
 
-test("a set of an undeclared name is reported at the name", () => {
-  const result = compile([{ op: "set", name: "nobody", value: number(1), range: at(4, 10) }]);
-  assert.deepEqual(codes(result.diagnostics), ["name.unknown"]);
-  assert.deepEqual(result.diagnostics[0].range, at(4, 10));
-  assert.equal(result.diagnostics[0].params.name, "nobody");
+test("a compatible set preserves the declared variable type for later reads", () => {
+  const result = compile([
+    { op: "define", name: "count", value: number(1), range: at(0) },
+    { op: "set", name: "count", value: number(2), range: at(1) },
+    assign(member(selectionNotes(), "alpha", 2), identifier("count", 2), 2),
+  ]);
+  assert.deepEqual(codes(result.diagnostics), []);
+  assert.equal(result.canExecute, true);
+});
+
+test("the first set infers a variable type without an explicit declaration", () => {
+  const result = compile([
+    { op: "set", name: "count", value: number(1), range: at(0) },
+    { op: "set", name: "count", value: number(2), range: at(1) },
+    assign(member(selectionNotes(), "alpha", 2), identifier("count", 2), 2),
+  ]);
+  assert.deepEqual(codes(result.diagnostics), []);
+  assert.equal(result.canExecute, true);
+});
+
+test("a later set with an incompatible inferred type is rejected", () => {
+  const result = compile([
+    { op: "set", name: "count", value: number(1), range: at(0) },
+    { op: "set", name: "count", value: text("two"), range: at(1) },
+  ]);
+  assert.deepEqual(codes(result.diagnostics), ["type.mismatch"]);
+  assert.equal(result.diagnostics[0].params.expected, "number");
 });
 
 test("a duplicate define is rejected, and a shadowing one is not", () => {

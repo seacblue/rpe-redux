@@ -624,6 +624,55 @@ export async function experienceScriptWorkbench(runner) {
     return Boolean(viewport && card && card.left >= viewport.left - 1 && card.right <= viewport.right + 1);
   })()`),
   );
+
+  await clickSelector(
+    runner,
+    ".inspector-status-expand",
+    "Boolean(document.querySelector('[data-mode-phase=expanded]'))",
+  );
+  const paletteBounds = await boundsOfExpression(
+    runner,
+    `document.querySelector('${palette} [data-script-action="forEach"]')`,
+  );
+  const dropBounds = await boundsOfExpression(
+    runner,
+    "document.querySelector('[data-script-drop-slot]')",
+  );
+  runner.assert(Boolean(paletteBounds && dropBounds), "palette action or drop slot is missing");
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: paletteBounds.centerX,
+    y: paletteBounds.centerY,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: dropBounds.centerX,
+    y: dropBounds.centerY,
+    button: "left",
+    buttons: 1,
+  });
+  runner.assert(
+    await runner.evaluate(
+      "Boolean(document.querySelector('[data-script-drag-ghost]')) && Boolean(document.querySelector('[data-script-drop-slot].is-drag-target'))",
+    ),
+    "dragging from the palette did not show a ghost and active insertion slot",
+  );
+  await runner.screenshot("experience-script-editor-palette-drag-ghost");
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: dropBounds.centerX,
+    y: dropBounds.centerY,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+  await runner.waitFor("palette step inserted", () =>
+    runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 2"),
+  );
+  await runner.screenshot("experience-script-editor-palette-drop");
 }
 
 /**

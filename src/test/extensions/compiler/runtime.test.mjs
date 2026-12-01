@@ -255,6 +255,17 @@ test("define then set in one list keeps one variable identity", () => {
   assert.equal(result.ok, true, !result.ok ? result.reason : "");
   assert.deepEqual(result.plan.notices, ["set"]);
 });
+test("the first set infers a runtime variable without a declaration", () => {
+  const session = sessionWithNotes();
+  const result = runProgram(
+    session,
+    program([set("counter", number(5)), notice("set")]),
+    environment(),
+  );
+  assert.equal(result.ok, true, !result.ok ? result.reason : "");
+  assert.deepEqual(result.plan.notices, ["set"]);
+});
+
 test("a for-loop body runs its statements once per value", () => {
   const session = sessionWithNotes();
   const result = runProgram(
@@ -654,6 +665,25 @@ test("a created object's id is a handle the program can patch and delete", () =>
   assert.equal(result.ok, true, result.reason);
   const created = session.chart.judgeLineList[0].notes.find((note) => note.positionX === 0.5);
   assert.ok(created, "the created note carries the patched value");
+});
+
+test("an update with multiple fields is refused before execution", () => {
+  const compiled = compileProgram(
+    program([
+      {
+        op: "update",
+        object: "notes",
+        id: text("00000000-0000-4000-8000-000000000000"),
+        fields: [
+          { field: "positionX", value: number(1), range: at(0) },
+          { field: "speed", value: number(2), range: at(0) },
+        ],
+        range: at(0),
+      },
+    ]),
+    environment(),
+  );
+  assert.equal(compiled.canExecute, false);
 });
 
 test("a create that omits a required field is refused by the compiler", () => {

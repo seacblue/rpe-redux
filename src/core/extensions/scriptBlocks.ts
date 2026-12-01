@@ -24,7 +24,7 @@ const unary = (operator: StepUnaryOperator, value: StepAssignmentValue): StepAss
   operator,
   value,
 });
-function sourceValue(value: unknown, variable: "note" | "event"): string {
+function sourceValue(value: unknown, variable: "line" | "note" | "event"): string {
   if (typeof value === "string") {
     return `"${escapeStepString(value)}"`;
   }
@@ -136,7 +136,7 @@ function sourceValue(value: unknown, variable: "note" | "event"): string {
 /** Render one structured expression in the code-shaped language shown inside a block. */
 export function expressionToSource(
   value: StepAssignmentValue,
-  variable: "note" | "event" = "note",
+  variable: "line" | "note" | "event" = "note",
 ): string {
   return sourceValue(value, variable);
 }

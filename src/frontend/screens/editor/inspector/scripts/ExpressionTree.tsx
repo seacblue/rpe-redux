@@ -24,7 +24,7 @@ import {
   type ExpressionPath,
 } from "./scriptExpressionEditorModel.ts";
 
-type Variable = "note" | "event";
+type Variable = "line" | "note" | "event";
 
 type DragContextValue = {
   draggingPath: ExpressionPath | null;

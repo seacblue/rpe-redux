@@ -287,7 +287,7 @@ export type StepValueType =
   StepPrimitiveType | StepUnknownType | StepAnyType | StepArrayType | StepObjectType;
 
 /** The static type a script slot requires from an expression. */
-export type StepValueExpectation = StepPrimitiveType | StepAnyType | StepArrayType;
+export type StepValueExpectation = StepPrimitiveType | StepAnyType | StepArrayType | StepObjectType;
 
 /** Construct one scalar Step type without repeating its discriminant at call sites. */
 export function stepPrimitiveType(name: StepPrimitiveName): StepPrimitiveType {
@@ -322,6 +322,9 @@ export function stepValueTypeMatches(
       isArrayStepValueType(actual) &&
       (expected.element === undefined || expected.element === stepArrayElement(actual))
     );
+  }
+  if (expected.kind === "object") {
+    return actual.kind === "object" && actual.name === expected.name;
   }
   if (expected.kind !== "primitive") {
     return false;
@@ -361,7 +364,16 @@ export function stepValueExpectationForType(type: StepValueType): StepValueExpec
   if (isArrayStepValueType(type)) {
     return type;
   }
-  return type.kind === "primitive" || type.kind === "any" ? type : undefined;
+  return type.kind === "primitive" || type.kind === "any" || type.kind === "object"
+    ? type
+    : undefined;
+}
+
+/** Convert an optional declared type into the expectation used by variable writes. */
+function stepValueExpectationForDeclaredType(
+  type: StepValueType | undefined,
+): StepValueExpectation | undefined {
+  return type === undefined ? undefined : stepValueExpectationForType(type);
 }
 
 /** Return a compact diagnostic name for a slot expectation. */
@@ -371,6 +383,9 @@ export function stepValueExpectationName(expected: StepValueExpectation): string
   }
   if (expected.kind === "any") {
     return "any";
+  }
+  if (expected.kind === "object") {
+    return expected.name;
   }
   return expected.element === undefined ? "array" : `${expected.element} array`;
 }
@@ -812,9 +827,10 @@ export interface DeleteObjectStep {
 export interface StepCondition {
   readonly source: "selection" | "chart";
   readonly kind: "lines" | "notes" | "events";
-  readonly test: "hasAny" | "isEmpty" | "count";
-  readonly operator?: Exclude<StepBinaryOperator, "and" | "or">;
-  readonly value?: StepAssignmentValue;
+  /** Count is the single collection predicate; compare it with operator/value. */
+  readonly test: "count";
+  readonly operator: Exclude<StepBinaryOperator, "and" | "or">;
+  readonly value: StepAssignmentValue;
 }
 
 /** Branch between two declarative step lists without evaluating JavaScript. */
@@ -834,10 +850,10 @@ export interface RepeatStep {
   readonly steps: readonly ExtensionScriptStep[];
 }
 
-/** Execute a nested program once for every stable object in a selection array. */
+/** Execute a nested program once for every stable object in an array. */
 export interface ForEachStep {
   readonly op: "forEach";
-  /** Any expression whose compile-time result is a chart-object collection. */
+  /** Any expression whose compile-time result is an array. */
   readonly source: StepAssignmentValue;
   /** The safe DSL identifier bound to the current collection element. */
   readonly binding: string;
@@ -1276,7 +1292,8 @@ export function analyzeStepScopes(
       if (step.op === "define") {
         variables.add(step.name);
         variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
-      } else if (step.op === "set") {
+      } else if (step.op === "set" && !variables.has(step.name)) {
+        variables.add(step.name);
         variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
       } else if (step.op === "create") {
         variables.add(step.binding);
@@ -1397,8 +1414,12 @@ function validateStepList(
         break;
       }
       case "update": {
-        if ((step.object !== "notes" && step.object !== "events") || !Array.isArray(step.fields)) {
-          return `Invalid update operation at index ${index}`;
+        if (
+          (step.object !== "notes" && step.object !== "events") ||
+          !Array.isArray(step.fields) ||
+          step.fields.length !== 1
+        ) {
+          return `Update must change exactly one field at index ${index}`;
         }
         const idError = validateAssignmentValue(
           step.id,
@@ -1445,7 +1466,7 @@ function validateStepList(
           !isRecord(step.condition) ||
           (step.condition.source !== "selection" && step.condition.source !== "chart") ||
           !["lines", "notes", "events"].includes(step.condition.kind) ||
-          !["hasAny", "isEmpty", "count"].includes(step.condition.test) ||
+          step.condition.test !== "count" ||
           !Array.isArray(step.then)
         ) {
           return `Invalid if condition at index ${index}`;
@@ -1604,9 +1625,6 @@ function validateStepList(
         if (!isStepVariableName(step.name)) {
           return `Invalid variable name at index ${index}`;
         }
-        if (!variables.has(step.name)) {
-          return `Unknown step variable at index ${index}: ${step.name}`;
-        }
         {
           const valueError = validateAssignmentValue(
             step.value,
@@ -1614,12 +1632,18 @@ function validateStepList(
             variables,
             bindings,
             variableTypes,
+            variables.has(step.name)
+              ? stepValueExpectationForDeclaredType(variableTypes.get(step.name))
+              : undefined,
           );
           if (valueError) {
             return valueError;
           }
         }
-        variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+        if (!variables.has(step.name)) {
+          variables.add(step.name);
+          variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
+        }
         break;
       case "for": {
         if (
@@ -2009,7 +2033,7 @@ function validateAssignmentValueShape(
         typeof value.type === "string" ||
         Number.isSafeInteger(value.type)
         ? null
-        : `Invalid chart query type at ${path}`;
+        : `Invalid chart expression type at ${path}`;
     }
     case "method": {
       const method = String(value.method);

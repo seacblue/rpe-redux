@@ -133,7 +133,6 @@ export function forEachSourceLabel(step: Extract<ExtensionScriptStep, { op: "for
   return expressionToSource(step.source);
 }
 
-/** Render a query summary as one step-level click surface. */
 export function forEachSourceIsInvalid(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   scope: StepScopeInfo | undefined,
@@ -161,7 +160,7 @@ export function forEachSummary(
   const sourceLabel = forEachSourceLabel(step);
   return (
     <>
-      <span>{tRaw("workspace.scripts.studio.queryPrefix")}</span>
+      <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
       <code
         className="redux-script-for-each-token redux-script-code-label"
         data-expression-anchor="binding"
@@ -169,7 +168,7 @@ export function forEachSummary(
       >
         {step.binding}
       </code>
-      <span>{tRaw("workspace.scripts.studio.queryFrom")}</span>
+      <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
       <code
         className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="source"
@@ -293,7 +292,13 @@ export function nodeSummary(
             : tRaw("workspace.scripts.studio.node.setVariable")}
         </span>
         <code className="redux-script-code-label" translate="no">
-          {step.name} = {expressionToSource(step.value)}
+          {step.name} ={" "}
+          <ExpressionPreview
+            value={step.value}
+            variable="note"
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
         </code>
       </>
     );
@@ -303,7 +308,20 @@ export function nodeSummary(
       <>
         <span>{tRaw("workspace.scripts.studio.node.for")}</span>
         <code className="redux-script-code-label" translate="no">
-          {step.variable} = {expressionToSource(step.from)}…{expressionToSource(step.to)}
+          {step.variable} ={" "}
+          <ExpressionPreview
+            value={step.from}
+            variable="note"
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
+          …
+          <ExpressionPreview
+            value={step.to}
+            variable="note"
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
         </code>
       </>
     );
@@ -313,7 +331,12 @@ export function nodeSummary(
       <>
         <span>{tRaw("workspace.scripts.studio.node.while")}</span>
         <code className="redux-script-code-label" translate="no">
-          {expressionToSource(step.condition)}
+          <ExpressionPreview
+            value={step.condition}
+            variable="note"
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
         </code>
       </>
     );

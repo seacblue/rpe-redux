@@ -264,7 +264,9 @@ const definitions: readonly ExtensionScriptDefinition[] = [
     steps: [
       {
         op: "if",
-        condition: { source: "selection", kind: "notes", test: "hasAny" },
+        condition: { source: "selection", kind: "notes", test: "count",
+          operator: "greater",
+          value: 0 },
         then: [{ op: "notice", message: "选中了音符" }],
         else: [{ op: "notice", message: "没有选中音符" }],
       },
@@ -324,7 +326,9 @@ const definitions: readonly ExtensionScriptDefinition[] = [
       { op: "set", name: "ready", value: true },
       {
         op: "if",
-        condition: { source: "selection", kind: "notes", test: "hasAny" },
+        condition: { source: "selection", kind: "notes", test: "count",
+          operator: "greater",
+          value: 0 },
         then: [{ op: "notice", message: "有音符" }],
         else: [{ op: "notice", message: "没有音符" }],
       },

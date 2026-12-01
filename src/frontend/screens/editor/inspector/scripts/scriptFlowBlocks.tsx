@@ -1,8 +1,9 @@
-import { type MouseEvent as ReactMouseEvent } from "react";
+import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import { PaletteCategory } from "./scriptEditorTypes.ts";
 import { InsertionTarget } from "./scriptEditorModel.ts";
 import { nodeSummary } from "./scriptFlowNodes.tsx";
+import { ExpressionPreview } from "./scriptNodeEditors.tsx";
 import { assignmentNodeSummary } from "./scriptFlowNodes.tsx";
 import { forEachSummary } from "./scriptFlowNodes.tsx";
 import { conditionSummary } from "./scriptFlowNodes.tsx";
@@ -20,7 +21,6 @@ import { StepPath } from "./scriptEditorTypes.ts";
  * selection arrive as inputs, so nothing here decides where a step sits or which one
  * is selected.
  */
-/* eslint-disable max-lines -- the block shell and its slot geometry share one set of selectors. */
 
 /**
  * The per-step editor panels the flow graph embeds.
@@ -30,400 +30,24 @@ import { StepPath } from "./scriptEditorTypes.ts";
  * graph that mounts them.
  */
 
-import { type ReactNode } from "react";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
-
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
-  StepBinaryOperator,
-  StepUnaryOperator,
-  StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
-
-import { Input } from "../../../../../design/components/input/Input.tsx";
-import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
-
-import type { BindingInfo, ExpressionPath, Variable } from "./scriptEditorTypes.ts";
-import {
-  binaryOperators,
-  unaryOperators,
-  valueKind,
-  isRecord,
-  updateRecord,
-} from "./scriptEditorOperations.tsx";
-
+import type { ExpressionPath } from "./scriptEditorTypes.ts";
 import { type CSSProperties } from "react";
-export function LegacyExpressionEditor({
-  value,
-  variable,
-  bindings = [],
-  variables = [],
-  readOnly,
-  onChange,
-  onRemove,
-  allowRemove = true,
-  expressionPath = [],
-  onFocus,
-  onAdd,
-  depth = 0,
-}: {
-  value: StepAssignmentValue;
-  variable: Variable;
-  bindings?: readonly BindingInfo[];
-  variables?: readonly string[];
-  variableTypes?: ReadonlyMap<string, StepValueType>;
-  readOnly: boolean;
-  onChange(value: StepAssignmentValue): void;
-  onRemove?: () => void;
-  allowRemove?: boolean;
-  expressionPath?: ExpressionPath;
-  onFocus?: (path: ExpressionPath) => void;
-  onAdd?: (path: ExpressionPath) => void;
-  depth?: number;
-}) {
-  const { t } = useTranslation();
-  const kind = valueKind(value);
-  let controls: ReactNode;
-  if (kind === "literal-number") {
-    controls = (
-      <input
-        className="redux-script-expression-input"
-        type="number"
-        value={Number.isFinite(value as number) ? (value as number) : 0}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.number" as never)}
-        onChange={(event) => onChange(Number(event.currentTarget.value) || 0)}
-      />
-    );
-  } else if (kind === "literal-boolean") {
-    controls = (
-      <Select
-        className="redux-script-expression-input"
-        value={String(value)}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.boolean" as never)}
-        onChange={(event) => onChange(event.currentTarget.value === "true")}
-      >
-        <option value="true">true</option>
-        <option value="false">false</option>
-      </Select>
-    );
-  } else if (kind === "literal-string") {
-    controls = (
-      <input
-        className="redux-script-expression-input is-string"
-        value={value as string}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.string" as never)}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    );
-  } else if (kind === "parameter") {
-    const name = isRecord(value) ? String(value.parameter ?? value.expression ?? "") : "";
-    controls = (
-      <input
-        className="redux-script-expression-input is-parameter"
-        value={name}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.parameter" as never)}
-        onChange={(event) => onChange({ parameter: event.currentTarget.value })}
-      />
-    );
-  } else if (kind === "array") {
-    const serialized = JSON.stringify(value);
-    controls = (
-      <Input
-        className="redux-script-expression-input is-string"
-        value={serialized === undefined ? "[]" : serialized}
-        disabled={readOnly}
-        spellCheck={false}
-        translate="no"
-        aria-label={t("workspace.scripts.studio.expression.array" as never)}
-        onChange={(event) => {
-          try {
-            const parsed: unknown = JSON.parse(event.currentTarget.value);
-            if (Array.isArray(parsed)) {
-              onChange(parsed as StepAssignmentValue);
-            }
-          } catch {
-            // Keep the last valid array while the user is typing JSON.
-          }
-        }}
-      />
-    );
-  } else if (kind === "variable") {
-    const name = isRecord(value) ? String(value.name ?? "") : "";
-    const variableIsOutOfScope = !variables.includes(name);
-    controls = (
-      <Input
-        className={`redux-script-expression-input is-parameter${variableIsOutOfScope ? " is-scope-invalid" : ""}`}
-        value={name}
-        disabled={readOnly}
-        translate="no"
-        spellCheck={false}
-        aria-label={t("workspace.scripts.studio.expression.variable" as never)}
-        onChange={(event) => onChange({ kind: "variable", name: event.currentTarget.value })}
-      />
-    );
-  } else if (kind === "unary") {
-    const expression = value as {
-      operator: StepUnaryOperator;
-      value: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <Select
-          className="redux-script-operator"
-          value={expression.operator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.operator" as never)}
-          onChange={(event) => {
-            const nextOperator = event.currentTarget.value;
-            onChange(
-              nextOperator === "none"
-                ? expression.value
-                : {
-                    kind: "unary",
-                    operator: nextOperator as StepUnaryOperator,
-                    value: expression.value,
-                  },
-            );
-          }}
-        >
-          <option value="none">{t("workspace.scripts.studio.expression.noUnary" as never)}</option>
-          {unaryOperators.map((item) => (
-            <option value={item.value} key={item.value} translate="no">
-              {item.label}
-            </option>
-          ))}
-        </Select>
-        <LegacyExpressionEditor
-          value={expression.value}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(child) => onChange(updateRecord(value, { value: child }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(expression.value)}
-          expressionPath={[...expressionPath, "operand"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "binary") {
-    const expression = value as {
-      operator: StepBinaryOperator;
-      left: StepAssignmentValue;
-      right: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <LegacyExpressionEditor
-          value={expression.left}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(left) => onChange(updateRecord(value, { left }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { left: 0 }))}
-          expressionPath={[...expressionPath, "left"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <Select
-          className="redux-script-operator"
-          value={expression.operator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.operator" as never)}
-          onChange={(event) =>
-            onChange(updateRecord(value, { operator: event.currentTarget.value }))
-          }
-        >
-          {binaryOperators.map((item) => (
-            <option value={item.value} key={item.value}>
-              {item.symbol}
-            </option>
-          ))}
-        </Select>
-        <LegacyExpressionEditor
-          value={expression.right}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(right) => onChange(updateRecord(value, { right }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { right: 0 }))}
-          expressionPath={[...expressionPath, "right"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "conditional") {
-    const expression = value as {
-      condition: StepAssignmentValue;
-      whenTrue: StepAssignmentValue;
-      whenFalse: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <LegacyExpressionEditor
-          value={expression.condition}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(condition) => onChange(updateRecord(value, { condition }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { condition: false }))}
-          expressionPath={[...expressionPath, "condition"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <span className="redux-script-expression-symbol">?</span>
-        <LegacyExpressionEditor
-          value={expression.whenTrue}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(whenTrue) => onChange(updateRecord(value, { whenTrue }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { whenTrue: 0 }))}
-          expressionPath={[...expressionPath, "whenTrue"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <span className="redux-script-expression-symbol">:</span>
-        <LegacyExpressionEditor
-          value={expression.whenFalse}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(whenFalse) => onChange(updateRecord(value, { whenFalse }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { whenFalse: 0 }))}
-          expressionPath={[...expressionPath, "whenFalse"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "beatOffset") {
-    const expression = value as {
-      value: StepAssignmentValue;
-      numerator: number;
-      denominator: number | "lineCount";
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <span className="redux-script-expression-function">addBeat</span>
-        <LegacyExpressionEditor
-          value={expression.value}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(child) => onChange(updateRecord(value, { value: child }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { value: 0 }))}
-          expressionPath={[...expressionPath, "beatValue"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <input
-          className="redux-script-expression-number"
-          type="number"
-          value={expression.numerator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.numerator" as never)}
-          onChange={(event) =>
-            onChange(updateRecord(value, { numerator: Number(event.currentTarget.value) || 0 }))
-          }
-        />
-        <Select
-          className="redux-script-expression-input"
-          value={String(expression.denominator)}
-          disabled={readOnly}
-          onChange={(event) =>
-            onChange(
-              updateRecord(value, {
-                denominator:
-                  event.currentTarget.value === "lineCount"
-                    ? "lineCount"
-                    : Number(event.currentTarget.value) || 1,
-              }),
-            )
-          }
-        >
-          <option value="lineCount">lineCount</option>
-          <option value="1">1</option>
-          <option value="2">2</option>
-          <option value="4">4</option>
-          <option value="8">8</option>
-        </Select>
-      </span>
-    );
-  } else {
-    controls = (
-      <input
-        className="redux-script-expression-input"
-        value={String(value)}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.value" as never)}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    );
+
+/** Return whether a Step has user-editable computed inputs worth opening. */
+export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
+  if (step.op === "create" || step.op === "notice" || step.op === "repeat") {
+    return false;
   }
-  return (
-    <div
-      className={`redux-script-expression-editor${depth > 0 ? " is-nested" : ""}`}
-      data-expression-path={expressionPath.join(".")}
-      onFocusCapture={() => onFocus?.(expressionPath)}
-    >
-      <div className="redux-script-expression-controls">
-        {!readOnly && onAdd && (
-          <IconButton
-            icon="plus"
-            size="caption"
-            variant="plain"
-            label={t("workspace.scripts.studio.expression.add" as never)}
-            onClick={(event) => {
-              event.stopPropagation();
-              onFocus?.(expressionPath);
-              onAdd(expressionPath);
-            }}
-          />
-        )}
-        {controls}
-        {!readOnly && allowRemove && onRemove && (
-          <IconButton
-            icon="trash"
-            size="caption"
-            variant="plain"
-            label={t("workspace.scripts.studio.expression.remove" as never)}
-            onClick={onRemove}
-          />
-        )}
-      </div>
-    </div>
-  );
+  if (step.op === "forEach") {
+    return !(step.steps.length === 1 && step.steps[0]?.op === "create");
+  }
+  return true;
 }
 
 /** Resolve the visible header card used as the visual connector anchor for a step. */
@@ -486,7 +110,6 @@ export function InsertionSlot({
 export function StepList({
   steps,
   readOnly,
-  nested = false,
   pathPrefix = [],
   branch = "root",
   selectedPath,
@@ -498,7 +121,6 @@ export function StepList({
 }: {
   steps: readonly ExtensionScriptStep[];
   readOnly: boolean;
-  nested?: boolean;
   pathPrefix?: StepPath;
   branch?: StepPathPart["branch"];
   selectedPath: StepPath | null;
@@ -508,10 +130,11 @@ export function StepList({
   scopeBodyPath?: StepPath | null;
   showEndMarker?: boolean;
 }) {
+  const { tRaw } = useTranslation();
   const isDragging = layout.draggingId !== null && layout.dragPlaceholderHeight !== null;
   return (
     <div
-      className={`redux-script-block-list${nested ? " is-nested" : ""}${scopeBodyPath ? " redux-script-scope-body" : ""}${isDragging ? " is-dragging" : ""}`}
+      className={`redux-script-step-list redux-script-block-list${branch !== "root" || pathPrefix.length > 0 ? " is-nested" : ""}${isDragging ? " is-dragging" : ""}`}
       data-script-drop-list={listKey(pathPrefix, branch)}
       data-script-drop-path={pathKey(pathPrefix)}
       data-script-drop-branch={branch}
@@ -523,7 +146,6 @@ export function StepList({
           : undefined
       }
     >
-      {scopeBodyPath && <span className="redux-script-scope-body-rail" aria-hidden="true" />}
       <InsertionSlot
         pathPrefix={pathPrefix}
         branch={branch}
@@ -532,6 +154,11 @@ export function StepList({
         end={showEndMarker && steps.length === 0}
         layout={layout}
       />
+      {steps.length === 0 && scopeBodyPath && (
+        <span className="redux-script-empty-body-hint">
+          {tRaw("workspace.scripts.studio.emptyBranch")}
+        </span>
+      )}
       {steps.map((step, index) => {
         const path = [...pathPrefix, { branch, index }] as const;
         return (
@@ -595,12 +222,27 @@ export function StepBlock({
       ? layout.activeExpressionEditor.expressionPath[0]
       : undefined;
   const blockClass = `${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`;
+  const preview = (value: StepAssignmentValue, variable: "line" | "note" | "event" = "note") => (
+    <ExpressionPreview
+      value={value}
+      variable={variable}
+      memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+      propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+    />
+  );
   const edit = (event: ReactMouseEvent<HTMLElement>) => {
     if (readOnly) {
       return;
     }
     const accepted = layout.onBlockClick(path, stepId, event);
-    if (accepted && !readOnly && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    if (
+      accepted &&
+      !readOnly &&
+      stepNeedsEditor(step) &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       const anchor =
         event.target instanceof Element
           ? event.target.closest<HTMLElement>("[data-expression-anchor]")
@@ -612,7 +254,7 @@ export function StepBlock({
   if (step.op === "if") {
     return (
       <div
-        className={`redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+        className={`redux-script-step-container redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
@@ -623,7 +265,7 @@ export function StepBlock({
           >
             <Button
               variant="plain"
-              className={`redux-script-flow-node${blockClass}`}
+              className={`redux-script-flow-node redux-script-step-surface${blockClass}`}
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
             >
@@ -631,16 +273,15 @@ export function StepBlock({
               <span>
                 {step.when === undefined
                   ? conditionSummary(step.condition, tRaw)
-                  : expressionToSource(step.when)}
+                  : preview(step.when)}
               </span>
             </Button>
           </div>
         </div>
-        <div className="redux-script-branch redux-script-then-branch">
+        <div className="redux-script-step-children">
           <StepList
             steps={step.then}
             readOnly={readOnly}
-            nested
             branch="then"
             pathPrefix={path}
             selectedPath={selectedPath}
@@ -652,18 +293,17 @@ export function StepBlock({
         <div className="redux-script-block-row redux-script-else-block-row">
           <Button
             variant="plain"
-            className={`redux-script-block redux-script-else-block${selected ? " is-selected" : ""}${blockClass}`}
+            className={`redux-script-block redux-script-else-block redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
             data-active-expression-part={activeExpressionPart}
             onClick={edit}
           >
             <strong>{tRaw("workspace.scripts.studio.elseBranch")}</strong>
           </Button>
         </div>
-        <div className="redux-script-branch redux-script-else-branch">
+        <div className="redux-script-step-children">
           <StepList
             steps={step.else ?? []}
             readOnly={readOnly}
-            nested
             branch="else"
             pathPrefix={path}
             selectedPath={selectedPath}
@@ -679,7 +319,7 @@ export function StepBlock({
     const bodyScopePath = step.op === "forEach" ? path : scopePath;
     return (
       <div
-        className={`redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+        className={`redux-script-step-container redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
@@ -687,7 +327,7 @@ export function StepBlock({
           {step.op === "forEach" ? (
             <Button
               variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node${selected ? " is-selected" : ""}${blockClass}`}
+              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
               onKeyDown={(event) => {
@@ -702,40 +342,37 @@ export function StepBlock({
           ) : (
             <Button
               variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header${selected ? " is-selected" : ""}${blockClass}`}
+              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
             >
-              <div className={`redux-script-flow-node${blockClass}`}>
-                <strong>
-                  {step.op === "for"
-                    ? tRaw("workspace.scripts.studio.node.for")
-                    : step.op === "while"
-                      ? tRaw("workspace.scripts.studio.node.while")
-                      : tRaw("workspace.scripts.studio.node.repeat")}
-                </strong>
-                {step.op === "for" ? (
-                  <code className="redux-script-code-label" translate="no">
-                    {step.variable} = {expressionToSource(step.from)}…{expressionToSource(step.to)}
-                  </code>
-                ) : step.op === "while" ? (
-                  <code className="redux-script-code-label" translate="no">
-                    {expressionToSource(step.condition)}
-                  </code>
-                ) : (
-                  <>
-                    <span>{String(step.count)}</span>
-                    <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
-                  </>
-                )}
-              </div>
+              <strong>
+                {step.op === "for"
+                  ? tRaw("workspace.scripts.studio.node.for")
+                  : step.op === "while"
+                    ? tRaw("workspace.scripts.studio.node.while")
+                    : tRaw("workspace.scripts.studio.node.repeat")}
+              </strong>
+              {step.op === "for" ? (
+                <code className="redux-script-code-label" translate="no">
+                  {step.variable} = {preview(step.from)}…{preview(step.to)}
+                </code>
+              ) : step.op === "while" ? (
+                <code className="redux-script-code-label" translate="no">
+                  {preview(step.condition)}
+                </code>
+              ) : (
+                <>
+                  <span>{String(step.count)}</span>
+                  <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
+                </>
+              )}
             </Button>
           )}
         </div>
         <StepList
           steps={step.steps}
           readOnly={readOnly}
-          nested
           branch="steps"
           pathPrefix={path}
           selectedPath={selectedPath}
@@ -777,13 +414,17 @@ export function StepBlock({
             {step.op === "assign" ? (
               <Button
                 variant="plain"
-                className="redux-script-flow-node redux-script-assignment-flow-node"
+                className="redux-script-flow-node redux-script-step-surface redux-script-assignment-flow-node"
                 onClick={edit}
               >
                 {assignmentNodeSummary(step, tRaw, targetInvalid, expressionInvalid)}
               </Button>
             ) : (
-              <Button variant="plain" className="redux-script-flow-node" onClick={edit}>
+              <Button
+                variant="plain"
+                className="redux-script-flow-node redux-script-step-surface"
+                onClick={edit}
+              >
                 {nodeSummary(step, tRaw, invalid)}
               </Button>
             )}
@@ -799,11 +440,13 @@ export function NodePalette({
   selectedTarget,
   onTargetChange,
   onChoose,
+  onStartDrag,
 }: {
   targets: readonly InsertionTarget[];
   selectedTarget: InsertionTarget;
   onTargetChange(target: InsertionTarget): void;
   onChoose(step: ExtensionScriptStep): void;
+  onStartDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t, tRaw } = useTranslation();
   const categories: readonly PaletteCategory[] = ["selection", "notes", "events", "control"];
@@ -853,6 +496,7 @@ export function NodePalette({
               className="redux-script-node-palette-item"
               role="menuitem"
               key={item.id}
+              onPointerDown={(event) => onStartDrag(item.create(), event)}
               onClick={() => onChoose(item.create())}
             >
               {tRaw(item.labelKey)}

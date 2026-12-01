@@ -21,16 +21,12 @@ import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts
 import { EVENT_TRACKS, NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
 import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 
-import { stepScopeIssues } from "../../../../../core/extensions/steps.ts";
-
 import type {
   AssignStep,
   ExtensionScriptStep,
   StepAssignmentValue,
   StepAssignableExpression,
-  StepBinaryOperator,
   StepCondition,
-  StepUnaryOperator,
   StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -41,35 +37,8 @@ import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { ExpressionEditor as ExpressionComposer } from "./ExpressionEditor.tsx";
 import { BeatField } from "../beat/BeatField.tsx";
-import { ExpressionInsertMenu } from "./ExpressionInsertMenu.tsx";
-import {
-  expressionEditorModeForPath,
-  fieldPathPart,
-  hasEmptyExpression,
-} from "./scriptExpressionEditorModel.ts";
+import { fieldPathPart, hasEmptyExpression } from "./scriptExpressionEditorModel.ts";
 import { type EmbeddedEditorPosition } from "./scriptEditorModel.ts";
-
-/** Resolve a canonical collection member without invoking legacy type inference. */
-function collectionObjectFromExpression(value: unknown): "notes" | "events" | "lines" | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-  const record = value as Record<string, unknown>;
-  if (record.kind === "member") {
-    const name = record.name;
-    if (name === "notes" || name === "events" || name === "lines") {
-      return name;
-    }
-    return collectionObjectFromExpression(record.receiver);
-  }
-  if (record.kind === "method") {
-    const name = record.method;
-    if (name === "notes" || name === "events" || name === "lines") {
-      return name;
-    }
-  }
-  return undefined;
-}
 
 import type {
   BindingInfo,
@@ -78,394 +47,17 @@ import type {
   Variable,
 } from "./scriptEditorTypes.ts";
 import {
-  binaryOperators,
-  unaryOperators,
   valueKind,
   isRecord,
-  updateRecord,
   noteTypeOrder,
-  type ExpressionOperation,
   assignmentTarget,
   assignmentVariable,
   AssignmentFieldPicker,
   assignmentFieldObject,
   assignmentReceiver,
-  updateStepExpressionAtPath,
-  applyExpressionOperation,
   hasInvalidFieldReference,
 } from "./scriptEditorOperations.tsx";
 import { colorHex } from "./scriptFlowNodes.tsx";
-export function LegacyExpressionEditor({
-  value,
-  variable,
-  bindings = [],
-  variables = [],
-  readOnly,
-  onChange,
-  onRemove,
-  allowRemove = true,
-  expressionPath = [],
-  onFocus,
-  onAdd,
-  depth = 0,
-}: {
-  value: StepAssignmentValue;
-  variable: Variable;
-  bindings?: readonly BindingInfo[];
-  variables?: readonly string[];
-  variableTypes?: ReadonlyMap<string, StepValueType>;
-  readOnly: boolean;
-  onChange(value: StepAssignmentValue): void;
-  onRemove?: () => void;
-  allowRemove?: boolean;
-  expressionPath?: ExpressionPath;
-  onFocus?: (path: ExpressionPath) => void;
-  onAdd?: (path: ExpressionPath) => void;
-  depth?: number;
-}) {
-  const { t } = useTranslation();
-  const kind = valueKind(value);
-  let controls: ReactNode;
-  if (kind === "literal-number") {
-    controls = (
-      <input
-        className="redux-script-expression-input"
-        type="number"
-        value={Number.isFinite(value as number) ? (value as number) : 0}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.number" as never)}
-        onChange={(event) => onChange(Number(event.currentTarget.value) || 0)}
-      />
-    );
-  } else if (kind === "literal-boolean") {
-    controls = (
-      <Select
-        className="redux-script-expression-input"
-        value={String(value)}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.boolean" as never)}
-        onChange={(event) => onChange(event.currentTarget.value === "true")}
-      >
-        <option value="true">true</option>
-        <option value="false">false</option>
-      </Select>
-    );
-  } else if (kind === "literal-string") {
-    controls = (
-      <input
-        className="redux-script-expression-input is-string"
-        value={value as string}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.string" as never)}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    );
-  } else if (kind === "parameter") {
-    const name = isRecord(value) ? String(value.parameter ?? value.expression ?? "") : "";
-    controls = (
-      <input
-        className="redux-script-expression-input is-parameter"
-        value={name}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.parameter" as never)}
-        onChange={(event) => onChange({ parameter: event.currentTarget.value })}
-      />
-    );
-  } else if (kind === "array") {
-    const serialized = JSON.stringify(value);
-    controls = (
-      <Input
-        className="redux-script-expression-input is-string"
-        value={serialized === undefined ? "[]" : serialized}
-        disabled={readOnly}
-        spellCheck={false}
-        translate="no"
-        aria-label={t("workspace.scripts.studio.expression.array" as never)}
-        onChange={(event) => {
-          try {
-            const parsed: unknown = JSON.parse(event.currentTarget.value);
-            if (Array.isArray(parsed)) {
-              onChange(parsed as StepAssignmentValue);
-            }
-          } catch {
-            // Keep the last valid array while the user is typing JSON.
-          }
-        }}
-      />
-    );
-  } else if (kind === "variable") {
-    const name = isRecord(value) ? String(value.name ?? "") : "";
-    const variableIsOutOfScope = !variables.includes(name);
-    controls = (
-      <Input
-        className={`redux-script-expression-input is-parameter${variableIsOutOfScope ? " is-scope-invalid" : ""}`}
-        value={name}
-        disabled={readOnly}
-        translate="no"
-        spellCheck={false}
-        aria-label={t("workspace.scripts.studio.expression.variable" as never)}
-        onChange={(event) => onChange({ kind: "variable", name: event.currentTarget.value })}
-      />
-    );
-  } else if (kind === "unary") {
-    const expression = value as {
-      operator: StepUnaryOperator;
-      value: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <Select
-          className="redux-script-operator"
-          value={expression.operator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.operator" as never)}
-          onChange={(event) => {
-            const nextOperator = event.currentTarget.value;
-            onChange(
-              nextOperator === "none"
-                ? expression.value
-                : {
-                    kind: "unary",
-                    operator: nextOperator as StepUnaryOperator,
-                    value: expression.value,
-                  },
-            );
-          }}
-        >
-          <option value="none">{t("workspace.scripts.studio.expression.noUnary" as never)}</option>
-          {unaryOperators.map((item) => (
-            <option value={item.value} key={item.value} translate="no">
-              {item.label}
-            </option>
-          ))}
-        </Select>
-        <LegacyExpressionEditor
-          value={expression.value}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(child) => onChange(updateRecord(value, { value: child }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(expression.value)}
-          expressionPath={[...expressionPath, "operand"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "binary") {
-    const expression = value as {
-      operator: StepBinaryOperator;
-      left: StepAssignmentValue;
-      right: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <LegacyExpressionEditor
-          value={expression.left}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(left) => onChange(updateRecord(value, { left }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { left: 0 }))}
-          expressionPath={[...expressionPath, "left"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <Select
-          className="redux-script-operator"
-          value={expression.operator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.operator" as never)}
-          onChange={(event) =>
-            onChange(updateRecord(value, { operator: event.currentTarget.value }))
-          }
-        >
-          {binaryOperators.map((item) => (
-            <option value={item.value} key={item.value}>
-              {item.symbol}
-            </option>
-          ))}
-        </Select>
-        <LegacyExpressionEditor
-          value={expression.right}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(right) => onChange(updateRecord(value, { right }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { right: 0 }))}
-          expressionPath={[...expressionPath, "right"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "conditional") {
-    const expression = value as {
-      condition: StepAssignmentValue;
-      whenTrue: StepAssignmentValue;
-      whenFalse: StepAssignmentValue;
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <LegacyExpressionEditor
-          value={expression.condition}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(condition) => onChange(updateRecord(value, { condition }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { condition: false }))}
-          expressionPath={[...expressionPath, "condition"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <span className="redux-script-expression-symbol">?</span>
-        <LegacyExpressionEditor
-          value={expression.whenTrue}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(whenTrue) => onChange(updateRecord(value, { whenTrue }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { whenTrue: 0 }))}
-          expressionPath={[...expressionPath, "whenTrue"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <span className="redux-script-expression-symbol">:</span>
-        <LegacyExpressionEditor
-          value={expression.whenFalse}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(whenFalse) => onChange(updateRecord(value, { whenFalse }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { whenFalse: 0 }))}
-          expressionPath={[...expressionPath, "whenFalse"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-      </span>
-    );
-  } else if (kind === "beatOffset") {
-    const expression = value as {
-      value: StepAssignmentValue;
-      numerator: number;
-      denominator: number | "lineCount";
-    };
-    controls = (
-      <span className="redux-script-expression-group">
-        <span className="redux-script-expression-function">addBeat</span>
-        <LegacyExpressionEditor
-          value={expression.value}
-          variable={variable}
-          readOnly={readOnly}
-          onChange={(child) => onChange(updateRecord(value, { value: child }))}
-          bindings={bindings}
-          variables={variables}
-          allowRemove={allowRemove}
-          onRemove={() => onChange(updateRecord(value, { value: 0 }))}
-          expressionPath={[...expressionPath, "beatValue"]}
-          onFocus={onFocus}
-          onAdd={onAdd}
-          depth={depth + 1}
-        />
-        <input
-          className="redux-script-expression-number"
-          type="number"
-          value={expression.numerator}
-          disabled={readOnly}
-          aria-label={t("workspace.scripts.studio.expression.numerator" as never)}
-          onChange={(event) =>
-            onChange(updateRecord(value, { numerator: Number(event.currentTarget.value) || 0 }))
-          }
-        />
-        <Select
-          className="redux-script-expression-input"
-          value={String(expression.denominator)}
-          disabled={readOnly}
-          onChange={(event) =>
-            onChange(
-              updateRecord(value, {
-                denominator:
-                  event.currentTarget.value === "lineCount"
-                    ? "lineCount"
-                    : Number(event.currentTarget.value) || 1,
-              }),
-            )
-          }
-        >
-          <option value="lineCount">lineCount</option>
-          <option value="1">1</option>
-          <option value="2">2</option>
-          <option value="4">4</option>
-          <option value="8">8</option>
-        </Select>
-      </span>
-    );
-  } else {
-    controls = (
-      <input
-        className="redux-script-expression-input"
-        value={String(value)}
-        disabled={readOnly}
-        aria-label={t("workspace.scripts.studio.expression.value" as never)}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    );
-  }
-  return (
-    <div
-      className={`redux-script-expression-editor${depth > 0 ? " is-nested" : ""}`}
-      data-expression-path={expressionPath.join(".")}
-      onFocusCapture={() => onFocus?.(expressionPath)}
-    >
-      <div className="redux-script-expression-controls">
-        {!readOnly && onAdd && (
-          <IconButton
-            icon="plus"
-            size="caption"
-            variant="plain"
-            label={t("workspace.scripts.studio.expression.add" as never)}
-            onClick={(event) => {
-              event.stopPropagation();
-              onFocus?.(expressionPath);
-              onAdd(expressionPath);
-            }}
-          />
-        )}
-        {controls}
-        {!readOnly && allowRemove && onRemove && (
-          <IconButton
-            icon="trash"
-            size="caption"
-            variant="plain"
-            label={t("workspace.scripts.studio.expression.remove" as never)}
-            onClick={onRemove}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-void LegacyExpressionEditor;
-
 /** Edit the chart's four note kinds without exposing their numeric storage values. */
 export function NoteTypeSelect({
   value,
@@ -498,28 +90,6 @@ export function NoteTypeSelect({
         </option>
       ))}
     </Select>
-  );
-}
-
-/** Chooses one public AST operation for the currently focused expression slot. */
-export function ExpressionOperationPalette({
-  onChoose,
-  mode = "value",
-  bindings,
-  variables,
-}: {
-  onChoose(operation: ExpressionOperation): void;
-  mode?: "value" | "target";
-  bindings?: readonly BindingInfo[];
-  variables?: readonly string[];
-}) {
-  return (
-    <ExpressionInsertMenu
-      onChoose={onChoose}
-      mode={mode}
-      bindings={bindings}
-      variables={variables}
-    />
   );
 }
 
@@ -685,8 +255,6 @@ export function ConditionEditor({
             );
           }}
         >
-          <option value="hasAny">{tRaw("workspace.scripts.studio.condition.test.hasAny")}</option>
-          <option value="isEmpty">{tRaw("workspace.scripts.studio.condition.test.isEmpty")}</option>
           <option value="count">{tRaw("workspace.scripts.studio.condition.test.count")}</option>
         </Select>
       </label>
@@ -981,14 +549,9 @@ export function ObjectOperationEditor({
   return (
     <div className="redux-script-object-operation-editor">
       {step.op === "create" ? (
-        <label>
-          <span>{t("workspace.scripts.studio.editor.saveAs" as never)}</span>
-          <input
-            value={step.binding}
-            disabled={readOnly}
-            onChange={(event) => onChange({ ...step, binding: event.currentTarget.value })}
-          />
-        </label>
+        <div className="redux-script-create-summary">
+          <span>{t("workspace.scripts.studio.editor.createSummary" as never)}</span>
+        </div>
       ) : (
         <label>
           <span>{t("workspace.scripts.studio.editor.objectVariable" as never)}</span>
@@ -1005,7 +568,7 @@ export function ObjectOperationEditor({
           />
         </label>
       )}
-      {step.op !== "delete" && (
+      {step.op !== "delete" && step.op !== "create" && (
         <div className="redux-script-schema-fields">
           {step.fields.map((entry, index) =>
             entry.field === "lineId" || INTERNAL_EVENT_FIELDS.has(entry.field) ? null : (
@@ -1075,49 +638,9 @@ export function ObjectOperationEditor({
                     onFocus={onExpressionFocus}
                   />
                 )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={readOnly}
-                  onClick={() =>
-                    onChange({
-                      ...step,
-                      fields: step.fields.filter((_, at) => at !== index),
-                    })
-                  }
-                >
-                  {t("workspace.scripts.studio.editor.removeField" as never)}
-                </Button>
               </div>
             ),
           )}
-          <Button
-            variant="outlined"
-            size="sm"
-            disabled={readOnly || schema.length === 0}
-            onClick={() => {
-              const next = schema.find((name) => !step.fields.some((e) => e.field === name));
-              if (next) {
-                onChange({
-                  ...step,
-                  fields: [
-                    ...step.fields,
-                    {
-                      field: next,
-                      value:
-                        next === "eventType"
-                          ? "moveXEvents"
-                          : next === "startTime" || next === "endTime"
-                            ? [0, 0, 1]
-                            : 0,
-                    },
-                  ],
-                });
-              }
-            }}
-          >
-            {t("workspace.scripts.studio.editor.addField" as never)}
-          </Button>
         </div>
       )}
     </div>
@@ -1339,7 +862,7 @@ export function editableExpressionSides(
   return [];
 }
 
-export function EmbeddedNodeEditor({
+export function StepEditorSurface({
   step,
   isNew,
   bindings = [],
@@ -1353,15 +876,12 @@ export function EmbeddedNodeEditor({
   onPositionChange,
   onDraggingChange,
   activeExpressionPath,
-  expressionOperationCommand,
-  onExpressionOperationConsumed,
   onExpressionFocus,
   onExpressionSide,
   onExpressionPath,
   onClose,
   onApply,
   validateStep,
-  onExpressionPalette,
   connected = !isNew,
 }: {
   step: ExtensionScriptStep;
@@ -1377,26 +897,16 @@ export function EmbeddedNodeEditor({
   onPositionChange(position: EmbeddedEditorPosition): void;
   onDraggingChange(dragging: boolean): void;
   activeExpressionPath: ExpressionPath | null;
-  expressionOperationCommand: { id: number; operation: ExpressionOperation } | null;
-  onExpressionOperationConsumed(): void;
   onExpressionFocus(path: ExpressionPath): void;
   onExpressionSide(side: ExpressionEditSide): void;
   onExpressionPath(path: ExpressionPath): void;
   onClose(): void;
   onApply(step: ExtensionScriptStep): void;
   validateStep?(step: ExtensionScriptStep): boolean;
-  onExpressionPalette?(): void;
   connected?: boolean;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(step);
-  const objectInsert =
-    draft.op === "forEach" &&
-    draft.steps.length === 1 &&
-    draft.steps[0]?.op === "create" &&
-    (draft.steps[0].object === "events" || draft.steps[0].object === "notes")
-      ? draft.steps[0]
-      : null;
   const [isEntered, setIsEntered] = useState(false);
   const panelGesture = useRef<{
     pointerId: number;
@@ -1409,14 +919,7 @@ export function EmbeddedNodeEditor({
     currentY: number;
     frame: number | null;
   } | null>(null);
-  const sourceCollection =
-    draft.op === "forEach" ? collectionObjectFromExpression(draft.source) : undefined;
-  const expressionVariable: Variable =
-    draft.op === "assign"
-      ? assignmentVariable(draft)
-      : sourceCollection === "events"
-        ? "event"
-        : "note";
+  const expressionVariable: Variable = draft.op === "assign" ? assignmentVariable(draft) : "note";
   useEffect(() => {
     if (!positionReady) {
       return;
@@ -1424,35 +927,6 @@ export function EmbeddedNodeEditor({
     const frame = window.requestAnimationFrame(() => setIsEntered(true));
     return () => window.cancelAnimationFrame(frame);
   }, [positionReady]);
-  useEffect(() => {
-    if (!expressionOperationCommand || !activeExpressionPath) {
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      setDraft((current) =>
-        updateStepExpressionAtPath(current, activeExpressionPath, (value) =>
-          applyExpressionOperation(
-            value,
-            expressionOperationCommand.operation,
-            expressionVariable,
-            variables,
-            bindings,
-            expressionEditorModeForPath(activeExpressionPath),
-          ),
-        ),
-      );
-      onExpressionOperationConsumed();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
-    activeExpressionPath,
-    draft.op,
-    expressionVariable,
-    expressionOperationCommand,
-    bindings,
-    onExpressionOperationConsumed,
-    variables,
-  ]);
   const beginPanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || target.closest("button, input, select, textarea, a")) {
@@ -1534,11 +1008,9 @@ export function EmbeddedNodeEditor({
     panelGesture.current = null;
   };
   const invalidReference = hasInvalidFieldReference(draft, validObjectIds);
-  // The compiler projection is authoritative for the draft when the parent supplies it.
-  // Keep the legacy check only for callers that have not migrated yet.
+  // The compiler projection is authoritative for the draft.
   const draftCompilerInvalid = validateStep !== undefined && !validateStep(draft);
-  const draftScopeInvalid =
-    validateStep === undefined ? stepScopeIssues(draft, { variables, bindings }).length > 0 : false;
+  const draftScopeInvalid = false;
   const draftHasEmptyExpression = hasEmptyExpression(draft);
   const assignmentSide: ExpressionEditSide | null =
     draft.op === "assign" &&
@@ -1560,13 +1032,8 @@ export function EmbeddedNodeEditor({
       onExpressionPath([nextSide]);
     }
   };
-  const headerTitle = objectInsert
-    ? t(
-        (objectInsert.object === "events"
-          ? "workspace.scripts.studio.node.createEvent"
-          : "workspace.scripts.studio.node.createNote") as never,
-      )
-    : !isNew && focusedItem
+  const headerTitle =
+    !isNew && focusedItem
       ? t("workspace.scripts.studio.editor.editing" as never, { item: focusedItem })
       : t(
           (isNew
@@ -1618,7 +1085,7 @@ export function EmbeddedNodeEditor({
         )}
         <IconButton
           icon="close"
-          size="caption"
+          size="small"
           variant="plain"
           label={t("workspace.scripts.studio.editor.cancel" as never)}
           onClick={onClose}
@@ -1626,21 +1093,6 @@ export function EmbeddedNodeEditor({
       </div>
       <div className="redux-script-editor-card-body">
         <div className="redux-script-editor-card-content">
-          {objectInsert && (
-            <ObjectOperationEditor
-              step={objectInsert}
-              bindings={bindings}
-              variables={variables}
-              variableTypes={variableTypes}
-              readOnly={false}
-              onExpressionFocus={onExpressionFocus}
-              onChange={(create) =>
-                setDraft((current) =>
-                  current.op === "forEach" ? { ...current, steps: [create] } : current,
-                )
-              }
-            />
-          )}
           {draft.op === "assign" && (
             <AssignmentEditor
               step={draft}
@@ -1672,7 +1124,6 @@ export function EmbeddedNodeEditor({
                   variables={variables}
                   variableTypes={variableTypes}
                   readOnly={false}
-                  showPalette
                   onChange={(when) => setDraft({ ...draft, when })}
                 />
               )}
@@ -1708,7 +1159,7 @@ export function EmbeddedNodeEditor({
               />
             </label>
           )}
-          {draft.op === "forEach" && !objectInsert && (
+          {draft.op === "forEach" && (
             <div className="redux-script-for-each-editor">
               {activeExpressionPath?.[0] === "binding" ? (
                 <label className="redux-script-node-field redux-script-for-each-binding-editor">
@@ -1736,7 +1187,6 @@ export function EmbeddedNodeEditor({
                     validObjectIds={validObjectIds}
                     readOnly={false}
                     mode="value"
-                    showPalette
                     allowRemove
                     expressionPath={["source"]}
                     onChange={(value) => setDraft({ ...draft, source: value })}
@@ -1790,11 +1240,6 @@ export function EmbeddedNodeEditor({
         </div>
       </div>
       <div className="redux-script-editor-card-footer">
-        {onExpressionPalette && (
-          <Button variant="plain" size="md" onClick={onExpressionPalette}>
-            {t("workspace.scripts.studio.expression.addOrReplace")}
-          </Button>
-        )}
         <Button variant="outlined" size="md" onClick={onClose}>
           {t("workspace.scripts.studio.editor.cancel" as never)}
         </Button>
