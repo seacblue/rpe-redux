@@ -128,12 +128,12 @@ export function assignmentNodeSummary(
   );
 }
 
-/** Resolve the compact display label for a for-each collection source. */
+/** Resolve the compact display label for a queried collection source. */
 export function forEachSourceLabel(step: Extract<ExtensionScriptStep, { op: "forEach" }>): string {
   return expressionToSource(step.source);
 }
 
-/** Render the complete for-each summary as one step-level click surface. */
+/** Render a query summary as one step-level click surface. */
 export function forEachSourceIsInvalid(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   scope: StepScopeInfo | undefined,
@@ -161,7 +161,7 @@ export function forEachSummary(
   const sourceLabel = forEachSourceLabel(step);
   return (
     <>
-      <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
+      <span>{tRaw("workspace.scripts.studio.queryPrefix")}</span>
       <code
         className="redux-script-for-each-token redux-script-code-label"
         data-expression-anchor="binding"
@@ -169,7 +169,7 @@ export function forEachSummary(
       >
         {step.binding}
       </code>
-      <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
+      <span>{tRaw("workspace.scripts.studio.queryFrom")}</span>
       <code
         className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="source"

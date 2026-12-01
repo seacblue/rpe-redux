@@ -12,10 +12,31 @@ import { parseScriptFormula } from "../../../frontend/screens/editor/inspector/s
 import { planSteps } from "./scriptRun.mjs";
 import { compileEditorSteps } from "../../../core/extensions/editorProgram.ts";
 import { requiredProgramCapabilities } from "../../../core/extensions/compiler/capabilities.ts";
+import { SCRIPT_NODE_REGISTRY } from "../../../core/extensions/scriptNodeRegistry.ts";
 import {
   positionEditorInViewport,
   viewportShrank,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
+
+test("the object palette exposes query and CRUD actions without numeric for loops", () => {
+  const definitions = new Map(SCRIPT_NODE_REGISTRY.map((entry) => [entry.id, entry]));
+  for (const id of [
+    "query-lines",
+    "query-notes",
+    "query-events",
+    "create-note",
+    "create-event",
+    "update-notes",
+    "update-events",
+    "delete-notes",
+    "delete-events",
+  ]) {
+    assert.ok(definitions.has(id), `missing object action: ${id}`);
+  }
+  assert.equal(definitions.has("for-loop"), false);
+  assert.equal(definitions.has("for-each"), false);
+  assert.equal(definitions.get("query-notes")?.create().op, "forEach");
+});
 
 test("scoped formula drives numeric movement across a tempo change without committing", () => {
   const chart = createChart();

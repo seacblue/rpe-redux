@@ -30,9 +30,19 @@ export function ScriptActionLibrary({
     },
     ...SCRIPT_NODE_REGISTRY.map((item) => ({
       ...item,
-      group: ["create-event", "create-note"].includes(item.id)
-        ? "common"
-        : ["if", "repeat", "for-each", "for-loop", "while-loop"].includes(item.id)
+      group: [
+        "create-event",
+        "create-note",
+        "query-lines",
+        "query-notes",
+        "query-events",
+        "update-notes",
+        "update-events",
+        "delete-notes",
+        "delete-events",
+      ].includes(item.id)
+        ? "objects"
+        : ["if", "repeat", "while-loop"].includes(item.id)
           ? "flow"
           : ["define-variable", "set-variable"].includes(item.id)
             ? "data"
@@ -66,7 +76,7 @@ export function ScriptActionLibrary({
         />
       </div>
       <div className="redux-script-library-scroll">
-        {["common", "flow", "data", "advanced"].map((group) => {
+        {["objects", "flow", "data", "advanced"].map((group) => {
           const items = entries.filter((item) => item.group === group);
           return (
             items.length > 0 && (

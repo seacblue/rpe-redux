@@ -148,11 +148,53 @@ function updateNotes(): ExtensionScriptStep {
 
 /** The default removal: every selected event. */
 function deleteEvents(): ExtensionScriptStep {
+  return deleteObjects("events", "event");
+}
+
+function deleteNotes(): ExtensionScriptStep {
+  return deleteObjects("notes", "note");
+}
+
+function deleteObjects(object: "notes" | "events", binding: string): ExtensionScriptStep {
   return {
     op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "events" },
-    binding: "event",
-    steps: [{ op: "delete", object: "events", id: boundId("events", "event") }],
+    source: { kind: "member", receiver: { kind: "selection" }, name: object },
+    binding,
+    steps: [{ op: "delete", object, id: boundId(object, binding) }],
+  };
+}
+
+function updateEvents(): ExtensionScriptStep {
+  return updateObjects("events", "event", "startTime");
+}
+
+function updateObjects(
+  object: "notes" | "events",
+  binding: string,
+  fieldName: string,
+): ExtensionScriptStep {
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: object },
+    binding,
+    steps: [
+      {
+        op: "update",
+        object,
+        id: boundId(object, binding),
+        fields: [field(fieldName, fieldName === "startTime" ? [0, 0, 1] : 0)],
+      },
+    ],
+  };
+}
+
+/** Build a query block whose result is available to nested API operations. */
+function queryObjects(object: "lines" | "notes" | "events", binding: string): ExtensionScriptStep {
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "chart" }, name: object },
+    binding,
+    steps: [],
   };
 }
 
@@ -220,11 +262,46 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: updateNotes,
   },
   {
+    id: "update-events",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.updateEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: updateEvents,
+  },
+  {
+    id: "delete-notes",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.deleteNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: deleteNotes,
+  },
+  {
     id: "delete-events",
     category: "events",
     labelKey: "workspace.scripts.studio.node.deleteEvent",
     capabilities: ["chart.read", "chart.write", "selection.read"],
     create: deleteEvents,
+  },
+  {
+    id: "query-lines",
+    category: "selection",
+    labelKey: "workspace.scripts.studio.node.queryLines",
+    capabilities: ["chart.read"],
+    create: () => queryObjects("lines", "line"),
+  },
+  {
+    id: "query-notes",
+    category: "selection",
+    labelKey: "workspace.scripts.studio.node.queryNotes",
+    capabilities: ["chart.read"],
+    create: () => queryObjects("notes", "note"),
+  },
+  {
+    id: "query-events",
+    category: "selection",
+    labelKey: "workspace.scripts.studio.node.queryEvents",
+    capabilities: ["chart.read"],
+    create: () => queryObjects("events", "event"),
   },
   {
     id: "edit-metadata",
@@ -248,22 +325,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: (): ExtensionScriptStep => ({ op: "repeat", count: 2, steps: [assignment("notes")] }),
   },
   {
-    id: "for-each",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.forEach",
-    capabilities: ["chart.read", "selection.read"],
-    create: (): ExtensionScriptStep => ({
-      op: "forEach",
-      source: {
-        kind: "member",
-        receiver: { kind: "selection" },
-        name: "notes",
-      },
-      binding: "note",
-      steps: [assignment("notes")],
-    }),
-  },
-  {
     id: "define-variable",
     category: "control",
     labelKey: "workspace.scripts.studio.node.defineVariable",
@@ -276,20 +337,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     labelKey: "workspace.scripts.studio.node.setVariable",
     capabilities: ["chart.read"],
     create: (): ExtensionScriptStep => ({ op: "set", name: "value", value: 0 }),
-  },
-  {
-    id: "for-loop",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.for",
-    capabilities: ["chart.read"],
-    create: (): ExtensionScriptStep => ({
-      op: "for",
-      variable: "index",
-      from: 0,
-      to: 3,
-      step: 1,
-      steps: [assignment("notes")],
-    }),
   },
   {
     id: "while-loop",
