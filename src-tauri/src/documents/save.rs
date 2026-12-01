@@ -1155,32 +1155,53 @@ pub(crate) fn write_document(
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         let override_names = assets.names();
+        // Keep one case-insensitive namespace across preserved archive entries and
+        // staged resources. A packed document may already contain a flattened
+        // resource that collides with a freshly staged source path.
+        let mut used_names = std::collections::HashSet::new();
+        used_names.insert(chart_name.to_ascii_lowercase());
+        used_names.insert("extra.json".into());
+        used_names.insert("info.txt".into());
+        let mut replaced_archive_names = HashMap::new();
         if let Some(d) = doc {
             if d.packed {
                 let mut archive =
                     ZipArchive::new(File::open(&d.path).map_err(error)?).map_err(error)?;
                 let mut packed_remap = HashMap::new();
-                let mut used = std::collections::HashSet::new();
-                used.insert(chart_name.clone());
-                used.insert("extra.json".into());
-                used.insert("info.txt".into());
                 for i in 0..archive.len() {
                     let mut file = archive.by_index(i).map_err(error)?;
                     let name = file.name().map_err(error)?.into_owned();
+                    let flattened = if name.contains('/') || name.contains('\\') {
+                        flatten_pez_name(&name)
+                    } else {
+                        name.clone()
+                    };
+                    let replaced = override_names.iter().any(|entry| {
+                        entry.eq_ignore_ascii_case(&name)
+                            || flatten_pez_name(entry).eq_ignore_ascii_case(&name)
+                            || flatten_pez_name(entry).eq_ignore_ascii_case(&flattened)
+                    });
+                    let deleted = removed.iter().any(|entry| {
+                        entry.eq_ignore_ascii_case(&name)
+                            || flatten_pez_name(entry).eq_ignore_ascii_case(&name)
+                    });
                     if file.is_dir()
                         || name == chart_name
                         || name == d.chart_name
                         || is_info_name(&name)
-                        || override_names.iter().any(|entry| entry == &name)
-                        || removed.contains(&name)
+                        || replaced
+                        || deleted
                     {
+                        if replaced {
+                            replaced_archive_names.insert(name.to_ascii_lowercase(), name.clone());
+                        }
                         continue;
                     }
                     save_zip_name(&name)?;
-                    let mut output = flatten_pez_name(&name);
+                    let mut output = flattened.clone();
                     let mut suffix = 1;
-                    while !used.insert(output.clone()) {
-                        output = format!("{suffix}-{output}");
+                    while !used_names.insert(output.to_ascii_lowercase()) {
+                        output = format!("{suffix}-{flattened}");
                         suffix += 1;
                     }
                     if output != name {
@@ -1253,21 +1274,29 @@ pub(crate) fn write_document(
         writer.start_file("info.txt", options).map_err(error)?;
         writer.write_all(&info).map_err(error)?;
         let mut asset_remap = HashMap::new();
-        let mut used_names = std::collections::HashSet::new();
-        used_names.insert(chart_name.to_ascii_lowercase());
-        used_names.insert("info.txt".into());
+        let mut written_assets = HashMap::new();
         for name in assets.names() {
             if is_info_name(&name) || name == chart_name {
                 continue;
             }
             save_zip_name(&name)?;
             let flattened = flatten_pez_name(&name);
-            let mut output = flattened.clone();
+            let requested_key = name.to_ascii_lowercase();
+            let mut output = replaced_archive_names
+                .get(&requested_key)
+                .cloned()
+                .unwrap_or(flattened);
+            let output_key = output.to_ascii_lowercase();
+            if let Some(existing) = written_assets.get(&output_key) {
+                asset_remap.insert(name.clone(), existing.clone());
+                continue;
+            }
             let mut suffix = 1;
             while !used_names.insert(output.to_ascii_lowercase()) {
-                output = format!("{suffix}-{flattened}");
+                output = format!("{suffix}-{output}");
                 suffix += 1;
             }
+            written_assets.insert(output.to_ascii_lowercase(), output.clone());
             asset_remap.insert(name.clone(), output.clone());
             writer.start_file(&output, options).map_err(error)?;
             assets.copy_to(&name, &mut writer)?;
@@ -1450,6 +1479,70 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn pez_export_reuses_the_existing_entry_for_a_case_only_resource_update() {
+        let root = tempdir().unwrap();
+        let source = root.path().join("source.pez");
+        let target = root.path().join("export.pez");
+        let options = SimpleFileOptions::default();
+        let old_name = flatten_pez_name("effects/EscapeAscii.frag");
+        let mut archive = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+        archive.start_file("chart.json", options).unwrap();
+        archive
+            .write_all(br#"{"META":{"id":"1234567890123456"}}"#)
+            .unwrap();
+        archive.start_file(&old_name, options).unwrap();
+        archive.write_all(b"old").unwrap();
+        archive.start_file("info.txt", options).unwrap();
+        archive
+            .write_all(b"#\r\nPath: 1234567890123456\r\nChart: chart.json\r\n")
+            .unwrap();
+        archive.finish().unwrap();
+
+        let document = Document {
+            path: source,
+            chart_name: "chart.json".into(),
+            packed: true,
+            resources: HashMap::new(),
+        };
+        let updates = [crate::documents::AssetUpdate {
+            name: old_name.to_ascii_uppercase(),
+            bytes: b"new".to_vec(),
+        }];
+
+        write_document(
+            Some(&document),
+            &target,
+            json!({"META": {"id": "1234567890123456"}}),
+            AssetSource::Memory(&updates),
+            Vec::new(),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let mut archive = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+        let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+        let normalized: std::collections::HashSet<String> =
+            names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        assert_eq!(normalized.len(), names.len());
+        assert_eq!(
+            names
+                .iter()
+                .filter(|name| *name != "chart.json" && *name != "info.txt")
+                .count(),
+            1
+        );
+        assert!(!names.iter().any(|name| name.starts_with("1-")));
+        let mut bytes = Vec::new();
+        archive
+            .by_name(&old_name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"new");
     }
 
     #[test]
