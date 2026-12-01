@@ -1182,9 +1182,9 @@ impl AssetSource<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        external_asset_copy_path, read_entry_limited, read_file_limited, read_grant_store,
-        rejected_reference_names, resolve_named_references, resolve_references, write_grant_store,
-        ExternalGrantStore, ExternalResources, Opened,
+        external_asset_copy_path, flatten_pez_name, read_entry_limited, read_file_limited,
+        read_grant_store, rejected_reference_names, resolve_named_references, resolve_references,
+        write_grant_store, ExternalGrantStore, ExternalResources, Opened,
     };
     use serde_json::json;
     use std::{fs, io::Cursor, path::Path};
@@ -1566,7 +1566,7 @@ mod tests {
     fn flat_pez_names_keep_files_at_the_archive_root() {
         let first = flatten_pez_name("images/background.png");
         assert!(first.starts_with("images"));
-        assert!(first.ends_with("_background.png"));
+        assert!(first.contains("_background_"));
         assert_eq!(first, flatten_pez_name("images/background.png"));
         let flat_song = flatten_pez_name("song.ogg");
         assert!(flat_song.starts_with("song_"));

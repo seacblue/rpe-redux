@@ -15,7 +15,7 @@ use std::{
     collections::{hash_map::Entry, HashMap},
     fs::{self, File},
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 use tauri::{
     ipc::{InvokeBody, Request},
@@ -486,6 +486,23 @@ pub fn cancel_save_document(state: State<'_, DocumentHost>, session_id: String) 
     Ok(())
 }
 
+/// Collapse lexical `.` and `..` components without touching the filesystem.
+fn normalize_path_lexical(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                normalized.push(component.as_os_str());
+            }
+        }
+    }
+    normalized
+}
+
 /// Rewrite chart resource references from the old folder to the new one.
 fn rebase(chart: &mut Value, from: &Path, to: &Path) -> bool {
     rebase_with_resources(chart, from, to, None)
@@ -517,6 +534,7 @@ fn rebase_with_resources(
                         origin.join(path)
                     }
                 });
+            let absolute = normalize_path_lexical(&absolute);
             let next = Value::String(
                 pathdiff::diff_paths(&absolute, destination)
                     .unwrap_or(absolute)
@@ -1036,29 +1054,61 @@ pub(crate) fn write_document(
                 fs::create_dir_all(&root).map_err(error)?;
                 let mut archive =
                     ZipArchive::new(File::open(&d.path).map_err(error)?).map_err(error)?;
+                let logical_names_for = |archive_name: &str| {
+                    d.resources
+                        .iter()
+                        .filter(|(_, actual)| {
+                            actual
+                                .to_string_lossy()
+                                .replace('\\', "/")
+                                .eq_ignore_ascii_case(archive_name)
+                        })
+                        .map(|(logical, _)| logical.as_str())
+                        .collect::<Vec<_>>()
+                };
                 for i in 0..archive.len() {
                     let file = archive.by_index(i).map_err(error)?;
                     let name = file.name().map_err(error)?.into_owned();
                     save_zip_name(&name)?;
+                    let output_name = if name.eq_ignore_ascii_case("extra.json") {
+                        "extra.json".to_owned()
+                    } else {
+                        flatten_pez_name(&name)
+                    };
                     if !file.is_dir()
                         && name != d.chart_name
                         && !overwrite_root
-                        && root.join(&name).exists()
+                        && root.join(&output_name).exists()
                     {
                         return Err(format!("asset_export_destination_exists:{}", name).into());
                     }
                 }
+                let mut export_remap = HashMap::new();
+                let mut written_outputs = std::collections::HashSet::new();
                 for i in 0..archive.len() {
                     let mut file = archive.by_index(i).map_err(error)?;
                     let name = file.name().map_err(error)?.into_owned();
+                    let logical_names = logical_names_for(&name);
                     if file.is_dir()
                         || name == d.chart_name
-                        || removed.iter().any(|removed_name| removed_name == &name)
+                        || removed.iter().any(|removed_name| {
+                            removed_name == &name
+                                || logical_names.iter().any(|logical| logical == removed_name)
+                        })
                     {
                         continue;
                     }
                     save_zip_name(&name)?;
-                    let output = root.join(&name);
+                    let output_name = if name.eq_ignore_ascii_case("extra.json") {
+                        "extra.json".to_owned()
+                    } else {
+                        flatten_pez_name(&name)
+                    };
+                    let output = root.join(&output_name);
+                    export_remap.insert(name.clone(), output_name.clone());
+                    for logical in &logical_names {
+                        export_remap.insert((*logical).to_owned(), output_name.clone());
+                    }
                     if let Some(parent) = output.parent() {
                         fs::create_dir_all(parent).map_err(error)?;
                     }
@@ -1071,22 +1121,37 @@ pub(crate) fn write_document(
                     }
                     let mut bytes = Vec::new();
                     file.read_to_end(&mut bytes).map_err(error)?;
-                    if let Some(update) = assets.read(&name)? {
+                    let update_name = logical_names_for(&name)
+                        .into_iter()
+                        .find(|logical| assets.read(logical).ok().flatten().is_some());
+                    if let Some(update_name) = update_name {
+                        bytes = assets
+                            .read(update_name)?
+                            .ok_or_else(|| format!("save_asset_missing:{update_name}"))?;
+                    } else if let Some(update) = assets.read(&name)? {
                         bytes = update;
                     }
+                    written_outputs.insert(output.to_string_lossy().to_string());
                     stage_directory_file(&mut directory_files, output, bytes);
                 }
                 for name in assets.names() {
                     save_zip_name(&name)?;
-                    let output = root.join(&name);
-                    if !output.exists() {
+                    let output_name = if name.rsplit('/').next() == Some("extra.json") {
+                        "extra.json".to_owned()
+                    } else {
+                        flatten_pez_name(&name)
+                    };
+                    let output = root.join(&output_name);
+                    export_remap.insert(name.clone(), output_name);
+                    if !written_outputs.contains(&output.to_string_lossy().to_string()) {
                         let bytes = assets
                             .read(&name)?
                             .ok_or_else(|| format!("save_asset_missing:{name}"))?;
                         stage_directory_file(&mut directory_files, output, bytes);
                     }
                 }
-                chart_changed |= rebase(&mut chart, &root.join(&d.chart_name), target);
+                remap_chart(&mut chart, &export_remap);
+                chart_changed |= !export_remap.is_empty();
             } else {
                 chart_changed |=
                     rebase_with_resources(&mut chart, &d.path, target, Some(&d.resources));
@@ -1168,6 +1233,25 @@ pub(crate) fn write_document(
                 let mut archive =
                     ZipArchive::new(File::open(&d.path).map_err(error)?).map_err(error)?;
                 let mut packed_remap = HashMap::new();
+                let has_staged_extra = assets
+                    .names()
+                    .iter()
+                    .any(|name| name.rsplit('/').next() == Some("extra.json"));
+                if has_staged_extra {
+                    used_names.remove("extra.json");
+                }
+                let logical_names_for = |archive_name: &str| {
+                    d.resources
+                        .iter()
+                        .filter(|(_, actual)| {
+                            actual
+                                .to_string_lossy()
+                                .replace('\\', "/")
+                                .eq_ignore_ascii_case(archive_name)
+                        })
+                        .map(|(logical, _)| logical.as_str())
+                        .collect::<Vec<_>>()
+                };
                 for i in 0..archive.len() {
                     let mut file = archive.by_index(i).map_err(error)?;
                     let name = file.name().map_err(error)?.into_owned();
@@ -1176,24 +1260,44 @@ pub(crate) fn write_document(
                     } else {
                         name.clone()
                     };
+                    let logical_names = logical_names_for(&name);
                     let replaced = override_names.iter().any(|entry| {
                         entry.eq_ignore_ascii_case(&name)
+                            || logical_names
+                                .iter()
+                                .any(|logical| logical.eq_ignore_ascii_case(entry))
                             || flatten_pez_name(entry).eq_ignore_ascii_case(&name)
                             || flatten_pez_name(entry).eq_ignore_ascii_case(&flattened)
                     });
                     let deleted = removed.iter().any(|entry| {
                         entry.eq_ignore_ascii_case(&name)
+                            || logical_names
+                                .iter()
+                                .any(|logical| logical.eq_ignore_ascii_case(entry))
                             || flatten_pez_name(entry).eq_ignore_ascii_case(&name)
                     });
                     if file.is_dir()
                         || name == chart_name
                         || name == d.chart_name
                         || is_info_name(&name)
+                        || (name.eq_ignore_ascii_case("extra.json") && has_staged_extra)
                         || replaced
                         || deleted
                     {
                         if replaced {
-                            replaced_archive_names.insert(name.to_ascii_lowercase(), name.clone());
+                            let replacement_output = if name.contains('/') || name.contains('\\') {
+                                flatten_pez_name(&name)
+                            } else {
+                                name.clone()
+                            };
+                            replaced_archive_names
+                                .insert(name.to_ascii_lowercase(), replacement_output.clone());
+                            for logical in &logical_names {
+                                replaced_archive_names.insert(
+                                    logical.to_ascii_lowercase(),
+                                    replacement_output.clone(),
+                                );
+                            }
                         }
                         continue;
                     }
@@ -1205,7 +1309,10 @@ pub(crate) fn write_document(
                         suffix += 1;
                     }
                     if output != name {
-                        packed_remap.insert(name, output.clone());
+                        packed_remap.insert(name.clone(), output.clone());
+                    }
+                    for logical in logical_names {
+                        packed_remap.insert(logical.to_owned(), output.clone());
                     }
                     writer.start_file(output, options).map_err(error)?;
                     std::io::copy(&mut file, &mut writer).map_err(error)?;
@@ -1274,13 +1381,17 @@ pub(crate) fn write_document(
         writer.start_file("info.txt", options).map_err(error)?;
         writer.write_all(&info).map_err(error)?;
         let mut asset_remap = HashMap::new();
-        let mut written_assets = HashMap::new();
+        let mut written_assets: HashMap<String, String> = HashMap::new();
         for name in assets.names() {
             if is_info_name(&name) || name == chart_name {
                 continue;
             }
             save_zip_name(&name)?;
-            let flattened = flatten_pez_name(&name);
+            let flattened = if name.rsplit('/').next() == Some("extra.json") {
+                "extra.json".to_owned()
+            } else {
+                flatten_pez_name(&name)
+            };
             let requested_key = name.to_ascii_lowercase();
             let mut output = replaced_archive_names
                 .get(&requested_key)
@@ -1328,8 +1439,8 @@ mod tests {
     use super::{
         flatten_pez_name, update_info, write_document, AssetSource, SaveFailure, SaveOutcome,
     };
-    use crate::documents::{watch, Document};
-    use serde_json::json;
+    use crate::documents::{watch, AssetUpdate, Document};
+    use serde_json::{json, Value};
     use std::{
         collections::HashMap,
         fs,
@@ -1410,7 +1521,14 @@ mod tests {
         let archive = fs::File::open(target).unwrap();
         let mut archive = zip::ZipArchive::new(archive).unwrap();
         let names: Vec<String> = (0..archive.len())
-            .map(|index| archive.by_index(index).unwrap().name().to_owned())
+            .map(|index| {
+                archive
+                    .by_index(index)
+                    .unwrap()
+                    .name()
+                    .unwrap()
+                    .into_owned()
+            })
             .collect();
         let normalized: std::collections::HashSet<String> =
             names.iter().map(|name| name.to_ascii_lowercase()).collect();
@@ -1524,7 +1642,11 @@ mod tests {
         .unwrap();
 
         let mut archive = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
-        let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+        let names: Vec<String> = archive
+            .file_names()
+            .filter_map(|name| name.ok())
+            .map(|name| name.into_owned())
+            .collect();
         let normalized: std::collections::HashSet<String> =
             names.iter().map(|name| name.to_ascii_lowercase()).collect();
         assert_eq!(normalized.len(), names.len());
@@ -1543,6 +1665,131 @@ mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         assert_eq!(bytes, b"new");
+    }
+
+    #[test]
+    fn pez_import_preserves_nested_archive_resources_until_reexport() {
+        let root = tempdir().unwrap();
+        let source = root.path().join("source.pez");
+        let target = root.path().join("export.pez");
+        let options = SimpleFileOptions::default();
+        let source_name = "effects/EscapeAscii.frag";
+        let mut archive = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+        archive.start_file("charts/chart.json", options).unwrap();
+        archive
+            .write_all(format!(r#"{{"META":{{"id":"1234567890123456"}},"effects":[{{"shader":"{source_name}"}}]}}"#).as_bytes())
+            .unwrap();
+        archive.start_file(source_name, options).unwrap();
+        archive.write_all(b"shader").unwrap();
+        archive.start_file("info.txt", options).unwrap();
+        archive
+            .write_all(b"#\\r\\nPath: 1234567890123456\\r\\nChart: charts/chart.json\\r\\n")
+            .unwrap();
+        archive.finish().unwrap();
+        let source_bytes = fs::read(&source).unwrap();
+
+        let (chart_name, chart, _, aliases) =
+            crate::documents::open::read_pez_progress(fs::File::open(&source).unwrap(), |_, _| {})
+                .unwrap();
+        assert_eq!(chart["effects"][0]["shader"], source_name);
+        let document = Document {
+            path: source,
+            chart_name,
+            packed: true,
+            resources: aliases
+                .into_iter()
+                .map(|(name, original)| (name, PathBuf::from(original)))
+                .collect(),
+        };
+
+        write_document(
+            Some(&document),
+            &target,
+            chart,
+            AssetSource::Memory(&[AssetUpdate {
+                name: source_name.into(),
+                bytes: b"updated".to_vec(),
+            }]),
+            Vec::new(),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let mut archive = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+        let flat_name = flatten_pez_name(source_name);
+        let mut exported_resource = Vec::new();
+        archive
+            .by_name(&flat_name)
+            .unwrap()
+            .read_to_end(&mut exported_resource)
+            .unwrap();
+        assert_eq!(exported_resource, b"updated");
+        assert!(archive.by_name(source_name).is_err());
+        let mut chart_bytes = Vec::new();
+        archive
+            .by_name("charts/chart.json")
+            .unwrap()
+            .read_to_end(&mut chart_bytes)
+            .unwrap();
+        let exported_chart: Value = serde_json::from_slice(&chart_bytes).unwrap();
+        assert_eq!(
+            exported_chart["effects"][0]["shader"],
+            Value::String(flat_name)
+        );
+        assert_eq!(fs::read(&document.path).unwrap(), source_bytes);
+    }
+
+    #[test]
+    fn pez_to_json_export_flattens_resource_names() {
+        let root = tempdir().unwrap();
+        let source = root.path().join("source.pez");
+        let target = root.path().join("project").join("chart.json");
+        let extract = root.path().join("project");
+        fs::create_dir_all(&extract).unwrap();
+        let options = SimpleFileOptions::default();
+        let mut archive = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+        archive.start_file("charts/chart.json", options).unwrap();
+        archive
+            .write_all(br#"{"META":{"id":"1234567890123456","song":"../audio/song.mp3"}}"#)
+            .unwrap();
+        archive.start_file("audio/song.mp3", options).unwrap();
+        archive.write_all(b"audio").unwrap();
+        archive.start_file("info.txt", options).unwrap();
+        archive
+            .write_all(b"#\r\nPath: 1234567890123456\r\nChart: charts/chart.json\r\n")
+            .unwrap();
+        archive.finish().unwrap();
+
+        let (chart_name, chart, _, aliases) =
+            crate::documents::open::read_pez_progress(fs::File::open(&source).unwrap(), |_, _| {})
+                .unwrap();
+        assert_eq!(chart["META"]["song"], "../audio/song.mp3");
+        let document = Document {
+            path: source,
+            chart_name,
+            packed: true,
+            resources: aliases
+                .into_iter()
+                .map(|(name, original)| (name, PathBuf::from(original)))
+                .collect(),
+        };
+        write_document(
+            Some(&document),
+            &target,
+            chart,
+            AssetSource::Memory(&[]),
+            Vec::new(),
+            Some(extract.to_string_lossy().into_owned()),
+            None,
+        )
+        .unwrap();
+
+        let flat_name = flatten_pez_name("audio/song.mp3");
+        assert!(extract.join(&flat_name).is_file());
+        assert!(!extract.join("audio/song.mp3").exists());
+        let exported_chart: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+        assert_eq!(exported_chart["META"]["song"], flat_name);
     }
 
     #[test]
@@ -1592,7 +1839,11 @@ mod tests {
         .unwrap();
 
         let mut archive = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
-        let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+        let names: Vec<String> = archive
+            .file_names()
+            .filter_map(|name| name.ok())
+            .map(|name| name.into_owned())
+            .collect();
         let normalized: std::collections::HashSet<String> =
             names.iter().map(|name| name.to_ascii_lowercase()).collect();
         assert_eq!(normalized.len(), names.len());
@@ -1934,7 +2185,7 @@ mod tests {
             );
             match result {
                 Ok(_) => {
-                    let (_, chart, entries) = crate::documents::open::read_pez_progress(
+                    let (_, chart, entries, _) = crate::documents::open::read_pez_progress(
                         fs::File::open(&target).unwrap(),
                         |_, _| {},
                     )
