@@ -45,6 +45,11 @@ export function flattenPezAssetName(name: string): string {
   return `${readable}${suffix}${extension ? `.${extension}` : ""}`;
 }
 
+/** Detect a root-level name produced by the PEZ flattening convention. */
+function isFlattenedPezAssetName(name: string): boolean {
+  return !name.includes("/") && /_[0-9a-f]{8}(?:\.[^./]+)?$/i.test(name);
+}
+
 /** Rewrite chart fields that carry resource names after a package flatten. */
 function remapChartResources(chart: Chart, remap: ReadonlyMap<string, string>): void {
   const rewrite = (value: unknown): unknown =>
@@ -109,14 +114,14 @@ export function packageEntries(
     if (previousChart && normalizePath(name) === previousChart) {
       continue;
     }
-    const flattened = flattenPezAssetName(name);
+    const flattened = isFlattenedPezAssetName(name) ? name : flattenPezAssetName(name);
     let outputName = flattened;
     let suffix = 1;
-    while (used.has(outputName)) {
+    while (used.has(outputName.toLowerCase())) {
       outputName = `${suffix}-${flattened}`;
       suffix += 1;
     }
-    used.add(outputName);
+    used.add(outputName.toLowerCase());
     remap.set(normalizePath(name), outputName);
     output.set(outputName, bytes);
   }

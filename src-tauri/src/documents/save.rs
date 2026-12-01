@@ -1546,6 +1546,74 @@ mod tests {
     }
 
     #[test]
+    fn pez_export_replaces_a_flattened_entry_when_the_update_keeps_its_source_path() {
+        let root = tempdir().unwrap();
+        let source = root.path().join("source.pez");
+        let target = root.path().join("export.pez");
+        let options = SimpleFileOptions::default();
+        let source_name = "effects/EscapeAscii.frag";
+        let old_name = flatten_pez_name(source_name);
+        let mut archive = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+        archive.start_file("chart.json", options).unwrap();
+        archive
+            .write_all(br#"{"META":{"id":"1234567890123456"},"effects":[{"shader":"effects/EscapeAscii.frag"}]}"#)
+            .unwrap();
+        archive.start_file(&old_name, options).unwrap();
+        archive.write_all(b"old").unwrap();
+        archive.start_file("info.txt", options).unwrap();
+        archive
+            .write_all(b"#\r\nPath: 1234567890123456\r\nChart: chart.json\r\n")
+            .unwrap();
+        archive.finish().unwrap();
+
+        let document = Document {
+            path: source,
+            chart_name: "chart.json".into(),
+            packed: true,
+            resources: HashMap::new(),
+        };
+        let updates = [crate::documents::AssetUpdate {
+            name: source_name.into(),
+            bytes: b"new".to_vec(),
+        }];
+
+        write_document(
+            Some(&document),
+            &target,
+            json!({
+                "META": {"id": "1234567890123456"},
+                "effects": [{"shader": source_name}]
+            }),
+            AssetSource::Memory(&updates),
+            Vec::new(),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let mut archive = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+        let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+        let normalized: std::collections::HashSet<String> =
+            names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        assert_eq!(normalized.len(), names.len());
+        assert_eq!(
+            names
+                .iter()
+                .filter(|name| *name != "chart.json" && *name != "info.txt")
+                .count(),
+            1
+        );
+        assert!(names.iter().any(|name| name == &old_name));
+        let mut bytes = Vec::new();
+        archive
+            .by_name(&old_name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"new");
+    }
+
+    #[test]
     fn pez_writer_rejects_an_authorized_external_resource() {
         let root = tempdir().unwrap();
         let outside = tempdir().unwrap();
