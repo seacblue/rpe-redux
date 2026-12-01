@@ -465,7 +465,7 @@ export function InsertionSlot({
       data-script-drop-index={index}
       data-script-drop-empty={empty ? "true" : undefined}
       data-script-drop-end={end ? "true" : undefined}
-      aria-hidden={end ? undefined : "true"}
+      aria-hidden={!isDragging ? "true" : undefined}
       style={
         isDragTarget
           ? ({
@@ -474,7 +474,7 @@ export function InsertionSlot({
           : undefined
       }
     >
-      {end && (
+      {end && isDragging && (
         <span className="redux-script-scope-end-marker">
           {t("workspace.scripts.studio.traversalEnd" as never)}
         </span>
@@ -508,7 +508,6 @@ export function StepList({
   scopeBodyPath?: StepPath | null;
   showEndMarker?: boolean;
 }) {
-  const { t } = useTranslation();
   const isDragging = layout.draggingId !== null && layout.dragPlaceholderHeight !== null;
   return (
     <div
@@ -557,15 +556,11 @@ export function StepList({
           </Fragment>
         );
       })}
-      {!readOnly && nested && steps.length === 0 && (
-        <span className="redux-script-empty-branch">
-          {t("workspace.scripts.studio.emptyBranch" as never)}
-        </span>
-      )}
     </div>
   );
 }
 
+/** Render one statement and its child lists. */
 export function StepBlock({
   step,
   readOnly,
@@ -601,6 +596,9 @@ export function StepBlock({
       : undefined;
   const blockClass = `${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`;
   const edit = (event: ReactMouseEvent<HTMLElement>) => {
+    if (readOnly) {
+      return;
+    }
     const accepted = layout.onBlockClick(path, stepId, event);
     if (accepted && !readOnly && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       const anchor =
@@ -614,49 +612,65 @@ export function StepBlock({
   if (step.op === "if") {
     return (
       <div
-        className={`redux-script-block-row${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+        className={`redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
-        <div
-          className={`redux-script-block redux-script-block-control${selected ? " is-selected" : ""}${blockClass}`}
-        >
-          <Button variant="plain" className={`redux-script-flow-node${blockClass}`} onClick={edit}>
-            <strong>{tRaw("workspace.scripts.studio.node.if")}</strong>
-            <span>{conditionSummary(step.condition, tRaw)}</span>
+        <span className="redux-script-scope-rail" aria-hidden="true" />
+        <div className="redux-script-block-row">
+          <div
+            className={`redux-script-block redux-script-block-control${selected ? " is-selected" : ""}${blockClass}`}
+          >
+            <Button
+              variant="plain"
+              className={`redux-script-flow-node${blockClass}`}
+              data-active-expression-part={activeExpressionPart}
+              onClick={edit}
+            >
+              <strong>{tRaw("workspace.scripts.studio.node.if")}</strong>
+              <span>
+                {step.when === undefined
+                  ? conditionSummary(step.condition, tRaw)
+                  : expressionToSource(step.when)}
+              </span>
+            </Button>
+          </div>
+        </div>
+        <div className="redux-script-branch redux-script-then-branch">
+          <StepList
+            steps={step.then}
+            readOnly={readOnly}
+            nested
+            branch="then"
+            pathPrefix={path}
+            selectedPath={selectedPath}
+            onEdit={onEdit}
+            layout={layout}
+            scopePath={scopePath}
+          />
+        </div>
+        <div className="redux-script-block-row redux-script-else-block-row">
+          <Button
+            variant="plain"
+            className={`redux-script-block redux-script-else-block${selected ? " is-selected" : ""}${blockClass}`}
+            data-active-expression-part={activeExpressionPart}
+            onClick={edit}
+          >
+            <strong>{tRaw("workspace.scripts.studio.elseBranch")}</strong>
           </Button>
-          <div className="redux-script-branch">
-            <span className="redux-script-branch-label">
-              {tRaw("workspace.scripts.studio.thenBranch")}
-            </span>
-            <StepList
-              steps={step.then}
-              readOnly={readOnly}
-              nested
-              branch="then"
-              pathPrefix={path}
-              selectedPath={selectedPath}
-              onEdit={onEdit}
-              layout={layout}
-              scopePath={scopePath}
-            />
-          </div>
-          <div className="redux-script-branch">
-            <span className="redux-script-branch-label">
-              {tRaw("workspace.scripts.studio.elseBranch")}
-            </span>
-            <StepList
-              steps={step.else ?? []}
-              readOnly={readOnly}
-              nested
-              branch="else"
-              pathPrefix={path}
-              selectedPath={selectedPath}
-              onEdit={onEdit}
-              layout={layout}
-              scopePath={scopePath}
-            />
-          </div>
+        </div>
+        <div className="redux-script-branch redux-script-else-branch">
+          <StepList
+            steps={step.else ?? []}
+            readOnly={readOnly}
+            nested
+            branch="else"
+            pathPrefix={path}
+            selectedPath={selectedPath}
+            onEdit={onEdit}
+            layout={layout}
+            scopePath={scopePath}
+          />
         </div>
       </div>
     );
@@ -686,9 +700,11 @@ export function StepBlock({
               {forEachSummary(step, tRaw, expressionTypeInvalid)}
             </Button>
           ) : (
-            <div
+            <Button
+              variant="plain"
               className={`redux-script-block redux-script-block-control redux-script-scope-header${selected ? " is-selected" : ""}${blockClass}`}
               data-active-expression-part={activeExpressionPart}
+              onClick={edit}
             >
               <div className={`redux-script-flow-node${blockClass}`}>
                 <strong>
@@ -713,7 +729,7 @@ export function StepBlock({
                   </>
                 )}
               </div>
-            </div>
+            </Button>
           )}
         </div>
         <StepList
@@ -726,7 +742,7 @@ export function StepBlock({
           onEdit={onEdit}
           layout={layout}
           scopePath={bodyScopePath}
-          scopeBodyPath={step.op === "forEach" ? path : null}
+          scopeBodyPath={path}
           showEndMarker
         />
       </div>

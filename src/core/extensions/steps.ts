@@ -12,6 +12,7 @@ import { isChartObjectId, type ChartObjectId } from "../global/chart/identity.ts
 import { isBeat } from "../global/chart/timing/beat.ts";
 import type { ExtensionText } from "./i18n.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
+import { formulaMathArity, isFormulaMath } from "./formulaMath.ts";
 import { isRecord } from "../utils/guards.ts";
 import {
   expressionRegistry,
@@ -144,6 +145,8 @@ export type StepBuiltinMethodName =
   | "min"
   | "max"
   | "sum"
+  | "clamp"
+  | "lerp"
   | "concat"
   | "toUpperCase"
   | "toLowerCase"
@@ -160,8 +163,7 @@ export interface StepMethodExpression {
   readonly method: string;
   /** The value on which the method is invoked. */
   readonly receiver: StepAssignmentValue;
-  readonly field?: string;
-  /** Arguments for scalar methods; collection aggregation keeps using field for compatibility. */
+  /** Arguments for scalar methods and the optional aggregation field name. */
   readonly args?: readonly StepAssignmentValue[];
   /** Optional Extension method identity; absent for built-in collection methods. */
   readonly extension?: ExpressionRegistrationRef;
@@ -271,6 +273,7 @@ export interface StepAnyType {
 export interface StepArrayType {
   readonly kind: "array";
   readonly element?: StepArrayElement;
+  readonly numeric?: true;
 }
 
 /** A host object type that can expose typed properties through member access. */
@@ -519,38 +522,6 @@ export function inferStepValueType(
       return { kind: "object", name: "selection" };
     case "chart":
       return { kind: "object", name: "chart" };
-    case "field": {
-      const reference = isRecord(value.reference) ? value.reference : undefined;
-      const registered =
-        isRecord(value.extension) &&
-        typeof value.extension.owner === "string" &&
-        typeof value.extension.id === "string"
-          ? expressionRegistry.field(value.extension as unknown as ExpressionRegistrationRef)
-          : undefined;
-      if (registered) {
-        return registeredValueType(registered.valueType, registered.collectionObject);
-      }
-      const object = reference?.object;
-      const fieldName = typeof value.field === "string" ? value.field : "";
-      // The editor can still emit a field-shaped context member while a draft is
-      // being edited (for example chart.notes). Preserve its collection type so
-      // forEach introduces the loop binding before validating the body.
-      if (
-        (fieldName === "lines" || fieldName === "notes" || fieldName === "events") &&
-        (reference?.kind === "object" ||
-          reference?.kind === "selection" ||
-          reference?.kind === "chart")
-      ) {
-        return { kind: "array", element: fieldName };
-      }
-      if (
-        (object === "notes" || object === "events") &&
-        Object.hasOwn(ASSIGNABLE_STEP_FIELD_TYPES[object], fieldName)
-      ) {
-        return builtInFieldValueType(object, fieldName);
-      }
-      return stepPrimitiveType("value");
-    }
     case "member": {
       const registered =
         isRecord(value.extension) &&
@@ -596,8 +567,14 @@ export function inferStepValueType(
       }
       return stepPrimitiveType("value");
     }
-    case "index":
-      return stepPrimitiveType("value");
+    case "numberList":
+      return { kind: "array", numeric: true };
+    case "index": {
+      const receiver = inferStepValueType(value.receiver, variables, bindings);
+      return stepPrimitiveType(
+        isArrayStepValueType(receiver) && receiver.numeric ? "number" : "value",
+      );
+    }
     case "binary":
       return [
         "equal",
@@ -643,8 +620,10 @@ export function inferStepValueType(
         return { kind: "array", element: value.method };
       }
       const object = stepArrayElement(receiverType);
-      return object !== undefined && typeof value.field === "string"
-        ? builtInFieldValueType(object, value.field)
+      const aggregationField =
+        Array.isArray(value.args) && typeof value.args[0] === "string" ? value.args[0] : undefined;
+      return object !== undefined && aggregationField !== undefined
+        ? builtInFieldValueType(object, aggregationField)
         : stepPrimitiveType("number");
     }
     case "inlineVariable": {
@@ -725,8 +704,6 @@ export function getStepExpressionCapabilities(
       return READ_WRITE_EXPRESSION_CAPABILITIES;
     case "selection":
     case "chart":
-      return READ_ONLY_EXPRESSION_CAPABILITIES;
-    case "field":
       return READ_ONLY_EXPRESSION_CAPABILITIES;
     case "member": {
       const extension =
@@ -844,6 +821,8 @@ export interface StepCondition {
 export interface IfStep {
   readonly op: "if";
   readonly condition: StepCondition;
+  /** A general boolean expression, when the author switches from the condition form. */
+  readonly when?: StepAssignmentValue;
   readonly then: readonly ExtensionScriptStep[];
   readonly else?: readonly ExtensionScriptStep[];
 }
@@ -956,10 +935,14 @@ export function requiredStepCapabilities(
           add("ui.notice", "steps.notice");
           break;
         case "if":
-          add(
-            step.condition.source === "chart" ? "chart.read" : "selection.read",
-            "steps.if.condition",
-          );
+          if (step.when === undefined) {
+            add(
+              step.condition.source === "chart" ? "chart.read" : "selection.read",
+              "steps.if.condition",
+            );
+          } else if (stepValueUsesChart(step.when)) {
+            add("chart.read", "steps.if.condition");
+          }
           visit(step.then);
           if (step.else) {
             visit(step.else);
@@ -1007,7 +990,6 @@ function stepValueUsesChart(value: unknown): boolean {
     return false;
   }
   if (
-    value.kind === "field" ||
     value.kind === "selection" ||
     value.kind === "chart" ||
     value.kind === "method" ||
@@ -1098,22 +1080,6 @@ function collectScopeExpressionIssues(
     return;
   }
   switch (value.kind) {
-    case "field": {
-      const reference = value.reference;
-      if (isRecord(reference) && reference.kind === "binding") {
-        const name = typeof reference.name === "string" ? reference.name : "";
-        const object = reference.object;
-        if (!name || !hasScopeBinding(state.bindings, name, object)) {
-          issues.push({
-            step,
-            kind: "binding",
-            name,
-            ...(object === "lines" || object === "notes" || object === "events" ? { object } : {}),
-          });
-        }
-      }
-      return;
-    }
     case "identifier":
     case "binding": {
       const name = typeof value.name === "string" ? value.name : "";
@@ -1217,7 +1183,9 @@ function collectStepScopeValues(
     }
     collectExpression(step.value);
   } else if (step.op === "if") {
-    if (isRecord(step.condition) && "value" in step.condition) {
+    if (step.when !== undefined) {
+      collectExpression(step.when);
+    } else if (isRecord(step.condition) && "value" in step.condition) {
       collectExpression(step.condition.value);
     }
   } else if (step.op === "for") {
@@ -1234,10 +1202,6 @@ function collectStepScopeValues(
 /** Recover the declared collection family for a loop binding from its source syntax. */
 function loopBindingObject(value: unknown): "lines" | "notes" | "events" {
   if (isRecord(value)) {
-    const field = typeof value.field === "string" ? value.field : undefined;
-    if (field === "lines" || field === "notes" || field === "events") {
-      return field;
-    }
     const method = typeof value.method === "string" ? value.method : undefined;
     if (method === "lines" || method === "notes" || method === "events") {
       return method;
@@ -1291,8 +1255,17 @@ export function analyzeStepScopes(
         // make lexical visibility depend on whether a draft source currently
         // has a usable inferred array type; source validity is a separate issue.
         const element = isArrayStepValueType(sourceType) ? stepArrayElement(sourceType) : undefined;
-        loopBindings.set(step.binding, element ?? loopBindingObject(step.source));
-        visit(step.steps, variables, loopBindings, variableTypes);
+        if (isArrayStepValueType(sourceType) && sourceType.numeric) {
+          visit(
+            step.steps,
+            new Set([...variables, step.binding]),
+            loopBindings,
+            new Map([...variableTypes, [step.binding, stepPrimitiveType("number")]]),
+          );
+        } else {
+          loopBindings.set(step.binding, element ?? loopBindingObject(step.source));
+          visit(step.steps, variables, loopBindings, variableTypes);
+        }
       } else if (step.op === "for") {
         const loopVariables = new Set(variables);
         loopVariables.add(step.variable);
@@ -1477,7 +1450,19 @@ function validateStepList(
         ) {
           return `Invalid if condition at index ${index}`;
         }
-        if (step.condition.test === "count") {
+        if (step.when !== undefined) {
+          const conditionError = validateAssignmentValue(
+            step.when,
+            `${index}.when`,
+            variables,
+            bindings,
+            variableTypes,
+            stepPrimitiveType("boolean"),
+          );
+          if (conditionError) {
+            return conditionError;
+          }
+        } else if (step.condition.test === "count") {
           const comparisonOperators = new Set([
             "equal",
             "notEqual",
@@ -1572,17 +1557,24 @@ function validateStepList(
           return `For-each source must produce an array at index ${index}`;
         }
         const sourceObject = stepArrayElement(sourceType);
-        if (sourceObject === undefined) {
+        if (sourceObject === undefined && !sourceType.numeric) {
           return `For-each source must identify its array element type at index ${index}`;
         }
         const loopBindings = new Map(bindings);
-        loopBindings.set(step.binding, sourceObject);
+        const loopVariables = new Set(variables);
+        const loopTypes = new Map(variableTypes);
+        if (sourceObject !== undefined) {
+          loopBindings.set(step.binding, sourceObject);
+        } else {
+          loopVariables.add(step.binding);
+          loopTypes.set(step.binding, stepPrimitiveType("number"));
+        }
         const forEachError = validateStepList(
           step.steps as readonly ExtensionScriptStep[],
           depth + 1,
-          new Set(variables),
+          loopVariables,
           loopBindings,
-          new Map(variableTypes),
+          loopTypes,
         );
         if (forEachError) {
           return forEachError;
@@ -1872,6 +1864,12 @@ function validateAssignmentValueShape(
     return `Invalid assignment expression at ${path}`;
   }
   switch (value.kind) {
+    case "numberList":
+      return Array.isArray(value.items) &&
+        value.items.length <= 256 &&
+        value.items.every((item) => typeof item === "number" && Number.isFinite(item))
+        ? null
+        : `Invalid number list at ${path}`;
     case "binding":
       return isStepBindingName(value.name) &&
         (value.object === "lines" || value.object === "notes" || value.object === "events") &&
@@ -1885,45 +1883,6 @@ function validateAssignmentValueShape(
         : `Invalid chart object reference at ${path}`;
     case "metadata":
       return null;
-    case "field":
-      if (typeof value.field !== "string" || value.field.length === 0) {
-        return `Invalid field expression at ${path}`;
-      }
-      if (value.reference === undefined) {
-        return `Field expressions need an explicit binding or object at ${path}`;
-      }
-      if (!isRecord(value.reference) || typeof value.reference.kind !== "string") {
-        return `Invalid field reference at ${path}`;
-      }
-      if (value.extension) {
-        const field = expressionRegistry.field(value.extension as ExpressionRegistrationRef);
-        if (
-          !field ||
-          (value.reference.kind !== "binding" && value.reference.kind !== "object") ||
-          field.object !== value.reference.object ||
-          field.name !== value.field
-        ) {
-          return `Unknown Extension field at ${path}`;
-        }
-      }
-      if (value.reference.kind === "metadata") {
-        return null;
-      }
-      if (value.reference.kind === "binding") {
-        return isStepBindingName(value.reference.name) &&
-          (value.reference.object === "lines" ||
-            value.reference.object === "notes" ||
-            value.reference.object === "events") &&
-          bindings.get(value.reference.name) === value.reference.object
-          ? null
-          : `Unknown assignment binding at ${path}`;
-      }
-      return value.reference.kind === "object" &&
-        typeof value.reference.object === "string" &&
-        ["lines", "notes", "events"].includes(value.reference.object) &&
-        isChartObjectId(value.reference.id)
-        ? null
-        : `Invalid field reference at ${path}`;
     case "member":
       if (typeof value.name !== "string" || value.name.length === 0) {
         return `Invalid member expression at ${path}`;
@@ -2053,8 +2012,9 @@ function validateAssignmentValueShape(
         : `Invalid chart query type at ${path}`;
     }
     case "method": {
+      const method = String(value.method);
       const builtin =
-        isStepCollectionMethod(String(value.method)) || isStepStringMethod(String(value.method));
+        isFormulaMath(method) || isStepCollectionMethod(method) || isStepStringMethod(method);
       if (
         !builtin &&
         (!value.extension ||
@@ -2074,13 +2034,47 @@ function validateAssignmentValueShape(
       }
       const receiverObject = knownReceiverObject(receiver, variableTypes, bindings);
       const receiverType = inferStepValueType(receiver, variableTypes, bindings);
+      if (
+        isFormulaMath(method) &&
+        receiverType.kind === "primitive" &&
+        receiverType.name === "number"
+      ) {
+        const args = value.args;
+        if (
+          (method === "min" || method === "max") &&
+          (args === undefined || (Array.isArray(args) && args.length === 0))
+        ) {
+          return null;
+        }
+        if (!Array.isArray(args) || args.length !== formulaMathArity[method]) {
+          return `Invalid numeric method arguments at ${path}`;
+        }
+        for (const [index, argument] of args.entries()) {
+          const error = validateAssignmentValue(
+            argument,
+            `${path}.args[${index}]`,
+            variables,
+            bindings,
+            variableTypes,
+            stepPrimitiveType("number"),
+          );
+          if (error) {
+            return error;
+          }
+        }
+        return null;
+      }
       const isDynamicReceiver = isUnknownStepValueType(receiverType) || receiverType.kind === "any";
       const isStringReceiver = receiverType.kind === "primitive" && receiverType.name === "string";
       if (isStepStringMethod(String(value.method))) {
         if (!isStringReceiver && !isDynamicReceiver) {
           return `String method ${String(value.method)} needs a string receiver at ${path}`;
         }
-      } else if (receiverObject === undefined && !isDynamicReceiver) {
+      } else if (
+        !isArrayStepValueType(receiverType) &&
+        receiverObject === undefined &&
+        !isDynamicReceiver
+      ) {
         return `Collection method ${String(value.method)} needs an array receiver at ${path}`;
       }
       const registeredMethod = value.extension
@@ -2124,8 +2118,11 @@ function validateAssignmentValueShape(
       }
       return isStepStringMethod(String(value.method)) ||
         value.method === "count" ||
+        (isArrayStepValueType(receiverType) &&
+          receiverType.numeric === true &&
+          isStepCollectionMethod(method)) ||
         value.extension !== undefined ||
-        typeof value.field === "string"
+        (Array.isArray(value.args) && typeof value.args[0] === "string")
         ? null
         : `Collection method ${value.method} needs a field at ${path}`;
     }

@@ -107,7 +107,9 @@ test("selection iterators edit selected fields through the transaction boundary"
               kind: "unary",
               operator: "negate",
               value: {
-                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
+                kind: "member",
+                receiver: { kind: "identifier", name: "note" },
+                name: "positionX",
               },
             },
             { kind: "identifier", name: "note" },
@@ -146,7 +148,9 @@ test("for-each steps expose selection arrays and bind an iterator to each stable
               kind: "binary",
               operator: "add",
               left: {
-                kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
+                kind: "member",
+                receiver: { kind: "identifier", name: "selectedNote" },
+                name: "positionX",
               },
               right: 10,
             },
@@ -230,7 +234,9 @@ test("for-each bindings can be referenced by nested expression ASTs", () => {
               kind: "binary",
               operator: "multiply",
               left: {
-                kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
+                kind: "member",
+                receiver: { kind: "identifier", name: "selectedNote" },
+                name: "positionX",
               },
               right: 2,
             },
@@ -380,7 +386,9 @@ test("scope analysis follows lexical bindings and declarations", () => {
     "notes",
     "positionX",
     {
-      kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
+      kind: "member",
+      receiver: { kind: "identifier", name: "selectedNote" },
+      name: "positionX",
     },
     { kind: "identifier", name: "selectedNote" },
   );
@@ -419,7 +427,9 @@ test("scope analysis follows lexical bindings and declarations", () => {
     "notes",
     "positionX",
     {
-      kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
+      kind: "member",
+      receiver: { kind: "identifier", name: "note" },
+      name: "positionX",
     },
     { kind: "identifier", name: "note" },
   );
@@ -435,27 +445,6 @@ test("scope analysis follows lexical bindings and declarations", () => {
   ]);
   assert.deepEqual(chartMethodScopes.get(chartMethodInner)?.issues, []);
 
-  const fieldShapedContextInner = assign(
-    "notes",
-    "positionX",
-    0,
-    { kind: "identifier", name: "note" },
-  );
-  const fieldShapedContextLoop = {
-    op: "forEach",
-    source: {
-      kind: "field",
-      field: "notes",
-      reference: { kind: "object", object: "chart", id: "" },
-    },
-    binding: "note",
-    steps: [fieldShapedContextInner],
-  };
-  const fieldShapedContextScopes = analyzeStepScopes([fieldShapedContextLoop]);
-  assert.deepEqual(fieldShapedContextScopes.get(fieldShapedContextInner)?.bindings, [
-    { name: "note", object: "notes" },
-  ]);
-  assert.deepEqual(fieldShapedContextScopes.get(fieldShapedContextInner)?.issues, []);
   assert.equal(scopes.get(outsideBinding)?.issues[0]?.name, "selectedNote");
   assert.deepEqual(scopes.get(loopVariable.steps[0])?.variables, ["index"]);
   assert.deepEqual(scopes.get(loopVariable.steps[0])?.issues, []);
@@ -482,10 +471,7 @@ test("scope analysis keeps a loop binding valid when the editor draft omits obje
   const body = analyzeStepScopes([loop]).get(loop.steps[0]);
   assert.ok(body);
   assert.equal(body.issues.length, 0);
-  assert.equal(
-    analyzeStepScopes([loop.steps[0]]).get(loop.steps[0]).issues.length,
-    1,
-  );
+  assert.equal(analyzeStepScopes([loop.steps[0]]).get(loop.steps[0]).issues.length, 1);
 });
 
 test("scope analysis keeps a same-name loop binding valid when object metadata is stale", () => {
@@ -493,7 +479,9 @@ test("scope analysis keeps a same-name loop binding valid when object metadata i
     "notes",
     "positionX",
     {
-      kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
+      kind: "member",
+      receiver: { kind: "identifier", name: "note" },
+      name: "positionX",
     },
     { kind: "identifier", name: "note" },
   );
@@ -518,7 +506,9 @@ test("scope analysis keeps a same-name loop binding valid when object metadata i
 test("scope analysis does not invent an implicit current-object binding", () => {
   const literalAssignment = assign("notes", "positionX", 0);
   const implicitBindingAssignment = assign("notes", "positionX", {
-    kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
+    kind: "member",
+    receiver: { kind: "identifier", name: "note" },
+    name: "positionX",
   });
 
   const scopes = analyzeStepScopes([literalAssignment, implicitBindingAssignment]);

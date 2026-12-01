@@ -51,7 +51,7 @@ export type IrExpression =
   | {
       readonly kind: "literal";
       readonly type: Type;
-      readonly value: number | string | boolean | readonly [number, number, number];
+      readonly value: number | string | boolean | readonly number[];
     }
   | { readonly kind: "parameter"; readonly type: Type; readonly name: string }
   | { readonly kind: "binding"; readonly type: Type; readonly name: string; readonly frame: number }
@@ -295,4 +295,8 @@ export interface StatementRecord {
     readonly type: Type;
     readonly bindTo: string;
   }[];
+  /** Compiler-inferred types for the statement's named slots. */
+  readonly types: ReadonlyMap<string, Type>;
+  /** Compiler-inferred write type for an assignment target, when present. */
+  readonly writeType: Type | undefined;
 }

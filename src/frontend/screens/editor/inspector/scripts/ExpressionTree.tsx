@@ -76,6 +76,9 @@ function expressionText(
   if (kind === "literal-string") {
     return JSON.stringify(value);
   }
+  if (kind === "numberList" && isRecord(value) && Array.isArray(value.items)) {
+    return `[${value.items.join(", ")}]`;
+  }
   if (kind === "literal-beat" && Array.isArray(value)) {
     return `[${value.join(", ")}]`;
   }
@@ -389,15 +392,13 @@ function ExpressionTreeNode({
           onMove={onMove}
           onSelect={onSelect}
         >
-          {expression.method === "count" ? methodSizeLabel : methodAggregateLabel}
+          {expression.method === "count"
+            ? methodSizeLabel
+            : String(expression.method ?? methodAggregateLabel)}
         </SelectableExpression>
         <span className="redux-script-expression-punctuation">(</span>
-        {args.length > 0 && (
-          <>
-            <span className="redux-script-expression-punctuation">, </span>
-            {child((args[0] ?? { kind: "empty" }) as ExpressionDraftValue, "argument0")}
-          </>
-        )}
+        {args.length > 0 &&
+          child((args[0] ?? { kind: "empty" }) as ExpressionDraftValue, "argument0")}
         {args.length > 1 && (
           <>
             <span className="redux-script-expression-punctuation">, </span>

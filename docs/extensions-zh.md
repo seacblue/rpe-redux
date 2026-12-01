@@ -174,6 +174,8 @@ const off = context.services.onDataChange("example.summary", (next) => {
 
 `document.save` 一律走宿主保存流程。capability gate 会丢弃扩展传入的 `path`，包不能在自己选择的目录创建或覆盖文件；宿主会保存到库或它自己的当前/原生目标。P0 不提供扩展“导出到指定路径”的操作；开发、自动化和 smoke 通过 `window.redux` 或内部 document API 时仍可显式指定目标。
 
+创建事件时，`startValue` 和 `endValue` 分别指定起止数值，`startTime` 和 `endTime` 指定起止时间。数值轨使用数字，颜色轨使用 `#RRGGBB`。位移、不透明度和颜色事件可用 `startFromTrack: true` 在事件开始时间采样目标轨道。使用 `endValueIsOffset: true` 可把数值偏移量加到起始值上。表达式支持数字列表、从 0 开始的索引和列表的 `count()`。工作台公式支持 `min(a, b)`、`max(a, b)`、`clamp(value, lower, upper)` 和 `lerp(from, to, amount)`。
+
 ## 脚本参数与快捷键
 
 脚本可以声明参数 schema 和默认快捷键。共享参数对话框会在带参数的脚本运行前渲染 schema；注册默认快捷键需要 `shortcuts` capability，未声明时脚本仍可运行，但默认绑定会被忽略并写宿主 warning。快捷键以包的命名空间 id 注册，并携带直接的 `run` 回调。脚本面板和快捷键编辑器是列出它们的界面，不需要单独的命令目录。

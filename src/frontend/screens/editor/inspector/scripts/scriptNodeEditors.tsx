@@ -14,20 +14,17 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import {
-  expressionToSource,
-  fieldExpression,
-} from "../../../../../core/extensions/scriptBlocks.ts";
+import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import { createSchema, updateSchema } from "../../../../../core/extensions/compiler/schema.ts";
 
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
-import { NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
+import { EVENT_TRACKS, NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
+import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 
 import { stepScopeIssues } from "../../../../../core/extensions/steps.ts";
 
 import type {
   AssignStep,
-  StepSchemaField,
   ExtensionScriptStep,
   StepAssignmentValue,
   StepAssignableExpression,
@@ -43,6 +40,7 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { ExpressionEditor as ExpressionComposer } from "./ExpressionEditor.tsx";
+import { BeatField } from "../beat/BeatField.tsx";
 import { ExpressionInsertMenu } from "./ExpressionInsertMenu.tsx";
 import {
   expressionEditorModeForPath,
@@ -887,30 +885,6 @@ function isObjectOperation(
   return step.op === "create" || step.op === "update" || step.op === "delete";
 }
 
-/** The record a switched object starts from: the fields its family needs to run. */
-function defaultRecord(
-  object: "notes" | "events",
-  op: "create" | "update",
-): readonly StepSchemaField[] {
-  if (op === "update") {
-    return [
-      object === "notes"
-        ? { field: "positionX", value: 0 }
-        : { field: "startTime", value: [0, 0, 1] },
-    ];
-  }
-  const fields: StepSchemaField[] = [
-    { field: "lineId", value: fieldExpression("id", "lines", "line") },
-    object === "notes" ? { field: "type", value: 1 } : { field: "eventType", value: "moveX" },
-    { field: "startTime", value: [0, 0, 1] },
-    { field: "endTime", value: [0, 0, 1] },
-  ];
-  if (object === "notes") {
-    fields.push({ field: "positionX", value: 0 });
-  }
-  return fields;
-}
-
 /**
  * Edit one object operation: an insert, a field patch, or a removal.
  *
@@ -920,6 +894,8 @@ function defaultRecord(
  * handle ties them together: an insert binds the id it receives, and a patch or
  * removal addresses that same id.
  */
+const INTERNAL_EVENT_FIELDS = new Set(["startFromTrack", "endValueIsOffset"]);
+
 export function ObjectOperationEditor({
   step,
   readOnly,
@@ -945,38 +921,68 @@ export function ObjectOperationEditor({
       : step.op === "create"
         ? createSchema(step.object)
         : updateSchema(step.object)
-  ).map((field) => field.name);
-  const switchObject = (object: "notes" | "events"): void => {
-    onChange(
-      step.op === "delete"
-        ? { ...step, object }
-        : { ...step, object, fields: defaultRecord(object, step.op) },
-    );
+  )
+    .map((field) => field.name)
+    .filter((name) => name !== "lineId" && !INTERNAL_EVENT_FIELDS.has(name));
+  const fieldLabel = (name: string): string => {
+    const keyByName: Readonly<Record<string, string>> = {
+      type: "workspace.scripts.studio.editor.noteType",
+      eventType: "workspace.scripts.studio.editor.eventType",
+      layer: "workspace.scripts.studio.editor.layer",
+      startTime: "workspace.scripts.studio.editor.startTime",
+      endTime: "workspace.scripts.studio.editor.endTime",
+      positionX: "workspace.scripts.studio.editor.positionX",
+      above: "workspace.scripts.studio.editor.above",
+      isFake: "workspace.scripts.studio.editor.isFake",
+      speed: "workspace.scripts.studio.editor.speed",
+      size: "workspace.scripts.studio.editor.size",
+      yOffset: "workspace.scripts.studio.editor.yOffset",
+      visibleTime: "workspace.scripts.studio.editor.visibleTime",
+      alpha: "workspace.scripts.studio.editor.alpha",
+      color: "workspace.scripts.studio.editor.color",
+      easingType: "workspace.scripts.studio.editor.easingType",
+      easingLeft: "workspace.scripts.studio.editor.easingLeft",
+      easingRight: "workspace.scripts.studio.editor.easingRight",
+      bezier: "workspace.scripts.studio.editor.bezier",
+      bezierPoints: "workspace.scripts.studio.editor.bezierPoints",
+      linkgroup: "workspace.scripts.studio.editor.linkgroup",
+      startValue: "workspace.scripts.studio.editor.startValue",
+      endValue: "workspace.scripts.studio.editor.endValue",
+      startFromTrack: "workspace.scripts.studio.editor.startFromTrack",
+      endValueIsOffset: "workspace.scripts.studio.editor.endValueIsOffset",
+    };
+    const key = keyByName[name];
+    return key ? tRaw(key as never) : name;
   };
   const replaceField = (index: number, field: string): void => {
     if (step.op === "delete") {
       return;
     }
     const fields = [...step.fields];
-    fields[index] = { field, value: 0 };
+    fields[index] = {
+      field,
+      value:
+        field === "eventType"
+          ? "moveXEvents"
+          : field === "startTime" || field === "endTime"
+            ? [0, 0, 1]
+            : 0,
+    };
+    onChange({ ...step, fields });
+  };
+  const updateField = (index: number, value: StepAssignmentValue): void => {
+    if (step.op === "delete") {
+      return;
+    }
+    const fields = [...step.fields];
+    fields[index] = { field: fields[index].field, value };
     onChange({ ...step, fields });
   };
   return (
     <div className="redux-script-object-operation-editor">
-      <label>
-        <span>{t("workspace.scripts.studio.editor.entity" as never)}</span>
-        <Select
-          value={step.object}
-          disabled={readOnly}
-          onChange={(event) => switchObject(event.currentTarget.value as "notes" | "events")}
-        >
-          <option value="notes">{tRaw("workspace.scripts.studio.entity.notes")}</option>
-          <option value="events">{tRaw("workspace.scripts.studio.entity.events")}</option>
-        </Select>
-      </label>
       {step.op === "create" ? (
         <label>
-          <span>{t("workspace.scripts.studio.editor.handle" as never)}</span>
+          <span>{t("workspace.scripts.studio.editor.saveAs" as never)}</span>
           <input
             value={step.binding}
             disabled={readOnly}
@@ -985,7 +991,7 @@ export function ObjectOperationEditor({
         </label>
       ) : (
         <label>
-          <span>{t("workspace.scripts.studio.editor.handle" as never)}</span>
+          <span>{t("workspace.scripts.studio.editor.objectVariable" as never)}</span>
           <ExpressionComposer
             value={step.id}
             variable={variable}
@@ -1001,62 +1007,90 @@ export function ObjectOperationEditor({
       )}
       {step.op !== "delete" && (
         <div className="redux-script-schema-fields">
-          {step.fields.map((entry, index) => (
-            <div className="redux-script-schema-field" key={`${entry.field}-${String(index)}`}>
-              <Select
-                value={entry.field}
-                disabled={readOnly}
-                onChange={(event) => replaceField(index, event.currentTarget.value)}
-              >
-                {(schema.includes(entry.field) ? schema : [entry.field, ...schema]).map((name) => (
-                  <option value={name} key={name}>
-                    {name}
-                  </option>
-                ))}
-              </Select>
-              {step.object === "notes" && entry.field === "type" ? (
-                <NoteTypeSelect
-                  value={entry.value}
-                  readOnly={readOnly}
-                  onChange={(value) => {
-                    const fields = [...step.fields];
-                    fields[index] = { field: entry.field, value };
-                    onChange({ ...step, fields });
-                  }}
-                />
-              ) : (
-                <ExpressionComposer
-                  value={entry.value}
-                  variable={variable}
-                  bindings={bindings}
-                  variables={variables}
-                  variableTypes={variableTypes}
-                  readOnly={readOnly}
-                  allowRemove
-                  onChange={(value) => {
-                    const fields = [...step.fields];
-                    fields[index] = { field: entry.field, value };
-                    onChange({ ...step, fields });
-                  }}
-                  expressionPath={[fieldPathPart(index), "value"]}
-                  onFocus={onExpressionFocus}
-                />
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={readOnly}
-                onClick={() =>
-                  onChange({
-                    ...step,
-                    fields: step.fields.filter((_, at) => at !== index),
-                  })
-                }
-              >
-                {t("workspace.scripts.studio.editor.removeField" as never)}
-              </Button>
-            </div>
-          ))}
+          {step.fields.map((entry, index) =>
+            entry.field === "lineId" || INTERNAL_EVENT_FIELDS.has(entry.field) ? null : (
+              <div className="redux-script-schema-field" key={`${entry.field}-${String(index)}`}>
+                <Select
+                  value={entry.field}
+                  disabled={readOnly}
+                  onChange={(event) => replaceField(index, event.currentTarget.value)}
+                >
+                  {(schema.includes(entry.field) ? schema : [entry.field, ...schema]).map(
+                    (name) => (
+                      <option value={name} key={name}>
+                        {fieldLabel(name)}
+                      </option>
+                    ),
+                  )}
+                </Select>
+                {step.object === "notes" && entry.field === "type" ? (
+                  <NoteTypeSelect
+                    value={entry.value}
+                    readOnly={readOnly}
+                    onChange={(value) => {
+                      const fields = [...step.fields];
+                      fields[index] = { field: entry.field, value };
+                      onChange({ ...step, fields });
+                    }}
+                  />
+                ) : step.object === "events" && entry.field === "eventType" ? (
+                  <Select
+                    value={String(entry.value)}
+                    disabled={readOnly}
+                    onChange={(event) => updateField(index, event.currentTarget.value)}
+                  >
+                    {!EVENT_TRACKS.includes(
+                      String(entry.value) as (typeof EVENT_TRACKS)[number],
+                    ) && <option value={String(entry.value)}>{String(entry.value)}</option>}
+                    {EVENT_TRACKS.map((eventType) => (
+                      <option value={eventType} key={eventType}>
+                        {eventType}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (entry.field === "startTime" || entry.field === "endTime") &&
+                  isBeat(entry.value) ? (
+                  <BeatField
+                    value={entry.value as Beat}
+                    disabled={readOnly}
+                    preservePartsOnBlur
+                    dataField={entry.field}
+                    onCommit={(value) => updateField(index, value)}
+                  />
+                ) : (
+                  <ExpressionComposer
+                    value={entry.value}
+                    variable={variable}
+                    bindings={bindings}
+                    variables={variables}
+                    variableTypes={variableTypes}
+                    readOnly={readOnly}
+                    allowRemove
+                    onChange={(value) => {
+                      const fields = [...step.fields];
+                      fields[index] = { field: entry.field, value };
+                      onChange({ ...step, fields });
+                    }}
+                    expressionPath={[fieldPathPart(index), "value"]}
+                    onFocus={onExpressionFocus}
+                  />
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={readOnly}
+                  onClick={() =>
+                    onChange({
+                      ...step,
+                      fields: step.fields.filter((_, at) => at !== index),
+                    })
+                  }
+                >
+                  {t("workspace.scripts.studio.editor.removeField" as never)}
+                </Button>
+              </div>
+            ),
+          )}
           <Button
             variant="outlined"
             size="sm"
@@ -1064,7 +1098,21 @@ export function ObjectOperationEditor({
             onClick={() => {
               const next = schema.find((name) => !step.fields.some((e) => e.field === name));
               if (next) {
-                onChange({ ...step, fields: [...step.fields, { field: next, value: 0 }] });
+                onChange({
+                  ...step,
+                  fields: [
+                    ...step.fields,
+                    {
+                      field: next,
+                      value:
+                        next === "eventType"
+                          ? "moveXEvents"
+                          : next === "startTime" || next === "endTime"
+                            ? [0, 0, 1]
+                            : 0,
+                    },
+                  ],
+                });
               }
             }}
           >
@@ -1313,6 +1361,8 @@ export function EmbeddedNodeEditor({
   onClose,
   onApply,
   validateStep,
+  onExpressionPalette,
+  connected = !isNew,
 }: {
   step: ExtensionScriptStep;
   isNew: boolean;
@@ -1335,9 +1385,18 @@ export function EmbeddedNodeEditor({
   onClose(): void;
   onApply(step: ExtensionScriptStep): void;
   validateStep?(step: ExtensionScriptStep): boolean;
+  onExpressionPalette?(): void;
+  connected?: boolean;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(step);
+  const objectInsert =
+    draft.op === "forEach" &&
+    draft.steps.length === 1 &&
+    draft.steps[0]?.op === "create" &&
+    (draft.steps[0].object === "events" || draft.steps[0].object === "notes")
+      ? draft.steps[0]
+      : null;
   const [isEntered, setIsEntered] = useState(false);
   const panelGesture = useRef<{
     pointerId: number;
@@ -1501,8 +1560,13 @@ export function EmbeddedNodeEditor({
       onExpressionPath([nextSide]);
     }
   };
-  const headerTitle =
-    !isNew && focusedItem
+  const headerTitle = objectInsert
+    ? t(
+        (objectInsert.object === "events"
+          ? "workspace.scripts.studio.node.createEvent"
+          : "workspace.scripts.studio.node.createNote") as never,
+      )
+    : !isNew && focusedItem
       ? t("workspace.scripts.studio.editor.editing" as never, { item: focusedItem })
       : t(
           (isNew
@@ -1511,7 +1575,7 @@ export function EmbeddedNodeEditor({
         );
   return (
     <section
-      className={`redux-script-editor-card${!isNew ? " is-connected" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}`}
+      className={`redux-script-editor-card${connected ? " is-connected" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}`}
       data-editor-card="true"
       data-control-popup-boundary="escape"
       data-control-popup-stack="above-sidebar"
@@ -1522,6 +1586,13 @@ export function EmbeddedNodeEditor({
       onPointerUp={(event) => event.stopPropagation()}
       onPointerCancel={cancelPanelDrag}
       onWheelCapture={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <div
         className="redux-script-editor-card-header"
@@ -1555,6 +1626,21 @@ export function EmbeddedNodeEditor({
       </div>
       <div className="redux-script-editor-card-body">
         <div className="redux-script-editor-card-content">
+          {objectInsert && (
+            <ObjectOperationEditor
+              step={objectInsert}
+              bindings={bindings}
+              variables={variables}
+              variableTypes={variableTypes}
+              readOnly={false}
+              onExpressionFocus={onExpressionFocus}
+              onChange={(create) =>
+                setDraft((current) =>
+                  current.op === "forEach" ? { ...current, steps: [create] } : current,
+                )
+              }
+            />
+          )}
           {draft.op === "assign" && (
             <AssignmentEditor
               step={draft}
@@ -1571,11 +1657,39 @@ export function EmbeddedNodeEditor({
           )}
           {draft.op === "notice" && <NoticeEditor step={draft} onChange={setDraft} />}
           {draft.op === "if" && (
-            <ConditionEditor
-              condition={draft.condition}
-              readOnly={false}
-              onChange={(condition) => setDraft({ ...draft, condition })}
-            />
+            <div className="redux-script-action-form">
+              {draft.when === undefined ? (
+                <ConditionEditor
+                  condition={draft.condition}
+                  readOnly={false}
+                  onChange={(condition) => setDraft({ ...draft, condition })}
+                />
+              ) : (
+                <ExpressionComposer
+                  value={draft.when}
+                  variable="note"
+                  bindings={bindings}
+                  variables={variables}
+                  variableTypes={variableTypes}
+                  readOnly={false}
+                  showPalette
+                  onChange={(when) => setDraft({ ...draft, when })}
+                />
+              )}
+              <Button
+                size="sm"
+                variant="plain"
+                onClick={() =>
+                  setDraft({ ...draft, when: draft.when === undefined ? true : undefined })
+                }
+              >
+                {t(
+                  draft.when === undefined
+                    ? "workspace.scripts.studio.action.conditionFx"
+                    : "workspace.scripts.studio.action.backParameters",
+                )}
+              </Button>
+            </div>
           )}
           {draft.op === "repeat" && (
             <label className="redux-script-node-field">
@@ -1594,7 +1708,7 @@ export function EmbeddedNodeEditor({
               />
             </label>
           )}
-          {draft.op === "forEach" && (
+          {draft.op === "forEach" && !objectInsert && (
             <div className="redux-script-for-each-editor">
               {activeExpressionPath?.[0] === "binding" ? (
                 <label className="redux-script-node-field redux-script-for-each-binding-editor">
@@ -1622,6 +1736,7 @@ export function EmbeddedNodeEditor({
                     validObjectIds={validObjectIds}
                     readOnly={false}
                     mode="value"
+                    showPalette
                     allowRemove
                     expressionPath={["source"]}
                     onChange={(value) => setDraft({ ...draft, source: value })}
@@ -1675,6 +1790,11 @@ export function EmbeddedNodeEditor({
         </div>
       </div>
       <div className="redux-script-editor-card-footer">
+        {onExpressionPalette && (
+          <Button variant="plain" size="md" onClick={onExpressionPalette}>
+            {t("workspace.scripts.studio.expression.addOrReplace")}
+          </Button>
+        )}
         <Button variant="outlined" size="md" onClick={onClose}>
           {t("workspace.scripts.studio.editor.cancel" as never)}
         </Button>

@@ -43,8 +43,8 @@ export class StepProgramRefused extends Error {
 export type StepTextResolver = (text: ExtensionText) => string;
 
 const literal = (
-  literalKind: "number" | "string" | "boolean" | "beat",
-  value: number | string | boolean | readonly [number, number, number],
+  literalKind: "number" | "string" | "boolean" | "beat" | "numberList",
+  value: number | string | boolean | readonly number[],
 ): Expression => ({ kind: "literal", literalKind, value, range: SYNTHETIC_RANGE });
 
 const identifier = (name: string): Expression => ({
@@ -146,6 +146,8 @@ export function expressionOf(
   }
   const kind = record.kind;
   switch (kind) {
+    case "numberList":
+      return literal("numberList", record.items as readonly number[]);
     case "selection":
       return identifier("selection");
     case "chart":
@@ -201,13 +203,8 @@ export function expressionOf(
             expressionOf(arg, resolveText),
           )
         : [];
-      // Collection aggregation names the field it reads; the program reads it
-      // through the same method with an explicit argument.
-      return method(
-        receiver,
-        name,
-        typeof record.field === "string" ? [literal("string", record.field)] : args,
-      );
+      // Collection aggregation names the member it reads through an explicit argument.
+      return method(receiver, name, args);
     }
     case "conditional":
       return {
@@ -295,7 +292,10 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
     case "if":
       return {
         op: "if",
-        condition: conditionExpression(step.condition),
+        condition:
+          step.when === undefined
+            ? conditionExpression(step.condition)
+            : expressionOf(step.when, resolveText),
         then: statementsOf(step.then, resolveText),
         otherwise: step.else === undefined ? undefined : statementsOf(step.else, resolveText),
         range: SYNTHETIC_RANGE,
@@ -422,7 +422,7 @@ function stepOf(statement: Statement): ExtensionScriptStep {
     case "if":
       return {
         op: "if",
-        condition: conditionOf(statement.condition),
+        ...stepConditionOf(statement.condition),
         then: statement.then.map(stepOf),
         ...(statement.otherwise === undefined ? {} : { else: statement.otherwise.map(stepOf) }),
       };
@@ -483,6 +483,20 @@ function stepFieldOf(entry: FieldEntry): StepSchemaField {
 }
 
 /** Recover the host count condition from the comparison the program spells. */
+/** Preserve general boolean expressions that cannot be represented by the shorthand form. */
+function stepConditionOf(
+  condition: Expression,
+): Pick<Extract<ExtensionScriptStep, { op: "if" }>, "condition" | "when"> {
+  try {
+    return { condition: conditionOf(condition) };
+  } catch {
+    return {
+      condition: { source: "selection", kind: "notes", test: "hasAny" },
+      when: valueOf(condition),
+    };
+  }
+}
+
 function conditionOf(condition: Expression): StepCondition {
   if (condition.kind === "binary") {
     const counted = countedArray(condition.left) ?? countedArray(condition.right);
@@ -589,10 +603,12 @@ function valueOf(expression: Expression): StepAssignmentValue {
 
 /** Recover the authored value for one literal, keeping beats and colours in their editor form. */
 function literalValueOf(
-  literalKind: "number" | "string" | "boolean" | "beat",
-  value: number | string | boolean | readonly [number, number, number],
+  literalKind: "number" | "string" | "boolean" | "beat" | "numberList",
+  value: number | string | boolean | readonly number[],
 ): StepAssignmentValue {
-  void literalKind;
+  if (literalKind === "numberList" && typeof value === "object") {
+    return { kind: "numberList", items: [...value] };
+  }
   if (typeof value === "object") {
     return [value[0], value[1], value[2]] as unknown as StepAssignmentValue;
   }

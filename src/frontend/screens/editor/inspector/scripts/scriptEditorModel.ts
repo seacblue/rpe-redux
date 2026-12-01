@@ -31,6 +31,14 @@ export type ClientRectLike = {
   readonly height: number;
 };
 
+/** Return whether the available viewport became smaller in either dimension. */
+export function viewportShrank(previous: ClientRectLike | null, next: ClientRectLike): boolean {
+  if (!previous) {
+    return false;
+  }
+  return next.width < previous.width - 0.5 || next.height < previous.height - 0.5;
+}
+
 /** Geometry for one visible insertion position in the native step graph. */
 export type DropSlotGeometry = {
   readonly listKey: string;
@@ -130,6 +138,36 @@ export function positionEditorBesideNode(
     y: point.y,
     detached: false,
   };
+}
+
+/** Stack the connected card below its node when both cannot fit side by side. */
+export function positionEditorInViewport(
+  preferred: EmbeddedEditorPosition,
+  node: ClientRectLike,
+  surface: ClientRectLike,
+  viewport: ClientRectLike,
+  cardWidth: number,
+  scale: number,
+): EmbeddedEditorPosition {
+  const rightSpace = viewport.left + viewport.width - (surface.left + preferred.x * scale);
+  if (rightSpace >= cardWidth * scale + 16) {
+    return preferred;
+  }
+  const left = Math.max(
+    viewport.left + 16,
+    Math.min(node.left, viewport.left + viewport.width - cardWidth * scale - 16),
+  );
+  const point = clientRectToCanvasPoint(
+    {
+      left,
+      top: node.top + node.height + 24,
+      width: 0,
+      height: 0,
+    },
+    surface,
+    scale,
+  );
+  return { ...point, detached: false };
 }
 
 /** Build a smooth visual connector between a block and its embedded editor. */

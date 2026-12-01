@@ -196,7 +196,7 @@ export function ExpressionInsertMenu({
         >
           {t("workspace.scripts.studio.expression.property" as never)}
         </Button>
-        {mode === "target" && (
+        {
           <Button
             variant="plain"
             block
@@ -206,7 +206,7 @@ export function ExpressionInsertMenu({
           >
             {t("workspace.scripts.studio.expression.index" as never)}
           </Button>
-        )}
+        }
         {visibleFields
           .filter((item) => mode !== "target" || item.writable !== false || item.write)
           .map((item) => (

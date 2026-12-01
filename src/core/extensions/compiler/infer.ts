@@ -146,6 +146,8 @@ function literalType(expression: Extract<Expression, { kind: "literal" }>): Type
       return BOOLEAN;
     case "beat":
       return BEAT;
+    case "numberList":
+      return { kind: "array", element: NUMBER };
   }
 }
 
@@ -392,7 +394,11 @@ function binaryType(
     }
     return beatAwareResult(left, right);
   }
-  if (contract.family === "equality" || isComparison(expression.operator)) {
+  if (
+    contract.family === "boolean" ||
+    contract.family === "equality" ||
+    isComparison(expression.operator)
+  ) {
     return BOOLEAN;
   }
   return beatAwareResult(left, right);

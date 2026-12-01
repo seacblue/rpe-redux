@@ -157,6 +157,8 @@ Runtime limits: 2 MB entry source; 64 active scripts; 32 stylesheets of 100 KB e
 
 `context.timers` is the only timer surface inside the sandbox. Global `setTimeout`, `setInterval`, `setImmediate`, and animation-frame helpers are blocked whether or not the package holds `timers`; granted handles cross the bridge to the host timer wrapper, which owns the 64-handle budget and clamps every interval to at least 16 ms. Timer calls still return their synchronous local handle.
 
+Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Workbench formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
+
 ### `context.services`
 
 Extensions with the `services` capability can publish a namespaced, versioned service or consume one from another Extension. A service exposes JSON-safe operation arguments and results through the asynchronous bridge.

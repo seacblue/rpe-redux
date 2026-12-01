@@ -326,6 +326,8 @@ export class Preview {
   /** Draw this line in `focusLineColor`; the curve preview paints the edited line red. */
   declare focusLine: number | null;
   declare focusLineColor: readonly number[];
+  /** Stable script target projected to the currently displayed line index. */
+  scriptFocusLine: number | null = null;
   /**
    * Workspace sampler focus: only this line takes the selected-line colour.
    * Other selected lines keep their normal paint while sampling.
@@ -452,6 +454,16 @@ export class Preview {
   /** Point the workspace sampler at one line and repaint its focus tint. */
   setSamplingFocus(focus: Preview["samplingFocus"]): void {
     this.samplingFocus = focus;
+    this.invalidateFrame();
+    this.invalidate?.();
+  }
+
+  /** Highlight the workbench action's target without changing chart selection. */
+  setScriptFocusLine(lineIndex: number | null): void {
+    if (this.scriptFocusLine === lineIndex) {
+      return;
+    }
+    this.scriptFocusLine = lineIndex;
     this.invalidateFrame();
     this.invalidate?.();
   }
@@ -1162,6 +1174,7 @@ export class Preview {
       this.drawCollectGeometry ||
       this.soloLine !== null ||
       this.focusLine !== null ||
+      this.scriptFocusLine !== null ||
       this.samplingFocus !== null ||
       this.samplingAlpha !== null ||
       this.overlapMenuOpen

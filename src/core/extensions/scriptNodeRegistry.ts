@@ -1,5 +1,5 @@
 /** Owns the declarative script-node catalogue shared by the editor and tests. */
-import { fieldExpression } from "./scriptBlocks.ts";
+import { memberExpression } from "./scriptBlocks.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type {
   AssignStep,
@@ -48,7 +48,7 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
           receiver: { kind: "identifier", name: binding },
           name: kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime",
         },
-        value: fieldExpression(
+        value: memberExpression(
           kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime",
           object,
           binding,
@@ -77,7 +77,7 @@ function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
 
 /** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
 function boundId(object: "notes" | "events", binding: string) {
-  return fieldExpression("id", object, binding);
+  return memberExpression("id", object, binding);
 }
 
 /**
@@ -93,7 +93,7 @@ function createNote(): ExtensionScriptStep {
     object: "notes",
     binding: "noteId",
     fields: [
-      field("lineId", fieldExpression("id", "lines", "line")),
+      field("lineId", memberExpression("id", "lines", "line")),
       field("type", 1),
       field("startTime", [0, 0, 1]),
       field("endTime", [0, 0, 1]),
@@ -115,8 +115,8 @@ function createEvent(): ExtensionScriptStep {
     object: "events",
     binding: "eventId",
     fields: [
-      field("lineId", fieldExpression("id", "lines", "line")),
-      field("eventType", "moveX"),
+      field("lineId", memberExpression("id", "lines", "line")),
+      field("eventType", "moveXEvents"),
       field("startTime", [0, 0, 1]),
       field("endTime", [0, 0, 1]),
     ],

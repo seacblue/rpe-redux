@@ -11,6 +11,7 @@
  * The recommended entry point is `executeProgram`, which compiles and plans in one
  * step. `runTypedProgram` accepts a program a caller already compiled.
  */
+/* eslint-disable max-lines -- the runtime keeps one execution machine and its IR adapters together. */
 
 import type { Chart } from "../../global/chart/chart.ts";
 import { assertChart, normalizeChartObjectIds } from "../../global/chart/chart.ts";
@@ -36,6 +37,7 @@ export { requiredProgramCapabilities } from "./capabilities.ts";
 
 import type { ExtensionText } from "../i18n.ts";
 import type { ParamValue } from "../scriptUi.ts";
+import { evaluateFormulaMath, isFormulaMath } from "../formulaMath.ts";
 import type { Program } from "./ast.ts";
 import {
   chartObjectNameOf,
@@ -45,6 +47,7 @@ import {
   fieldRegistration,
   projectField,
   recordsOf,
+  sampleEventStart,
   type LocatedRecord,
 } from "./chartAccess.ts";
 import { commitRun, originalObjectIds } from "./commit.ts";
@@ -396,6 +399,8 @@ class Machine {
     let lineId: string | undefined;
     let eventType: string | undefined;
     let layer: number | undefined;
+    let startFromTrack = false;
+    let endValueIsOffset = false;
     for (const field of statement.fields) {
       const value = this.value(field.value);
       if (field.address === "line") {
@@ -410,11 +415,70 @@ class Machine {
         layer = Number(value);
         continue;
       }
+      if (statement.object === "events" && field.field === "startFromTrack") {
+        startFromTrack = value === true;
+        continue;
+      }
+      if (statement.object === "events" && field.field === "endValueIsOffset") {
+        endValueIsOffset = value === true;
+        continue;
+      }
       const key = field.hostKey ?? field.field;
-      payload[key] = coerceField(statement.object, field.field, undefined, value);
+      payload[key] =
+        statement.object === "events" &&
+        (field.field === "startValue" || field.field === "endValue")
+          ? value
+          : coerceField(statement.object, field.field, undefined, value);
     }
     if (lineId === undefined) {
       throw new RuntimeRefusal("A created object needs the id of its judge line");
+    }
+    if (startFromTrack) {
+      const sampled = sampleEventStart(
+        this.state.chart,
+        lineId,
+        eventType ?? "",
+        layer,
+        payload.startTime,
+      );
+      if (sampled === undefined) {
+        throw new RuntimeRefusal("The event's starting value could not be sampled");
+      }
+      payload.start = sampled;
+    }
+    if (endValueIsOffset) {
+      if (typeof payload.start !== "number" || typeof payload.end !== "number") {
+        throw new RuntimeRefusal("Relative event values must be numbers");
+      }
+      payload.end += payload.start;
+    }
+    if (statement.object === "events" && eventType === "colorEvents") {
+      for (const key of ["start", "end"] as const) {
+        const value = payload[key];
+        if (value === undefined || (key === "start" && startFromTrack)) {
+          continue;
+        }
+        if (typeof value !== "string" || !/^#[\da-f]{6}$/iu.test(value)) {
+          throw new RuntimeRefusal("Color event values must use #RRGGBB");
+        }
+        payload[key] = [1, 3, 5].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+      }
+    } else if (statement.object === "events") {
+      for (const key of ["start", "end"] as const) {
+        if (
+          payload[key] !== undefined &&
+          (typeof payload[key] !== "number" || !Number.isFinite(payload[key]))
+        ) {
+          throw new RuntimeRefusal("Numeric event values must be numbers");
+        }
+      }
+      if (
+        eventType === "alphaEvents" &&
+        typeof payload.end === "number" &&
+        (payload.end < 0 || payload.end > 255)
+      ) {
+        throw new RuntimeRefusal("Opacity event values must be between 0 and 255");
+      }
     }
     const created = this.transaction(
       statement.object === "notes"
@@ -587,7 +651,7 @@ class Machine {
   private value(expression: IrExpression): unknown {
     switch (expression.kind) {
       case "literal":
-        return expression.value;
+        return Array.isArray(expression.value) ? [...expression.value] : expression.value;
       case "parameter":
         return this.parameter(expression.name);
       case "binding": {
@@ -605,7 +669,11 @@ class Machine {
         const receiver = this.value(expression.receiver);
         const index = this.value(expression.index);
         if (Array.isArray(receiver)) {
-          return receiver[Number(index)];
+          const position = Number(index);
+          if (!Number.isInteger(position) || position < 0 || position >= receiver.length) {
+            throw new RuntimeRefusal("Array index is outside the list");
+          }
+          return receiver[position];
         }
         return isRecord(receiver) ? receiver[String(index)] : undefined;
       }
@@ -701,6 +769,12 @@ class Machine {
     }
     if (isStringMethod(method)) {
       return stringMethod(method, String(receiver ?? ""), args);
+    }
+    if (typeof receiver === "number" && isFormulaMath(method)) {
+      return evaluateFormulaMath(method, receiver, args);
+    }
+    if (!field && Array.isArray(receiver) && receiver.every((item) => typeof item === "number")) {
+      return aggregate(method, receiver);
     }
     if (!field) {
       throw new RuntimeRefusal(`Aggregation ${method} needs a field name`);

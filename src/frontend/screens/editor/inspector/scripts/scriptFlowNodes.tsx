@@ -283,7 +283,13 @@ export function nodeSummary(
       <>
         <span>
           {step.op === "define"
-            ? tRaw("workspace.scripts.studio.node.defineVariable")
+            ? tRaw(
+                typeof step.value === "object" &&
+                  "kind" in step.value &&
+                  step.value.kind === "numberList"
+                  ? "workspace.scripts.studio.action.defineList"
+                  : "workspace.scripts.studio.node.defineVariable",
+              )
             : tRaw("workspace.scripts.studio.node.setVariable")}
         </span>
         <code className="redux-script-code-label" translate="no">

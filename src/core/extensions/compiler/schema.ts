@@ -12,7 +12,7 @@
 
 import type { MutableObjectName } from "./ast.ts";
 import { EVENT_PROPERTIES, NOTE_PROPERTIES, type PropertyEntry } from "./catalog.ts";
-import { NUMBER, STRING, type Type } from "./types.ts";
+import { BOOLEAN, NUMBER, STRING, type Type } from "./types.ts";
 
 /** A slot that says which object an insert belongs to instead of patching it. */
 export type AddressSlot = "line" | "eventType" | "layer";
@@ -76,6 +76,22 @@ const REQUIRED_EVENT_FIELDS: ReadonlySet<string> = new Set(["startTime", "endTim
 /** The event fields a script may not fill, because the chart derives them. */
 const EVENT_OMITTED: ReadonlySet<string> = new Set(["start", "end"]);
 
+// Event values are distinct from the legacy start/end time spellings.
+const eventValueFields: readonly SchemaField[] = ["start", "end"].map((key) =>
+  Object.freeze({
+    ...patch(
+      { name: `${key}Value`, type: NUMBER, writeType: NUMBER, writeAccepts: [STRING] },
+      false,
+    ),
+    hostKey: key,
+    patchable: false,
+  }),
+);
+
+const eventValueOptions = ["startFromTrack", "endValueIsOffset"].map((name) =>
+  Object.freeze({ ...patch({ name, type: BOOLEAN, writeType: BOOLEAN }, false), patchable: false }),
+);
+
 /** The schema of one chart family, addressing fields first. */
 function schemaOf(object: MutableObjectName): readonly SchemaField[] {
   const line = address("lineId", "line", STRING, true);
@@ -92,7 +108,7 @@ function schemaOf(object: MutableObjectName): readonly SchemaField[] {
   const fields = EVENT_PROPERTIES.filter(
     (entry) => entry.writeType !== undefined && !EVENT_OMITTED.has(entry.name),
   ).map((entry) => patch(entry, REQUIRED_EVENT_FIELDS.has(entry.name)));
-  return Object.freeze([line, ...track, ...fields]);
+  return Object.freeze([line, ...track, ...fields, ...eventValueFields, ...eventValueOptions]);
 }
 
 const SCHEMAS: ReadonlyMap<MutableObjectName, readonly SchemaField[]> = new Map([

@@ -21,6 +21,7 @@ import { startupHome } from "./startupHomeJourney.mjs";
 import {
   experienceEventField,
   experienceFirstChart,
+  experienceScriptWorkbench,
   experienceSettingsWindow,
 } from "./experienceJourneys.mjs";
 
@@ -54,5 +55,6 @@ export const journeys = {
   "startup-home": startupHome,
   "experience-create": experienceFirstChart,
   "experience-events": experienceEventField,
+  "experience-script-editor": experienceScriptWorkbench,
   "experience-settings": experienceSettingsWindow,
 };

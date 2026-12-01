@@ -4,6 +4,11 @@ import { useState } from "react";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import type { StepScopeBinding, StepValueType } from "../../../../../core/extensions/steps.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { Button } from "../../../../../design/components/button/Button.tsx";
+import { ExpressionInsertMenu } from "./ExpressionInsertMenu.tsx";
+import { ScriptFormulaEditor } from "./ScriptFormulaEditor.tsx";
+import { applyExpressionOperation } from "./scriptEditorOperations.tsx";
+import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { ExpressionInspector } from "./ExpressionInspector.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
@@ -38,6 +43,7 @@ export function ExpressionEditor({
   onChange,
   onFocus,
   mode = "value",
+  showPalette = false,
 }: {
   value: ExpressionDraftValue;
   variable: Variable;
@@ -51,19 +57,17 @@ export function ExpressionEditor({
   onChange(value: ExpressionDraftValue): void;
   onFocus?: (path: ExpressionPath) => void;
   mode?: ExpressionEditorMode;
+  showPalette?: boolean;
 }) {
   const { t } = useTranslation();
   const [selectedPath, setSelectedPath] = useState<ExpressionPath>(() =>
     firstSelectableExpressionPath(value),
   );
-  const [parentSelectionLocked, setParentSelectionLocked] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [textMode, setTextMode] = useState(false);
   const selectedValue = expressionValueAtPath(value, selectedPath) ?? value;
-  const selectPath = (path: ExpressionPath, fromParentButton = false) => {
-    if (parentSelectionLocked && !fromParentButton) {
-      return;
-    }
+  const selectPath = (path: ExpressionPath) => {
     setSelectedPath(path);
-    setParentSelectionLocked(fromParentButton);
     onFocus?.([...expressionPath, ...path]);
   };
   const updateSelected = (next: ExpressionDraftValue) => {
@@ -76,11 +80,24 @@ export function ExpressionEditor({
     const next = moveExpressionValue(value, from, to);
     if (next !== value) {
       setSelectedPath(to);
-      setParentSelectionLocked(false);
       onFocus?.([...expressionPath, ...to]);
       onChange(next);
     }
   };
+  if (textMode) {
+    return (
+      <ScriptFormulaEditor
+        value={value as StepAssignmentValue}
+        symbols={[...variables, ...bindings.map((binding) => binding.name)]}
+        onCancel={() => setTextMode(false)}
+        onApply={(next) => {
+          onChange(next);
+          setSelectedPath([]);
+          setTextMode(false);
+        }}
+      />
+    );
+  }
   return (
     <div
       className="redux-script-expression-composer"
@@ -117,7 +134,7 @@ export function ExpressionEditor({
             onClick={() => {
               const parent = parentExpressionPath(selectedValue, selectedPath);
               if (parent) {
-                selectPath(parent, true);
+                selectPath(parent);
               }
             }}
           />
@@ -130,7 +147,7 @@ export function ExpressionEditor({
             onClick={() => {
               const child = childExpressionPathAt(value, selectedPath);
               if (child.length > 0) {
-                selectPath(child, true);
+                selectPath(child);
               }
             }}
           />
@@ -141,7 +158,6 @@ export function ExpressionEditor({
             label={t("workspace.scripts.studio.expression.clear" as never)}
             onClick={() => {
               setSelectedPath([]);
-              setParentSelectionLocked(false);
               onFocus?.(expressionPath);
               onChange(
                 selectedPath.length === 0
@@ -163,6 +179,49 @@ export function ExpressionEditor({
         mode={mode}
         onChange={updateSelected}
       />
+      {showPalette && !readOnly && (
+        <>
+          {mode === "value" && (
+            <Button
+              variant="plain"
+              size="sm"
+              data-script-formula="true"
+              onClick={() => setTextMode(true)}
+            >
+              {t("workspace.scripts.studio.expression.formula")}
+            </Button>
+          )}
+          <Button
+            variant="outlined"
+            size="sm"
+            aria-expanded={palette}
+            onClick={() => setPalette(!palette)}
+          >
+            {t("workspace.scripts.studio.expression.addOrReplace")}
+          </Button>
+          {palette && (
+            <div className="redux-script-field-expression-palette">
+              <ExpressionInsertMenu
+                mode={mode}
+                bindings={bindings}
+                variables={variables}
+                onChoose={(operation) => {
+                  const next = applyExpressionOperation(
+                    selectedValue as StepAssignmentValue,
+                    operation,
+                    variable,
+                    variables,
+                    bindings,
+                    mode,
+                  );
+                  updateSelected(next);
+                  setPalette(false);
+                }}
+              />
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 /** Development-only declarative scripts that exercise every public AST family. */
 
 import { requireExtensionApi } from "./extensionApi.ts";
+import { memberExpression } from "./scriptBlocks.ts";
 import { scriptRegistry, type ExtensionScriptDefinition } from "./scripts.ts";
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
 import type { ExtensionScriptStep, StepAssignmentValue } from "./steps.ts";
@@ -37,6 +38,14 @@ const field = (
             : "event",
   },
   name,
+});
+
+const schemaField = (
+  field: string,
+  value: StepAssignmentValue,
+): { field: string; value: StepAssignmentValue } => ({
+  field,
+  value,
 });
 
 const contextProperty = (
@@ -171,7 +180,7 @@ const definitions: readonly ExtensionScriptDefinition[] = [
           kind: "method",
           method: "min",
           receiver: { kind: "variable", name: "notesForAggregate" },
-          field: "positionX",
+          args: ["positionX"],
         }),
       ]),
       each(contextProperty("chart", "notes"), "methodNote", [
@@ -300,6 +309,90 @@ const definitions: readonly ExtensionScriptDefinition[] = [
       each(contextProperty("chart", "notes"), "note", [assign("notes", "positionX", 0)]),
       each(contextProperty("chart", "events"), "event", [assign("events", "startTime", [0, 0, 1])]),
       { op: "notice", message: "谱面写入完成" },
+    ],
+  },
+  {
+    id: "00-every-step-editor",
+    label: "00 · 每个 Step 编辑器",
+    description: "为每一种可编辑 step 提供可点击、可修改、可应用的真实节点。",
+    steps: [
+      { op: "notice", message: "编辑器旅程" },
+      each(contextProperty("selection", "notes"), "note", [
+        assign("notes", "positionX", 12, { kind: "identifier", name: "note" }),
+      ]),
+      { op: "define", name: "ready", value: false },
+      { op: "set", name: "ready", value: true },
+      {
+        op: "if",
+        condition: { source: "selection", kind: "notes", test: "hasAny" },
+        then: [{ op: "notice", message: "有音符" }],
+        else: [{ op: "notice", message: "没有音符" }],
+      },
+      { op: "repeat", count: 2, steps: [{ op: "notice", message: "重复" }] },
+      {
+        op: "forEach",
+        source: contextProperty("selection", "notes"),
+        binding: "note",
+        steps: [assign("notes", "positionX", 12, { kind: "identifier", name: "note" })],
+      },
+      {
+        op: "for",
+        variable: "index",
+        from: 0,
+        to: 2,
+        step: 1,
+        steps: [{ op: "notice", message: "数值循环" }],
+      },
+      {
+        op: "while",
+        condition: { kind: "variable", name: "ready" },
+        maxIterations: 4,
+        steps: [{ op: "set", name: "ready", value: false }],
+      },
+      {
+        op: "forEach",
+        source: contextProperty("selection", "lines"),
+        binding: "line",
+        steps: [
+          {
+            op: "create",
+            object: "notes",
+            binding: "createdNote",
+            fields: [
+              schemaField("lineId", memberExpression("id", "lines", "line")),
+              schemaField("type", 1),
+              schemaField("startTime", [0, 0, 1]),
+              schemaField("endTime", [0, 0, 1]),
+              schemaField("positionX", 0),
+            ],
+          },
+        ],
+      },
+      {
+        op: "forEach",
+        source: contextProperty("selection", "notes"),
+        binding: "note",
+        steps: [
+          {
+            op: "update",
+            object: "notes",
+            id: memberExpression("id", "notes", "note"),
+            fields: [schemaField("positionX", 0)],
+          },
+        ],
+      },
+      {
+        op: "forEach",
+        source: contextProperty("selection", "events"),
+        binding: "event",
+        steps: [
+          {
+            op: "delete",
+            object: "events",
+            id: memberExpression("id", "events", "event"),
+          },
+        ],
+      },
     ],
   },
 ];

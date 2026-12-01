@@ -978,10 +978,15 @@ export function scopeAtInsertionTarget(
       const object = isArrayStepValueType(sourceType) ? stepArrayElement(sourceType) : undefined;
       // A loop declaration owns its binding even while its source is an
       // incomplete draft. Source validity must not erase the body's lexical scope.
-      bindings.set(owner.binding, {
-        name: owner.binding,
-        object: object ?? (owner.binding === "event" ? "events" : "notes"),
-      });
+      if (isArrayStepValueType(sourceType) && sourceType.numeric) {
+        variables.add(owner.binding);
+        variableTypes.set(owner.binding, { kind: "primitive", name: "number" });
+      } else {
+        bindings.set(owner.binding, {
+          name: owner.binding,
+          object: object ?? (owner.binding === "event" ? "events" : "notes"),
+        });
+      }
     } else if (owner.op === "for") {
       variables.add(owner.variable);
     }

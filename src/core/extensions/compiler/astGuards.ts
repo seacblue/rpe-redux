@@ -192,6 +192,18 @@ export function checkExpression(value: unknown, path: string): ShapeResult {
       if (!("value" in value)) {
         return reject("missingField", `${path}/value`, "a literal needs a value");
       }
+      if (
+        value.literalKind === "numberList" &&
+        (!Array.isArray(value.value) ||
+          value.value.length > 256 ||
+          !value.value.every((item) => typeof item === "number" && Number.isFinite(item)))
+      ) {
+        return reject(
+          "missingField",
+          `${path}/value`,
+          "a number list needs at most 256 finite numbers",
+        );
+      }
       return "range" in value
         ? OK
         : reject("missingField", `${path}/range`, "a literal needs a range");

@@ -29,8 +29,7 @@
   gap: var(--space-3);
 }
 
-.redux-script-workbench-list-heading,
-.redux-script-workbench-heading {
+.redux-script-workbench-list-heading {
   display: grid;
   flex: 0 0 auto;
   gap: var(--space-1);
@@ -39,7 +38,6 @@
 }
 
 .redux-script-workbench-list-heading small,
-.redux-script-workbench-heading small,
 .redux-script-workbench-main small,
 .redux-script-workbench-warning,
 .redux-script-workbench-no-source {
@@ -164,8 +162,7 @@
   gap: var(--space-1);
 }
 
-.redux-script-workbench-main strong,
-.redux-script-workbench-heading h2 {
+.redux-script-workbench-main strong {
   overflow: hidden;
   color: var(--foreground);
   font-size: var(--type-label);
@@ -173,24 +170,6 @@
   line-height: var(--line-label);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.redux-script-workbench-heading h2 {
-  margin: 0;
-  font-size: var(--type-heading);
-}
-
-.redux-script-workbench-heading p {
-  margin: 0;
-  color: var(--foreground-muted);
-  line-height: var(--line-body);
-}
-
-.redux-script-workbench-heading-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .redux-script-workbench-run {
@@ -707,12 +686,6 @@
   background: var(--surface-sunken);
 }
 
-.redux-script-empty-branch {
-  padding: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
-}
-
 .redux-script-flow-actions {
   display: flex;
   justify-content: flex-end;
@@ -1211,12 +1184,6 @@
   background: var(--surface-sunken);
 }
 
-.redux-script-empty-branch {
-  padding: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
-}
-
 .redux-script-object-operation-editor label {
   display: grid;
   gap: var(--space-1);
@@ -1233,6 +1200,96 @@
   .redux-script-block-control .redux-script-branch {
     grid-column: auto;
   }
+}
+
+// The preview is a block graph, not a card with nested controls. Every
+// structural label owns its own block, while child lists remain outside it.
+.redux-script-block,
+.redux-script-block-control,
+.redux-script-scope-header {
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+}
+
+.redux-script-flow-node,
+.redux-script-block > .redux-script-flow-node,
+.redux-script-block-control > .redux-script-flow-node {
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  line-height: var(--line-body);
+}
+
+.redux-script-branch {
+  position: relative;
+  margin-inline-start: var(--space-3);
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  border-inline-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-branch::before {
+  inset-block: 0;
+  inset-inline-start: -1px;
+  width: 1px;
+  background: var(--edge-divider);
+}
+
+.redux-script-branch::after,
+.redux-script-scope-body::after {
+  position: absolute;
+  inset-block-start: calc(var(--space-2) + var(--control-height) / 2);
+  inset-inline-start: calc(-1 * var(--space-3));
+  width: var(--space-3);
+  height: 1px;
+  background: var(--edge-divider);
+  content: "";
+}
+
+.redux-script-branch > .redux-script-block-list.is-nested,
+.redux-script-scope-body > .redux-script-block-list.is-nested {
+  margin-block-start: var(--space-1);
+}
+
+.redux-script-scope-body {
+  position: relative;
+  margin-inline-start: var(--space-3);
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  border-inline-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-scope-body::before {
+  inset-block: 0;
+  inset-inline-start: -1px;
+  width: 1px;
+  background: var(--edge-divider);
+}
+
+// Insertion is a drag-time affordance. The graph keeps its drop geometry in
+// the DOM, but the empty slots do not occupy space or invite clicks at rest.
+.redux-script-insertion-slot:not(.is-dragging) {
+  display: none;
+}
+
+.redux-script-insertion-slot.is-dragging {
+  display: block;
+  min-height: var(--space-2);
+  pointer-events: auto;
+}
+
+.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
+  display: flex;
+}
+
+.redux-script-else-block-row {
+  width: fit-content;
+}
+
+.redux-script-else-block {
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+}
+
+.redux-script-block .redux-script-code-label {
+  color: var(--foreground);
 }
 
 // -----------------------------------------------------------------------------
@@ -1531,14 +1588,6 @@
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   line-height: var(--line-caption);
-}
-
-.redux-script-empty-branch {
-  display: block;
-  width: max-content;
-  padding: var(--space-1) 0;
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
 }
 
 .redux-script-connector-layer {
@@ -2267,10 +2316,6 @@
   overflow: auto;
 }
 
-.redux-script-inspector-split .redux-script-workbench-heading {
-  flex: none;
-}
-
 .redux-script-inspector-split .redux-script-workbench-preview {
   display: flex;
   flex: 1 1 0;
@@ -2568,9 +2613,9 @@
   }
 }
 
-// Final flow-graph geometry: compact rows, continuous rails, and no outer
-// canvas inset. These rules intentionally sit last because the sheet still
-// contains legacy preview rules above them.
+// Flow-graph layout base: compact rails and no outer canvas inset. The final
+// readable-block overrides live at the end of this sheet so they win over
+// legacy preview rules that follow this base layout.
 .redux-script-inspector-split .redux-script-flow-scroll {
   padding: 0 0 calc(var(--control-height-lg) + var(--space-3));
 }
@@ -2896,4 +2941,111 @@
     max-width: none;
     margin-inline: 0;
   }
+}
+
+// Final flow-graph geometry: readable blocks, continuous rails, and drag-only
+// insertion checks. This stays last so legacy preview rules cannot collapse the
+// block height or make insertion slots look like permanent controls.
+.redux-script-block,
+.redux-script-block-control,
+.redux-script-scope-header {
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+}
+
+.redux-script-flow-node,
+.redux-script-block > .redux-script-flow-node,
+.redux-script-block-control > .redux-script-flow-node {
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  line-height: var(--line-body);
+}
+
+.redux-script-branch {
+  padding-block: var(--space-2);
+}
+
+.redux-script-scope-body {
+  padding-block: var(--space-2);
+}
+
+.redux-script-insertion-slot:not(.is-dragging) {
+  display: none;
+}
+
+.redux-script-insertion-slot.is-dragging {
+  display: block;
+  min-height: var(--space-2);
+}
+
+.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
+  display: flex;
+}
+
+.redux-script-else-block-row {
+  width: fit-content;
+}
+
+.redux-script-else-block {
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+}
+
+.redux-script-block .redux-script-code-label {
+  color: var(--foreground);
+}
+
+// Final rail geometry: scopes connect their sibling headers, while branch
+// rails stop at the centre of the last visible child instead of hanging below
+// the graph.
+.redux-script-scope {
+  position: relative;
+}
+
+.redux-script-scope-rail {
+  position: absolute;
+  inset-block-start: calc(var(--control-height) / 2);
+  inset-block-end: calc(var(--control-height) / 2);
+  inset-inline-start: 0;
+  width: 1px;
+  background: var(--edge-divider);
+  pointer-events: none;
+}
+
+.redux-script-scope > .redux-script-block-row,
+.redux-script-scope > .redux-script-branch,
+.redux-script-scope > .redux-script-else-block-row {
+  position: relative;
+  z-index: 1;
+}
+
+.redux-script-branch {
+  border-inline-start: 0;
+}
+
+.redux-script-branch::before {
+  position: absolute;
+  inset-block-start: calc(var(--space-2) + var(--control-height) / 2);
+  inset-block-end: calc(var(--space-2) + var(--control-height) / 2);
+  inset-inline-start: -1px;
+  width: 1px;
+  background: var(--edge-divider);
+  content: "";
+  pointer-events: none;
+}
+
+.redux-script-branch::after {
+  position: absolute;
+  inset-block-start: calc(var(--space-2) + var(--control-height) / 2);
+  inset-inline-start: calc(-1 * var(--space-4));
+  width: var(--space-4);
+  height: 1px;
+  background: var(--edge-divider);
+  content: "";
+  pointer-events: none;
+}
+
+.redux-script-block-list:not(.is-nested)::before {
+  inset-block-start: calc(var(--control-height) / 2);
+  inset-block-end: calc(var(--control-height) / 2);
 }

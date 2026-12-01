@@ -15,6 +15,7 @@
 }
 
 .redux-script-flow-scroll {
+  container-type: size;
   position: relative;
   flex: 1 1 0;
   min-width: 0;
@@ -979,7 +980,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-subtle);
-  font-size: var(--font-size-sm);
+  font-size: var(--type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1432,11 +1433,6 @@
   padding: 0;
 }
 
-.redux-script-inspector-split > .inspector-page-split-bottom .redux-script-workbench-heading {
-  margin-block-start: var(--space-2);
-  margin-inline: var(--space-4);
-}
-
 .redux-script-inspector-split > .inspector-page-split-bottom .redux-script-workbench-preview {
   margin-block-end: 0;
 }
@@ -1535,4 +1531,231 @@
     animation: none;
     stroke-dashoffset: 0;
   }
+}
+.redux-script-action-host,
+.redux-script-action-library {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-1);
+}
+
+.redux-script-library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-script-library-detail-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-script-library-detail-heading > .redux-icon-button {
+  flex: none;
+  width: var(--control-height-icon);
+  height: var(--control-height-icon);
+  min-width: var(--control-height-icon);
+  min-height: var(--control-height-icon);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  transition:
+    background var(--design-dur-tint) var(--design-ease-move),
+    color var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-script-library-detail-heading > .redux-icon-button:hover:not(:disabled),
+.redux-script-library-detail-heading > .redux-icon-button:focus-visible {
+  background: var(--surface-hover);
+  color: var(--foreground);
+  outline: none;
+}
+
+.redux-script-library-detail-heading > .redux-icon-button:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+}
+
+.redux-script-library-name-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.redux-script-library-name-group > .redux-script-library-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-heading);
+  line-height: var(--line-body);
+}
+
+.redux-script-library-edit {
+  flex: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.redux-script-library-name-group:hover .redux-script-library-edit,
+.redux-script-library-name-group:focus-within .redux-script-library-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .redux-script-library-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.redux-script-formula-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.redux-script-library-toolbar > .redux-search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-script-library-name {
+  overflow-wrap: anywhere;
+}
+
+.redux-script-library-context {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-script-library-scroll {
+  overflow: auto;
+  min-height: 0;
+}
+
+.redux-script-library-dialog,
+.redux-script-library-dialog > label,
+.redux-script-action-form,
+.redux-script-action-field,
+.redux-script-action-preview {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-script-action-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.redux-script-action-field > span,
+.redux-script-action-field > label,
+.redux-script-action-form > label,
+.redux-script-action-preview label {
+  color: var(--foreground);
+}
+
+.redux-script-action-field > .redux-script-library-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.redux-script-action-field .redux-input,
+.redux-script-action-field .beat-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-script-action-field .redux-button {
+  min-width: var(--control-height-compact);
+}
+
+.redux-script-action-form > p {
+  margin: 0;
+  color: var(--foreground-muted);
+}
+
+.redux-script-action-preview canvas {
+  width: 100%;
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+}
+
+.redux-script-action-preview input {
+  display: block;
+  width: 100%;
+}
+
+.redux-script-field-expression-palette .redux-script-node-palette {
+  position: static;
+  width: 100%;
+  max-width: none;
+  transform: none;
+}
+
+.redux-script-block > .redux-script-semantic-node {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.redux-script-insertion-slot.is-clickable[data-script-drop-slot="true"] {
+  display: flex;
+  min-height: var(--space-3);
+}
+
+.redux-script-insertion-slot > .redux-script-pick-insertion {
+  width: 100%;
+  min-width: var(--control-height);
+  min-height: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.redux-script-pick-insertion > span {
+  opacity: 0;
+}
+
+.redux-script-pick-insertion:focus-visible > span,
+.redux-script-insertion-slot:hover .redux-script-pick-insertion > span,
+.redux-script-insertion-slot.is-current-insertion .redux-script-pick-insertion > span {
+  opacity: 1;
+}
+
+.redux-script-insertion-slot.is-current-insertion,
+.redux-script-insertion-slot.is-clickable:hover,
+.redux-script-insertion-slot.is-clickable:focus-within {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.redux-script-editor-card.is-semantic {
+  width: min(28rem, 85cqw);
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-script-editor-card.is-semantic .redux-script-editor-card-body {
+  flex-basis: auto;
+}
+
+.redux-script-editor-card.is-semantic .redux-script-editor-card-content {
+  max-height: max(var(--control-height-lg), calc(78cqh - var(--control-height-lg)));
 }

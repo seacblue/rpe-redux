@@ -9,11 +9,15 @@
  * has to survive the chart being edited between one statement and the next.
  */
 
-import type { Chart, JudgeLineEvent } from "../../global/chart/chart.ts";
+import type { Chart, JudgeLineEvent, LineEventValue } from "../../global/chart/chart.ts";
 import { EVENT_TYPES, EXTENDED_TYPES } from "../../global/chart/chart.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import { eventListAt } from "../../edit/events/eventTracks.ts";
 import { isRecord } from "../../utils/guards.ts";
+import { EventTrack } from "../../global/chart/timing/events.ts";
+import { TempoMap } from "../../global/chart/timing/tempo.ts";
+import { DEFAULT_LINE_COLOR } from "../../global/chart/runtime/scene.ts";
+import { isBeat } from "../../global/chart/timing/beat.ts";
 import { expressionRegistry } from "../expressionRegistry.ts";
 import type { ChartObjectName } from "./types.ts";
 
@@ -66,6 +70,35 @@ export function eventsAtLayer(
   eventLayer: number,
 ): LocatedEvent[] {
   return locateEvents(chart, ids, eventLayer);
+}
+
+/** Sample a track from the detached chart, including events created earlier in the same run. */
+export function sampleEventStart(
+  chart: Chart,
+  lineId: string,
+  type: string,
+  layer: number | undefined,
+  beat: unknown,
+): LineEventValue | undefined {
+  const line = chart.judgeLineList?.find((entry) => entry.id === lineId);
+  if (!line || !isBeat(beat)) {
+    return undefined;
+  }
+  const tempo = new TempoMap(chart.BPMList);
+  const seconds = tempo.seconds(beat);
+  if (type === "colorEvents") {
+    return new EventTrack(line.extended?.colorEvents, tempo, [...DEFAULT_LINE_COLOR]).value(
+      seconds,
+    );
+  }
+  if (type === "moveXEvents" || type === "moveYEvents" || type === "alphaEvents") {
+    return new EventTrack(
+      line.eventLayers?.[layer ?? 0]?.[type],
+      tempo,
+      type === "alphaEvents" ? 255 : 0,
+    ).sampleNumeric(seconds);
+  }
+  return undefined;
 }
 
 /** Every chart object id the chart holds, in one walk. */

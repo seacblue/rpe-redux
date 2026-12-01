@@ -652,9 +652,7 @@ test("a created object's id is a handle the program can patch and delete", () =>
     environment(),
   );
   assert.equal(result.ok, true, result.reason);
-  const created = session.chart.judgeLineList[0].notes.find(
-    (note) => note.positionX === 0.5,
-  );
+  const created = session.chart.judgeLineList[0].notes.find((note) => note.positionX === 0.5);
   assert.ok(created, "the created note carries the patched value");
 });
 

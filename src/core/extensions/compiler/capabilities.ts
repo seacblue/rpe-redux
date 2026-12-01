@@ -76,7 +76,7 @@ export function requiredProgramCapabilities(
         case "create":
           add("chart.write", "script.create");
           for (const field of statement.fields) {
-            if (readsChart(field.value)) {
+            if (field.field === "startFromTrack" || readsChart(field.value)) {
               add("chart.read", "script.create");
             }
           }

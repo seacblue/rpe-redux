@@ -14,6 +14,7 @@ import type {
 } from "../../../../../core/extensions/steps.ts";
 import type { ScriptNodeCategory } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import type { ExpressionPath as ExpressionPathModel } from "./scriptExpressionEditorModel.ts";
+import type { InsertionTarget } from "./scriptEditorModel.ts";
 
 /** The object family an expression field belongs to, from the editor's point of view. */
 export type Variable = "note" | "event";
@@ -69,6 +70,8 @@ export type BlockLayout = {
   readonly draggingId: string | null;
   readonly dragPlaceholderHeight: number | null;
   readonly dropTarget: DropTarget | null;
+  readonly insertionTarget?: InsertionTarget;
+  idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;
   onBlockClick(path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>): boolean;
   onBlockPointerDown(stepId: string, event: ReactPointerEvent<HTMLElement>): void;

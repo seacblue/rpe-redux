@@ -189,14 +189,14 @@ export const METHOD_TABLE: ReadonlyMap<
     "min",
     new Map([
       ["array", ARRAY_METHODS],
-      ["number", Object.freeze([overload([], NUMBER)])],
+      ["number", Object.freeze([overload([], NUMBER), overload([NUMBER], NUMBER)])],
     ]),
   ],
   [
     "max",
     new Map([
       ["array", ARRAY_METHODS],
-      ["number", Object.freeze([overload([], NUMBER)])],
+      ["number", Object.freeze([overload([], NUMBER), overload([NUMBER], NUMBER)])],
     ]),
   ],
   [
@@ -207,6 +207,8 @@ export const METHOD_TABLE: ReadonlyMap<
     ]),
   ],
   ["concat", new Map([["string", Object.freeze([overload([STRING], STRING)])]])],
+  ["clamp", new Map([["number", Object.freeze([overload([NUMBER, NUMBER], NUMBER)])]])],
+  ["lerp", new Map([["number", Object.freeze([overload([NUMBER, NUMBER], NUMBER)])]])],
   ["toUpperCase", new Map([["string", Object.freeze([overload([], STRING)])]])],
   ["toLowerCase", new Map([["string", Object.freeze([overload([], STRING)])]])],
   ["trim", new Map([["string", Object.freeze([overload([], STRING)])]])],

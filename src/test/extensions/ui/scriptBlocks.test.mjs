@@ -146,7 +146,7 @@ test("assignment values use the inferred target field expectation", () => {
   assert.match(validateStepProgram([collectionValue]), /must produce a number/);
 });
 
-test("official actions are represented by a selection iterator and editable field expressions", () => {
+test("official actions are represented by a selection iterator and editable member expressions", () => {
   const step = {
     op: "forEach",
     source: contextProperty("selection", "notes"),
@@ -185,7 +185,11 @@ test("official actions are represented by a selection iterator and editable fiel
   assert.equal(
     validateStepProgram([
       {
-        ...assign("notes", "positionX", { kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX" }),
+        ...assign("notes", "positionX", {
+          kind: "member",
+          receiver: { kind: "identifier", name: "note" },
+          name: "positionX",
+        }),
       },
     ]),
     "Unsupported assignment expression at 0.value.receiver",
@@ -212,7 +216,7 @@ test("arithmetic, logic, collection methods and unary operators are evaluated by
           kind: "method",
           method: "sum",
           receiver: contextProperty("selection", "notes"),
-          field: "positionX",
+          args: ["positionX"],
         },
         right: { kind: "binary", operator: "multiply", left: 2, right: 5 },
       }),
@@ -230,7 +234,9 @@ test("arithmetic, logic, collection methods and unary operators are evaluated by
               kind: "unary",
               operator: "negate",
               value: {
-                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX",
+                kind: "member",
+                receiver: { kind: "identifier", name: "note" },
+                name: "positionX",
               },
             },
             { kind: "identifier", name: "note" },
@@ -367,7 +373,9 @@ test("Beat arithmetic overloads numeric operands as exact Beats", () => {
               kind: "binary",
               operator: "add",
               left: {
-                kind: "member", receiver: { kind: "identifier", name: "note" }, name: "startTime",
+                kind: "member",
+                receiver: { kind: "identifier", name: "note" },
+                name: "startTime",
               },
               right: 1,
             },
@@ -382,7 +390,7 @@ test("Beat arithmetic overloads numeric operands as exact Beats", () => {
   assert.deepEqual(planned.plan.chart.judgeLineList[0].notes[0].endTime, [4, 0, 1]);
 });
 
-test("field expressions require a binding; a stable object id has no program shape", () => {
+test("member expressions require a binding; a stable object id has no program shape", () => {
   const chart = createChart();
   const first = createNote(1, 0, 40);
   const second = createNote(1, 0, 20);
@@ -390,15 +398,23 @@ test("field expressions require a binding; a stable object id has no program sha
   const session = new EditorSession(chart);
   session.selection = new Set([0]);
   const stableReference = {
-    kind: "member", receiver: { kind: "object", object: "notes", id: second.id }, name: "positionX",
+    kind: "member",
+    receiver: { kind: "object", object: "notes", id: second.id },
+    name: "positionX",
   };
   const planned = planSteps(session, [assign("notes", "positionX", stableReference)]);
 
   assert.equal(planned.ok, false);
-  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
+  assert.match(planned.reason, /stable object reference has no program shape|name\.unknown/);
   assert.equal(expressionToSource(stableReference, "note"), `note[${second.id}].positionX`);
   assert.equal(
-    planSteps(session, [assign("notes", "positionX", { kind: "member", receiver: { kind: "identifier", name: "note" }, name: "positionX" })]).ok,
+    planSteps(session, [
+      assign("notes", "positionX", {
+        kind: "member",
+        receiver: { kind: "identifier", name: "note" },
+        name: "positionX",
+      }),
+    ]).ok,
     false,
   );
 });
@@ -467,16 +483,18 @@ test("chart collections can drive a for-each binding without a separate type sel
   assert.equal(planned.plan.chart.judgeLineList[0].notes[0].positionX, 41);
 });
 
-test("field expressions can project a named selection binding", () => {
+test("member expressions can project a named selection binding", () => {
   assert.equal(
     expressionToSource({
-      kind: "member", receiver: { kind: "identifier", name: "selectedNote" }, name: "positionX",
+      kind: "member",
+      receiver: { kind: "identifier", name: "selectedNote" },
+      name: "positionX",
     }),
     "selectedNote.positionX",
   );
 });
 
-test("field references read judge-line fields, and metadata is an ordinary record", () => {
+test("member references read judge-line fields, and metadata is an ordinary record", () => {
   const chart = createChart();
   const note = createNote(1, 0, 40);
   chart.judgeLineList[0].notes = [note];
@@ -489,7 +507,9 @@ test("field references read judge-line fields, and metadata is an ordinary recor
     kind: "binary",
     operator: "add",
     left: {
-      kind: "member", receiver: { kind: "object", object: "lines", id: lineId }, name: "bpmfactor",
+      kind: "member",
+      receiver: { kind: "object", object: "lines", id: lineId },
+      name: "bpmfactor",
     },
     right: { kind: "binary", operator: "multiply", left: 2, right: 3 },
   };
@@ -498,39 +518,19 @@ test("field references read judge-line fields, and metadata is an ordinary recor
   // A stable object id names a chart object the language cannot express, so the
   // projection refuses it instead of reading whichever object happens to be selected.
   assert.equal(planned.ok, false);
-  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
+  assert.match(planned.reason, /stable object reference has no program shape|name\.unknown/);
   assert.equal(expressionToSource(lineExpression, "note"), `(line[${lineId}].bpmfactor + (2 * 3))`);
 
   // Metadata is a record the language reads like any other member, so the same
   // write lands instead of being refused.
   const metadataExpression = {
-    kind: "member", receiver: { kind: "metadata" }, name: "offset",
+    kind: "member",
+    receiver: { kind: "metadata" },
+    name: "offset",
   };
   const metadataPlan = planSteps(session, [assign("notes", "positionX", metadataExpression)]);
   assert.equal(metadataPlan.ok, true, metadataPlan.reason);
   assert.equal(expressionToSource(metadataExpression), "metadata.offset");
-});
-
-test("missing stable field references fail planning without a transaction", () => {
-  const chart = createChart();
-  chart.judgeLineList[0].notes = [createNote(1, 0, 40)];
-  const session = new EditorSession(chart);
-  session.selection = new Set([0]);
-  const planned = planSteps(session, [
-    assign("notes", "positionX", {
-      kind: "field",
-      field: "positionX",
-      reference: {
-        kind: "object",
-        object: "notes",
-        id: "00000000-0000-4000-8000-000000000000",
-      },
-    }),
-  ]);
-
-  assert.equal(planned.ok, false);
-  assert.match(planned.reason, /unknown value shape "field"|stable object reference has no program shape/);
-  assert.equal(session.history.undoStack.length, 0);
 });
 
 test("a text literal is not coerced into a number field", () => {

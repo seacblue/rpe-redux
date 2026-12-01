@@ -41,7 +41,10 @@ import { ControlPopupLayer } from "../../design/controls/ControlPopupLayer.tsx";
 // `frontend/screens/editor/inspector/inspectorShell.ts`.
 const unregisterEditorHost = connectEditorChromeHost();
 const unregister = registerBuiltins();
-const unregisterDevScriptFixtures = import.meta.env.DEV ? installDevScriptFixtures() : () => {};
+const unregisterDevScriptFixtures =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_FIXTURES === "true"
+    ? installDevScriptFixtures()
+    : () => {};
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     unregister();

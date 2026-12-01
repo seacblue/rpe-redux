@@ -1,6 +1,9 @@
 /** Renders the runnable script list and the separate inspection workbench. */
 /* eslint-disable max-lines */
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { Input } from "../../../../../design/components/input/Input.tsx";
+import { Modal } from "../../../../../design/components/modal/Modal.tsx";
+import { readScriptLibrary, writeScriptLibrary, type ScriptLibraryState } from "./scriptLibrary.ts";
 import { collectChartObjectIds } from "../../../../../core/edit/transaction/locations.ts";
 import { resolveExtensionText } from "../../../../../core/extensions/i18n.ts";
 import { recipeRegistry, recipeText } from "../../../../../core/extensions/recipes.ts";
@@ -25,6 +28,7 @@ import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
+import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
@@ -43,6 +47,7 @@ interface ScriptWorkbenchItem {
   readonly description: string;
   readonly owner: string;
   readonly script?: ExtensionScriptSnapshot;
+  readonly local?: boolean;
 }
 
 /** Observe both registries without coupling the UI to their refresh order. */
@@ -735,17 +740,18 @@ function ScriptDetails({
   baseSteps,
   language,
   validObjectIds,
+  actionHost,
+  onChange,
 }: {
   item: ScriptWorkbenchItem | undefined;
   projection: ScriptProjection | undefined;
   baseSteps?: readonly ExtensionScriptStep[];
   language: string;
   validObjectIds: ReadonlySet<ChartObjectId>;
+  actionHost: HTMLElement | null;
+  onChange(steps: readonly ExtensionScriptStep[]): void;
 }) {
   const { t } = useTranslation();
-  const [draftSteps, setDraftSteps] = useState<readonly ExtensionScriptStep[] | undefined>(
-    baseSteps,
-  );
   if (!item || !projection) {
     return (
       <section className="redux-script-workbench-details">
@@ -757,17 +763,12 @@ function ScriptDetails({
       </section>
     );
   }
-  const editable =
-    draftSteps !== undefined && baseSteps !== undefined && canEditScriptSteps(draftSteps);
+  const editable = baseSteps !== undefined && canEditScriptSteps(baseSteps);
   return (
     <section
       className="redux-script-workbench-details"
       aria-label={t("workspace.scripts.studio.details")}
     >
-      <header className="redux-script-workbench-heading">
-        <h2>{item.label}</h2>
-        {item.description && <p>{item.description}</p>}
-      </header>
       <section
         className="redux-script-workbench-preview"
         aria-label={t("workspace.scripts.studio.blocks")}
@@ -777,10 +778,13 @@ function ScriptDetails({
             <section className="redux-script-workbench-canvas-area">
               <div className="redux-script-workbench-canvas">
                 <ScriptBlockEditor
-                  steps={draftSteps}
+                  steps={baseSteps}
                   language={language}
                   validObjectIds={validObjectIds}
-                  onChange={setDraftSteps}
+                  actionHost={actionHost}
+                  onChange={(next) => {
+                    onChange(next);
+                  }}
                 />
               </div>
             </section>
@@ -825,6 +829,18 @@ function ScriptDetails({
 export function ScriptWorkbenchPanel() {
   const { t, tRaw, language } = useTranslation();
   const chart = useGlobalChart();
+  const [library, setLibrary] = useState(readScriptLibrary);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [query, setQuery] = useState("");
+  const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState<"script" | "folder" | "rename" | "delete" | null>(null);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const saveLibrary = (next: ScriptLibraryState) => {
+    setStorageFailed(!writeScriptLibrary(next));
+    setLibrary(next);
+  };
   const validObjectIds = useMemo<ReadonlySet<ChartObjectId>>(
     () => (chart ? collectChartObjectIds(chart) : new Set<ChartObjectId>()),
     [chart],
@@ -842,6 +858,17 @@ export function ScriptWorkbenchPanel() {
   const items = useMemo<readonly ScriptWorkbenchItem[]>(() => {
     const known = new Set<string>();
     const result: ScriptWorkbenchItem[] = [];
+    for (const script of library.scripts) {
+      result.push({
+        selection: { owner: "workbench-local", scriptId: script.id },
+        label: script.name,
+        description: "",
+        owner:
+          library.folders.find((entry) => entry.id === script.folder)?.name ??
+          t("workspace.scripts.studio.library.myScripts"),
+        local: true,
+      });
+    }
     for (const script of scripts) {
       const selection = { owner: script.owner, scriptId: script.scriptId };
       known.add(scriptSelectionKey(selection));
@@ -867,28 +894,36 @@ export function ScriptWorkbenchPanel() {
       });
     }
     return result;
-  }, [recipes, scripts, tRaw]);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const activeKey = items.some((item) => scriptSelectionKey(item.selection) === selectedKey)
-    ? selectedKey
-    : items[0]
-      ? scriptSelectionKey(items[0].selection)
-      : null;
+  }, [recipes, scripts, library, t, tRaw]);
+  const activeKey = selectedKey;
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(() => new Set());
   const folders = useMemo(() => {
     const grouped = new Map<string, ScriptWorkbenchItem[]>();
+    const normalized = query.trim().toLocaleLowerCase();
+    for (const entry of library.folders) {
+      if (entry.name.toLocaleLowerCase().includes(normalized)) {
+        grouped.set(entry.id, []);
+      }
+    }
     for (const item of items) {
-      const key = item.selection.owner;
+      if (!`${item.label} ${item.owner}`.toLocaleLowerCase().includes(normalized)) {
+        continue;
+      }
+      const key = item.local
+        ? library.scripts.find((entry) => entry.id === item.selection.scriptId)?.folder ||
+          "workbench-local"
+        : item.selection.owner;
       const entries = grouped.get(key) ?? [];
       entries.push(item);
       grouped.set(key, entries);
     }
     return [...grouped.entries()].map(([key, folderItems]) => ({
       key,
-      label: folderItems[0]?.owner ?? key,
+      label:
+        folderItems[0]?.owner ?? library.folders.find((entry) => entry.id === key)?.name ?? key,
       items: folderItems,
     }));
-  }, [items]);
+  }, [items, library, query]);
   const selectedItem = items.find((item) => scriptSelectionKey(item.selection) === activeKey);
   const selectedScript = selectedItem?.script
     ? scriptRegistry
@@ -900,14 +935,20 @@ export function ScriptWorkbenchPanel() {
         )
     : undefined;
   const selectedRecipe = activeKey ? recipeRegistry.find(activeKey) : null;
-  const baseSteps = selectedScript?.steps ?? selectedRecipe?.steps;
+  const localScript = selectedItem?.local
+    ? library.scripts.find((entry) => entry.id === selectedItem.selection.scriptId)
+    : undefined;
+  const baseSteps =
+    localScript?.steps ??
+    (activeKey ? library.drafts[activeKey] : undefined) ??
+    selectedScript?.steps ??
+    selectedRecipe?.steps;
   const projection =
-    selectedScript && baseSteps
+    selectedItem && baseSteps
       ? projectScript({
-          owner: selectedScript.owner,
-          scriptId: selectedScript.scriptId,
+          ...selectedItem.selection,
           steps: baseSteps,
-          ...(selectedScript.source ? { source: selectedScript.source } : {}),
+          ...(selectedScript?.source ? { source: selectedScript.source } : {}),
         })
       : selectedScript
         ? projectExtensionScript(selectedScript)
@@ -918,7 +959,37 @@ export function ScriptWorkbenchPanel() {
               steps: baseSteps ?? selectedRecipe.steps,
             })
           : undefined;
-
+  const applyPrompt = () => {
+    const value = name.trim();
+    if (prompt === "delete" && localScript) {
+      saveLibrary({
+        ...library,
+        scripts: library.scripts.filter((entry) => entry.id !== localScript.id),
+      });
+      setSelectedKey(null);
+    } else if (!value) {
+      return;
+    } else if (prompt === "folder") {
+      const id = crypto.randomUUID();
+      saveLibrary({ ...library, folders: [...library.folders, { id, name: value }] });
+      setFolder(id);
+    } else if (prompt === "script") {
+      const id = crypto.randomUUID();
+      saveLibrary({
+        ...library,
+        scripts: [...library.scripts, { id, name: value, folder, steps: [] }],
+      });
+      setSelectedKey(scriptSelectionKey({ owner: "workbench-local", scriptId: id }));
+    } else if (prompt === "rename" && localScript) {
+      saveLibrary({
+        ...library,
+        scripts: library.scripts.map((entry) =>
+          entry.id === localScript.id ? { ...entry, name: value, folder } : entry,
+        ),
+      });
+    }
+    setPrompt(null);
+  };
   return (
     <div className="redux-script-workbench">
       <InspectorPageSplit
@@ -926,62 +997,136 @@ export function ScriptWorkbenchPanel() {
         topLabel={t("workspace.scripts.studio.title")}
         bottomLabel={t("workspace.scripts.studio.details")}
         top={
-          <section className="redux-script-workbench-list">
-            {items.length > 0 ? (
-              <div
-                className="redux-script-workbench-items line-tree redux-script-package-tree"
-                role="tree"
-              >
-                {folders.map(({ key: folderKey, label, items: folderItems }) => {
-                  const folded = collapsedFolders.has(folderKey);
-                  return (
-                    <TreeFolder
-                      key={folderKey}
-                      label={label}
-                      className="line-folder"
-                      headerClassName="line-folder-header"
-                      bodyClassName="line-folder-body"
-                      rowsClassName="line-folder-rows"
-                      reserveDragSpace={false}
-                      count={folderItems.length}
-                      folded={folded}
-                      onToggle={() =>
-                        setCollapsedFolders((previous) => {
-                          const next = new Set(previous);
-                          if (next.has(folderKey)) {
-                            next.delete(folderKey);
-                          } else {
-                            next.add(folderKey);
-                          }
-                          return next;
-                        })
-                      }
-                      expandLabel={t("common.action.expand")}
-                      collapseLabel={t("common.action.collapse")}
-                    >
-                      {folderItems.map((item) => {
-                        const key = scriptSelectionKey(item.selection);
-                        return (
-                          <ScriptRow
-                            item={item}
-                            key={key}
-                            selected={key === activeKey}
-                            onSelect={() => setSelectedKey(key)}
-                          />
-                        );
-                      })}
-                    </TreeFolder>
-                  );
-                })}
+          selectedItem ? (
+            <section className="redux-script-workbench-list">
+              <div className="redux-script-library-detail-heading">
+                <IconButton
+                  icon="chevronLeft"
+                  size="small"
+                  variant="plain"
+                  className="redux-script-library-back"
+                  label={t("workspace.scripts.studio.library.back")}
+                  onClick={() => setSelectedKey(null)}
+                />
+                <span className="redux-script-library-name-group">
+                  <strong className="redux-script-library-name">{selectedItem.label}</strong>
+                  {localScript && (
+                    <IconButton
+                      icon="pencil"
+                      size="small"
+                      variant="plain"
+                      className="redux-script-library-edit"
+                      label={t("workspace.scripts.studio.library.rename")}
+                      onClick={() => {
+                        setName(localScript.name);
+                        setFolder(localScript.folder);
+                        setPrompt("rename");
+                      }}
+                    />
+                  )}
+                </span>
               </div>
-            ) : (
-              <EmptyState
-                icon="extension"
-                title={t("editorPanels.scripts.emptyTitle")}
-                description={t("editorPanels.scripts.empty")}
-              />
-            )}
-          </section>
+              <div className="redux-script-action-host" ref={setActionHost} />
+            </section>
+          ) : (
+            <section className="redux-script-workbench-list">
+              <div className="redux-script-library-toolbar">
+                <SearchField
+                  value={query}
+                  onChange={setQuery}
+                  label={t("workspace.scripts.studio.searchPlaceholder")}
+                  placeholder={t("workspace.scripts.studio.searchPlaceholder")}
+                />
+              </div>
+              {folders.length > 0 ? (
+                <div
+                  className="redux-script-workbench-items line-tree redux-script-package-tree"
+                  role="tree"
+                >
+                  {folders.map(({ key: folderKey, label, items: folderItems }) => {
+                    const folded = collapsedFolders.has(folderKey);
+                    return (
+                      <TreeFolder
+                        key={folderKey}
+                        label={label}
+                        className="line-folder"
+                        headerClassName="line-folder-header"
+                        bodyClassName="line-folder-body"
+                        rowsClassName="line-folder-rows"
+                        reserveDragSpace={false}
+                        count={folderItems.length}
+                        folded={folded}
+                        onToggle={() =>
+                          setCollapsedFolders((previous) => {
+                            const next = new Set(previous);
+                            if (next.has(folderKey)) {
+                              next.delete(folderKey);
+                            } else {
+                              next.add(folderKey);
+                            }
+                            return next;
+                          })
+                        }
+                        expandLabel={t("common.action.expand")}
+                        collapseLabel={t("common.action.collapse")}
+                      >
+                        {folderItems.map((item) => {
+                          const key = scriptSelectionKey(item.selection);
+                          return (
+                            <ScriptRow
+                              item={item}
+                              key={key}
+                              selected={key === activeKey}
+                              onSelect={() => setSelectedKey(key)}
+                            />
+                          );
+                        })}
+                      </TreeFolder>
+                    );
+                  })}
+                </div>
+              ) : (
+                <EmptyState
+                  icon="extension"
+                  title={t("editorPanels.scripts.emptyTitle")}
+                  description={t("editorPanels.scripts.empty")}
+                />
+              )}
+              <div className="redux-script-library-footer redux-footer-bar redux-footer-bar-compact">
+                <Button
+                  type="button"
+                  variant="solid"
+                  block
+                  data-library-create="script"
+                  onClick={() => {
+                    setName("");
+                    setPrompt("script");
+                  }}
+                >
+                  <Icon name="plus" size={14} />
+                  <span className="redux-button-label">
+                    {t("workspace.scripts.studio.library.newScript")}
+                  </span>
+                </Button>
+                <div className="redux-footer-actions">
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    data-library-create="folder"
+                    onClick={() => {
+                      setName("");
+                      setPrompt("folder");
+                    }}
+                  >
+                    <Icon name="folder" size={14} />
+                    <span className="redux-button-label">
+                      {t("workspace.scripts.studio.library.newFolder")}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )
         }
         bottom={
           <ScriptDetails
@@ -991,9 +1136,92 @@ export function ScriptWorkbenchPanel() {
             baseSteps={baseSteps}
             language={language}
             validObjectIds={validObjectIds}
+            actionHost={actionHost}
+            onChange={(steps) => {
+              if (!activeKey) {
+                return;
+              }
+              saveLibrary(
+                localScript
+                  ? {
+                      ...library,
+                      scripts: library.scripts.map((entry) =>
+                        entry.id === localScript.id ? { ...entry, steps } : entry,
+                      ),
+                    }
+                  : { ...library, drafts: { ...library.drafts, [activeKey]: steps } },
+              );
+            }}
           />
         }
       />
+      {storageFailed && <p role="alert">{t("workspace.scripts.studio.library.storageFailed")}</p>}
+      <Modal
+        open={prompt !== null}
+        onClose={() => setPrompt(null)}
+        label={t(
+          prompt === "folder"
+            ? "workspace.scripts.studio.library.newFolder"
+            : prompt === "rename"
+              ? "workspace.scripts.studio.library.rename"
+              : prompt === "delete"
+                ? "workspace.scripts.studio.library.delete"
+                : "workspace.scripts.studio.library.newScript",
+        )}
+        actions={
+          <>
+            {prompt === "rename" && (
+              <Button variant="plain" onClick={() => setPrompt("delete")}>
+                {t("workspace.scripts.studio.library.delete")}
+              </Button>
+            )}
+            <Button variant="plain" onClick={() => setPrompt(null)}>
+              {t("common.action.cancel")}
+            </Button>
+            <Button
+              variant="solid"
+              disabled={prompt !== "delete" && !name.trim()}
+              onClick={applyPrompt}
+            >
+              {t(
+                prompt === "delete"
+                  ? "workspace.scripts.studio.library.delete"
+                  : "workspace.scripts.studio.editor.apply",
+              )}
+            </Button>
+          </>
+        }
+      >
+        {prompt === "delete" ? (
+          <p>
+            {t("workspace.scripts.studio.library.confirmDelete", { name: localScript?.name ?? "" })}
+          </p>
+        ) : (
+          <div className="redux-script-library-dialog">
+            <label>
+              {t("workspace.scripts.studio.library.name")}
+              <Input
+                autoFocus
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
+              />
+            </label>
+            {prompt !== "folder" && (
+              <label>
+                {t("workspace.scripts.studio.library.folder")}
+                <Select value={folder} onChange={(event) => setFolder(event.currentTarget.value)}>
+                  <option value="">{t("workspace.scripts.studio.library.myScripts")}</option>
+                  {library.folders.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

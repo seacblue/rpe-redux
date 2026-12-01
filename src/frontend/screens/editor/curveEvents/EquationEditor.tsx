@@ -7,7 +7,7 @@
  */
 import { useMemo, useRef, type KeyboardEvent, type UIEvent } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
-import { tokenizeEquation } from "./equationSyntax.ts";
+import { tokenizeEquation, type EquationToken } from "./equationSyntax.ts";
 
 /** Props for one syntax-highlighted equation field. */
 export interface EquationEditorProps {
@@ -27,6 +27,8 @@ export interface EquationEditorProps {
   onOpenEditor?(): void;
   /** Accessible name for the three-dot action. */
   actionLabel?: string;
+  /** Supplies a different display vocabulary for another formula editor. */
+  tokenize?(value: string): readonly EquationToken[];
 }
 
 /** One equation field with live token coloring. */
@@ -43,9 +45,10 @@ export function EquationEditor({
   autoFocus = false,
   onOpenEditor,
   actionLabel,
+  tokenize = tokenizeEquation,
 }: EquationEditorProps) {
   const highlight = useRef<HTMLPreElement>(null);
-  const tokens = useMemo(() => tokenizeEquation(value), [value]);
+  const tokens = useMemo(() => tokenize(value), [value, tokenize]);
 
   /** Keep the highlight layer aligned with the textarea's scroll offsets. */
   const syncScroll = (event: UIEvent<HTMLTextAreaElement>) => {

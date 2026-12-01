@@ -137,6 +137,8 @@ function flatten(analyses: readonly StatementAnalysis[]): StatementRecord[] {
               Object.freeze({ name: binding.name, type: binding.type, bindTo: binding.bindTo }),
             ),
           ),
+          types: item.types,
+          writeType: item.writeType,
         }),
       );
       for (const body of item.children.values()) {

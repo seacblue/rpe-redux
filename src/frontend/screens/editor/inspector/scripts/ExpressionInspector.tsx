@@ -10,6 +10,7 @@ import {
   type StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { NumberListEditor } from "./NumberListEditor.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
@@ -264,6 +265,14 @@ export function ExpressionInspector({
             commitNumber();
           }
         }}
+      />
+    );
+  } else if (kind === "numberList" && isRecord(value) && Array.isArray(value.items)) {
+    editor = (
+      <NumberListEditor
+        items={value.items as readonly number[]}
+        readOnly={readOnly}
+        onChange={(items) => onChange({ kind: "numberList", items })}
       />
     );
   } else if (kind === "literal-string") {

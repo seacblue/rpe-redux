@@ -41,6 +41,9 @@ function sourceValue(value: unknown, variable: "note" | "event"): string {
     return "undefined";
   }
   const record = value as Record<string, unknown>;
+  if (record.kind === "numberList" && Array.isArray(record.items)) {
+    return `[${record.items.join(", ")}]`;
+  }
   if (typeof record.parameter === "string") {
     return `params.${record.parameter}`;
   }
@@ -111,10 +114,9 @@ function sourceValue(value: unknown, variable: "note" | "event"): string {
     const argumentsText =
       method.args !== undefined
         ? method.args.map((argument) => sourceValue(argument, variable)).join(", ")
-        : method.field === undefined
-          ? ""
-          : method.field;
-    return `${sourceValue(receiver, variable)}.${method.method}(${argumentsText})`;
+        : "";
+    const receiverText = sourceValue(receiver, variable);
+    return `${typeof receiver === "number" ? `(${receiverText})` : receiverText}.${method.method}(${argumentsText})`;
   }
   if (record.kind === "inlineVariable" && typeof record.name === "string") {
     return record.name;
@@ -200,8 +202,8 @@ export function canEditScriptSteps(steps: readonly ExtensionScriptStep[]): boole
   return steps.every(isEditableScriptStep);
 }
 
-/** Return an assignment expression with a field reference, useful for the palette. */
-export function fieldExpression(
+/** Return an assignment member expression for a chart-object field. */
+export function memberExpression(
   fieldName: string,
   object: "lines" | "notes" | "events",
   binding = object === "lines" ? "line" : object === "notes" ? "note" : "event",
