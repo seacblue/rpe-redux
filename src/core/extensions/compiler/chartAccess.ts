@@ -190,6 +190,35 @@ export function chartObjectNameOf(name: string): ChartObjectName | undefined {
   return name === "lines" || name === "notes" || name === "events" ? name : undefined;
 }
 
+/** Return every stable UUID in one chart entity family, in chart order. */
+export function idsOf(chart: Chart, object: ChartObjectName): ChartObjectId[] {
+  return recordsOf(chart, object).flatMap((entry) => (entry.id ? [entry.id] : []));
+}
+
+/** Resolve one UUID to its current detached chart record. */
+export function recordOfId(
+  chart: Chart,
+  object: ChartObjectName,
+  id: ChartObjectId,
+): Record<string, unknown> | undefined {
+  return recordsOf(chart, object).find((entry) => entry.id === id)?.record;
+}
+
+/** Project one schema field from UUID-valued entities. */
+export function projectFieldFromIds(
+  chart: Chart,
+  ids: readonly unknown[],
+  object: ChartObjectName,
+  key: string,
+): unknown[] {
+  return ids.flatMap((value) => {
+    if (!isChartObjectId(value)) {
+      return [undefined];
+    }
+    return [recordOfId(chart, object, value)?.[key]];
+  });
+}
+
 /** The records of one family that a set of ids selects, in chart order. */
 export function selectedRecords(
   chart: Chart,
@@ -208,11 +237,9 @@ export function elementsOfArray(
   object: ChartObjectName,
   eventLayer: number,
 ): unknown[] {
+  const ids = new Set(records.filter(isChartObjectId));
   if (object !== "events") {
-    return [...records];
+    return records.filter(isChartObjectId);
   }
-  const ids = new Set(
-    records.flatMap((entry) => (isRecord(entry) && isChartObjectId(entry.id) ? [entry.id] : [])),
-  );
-  return locateEvents(chart, ids, eventLayer).map((entry) => entry.record);
+  return locateEvents(chart, ids, eventLayer).map((entry) => entry.id);
 }

@@ -28,7 +28,16 @@ export interface ArrayType {
   readonly element: Type;
 }
 
-/** The compiler's object types. Only the host can declare one. */
+/** The chart entity families whose runtime values are UUID strings. */
+export type EntityName = "line" | "note" | "event";
+
+/** A compile-time label on a runtime UUID string. */
+export interface EntityIdType {
+  readonly kind: "entityId";
+  readonly entity: EntityName;
+}
+
+/** The compiler's context and schema namespaces. Entity records are not values. */
 export type ObjectName = "selection" | "chart" | "lines" | "notes" | "events" | "metadata";
 
 /** One object type: a chart context, a chart object, or a chart record. */
@@ -50,7 +59,13 @@ export interface ErrorType {
 }
 
 /** The complete type algebra. */
-export type Type = PrimitiveType | ArrayType | ObjectType | UnknownType | ErrorType;
+export type Type =
+  | PrimitiveType
+  | ArrayType
+  | EntityIdType
+  | ObjectType
+  | UnknownType
+  | ErrorType;
 
 /** An object that can appear as an array element. */
 export type ChartObjectName = "lines" | "notes" | "events";
@@ -77,6 +92,11 @@ export function objectType(name: ObjectName): ObjectType {
 /** Construct one array type. */
 export function arrayOf(element: Type): ArrayType {
   return Object.freeze({ kind: "array", element });
+}
+
+/** Construct the compile-time type of one UUID-valued chart entity. */
+export function entityId(entity: EntityName): EntityIdType {
+  return Object.freeze({ kind: "entityId", entity });
 }
 
 /** Construct the unknown type with a stated reason. */
@@ -114,9 +134,10 @@ export function isPrimitive(type: Type, name: PrimitiveName): boolean {
   return type.kind === "primitive" && type.name === name;
 }
 
-/** Return whether `type` is an array whose element is a chart object of `name`. */
+/** Return whether `type` is an array whose elements are UUIDs of `name`. */
 export function isChartObjectArray(type: Type, name: ChartObjectName): boolean {
-  return type.kind === "array" && type.element.kind === "object" && type.element.name === name;
+  const entity = name === "lines" ? "line" : name === "notes" ? "note" : "event";
+  return type.kind === "array" && type.element.kind === "entityId" && type.element.entity === entity;
 }
 
 /**
@@ -137,6 +158,8 @@ export function sameType(left: Type, right: Type): boolean {
       return left.name === (right as PrimitiveType).name;
     case "object":
       return left.name === (right as ObjectType).name;
+    case "entityId":
+      return left.entity === (right as EntityIdType).entity;
     case "array":
       return sameType(left.element, (right as ArrayType).element);
     case "unknown":
@@ -168,7 +191,9 @@ export function describeType(type: Type): string {
     case "primitive":
       return type.name;
     case "object":
-      return `object<${type.name}>`;
+      return `context<${type.name}>`;
+    case "entityId":
+      return `${type.entity}Id`;
     case "array":
       return `array<${describeType(type.element)}>`;
     case "unknown":

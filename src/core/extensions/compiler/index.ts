@@ -176,6 +176,8 @@ export {
 
 export type {
   ArrayType,
+  EntityIdType,
+  EntityName,
   ChartObjectName,
   ErrorType,
   ObjectName,
@@ -195,6 +197,7 @@ export {
   STRING,
   arrayOf,
   chartObject,
+  entityId,
   describeType,
   isChartObjectArray,
   isErrorType,

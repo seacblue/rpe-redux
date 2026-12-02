@@ -26,10 +26,13 @@ import {
   ERROR_TYPE,
   joinTypes,
   NUMBER,
+  objectType,
   sameType,
   STRING,
   unknown,
+  type EntityIdType,
   type ObjectName,
+  type ObjectType,
   type Type,
 } from "./types.ts";
 
@@ -237,7 +240,8 @@ function memberType(
   // `selection.notes` yields an array; reading a field off that member address
   // means reading the field of a note, so the property is looked up on `notes`.
   const owner = receiverType.kind === "array" ? receiverType.element : receiverType;
-  if (owner.kind !== "object") {
+  const schemaOwner = owner.kind === "entityId" ? entityObjectName(owner) : owner;
+  if (schemaOwner.kind !== "object") {
     report(
       diagnostic("member.invalidReceiver", expression.range, path, {
         receiver: describeType(receiverType),
@@ -246,8 +250,14 @@ function memberType(
     );
     return ERROR_TYPE;
   }
-  const resolution = resolveMember(context.members, owner.name, expression.name);
-  return readResolution(owner.name, expression, path, resolution, report);
+  const resolution = resolveMember(context.members, schemaOwner.name, expression.name);
+  return readResolution(schemaOwner.name, expression, path, resolution, report);
+}
+
+/** Map an opaque entity id back to the schema namespace used for its fields. */
+function entityObjectName(type: EntityIdType): ObjectType {
+  const name = type.entity === "line" ? "lines" : type.entity === "note" ? "notes" : "events";
+  return objectType(name);
 }
 
 /** Turn one member resolution into a type, reporting a missing property. */
@@ -668,7 +678,8 @@ function resolveTarget(
     );
     return { status: "invalid" };
   }
-  const owner = receiverType.kind === "array" ? receiverType.element : receiverType;
+  const rawOwner = receiverType.kind === "array" ? receiverType.element : receiverType;
+  const owner = rawOwner.kind === "entityId" ? entityObjectName(rawOwner) : rawOwner;
   if (owner.kind !== "object") {
     report(
       diagnostic("target.notWritable", target.range, path, {

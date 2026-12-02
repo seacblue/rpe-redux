@@ -44,7 +44,13 @@ import { createField, updateField } from "./schema.ts";
 import { createRootScope, declaringScope, type Scope } from "./scopes.ts";
 import type { MemberResolution, MemberSource } from "./symbols.ts";
 import { resolveMember } from "./symbols.ts";
-import { ERROR_TYPE, type ChartObjectName, type ObjectName, type Type } from "./types.ts";
+import {
+  ERROR_TYPE,
+  type ChartObjectName,
+  objectType,
+  type ObjectName,
+  type Type,
+} from "./types.ts";
 
 /** Everything a program is compiled against. */
 export interface CompileEnvironment {
@@ -398,12 +404,35 @@ class Lowering {
     name: string,
     forRead: boolean,
   ): { readonly target: MemberTarget; readonly object: ChartObjectName | undefined } {
-    if (receiverType.kind !== "object") {
+    if (chartArrayOfType(receiverType)) {
+      const object = chartObjectOf(receiverType);
+      return {
+        target: Object.freeze({
+          kind: "objectField",
+          object,
+          field: name,
+          hostKey: hostKeyOf(object, name),
+          elementOf: forRead,
+        }),
+        object,
+      };
+    }
+    const schemaReceiver =
+      receiverType.kind === "entityId"
+        ? objectType(
+            receiverType.entity === "line"
+              ? "lines"
+              : receiverType.entity === "note"
+                ? "notes"
+                : "events",
+          )
+        : receiverType;
+    if (schemaReceiver.kind !== "object") {
       return { target: Object.freeze({ kind: "openField", name }), object: undefined };
     }
     const resolution: MemberResolution = resolveMember(
       this.context.members,
-      receiverType.name,
+      schemaReceiver.name,
       name,
     );
     if (resolution.status === "open") {
@@ -413,19 +442,19 @@ class Lowering {
       const object = chartObjectOf(resolution.type);
       return { target: Object.freeze({ kind: "chartArray", object }), object };
     }
-    if (receiverType.name === "metadata") {
+    if (schemaReceiver.name === "metadata") {
       return { target: Object.freeze({ kind: "metadataField", hostKey: name }), object: undefined };
     }
-    if (isChartObjectName(receiverType.name)) {
+    if (isChartObjectName(schemaReceiver.name)) {
       return {
         target: Object.freeze({
           kind: "objectField",
-          object: receiverType.name,
+          object: schemaReceiver.name,
           field: name,
-          hostKey: hostKeyOf(receiverType.name, name),
+          hostKey: hostKeyOf(schemaReceiver.name, name),
           elementOf: false,
         }),
-        object: receiverType.name,
+        object: schemaReceiver.name,
       };
     }
     if (chartArrayOfType(receiverType)) {
@@ -438,11 +467,11 @@ class Lowering {
           hostKey: hostKeyOf(object, name),
           elementOf: forRead,
         }),
-        object: undefined,
+        object,
       };
     }
     return {
-      target: Object.freeze({ kind: "extensionField", object: receiverType.name, name }),
+      target: Object.freeze({ kind: "extensionField", object: schemaReceiver.name, name }),
       object: undefined,
     };
   }
@@ -584,18 +613,21 @@ class Lowering {
   }
 }
 
-/** Return whether a type is an array of a chart object family. */
+/** Return whether a type is an array of opaque chart entity ids. */
 function chartArrayOfType(type: Type): boolean {
-  return (
-    type.kind === "array" && type.element.kind === "object" && isChartObjectName(type.element.name)
-  );
+  return type.kind === "array" && type.element.kind === "entityId";
 }
 
-/** The chart object family an array of chart objects carries. */
+/** The chart object family an array of entity ids carries. */
 function chartObjectOf(type: Type): ChartObjectName {
-  return (
-    type.kind === "array" && type.element.kind === "object" ? type.element.name : "notes"
-  ) as ChartObjectName;
+  if (type.kind === "array" && type.element.kind === "entityId") {
+    return type.element.entity === "line"
+      ? "lines"
+      : type.element.entity === "note"
+        ? "notes"
+        : "events";
+  }
+  return "notes";
 }
 
 /** Return whether a name is one of the chart object families. */

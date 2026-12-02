@@ -15,6 +15,7 @@ import {
   arrayOf,
   compileProgram,
   describeType,
+  entityId,
   joinTypes,
   objectType,
   sameType,
@@ -114,7 +115,7 @@ test("the type algebra has no escape hatch", () => {
   assert.equal(sameType(unknown("a"), unknown("b")), true);
   assert.equal(joinTypes(NUMBER, STRING).kind, "unknown");
   assert.equal(joinTypes(NUMBER, NUMBER), NUMBER);
-  assert.equal(describeType(arrayOf(objectType("notes"))), "array<object<notes>>");
+  assert.equal(describeType(arrayOf(entityId("note"))), "array<noteId>");
 });
 
 test("selection.notes is an ordinary member read that types as an array", () => {
@@ -126,7 +127,7 @@ test("selection.notes is an ordinary member read that types as an array", () => 
   const source = result.typedProgram.statements[0];
   assert.equal(source.op, "forEach");
   assert.equal(source.source.kind, "member");
-  assert.deepEqual(source.source.type, arrayOf(objectType("notes")));
+  assert.deepEqual(source.source.type, arrayOf(entityId("note")));
   assert.equal(source.source.target.kind, "chartArray");
 });
 

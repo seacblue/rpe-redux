@@ -8,7 +8,17 @@
  * unknown-property diagnostic possible instead of silently typing it `value`.
  */
 
-import { arrayOf, BEAT, BOOLEAN, COLOR, NUMBER, objectType, STRING, type Type } from "./types.ts";
+import {
+  arrayOf,
+  BEAT,
+  BOOLEAN,
+  COLOR,
+  entityId,
+  NUMBER,
+  objectType,
+  STRING,
+  type Type,
+} from "./types.ts";
 
 /** One named property of a built-in object type. */
 export interface PropertyEntry {
@@ -49,16 +59,16 @@ const writable = (
 
 /** Properties of the host-provided `selection` object. */
 export const SELECTION_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("lines", arrayOf(objectType("lines"))),
-  readOnly("notes", arrayOf(objectType("notes"))),
-  readOnly("events", arrayOf(objectType("events"))),
+  readOnly("lines", arrayOf(entityId("line"))),
+  readOnly("notes", arrayOf(entityId("note"))),
+  readOnly("events", arrayOf(entityId("event"))),
 ]);
 
 /** Properties of the host-provided `chart` object. */
 export const CHART_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("lines", arrayOf(objectType("lines"))),
-  readOnly("notes", arrayOf(objectType("notes"))),
-  readOnly("events", arrayOf(objectType("events"))),
+  readOnly("lines", arrayOf(entityId("line"))),
+  readOnly("notes", arrayOf(entityId("note"))),
+  readOnly("events", arrayOf(entityId("event"))),
 ]);
 
 /**

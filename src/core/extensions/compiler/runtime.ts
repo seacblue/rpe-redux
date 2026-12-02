@@ -46,8 +46,10 @@ import {
   elementsOfArray,
   fieldOf,
   fieldRegistration,
+  idsOf,
   projectField,
-  recordsOf,
+  projectFieldFromIds,
+  recordOfId,
   sampleEventStart,
   type LocatedRecord,
 } from "./chartAccess.ts";
@@ -759,19 +761,23 @@ class Machine {
         if (!context) {
           return undefined;
         }
-        const records = recordsOf(this.state.chart, target.object);
+        const ids = idsOf(this.state.chart, target.object);
         return context === "chart"
-          ? records.map((entry) => entry.record)
-          : records
-              .filter(
-                (entry) => entry.id !== undefined && this.state.currentObjectIds.has(entry.id),
-              )
-              .map((entry) => entry.record);
+          ? ids
+          : ids.filter((id) => this.state.currentObjectIds.has(id));
       }
-      case "objectField":
-        return target.elementOf
-          ? projectField(receiver, target.hostKey)
-          : fieldOf(receiver, target.hostKey);
+      case "objectField": {
+        const object = target.object;
+        if (target.elementOf) {
+          return Array.isArray(receiver)
+            ? projectFieldFromIds(this.state.chart, receiver, object, target.hostKey)
+            : projectField(receiver, target.hostKey);
+        }
+        if (typeof receiver === "string") {
+          return recordOfId(this.state.chart, object, receiver as ChartObjectId)?.[target.hostKey];
+        }
+        return fieldOf(receiver, target.hostKey);
+      }
       case "metadataField":
         return this.state.chart.META?.[target.hostKey];
       case "extensionField":
@@ -789,6 +795,14 @@ class Machine {
       throw new RuntimeRefusal(`Unknown Extension field: ${object}.${name}`);
     }
     return projectField(receiver, name);
+  }
+
+  /** Find the detached record behind an opaque UUID without exposing it to scripts. */
+  private recordsForId(id: ChartObjectId): Record<string, unknown>[] {
+    return (['lines', 'notes', 'events'] as const).flatMap((object) => {
+      const record = recordOfId(this.state.chart, object, id);
+      return record === undefined ? [] : [record];
+    });
   }
 
   /** Evaluate one method call: a string method, a count, or an aggregate over a field. */
@@ -814,7 +828,15 @@ class Machine {
       throw new RuntimeRefusal(`Aggregation ${method} needs a field name`);
     }
     const records = Array.isArray(receiver)
-      ? receiver.filter((entry): entry is Record<string, unknown> => isRecord(entry))
+      ? receiver.flatMap((entry) => {
+          if (isRecord(entry)) {
+            return [entry];
+          }
+          if (isChartObjectId(entry)) {
+            return this.recordsForId(entry);
+          }
+          return [];
+        })
       : [];
     return aggregate(
       method,
@@ -881,12 +903,19 @@ class Machine {
       throw new RuntimeRefusal("Assignment target is not a writable chart field");
     }
     const receivers = this.value(target.receiver);
-    const records = Array.isArray(receivers)
-      ? receivers.filter((entry): entry is Record<string, unknown> => isRecord(entry))
-      : isRecord(receivers)
-        ? [receivers]
-        : [];
-    const located: (LocatedRecord & { readonly field: string })[] = records.map((record) => {
+    const values = Array.isArray(receivers) ? receivers : [receivers];
+    const records = values.flatMap((entry) => {
+      if (isRecord(entry)) {
+        return [{ record: entry, id: isChartObjectId(entry.id) ? entry.id : undefined }];
+      }
+      if (typeof entry === "string" && member.kind === "objectField") {
+        const id = entry as ChartObjectId;
+        const record = recordOfId(this.state.chart, member.object, id);
+        return record === undefined ? [] : [{ record, id }];
+      }
+      return [];
+    });
+    const located: (LocatedRecord & { readonly field: string })[] = records.map(({ record, id }) => {
       const object = member.kind === "objectField" ? member.object : this.objectOfRecord(record);
       if (!object) {
         throw new RuntimeRefusal("Assignment target names no chart object");
@@ -895,7 +924,7 @@ class Machine {
         object,
         record,
         field: member.kind === "objectField" ? member.hostKey : member.name,
-        id: isChartObjectId(record.id) ? record.id : undefined,
+        id,
       };
     });
     if (located.length === 0) {
