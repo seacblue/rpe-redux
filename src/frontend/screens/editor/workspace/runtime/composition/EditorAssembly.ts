@@ -188,6 +188,11 @@ export function createEditorAssembly(
   // cache, so a theme switch schedules one more editor frame after the document
   // properties change.
   scope.listen(window, "redux-theme", () => invalidate());
+  // CSS resizes every canvas layer together, but the imperative renderer only
+  // paints dirty frames. Repaint the complete editor surface after a window
+  // resize so backing stores, viewport geometry, and size-dependent content all
+  // observe the same layout.
+  scope.listen(window, "resize", invalidate);
   scope.add(() => disposeProperties(ui.notes));
   scope.add(() => ui.events.clear());
   scope.add(() => ui.curve.fields.set(null));
