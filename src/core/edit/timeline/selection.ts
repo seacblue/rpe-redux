@@ -121,6 +121,38 @@ export function timelineSweepMoved(
   return Math.hypot(current.x - start.x, current.y - start.y) > 3;
 }
 
+/** Apply the replace or toggle meaning of a direct pointer target. */
+export function applyPointerSelection<T>(
+  selection: Set<T>,
+  value: T,
+  mode: "replace" | "toggle",
+): void {
+  if (mode === "toggle") {
+    if (selection.has(value)) {
+      selection.delete(value);
+    } else {
+      selection.add(value);
+    }
+  } else {
+    selection.clear();
+    selection.add(value);
+  }
+}
+
+/** Collapse a no-movement note press to the pressed note across timeline modes. */
+export function collapseNotePointerSelection(
+  session: EditorSession,
+  target: { lineIndex: number; index: number },
+): void {
+  session.multiLineSelection.clear();
+  session.selection = new Set([target.index]);
+  if (session.multiLineActive && session.multiLineMode === "notes") {
+    session.multiLineSelection.set(target.lineIndex, new Set([target.index]));
+  }
+  session.selectionMode = "single";
+  session.multiSelectionIntent = null;
+}
+
 /** Return whether a segment touches an axis-aligned rectangle. */
 function segmentTouchesRectangle(
   sweep: SelectionSweep,

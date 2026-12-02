@@ -6,8 +6,10 @@
  * not owned here.
  */
 import {
-  selectNotesInRectangle,
+  applyPointerSelection,
   commitNoteDrag,
+  collapseNotePointerSelection,
+  selectNotesInRectangle,
   timelineEmptyPanPress,
   timelineSweepEnabled,
 } from "../../../../../../core/edit/timeline/selection.ts";
@@ -604,13 +606,9 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
       : session.selection;
     const wasSelected = lineSelection.has(hit.index);
     if (toggleSelection) {
-      if (lineSelection.has(hit.index)) {
-        lineSelection.delete(hit.index);
-      } else {
-        lineSelection.add(hit.index);
-      }
-    } else if (!lineSelection.has(hit.index)) {
-      (lineSelection.clear(), lineSelection.add(hit.index));
+      applyPointerSelection(lineSelection, hit.index, "toggle");
+    } else if (!wasSelected) {
+      applyPointerSelection(lineSelection, hit.index, "replace");
     }
     // A plain click on an unselected object starts a new selection. In
     // multi-line mode clear selections belonging to other panels as well;
@@ -651,6 +649,10 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     this.gestures.drag = {
       kind,
       prekey: dragPrekey && kind !== "move",
+      clickSelection:
+        !toggleSelection && wasSelected
+          ? { lineIndex: hit.lineIndex ?? session.lineIndex, index: hit.index }
+          : undefined,
       start: position,
       current: position,
       anchor: hit.index,
@@ -785,6 +787,9 @@ export function up(this: TimelineNoteInteractionReceiver, event: PointerEvent): 
           this.gestures.drag = null;
         },
       );
+    }
+    if (!moved && !startsAtPointer && drag.clickSelection) {
+      collapseNotePointerSelection(session, drag.clickSelection);
     }
   }
   this.gestures.drag = null;

@@ -23,7 +23,7 @@ import { Input } from "../input/Input.tsx";
 import { bezier } from "../../../core/utils/easing.ts";
 import { clamp01 } from "../../../core/utils/numbers.ts";
 import { t } from "../../../i18n/index.ts";
-import { formatBezierPoints, parseBezierPointText } from "./bezierPointText.ts";
+import { formatBezierPoints, parseBezierPointText } from "../../../core/utils/bezierPointText.ts";
 import {
   EASING_CANVAS_HEIGHT,
   EASING_CANVAS_WIDTH,

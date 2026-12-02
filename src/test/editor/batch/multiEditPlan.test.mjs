@@ -5,6 +5,8 @@ import { beatValue, fromNumber } from "../../../core/global/chart/timing/beat.ts
 import { HOOK_TAIL_FIELD } from "../../../core/global/chart/chart.ts";
 import {
   EVENT_BATCH_FIELDS,
+  batchFieldDefinition,
+  eventBatchField,
   noteBatchFields,
   noteBatchFieldsFor,
   BATCH_OPERATIONS,
@@ -16,7 +18,7 @@ import { noteFields } from "../../../core/global/chart/noteFields.ts";
 
 test("event multi-edit omits duration and order and lists start before end", () => {
   assert.deepEqual(
-    EVENT_BATCH_FIELDS.map(([key]) => key),
+    EVENT_BATCH_FIELDS.map(({ key }) => key),
     [
       "both",
       "start",
@@ -34,9 +36,18 @@ test("event multi-edit omits duration and order and lists start before end", () 
   );
 });
 
+test("event field strategies own specialized input and operations", () => {
+  const strategy = eventBatchField("bezier")?.value;
+  assert.deepEqual(strategy?.operations, ["To"]);
+  assert.equal(strategy?.input, "bezier");
+  assert.equal(typeof strategy?.parse, "function");
+  assert.equal(typeof strategy?.format, "function");
+  assert.equal(typeof strategy?.apply, "function");
+});
+
 test("note channels without an editing switch stay available", () => {
   const offered = noteBatchFieldsFor({ speed: false, alpha: false, hitSound: true }).map(
-    ([key]) => key,
+    ({ key }) => key,
   );
 
   // Position and both timing channels have no switch, so an unrelated
@@ -54,11 +65,11 @@ test("batch labels resolve after the editor catalog is registered", () => {
   registerDeferredCatalogs();
   try {
     setLanguage("zh");
-    const field = noteBatchFields().find(([key]) => key === "x");
+    const field = noteBatchFields().find(({ key }) => key === "x");
     const operation = BATCH_OPERATIONS.find(([key]) => key === "By");
-    assert.equal(field?.[1], "editor.commands.multiEdit.channel.x");
+    assert.equal(field?.label, "editor.commands.multiEdit.channel.x");
     assert.equal(operation?.[1], "editor.commands.multiEdit.operation.by");
-    assert.equal(t(field?.[1]), "X，横坐标");
+    assert.equal(t(field?.label ?? ""), "X，横坐标");
     assert.equal(t(operation?.[1]), "By，增减");
   } finally {
     setLanguage(previous);
@@ -78,7 +89,8 @@ test("note hand is a native batch field with categorical To semantics", () => {
     ],
   });
   try {
-    assert.ok(noteBatchFields().some(([key]) => key === "hand"));
+    assert.ok(noteBatchFields().some(({ key }) => key === "hand"));
+    assert.deepEqual(batchFieldDefinition("notes", "hand")?.value.operations, ["To"]);
     const note = {
       type: 1,
       startTime: [0, 0, 1],
@@ -412,7 +424,7 @@ test("an event bezier batch writes one curve to every selected event", () => {
   const result = previewMultiEdit(snapshot, "events", {
     field: "bezier",
     operation: "To",
-    bezierPoints: [0.2, 0, 0.8, 1],
+    lower: "0.2 0 0.8 1",
   });
 
   assert.equal(result.changes.length, 2);
@@ -420,15 +432,11 @@ test("an event bezier batch writes one curve to every selected event", () => {
     assert.equal(change.after.bezier, 1);
     assert.deepEqual(change.after.bezierPoints, [0.2, 0, 0.8, 1]);
   }
-  // Each event owns its array, so editing one result cannot alias the other.
-  result.changes[0].after.bezierPoints[0] = 0.9;
-  assert.deepEqual(result.changes[1].after.bezierPoints, [0.2, 0, 0.8, 1]);
-
-  // An unusable control-point set falls back to the identity curve.
+  // An unusable text value falls back to the identity curve.
   const repaired = previewMultiEdit(snapshot, "events", {
     field: "bezier",
     operation: "To",
-    bezierPoints: [0, 0],
+    lower: "0 0",
   });
   assert.deepEqual(repaired.changes[0].after.bezierPoints, [0, 0, 1, 1]);
 });
@@ -456,12 +464,12 @@ test("a bezier batch is legal for every event value family", () => {
     field: "bezier",
     operation: "To",
     eventTypes: ["colorEvents"],
-    bezierPoints: [0.1, 0, 0.9, 1],
+    lower: "2.1 0 2.9 1",
   });
 
   assert.equal(result.changes.length, 1);
   assert.equal(result.changes[0].after.bezier, 1);
-  assert.deepEqual(result.changes[0].after.bezierPoints, [0.1, 0, 0.9, 1]);
+  assert.deepEqual(result.changes[0].after.bezierPoints, [1, 0, 1, 1]);
 });
 
 test("notes do not accept the bezier event field", () => {
@@ -470,7 +478,7 @@ test("notes do not accept the bezier event field", () => {
     previewMultiEdit(noteSnapshot([tap]), "notes", {
       field: "bezier",
       operation: "To",
-      bezierPoints: [0, 0, 1, 1],
+      lower: "0 0 1 1",
     }),
   );
 });

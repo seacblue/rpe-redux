@@ -15,14 +15,8 @@ import {
   toBeat,
   type Beat,
 } from "../../global/chart/timing/beat.ts";
-import {
-  countScoringNotes,
-  DEFAULT_BEZIER_POINTS,
-  HOOK_TAIL_FIELD,
-  pinHookedEvent,
-} from "../../global/chart/chart.ts";
+import { countScoringNotes, HOOK_TAIL_FIELD, pinHookedEvent } from "../../global/chart/chart.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
-import { isBezierPoints } from "../../global/chart/chartValidation.ts";
 import { noteFields } from "../../global/chart/noteFields.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
@@ -32,7 +26,7 @@ import { eventFamilyForTypes, isEventFieldAllowed } from "./eventTargets.ts";
 import type { MultiEditKind } from "./parameters.ts";
 import type { SelectionSnapshot } from "../selection/snapshot.ts";
 import { batchOperation, beatDistribution, distribution, randomSource } from "./distribution.ts";
-import { EVENT_BEZIER_FIELD } from "./planVocabulary.ts";
+import { batchFieldDefinition } from "./planVocabulary.ts";
 import type {
   BatchItem,
   BatchEditOptions,
@@ -535,17 +529,6 @@ export function assemble(
   };
 }
 
-/**
- * The control points one Bézier batch writes.
- *
- * The panel sends points the curve editor already normalized. A missing or
- * unusable set falls back to the identity curve rather than writing a shape the
- * renderer cannot evaluate.
- */
-function batchBezierPoints(value: unknown): number[] {
-  return isBezierPoints(value) ? [...value] : [...DEFAULT_BEZIER_POINTS];
-}
-
 export function previewMultiEdit(
   snapshot: SelectionSnapshot,
   kind: MultiEditKind,
@@ -574,11 +557,9 @@ export function previewMultiEdit(
   }
   const operation = options.operation ?? "By";
   const random = randomSource(options.seed ?? 1);
-  // A curve is one value per event, not a distribution across the selection, so
-  // the field ignores the operation and every bound.
-  const bezierField = kind === "events" && field === EVENT_BEZIER_FIELD;
-  const bezierPoints = bezierField ? batchBezierPoints(options.bezierPoints) : null;
-  const modifier = bezierField
+  const strategy = batchFieldDefinition(kind, field)?.value;
+  const fieldValue = strategy?.parse ? strategy.parse(options.lower) : options.lower;
+  const modifier = strategy?.apply
     ? null
     : field === "hitSound" || (kind === "notes" && noteFields.findByField(field) !== null)
       ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
@@ -644,13 +625,13 @@ export function previewMultiEdit(
         copy: false,
       };
       const noteField = kind === "notes" ? noteFields.findByField(field) : null;
-      const fieldOperation = noteField?.kind === "select" ? "To" : operation;
-      if (field === "hitSound" && operation !== "To") {
+      const fieldOperation =
+        strategy?.operations?.length === 1 ? strategy.operations[0] : operation;
+      if (field === "hitSound" && !strategy?.operations?.includes(operation)) {
         throw new Error(t("editor.commands.multiEdit.error.hitSoundOperation"));
       }
-      if (bezierPoints) {
-        after.bezier = 1;
-        after.bezierPoints = [...bezierPoints];
+      if (strategy?.apply) {
+        strategy.apply(after, fieldValue);
       } else if (field === "hitSound" || noteField?.kind === "select") {
         if (noteField) {
           const value = String(options.lower || "");

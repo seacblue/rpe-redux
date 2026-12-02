@@ -5,42 +5,116 @@ import type { LineEventValue } from "../../global/chart/chart.ts";
 import type { BatchParameters, MultiEditKind } from "./parameters.ts";
 import type { SelectionEditResult } from "../selection/edits.ts";
 import { noteFields } from "../../global/chart/noteFields.ts";
+import {
+  formatBezierPoints,
+  IDENTITY_BEZIER_POINTS,
+  parseBezierPointText,
+} from "../../utils/bezierPointText.ts";
 
-type BatchVocabularyEntry = readonly [string, MessageKey];
+/** An editor input supplied by a batch field value. */
+export type BatchFieldInput = "bezier";
 
 /**
- * The event batch field that writes cubic Bézier control points.
+ * Field-local behavior for the value a batch field edits.
  *
- * Control points are one whole curve, so the field has no distribution and only
- * the `To` operation applies.
+ * `parse` owns input sanity and normalization. `apply` owns the chart write, so
+ * the planner does not need to recognize a field's storage shape.
  */
-export const EVENT_BEZIER_FIELD = "bezier";
+export interface BatchFieldValue {
+  input?: BatchFieldInput;
+  operations?: readonly string[];
+  parse?: (value: unknown) => unknown;
+  format?: (value: unknown) => string;
+  apply?: (item: BatchItem, value: unknown) => void;
+}
 
-export const NOTE_BATCH_FIELDS: readonly BatchVocabularyEntry[] = [
-  ["x", "editor.commands.multiEdit.channel.x"],
-  ["speed", "editor.commands.multiEdit.channel.speed"],
-  ["size", "editor.commands.multiEdit.channel.size"],
-  ["yOffset", "editor.commands.multiEdit.channel.yOffset"],
-  ["visibleTime", "editor.commands.multiEdit.channel.visibleTime"],
-  ["alpha", "editor.commands.multiEdit.channel.alpha"],
-  ["t1", "editor.commands.multiEdit.channel.t1"],
-  ["t2", "editor.commands.multiEdit.channel.t2"],
-  ["line", "editor.commands.multiEdit.channel.line"],
-  ["hitSound", "editor.commands.multiEdit.channel.hitSound"],
-  ["judgeArea", "editor.commands.multiEdit.channel.judgeArea"],
-  ["red", "editor.commands.multiEdit.channel.red"],
-  ["green", "editor.commands.multiEdit.channel.green"],
-  ["blue", "editor.commands.multiEdit.channel.blue"],
+/** The shared declaration shape for note and event batch fields. */
+export interface BatchFieldDefinition {
+  key: string;
+  label: string;
+  value: BatchFieldValue;
+}
+
+const EMPTY_BATCH_FIELD_VALUE: BatchFieldValue = Object.freeze({});
+
+/** Create one field declaration with the shared value contract. */
+function defineBatchField(
+  key: string,
+  label: MessageKey | string,
+  value: BatchFieldValue = EMPTY_BATCH_FIELD_VALUE,
+): BatchFieldDefinition {
+  return { key, label, value };
+}
+
+/** Parse one curve value into the chart-safe control-point array. */
+function parseBezierBatchValue(value: unknown): number[] {
+  const parsed = typeof value === "string" ? parseBezierPointText(value) : null;
+  return parsed?.valid ? parsed.points : [...IDENTITY_BEZIER_POINTS];
+}
+
+/** Format one editor value through the field's shared text contract. */
+function formatBezierBatchValue(value: unknown): string {
+  return formatBezierPoints(Array.isArray(value) ? (value as number[]) : []);
+}
+
+/** Apply one parsed curve value to an event without exposing its storage shape. */
+function applyBezierBatchValue(item: BatchItem, value: unknown): void {
+  const points = Array.isArray(value) ? value : IDENTITY_BEZIER_POINTS;
+  item.bezier = 1;
+  item.bezierPoints = [...points];
+}
+
+/** Return the event field entry that owns one field's optional strategy. */
+export function eventBatchField(field: string): BatchFieldDefinition | null {
+  return EVENT_BATCH_FIELDS.find((entry) => entry.key === field) ?? null;
+}
+
+/** Return the note field entry that owns one field's value contract. */
+export function noteBatchField(field: string): BatchFieldDefinition | null {
+  return noteBatchFields().find((entry) => entry.key === field) ?? null;
+}
+
+/** Resolve one field through the shared note/event batch vocabulary. */
+export function batchFieldDefinition(
+  kind: MultiEditKind,
+  field: string,
+): BatchFieldDefinition | null {
+  return kind === "events" ? eventBatchField(field) : noteBatchField(field);
+}
+
+export const NOTE_BATCH_FIELDS: readonly BatchFieldDefinition[] = [
+  defineBatchField("x", "editor.commands.multiEdit.channel.x"),
+  defineBatchField("speed", "editor.commands.multiEdit.channel.speed"),
+  defineBatchField("size", "editor.commands.multiEdit.channel.size"),
+  defineBatchField("yOffset", "editor.commands.multiEdit.channel.yOffset"),
+  defineBatchField("visibleTime", "editor.commands.multiEdit.channel.visibleTime"),
+  defineBatchField("alpha", "editor.commands.multiEdit.channel.alpha"),
+  defineBatchField("t1", "editor.commands.multiEdit.channel.t1"),
+  defineBatchField("t2", "editor.commands.multiEdit.channel.t2"),
+  defineBatchField("line", "editor.commands.multiEdit.channel.line"),
+  defineBatchField("hitSound", "editor.commands.multiEdit.channel.hitSound", {
+    operations: ["To"],
+  }),
+  defineBatchField("judgeArea", "editor.commands.multiEdit.channel.judgeArea"),
+  defineBatchField("red", "editor.commands.multiEdit.channel.red"),
+  defineBatchField("green", "editor.commands.multiEdit.channel.green"),
+  defineBatchField("blue", "editor.commands.multiEdit.channel.blue"),
 ];
 
 /** Return built-in and currently registered Extension note channels. */
-export function noteBatchFields(): readonly (readonly [string, string])[] {
+export function noteBatchFields(): readonly BatchFieldDefinition[] {
   return Object.freeze([
     ...NOTE_BATCH_FIELDS,
     ...noteFields
       .list()
       .filter((field) => field.batch !== false)
-      .map((field) => [field.field, field.label] as const),
+      .map((field) =>
+        defineBatchField(
+          field.field,
+          field.label,
+          field.kind === "select" ? { operations: ["To"] } : undefined,
+        ),
+      ),
   ]);
 }
 
@@ -54,26 +128,32 @@ export function noteBatchFields(): readonly (readonly [string, string])[] {
  */
 export function noteBatchFieldsFor(
   switches: Readonly<Record<string, boolean | undefined>>,
-): readonly (readonly [string, string])[] {
-  return noteBatchFields().filter(([key]) => switches[key] ?? true);
+): readonly BatchFieldDefinition[] {
+  return noteBatchFields().filter((entry) => switches[entry.key] ?? true);
 }
 
-export const EVENT_BATCH_FIELDS: readonly BatchVocabularyEntry[] = [
-  ["both", "editor.commands.multiEdit.eventField.both"],
-  ["start", "editor.commands.multiEdit.eventField.start"],
-  ["end", "editor.commands.multiEdit.eventField.end"],
-  ["red", "editor.commands.multiEdit.eventField.red"],
-  ["green", "editor.commands.multiEdit.eventField.green"],
-  ["blue", "editor.commands.multiEdit.eventField.blue"],
-  ["easing", "editor.commands.multiEdit.eventField.easing"],
-  [EVENT_BEZIER_FIELD, "editor.commands.multiEdit.eventField.bezier"],
-  ["t1", "editor.commands.multiEdit.eventField.t1"],
-  ["t2", "editor.commands.multiEdit.eventField.t2"],
-  ["line", "editor.commands.multiEdit.eventField.line"],
-  ["linkgroup", "editor.commands.multiEdit.eventField.linkgroup"],
+export const EVENT_BATCH_FIELDS: readonly BatchFieldDefinition[] = [
+  defineBatchField("both", "editor.commands.multiEdit.eventField.both"),
+  defineBatchField("start", "editor.commands.multiEdit.eventField.start"),
+  defineBatchField("end", "editor.commands.multiEdit.eventField.end"),
+  defineBatchField("red", "editor.commands.multiEdit.eventField.red"),
+  defineBatchField("green", "editor.commands.multiEdit.eventField.green"),
+  defineBatchField("blue", "editor.commands.multiEdit.eventField.blue"),
+  defineBatchField("easing", "editor.commands.multiEdit.eventField.easing"),
+  defineBatchField("bezier", "editor.commands.multiEdit.eventField.bezier", {
+    input: "bezier",
+    operations: ["To"],
+    parse: parseBezierBatchValue,
+    format: formatBezierBatchValue,
+    apply: applyBezierBatchValue,
+  }),
+  defineBatchField("t1", "editor.commands.multiEdit.eventField.t1"),
+  defineBatchField("t2", "editor.commands.multiEdit.eventField.t2"),
+  defineBatchField("line", "editor.commands.multiEdit.eventField.line"),
+  defineBatchField("linkgroup", "editor.commands.multiEdit.eventField.linkgroup"),
 ];
 
-export const BATCH_OPERATIONS: readonly BatchVocabularyEntry[] = [
+export const BATCH_OPERATIONS: readonly (readonly [string, MessageKey])[] = [
   ["By", "editor.commands.multiEdit.operation.by"],
   ["To", "editor.commands.multiEdit.operation.to"],
   ["Times", "editor.commands.multiEdit.operation.times"],

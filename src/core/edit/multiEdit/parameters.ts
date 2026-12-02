@@ -7,8 +7,6 @@
  */
 import { t } from "../../../i18n/index.ts";
 import { values } from "../../state/values.ts";
-import { DEFAULT_BEZIER_POINTS } from "../../global/chart/chart.ts";
-import { isBezierPoints } from "../../global/chart/chartValidation.ts";
 
 /** How many applied parameter sets the panel keeps, newest last. */
 export const MULTI_EDIT_HISTORY_LIMIT_KEY = "multi-edit-history-limit";
@@ -54,8 +52,6 @@ export type BatchParameters = {
   cycle: string;
   disturbance: string;
   seed: number;
-  /** Event curve control points the `bezier` field writes; notes ignore them. */
-  bezierPoints: number[];
   /** Event batch ordering mode; notes leave this absent. */
   eventApplicationMode?: string;
 };
@@ -134,7 +130,6 @@ export function defaultBatchParameters(kind: MultiEditKind): BatchParameters {
     cycle: "1",
     disturbance: "0",
     seed: 1,
-    bezierPoints: [...DEFAULT_BEZIER_POINTS],
     ...(kind === "events" ? { eventApplicationMode: "per-line" } : {}),
   };
 }
@@ -186,9 +181,6 @@ function parameters(kind: MultiEditKind, value: unknown): BatchParameters {
       if (isSeed(stored[key])) {
         result.seed = stored[key];
       }
-    } else if (key === "bezierPoints") {
-      const points = stored[key];
-      result.bezierPoints = isBezierPoints(points) ? [...points] : [...DEFAULT_BEZIER_POINTS];
     } else if (typeof stored[key] === "string" || typeof stored[key] === "number") {
       result[key] = stored[key];
     }

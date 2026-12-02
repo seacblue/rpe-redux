@@ -224,7 +224,7 @@ export class MultiEditPanel {
         ...(value as Partial<MultiEditFormValues>),
         mode: "edit" as const,
       };
-      if (kind === "events" && !EVENT_BATCH_FIELDS.some(([key]) => key === next.field)) {
+      if (kind === "events" && !EVENT_BATCH_FIELDS.some((entry) => entry.key === next.field)) {
         next.field = "both";
       }
       if (this.noiseActivationSelected && !["t1", "t2"].includes(next.field)) {

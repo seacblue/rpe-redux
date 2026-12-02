@@ -57,21 +57,16 @@ test("history is not restored from storage and can be cleared per chart", () => 
   assert.deepEqual(reopened.history, { notes: [], events: [] });
 });
 
-test("a stored bezier draft keeps four control points and repairs anything else", () => {
-  assert.deepEqual(defaultBatchParameters("events").bezierPoints, [0, 0, 1, 1]);
+test("a stored bezier draft keeps its text in the generic lower bound", () => {
+  assert.equal(defaultBatchParameters("events").lower, "0");
 
-  const stored = (bezierPoints) =>
+  const stored = (lower) =>
     storage(
       JSON.stringify({
-        drafts: { events: { ...defaultBatchParameters("events"), bezierPoints } },
+        drafts: { events: { ...defaultBatchParameters("events"), lower } },
       }),
     );
 
-  const kept = new MultiEditParameters(stored([0.2, 0, 0.8, 1.4]));
-  assert.deepEqual(kept.read("events").bezierPoints, [0.2, 0, 0.8, 1.4]);
-
-  for (const unusable of [[0, 0], [0, 0, "1", 1], null, 4]) {
-    const repaired = new MultiEditParameters(stored(unusable));
-    assert.deepEqual(repaired.read("events").bezierPoints, [0, 0, 1, 1]);
-  }
+  const kept = new MultiEditParameters(stored("0.2 0 0.8 1.4"));
+  assert.equal(kept.read("events").lower, "0.2 0 0.8 1.4");
 });

@@ -1,15 +1,12 @@
 /**
- * The text form of one Bézier control-point set.
+ * Parses and formats the text form of a cubic Bézier control-point set.
  *
- * The inspector edits `[x1, y1, x2, y2]` as one draft so a pasted RPE
- * control-point line can be copied and corrected as a whole. The parser scans
- * the draft for numbers in order: the first four are the control points and the
- * rest is ignored, which is what lets a paste carry separators or trailing
- * commentary. Each x is clamped into `[0, 1]` because the chart evaluates the
- * curve as a function of progress; y is any finite number, matching the
- * overshoot RPE authors.
+ * The editor stores batch values as text until a chart edit is planned. Keeping
+ * this small conversion module in core lets the form and the planner share the
+ * same sanity rules without making the batch parameter schema know about one
+ * particular chart field.
  */
-import { clamp01 } from "../../../core/utils/numbers.ts";
+import { clamp01 } from "./numbers.ts";
 
 /** Why a control-point draft does not describe a usable curve. */
 export type BezierPointTextIssue = "count" | "non-finite";
@@ -17,6 +14,9 @@ export type BezierPointTextIssue = "count" | "non-finite";
 /** The four control points a draft defines, or the reason it does not. */
 export type BezierPointTextResult =
   { valid: true; points: number[] } | { valid: false; issue: BezierPointTextIssue };
+
+/** The identity curve used when a text value cannot describe four points. */
+export const IDENTITY_BEZIER_POINTS = [0, 0, 1, 1] as const;
 
 /**
  * One decimal number, including a sign, a leading dot, and an exponent.

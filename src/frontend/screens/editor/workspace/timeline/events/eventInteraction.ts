@@ -5,6 +5,7 @@
 import type { TimelineEventInteractionReceiver } from "../drawing/timelineReceiver.ts";
 import {
   selectEventsInRectangle,
+  applyPointerSelection,
   timelineEmptyPanPress,
   timelineSweepEnabled,
 } from "../../../../../../core/edit/timeline/selection.ts";
@@ -546,18 +547,16 @@ export class EventInteraction implements EventInteractionHandle {
         );
         const wasSelected = selected.has(key);
         if (toggleSelection) {
-          if (wasSelected) {
-            selected.delete(key);
-          } else {
-            selected.add(key);
-          }
-        } else if (!selected.has(key)) {
-          selected.clear();
-          selected.add(key);
+          applyPointerSelection(selected, key, "toggle");
+        } else {
+          session.multiEventSelection.clear();
+          applyPointerSelection(selected, key, "replace");
         }
         session.multiEventSelection.set(rectangle.lineIndex ?? session.lineIndex, selected);
         if (rectangle.lineIndex === session.lineIndex) {
           session.eventSelection = new Set(selected);
+        } else {
+          session.eventSelection = new Set();
         }
         if (toggleSelection && wasSelected) {
           reconcileEventSelectionAnchor(session);
@@ -566,13 +565,9 @@ export class EventInteraction implements EventInteractionHandle {
         }
       } else {
         if (toggleSelection) {
-          if (session.eventSelection.has(key)) {
-            session.eventSelection.delete(key);
-          } else {
-            session.eventSelection.add(key);
-          }
-        } else if (!session.eventSelection.has(key)) {
-          session.eventSelection = new Set([key]);
+          applyPointerSelection(session.eventSelection, key, "toggle");
+        } else {
+          applyPointerSelection(session.eventSelection, key, "replace");
         }
         if (toggleSelection && !session.eventSelection.has(key)) {
           reconcileEventSelectionAnchor(session);

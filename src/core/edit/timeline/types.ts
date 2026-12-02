@@ -111,6 +111,8 @@ export interface MoveDrag extends DragCommon {
   kind: "move" | "startTime" | "endTime";
   anchor: number;
   originSeconds?: number;
+  /** A selected target to collapse to when the press ends without movement. */
+  clickSelection?: { lineIndex: number; index: number };
 }
 
 export interface PanDrag extends DragCommon {
