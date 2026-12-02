@@ -287,6 +287,14 @@ test("editor placement treats a connector crossing as a blocked lane", () => {
   );
 });
 
+test("editor connector keeps the minimum clearance from nearby steps", () => {
+  const node = { left: 100, top: 180, width: 120, height: 40 };
+  const card = { left: 244, top: 180, width: 180, height: 100 };
+  const nearStep = { left: 226, top: 188, width: 12, height: 24 };
+
+  assert.equal(connectorObstacleCount(node, card, [nearStep]), 1);
+});
+
 test("embedded editor placement returns surface coordinates at the active canvas scale", () => {
   const surface = { left: 100, top: 200, width: 1400, height: 800 };
   const viewport = { left: 0, top: 0, width: 900, height: 600 };
