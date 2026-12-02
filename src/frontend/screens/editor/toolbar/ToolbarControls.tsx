@@ -36,6 +36,10 @@ import { ExtensionPicker } from "./ExtensionPicker.tsx";
 import { NoiseRenderingToggle } from "./NoiseRenderingToggle.tsx";
 import { freeCameraState, toggleFreeCamera } from "../workspace/stage/freeCamera/freeCamera.ts";
 import { commitParentLine, isParentLineInput } from "./parentLineControls.ts";
+import {
+  preservePitchEnabled,
+  togglePreservePitch,
+} from "../../../chrome/transport/pitchPolicy.ts";
 
 /**
  * Register the editor's two toolbar rows.
@@ -199,6 +203,11 @@ const ROW_ONE: readonly ToolbarEntry[] = [
     className: "rate-field",
     icon: "rate",
     tipTitle: "chrome.time.rate",
+    iconAction: {
+      label: "chrome.time.rate",
+      checked: preservePitchEnabled,
+      run: togglePreservePitch,
+    },
     value: "editor.rate",
     options: () => PLAYBACK_RATES,
     commit: (value) => editorRate.set(value),

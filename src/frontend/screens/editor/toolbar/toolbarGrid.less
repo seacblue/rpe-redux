@@ -42,45 +42,9 @@
     justify-content: center;
   }
 
-  // A field that carries a glyph spends its first cell on the glyph: the glyph
-  // sits in that cell and the box starts where the cell ends. The two then fill
-  // the label's declared cells exactly, which is why this label is packed from
-  // the left — there is no slack left for centring to distribute.
-  .redux-toolbar-line label:has(> .redux-icon) {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 0;
-  }
-
-  .redux-toolbar-line label:has(> .redux-icon) > .redux-icon {
-    flex: none;
-    margin-inline: calc((var(--tool-cell) - var(--tool-icon)) / 2 - var(--tool-icon-shift))
-      calc((var(--tool-cell) - var(--tool-icon)) / 2 + var(--tool-icon-shift));
-  }
-
-  // A field's tooltip target is the glyph's whole cell, not the 16px mask. The
-  // padding keeps the glyph at the same optical position as the direct-icon rule.
-  .redux-toolbar-line label:has(> .toolbar-field-icon) {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 0;
-  }
-
-  .redux-toolbar-line .toolbar-field-icon {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: var(--tool-cell);
-    height: 100%;
-    padding-right: 0;
-  }
-
   .redux-toolbar-line .toolbar-field-icon-button {
     box-sizing: border-box;
+    --cells: 1;
     width: var(--tool-cell);
     min-width: var(--tool-cell);
     height: var(--tool-cell);
@@ -121,6 +85,13 @@
   }
 
   .toolbar-field-preview-ratio {
+    --cells: 2;
+  }
+
+  // A select with a toggle in front keeps the same spacing as the other
+  // icon-action field groups; the field label owns the value cells, while the
+  // wrapper owns the icon cell.
+  .toolbar-field-with-icon > label {
     --cells: 2;
   }
 

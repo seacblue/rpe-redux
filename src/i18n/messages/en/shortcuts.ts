@@ -66,6 +66,7 @@ export default {
   "shortcuts.editor.stopPlaybackRestore": "Stop playback and return to the start",
   "shortcuts.editor.stopPlaybackStay": "Stop playback and stay",
   "shortcuts.editor.replayPlayback": "Replay from the beginning",
+  "shortcuts.editor.togglePitch": "Playback speed",
   "shortcuts.editor.toggleSnapX": "Toggle horizontal grid",
   "shortcuts.editor.toggleSnapY": "Toggle vertical grid",
   "shortcuts.editor.lastBeat": "Back one line",

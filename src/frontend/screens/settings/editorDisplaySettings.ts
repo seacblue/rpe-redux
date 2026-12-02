@@ -185,12 +185,9 @@ const contributedFlag = (key: string): boolean => {
   }
   return settingsRegistry.definition(key)?.default === true;
 };
-/** A contributed string, falling back to the schema default and then empty text. */
-const contributedString = (key: string): string => stored(key) ?? schemaDefault(key) ?? "";
-
-/** Map a stored pitch value to the playback policy it selects. */
-function pitchStrategy(raw: string): "preserve" | "resample" {
-  return raw === "false" || raw === "resample" ? "resample" : "preserve";
+/** Map the persisted pitch toggle to the playback policy it selects. */
+function pitchStrategy(enabled: boolean): "preserve" | "resample" {
+  return enabled ? "preserve" : "resample";
 }
 
 /** Parse a stored hexadecimal colour into RGB(A) channels, or null when malformed. */
@@ -239,7 +236,7 @@ export function readEditorDisplaySettings() {
   return {
     refreshRate: readEditorRefreshRate(),
     volume: contributedNumber("volume"),
-    pitchStrategy: pitchStrategy(contributedString("preserve-pitch")),
+    pitchStrategy: pitchStrategy(contributedFlag("preserve-pitch")),
     sounds,
     analysis: {
       // These three are contributed schema rows in the audio category; they are
