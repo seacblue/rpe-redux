@@ -685,13 +685,7 @@ function checkEntityId(
     return [];
   }
   const expected = object === "lines" ? "line" : object === "notes" ? "note" : "event";
-  // UUIDs are persisted and supplied by hosts as plain strings. Bindings carry
-  // the stronger entityId type, while a literal string remains a valid runtime
-  // UUID input for backwards-compatible CRUD calls.
-  if (
-    (typed.type.kind === "entityId" && typed.type.entity === expected) ||
-    (typed.type.kind === "primitive" && typed.type.name === "string")
-  ) {
+  if (typed.type.kind === "entityId" && typed.type.entity === expected) {
     return [];
   }
   return [

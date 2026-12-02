@@ -43,9 +43,16 @@ export class StepProgramRefused extends Error {
 export type StepTextResolver = (text: ExtensionText) => string;
 
 const literal = (
-  literalKind: "number" | "string" | "boolean" | "beat" | "numberList",
+  literalKind: "number" | "string" | "boolean" | "beat" | "numberList" | "entityId",
   value: number | string | boolean | readonly number[],
-): Expression => ({ kind: "literal", literalKind, value, range: SYNTHETIC_RANGE });
+  entity?: "line" | "note" | "event",
+): Expression => ({
+  kind: "literal",
+  literalKind,
+  value,
+  ...(entity ? { entity } : {}),
+  range: SYNTHETIC_RANGE,
+});
 
 const identifier = (name: string): Expression => ({
   kind: "identifier",
@@ -141,6 +148,17 @@ export function expressionOf(
     case "variable":
     case "identifier":
       return identifier(String(record.name));
+    case "entityId": {
+      const entity = record.entity;
+      if (entity !== "lines" && entity !== "notes" && entity !== "events") {
+        throw new StepProgramRefused("entityId", "the entity family is required");
+      }
+      return literal(
+        "entityId",
+        String(record.value ?? ""),
+        entity === "lines" ? "line" : entity === "notes" ? "note" : "event",
+      );
+    }
     case "binding":
       return identifier(String(record.name));
     case "object":
@@ -537,6 +555,14 @@ function countedArray(expression: Expression): StepCondition | undefined {
 function valueOf(expression: Expression): StepAssignmentValue {
   switch (expression.kind) {
     case "literal":
+      if (expression.literalKind === "entityId") {
+        const entity = expression.entity;
+        return {
+          kind: "entityId",
+          entity: entity === "line" ? "lines" : entity === "note" ? "notes" : "events",
+          value: String(expression.value),
+        };
+      }
       return literalValueOf(expression.literalKind, expression.value);
     case "parameter":
       return { expression: expression.name };

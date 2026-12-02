@@ -111,6 +111,7 @@ test("sampling an event's starting value requires chart read as well as write", 
 
 test("judge-line CRUD uses the transaction line surface and keeps updates single-field", () => {
   const session = new EditorSession(createChart());
+  const originalLineName = session.chart.judgeLineList[0].Name;
   const created = planSteps(session, [
     {
       op: "create",
@@ -122,23 +123,24 @@ test("judge-line CRUD uses the transaction line surface and keeps updates single
   assert.equal(created.ok, true, created.reason);
   assert.equal(created.plan.chart.judgeLineList?.at(-1)?.Name, "Added line");
 
-  const existing = session.chart.judgeLineList[0].id;
-  const updated = planSteps(session, [
+  const updatedAndDeleted = planSteps(session, [
+    {
+      op: "create",
+      object: "lines",
+      binding: "createdLine",
+      fields: [{ field: "Name", value: "Temporary line" }],
+    },
     {
       op: "update",
       object: "lines",
-      id: existing,
+      id: { kind: "identifier", name: "createdLine" },
       fields: [{ field: "Name", value: "Renamed line" }],
     },
+    { op: "delete", object: "lines", id: { kind: "identifier", name: "createdLine" } },
   ]);
-  assert.equal(updated.ok, true, updated.reason);
-  assert.equal(updated.plan.chart.judgeLineList?.[0]?.Name, "Renamed line");
-
-  session.chart.judgeLineList.push(createLine("Second line"));
-  const deleted = planSteps(session, [{ op: "delete", object: "lines", id: existing }]);
-  assert.equal(deleted.ok, true, deleted.reason);
-  assert.equal(deleted.plan.chart.judgeLineList?.length, 1);
-  assert.equal(deleted.plan.chart.judgeLineList?.[0]?.Name, "Second line");
+  assert.equal(updatedAndDeleted.ok, true, updatedAndDeleted.reason);
+  assert.equal(updatedAndDeleted.plan.chart.judgeLineList?.length, 1);
+  assert.equal(updatedAndDeleted.plan.chart.judgeLineList?.[0]?.Name, originalLineName);
 });
 
 test("color and opacity action drafts preserve the event value representation", () => {

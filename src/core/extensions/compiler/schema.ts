@@ -17,7 +17,7 @@ import {
   NOTE_PROPERTIES,
   type PropertyEntry,
 } from "./catalog.ts";
-import { BOOLEAN, NUMBER, STRING, type Type } from "./types.ts";
+import { BOOLEAN, NUMBER, STRING, entityId, type Type } from "./types.ts";
 
 /** A slot that says which object an insert belongs to instead of patching it. */
 export type AddressSlot = "line" | "eventType" | "layer";
@@ -106,7 +106,7 @@ function schemaOf(object: MutableObjectName): readonly SchemaField[] {
       ),
     );
   }
-  const line = address("lineId", "line", STRING, true);
+  const line = address("lineId", "line", entityId("line"), true);
   if (object === "notes") {
     const fields = NOTE_PROPERTIES.filter((entry) => entry.writeType !== undefined).map((entry) =>
       patch(entry, REQUIRED_NOTE_FIELDS.has(entry.name)),

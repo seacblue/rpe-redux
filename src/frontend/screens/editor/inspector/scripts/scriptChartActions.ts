@@ -143,7 +143,10 @@ export function chartActionStep(draft: ChartActionDraft, tempo: TempoMap): Chart
     object: "events",
     binding: `created_${eventType}`,
     fields: [
-      { field: "lineId", value: draft.lineId },
+      {
+        field: "lineId",
+        value: { kind: "entityId", entity: "lines", value: draft.lineId },
+      },
       { field: "eventType", value: eventType },
       { field: "startTime", value: chartActionBeatAt(tempo, draft.start) },
       { field: "endTime", value: chartActionBeatAt(tempo, draft.start + draft.duration) },

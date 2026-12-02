@@ -25,7 +25,7 @@ export interface SourceRange {
 export const SYNTHETIC_RANGE: SourceRange = Object.freeze({ start: 0, end: 0 });
 
 /** The primitive literal spellings the parser produces. */
-export type LiteralKind = "number" | "string" | "boolean" | "beat" | "numberList";
+export type LiteralKind = "number" | "string" | "boolean" | "beat" | "numberList" | "entityId";
 
 /** A literal value. Beat literals are stored in their canonical triple form. */
 export type LiteralValue = number | string | boolean | readonly number[];
@@ -35,6 +35,8 @@ export interface LiteralExpression {
   readonly kind: "literal";
   readonly literalKind: LiteralKind;
   readonly value: LiteralValue;
+  /** Entity family carried by an entityId literal. */
+  readonly entity?: "line" | "note" | "event";
   readonly range: SourceRange;
 }
 

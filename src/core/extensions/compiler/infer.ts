@@ -23,6 +23,7 @@ import {
   BEAT,
   BOOLEAN,
   describeType,
+  entityId,
   ERROR_TYPE,
   joinTypes,
   NUMBER,
@@ -151,6 +152,8 @@ function literalType(expression: Extract<Expression, { kind: "literal" }>): Type
       return BEAT;
     case "numberList":
       return { kind: "array", element: NUMBER };
+    case "entityId":
+      return expression.entity ? entityId(expression.entity) : ERROR_TYPE;
   }
 }
 
@@ -735,14 +738,6 @@ function bindingOfReceiver(context: InferenceContext, receiver: Expression): Bin
   return found && found.binding.bindTo !== "parameter" ? found.binding : undefined;
 }
 
-/** Treat opaque UUID handles as strings at the host seam while preserving entity typing in scope. */
-function uuidStringCompatible(expected: Type, actual: Type): boolean {
-  return (
-    (expected.kind === "primitive" && expected.name === "string" && actual.kind === "entityId") ||
-    (expected.kind === "entityId" && actual.kind === "primitive" && actual.name === "string")
-  );
-}
-
 /** Report whether `actual` may be written into a slot that accepts `writeType` plus `accepts`. */
 export function satisfiesWrite(writeType: Type, accepts: readonly Type[], actual: Type): boolean {
   if (actual.kind === "unknown") {
@@ -751,12 +746,10 @@ export function satisfiesWrite(writeType: Type, accepts: readonly Type[], actual
   if (actual.kind === "error") {
     return false;
   }
-  if (sameType(writeType, actual) || uuidStringCompatible(writeType, actual)) {
+  if (sameType(writeType, actual)) {
     return true;
   }
-  return accepts.some(
-    (candidate) => sameType(candidate, actual) || uuidStringCompatible(candidate, actual),
-  );
+  return accepts.some((candidate) => sameType(candidate, actual));
 }
 
 /** Return whether a name is currently declared as a variable in some visible scope. */

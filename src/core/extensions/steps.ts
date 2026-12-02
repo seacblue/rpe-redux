@@ -50,6 +50,13 @@ export type StepValue =
   | readonly StepValue[]
   | StepRecord;
 
+/** A host-supplied UUID whose entity family is fixed at compile time. */
+export interface StepEntityIdExpression {
+  readonly kind: "entityId";
+  readonly entity: "lines" | "notes" | "events";
+  readonly value: string;
+}
+
 /** A loop binding that can be used as an expression receiver. */
 export interface StepBindingExpression {
   readonly kind: "binding";
@@ -201,6 +208,7 @@ export interface StepVariableExpression {
 /** The non-evaluating expression vocabulary accepted by an assignment step. */
 export type StepExpression =
   | StepBindingExpression
+  | StepEntityIdExpression
   | StepObjectExpression
   | StepMetadataExpression
   | StepSelectionExpression
