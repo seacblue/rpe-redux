@@ -13,15 +13,15 @@ import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
-  StepValueType,
 } from "../../../../../core/extensions/steps.ts";
+import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
+import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { BeatField } from "../beat/BeatField.tsx";
-import { ExpressionEditor as ExpressionComposer } from "./ExpressionEditor.tsx";
-import { fieldPathPart } from "./scriptExpressionEditorModel.ts";
-import type { BindingInfo, ExpressionPath, Variable } from "./scriptEditorTypes.ts";
+
 import { NoteTypeSelect } from "./scriptNodeEditorFields.tsx";
+import type { Variable } from "./scriptEditorTypes.ts";
 
 /** Return whether a step adds, patches, or removes one chart object. */
 export function isObjectOperation(
@@ -56,29 +56,87 @@ function defaultObjectFieldValue(field: string): StepAssignmentValue {
   return 0;
 }
 
+/** Edit one schema value without exposing the underlying expression tree. */
+function SchemaValueEditor({
+  field,
+  value,
+  readOnly,
+  onChange,
+}: {
+  field: string;
+  value: StepAssignmentValue;
+  readOnly: boolean;
+  onChange(value: StepAssignmentValue): void;
+}) {
+  if (field === "isFake" || field === "rotateWithFather" || field === "isGif") {
+    return (
+      <Select
+        value={String(value === true)}
+        disabled={readOnly}
+        onChange={(event) => onChange(event.currentTarget.value === "true")}
+      >
+        <option value="false">{value === true ? "False" : "False"}</option>
+        <option value="true">True</option>
+      </Select>
+    );
+  }
+  if (field === "color") {
+    return (
+      <ColorField
+        value={typeof value === "string" ? value : "#FFFFFF"}
+        disabled={readOnly}
+        allowAlpha
+        onChange={(next) => onChange(next.toUpperCase())}
+      />
+    );
+  }
+  if (field === "startTime" || field === "endTime") {
+    return (
+      <BeatField
+        value={(isBeat(value) ? value : [0, 0, 1]) as Beat}
+        disabled={readOnly}
+        preservePartsOnBlur
+        dataField={field}
+        onCommit={onChange}
+      />
+    );
+  }
+  if (field === "type") {
+    return <NoteTypeSelect value={value} readOnly={readOnly} onChange={onChange} />;
+  }
+  if (field === "eventType") {
+    return (
+      <Select value={String(value)} disabled={readOnly} onChange={(event) => onChange(event.currentTarget.value)}>
+        {EVENT_TRACKS.map((eventType) => (
+          <option value={eventType} key={eventType}>{eventType}</option>
+        ))}
+      </Select>
+    );
+  }
+  const numeric = typeof value === "number" || ["positionX", "above", "speed", "size", "yOffset", "visibleTime", "alpha", "layer", "easingType", "easingLeft", "easingRight", "linkgroup"].includes(field);
+  return (
+    <Input
+      type={numeric ? "number" : "text"}
+      value={String(value ?? "")}
+      disabled={readOnly}
+      onChange={(event) => onChange(numeric ? Number(event.currentTarget.value) : event.currentTarget.value)}
+    />
+  );
+}
+
 /** Edit one create, update, or delete operation and its schema-backed fields. */
 export function ObjectOperationEditor({
   step,
   readOnly,
-  bindings = [],
-  variables = [],
-  variableTypes = new Map(),
   targetCandidates = [],
-  onExpressionFocus,
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "create" | "update" | "delete" }>;
   readOnly: boolean;
-  bindings?: readonly BindingInfo[];
-  variables?: readonly string[];
-  variableTypes?: ReadonlyMap<string, StepValueType>;
   targetCandidates?: readonly EntityTargetCandidate[];
-  onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: Extract<ExtensionScriptStep, { op: "create" | "update" | "delete" }>): void;
 }) {
   const { t, tRaw } = useTranslation();
-  const variable: Variable =
-    step.object === "lines" ? "line" : step.object === "events" ? "event" : "note";
   const schema = (
     step.op === "delete"
       ? []
@@ -249,58 +307,12 @@ export function ObjectOperationEditor({
                       ),
                     )}
                   </Select>
-                  {step.object === "notes" && entry.field === "type" ? (
-                    <NoteTypeSelect
-                      value={entry.value}
-                      readOnly={readOnly}
-                      onChange={(value) => {
-                        const fields = [...step.fields];
-                        fields[index] = { field: entry.field, value };
-                        onChange({ ...step, fields });
-                      }}
-                    />
-                  ) : step.object === "events" && entry.field === "eventType" ? (
-                    <Select
-                      value={String(entry.value)}
-                      disabled={readOnly}
-                      onChange={(event) => updateField(index, event.currentTarget.value)}
-                    >
-                      {!EVENT_TRACKS.includes(
-                        String(entry.value) as (typeof EVENT_TRACKS)[number],
-                      ) && <option value={String(entry.value)}>{String(entry.value)}</option>}
-                      {EVENT_TRACKS.map((eventType) => (
-                        <option value={eventType} key={eventType}>
-                          {eventType}
-                        </option>
-                      ))}
-                    </Select>
-                  ) : (entry.field === "startTime" || entry.field === "endTime") &&
-                    isBeat(entry.value) ? (
-                    <BeatField
-                      value={entry.value as Beat}
-                      disabled={readOnly}
-                      preservePartsOnBlur
-                      dataField={entry.field}
-                      onCommit={(value) => updateField(index, value)}
-                    />
-                  ) : (
-                    <ExpressionComposer
-                      value={entry.value}
-                      variable={variable}
-                      bindings={bindings}
-                      variables={variables}
-                      variableTypes={variableTypes}
-                      readOnly={readOnly}
-                      allowRemove
-                      onChange={(value) => {
-                        const fields = [...step.fields];
-                        fields[index] = { field: entry.field, value };
-                        onChange({ ...step, fields });
-                      }}
-                      expressionPath={[fieldPathPart(index), "value"]}
-                      onFocus={onExpressionFocus}
-                    />
-                  )}
+                  <SchemaValueEditor
+                    field={entry.field}
+                    value={entry.value}
+                    readOnly={readOnly}
+                    onChange={(value) => updateField(index, value)}
+                  />
                 </div>
               </div>
             ),

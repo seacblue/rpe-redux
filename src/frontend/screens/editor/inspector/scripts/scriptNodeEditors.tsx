@@ -765,12 +765,8 @@ export function StepEditorSurface({
             {isObjectOperation(draft) && (
               <ObjectOperationEditor
                 step={draft}
-                bindings={bindings}
-                variables={variables}
-                variableTypes={variableTypes}
                 targetCandidates={targetCandidates}
                 readOnly={false}
-                onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}
               />
             )}
