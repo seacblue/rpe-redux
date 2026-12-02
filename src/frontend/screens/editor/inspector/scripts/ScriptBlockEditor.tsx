@@ -215,6 +215,7 @@ export function ScriptBlockEditor({
   const canvasTransformRef = useRef(canvasTransform);
   const lastRevealedKeyRef = useRef<string | null>(null);
   const initialCanvasFittedRef = useRef(false);
+  const initialCanvasFittedStepsRef = useRef(steps);
   canvasTransformRef.current = canvasTransform;
   const clearDragFlip = useCallback(() => {
     for (const element of dragFlipElementsRef.current) {
@@ -225,6 +226,10 @@ export function ScriptBlockEditor({
     dragFlipElementsRef.current = [];
   }, []);
   useLayoutEffect(() => {
+    if (initialCanvasFittedStepsRef.current !== steps) {
+      initialCanvasFittedStepsRef.current = steps;
+      initialCanvasFittedRef.current = false;
+    }
     if (initialCanvasFittedRef.current) {
       return;
     }
@@ -272,7 +277,7 @@ export function ScriptBlockEditor({
       setCanvasTransform(nextTransform);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [steps]);
   const captureDragLayout = useCallback(() => {
     const surface = flowSurfaceRef.current;
     if (!surface) {
@@ -379,7 +384,9 @@ export function ScriptBlockEditor({
       return null;
     }
   }, [workingSteps]);
-  const activeCompilerRecord = currentStep ? compilerResult?.statements.get(currentStep) : undefined;
+  const activeCompilerRecord = currentStep
+    ? compilerResult?.statements.get(currentStep)
+    : undefined;
   const targetCandidates =
     currentStep?.op === "update" || currentStep?.op === "delete"
       ? entityTargetCandidates(activeCompilerRecord, entityNameForObject(currentStep.object))
@@ -501,6 +508,9 @@ export function ScriptBlockEditor({
               obstacleRects,
             )
           : preferred;
+        if (!card) {
+          frame = window.requestAnimationFrame(positionCard);
+        }
         setEditorPosition((current) =>
           current &&
           !current.detached &&
@@ -1382,7 +1392,7 @@ export function ScriptBlockEditor({
       variableNames={variableNames}
       variableTypes={editorScope?.variableTypes ?? new Map()}
       targetCandidates={targetCandidates}
-       validObjectIds={validObjectIds}
+      validObjectIds={validObjectIds}
       connectorPath={connectorPath}
       dragGhostStep={dragGhostStep}
       dragGhostWidth={dragGhostWidth}

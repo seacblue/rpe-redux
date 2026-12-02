@@ -165,7 +165,7 @@ export function ScriptWorkbenchCanvas({
               <path d={connectorPath} pathLength={1} />
             </svg>
           )}
-          {currentStep && (
+          {currentStep && editorPosition && (
             <StepEditorSurface
               key={editorKey}
               step={currentStep}
@@ -174,7 +174,7 @@ export function ScriptWorkbenchCanvas({
               variables={variableNames}
               variableTypes={variableTypes}
               targetCandidates={targetCandidates}
-               validObjectIds={validObjectIds}
+              validObjectIds={validObjectIds}
               position={
                 editorPosition ?? {
                   x: 16,
