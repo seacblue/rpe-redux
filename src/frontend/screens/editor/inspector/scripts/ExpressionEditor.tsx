@@ -70,6 +70,7 @@ export function ExpressionEditor({
   onFocus,
   mode = "value",
   floating,
+  advanced = false,
 }: {
   value: ExpressionDraftValue;
   variable: Variable;
@@ -83,6 +84,8 @@ export function ExpressionEditor({
   onChange(value: ExpressionDraftValue): void;
   onFocus?: (path: ExpressionPath) => void;
   mode?: ExpressionEditorMode;
+  /** Keep the raw expression popup hidden in the schema-driven script editor. */
+  advanced?: boolean;
   /** Open with a separate draft and apply it back to the field on confirmation. */
   floating?: {
     readonly label: string;
@@ -477,19 +480,21 @@ export function ExpressionEditor({
             onMove={moveSelected}
           />
         )}
-        <IconButton
-          ref={triggerRef}
-          className="reduxScriptExpressionFxButton"
-          icon="bezier"
-          label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
-          size="small"
-          variant="plain"
-          active={fxOpen}
-          aria-expanded={fxOpen}
-          aria-haspopup="dialog"
-          aria-label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
-          onClick={toggleFx}
-        />
+        {advanced && (
+          <IconButton
+            ref={triggerRef}
+            className="reduxScriptExpressionFxButton"
+            icon="bezier"
+            label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
+            size="small"
+            variant="plain"
+            active={fxOpen}
+            aria-expanded={fxOpen}
+            aria-haspopup="dialog"
+            aria-label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
+            onClick={toggleFx}
+          />
+        )}
       </div>
       {fxWindow}
     </div>
