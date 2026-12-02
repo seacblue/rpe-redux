@@ -605,8 +605,7 @@ export function ScriptBlockEditor({
         width: contentRect.width / currentScale,
         height: contentRect.height / currentScale,
       };
-      const sideBySideWorldWidth =
-        nodeRect.width / currentScale + card.offsetWidth + 24 / currentScale;
+      const sideBySideWorldWidth = (nodeRect.width + card.offsetWidth + 24) / currentScale;
       const sideBySideScale = (viewportRect.width - 32) / sideBySideWorldWidth;
       const targetScale = Math.min(
         currentScale,
