@@ -203,6 +203,25 @@ export class SmokeRunner {
     return this.client.command(method, params);
   }
 
+  /** Refresh the mounted WebView and wait until the public editor surface returns. */
+  async reload() {
+    await this.command("Page.reload", { ignoreCache: false });
+    const deadline = Date.now() + this.timeoutMs;
+    await this.waitFor(
+      "window.redux after refresh",
+      () => this.evaluate("Boolean(globalThis.window?.redux)"),
+      deadline,
+    );
+    await this.waitFor(
+      "editor surface after refresh",
+      () =>
+        this.evaluate(
+          "Boolean(document.querySelector('.redux-app-shell #stage #realtime-preview') && document.querySelector('.redux-app-shell #notes') && document.querySelector('.redux-app-shell #events'))",
+        ),
+      deadline,
+    );
+  }
+
   async callApi(expression) {
     return this.evaluate(`(async () => {
       const redux = globalThis.window?.redux;
