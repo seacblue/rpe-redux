@@ -858,15 +858,23 @@ export function ScriptBlockEditor({
       cardHeight,
       obstacles,
     );
+    // Fit around the position that survived obstacle and connector checks.
+    // The preferred right-hand lane must not drive the camera after the card moves.
+    const positionedClient = {
+      left: surfaceRect.left + position.x * scale,
+      top: surfaceRect.top + position.y * scale,
+      width: preferredClient.width,
+      height: preferredClient.height,
+    };
     const content = {
-      left: Math.min(nodeRect.left, preferredClient.left),
-      top: Math.min(nodeRect.top, preferredClient.top),
+      left: Math.min(nodeRect.left, positionedClient.left),
+      top: Math.min(nodeRect.top, positionedClient.top),
       width:
-        Math.max(nodeRect.right, preferredClient.left + preferredClient.width) -
-        Math.min(nodeRect.left, preferredClient.left),
+        Math.max(nodeRect.right, positionedClient.left + positionedClient.width) -
+        Math.min(nodeRect.left, positionedClient.left),
       height:
-        Math.max(nodeRect.bottom, preferredClient.top + preferredClient.height) -
-        Math.min(nodeRect.top, preferredClient.top),
+        Math.max(nodeRect.bottom, positionedClient.top + positionedClient.height) -
+        Math.min(nodeRect.top, positionedClient.top),
     };
     const nextTransform = fitFlowContentToViewport(
       viewportRect,
