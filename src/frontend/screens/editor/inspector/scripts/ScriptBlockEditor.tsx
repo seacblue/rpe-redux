@@ -215,7 +215,7 @@ export function ScriptBlockEditor({
   const canvasTransformRef = useRef(canvasTransform);
   const lastRevealedKeyRef = useRef<string | null>(null);
   const initialCanvasFittedRef = useRef(false);
-  const initialCanvasFittedStepsRef = useRef(steps);
+  const initialCanvasFittedStepsRef = useRef<readonly ExtensionScriptStep[] | null>(steps);
   canvasTransformRef.current = canvasTransform;
   const clearDragFlip = useCallback(() => {
     for (const element of dragFlipElementsRef.current) {
@@ -243,7 +243,16 @@ export function ScriptBlockEditor({
         .map((element) => element.getBoundingClientRect())
         .filter((rect) => rect.width > 0 && rect.height > 0);
       if (contentRects.length === 0) {
-        initialCanvasFittedRef.current = true;
+        if (steps.length === 0) {
+          initialCanvasFittedRef.current = true;
+          return;
+        }
+        // Keep fitting pending until the flow nodes have measurable geometry.
+        // A zero-sized first paint must never lock the canvas at (0, 0).
+        window.requestAnimationFrame(() => {
+          initialCanvasFittedStepsRef.current = null;
+          setCanvasTransform((current) => ({ ...current }));
+        });
         return;
       }
       const content = contentRects.reduce(

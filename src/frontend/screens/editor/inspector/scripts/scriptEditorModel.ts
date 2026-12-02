@@ -634,7 +634,12 @@ export function positionEditorInViewport(
     // lane over a nearby lane whose curve enters another Step.
     return connectorCollisions * 1_000_000 + cardOverlap;
   };
-  const chosen = candidates.reduce((best, candidate) => {
+  const isClearCandidate = (candidate: ClientRectLike) =>
+    placementObstacles.every((obstacle) => !intersects(candidate, obstacle)) &&
+    connectorObstacleCount(node, candidate, [node, ...obstacleRects]) === 0;
+  const clearCandidates = candidates.filter(isClearCandidate);
+  const candidatesToRank = clearCandidates.length > 0 ? clearCandidates : candidates;
+  const chosen = candidatesToRank.reduce((best, candidate) => {
     const candidateScoreValue = candidateScore(candidate);
     const bestScoreValue = candidateScore(best);
     if (candidateScoreValue !== bestScoreValue) {
