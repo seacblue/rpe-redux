@@ -13,6 +13,7 @@ import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
+  StepExpression,
 } from "../../../../../core/extensions/steps.ts";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
@@ -56,7 +57,28 @@ function defaultObjectFieldValue(field: string): StepAssignmentValue {
   return 0;
 }
 
-/** Edit one schema value without exposing the underlying expression tree. */
+/** Resolve a legacy id member or current identifier to its visible UUID binding. */
+function targetBinding(value: StepAssignmentValue | undefined): string {
+  if (!value || typeof value !== "object" || !("kind" in value)) {
+    return "";
+  }
+  const expression = value as StepExpression;
+  if (expression.kind === "identifier") {
+    return expression.name;
+  }
+  if (
+    expression.kind === "member" &&
+    expression.name === "id" &&
+    typeof expression.receiver === "object" &&
+    expression.receiver !== null &&
+    "kind" in expression.receiver &&
+    expression.receiver.kind === "identifier"
+  ) {
+    return String(expression.receiver.name);
+  }
+  return "";
+}
+
 function SchemaValueEditor({
   field,
   value,
@@ -106,20 +128,43 @@ function SchemaValueEditor({
   }
   if (field === "eventType") {
     return (
-      <Select value={String(value)} disabled={readOnly} onChange={(event) => onChange(event.currentTarget.value)}>
+      <Select
+        value={String(value)}
+        disabled={readOnly}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      >
         {EVENT_TRACKS.map((eventType) => (
-          <option value={eventType} key={eventType}>{eventType}</option>
+          <option value={eventType} key={eventType}>
+            {eventType}
+          </option>
         ))}
       </Select>
     );
   }
-  const numeric = typeof value === "number" || ["positionX", "above", "speed", "size", "yOffset", "visibleTime", "alpha", "layer", "easingType", "easingLeft", "easingRight", "linkgroup"].includes(field);
+  const numeric =
+    typeof value === "number" ||
+    [
+      "positionX",
+      "above",
+      "speed",
+      "size",
+      "yOffset",
+      "visibleTime",
+      "alpha",
+      "layer",
+      "easingType",
+      "easingLeft",
+      "easingRight",
+      "linkgroup",
+    ].includes(field);
   return (
     <Input
       type={numeric ? "number" : "text"}
       value={String(value ?? "")}
       disabled={readOnly}
-      onChange={(event) => onChange(numeric ? Number(event.currentTarget.value) : event.currentTarget.value)}
+      onChange={(event) =>
+        onChange(numeric ? Number(event.currentTarget.value) : event.currentTarget.value)
+      }
     />
   );
 }
@@ -261,11 +306,7 @@ export function ObjectOperationEditor({
             {t("workspace.scripts.studio.editor.objectVariable" as never)}
           </span>
           <Select
-            value={
-              step.id && typeof step.id === "object" && "kind" in step.id && step.id.kind === "identifier"
-                ? String(step.id.name)
-                : ""
-            }
+            value={targetBinding(step.id)}
             disabled={readOnly || targetCandidates.length === 0}
             aria-label={t("workspace.scripts.studio.editor.objectVariable" as never)}
             onChange={(event) =>

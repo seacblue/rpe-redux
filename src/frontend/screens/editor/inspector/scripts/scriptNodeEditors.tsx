@@ -395,7 +395,9 @@ export function StepEditorSurface({
   connected?: boolean;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(step);
+  const [draft, setDraft] = useState(() =>
+    step.op === "if" && step.when !== undefined ? { ...step, when: undefined } : step,
+  );
   const [isEntered, setIsEntered] = useState(false);
   const expressionCloseHandlers = useRef(new Set<() => void>());
   const activeExpressionClose = useRef<(() => void) | null>(null);
@@ -433,6 +435,7 @@ export function StepEditorSurface({
     frame: number | null;
   } | null>(null);
   const loopCollection = draft.op === "forEach" ? commonCollectionKey(draft.source) : "";
+  const loopCollectionOption = commonCollections.find(({ key }) => key === loopCollection);
   useEffect(() => {
     if (!positionReady) {
       return;
@@ -592,11 +595,6 @@ export function StepEditorSurface({
                   readOnly={false}
                   onChange={(condition) => setDraft({ ...draft, condition, when: undefined })}
                 />
-                {draft.when !== undefined && (
-                  <small className="redux-script-expression-error" role="status">
-                    {t("workspace.scripts.studio.expression.unsupportedValue" as never)}
-                  </small>
-                )}
               </div>
             )}
             {draft.op === "repeat" && (
@@ -670,23 +668,11 @@ export function StepEditorSurface({
                         </option>
                       ))}
                     </Select>
-                    <ExpressionComposer
-                      value={draft.source}
-                      variable="note"
-                      bindings={bindings}
-                      variables={variables}
-                      variableTypes={variableTypes}
-                      validObjectIds={validObjectIds}
-                      readOnly={false}
-                      floating={{
-                        result: "array",
-                        label: t("workspace.scripts.studio.expression.collectionFx"),
-                        showPreview: loopCollection === "",
-                      }}
-                      expressionPath={["source"]}
-                      onChange={(value) => setDraft({ ...draft, source: value })}
-                      onFocus={onExpressionFocus}
-                    />
+                    <span className="redux-script-for-each-source-summary" translate="no">
+                      {loopCollectionOption
+                        ? `${t(`workspace.scripts.studio.condition.source.${loopCollectionOption.scope}`)} · ${t(`workspace.scripts.studio.entity.${loopCollectionOption.entity}`)}`
+                        : t("workspace.scripts.studio.expression.customCollection" as never)}
+                    </span>
                   </div>
                 </div>
               </div>
