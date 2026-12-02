@@ -261,16 +261,16 @@ test("a limit line only appears for the side that overshoots", () => {
     ((value - window.minimum) / (window.maximum - window.minimum)) *
       (EASING_PLOT.bottom - EASING_PLOT.top);
 
-  // A draft inside ±1 draws nothing: the frame edges already are the limits.
+  // A draft inside 0..1 draws nothing: the frame edges already are the limits.
   const inside = recordingSurface();
   drawEasingUnitLines(inside.surface, yOf, [0.4, 0.9]);
   assert.equal(inside.strokes.length, 0, "an in-range draft needs no limit line");
 
   // Only the negative side overshoots.
   const low = recordingSurface();
-  drawEasingUnitLines(low.surface, yOf, [-1.25, 0.9]);
-  assert.equal(low.strokes.length, 1, "only y = -1 is marked");
-  assert.ok(Math.abs(low.strokes[0].y - yOf(-1)) < 1e-9, "the line sits at y = -1");
+  drawEasingUnitLines(low.surface, yOf, [-0.25, 0.9]);
+  assert.equal(low.strokes.length, 1, "only y = 0 is marked");
+  assert.ok(Math.abs(low.strokes[0].y - yOf(0)) < 1e-9, "the line sits at y = 0");
 
   // Only the positive side overshoots.
   const high = recordingSurface();
@@ -279,11 +279,11 @@ test("a limit line only appears for the side that overshoots", () => {
   assert.ok(Math.abs(high.strokes[0].y - yOf(1)) < 1e-9, "the line sits at y = +1");
 
   // Both sides overshoot, so both lines appear: +1 is painted first and sits
-  // above -1.
+  // above 0.
   const both = recordingSurface();
   drawEasingUnitLines(both.surface, yOf, [-1.4, 1.6]);
   assert.equal(both.strokes.length, 2);
-  assert.ok(both.strokes[0].y < both.strokes[1].y, "+1 is higher than -1");
+  assert.ok(both.strokes[0].y < both.strokes[1].y, "+1 is higher than 0");
   for (const stroke of both.strokes) {
     assert.equal(stroke.alpha, EASING_UNIT_ALPHA);
     assert.equal(stroke.style, "#guide");

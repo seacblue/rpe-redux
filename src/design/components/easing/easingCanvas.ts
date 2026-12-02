@@ -210,14 +210,14 @@ export function easingCanvasPalette(canvas: HTMLCanvasElement): EasingCanvasPale
 /**
  * Alpha of the unit markers a preview draws inside the frame.
  *
- * These name the `-1` and `+1` limits a Bézier control point is read against,
+ * These name the `0` and `+1` limits a Bézier control point is read against,
  * and they only appear once a handle actually leaves that range: while the draft
  * is inside it the frame already says where the limits are.
  */
 export const EASING_UNIT_ALPHA = 0.3;
 
 /**
- * Draw the `y = +1` and `y = -1` limit lines, but only where one is needed.
+ * Draw the `y = +1` and `y = 0` limit lines, but only where one is needed.
  *
  * A control point may overshoot so far that the axis refits to fit it; the lines
  * then show how the plot compares to the limits the curve is meant to respect.
@@ -231,7 +231,7 @@ export function drawEasingUnitLines(
 ): void {
   const { context, palette, plot } = surface;
   const beyondHigh = overshoot.some((value) => value > 1);
-  const beyondLow = overshoot.some((value) => value < -1);
+  const beyondLow = overshoot.some((value) => value < 0);
   if (!beyondHigh && !beyondLow) {
     return;
   }
@@ -242,7 +242,7 @@ export function drawEasingUnitLines(
   context.setLineDash([2, 4]);
   for (const [needed, value] of [
     [beyondHigh, 1],
-    [beyondLow, -1],
+    [beyondLow, 0],
   ] as const) {
     if (!needed) {
       continue;
