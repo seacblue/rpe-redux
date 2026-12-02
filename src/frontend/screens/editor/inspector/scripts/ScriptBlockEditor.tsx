@@ -823,6 +823,63 @@ export function ScriptBlockEditor({
     editorPositionY,
     editorVisible,
   ]);
+  const primeEditorPlacement = (nodeElement: HTMLElement) => {
+    const viewport = flowViewportRef.current;
+    const surface = flowSurfaceRef.current;
+    if (!viewport || !surface) {
+      return;
+    }
+    const viewportRect = viewport.getBoundingClientRect();
+    const surfaceRect = surface.getBoundingClientRect();
+    const nodeRect = connectorAnchor(nodeElement).getBoundingClientRect();
+    const scale = Math.min(
+      FLOW_SCALE_MAX,
+      Math.max(FLOW_SCALE_MIN, canvasTransformRef.current.scale),
+    );
+    const cardWidth = Math.min(608, Math.max(240, viewportRect.width - FLOW_REVEAL_MARGIN * 2));
+    const cardHeight = Math.min(672, Math.max(180, viewportRect.height * 0.76));
+    const obstacles = readEditorObstacleRects(surface, nodeElement);
+    const preferredClient = {
+      left: nodeRect.right + 24,
+      top: nodeRect.top,
+      width: cardWidth * scale,
+      height: cardHeight * scale,
+    };
+    const position = positionEditorInViewport(
+      {
+        ...clientRectToCanvasPoint(preferredClient, surfaceRect, scale),
+        detached: false,
+      },
+      nodeRect,
+      surfaceRect,
+      viewportRect,
+      cardWidth,
+      scale,
+      cardHeight,
+      obstacles,
+    );
+    const content = {
+      left: Math.min(nodeRect.left, preferredClient.left),
+      top: Math.min(nodeRect.top, preferredClient.top),
+      width:
+        Math.max(nodeRect.right, preferredClient.left + preferredClient.width) -
+        Math.min(nodeRect.left, preferredClient.left),
+      height:
+        Math.max(nodeRect.bottom, preferredClient.top + preferredClient.height) -
+        Math.min(nodeRect.top, preferredClient.top),
+    };
+    const nextTransform = fitFlowContentToViewport(
+      viewportRect,
+      surfaceRect,
+      content,
+      canvasTransformRef.current,
+      FLOW_REVEAL_MARGIN,
+      FLOW_SCALE_MIN,
+      FLOW_SCALE_MAX,
+    );
+    setCanvasTransform(nextTransform);
+    setEditorPosition(position);
+  };
   const onBlockClick = (path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>) => {
     if (suppressClickId.current === stepId) {
       suppressClickId.current = null;
@@ -879,7 +936,7 @@ export function ScriptBlockEditor({
       setPaletteOpen(false);
     } else {
       setCurrentStepEditor({ stepId, stepPath: [...path] });
-      setEditorPosition(null);
+      primeEditorPlacement(event.currentTarget);
       setActiveExpressionEditor(null);
     }
     setActiveId(stepId);
