@@ -79,7 +79,7 @@ export const CHART_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
  * representation; the write type here is the declared field type, not `value`.
  */
 export const NOTE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("id", STRING),
+  readOnly("id", entityId("note")),
   writable("positionX", NUMBER, NUMBER),
   writable("above", NUMBER, NUMBER),
   writable("type", NUMBER, NUMBER),
@@ -96,7 +96,7 @@ export const NOTE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
 
 /** Fields of an event. */
 export const EVENT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("id", STRING),
+  readOnly("id", entityId("event")),
   writable("start", BEAT, BEAT, [NUMBER]),
   writable("end", BEAT, BEAT, [NUMBER]),
   writable("startTime", BEAT, BEAT, [NUMBER]),
@@ -111,7 +111,7 @@ export const EVENT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
 
 /** Fields of a judge line that are safe single-value script write targets. */
 export const LINE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("id", STRING),
+  readOnly("id", entityId("line")),
   readOnly("name", STRING),
   readOnly("bpmFactor", NUMBER),
   readOnly("width", NUMBER),

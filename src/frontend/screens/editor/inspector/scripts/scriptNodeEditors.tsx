@@ -12,7 +12,6 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { binaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
 
@@ -21,7 +20,6 @@ import type {
   ExtensionScriptStep,
   StepAssignmentValue,
   StepAssignableExpression,
-  StepCondition,
   StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -328,20 +326,6 @@ export function WhileEditor({
   );
 }
 
-/** Seed the formula editor with the same comparison as the compact condition form. */
-function conditionFormula(condition: StepCondition): StepAssignmentValue {
-  return binaryExpression(
-    condition.operator,
-    {
-      kind: "method",
-      receiver: { kind: "member", receiver: { kind: condition.source }, name: condition.kind },
-      method: "count",
-      args: [],
-    },
-    condition.value,
-  );
-}
-
 const commonCollections = (["selection", "chart"] as const).flatMap((scope) =>
   (["lines", "notes", "events"] as const).map((entity) => ({
     scope,
@@ -603,40 +587,15 @@ export function StepEditorSurface({
             {draft.op === "notice" && <NoticeEditor step={draft} onChange={setDraft} />}
             {draft.op === "if" && (
               <div className="redux-script-action-form">
-                {draft.when === undefined && (
-                  <ConditionEditor
-                    condition={draft.condition}
-                    readOnly={false}
-                    onChange={(condition) => setDraft({ ...draft, condition })}
-                  />
-                )}
-                <ExpressionComposer
-                  value={draft.when ?? conditionFormula(draft.condition)}
-                  variable="note"
-                  bindings={bindings}
-                  variables={variables}
-                  variableTypes={variableTypes}
+                <ConditionEditor
+                  condition={draft.condition}
                   readOnly={false}
-                  mode="predicate"
-                  floating={{
-                    result: "boolean",
-                    label: t(
-                      draft.when === undefined
-                        ? "workspace.scripts.studio.action.conditionFx"
-                        : "workspace.scripts.studio.expression.fxTitle",
-                    ),
-                    showPreview: draft.when !== undefined,
-                  }}
-                  onChange={(when) => setDraft({ ...draft, when })}
+                  onChange={(condition) => setDraft({ ...draft, condition, when: undefined })}
                 />
                 {draft.when !== undefined && (
-                  <Button
-                    size="sm"
-                    variant="plain"
-                    onClick={() => setDraft({ ...draft, when: undefined })}
-                  >
-                    {t("workspace.scripts.studio.action.backParameters")}
-                  </Button>
+                  <small className="redux-script-expression-error" role="status">
+                    {t("workspace.scripts.studio.expression.unsupportedValue" as never)}
+                  </small>
                 )}
               </div>
             )}

@@ -47,7 +47,7 @@ export function ScriptActionLibrary({
           ? "flow"
           : ["define-variable", "set-variable"].includes(item.id)
             ? "data"
-            : "advanced",
+            : "control",
       create: () => {
         const step = item.create();
         if (step.op === "if") {
@@ -81,7 +81,7 @@ export function ScriptActionLibrary({
         />
       </div>
       <div className="redux-script-library-scroll">
-        {["objects", "flow", "data", "advanced"].map((group) => {
+        {["objects", "flow", "data", "control"].map((group) => {
           const items = entries.filter((item) => item.group === group);
           return (
             items.length > 0 && (
