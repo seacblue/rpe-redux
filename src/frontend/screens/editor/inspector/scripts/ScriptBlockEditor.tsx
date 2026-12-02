@@ -517,6 +517,36 @@ export function ScriptBlockEditor({
               obstacleRects,
             )
           : preferred;
+
+        if (card) {
+          const positionedClient = {
+            left: surfaceRect.left + nextPosition.x * scale,
+            top: surfaceRect.top + nextPosition.y * scale,
+            width: card.offsetWidth * scale,
+            height: card.offsetHeight * scale,
+          };
+          const content = {
+            left: Math.min(nodeRect.left, positionedClient.left),
+            top: Math.min(nodeRect.top, positionedClient.top),
+            width:
+              Math.max(nodeRect.right, positionedClient.left + positionedClient.width) -
+              Math.min(nodeRect.left, positionedClient.left),
+            height:
+              Math.max(nodeRect.bottom, positionedClient.top + positionedClient.height) -
+              Math.min(nodeRect.top, positionedClient.top),
+          };
+          setCanvasTransform(
+            fitFlowContentToViewport(
+              viewportRect,
+              surfaceRect,
+              content,
+              canvasTransformRef.current,
+              FLOW_REVEAL_MARGIN,
+              FLOW_REVEAL_MIN_SCALE,
+              FLOW_SCALE_MAX,
+            ),
+          );
+        }
         if (!card) {
           frame = window.requestAnimationFrame(positionCard);
         }
