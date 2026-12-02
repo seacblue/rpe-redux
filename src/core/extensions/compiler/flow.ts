@@ -24,7 +24,14 @@ import type { SchemaField } from "./schema.ts";
 import { createField, requiredCreateFields, updateField } from "./schema.ts";
 import type { Scope } from "./scopes.ts";
 import { assignBinding, declare, isBound, lookup, openScope, unavailableIn } from "./scopes.ts";
-import { describeType, ERROR_TYPE, NUMBER, sameType, STRING, type Type } from "./types.ts";
+import {
+  describeType,
+  entityId,
+  ERROR_TYPE,
+  NUMBER,
+  sameType,
+  type Type,
+} from "./types.ts";
 
 /** Whether one statement compiled, cannot be type-checked, or cannot run at all. */
 export type StepState = "valid" | "invalid" | "unavailable";
@@ -661,7 +668,8 @@ function analyzeCreate(
       exit: context.scope,
     };
   }
-  const exit = declare(context.scope, statement.binding, STRING, "variable", path);
+  const entity = statement.object === "lines" ? "line" : statement.object === "notes" ? "note" : "event";
+  const exit = declare(context.scope, statement.binding, entityId(entity), "variable", path);
   return {
     analysis: analysis(context.scope, path, statement.op, {
       exit,
@@ -670,6 +678,28 @@ function analyzeCreate(
     }),
     exit,
   };
+}
+
+/** Check that a CRUD id is the UUID family addressed by the operation. */
+function checkEntityId(
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+  object: MutableObjectName,
+): Diagnostic[] {
+  if (typed.type.kind === "error") {
+    return [];
+  }
+  const expected = object === "lines" ? "line" : object === "notes" ? "note" : "event";
+  if (typed.type.kind === "entityId" && typed.type.entity === expected) {
+    return [];
+  }
+  return [
+    diagnostic("type.mismatch", expression.range, path, {
+      expected: `${expected}Id`,
+      actual: describeType(typed.type),
+    }),
+  ];
 }
 
 /** `update object id from { ... }`: the id is a handle and every field must patch. */
@@ -693,7 +723,7 @@ function analyzeUpdate(
       ? []
       : [diagnostic("schema.duplicateField", statement.range, path, { field: "update" })]),
     ...id.diagnostics,
-    ...checkSlot("update.id", id, statement.id, idPath),
+    ...checkEntityId(id, statement.id, idPath, statement.object),
     ...fields.diagnostics,
   ];
   const types = new Map<string, Type>([...fields.types, ["id", id.type]]);
@@ -715,7 +745,7 @@ function analyzeDelete(
 ): StatementOutcome {
   const idPath = expressionPath(path, "id");
   const id = inferExpression(context, statement.id, idPath);
-  const diagnostics = [...id.diagnostics, ...checkSlot("delete.id", id, statement.id, idPath)];
+  const diagnostics = [...id.diagnostics, ...checkEntityId(id, statement.id, idPath, statement.object)];
   const types = new Map<string, Type>([["id", id.type]]);
   return {
     analysis: analysis(context.scope, path, statement.op, {

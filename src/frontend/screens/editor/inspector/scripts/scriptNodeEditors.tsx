@@ -14,6 +14,7 @@ import {
 } from "react";
 import { binaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
 
 import type {
   AssignStep,
@@ -376,6 +377,7 @@ export function StepEditorSurface({
   bindings = [],
   variables = [],
   variableTypes = new Map(),
+  targetCandidates = [],
   validObjectIds,
   position,
   positionReady,
@@ -398,6 +400,7 @@ export function StepEditorSurface({
   position: EmbeddedEditorPosition;
   positionReady: boolean;
   isDragging: boolean;
+  targetCandidates?: readonly EntityTargetCandidate[];
   canvasScale: number;
   onPositionChange(position: EmbeddedEditorPosition): void;
   onDraggingChange(dragging: boolean): void;
@@ -765,6 +768,7 @@ export function StepEditorSurface({
                 bindings={bindings}
                 variables={variables}
                 variableTypes={variableTypes}
+                targetCandidates={targetCandidates}
                 readOnly={false}
                 onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}

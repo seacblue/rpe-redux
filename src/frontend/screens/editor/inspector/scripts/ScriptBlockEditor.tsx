@@ -23,6 +23,10 @@ import {
   memberExpression,
 } from "../../../../../core/extensions/scriptBlocks.ts";
 import { compileEditorSteps } from "../../../../../core/extensions/editorProgram.ts";
+import {
+  entityNameForObject,
+  entityTargetCandidates,
+} from "../../../../../core/extensions/compiler/entityTargets.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 import {
@@ -375,6 +379,11 @@ export function ScriptBlockEditor({
       return null;
     }
   }, [workingSteps]);
+  const activeCompilerRecord = currentStep ? compilerResult?.statements.get(currentStep) : undefined;
+  const targetCandidates =
+    currentStep?.op === "update" || currentStep?.op === "delete"
+      ? entityTargetCandidates(activeCompilerRecord, entityNameForObject(currentStep.object))
+      : [];
   const compilerInvalidIds = new Set(
     compilerResult
       ? [...compilerResult.statements.entries()]
@@ -1372,7 +1381,8 @@ export function ScriptBlockEditor({
       activeBindings={activeBindings}
       variableNames={variableNames}
       variableTypes={editorScope?.variableTypes ?? new Map()}
-      validObjectIds={validObjectIds}
+      targetCandidates={targetCandidates}
+       validObjectIds={validObjectIds}
       connectorPath={connectorPath}
       dragGhostStep={dragGhostStep}
       dragGhostWidth={dragGhostWidth}

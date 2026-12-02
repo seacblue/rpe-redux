@@ -19,6 +19,7 @@ import type {
   StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 
@@ -51,6 +52,7 @@ export type ScriptWorkbenchCanvasProps = {
   readonly activeBindings: readonly StepScopeBinding[];
   readonly variableNames: readonly string[];
   readonly variableTypes: ReadonlyMap<string, StepValueType>;
+  readonly targetCandidates: readonly EntityTargetCandidate[];
   readonly validObjectIds?: ReadonlySet<ChartObjectId>;
   readonly connectorPath: string | null;
   readonly dragGhostStep: ExtensionScriptStep | null;
@@ -97,6 +99,7 @@ export function ScriptWorkbenchCanvas({
   activeBindings,
   variableNames,
   variableTypes,
+  targetCandidates,
   validObjectIds,
   connectorPath,
   dragGhostStep,
@@ -170,7 +173,8 @@ export function ScriptWorkbenchCanvas({
               bindings={activeBindings}
               variables={variableNames}
               variableTypes={variableTypes}
-              validObjectIds={validObjectIds}
+              targetCandidates={targetCandidates}
+               validObjectIds={validObjectIds}
               position={
                 editorPosition ?? {
                   x: 16,

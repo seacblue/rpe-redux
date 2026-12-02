@@ -425,6 +425,7 @@ export default {
   "workspace.scripts.studio.editor.showDetails": "Detailed fields",
   "workspace.scripts.studio.editor.hideDetails": "Hide fields",
   "workspace.scripts.studio.editor.objectVariable": "Object variable",
+  "workspace.scripts.studio.editor.noTarget": "No matching UUID in this scope",
   "workspace.scripts.studio.editor.objectType": "Object type",
   "workspace.scripts.studio.editor.eventType": "Event type",
   "workspace.scripts.studio.editor.noteType": "Note type",

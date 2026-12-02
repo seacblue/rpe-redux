@@ -403,6 +403,7 @@ export default {
   "workspace.scripts.studio.editor.showDetails": "详细设置",
   "workspace.scripts.studio.editor.hideDetails": "收起设置",
   "workspace.scripts.studio.editor.objectVariable": "对象变量",
+  "workspace.scripts.studio.editor.noTarget": "当前作用域没有匹配的 UUID",
   "workspace.scripts.studio.editor.objectType": "对象类型",
   "workspace.scripts.studio.editor.eventType": "事件类型",
   "workspace.scripts.studio.editor.noteType": "音符类型",

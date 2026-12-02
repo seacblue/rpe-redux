@@ -6,6 +6,7 @@
  */
 
 import { memberExpression } from "../../../../../core/extensions/scriptBlocks.ts";
+import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
 import { createSchema, updateSchema } from "../../../../../core/extensions/compiler/schema.ts";
 import { EVENT_TRACKS } from "../../../../../core/global/chart/chart.ts";
 import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
@@ -62,6 +63,7 @@ export function ObjectOperationEditor({
   bindings = [],
   variables = [],
   variableTypes = new Map(),
+  targetCandidates = [],
   onExpressionFocus,
   onChange,
 }: {
@@ -70,6 +72,7 @@ export function ObjectOperationEditor({
   bindings?: readonly BindingInfo[];
   variables?: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
+  targetCandidates?: readonly EntityTargetCandidate[];
   onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: Extract<ExtensionScriptStep, { op: "create" | "update" | "delete" }>): void;
 }) {
@@ -199,17 +202,30 @@ export function ObjectOperationEditor({
           <span className="redux-script-form-label">
             {t("workspace.scripts.studio.editor.objectVariable" as never)}
           </span>
-          <ExpressionComposer
-            value={step.id}
-            variable={variable}
-            bindings={bindings}
-            variables={variables}
-            variableTypes={variableTypes}
-            readOnly={readOnly}
-            onChange={(value) => onChange({ ...step, id: value })}
-            expressionPath={["id"]}
-            onFocus={onExpressionFocus}
-          />
+          <Select
+            value={
+              step.id && typeof step.id === "object" && "kind" in step.id && step.id.kind === "identifier"
+                ? String(step.id.name)
+                : ""
+            }
+            disabled={readOnly || targetCandidates.length === 0}
+            aria-label={t("workspace.scripts.studio.editor.objectVariable" as never)}
+            onChange={(event) =>
+              onChange({
+                ...step,
+                id: { kind: "identifier", name: event.currentTarget.value },
+              })
+            }
+          >
+            {targetCandidates.length === 0 && (
+              <option value="">{t("workspace.scripts.studio.editor.noTarget" as never)}</option>
+            )}
+            {targetCandidates.map((candidate) => (
+              <option value={candidate.name} key={`${candidate.entity}:${candidate.name}`}>
+                {candidate.name}
+              </option>
+            ))}
+          </Select>
         </div>
       )}
       {step.op !== "delete" && step.op !== "create" && (
