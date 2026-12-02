@@ -181,8 +181,8 @@ export function rectangleTimes(
   );
 }
 
-/** Return only the judge lines represented by the visible multi-line panels. */
-function visibleSelectionLines(
+/** Return the judge lines represented by the visible multi-line marquee area. */
+export function visibleSelectionLines(
   receiver: Pick<EventMarqueeSurface, "getSession" | "viewport">,
   area: TimelineArea,
   width: number,
@@ -190,6 +190,9 @@ function visibleSelectionLines(
   const session = receiver.getSession();
   if (!session.multiLineActive) {
     return undefined;
+  }
+  if (area === "notes" && session.notesMode === "multi_merged") {
+    return session.targetLineIndices;
   }
   const [firstPanel, lastPanel] = receiver.viewport.visiblePanelRange(width, area);
   return session.targetLineIndices.slice(firstPanel, lastPanel + 1);

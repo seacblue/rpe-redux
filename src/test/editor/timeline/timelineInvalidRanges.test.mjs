@@ -174,3 +174,25 @@ test("merged note range queries reuse unchanged line sources after a chart repla
   assert.deepEqual(cache.noteLinesInBeatRange(replacement, -0.25, 0.25).indices, []);
   assert.deepEqual(cache.noteLinesInBeatRange(replacement, 19.75, 20.25).indices, [0]);
 });
+
+test("merged note range queries reuse intervals for visual-only X changes", () => {
+  const chart = createChart();
+  chart.judgeLineList = [createLine("early"), createLine("late")];
+  chart.judgeLineList[0].notes = [createNote(1, 0, 0)];
+  chart.judgeLineList[1].notes = [createNote(1, 10, 0)];
+  const cache = new TimelineCache();
+  cache.noteLinesInBeatRange(chart, -0.25, 0.25);
+  const rebuilt = cache.noteIndex(0).index.rebuildCount;
+
+  const moved = { ...chart.judgeLineList[0].notes[0], positionX: 300 };
+  const replacement = {
+    ...chart,
+    judgeLineList: [{ ...chart.judgeLineList[0], notes: [moved] }, chart.judgeLineList[1]],
+  };
+  cache.setNoteChangeHints([
+    { lineIndex: 0, noteIndexes: [0], kind: "visual", overlapChanged: false },
+  ]);
+
+  assert.deepEqual(cache.noteLinesInBeatRange(replacement, -0.25, 0.25).indices, [0]);
+  assert.equal(cache.noteIndex(0).index.rebuildCount, rebuilt);
+});

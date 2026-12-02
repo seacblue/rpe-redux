@@ -32,7 +32,11 @@ import type {
   TimelineNoteEntry,
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { TimelineNoteInteractionReceiver } from "../drawing/timelineReceiver.ts";
-import { captureNoteBaseline, marqueeHistoryKey } from "../selection/rectangleSelection.ts";
+import {
+  captureNoteBaseline,
+  marqueeHistoryKey,
+  visibleSelectionLines,
+} from "../selection/rectangleSelection.ts";
 import { holdPart, hits } from "./noteHitTest.ts";
 import {
   openOverlapMenu,
@@ -735,16 +739,7 @@ export function up(this: TimelineNoteInteractionReceiver, event: PointerEvent): 
         right,
         bottom,
         top,
-        lineIndices: (() => {
-          if (!session.multiLineActive) {
-            return undefined;
-          }
-          const [firstPanel, lastPanel] = this.viewport.visiblePanelRange(
-            this.notesCanvas.clientWidth,
-            "notes",
-          );
-          return session.targetLineIndices.slice(firstPanel, lastPanel + 1);
-        })(),
+        lineIndices: visibleSelectionLines(this, "notes", this.notesCanvas.clientWidth),
         append: drag.append,
         remove: drag.remove,
         baseNotes: drag.baselineNotes,

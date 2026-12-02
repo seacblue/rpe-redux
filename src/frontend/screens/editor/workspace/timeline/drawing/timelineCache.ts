@@ -448,6 +448,10 @@ export class TimelineCache {
     if (cached?.chart !== chart || cached.lines !== sourceLines || sourcesChanged) {
       const sources = new Array<readonly JudgeLineNote[]>(sourceLines.length);
       const entries = new Array<NoteLineRangeEntry | undefined>(sourceLines.length);
+      let rangeChanged =
+        cached === undefined ||
+        cachedSources === undefined ||
+        cachedSources.length !== sourceLines.length;
       for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
         const source = sourceLines[lineIndex]?.notes ?? NO_NOTES;
         sources[lineIndex] = source;
@@ -455,6 +459,18 @@ export class TimelineCache {
           entries[lineIndex] = cached?.entries[lineIndex];
           continue;
         }
+        const hint = this.noteChangeHints.find((entry) => entry.lineIndex === lineIndex);
+        if (
+          hint?.kind === "visual" &&
+          cached?.entries[lineIndex] !== undefined &&
+          cachedSources?.[lineIndex]?.length === source.length
+        ) {
+          // X-only note changes preserve beat bounds, so the cross-line interval index
+          // remains valid even though the chart carries a fresh note array.
+          entries[lineIndex] = cached.entries[lineIndex];
+          continue;
+        }
+        rangeChanged = true;
         const noteIndex = this.refreshNotes(lineIndex, source);
         const notes = noteIndex?.notes;
         if (notes?.length) {
@@ -463,7 +479,7 @@ export class TimelineCache {
         }
       }
       const rangeIndex =
-        cached && !sourcesChanged
+        cached && !rangeChanged
           ? cached.index
           : new IntervalIndex(
               entries.filter((entry): entry is NoteLineRangeEntry => entry !== undefined),
