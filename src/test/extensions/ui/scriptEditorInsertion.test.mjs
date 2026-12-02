@@ -177,6 +177,32 @@ test("embedded editor connector routes around another step with cubic segments",
   assert.match(path, /210 80$/);
 });
 
+test("routed editor connectors keep a continuous tangent at every join", () => {
+  const random = (seed) => {
+    let value = seed >>> 0;
+    return () => {
+      value = (value * 1664525 + 1013904223) >>> 0;
+      return value / 0x100000000;
+    };
+  };
+  for (let seed = 1; seed <= 64; seed += 1) {
+    const next = random(seed);
+    const start = { x: 20 + next() * 80, y: 20 + next() * 80 };
+    const end = { x: 260 + next() * 80, y: 160 + next() * 80 };
+    const obstacle = { x: 110, y: 80, width: 120, height: 90 };
+    const path = editorConnectorPath(start, end, 72, [obstacle]);
+    const curves = [...path.matchAll(/C ([^,]+) ([^,]+), ([^,]+) ([^,]+), ([^,]+) ([^,]+)/g)];
+    if (curves.length > 1) {
+      const first = curves[0].map(Number);
+      const second = curves[1].map(Number);
+      assert.deepEqual([first[4], first[5]], [second[0], second[1]]);
+      const incoming = [first[4] - first[2], first[5] - first[3]];
+      const outgoing = [second[2] - second[0], second[3] - second[1]];
+      assert.ok(Math.abs(incoming[0] * outgoing[1] - incoming[1] * outgoing[0]) < 0.001);
+    }
+  }
+});
+
 test("embedded editor connector keeps cubic topology while dragging", () => {
   const obstacle = { x: 220, y: 40, width: 80, height: 80 };
   const before = editorConnectorPath(

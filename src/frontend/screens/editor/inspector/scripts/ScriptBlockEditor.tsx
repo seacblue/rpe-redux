@@ -76,7 +76,7 @@ import type {
 const FLOW_SCALE_MIN = 0.55;
 const FLOW_SCALE_MAX = 1.8;
 const FLOW_FOCUS_SCALE = 0.9;
-const FLOW_REVEAL_MIN_SCALE = 0.45;
+const FLOW_REVEAL_MIN_SCALE = 0.72;
 const FLOW_REVEAL_MARGIN = 24;
 
 /** Read every visible step anchor except the selected step as a placement obstacle. */

@@ -161,19 +161,47 @@ function routedConnectorCurves(
   lane: number,
 ): readonly ConnectorCurve[] {
   const midpoint = axis === "x" ? (start.x + end.x) / 2 : (start.y + end.y) / 2;
+  const span = axis === "x" ? Math.abs(end.y - start.y) : Math.abs(end.x - start.x);
+  const handle = Math.max(16, Math.min(48, span * 0.25));
   if (axis === "y") {
-    const firstPoint = { x: start.x, y: lane };
-    const secondPoint = { x: midpoint, y: lane };
+    const junction = { x: midpoint, y: lane };
+    const direction = Math.sign(end.x - start.x) || 1;
     return [
-      [start, firstPoint, secondPoint, secondPoint],
-      [secondPoint, secondPoint, { x: end.x, y: lane }, end],
+      [
+        start,
+        {
+          x: start.x,
+          y: start.y + Math.sign(lane - start.y) * Math.min(48, Math.abs(lane - start.y)),
+        },
+        { x: junction.x - direction * handle, y: lane },
+        junction,
+      ],
+      [
+        junction,
+        { x: junction.x + direction * handle, y: lane },
+        { x: end.x, y: end.y - Math.sign(end.y - lane) * Math.min(48, Math.abs(end.y - lane)) },
+        end,
+      ],
     ];
   }
-  const firstPoint = { x: lane, y: start.y };
-  const secondPoint = { x: lane, y: midpoint };
+  const junction = { x: lane, y: midpoint };
+  const direction = Math.sign(end.y - start.y) || 1;
   return [
-    [start, firstPoint, secondPoint, secondPoint],
-    [secondPoint, secondPoint, { x: lane, y: end.y }, end],
+    [
+      start,
+      {
+        x: start.x + Math.sign(lane - start.x) * Math.min(48, Math.abs(lane - start.x)),
+        y: start.y,
+      },
+      { x: lane, y: junction.y - direction * handle },
+      junction,
+    ],
+    [
+      junction,
+      { x: lane, y: junction.y + direction * handle },
+      { x: end.x - Math.sign(end.x - lane) * Math.min(48, Math.abs(end.x - lane)), y: end.y },
+      end,
+    ],
   ];
 }
 
