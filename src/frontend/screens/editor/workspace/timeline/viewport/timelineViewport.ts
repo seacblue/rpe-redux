@@ -34,6 +34,7 @@ import type { TimelineViewportReceiver } from "./timelineViewportReceiver.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
 import { syncMultiLineChrome as publishMultiLineChrome } from "../multiLine/multiLineChrome.ts";
 import { multiLinePanelScale, multiLineScale } from "../multiLine/multiLinePresentation.ts";
+import { viewportLayoutScale } from "../../../../../app/layout/layoutScale.ts";
 
 type ViewportSettings = Pick<
   ReturnType<typeof readEditorDisplaySettings>["timeline"],
@@ -48,6 +49,14 @@ type ViewportSettings = Pick<
   | "scrollSpeed"
   | "judgementOffset"
 >;
+
+/** Return the shared window factor used by every responsive editor surface. */
+function currentViewportScale(): number {
+  if (typeof window === "undefined") {
+    return 1;
+  }
+  return viewportLayoutScale(window.innerWidth, window.innerHeight);
+}
 
 /** Return the local beat delta represented by one pixel at a timeline origin. */
 export function beatsPerPixelAtOrigin(
@@ -432,7 +441,9 @@ export class TimelineViewport {
             true,
           )
         : 1;
-    return noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale;
+    return (
+      noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale * currentViewportScale()
+    );
   }
 
   /**
