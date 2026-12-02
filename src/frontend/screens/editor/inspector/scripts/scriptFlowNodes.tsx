@@ -114,7 +114,9 @@ export function assignmentNodeSummary(
       >
         {colorLabel && colorValue ? (
           <span className="redux-script-color-value" translate="no">
-            <code className="redux-script-syntax">{colorLabel}</code>
+            <code className="redux-script-token-literal" translate="no">
+              {colorLabel}
+            </code>
             <span
               className="redux-script-color-preview"
               style={{ backgroundColor: colorValue }}
@@ -178,18 +180,14 @@ export function forEachSummary(
     <SummaryGroup>
       <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
       {summarySpace}
-      <code
-        className="redux-script-for-each-token redux-script-code-label"
-        data-expression-anchor="binding"
-        translate="no"
-      >
+      <span className="redux-script-token-binding" data-expression-anchor="binding" translate="no">
         {step.binding}
-      </code>
+      </span>
       {summarySpace}
       <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
       {summarySpace}
-      <code
-        className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
+      <span
+        className={sourceInvalid ? "is-scope-invalid" : undefined}
         data-expression-anchor="source"
         aria-invalid={sourceInvalid}
         data-tip-title={sourceInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
@@ -200,7 +198,7 @@ export function forEachSummary(
         }
       >
         {sourceLabel}
-      </code>
+      </span>
     </SummaryGroup>
   );
 }
@@ -244,7 +242,9 @@ export function nodeSummary(
         {summarySpace}
         {colorLabel && colorValue ? (
           <span className="redux-script-color-value" translate="no">
-            <code className="redux-script-syntax">{colorLabel}</code>
+            <code className="redux-script-token-literal" translate="no">
+              {colorLabel}
+            </code>
             <span
               className="redux-script-color-preview"
               style={{ backgroundColor: colorValue }}
@@ -278,7 +278,9 @@ export function nodeSummary(
       <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.repeat")}</span>
         {summarySpace}
-        <code className="redux-script-code-label">{String(step.count)}</code>
+        <span className="redux-script-token-literal" translate="no">
+          {String(step.count)}
+        </span>
         {summarySpace}
         <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
       </SummaryGroup>
@@ -292,9 +294,9 @@ export function nodeSummary(
       <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.notice")}</span>
         {summarySpace}
-        <code className="redux-script-code-label">
+        <span className="redux-script-token-literal" translate="no">
           {typeof step.message === "string" ? step.message : step.message.key}
-        </code>
+        </span>
       </SummaryGroup>
     );
   }
@@ -401,6 +403,33 @@ export function nodeSummary(
         {tRaw(`workspace.scripts.studio.operation.${unknownOp}`)}
       </span>
     </SummaryGroup>
+  );
+}
+
+/** Render every step summary through the same surface contract. */
+export function stepSummary(
+  step: ExtensionScriptStep,
+  tRaw: (key: string) => string,
+  options: {
+    scopeInvalid?: boolean;
+    targetInvalid?: boolean;
+    expressionInvalid?: boolean;
+    expressionTypeInvalid?: boolean;
+  } = {},
+): ReactNode {
+  if (step.op === "assign") {
+    return assignmentNodeSummary(
+      step,
+      tRaw,
+      options.targetInvalid ?? options.scopeInvalid ?? false,
+      options.expressionInvalid ?? false,
+    );
+  }
+  return nodeSummary(
+    step,
+    tRaw,
+    options.scopeInvalid ?? false,
+    options.expressionTypeInvalid ?? false,
   );
 }
 

@@ -11,6 +11,7 @@ import {
   insertionTargetAfter,
   insertionTargetsForStep,
   positionEditorBesideNode,
+  positionEditorInViewport,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
 
 const notice = (message) => ({ op: "notice", message });
@@ -143,22 +144,40 @@ test("embedded editor placement uses canvas coordinates and stays session-only",
   assert.deepEqual(clearLanePosition, { x: 232, y: 30, detached: false });
 });
 
-test("embedded editor connector is a visual cubic curve", () => {
+test("embedded editor placement keeps the card inside the viewport safety inset", () => {
+  const viewport = { left: 100, top: 80, width: 500, height: 360 };
+  const surface = viewport;
+  const position = positionEditorInViewport(
+    { x: 420, y: 300, detached: false },
+    { left: 420, top: 300, width: 80, height: 40 },
+    surface,
+    viewport,
+    240,
+    1,
+    180,
+  );
+  assert.ok(position.x >= 16);
+  assert.ok(position.y >= 16);
+  assert.ok(position.x + 240 <= viewport.width - 16);
+  assert.ok(position.y + 180 <= viewport.height - 16);
+});
+
+test("embedded editor connector uses a smooth cubic curve", () => {
   assert.equal(
     editorConnectorPath({ x: 10, y: 20 }, { x: 210, y: 80 }),
     "M 10 20 C 82 20, 138 80, 210 80",
   );
 });
 
-test("embedded editor connector routes around another step", () => {
+test("embedded editor connector routes around another step with cubic segments", () => {
   const path = editorConnectorPath({ x: 10, y: 20 }, { x: 210, y: 80 }, 72, [
     { x: 70, y: 0, width: 80, height: 60 },
   ]);
-  assert.match(path, /M 10 20 C 10 104/);
+  assert.match(path, /^M 10 20 C /);
   assert.match(path, /210 80$/);
 });
 
-test("embedded editor connector keeps one curve topology while dragging", () => {
+test("embedded editor connector keeps cubic topology while dragging", () => {
   const obstacle = { x: 220, y: 40, width: 80, height: 80 };
   const before = editorConnectorPath(
     { x: 100, y: 100 },

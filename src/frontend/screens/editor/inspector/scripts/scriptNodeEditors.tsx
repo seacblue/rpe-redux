@@ -13,7 +13,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { binaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
-
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 import type {
@@ -412,9 +411,22 @@ export function StepEditorSurface({
   const [draft, setDraft] = useState(step);
   const [isEntered, setIsEntered] = useState(false);
   const expressionCloseHandlers = useRef(new Set<() => void>());
+  const activeExpressionClose = useRef<(() => void) | null>(null);
   const registerExpressionClose = useCallback((close: () => void) => {
     expressionCloseHandlers.current.add(close);
-    return () => expressionCloseHandlers.current.delete(close);
+    return () => {
+      expressionCloseHandlers.current.delete(close);
+      if (activeExpressionClose.current === close) {
+        activeExpressionClose.current = null;
+      }
+    };
+  }, []);
+  const activateExpression = useCallback((close: () => void) => {
+    const previous = activeExpressionClose.current;
+    if (previous && previous !== close) {
+      previous();
+    }
+    activeExpressionClose.current = close;
   }, []);
   const closeEditor = () => {
     for (const close of expressionCloseHandlers.current) {
@@ -552,7 +564,9 @@ export function StepEditorSurface({
         }
       }}
     >
-      <ExpressionEditorOwnerContext.Provider value={{ registerClose: registerExpressionClose }}>
+      <ExpressionEditorOwnerContext.Provider
+        value={{ registerClose: registerExpressionClose, activate: activateExpression }}
+      >
         <div
           className="redux-script-editor-card-header"
           onPointerDown={beginPanelDrag}

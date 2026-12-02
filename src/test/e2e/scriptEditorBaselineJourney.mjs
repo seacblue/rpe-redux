@@ -200,6 +200,27 @@ export async function scriptEditorBaseline(runner) {
   );
   const screenshot = await runner.screenshot("script-editor-baseline-expanded");
   runner.assert(Boolean(screenshot), "the expanded script editor screenshot was not written");
+
+  // Open one real Step editor after the refresh. The expanded canvas alone is
+  // not a floating-window screenshot and can hide a lost plugin mount.
+  const openedCard = await clickSelector(
+    runner,
+    '[data-script-action="update-object"]',
+  );
+  runner.assert(openedCard, "the refreshed plugin did not expose the move action");
+  await runner.waitFor("primary script editor card", () =>
+    runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 1"),
+  );
+  const primary = await runner.screenshot("script-editor-baseline-primary-floating");
+  runner.assert(Boolean(primary), "the primary floating editor screenshot was not written");
+
+  const openedSecondary = await clickSelector(runner, '.reduxScriptExpressionFxButton');
+  runner.assert(openedSecondary, "the primary editor did not expose an expression editor button");
+  await runner.waitFor("secondary script expression window", () =>
+    runner.evaluate("document.querySelectorAll('.reduxScriptExpressionFxWindow').length === 1"),
+  );
+  const secondary = await runner.screenshot("script-editor-baseline-secondary-floating");
+  runner.assert(Boolean(secondary), "the secondary floating editor screenshot was not written");
 }
 
 scriptEditorBaseline.startsAtHome = true;

@@ -7,11 +7,13 @@
 
 .redux-script-flow-actions {
   position: absolute;
-  inset-inline: auto var(--space-3);
   inset-block-end: var(--space-3);
+  inset-inline-start: 0;
+  inset-inline-end: var(--space-3);
   z-index: var(--z-floating);
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-1);
   pointer-events: none;
 }
@@ -23,6 +25,13 @@
 .redux-script-add-anchor,
 .redux-script-flow-actions .redux-icon-button {
   flex: none;
+}
+
+/* Keep the destructive action pinned to the rail's right edge even when the
+ * palette/add anchor is mounted or portaled separately. */
+.redux-script-flow-actions .redux-script-flow-delete {
+  margin-inline-start: auto;
+  align-self: flex-end;
 }
 
 .redux-script-flow-actions .redux-icon-button {

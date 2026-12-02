@@ -127,7 +127,7 @@ function connectorEndpoints(
   }
 }
 
-/** Return the four control points for the same cubic topology used to render the connector. */
+/** Return the four control points for the fallback routed connector. */
 function connectorControlPoints(
   start: ConnectorPoint,
   end: ConnectorPoint,
@@ -569,7 +569,7 @@ export function positionEditorInViewport(
   const cardHeightPx = Math.max(1, cardHeight) * safeScale;
   const gap = 24;
   const viewportPadding = 16;
-  const horizontalViewportPadding = 0;
+  const horizontalViewportPadding = viewportPadding;
   const nodeRight = node.left + node.width;
   const nodeBottom = node.top + node.height;
   const viewportRight = viewport.left + viewport.width;
@@ -650,10 +650,25 @@ export function positionEditorInViewport(
   return { ...point, detached: false };
 }
 
+/** Build the ordinary connector with the same cubic geometry used by routed paths. */
+function roundedConnectorPath(start: ConnectorPoint, end: ConnectorPoint, bend = 72): string {
+  return connectorCurvesPath([connectorControlPoints(start, end, bend)]);
+}
+
+/** Build a routed connector without corner primitives so route changes stay visually continuous. */
+function roundedRoutedConnectorPath(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  axis: "x" | "y",
+  lane: number,
+): string {
+  return connectorCurvesPath(routedConnectorCurves(start, end, axis, lane));
+}
+
 /** Select whether a connector may change topology to route around obstacles. */
 export type ConnectorPathMode = "avoid-obstacles" | "direct";
 
-/** Build a smooth connector that routes above or below visible Step rectangles. */
+/** Build a compact rounded connector that routes around visible Step rectangles. */
 export function editorConnectorPath(
   start: CanvasPoint,
   end: CanvasPoint,
@@ -663,8 +678,11 @@ export function editorConnectorPath(
 ): string {
   const routeObstacles = mode === "direct" ? [] : obstacles;
   const directCurves: readonly ConnectorCurve[] = [connectorControlPoints(start, end, bend)];
-  if (mode === "direct" || !connectorCurvesHitObstacles(directCurves, routeObstacles, 8)) {
-    return connectorCurvesPath(directCurves);
+  if (mode === "direct") {
+    return roundedConnectorPath(start, end);
+  }
+  if (!connectorCurvesHitObstacles(directCurves, routeObstacles, 8)) {
+    return roundedConnectorPath(start, end);
   }
 
   const clearance = 24;
@@ -686,5 +704,7 @@ export function editorConnectorPath(
     (best, candidate) =>
       connectorCurvesLength(candidate) < connectorCurvesLength(best) ? candidate : best,
   );
-  return connectorCurvesPath(chosen);
+  const chosenAxis = routeCandidates.indexOf(chosen) < 2 ? "y" : "x";
+  const chosenLane = chosenAxis === "y" ? chosen[0][1].y : chosen[0][1].x;
+  return roundedRoutedConnectorPath(start, end, chosenAxis, chosenLane);
 }

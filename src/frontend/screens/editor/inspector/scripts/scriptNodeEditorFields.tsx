@@ -18,6 +18,7 @@ import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { Variable } from "./scriptEditorTypes.ts";
 import { isRecord, noteTypeOrder, valueKind } from "./scriptEditorOperations.tsx";
+import { isBeatValue } from "./scriptExpressionEditorModel.ts";
 
 /** Edit the chart's four note kinds without exposing their numeric storage values. */
 export function NoteTypeSelect({
@@ -188,18 +189,42 @@ export function ExpressionPreview({
     />
   );
   const kind = valueKind(value);
+  if (isBeatValue(value)) {
+    return token("literal", `[${value.join(", ")}]`);
+  }
   if (kind === "literal-number") {
-    return token("number", String(value));
+    return token("literal", String(value));
   }
   if (kind === "literal-boolean") {
-    return token("parameter", String(value));
+    return token("literal", String(value));
   }
   if (kind === "literal-string") {
-    return token("string", JSON.stringify(value));
+    return token("literal", JSON.stringify(value));
+  }
+  if (kind === "numberList" && isRecord(value) && Array.isArray(value.items)) {
+    return token("literal", `[${value.items.join(", ")}]`);
+  }
+  if (
+    isRecord(value) &&
+    (value.kind === "literal" ||
+      value.literalKind === "beat" ||
+      value.literalKind === "numberList") &&
+    Array.isArray(value.value)
+  ) {
+    return token("literal", `[${value.value.join(", ")}]`);
+  }
+  if (kind === "literal-beat" && Array.isArray(value)) {
+    return token("literal", `[${value.join(", ")}]`);
   }
   if (kind === "parameter") {
     const name = isRecord(value) ? String(value.parameter ?? value.expression ?? "") : "";
     return token("parameter", `params.${name}`);
+  }
+  if (kind === "chart") {
+    return token("inline-variable", kind);
+  }
+  if (kind === "selection" || kind === "metadata") {
+    return token("constant", kind);
   }
   if (kind === "variable") {
     return token("variable", isRecord(value) ? String(value.name ?? "") : "");

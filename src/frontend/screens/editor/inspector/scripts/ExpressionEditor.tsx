@@ -53,6 +53,7 @@ type FxLayout = {
 /** Lets the primary step editor close every secondary expression surface first. */
 export const ExpressionEditorOwnerContext = createContext<{
   registerClose(close: () => void): () => void;
+  activate(close: () => void): void;
 } | null>(null);
 
 /** Render one expression field with a single selection model and inspector. */
@@ -304,6 +305,7 @@ export function ExpressionEditor({
       closeFx();
       return;
     }
+    owner?.activate(closeFx);
     if (floating) {
       setFxDraft(value);
       setSelectedPath([]);

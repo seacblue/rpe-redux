@@ -451,14 +451,16 @@ export function ScriptStudioPanel() {
             </section>
           ) : (
             <section className="redux-script-workbench-list redux-script-library-list">
-              <div className="redux-script-library-toolbar">
-                <SearchField
-                  value={query}
-                  onChange={setQuery}
-                  label={t("workspace.scripts.studio.searchPlaceholder")}
-                  placeholder={t("workspace.scripts.studio.searchPlaceholder")}
-                />
-              </div>
+              {items.length > 0 && (
+                <div className="redux-script-library-toolbar">
+                  <SearchField
+                    value={query}
+                    onChange={setQuery}
+                    label={t("workspace.scripts.studio.searchPlaceholder")}
+                    placeholder={t("workspace.scripts.studio.searchPlaceholder")}
+                  />
+                </div>
+              )}
               {folders.length > 0 ? (
                 <div
                   className="redux-script-workbench-items line-tree redux-script-package-tree"
@@ -664,15 +666,17 @@ export function ScriptsPanel() {
   });
   return (
     <section className="redux-scripts-panel">
-      <div className="redux-script-toolbar">
-        <SearchField
-          className="redux-script-studio-search"
-          value={query}
-          placeholder={t("workspace.scripts.studio.searchPlaceholder")}
-          label={t("workspace.scripts.studio.searchPlaceholder")}
-          onChange={setQuery}
-        />
-      </div>
+      {scripts.length > 0 && (
+        <div className="redux-script-toolbar">
+          <SearchField
+            className="redux-script-studio-search"
+            value={query}
+            placeholder={t("workspace.scripts.studio.searchPlaceholder")}
+            label={t("workspace.scripts.studio.searchPlaceholder")}
+            onChange={setQuery}
+          />
+        </div>
+      )}
       {visibleScripts.length > 0 ? (
         <div className="redux-script-list">
           {visibleScripts.map((script) => (

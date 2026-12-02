@@ -557,8 +557,8 @@ export async function experienceScriptWorkbench(runner) {
   await clickWorkbenchControl(
     runner,
     '[data-script-fx="y"]',
-    "Boolean(document.querySelector('[data-script-formula]'))",
-    "the Y expression controls did not open",
+    "Boolean(document.querySelector('[data-script-formula]')) && document.querySelectorAll('.reduxScriptExpressionFxWindow').length === 1",
+    "the Y expression controls did not open exactly one secondary window",
   );
   await clickWorkbenchControl(
     runner,

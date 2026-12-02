@@ -2,11 +2,7 @@ import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEv
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import { PaletteCategory } from "./scriptEditorTypes.ts";
 import { InsertionTarget } from "./scriptEditorModel.ts";
-import { nodeSummary, SummaryGroup } from "./scriptFlowNodes.tsx";
-import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
-import { assignmentNodeSummary } from "./scriptFlowNodes.tsx";
-import { forEachSummary } from "./scriptFlowNodes.tsx";
-import { conditionSummary } from "./scriptFlowNodes.tsx";
+import { stepSummary } from "./scriptFlowNodes.tsx";
 import { Fragment } from "react";
 import { pathKey } from "./scriptEditorOperations.tsx";
 import { listKey } from "./scriptEditorOperations.tsx";
@@ -30,10 +26,7 @@ import { StepPath } from "./scriptEditorTypes.ts";
  * graph that mounts them.
  */
 
-import type {
-  ExtensionScriptStep,
-  StepAssignmentValue,
-} from "../../../../../core/extensions/steps.ts";
+import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExpressionPath } from "./scriptEditorTypes.ts";
@@ -245,6 +238,56 @@ export function StepList({
   );
 }
 
+type MultiStepBranch = {
+  readonly branch: "then" | "else";
+  readonly steps: readonly ExtensionScriptStep[];
+  readonly label: string;
+};
+
+/** Render one branch as the same multi-step list used by every control-flow body. */
+function MultiStepBranchView({
+  branch,
+  steps,
+  path,
+  readOnly,
+  selectedPath,
+  onEdit,
+  layout,
+  scopePath,
+  hasFollowingSibling,
+  label,
+}: MultiStepBranch & {
+  path: StepPath;
+  readOnly: boolean;
+  selectedPath: StepPath | null;
+  onEdit(path: StepPath, expressionPath?: ExpressionPath): void;
+  layout: BlockLayout;
+  scopePath: StepPath | null;
+  hasFollowingSibling: boolean;
+}) {
+  return (
+    <section className={`redux-script-multi-step-branch is-${branch}`}>
+      <div className="redux-script-multi-step-label redux-script-step-surface" aria-hidden="true">
+        <StepConnector position="branch" />
+        <span>{label}</span>
+      </div>
+      <div className="redux-script-step-children">
+        <StepList
+          steps={steps}
+          readOnly={readOnly}
+          branch={branch}
+          pathPrefix={path}
+          selectedPath={selectedPath}
+          onEdit={onEdit}
+          layout={layout}
+          scopePath={scopePath}
+          continueLastConnector={hasFollowingSibling}
+        />
+      </div>
+    </section>
+  );
+}
+
 /** Render one statement and its child lists. */
 export function StepBlock({
   step,
@@ -286,14 +329,6 @@ export function StepBlock({
       ? layout.activeExpressionEditor.expressionPath[0]
       : undefined;
   const blockClass = `${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`;
-  const preview = (value: StepAssignmentValue, variable: "line" | "note" | "event" = "note") => (
-    <ExpressionPreview
-      value={value}
-      variable={variable}
-      memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-      propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-    />
-  );
   const edit = (event: ReactMouseEvent<HTMLElement>) => {
     if (readOnly) {
       return;
@@ -316,6 +351,18 @@ export function StepBlock({
     }
   };
   if (step.op === "if") {
+    const branches: readonly MultiStepBranch[] = [
+      {
+        branch: "then",
+        steps: step.then,
+        label: tRaw("workspace.scripts.studio.thenBranch"),
+      },
+      {
+        branch: "else",
+        steps: step.else ?? [],
+        label: tRaw("workspace.scripts.studio.elseBranch"),
+      },
+    ];
     return (
       <div
         className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
@@ -326,63 +373,31 @@ export function StepBlock({
           <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
         )}
         <div className="redux-script-block-row">
-          <div
-            className={`redux-script-block redux-script-block-control${selected ? " is-selected" : ""}${blockClass}`}
-          >
-            <Button
-              variant="plain"
-              className={`redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
-              data-active-expression-part={activeExpressionPart}
-              onClick={edit}
-            >
-              <SummaryGroup>
-                <strong>{tRaw("workspace.scripts.studio.node.if")}</strong>{" "}
-                <span>
-                  {step.when === undefined
-                    ? conditionSummary(step.condition, tRaw)
-                    : preview(step.when)}
-                </span>
-              </SummaryGroup>
-            </Button>
-          </div>
-        </div>
-        <div className="redux-script-step-children">
-          <StepList
-            steps={step.then}
-            readOnly={readOnly}
-            branch="then"
-            pathPrefix={path}
-            selectedPath={selectedPath}
-            onEdit={onEdit}
-            layout={layout}
-            scopePath={scopePath}
-            continueLastConnector={hasFollowingSibling || Boolean(step.else?.length)}
-          />
-        </div>
-        <div className="redux-script-block-row redux-script-else-block-row is-category-flow">
-          <StepConnector position="branch" />
           <Button
             variant="plain"
-            className={`redux-script-block redux-script-else-block redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
+            className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
             data-active-expression-part={activeExpressionPart}
             onClick={edit}
           >
-            <strong>{tRaw("workspace.scripts.studio.elseBranch")}</strong>
+            {stepSummary(step, tRaw, {
+              scopeInvalid: invalid,
+              expressionTypeInvalid,
+            })}
           </Button>
         </div>
-        <div className="redux-script-step-children">
-          <StepList
-            steps={step.else ?? []}
+        {branches.map((branch, index) => (
+          <MultiStepBranchView
+            key={branch.branch}
+            {...branch}
+            path={path}
             readOnly={readOnly}
-            branch="else"
-            pathPrefix={path}
             selectedPath={selectedPath}
             onEdit={onEdit}
             layout={layout}
             scopePath={scopePath}
-            continueLastConnector={hasFollowingSibling}
+            hasFollowingSibling={hasFollowingSibling || index < branches.length - 1}
           />
-        </div>
+        ))}
       </div>
     );
   }
@@ -398,53 +413,17 @@ export function StepBlock({
           <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
         )}
         <div className="redux-script-block-row">
-          {step.op === "forEach" ? (
-            <Button
-              variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-for-each-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
-              data-active-expression-part={activeExpressionPart}
-              onClick={edit}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  edit(event as unknown as ReactMouseEvent<HTMLElement>);
-                }
-              }}
-            >
-              {forEachSummary(step, tRaw, expressionTypeInvalid)}
-            </Button>
-          ) : (
-            <Button
-              variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
-              data-active-expression-part={activeExpressionPart}
-              onClick={edit}
-            >
-              <SummaryGroup>
-                <strong>
-                  {step.op === "for"
-                    ? tRaw("workspace.scripts.studio.node.for")
-                    : step.op === "while"
-                      ? tRaw("workspace.scripts.studio.node.while")
-                      : tRaw("workspace.scripts.studio.node.repeat")}
-                </strong>{" "}
-                {step.op === "for" ? (
-                  <code className="redux-script-code-label" translate="no">
-                    {step.variable} = {preview(step.from)}…{preview(step.to)}
-                  </code>
-                ) : step.op === "while" ? (
-                  <code className="redux-script-code-label" translate="no">
-                    {preview(step.condition)}
-                  </code>
-                ) : (
-                  <>
-                    <span>{String(step.count)}</span>{" "}
-                    <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
-                  </>
-                )}
-              </SummaryGroup>
-            </Button>
-          )}
+          <Button
+            variant="plain"
+            className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
+            data-active-expression-part={activeExpressionPart}
+            onClick={edit}
+          >
+            {stepSummary(step, tRaw, {
+              scopeInvalid: invalid,
+              expressionTypeInvalid,
+            })}
+          </Button>
         </div>
         <div className="redux-script-step-children">
           <StepList
@@ -470,47 +449,29 @@ export function StepBlock({
       data-script-step-id={stepId}
     >
       {nested && <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />}
-      {(() => {
-        const className =
-          step.op === "assign"
-            ? "redux-script-block-assignment redux-script-block-expression"
-            : step.op === "create" || step.op === "update" || step.op === "delete"
-              ? "redux-script-block-object-operation redux-script-block-write"
-              : step.op === "define" || step.op === "set"
-                ? "redux-script-block-variable"
-                : "";
-        return (
-          <div
-            className={`redux-script-block ${className}${selected ? " is-selected" : ""}${blockClass}`}
-            data-script-step-id={stepId}
-            data-active-expression-part={activeExpressionPart}
-            onClick={(event) => {
-              if (step.op === "assign" || event.target === event.currentTarget) {
-                edit(event);
-              }
-            }}
-            onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
-          >
-            {step.op === "assign" ? (
-              <Button
-                variant="plain"
-                className="redux-script-flow-node redux-script-step-surface redux-script-assignment-flow-node"
-                onClick={edit}
-              >
-                {assignmentNodeSummary(step, tRaw, targetInvalid, expressionInvalid)}
-              </Button>
-            ) : (
-              <Button
-                variant="plain"
-                className="redux-script-flow-node redux-script-step-surface"
-                onClick={edit}
-              >
-                {nodeSummary(step, tRaw, invalid)}
-              </Button>
-            )}
-          </div>
-        );
-      })()}
+      <div
+        className={`redux-script-block${selected ? " is-selected" : ""}${blockClass}`}
+        data-script-step-id={stepId}
+        data-active-expression-part={activeExpressionPart}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            edit(event);
+          }
+        }}
+        onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
+      >
+        <Button
+          variant="plain"
+          className="redux-script-flow-node redux-script-step-surface"
+          onClick={edit}
+        >
+          {stepSummary(step, tRaw, {
+            scopeInvalid: invalid,
+            targetInvalid,
+            expressionInvalid,
+          })}
+        </Button>
+      </div>
     </div>
   );
 }

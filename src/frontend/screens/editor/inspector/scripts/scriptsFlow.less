@@ -37,9 +37,35 @@
   gap: 0;
 }
 
-.redux-script-step-container > .redux-script-block-row,
-.redux-script-step-container > .redux-script-else-block-row {
+.redux-script-step-container > .redux-script-block-row {
   width: fit-content;
+}
+
+.redux-script-multi-step-branch {
+  display: grid;
+  gap: 0;
+  width: fit-content;
+  max-width: min(100%, 48rem);
+}
+
+.redux-script-multi-step-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--control-height);
+  margin-block-start: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge-divider);
+  background: var(--surface-sunken);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-multi-step-label .redux-script-tree-connector-branch {
+  inset-inline-start: calc(var(--space-4) / -1);
+  width: var(--space-4);
 }
 
 .redux-script-step-children {
@@ -118,36 +144,31 @@
 // line running beside the nested list.
 .redux-script-block-row.is-category-flow,
 .redux-script-step-container.is-category-flow,
-.redux-script-empty-body-hint.is-category-flow,
-.redux-script-else-block-row.is-category-flow {
+.redux-script-empty-body-hint.is-category-flow {
   --redux-script-step-border-color: var(--accent);
 }
 
 .redux-script-block-row.is-category-objects,
 .redux-script-step-container.is-category-objects,
-.redux-script-empty-body-hint.is-category-objects,
-.redux-script-else-block-row.is-category-objects {
+.redux-script-empty-body-hint.is-category-objects {
   --redux-script-step-border-color: var(--playing-indicator);
 }
 
 .redux-script-block-row.is-category-data,
 .redux-script-step-container.is-category-data,
-.redux-script-empty-body-hint.is-category-data,
-.redux-script-else-block-row.is-category-data {
+.redux-script-empty-body-hint.is-category-data {
   --redux-script-step-border-color: var(--warning);
 }
 
 .redux-script-block-row.is-category-advanced,
 .redux-script-step-container.is-category-advanced,
-.redux-script-empty-body-hint.is-category-advanced,
-.redux-script-else-block-row.is-category-advanced {
+.redux-script-empty-body-hint.is-category-advanced {
   --redux-script-step-border-color: var(--canvas-event-shader-fill);
 }
 
 .redux-script-scope-header,
 .redux-script-block,
 .redux-script-block-control,
-.redux-script-else-block,
 .redux-script-step-surface,
 .redux-script-flow-node {
   box-sizing: border-box;
@@ -156,8 +177,7 @@
 }
 
 .redux-script-block,
-.redux-script-block-control,
-.redux-script-else-block {
+.redux-script-block-control {
   width: fit-content;
   max-width: min(100%, 38rem);
   padding: 0;
@@ -226,7 +246,7 @@
   font-weight: inherit;
 }
 
-.redux-script-flow-node code:not(.redux-script-for-each-token),
+.redux-script-flow-node code,
 .redux-script-code-label,
 .redux-script-syntax,
 .redux-script-summary-muted {
@@ -235,54 +255,6 @@
   font-size: inherit;
   font-weight: inherit;
   line-height: inherit;
-}
-
-.redux-script-for-each-token {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 16rem;
-  align-items: baseline;
-  margin: 0;
-  padding: 0 var(--space-1);
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  line-height: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.redux-script-for-each-token[data-expression-anchor="source"] {
-  column-gap: var(--space-1);
-}
-
-.redux-script-flow-node .redux-script-for-each-token {
-  color: var(--accent);
-}
-
-.redux-script-for-each-token:hover,
-.redux-script-for-each-token:focus-visible {
-  background: var(--surface-hover);
-  color: var(--accent);
-  outline: none;
-}
-
-.redux-script-for-each-token.is-scope-invalid {
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface-raised));
-  color: var(--danger);
-}
-
-.redux-script-for-each-header,
-.redux-script-for-each-header:hover:not(:disabled),
-.redux-script-for-each-header:focus-visible,
-.redux-script-for-each-header.is-selected {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .redux-script-summary-muted {
@@ -312,26 +284,39 @@
 .redux-script-token-object,
 .redux-script-token-field,
 .redux-script-semantic-target {
+  color: var(--warning);
+}
+
+// Built-in references and inline chart variables use the Tokyo Night foreground.
+.redux-script-token-parameter,
+.redux-script-token-inline-variable {
+  color: var(--foreground);
+}
+
+.redux-script-token-binding,
+.redux-script-token-variable {
   color: var(--accent);
 }
 
-.redux-script-token-parameter,
-.redux-script-token-binding {
-  color: var(--accent);
+// Chart context roots are constants, kept darker than editable field names.
+.redux-script-token-constant {
+  color: color-mix(in srgb, var(--warning) 78%, var(--surface-sunken));
 }
 
 .redux-script-token-plain {
   color: var(--foreground-muted);
 }
 
-.redux-script-token-variable,
 .redux-script-token-function {
   color: var(--success);
 }
 
+.redux-script-token-literal,
 .redux-script-token-number,
-.redux-script-token-string {
-  color: var(--warning);
+.redux-script-token-string,
+.redux-script-flow-node code.redux-script-token-literal,
+.redux-script-flow-node .redux-script-code-label .redux-script-token-plain {
+  color: color-mix(in srgb, var(--warning) 78%, var(--surface-sunken));
 }
 
 .redux-script-token-operator,
