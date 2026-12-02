@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { createChart } from "../../../core/global/chart/chart.ts";
+import { createChart, createLine } from "../../../core/global/chart/chart.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import {
   chartActionDraft,
@@ -14,22 +14,29 @@ import { compileEditorSteps } from "../../../core/extensions/editorProgram.ts";
 import { requiredProgramCapabilities } from "../../../core/extensions/compiler/capabilities.ts";
 import { SCRIPT_NODE_REGISTRY } from "../../../core/extensions/scriptNodeRegistry.ts";
 import {
+  connectorObstacleCount,
+  fitFlowContentToViewport,
   positionEditorInViewport,
   viewportShrank,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
 
-test("the object palette exposes CRUD actions without query or numeric for loops", () => {
+test("the object palette exposes single-value edits and CRUD actions without query or numeric for loops", () => {
   const definitions = new Map(SCRIPT_NODE_REGISTRY.map((entry) => [entry.id, entry]));
   for (const id of [
     "create-note",
     "create-event",
-    "update-notes",
-    "update-events",
+    "create-line",
+    "update-object",
     "delete-notes",
     "delete-events",
+    "delete-lines",
+    "edit-metadata",
   ]) {
     assert.ok(definitions.has(id), `missing object action: ${id}`);
   }
+  assert.equal(definitions.has("assign-note"), false);
+  assert.equal(definitions.has("assign-line"), false);
+  assert.equal(definitions.has("assign-event"), false);
   assert.equal(definitions.has("for-loop"), false);
   assert.equal(definitions.has("forEach"), true);
   assert.equal(definitions.has("query-lines"), false);
@@ -100,6 +107,38 @@ test("sampling an event's starting value requires chart read as well as write", 
     new Set(requiredProgramCapabilities(compiled.typedProgram).map((entry) => entry.capability)),
     new Set(["chart.read", "chart.write"]),
   );
+});
+
+test("judge-line CRUD uses the transaction line surface and keeps updates single-field", () => {
+  const session = new EditorSession(createChart());
+  const created = planSteps(session, [
+    {
+      op: "create",
+      object: "lines",
+      binding: "createdLine",
+      fields: [{ field: "Name", value: "Added line" }],
+    },
+  ]);
+  assert.equal(created.ok, true, created.reason);
+  assert.equal(created.plan.chart.judgeLineList?.at(-1)?.Name, "Added line");
+
+  const existing = session.chart.judgeLineList[0].id;
+  const updated = planSteps(session, [
+    {
+      op: "update",
+      object: "lines",
+      id: existing,
+      fields: [{ field: "Name", value: "Renamed line" }],
+    },
+  ]);
+  assert.equal(updated.ok, true, updated.reason);
+  assert.equal(updated.plan.chart.judgeLineList?.[0]?.Name, "Renamed line");
+
+  session.chart.judgeLineList.push(createLine("Second line"));
+  const deleted = planSteps(session, [{ op: "delete", object: "lines", id: existing }]);
+  assert.equal(deleted.ok, true, deleted.reason);
+  assert.equal(deleted.plan.chart.judgeLineList?.length, 1);
+  assert.equal(deleted.plan.chart.judgeLineList?.[0]?.Name, "Second line");
 });
 
 test("color and opacity action drafts preserve the event value representation", () => {
@@ -178,6 +217,84 @@ test("the connected card stacks in a compact inspector and stays beside its node
     detached: false,
   });
   assert.equal(positionEditorInViewport(preferred, node, surface, surface, 300, 1), preferred);
+});
+
+test("initial flow framing centers the script and keeps it below the top edge", () => {
+  assert.deepEqual(
+    fitFlowContentToViewport(
+      { left: 0, top: 0, width: 800, height: 500 },
+      { left: 0, top: 0, width: 800, height: 500 },
+      { left: 0, top: 0, width: 240, height: 320 },
+      { x: 0, y: 0, scale: 1 },
+    ),
+    { x: 280, y: 32, scale: 1 },
+  );
+});
+
+test("initial flow framing uses the limiting viewport dimension for scale", () => {
+  assert.deepEqual(
+    fitFlowContentToViewport(
+      { left: 0, top: 0, width: 800, height: 500 },
+      { left: 0, top: 0, width: 800, height: 500 },
+      { left: 0, top: 0, width: 1_200, height: 240 },
+      { x: 0, y: 0, scale: 1 },
+    ),
+    { x: 32, y: 32, scale: 0.6133333333333333 },
+  );
+});
+
+test("the measured editor card chooses a clear lane around visible steps", () => {
+  const surface = { left: 0, top: 0, width: 700, height: 400 };
+  const viewport = { left: 0, top: 0, width: 700, height: 400 };
+  const node = { left: 100, top: 180, width: 180, height: 40 };
+  const positioned = positionEditorInViewport(
+    { x: 304, y: 180, detached: false },
+    node,
+    surface,
+    viewport,
+    300,
+    1,
+    120,
+    [node, { left: 100, top: 240, width: 220, height: 40 }],
+  );
+  assert.deepEqual(positioned, { x: 100, y: 36, detached: false });
+});
+
+test("editor placement treats a connector crossing as a blocked lane", () => {
+  const node = { left: 100, top: 180, width: 120, height: 40 };
+  const card = { left: 244, top: 180, width: 180, height: 100 };
+  const crossingStep = { left: 226, top: 188, width: 12, height: 24 };
+
+  assert.equal(connectorObstacleCount(node, card, [crossingStep]), 1);
+  assert.equal(
+    connectorObstacleCount(node, { left: 100, top: 56, width: 180, height: 100 }, [crossingStep]),
+    0,
+  );
+  assert.deepEqual(
+    positionEditorInViewport(
+      { x: 244, y: 180, detached: false },
+      node,
+      { left: 0, top: 0, width: 700, height: 400 },
+      { left: 0, top: 0, width: 700, height: 400 },
+      180,
+      1,
+      100,
+      [crossingStep],
+    ),
+    { x: 100, y: 244, detached: false },
+  );
+});
+
+test("embedded editor placement returns surface coordinates at the active canvas scale", () => {
+  const surface = { left: 100, top: 200, width: 1400, height: 800 };
+  const viewport = { left: 0, top: 0, width: 900, height: 600 };
+  const node = { left: 340, top: 260, width: 160, height: 40 };
+  const preferred = { x: 212, y: 30, detached: false };
+  const positioned = positionEditorInViewport(preferred, node, surface, viewport, 240, 2, 120, [
+    node,
+  ]);
+
+  assert.deepEqual(positioned, { x: 120, y: 62, detached: false });
 });
 
 test("viewport adaptation only runs while the available surface shrinks", () => {

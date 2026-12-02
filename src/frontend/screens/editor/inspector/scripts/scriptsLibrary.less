@@ -1,0 +1,306 @@
+/*
+ * Script library presentation.
+ *
+ * This module owns the script browser, action library, and runnable script
+ * rows. Canvas and editor-card geometry live in their own style modules.
+ */
+
+.redux-scripts-panel,
+.redux-script-workbench,
+.redux-script-workbench-list,
+.redux-script-workbench-details {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.redux-scripts-panel {
+  flex: 1 1 auto;
+  gap: var(--space-2);
+}
+
+.redux-script-workbench {
+  flex: 1 1 auto;
+  gap: var(--space-2);
+}
+
+.redux-script-workbench-list,
+.redux-script-workbench-details {
+  flex: 1 1 0;
+}
+
+.redux-script-library-detail-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding-inline: 0;
+}
+
+.redux-script-library-back {
+  flex: none;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.redux-script-library-back:hover:not(:disabled),
+.redux-script-library-back:focus-visible {
+  background: var(--design-fill-hover);
+  color: var(--foreground);
+}
+
+.redux-script-library-back:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+  color: var(--foreground);
+}
+
+.redux-script-library-name-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-library-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-library-edit {
+  flex: none;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(var(--space-1));
+  transition:
+    opacity var(--design-dur-tint) ease,
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease,
+    transform var(--design-dur-tint) ease;
+}
+
+.redux-script-library-name-group:hover .redux-script-library-edit,
+.redux-script-library-name-group:focus-within .redux-script-library-edit {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.redux-script-library-edit:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+}
+
+.redux-script-library-edit:hover:not(:disabled),
+.redux-script-library-edit:focus-visible {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-script-library-toolbar,
+.redux-script-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-library-toolbar .redux-search-field {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+}
+
+.redux-script-toolbar .redux-search-field {
+  width: min(100%, 24rem);
+}
+
+.redux-script-action-library .redux-search-field {
+  width: 100%;
+}
+
+.redux-script-workbench-items,
+.redux-script-library-scroll {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  gap: var(--space-1);
+  overflow: auto;
+}
+
+.redux-script-workbench-items {
+  scrollbar-width: none;
+}
+
+.redux-script-workbench-items::-webkit-scrollbar {
+  display: none;
+}
+
+.redux-script-workbench-items {
+  flex: 1 1 auto;
+}
+
+.redux-script-library-scroll {
+  flex: 1 1 auto;
+  gap: var(--space-3);
+}
+
+.redux-script-action-host,
+.redux-script-action-library {
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-script-action-host {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
+.redux-script-action-library {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+
+.redux-script-action-library .redux-script-library-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  align-content: start;
+}
+
+.redux-script-action-library .redux-script-node-palette-group h3 {
+  padding-inline: var(--space-1);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-weight: 650;
+}
+
+.redux-script-action-library .redux-script-node-palette-item {
+  display: flex;
+  width: 100%;
+  min-height: var(--control-height);
+  align-items: center;
+  justify-content: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  text-align: start;
+}
+
+.redux-script-action-library .redux-script-node-palette-item:hover:not(:disabled),
+.redux-script-action-library .redux-script-node-palette-item:focus-visible {
+  background: var(--surface-hover);
+}
+
+.redux-script-package-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.redux-script-package-row,
+.redux-script-row {
+  min-width: 0;
+  border-radius: var(--radius-control);
+  transition: background-color var(--design-dur-tint) ease;
+}
+
+.redux-script-package-row:hover,
+.redux-script-package-row:focus-within,
+.redux-script-row:hover,
+.redux-script-row:focus-within {
+  background: var(--surface-hover);
+}
+
+.redux-script-package-row .redux-script-package-run,
+.redux-script-row .redux-script-run {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.redux-script-package-row:hover .redux-script-package-run,
+.redux-script-package-row:focus-within .redux-script-package-run,
+.redux-script-row:hover .redux-script-run,
+.redux-script-row:focus-within .redux-script-run {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.redux-script-main {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.redux-script-title,
+.redux-script-source,
+.redux-script-workbench-main strong,
+.redux-script-workbench-main small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-source,
+.redux-script-workbench-main small,
+.redux-script-workbench-warning,
+.redux-script-workbench-no-source,
+.redux-script-node-palette-heading small {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-workbench-list {
+  gap: var(--space-2);
+}
+
+.redux-script-library-list {
+  gap: 0;
+}
+
+.redux-script-library-list > .redux-script-library-toolbar {
+  margin-bottom: var(--space-2);
+}
+
+.redux-script-library-footer {
+  flex: none;
+  padding-top: 0;
+}
+
+.redux-script-library-dialog {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.redux-script-library-dialog label {
+  display: grid;
+  gap: var(--space-1);
+}

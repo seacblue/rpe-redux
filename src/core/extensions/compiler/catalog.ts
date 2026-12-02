@@ -99,12 +99,7 @@ export const EVENT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   writable("linkgroup", NUMBER, NUMBER),
 ]);
 
-/**
- * Fields of a judge line.
- *
- * The host exposes line fields through the chart object write path rather than
- * through the assignment step, so they are readable but not assignable here.
- */
+/** Fields of a judge line that are safe single-value script write targets. */
 export const LINE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("id", STRING),
   readOnly("name", STRING),
@@ -114,6 +109,17 @@ export const LINE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("alpha", NUMBER),
   readOnly("angle", NUMBER),
   readOnly("speed", NUMBER),
+  writable("Name", STRING, STRING),
+  writable("Group", NUMBER, NUMBER, [STRING]),
+  writable("Texture", STRING, STRING),
+  writable("bpmfactor", NUMBER, NUMBER),
+  writable("father", NUMBER, NUMBER, [STRING]),
+  writable("rotateWithFather", BOOLEAN, BOOLEAN),
+  writable("isCover", NUMBER, NUMBER),
+  writable("zOrder", NUMBER, NUMBER),
+  writable("isGif", BOOLEAN, BOOLEAN),
+  writable("attachUI", STRING, STRING),
+  writable("anchor", arrayOf(NUMBER), arrayOf(NUMBER)),
 ]);
 
 /**

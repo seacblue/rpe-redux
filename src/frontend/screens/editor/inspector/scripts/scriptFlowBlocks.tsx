@@ -2,8 +2,8 @@ import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEv
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import { PaletteCategory } from "./scriptEditorTypes.ts";
 import { InsertionTarget } from "./scriptEditorModel.ts";
-import { nodeSummary } from "./scriptFlowNodes.tsx";
-import { ExpressionPreview } from "./scriptNodeEditors.tsx";
+import { nodeSummary, SummaryGroup } from "./scriptFlowNodes.tsx";
+import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
 import { assignmentNodeSummary } from "./scriptFlowNodes.tsx";
 import { forEachSummary } from "./scriptFlowNodes.tsx";
 import { conditionSummary } from "./scriptFlowNodes.tsx";
@@ -48,6 +48,57 @@ export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
     return !(step.steps.length === 1 && step.steps[0]?.op === "create");
   }
   return true;
+}
+
+type ScriptVisualCategory = "flow" | "objects" | "data" | "advanced";
+
+/** Map a script operation to the category used by the flow connector palette. */
+function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory {
+  switch (step.op) {
+    case "if":
+    case "repeat":
+    case "forEach":
+    case "for":
+    case "while":
+      return "flow";
+    case "assign":
+    case "create":
+    case "update":
+    case "delete":
+      return "objects";
+    case "define":
+    case "set":
+      return "data";
+    case "notice":
+      return "advanced";
+  }
+}
+
+/** Return the category class shared by a step and its connector-owning element. */
+function visualCategoryClass(step: ExtensionScriptStep): string {
+  return `is-category-${visualCategoryForStep(step)}`;
+}
+
+type StepConnectorPosition = "top" | "bottom" | "branch";
+
+/** Render one explicit tree connector segment owned by its step row. */
+function StepConnector({ position }: { position: StepConnectorPosition }) {
+  return (
+    <span
+      className={`redux-script-tree-connector redux-script-tree-connector-${position}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** Render the upper and optional lower connector segments for one step. */
+function StepConnectorPair({ showBottom }: { showBottom: boolean }) {
+  return (
+    <>
+      <StepConnector position="top" />
+      {showBottom && <StepConnector position="bottom" />}
+    </>
+  );
 }
 
 /** Resolve the visible header card used as the visual connector anchor for a step. */
@@ -118,6 +169,7 @@ export function StepList({
   scopePath = null,
   scopeBodyPath = null,
   showEndMarker = false,
+  continueLastConnector = false,
 }: {
   steps: readonly ExtensionScriptStep[];
   readOnly: boolean;
@@ -129,9 +181,11 @@ export function StepList({
   scopePath?: StepPath | null;
   scopeBodyPath?: StepPath | null;
   showEndMarker?: boolean;
+  continueLastConnector?: boolean;
 }) {
   const { tRaw } = useTranslation();
   const isDragging = layout.draggingId !== null && layout.dragPlaceholderHeight !== null;
+  const isNested = branch !== "root" || pathPrefix.length > 0;
   return (
     <div
       className={`redux-script-step-list redux-script-block-list${branch !== "root" || pathPrefix.length > 0 ? " is-nested" : ""}${isDragging ? " is-dragging" : ""}`}
@@ -155,7 +209,8 @@ export function StepList({
         layout={layout}
       />
       {steps.length === 0 && scopeBodyPath && (
-        <span className="redux-script-empty-body-hint">
+        <span className="redux-script-empty-body-hint is-category-flow">
+          {isNested && <StepConnectorPair showBottom={continueLastConnector} />}
           {tRaw("workspace.scripts.studio.emptyBranch")}
         </span>
       )}
@@ -172,6 +227,9 @@ export function StepList({
               onEdit={onEdit}
               layout={layout}
               scopePath={scopePath}
+              nested={isNested}
+              hasFollowingSibling={index < steps.length - 1}
+              hasConnectorContinuation={continueLastConnector && index === steps.length - 1}
             />
             <InsertionSlot
               pathPrefix={pathPrefix}
@@ -197,6 +255,9 @@ export function StepBlock({
   onEdit,
   layout,
   scopePath,
+  nested,
+  hasFollowingSibling,
+  hasConnectorContinuation,
 }: {
   step: ExtensionScriptStep;
   readOnly: boolean;
@@ -206,6 +267,9 @@ export function StepBlock({
   onEdit(path: StepPath, expressionPath?: ExpressionPath): void;
   layout: BlockLayout;
   scopePath: StepPath | null;
+  nested: boolean;
+  hasFollowingSibling: boolean;
+  hasConnectorContinuation: boolean;
 }) {
   const { tRaw } = useTranslation();
   const currentPathKey = pathKey(path);
@@ -254,27 +318,31 @@ export function StepBlock({
   if (step.op === "if") {
     return (
       <div
-        className={`redux-script-step-container redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+        className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
-        <span className="redux-script-scope-rail" aria-hidden="true" />
+        {nested && (
+          <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
+        )}
         <div className="redux-script-block-row">
           <div
             className={`redux-script-block redux-script-block-control${selected ? " is-selected" : ""}${blockClass}`}
           >
             <Button
               variant="plain"
-              className={`redux-script-flow-node redux-script-step-surface${blockClass}`}
+              className={`redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
             >
-              <strong>{tRaw("workspace.scripts.studio.node.if")}</strong>
-              <span>
-                {step.when === undefined
-                  ? conditionSummary(step.condition, tRaw)
-                  : preview(step.when)}
-              </span>
+              <SummaryGroup>
+                <strong>{tRaw("workspace.scripts.studio.node.if")}</strong>{" "}
+                <span>
+                  {step.when === undefined
+                    ? conditionSummary(step.condition, tRaw)
+                    : preview(step.when)}
+                </span>
+              </SummaryGroup>
             </Button>
           </div>
         </div>
@@ -288,9 +356,11 @@ export function StepBlock({
             onEdit={onEdit}
             layout={layout}
             scopePath={scopePath}
+            continueLastConnector={hasFollowingSibling || Boolean(step.else?.length)}
           />
         </div>
-        <div className="redux-script-block-row redux-script-else-block-row">
+        <div className="redux-script-block-row redux-script-else-block-row is-category-flow">
+          <StepConnector position="branch" />
           <Button
             variant="plain"
             className={`redux-script-block redux-script-else-block redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
@@ -310,6 +380,7 @@ export function StepBlock({
             onEdit={onEdit}
             layout={layout}
             scopePath={scopePath}
+            continueLastConnector={hasFollowingSibling}
           />
         </div>
       </div>
@@ -319,15 +390,18 @@ export function StepBlock({
     const bodyScopePath = step.op === "forEach" ? path : scopePath;
     return (
       <div
-        className={`redux-script-step-container redux-script-scope${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+        className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
+        {nested && (
+          <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
+        )}
         <div className="redux-script-block-row">
           {step.op === "forEach" ? (
             <Button
               variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
+              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-for-each-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
               onKeyDown={(event) => {
@@ -346,50 +420,56 @@ export function StepBlock({
               data-active-expression-part={activeExpressionPart}
               onClick={edit}
             >
-              <strong>
-                {step.op === "for"
-                  ? tRaw("workspace.scripts.studio.node.for")
-                  : step.op === "while"
-                    ? tRaw("workspace.scripts.studio.node.while")
-                    : tRaw("workspace.scripts.studio.node.repeat")}
-              </strong>
-              {step.op === "for" ? (
-                <code className="redux-script-code-label" translate="no">
-                  {step.variable} = {preview(step.from)}…{preview(step.to)}
-                </code>
-              ) : step.op === "while" ? (
-                <code className="redux-script-code-label" translate="no">
-                  {preview(step.condition)}
-                </code>
-              ) : (
-                <>
-                  <span>{String(step.count)}</span>
-                  <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
-                </>
-              )}
+              <SummaryGroup>
+                <strong>
+                  {step.op === "for"
+                    ? tRaw("workspace.scripts.studio.node.for")
+                    : step.op === "while"
+                      ? tRaw("workspace.scripts.studio.node.while")
+                      : tRaw("workspace.scripts.studio.node.repeat")}
+                </strong>{" "}
+                {step.op === "for" ? (
+                  <code className="redux-script-code-label" translate="no">
+                    {step.variable} = {preview(step.from)}…{preview(step.to)}
+                  </code>
+                ) : step.op === "while" ? (
+                  <code className="redux-script-code-label" translate="no">
+                    {preview(step.condition)}
+                  </code>
+                ) : (
+                  <>
+                    <span>{String(step.count)}</span>{" "}
+                    <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
+                  </>
+                )}
+              </SummaryGroup>
             </Button>
           )}
         </div>
-        <StepList
-          steps={step.steps}
-          readOnly={readOnly}
-          branch="steps"
-          pathPrefix={path}
-          selectedPath={selectedPath}
-          onEdit={onEdit}
-          layout={layout}
-          scopePath={bodyScopePath}
-          scopeBodyPath={path}
-          showEndMarker
-        />
+        <div className="redux-script-step-children">
+          <StepList
+            steps={step.steps}
+            readOnly={readOnly}
+            branch="steps"
+            pathPrefix={path}
+            selectedPath={selectedPath}
+            onEdit={onEdit}
+            layout={layout}
+            scopePath={bodyScopePath}
+            scopeBodyPath={path}
+            showEndMarker
+            continueLastConnector={hasFollowingSibling}
+          />
+        </div>
       </div>
     );
   }
   return (
     <div
-      className={`redux-script-block-row${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
+      className={`redux-script-block-row ${visualCategoryClass(step)}${invalid ? " is-scope-invalid" : ""}${layout.draggingId === stepId ? " is-dragging" : ""}`}
       data-script-step-id={stepId}
     >
+      {nested && <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />}
       {(() => {
         const className =
           step.op === "assign"

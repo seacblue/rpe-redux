@@ -1,5 +1,9 @@
 /** Pure AST list operations shared by the script editor and its regression tests. */
-import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
+export {
+  insertStepAtTarget,
+  insertionTargetAfter,
+  insertionTargetsForStep,
+} from "./scriptStepTreeModel.ts";
 
 /** A location inside one of the public control-flow child lists. */
 export type ScriptStepPathPart = {
@@ -16,6 +20,15 @@ export type InsertionTarget = {
   readonly branch: ScriptStepPathPart["branch"];
   readonly index: number;
 };
+
+/** Return whether a pointer started inside the visible surface of this step. */
+export function isStepSurfacePointerTarget(
+  target: Pick<Element, "closest"> | null,
+  currentTarget: Element,
+): boolean {
+  const surface = target?.closest(".redux-script-step-surface");
+  return surface?.closest("[data-script-step-id]") === currentTarget;
+}
 
 /** A point in the editor's unbounded canvas coordinate system. */
 export type CanvasPoint = {
@@ -45,6 +58,303 @@ export function viewportShrank(previous: ClientRectLike | null, next: ClientRect
   return next.width < previous.width - 0.5 || next.height < previous.height - 0.5;
 }
 
+/** The side of a rectangle used to attach the embedded editor connector. */
+export type ConnectorSide = "right" | "left" | "bottom" | "top";
+
+/** Choose the connector side from the relative rectangle positions. */
+export function connectorSideForRects(
+  source: ClientRectLike,
+  target: ClientRectLike,
+): ConnectorSide {
+  const sourceCenterX = source.left + source.width / 2;
+  const sourceCenterY = source.top + source.height / 2;
+  const targetCenterX = target.left + target.width / 2;
+  const targetCenterY = target.top + target.height / 2;
+  if (target.left >= source.left + source.width) {
+    return "right";
+  }
+  if (target.left + target.width <= source.left) {
+    return "left";
+  }
+  if (target.top >= source.top + source.height) {
+    return "bottom";
+  }
+  if (target.top + target.height <= source.top) {
+    return "top";
+  }
+  return Math.abs(targetCenterX - sourceCenterX) >= Math.abs(targetCenterY - sourceCenterY)
+    ? targetCenterX >= sourceCenterX
+      ? "right"
+      : "left"
+    : targetCenterY >= sourceCenterY
+      ? "bottom"
+      : "top";
+}
+
+type ConnectorPoint = CanvasPoint;
+
+/** Return the client-space endpoints used by the visual connector. */
+function connectorEndpoints(
+  source: ClientRectLike,
+  target: ClientRectLike,
+): { readonly start: ConnectorPoint; readonly end: ConnectorPoint } {
+  const side = connectorSideForRects(source, target);
+  const sourceCenterX = source.left + source.width / 2;
+  const sourceCenterY = source.top + source.height / 2;
+  const targetCenterX = target.left + target.width / 2;
+  const targetCenterY = target.top + target.height / 2;
+  switch (side) {
+    case "right":
+      return {
+        start: { x: source.left + source.width, y: sourceCenterY },
+        end: { x: target.left, y: targetCenterY },
+      };
+    case "left":
+      return {
+        start: { x: source.left, y: sourceCenterY },
+        end: { x: target.left + target.width, y: targetCenterY },
+      };
+    case "bottom":
+      return {
+        start: { x: sourceCenterX, y: source.top + source.height },
+        end: { x: targetCenterX, y: target.top },
+      };
+    case "top":
+      return {
+        start: { x: sourceCenterX, y: source.top },
+        end: { x: targetCenterX, y: target.top + target.height },
+      };
+  }
+}
+
+/** Return the four control points for the same cubic topology used to render the connector. */
+function connectorControlPoints(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  bend: number,
+): readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint] {
+  if (Math.abs(end.y - start.y) > Math.abs(end.x - start.x)) {
+    const controlOffset = Math.max(24, Math.min(Math.abs(end.y - start.y) * 0.5, bend));
+    return [
+      start,
+      { x: start.x, y: start.y + controlOffset },
+      { x: end.x, y: end.y - controlOffset },
+      end,
+    ];
+  }
+  const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
+  return [
+    start,
+    { x: start.x + controlOffset, y: start.y },
+    { x: end.x - controlOffset, y: end.y },
+    end,
+  ];
+}
+
+type ConnectorCurve = readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint];
+
+/** Build a smooth two-segment route through a horizontal or vertical lane. */
+function routedConnectorCurves(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  axis: "x" | "y",
+  lane: number,
+): readonly ConnectorCurve[] {
+  const midpoint = axis === "x" ? (start.x + end.x) / 2 : (start.y + end.y) / 2;
+  if (axis === "y") {
+    const firstPoint = { x: start.x, y: lane };
+    const secondPoint = { x: midpoint, y: lane };
+    return [
+      [start, firstPoint, secondPoint, secondPoint],
+      [secondPoint, secondPoint, { x: end.x, y: lane }, end],
+    ];
+  }
+  const firstPoint = { x: lane, y: start.y };
+  const secondPoint = { x: lane, y: midpoint };
+  return [
+    [start, firstPoint, secondPoint, secondPoint],
+    [secondPoint, secondPoint, { x: lane, y: end.y }, end],
+  ];
+}
+
+/** Serialize the routed cubic segments used by the connector SVG. */
+function connectorCurvesPath(curves: readonly ConnectorCurve[]): string {
+  const [first] = curves;
+  if (!first) {
+    return "";
+  }
+  return [
+    `M ${first[0].x} ${first[0].y}`,
+    ...curves.map(
+      (curve) =>
+        `C ${curve[1].x} ${curve[1].y}, ${curve[2].x} ${curve[2].y}, ${curve[3].x} ${curve[3].y}`,
+    ),
+  ].join(" ");
+}
+
+/** Return whether any cubic segment enters an expanded routing obstacle. */
+function connectorCurvesHitObstacles(
+  curves: readonly ConnectorCurve[],
+  obstacles: readonly CanvasRect[],
+  clearance: number,
+): boolean {
+  return obstacles.some((obstacle) => {
+    const expanded = {
+      left: obstacle.x - clearance,
+      top: obstacle.y - clearance,
+      width: obstacle.width + clearance * 2,
+      height: obstacle.height + clearance * 2,
+    };
+    return curves.some((curve) => cubicIntersectsRect(curve, expanded));
+  });
+}
+
+/** Estimate a route length so the router prefers the least intrusive clear lane. */
+function connectorCurvesLength(curves: readonly ConnectorCurve[]): number {
+  return curves.reduce((total, curve) => {
+    const controlLength = (from: ConnectorPoint, to: ConnectorPoint) =>
+      Math.hypot(to.x - from.x, to.y - from.y);
+    return (
+      total +
+      controlLength(curve[0], curve[1]) +
+      controlLength(curve[1], curve[2]) +
+      controlLength(curve[2], curve[3])
+    );
+  }, 0);
+}
+
+/** Evaluate one point on a cubic connector. */
+function cubicPoint(
+  points: readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint],
+  t: number,
+): ConnectorPoint {
+  const inverse = 1 - t;
+  return {
+    x:
+      inverse ** 3 * points[0].x +
+      3 * inverse ** 2 * t * points[1].x +
+      3 * inverse * t ** 2 * points[2].x +
+      t ** 3 * points[3].x,
+    y:
+      inverse ** 3 * points[0].y +
+      3 * inverse ** 2 * t * points[1].y +
+      3 * inverse * t ** 2 * points[2].y +
+      t ** 3 * points[3].y,
+  };
+}
+
+/** Return the orientation of three points for segment intersection tests. */
+function orientation(a: ConnectorPoint, b: ConnectorPoint, c: ConnectorPoint): number {
+  return (b.y - a.y) * (c.x - b.x) - (b.x - a.x) * (c.y - b.y);
+}
+
+/** Return whether a point lies on a segment, including its endpoints. */
+function pointOnSegment(a: ConnectorPoint, b: ConnectorPoint, point: ConnectorPoint): boolean {
+  return (
+    point.x >= Math.min(a.x, b.x) - 0.001 &&
+    point.x <= Math.max(a.x, b.x) + 0.001 &&
+    point.y >= Math.min(a.y, b.y) - 0.001 &&
+    point.y <= Math.max(a.y, b.y) + 0.001
+  );
+}
+
+/** Return whether two line segments intersect. */
+function segmentsIntersect(
+  firstStart: ConnectorPoint,
+  firstEnd: ConnectorPoint,
+  secondStart: ConnectorPoint,
+  secondEnd: ConnectorPoint,
+): boolean {
+  const first = orientation(firstStart, firstEnd, secondStart);
+  const second = orientation(firstStart, firstEnd, secondEnd);
+  const third = orientation(secondStart, secondEnd, firstStart);
+  const fourth = orientation(secondStart, secondEnd, firstEnd);
+  if (
+    ((first > 0 && second < 0) || (first < 0 && second > 0)) &&
+    ((third > 0 && fourth < 0) || (third < 0 && fourth > 0))
+  ) {
+    return true;
+  }
+  return (
+    (Math.abs(first) < 0.001 && pointOnSegment(firstStart, firstEnd, secondStart)) ||
+    (Math.abs(second) < 0.001 && pointOnSegment(firstStart, firstEnd, secondEnd)) ||
+    (Math.abs(third) < 0.001 && pointOnSegment(secondStart, secondEnd, firstStart)) ||
+    (Math.abs(fourth) < 0.001 && pointOnSegment(secondStart, secondEnd, firstEnd))
+  );
+}
+
+/** Return whether a sampled cubic segment enters a rectangle. */
+function cubicIntersectsRect(
+  points: readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint],
+  rect: ClientRectLike,
+): boolean {
+  const edges: readonly [ConnectorPoint, ConnectorPoint][] = [
+    [
+      { x: rect.left, y: rect.top },
+      { x: rect.left + rect.width, y: rect.top },
+    ],
+    [
+      { x: rect.left + rect.width, y: rect.top },
+      { x: rect.left + rect.width, y: rect.top + rect.height },
+    ],
+    [
+      { x: rect.left + rect.width, y: rect.top + rect.height },
+      { x: rect.left, y: rect.top + rect.height },
+    ],
+    [
+      { x: rect.left, y: rect.top + rect.height },
+      { x: rect.left, y: rect.top },
+    ],
+  ];
+  let previous = points[0];
+  for (let index = 1; index <= 24; index += 1) {
+    const next = cubicPoint(points, index / 24);
+    const inside = (point: ConnectorPoint) =>
+      point.x >= rect.left &&
+      point.x <= rect.left + rect.width &&
+      point.y >= rect.top &&
+      point.y <= rect.top + rect.height;
+    if (
+      inside(previous) ||
+      inside(next) ||
+      edges.some(([start, end]) => segmentsIntersect(previous, next, start, end))
+    ) {
+      return true;
+    }
+    previous = next;
+  }
+  return false;
+}
+
+/** Count the other rectangles crossed by the connector preview for a card position. */
+export function connectorObstacleCount(
+  source: ClientRectLike,
+  target: ClientRectLike,
+  obstacles: readonly ClientRectLike[],
+  bend = 72,
+  clearance = 8,
+): number {
+  const { start, end } = connectorEndpoints(source, target);
+  const points = connectorControlPoints(start, end, bend);
+  return obstacles.filter((obstacle) => {
+    if (
+      obstacle.left === source.left &&
+      obstacle.top === source.top &&
+      obstacle.width === source.width &&
+      obstacle.height === source.height
+    ) {
+      return false;
+    }
+    const expanded = {
+      left: obstacle.left - clearance,
+      top: obstacle.top - clearance,
+      width: obstacle.width + clearance * 2,
+      height: obstacle.height + clearance * 2,
+    };
+    return cubicIntersectsRect(points, expanded);
+  }).length;
+}
+
 /** Geometry for one visible insertion position in the native step graph. */
 export type DropSlotGeometry = {
   readonly listKey: string;
@@ -67,13 +377,14 @@ function pathContains(outer: ScriptStepPath, inner: ScriptStepPath): boolean {
   );
 }
 
-/** Pick the deepest stable insertion slot under a pointer, including empty bodies. */
+/** Pick the stable insertion slot under a pointer, including empty bodies. */
 export function chooseDropSlotGeometry(
   slots: readonly DropSlotGeometry[],
   clientX: number,
   clientY: number,
   sourcePath: ScriptStepPath,
 ): DropSlotGeometry | null {
+  const sourceListDepth = Math.max(0, sourcePath.length - 1);
   const candidates = slots
     .filter((slot) => {
       if (pathContains(sourcePath, slot.pathPrefix)) {
@@ -90,16 +401,44 @@ export function chooseDropSlotGeometry(
       const center = slot.rect.top + slot.rect.height / 2;
       return {
         slot,
+        // At the boundary between a nested list and its parent list, their
+        // vertical hit areas overlap. The slot whose left edge is closest to
+        // the pointer is the one in the indentation column the user is using.
+        horizontalDistance: Math.abs(clientX - slot.rect.left),
         distance: Math.abs(clientY - center),
       };
     });
-  candidates.sort(
-    (left, right) =>
-      Number(Boolean(right.slot.end)) - Number(Boolean(left.slot.end)) ||
+  candidates.sort((left, right) => {
+    const sameBoundary =
+      Math.abs(left.slot.rect.top - right.slot.rect.top) <= 1 &&
+      Boolean(left.slot.end) !== Boolean(right.slot.end);
+    if (sameBoundary) {
+      // A nested end and the parent list's next slot can occupy the exact
+      // same Y boundary. Keep the current list by default; moving into the
+      // other indentation column is an explicit request to cross levels.
+      const indentation = Math.max(
+        8,
+        Math.min(24, Math.abs(left.slot.rect.left - right.slot.rect.left)),
+      );
+      const leftAligned = left.horizontalDistance <= indentation;
+      const rightAligned = right.horizontalDistance <= indentation;
+      if (leftAligned !== rightAligned) {
+        return leftAligned ? -1 : 1;
+      }
+      const leftAtSourceDepth = left.slot.depth === sourceListDepth;
+      const rightAtSourceDepth = right.slot.depth === sourceListDepth;
+      if (leftAtSourceDepth !== rightAtSourceDepth) {
+        return leftAtSourceDepth ? -1 : 1;
+      }
+    }
+    return (
+      left.horizontalDistance - right.horizontalDistance ||
       left.distance - right.distance ||
+      Number(Boolean(right.slot.end)) - Number(Boolean(left.slot.end)) ||
       right.slot.depth - left.slot.depth ||
-      left.slot.rect.width * left.slot.rect.height - right.slot.rect.width * right.slot.rect.height,
-  );
+      left.slot.rect.width * left.slot.rect.height - right.slot.rect.width * right.slot.rect.height
+    );
+  });
   return candidates[0]?.slot ?? null;
 }
 
@@ -107,6 +446,53 @@ export function chooseDropSlotGeometry(
 export type EmbeddedEditorPosition = CanvasPoint & {
   readonly detached: boolean;
 };
+
+/** A transform applied to the unbounded script flow surface. */
+export type CanvasTransform = CanvasPoint & {
+  readonly scale: number;
+};
+
+/** Center the visible flow content horizontally and place it below the top edge. */
+export function fitFlowContentToViewport(
+  viewport: ClientRectLike,
+  surface: ClientRectLike,
+  content: ClientRectLike,
+  current: CanvasTransform,
+  padding = 32,
+  minScale = 0.55,
+  maxScale = 1,
+): CanvasTransform {
+  const safeCurrentScale = Number.isFinite(current.scale) && current.scale > 0 ? current.scale : 1;
+  const surfaceOriginLeft = surface.left - current.x;
+  const surfaceOriginTop = surface.top - current.y;
+  const contentWorld = {
+    left: (content.left - surface.left) / safeCurrentScale,
+    top: (content.top - surface.top) / safeCurrentScale,
+    width: content.width / safeCurrentScale,
+    height: content.height / safeCurrentScale,
+  };
+  const availableWidth = Math.max(1, viewport.width - padding * 2);
+  const availableHeight = Math.max(1, viewport.height - padding * 2);
+  const nextScale = Math.min(
+    maxScale,
+    Math.max(
+      minScale,
+      Math.min(
+        availableWidth / Math.max(1, contentWorld.width),
+        availableHeight / Math.max(1, contentWorld.height),
+      ),
+    ),
+  );
+  return {
+    scale: nextScale,
+    x:
+      viewport.left +
+      (viewport.width - contentWorld.width * nextScale) / 2 -
+      surfaceOriginLeft -
+      contentWorld.left * nextScale,
+    y: viewport.top + padding - surfaceOriginTop - contentWorld.top * nextScale,
+  };
+}
 
 /** Convert a client rectangle's top-left point into canvas world coordinates. */
 export function clientRectToCanvasPoint(
@@ -121,7 +507,7 @@ export function clientRectToCanvasPoint(
   };
 }
 
-/** Place an embedded editor to the right of a CFG node and any supplied obstacles. */
+/** Place an embedded editor to the right of a CFG node and supplied obstacles. */
 export function positionEditorBesideNode(
   nodeRect: ClientRectLike,
   surfaceRect: ClientRectLike,
@@ -139,11 +525,7 @@ export function positionEditorBesideNode(
     surfaceRect,
     safeScale,
   );
-  return {
-    x: point.x + gap,
-    y: point.y,
-    detached: false,
-  };
+  return { ...point, x: point.x + gap, detached: false };
 }
 
 /** Stack the connected card below its node when both cannot fit side by side. */
@@ -154,27 +536,122 @@ export function positionEditorInViewport(
   viewport: ClientRectLike,
   cardWidth: number,
   scale: number,
+  cardHeight?: number,
+  obstacleRects: readonly ClientRectLike[] = [],
 ): EmbeddedEditorPosition {
-  const rightSpace = viewport.left + viewport.width - (surface.left + preferred.x * scale);
-  if (rightSpace >= cardWidth * scale + 16) {
-    return preferred;
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const cardWidthPx = Math.max(1, cardWidth) * safeScale;
+  // Keep the old compact-inspector fallback for callers that do not yet have
+  // a measured card height. The browser needs one layout pass before the
+  // obstacle-aware candidates can be evaluated.
+  if (cardHeight === undefined) {
+    const rightSpace = viewport.left + viewport.width - (surface.left + preferred.x * safeScale);
+    if (rightSpace >= cardWidthPx + 16) {
+      return preferred;
+    }
+    const left = Math.max(
+      viewport.left + 16,
+      Math.min(node.left, viewport.left + viewport.width - cardWidthPx - 16),
+    );
+    const point = clientRectToCanvasPoint(
+      {
+        left,
+        top: node.top + node.height + 24,
+        width: 0,
+        height: 0,
+      },
+      surface,
+      safeScale,
+    );
+    return { ...point, detached: false };
   }
-  const left = Math.max(
-    viewport.left + 16,
-    Math.min(node.left, viewport.left + viewport.width - cardWidth * scale - 16),
-  );
-  const point = clientRectToCanvasPoint(
-    {
+
+  const cardHeightPx = Math.max(1, cardHeight) * safeScale;
+  const gap = 24;
+  const viewportPadding = 16;
+  const horizontalViewportPadding = 0;
+  const nodeRight = node.left + node.width;
+  const nodeBottom = node.top + node.height;
+  const viewportRight = viewport.left + viewport.width;
+  const viewportBottom = viewport.top + viewport.height;
+  const preferredLeft = surface.left + preferred.x * safeScale;
+  const preferredTop = surface.top + preferred.y * safeScale;
+  const clamp = (value: number, minimum: number, maximum: number) =>
+    Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
+  const clampLeft = (left: number) =>
+    clamp(
       left,
-      top: node.top + node.height + 24,
-      width: 0,
-      height: 0,
-    },
+      viewport.left + horizontalViewportPadding,
+      viewportRight - cardWidthPx - horizontalViewportPadding,
+    );
+  const clampTop = (top: number) =>
+    clamp(top, viewport.top + viewportPadding, viewportBottom - cardHeightPx - viewportPadding);
+  const candidates = [
+    { left: preferredLeft, top: preferredTop },
+    { left: nodeRight + gap, top: node.top },
+    { left: node.left - cardWidthPx - gap, top: node.top },
+    { left: node.left, top: nodeBottom + gap },
+    { left: node.left, top: node.top - cardHeightPx - gap },
+    ...obstacleRects.flatMap((obstacle) => [
+      { left: obstacle.left + obstacle.width + gap, top: obstacle.top },
+      { left: obstacle.left - cardWidthPx - gap, top: obstacle.top },
+      { left: obstacle.left, top: obstacle.top + obstacle.height + gap },
+      { left: obstacle.left, top: obstacle.top - cardHeightPx - gap },
+    ]),
+  ].map(({ left, top }) => ({
+    left: clampLeft(left),
+    top: clampTop(top),
+    width: cardWidthPx,
+    height: cardHeightPx,
+  }));
+  const intersects = (candidate: ClientRectLike, obstacle: ClientRectLike) =>
+    candidate.left < obstacle.left + obstacle.width &&
+    candidate.left + candidate.width > obstacle.left &&
+    candidate.top < obstacle.top + obstacle.height &&
+    candidate.top + candidate.height > obstacle.top;
+  const overlapArea = (candidate: ClientRectLike, obstacle: ClientRectLike) => {
+    if (!intersects(candidate, obstacle)) {
+      return 0;
+    }
+    const width =
+      Math.min(candidate.left + candidate.width, obstacle.left + obstacle.width) -
+      Math.max(candidate.left, obstacle.left);
+    const height =
+      Math.min(candidate.top + candidate.height, obstacle.top + obstacle.height) -
+      Math.max(candidate.top, obstacle.top);
+    return Math.max(0, width) * Math.max(0, height);
+  };
+  const preferredDistance = (candidate: ClientRectLike) =>
+    Math.abs(candidate.left - preferredLeft) + Math.abs(candidate.top - preferredTop);
+  const placementObstacles = [node, ...obstacleRects];
+  const candidateScore = (candidate: ClientRectLike) => {
+    const cardOverlap = placementObstacles.reduce(
+      (total, obstacle) => total + overlapArea(candidate, obstacle),
+      0,
+    );
+    const connectorCollisions = connectorObstacleCount(node, candidate, [node, ...obstacleRects]);
+    // A connector crossing is a hard visual collision. Prefer a farther clear
+    // lane over a nearby lane whose curve enters another Step.
+    return connectorCollisions * 1_000_000 + cardOverlap;
+  };
+  const chosen = candidates.reduce((best, candidate) => {
+    const candidateScoreValue = candidateScore(candidate);
+    const bestScoreValue = candidateScore(best);
+    if (candidateScoreValue !== bestScoreValue) {
+      return candidateScoreValue < bestScoreValue ? candidate : best;
+    }
+    return preferredDistance(candidate) < preferredDistance(best) ? candidate : best;
+  });
+  const point = clientRectToCanvasPoint(
+    { left: chosen.left, top: chosen.top, width: 0, height: 0 },
     surface,
-    scale,
+    safeScale,
   );
   return { ...point, detached: false };
 }
+
+/** Select whether a connector may change topology to route around obstacles. */
+export type ConnectorPathMode = "avoid-obstacles" | "direct";
 
 /** Build a smooth connector that routes above or below visible Step rectangles. */
 export function editorConnectorPath(
@@ -182,212 +659,32 @@ export function editorConnectorPath(
   end: CanvasPoint,
   bend = 72,
   obstacles: readonly CanvasRect[] = [],
+  mode: ConnectorPathMode = "avoid-obstacles",
 ): string {
-  const directMinX = Math.min(start.x, end.x);
-  const directMaxX = Math.max(start.x, end.x);
-  const directMinY = Math.min(start.y, end.y);
-  const directMaxY = Math.max(start.y, end.y);
-  const blocked = obstacles.some(
-    (rect) =>
-      rect.x <= directMaxX &&
-      rect.x + rect.width >= directMinX &&
-      rect.y <= directMaxY &&
-      rect.y + rect.height >= directMinY,
-  );
-  if (!blocked) {
-    const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
-    return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
+  const routeObstacles = mode === "direct" ? [] : obstacles;
+  const directCurves: readonly ConnectorCurve[] = [connectorControlPoints(start, end, bend)];
+  if (mode === "direct" || !connectorCurvesHitObstacles(directCurves, routeObstacles, 8)) {
+    return connectorCurvesPath(directCurves);
   }
+
   const clearance = 24;
-  const upperRoute = Math.min(
-    ...obstacles
-      .filter((rect) => rect.x <= directMaxX && rect.x + rect.width >= directMinX)
-      .map((rect) => rect.y - clearance),
-    directMinY - clearance,
+  const minimumLane = 8;
+  const minimumX = Math.min(start.x, end.x);
+  const maximumX = Math.max(start.x, end.x);
+  const minimumY = Math.min(start.y, end.y);
+  const maximumY = Math.max(start.y, end.y);
+  const routeCandidates = [
+    routedConnectorCurves(start, end, "y", Math.max(minimumLane, minimumY - clearance)),
+    routedConnectorCurves(start, end, "y", maximumY + clearance),
+    routedConnectorCurves(start, end, "x", Math.max(minimumLane, minimumX - clearance)),
+    routedConnectorCurves(start, end, "x", maximumX + clearance),
+  ];
+  const clearRoutes = routeCandidates.filter(
+    (candidate) => !connectorCurvesHitObstacles(candidate, routeObstacles, 8),
   );
-  const routeY = upperRoute < Math.min(start.y, end.y) ? upperRoute : directMaxY + clearance;
-  const midpoint = (start.x + end.x) / 2;
-  return `M ${start.x} ${start.y} C ${start.x} ${routeY}, ${midpoint} ${routeY}, ${midpoint} ${routeY} C ${midpoint} ${routeY}, ${end.x} ${routeY}, ${end.x} ${end.y}`;
-}
-
-function childrenOf(
-  step: ExtensionScriptStep,
-  branch: ScriptStepPathPart["branch"],
-): readonly ExtensionScriptStep[] | undefined {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? step.then : (step.else ?? []);
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return step.steps;
-  }
-  return undefined;
-}
-
-function stepAtPath(
-  steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
-): ExtensionScriptStep | undefined {
-  const [head, ...tail] = path;
-  if (!head || head.branch !== "root") {
-    return undefined;
-  }
-  const step = steps[head.index];
-  if (!step || tail.length === 0) {
-    return step;
-  }
-  const children = childrenOf(step, tail[0].branch);
-  return children
-    ? stepAtPath(
-        children,
-        tail.map((part, index) => (index === 0 ? { ...part, branch: "root" } : part)),
-      )
-    : undefined;
-}
-
-function replaceChildren(
-  step: ExtensionScriptStep,
-  branch: ScriptStepPathPart["branch"],
-  children: readonly ExtensionScriptStep[],
-): ExtensionScriptStep {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? { ...step, then: children } : { ...step, else: children };
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return { ...step, steps: children };
-  }
-  return step;
-}
-
-function updateListAtPath(
-  steps: readonly ExtensionScriptStep[],
-  pathPrefix: ScriptStepPath,
-  branch: ScriptStepPathPart["branch"],
-  update: (list: readonly ExtensionScriptStep[]) => readonly ExtensionScriptStep[],
-): readonly ExtensionScriptStep[] {
-  if (pathPrefix.length === 0) {
-    return branch === "root" ? update(steps) : steps;
-  }
-  const [head, ...tail] = pathPrefix;
-  if (!head || head.index < 0 || head.index >= steps.length) {
-    return steps;
-  }
-  const current = steps[head.index];
-  if (tail.length === 0) {
-    const children = childrenOf(current, branch);
-    if (!children) {
-      return steps;
-    }
-    const next = [...steps];
-    next[head.index] = replaceChildren(current, branch, update(children));
-    return next;
-  }
-  const childBranch = tail[0]?.branch;
-  if (!childBranch) {
-    return steps;
-  }
-  const children = childrenOf(current, childBranch);
-  if (!children) {
-    return steps;
-  }
-  const next = [...steps];
-  next[head.index] = replaceChildren(
-    current,
-    childBranch,
-    updateListAtPath(children, tail, branch, update),
+  const chosen = (clearRoutes.length > 0 ? clearRoutes : routeCandidates).reduce(
+    (best, candidate) =>
+      connectorCurvesLength(candidate) < connectorCurvesLength(best) ? candidate : best,
   );
-  return next;
-}
-
-function findPathByStepId(
-  steps: readonly ExtensionScriptStep[],
-  stepId: string,
-  idForStep: (step: ExtensionScriptStep) => string,
-  pathPrefix: ScriptStepPath = [],
-  branch: ScriptStepPathPart["branch"] = "root",
-): ScriptStepPath | null {
-  for (const [index, step] of steps.entries()) {
-    const path = [...pathPrefix, { branch, index }] as const;
-    if (idForStep(step) === stepId) {
-      return path;
-    }
-    for (const childBranch of ["then", "else", "steps"] as const) {
-      const children = childrenOf(step, childBranch);
-      if (children) {
-        const found = findPathByStepId(children, stepId, idForStep, path, childBranch);
-        if (found) {
-          return found;
-        }
-      }
-    }
-  }
-  return null;
-}
-
-/** Resolve the list that owns a node so insertion never depends on stale indexes. */
-export function insertionTargetAfter(
-  steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
-  idForStep: (step: ExtensionScriptStep) => string,
-): InsertionTarget {
-  const last = path[path.length - 1];
-  const parentPath = path.slice(0, -1);
-  const parent = parentPath.length > 0 ? stepAtPath(steps, parentPath) : undefined;
-  return {
-    listOwner: parent ? idForStep(parent) : null,
-    branch: last?.branch ?? "root",
-    index: (last?.index ?? -1) + 1,
-  };
-}
-
-/** Return the legal body slots exposed by a control-flow node. */
-export function insertionTargetsForStep(
-  steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
-  idForStep: (step: ExtensionScriptStep) => string,
-): readonly InsertionTarget[] {
-  const step = stepAtPath(steps, path);
-  if (!step) {
-    return [insertionTargetAfter(steps, path, idForStep)];
-  }
-  const after = insertionTargetAfter(steps, path, idForStep);
-  const owner = idForStep(step);
-  const targets: InsertionTarget[] = [after];
-  if (step.op === "if") {
-    targets.push({ listOwner: owner, branch: "then", index: step.then.length });
-    if (step.else !== undefined) {
-      targets.push({ listOwner: owner, branch: "else", index: step.else.length });
-    }
-  } else if (
-    step.op === "repeat" ||
-    step.op === "forEach" ||
-    step.op === "for" ||
-    step.op === "while"
-  ) {
-    targets.push({ listOwner: owner, branch: "steps", index: step.steps.length });
-  }
-  return targets;
-}
-
-/** Insert one new step into a session-only list target. */
-export function insertStepAtTarget(
-  steps: readonly ExtensionScriptStep[],
-  target: InsertionTarget,
-  step: ExtensionScriptStep,
-  idForStep: (step: ExtensionScriptStep) => string,
-): readonly ExtensionScriptStep[] {
-  const ownerPath = target.listOwner ? findPathByStepId(steps, target.listOwner, idForStep) : [];
-  if (target.listOwner && !ownerPath) {
-    return steps;
-  }
-  return updateListAtPath(steps, ownerPath ?? [], target.branch, (list) => {
-    const next = [...list];
-    next.splice(Math.max(0, Math.min(target.index, next.length)), 0, step);
-    return next;
-  });
+  return connectorCurvesPath(chosen);
 }

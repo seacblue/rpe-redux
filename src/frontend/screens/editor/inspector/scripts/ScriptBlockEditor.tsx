@@ -18,8 +18,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { createPortal } from "react-dom";
-import { canEditScriptSteps } from "../../../../../core/extensions/scriptBlocks.ts";
+import {
+  canEditScriptSteps,
+  memberExpression,
+} from "../../../../../core/extensions/scriptBlocks.ts";
 import { compileEditorSteps } from "../../../../../core/extensions/editorProgram.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
@@ -29,20 +31,19 @@ import {
 } from "../../../../../core/extensions/steps.ts";
 import { publishFlowInteraction } from "./flowInteractionEvents.ts";
 
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
-
-import { useTranslation } from "../../../../../i18n/react.ts";
-
 import {
   clientRectToCanvasPoint,
+  fitFlowContentToViewport,
   editorConnectorPath,
+  connectorSideForRects,
   insertStepAtTarget,
+  isStepSurfacePointerTarget,
   insertionTargetsForStep,
-  positionEditorBesideNode,
   positionEditorInViewport,
   viewportShrank,
   type EmbeddedEditorPosition,
   type CanvasRect,
+  type CanvasTransform,
   type InsertionTarget,
   type ClientRectLike,
 } from "./scriptEditorModel.ts";
@@ -58,25 +59,60 @@ import {
   replaceStepAtPath,
   removeStepAtPath,
 } from "./scriptEditorOperations.tsx";
-import { forEachSourceIsInvalid, ScriptDragGhost } from "./scriptFlowNodes.tsx";
-import { NodePalette, StepList, connectorAnchor } from "./scriptFlowBlocks.tsx";
-import { StepEditorSurface } from "./scriptNodeEditors.tsx";
-import { ScriptActionLibrary } from "./ScriptActionLibrary.tsx";
+import { forEachSourceIsInvalid } from "./scriptFlowNodes.tsx";
+import { connectorAnchor } from "./scriptFlowBlocks.tsx";
 import { nativeDropTargetAtPoint, stepRootElements } from "./scriptDragModel.ts";
+import { ScriptWorkbenchCanvas } from "./ScriptWorkbenchCanvas.tsx";
 
 import type {
   ActiveExpressionEditor,
   BlockLayout,
   DragGhostPosition,
   DropTarget,
-  ExpressionEditSide,
   ExpressionPath,
   NativeDropTarget,
   StepPath,
 } from "./scriptEditorTypes.ts";
 const FLOW_SCALE_MIN = 0.55;
 const FLOW_SCALE_MAX = 1.8;
+const FLOW_FOCUS_SCALE = 0.9;
+const FLOW_REVEAL_MIN_SCALE = 0.45;
 const FLOW_REVEAL_MARGIN = 24;
+
+/** Read every visible step anchor except the selected step as a placement obstacle. */
+function readEditorObstacleRects(
+  surface: HTMLElement,
+  selectedNode: HTMLElement,
+): ClientRectLike[] {
+  const selectedAnchor = connectorAnchor(selectedNode);
+  const anchors = new Set<HTMLElement>();
+  return [...stepRootElements(surface).values()]
+    .map((element) => connectorAnchor(element))
+    .filter((anchor) => anchor !== selectedAnchor && !anchors.has(anchor))
+    .map((anchor) => {
+      anchors.add(anchor);
+      const rect = anchor.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+    });
+}
+
+/** Convert client-space step obstacles to the transformed canvas coordinate system. */
+function toCanvasObstacleRects(
+  rects: readonly ClientRectLike[],
+  surface: ClientRectLike,
+  scale: number,
+): CanvasRect[] {
+  return rects.map((rect) => ({
+    ...clientRectToCanvasPoint(rect, surface, scale),
+    width: rect.width / scale,
+    height: rect.height / scale,
+  }));
+}
 
 /** Handle-only Steps return an object reference and have no editable configuration. */
 function isHandleOnlyStep(step: ExtensionScriptStep): boolean {
@@ -102,7 +138,6 @@ export function ScriptBlockEditor({
   readonly onChange?: (steps: readonly ExtensionScriptStep[]) => void;
   readonly actionHost?: HTMLElement | null;
 }) {
-  const { t } = useTranslation();
   void unusedLanguage;
   // Preserve the caller's step objects while a pointer gesture is active. The
   // drag model assigns stable session ids by object identity; normalizing a
@@ -111,7 +146,11 @@ export function ScriptBlockEditor({
   const normalizedSteps = steps;
   const [currentStepEditor, setCurrentStepEditor] = useState<CurrentStepEditor | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [canvasTransform, setCanvasTransform] = useState({ x: 0, y: 0, scale: 1 });
+  const [canvasTransform, setCanvasTransform] = useState<CanvasTransform>({
+    x: 0,
+    y: 0,
+    scale: 1,
+  });
   const [canvasRevealAnimating, setCanvasRevealAnimating] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -160,7 +199,6 @@ export function ScriptBlockEditor({
   const flowViewportRef = useRef<HTMLDivElement | null>(null);
   const flowSurfaceRef = useRef<HTMLDivElement | null>(null);
   const viewportSizeRef = useRef<ClientRectLike | null>(null);
-  const editorPositionRef = useRef<EmbeddedEditorPosition | null>(null);
   const dragOriginStepsRef = useRef<readonly ExtensionScriptStep[] | null>(null);
   const dropTargetRef = useRef<NativeDropTarget | null>(null);
   const dragPointerRef = useRef({ x: 0, y: 0 });
@@ -172,7 +210,7 @@ export function ScriptBlockEditor({
   const nativePointerCancelRef = useRef<(event: PointerEvent) => void>(() => undefined);
   const canvasTransformRef = useRef(canvasTransform);
   const lastRevealedKeyRef = useRef<string | null>(null);
-  editorPositionRef.current = editorPosition;
+  const initialCanvasFittedRef = useRef(false);
   canvasTransformRef.current = canvasTransform;
   const clearDragFlip = useCallback(() => {
     for (const element of dragFlipElementsRef.current) {
@@ -181,6 +219,55 @@ export function ScriptBlockEditor({
       element.style.removeProperty("--redux-script-drag-flip-y");
     }
     dragFlipElementsRef.current = [];
+  }, []);
+  useLayoutEffect(() => {
+    if (initialCanvasFittedRef.current) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const viewport = flowViewportRef.current;
+      const surface = flowSurfaceRef.current;
+      if (!viewport || !surface) {
+        return;
+      }
+      const contentRects = [...stepRootElements(surface).values()]
+        .map((element) => element.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
+      if (contentRects.length === 0) {
+        initialCanvasFittedRef.current = true;
+        return;
+      }
+      const content = contentRects.reduce(
+        (bounds, rect) => ({
+          left: Math.min(bounds.left, rect.left),
+          top: Math.min(bounds.top, rect.top),
+          right: Math.max(bounds.right, rect.right),
+          bottom: Math.max(bounds.bottom, rect.bottom),
+        }),
+        {
+          left: Number.POSITIVE_INFINITY,
+          top: Number.POSITIVE_INFINITY,
+          right: Number.NEGATIVE_INFINITY,
+          bottom: Number.NEGATIVE_INFINITY,
+        },
+      );
+      const viewportRect = viewport.getBoundingClientRect();
+      const surfaceRect = surface.getBoundingClientRect();
+      const nextTransform = fitFlowContentToViewport(
+        viewportRect,
+        surfaceRect,
+        {
+          left: content.left,
+          top: content.top,
+          width: content.right - content.left,
+          height: content.bottom - content.top,
+        },
+        canvasTransformRef.current,
+      );
+      initialCanvasFittedRef.current = true;
+      setCanvasTransform(nextTransform);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
   const captureDragLayout = useCallback(() => {
     const surface = flowSurfaceRef.current;
@@ -279,7 +366,6 @@ export function ScriptBlockEditor({
       }
     : (activeTargets[0] ?? { listOwner: null, branch: "root", index: steps.length });
   const renderedSteps = workingSteps;
-  const activeExpressionPath = activeExpressionEditor?.expressionPath ?? null;
   const scopeInfo = useMemo(() => analyzeStepScopes(workingSteps), [workingSteps]);
   const compilerResult = useMemo(() => {
     try {
@@ -368,30 +454,44 @@ export function ScriptBlockEditor({
       if (!surface || !viewport) {
         return;
       }
-      const surfaceRect = surface.getBoundingClientRect();
-      viewportSizeRef.current = viewport.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
       const node = activeId
         ? surface.querySelector<HTMLElement>(`[data-script-step-id="${activeId}"]`)
         : null;
       if (node) {
-        const obstacleRects = [
-          ...surface.querySelectorAll<HTMLElement>("[data-script-step-id]"),
-        ].map((element) => element.getBoundingClientRect());
+        const obstacleRects = readEditorObstacleRects(surface, node);
+        const surfaceRect = surface.getBoundingClientRect();
         const nodeRect = connectorAnchor(node).getBoundingClientRect();
-        const scale = canvasTransformRef.current.scale;
-        const preferred = positionEditorBesideNode(nodeRect, surfaceRect, scale, 32, obstacleRects);
         const card = surface.querySelector<HTMLElement>("[data-editor-card='true']");
-        const nextPosition =
-          card && actionHost
-            ? positionEditorInViewport(
-                preferred,
-                nodeRect,
-                surfaceRect,
-                viewport.getBoundingClientRect(),
-                card.offsetWidth,
-                scale,
-              )
-            : preferred;
+        const scale = Math.min(
+          FLOW_SCALE_MAX,
+          Math.max(FLOW_SCALE_MIN, canvasTransformRef.current.scale),
+        );
+        const preferred = {
+          ...clientRectToCanvasPoint(
+            {
+              left: nodeRect.right + 24,
+              top: nodeRect.top,
+              width: 0,
+              height: 0,
+            },
+            surfaceRect,
+            scale,
+          ),
+          detached: false,
+        } satisfies EmbeddedEditorPosition;
+        const nextPosition = card
+          ? positionEditorInViewport(
+              preferred,
+              nodeRect,
+              surfaceRect,
+              viewportRect,
+              card.offsetWidth,
+              scale,
+              card.offsetHeight,
+              obstacleRects,
+            )
+          : preferred;
         setEditorPosition((current) =>
           current &&
           !current.detached &&
@@ -402,10 +502,9 @@ export function ScriptBlockEditor({
         );
         return;
       }
-      const scale = canvasTransformRef.current.scale > 0 ? canvasTransformRef.current.scale : 1;
       const nextPosition = {
-        x: Math.max(32, (viewport.clientWidth / scale - 520) / 2),
-        y: Math.max(32, (viewport.clientHeight / scale - 380) / 2),
+        x: Math.max(16, (viewport.clientWidth - 520) / 2),
+        y: Math.max(16, (viewport.clientHeight - 380) / 2),
         detached: false,
       } satisfies EmbeddedEditorPosition;
       setEditorPosition((current) =>
@@ -441,7 +540,7 @@ export function ScriptBlockEditor({
       window.clearTimeout(resizeTimer);
       window.cancelAnimationFrame(frame);
     };
-  }, [actionHost, activeId, editorDetached, editorVisible]);
+  }, [actionHost, activeId, canvasTransform.scale, editorDetached, editorVisible]);
   useEffect(() => {
     if (!editorPositionReady || editorDetached || !editorVisible || !revealKey) {
       if (!editorVisible) {
@@ -453,7 +552,6 @@ export function ScriptBlockEditor({
       return;
     }
     const frame = window.requestAnimationFrame(() => {
-      const currentEditorPosition = editorPositionRef.current;
       setCanvasRevealAnimating(true);
       const viewport = flowViewportRef.current;
       const surface = flowSurfaceRef.current;
@@ -461,99 +559,124 @@ export function ScriptBlockEditor({
       const node = activeId
         ? surface?.querySelector<HTMLElement>(`[data-script-step-id="${activeId}"]`)
         : null;
-      if (
-        !currentEditorPosition ||
-        currentEditorPosition.detached ||
-        !viewport ||
-        !surface ||
-        !card
-      ) {
+      if (!viewport || !surface || !card) {
         return;
       }
+      const nodeElement = node ?? null;
       const viewportRect = viewport.getBoundingClientRect();
       const surfaceRect = surface.getBoundingClientRect();
-      const nodeRect = node?.getBoundingClientRect();
+      if (!nodeElement) {
+        lastRevealedKeyRef.current = revealKey;
+        return;
+      }
       const currentScale = Math.min(
         FLOW_SCALE_MAX,
         Math.max(FLOW_SCALE_MIN, canvasTransformRef.current.scale),
       );
-      const cardLeft = surfaceRect.left + currentEditorPosition.x * currentScale;
-      const cardTop = surfaceRect.top + currentEditorPosition.y * currentScale;
-      const cardRight = cardLeft + card.offsetWidth * currentScale;
-      const cardBottom = cardTop + card.offsetHeight * currentScale;
-      const left = nodeRect ? Math.min(nodeRect.left, cardLeft) : cardLeft;
-      const right = nodeRect ? Math.max(nodeRect.right, cardRight) : cardRight;
-      const top = nodeRect ? Math.min(nodeRect.top, cardTop) : cardTop;
-      const bottom = nodeRect ? Math.max(nodeRect.bottom, cardBottom) : cardBottom;
-      const contentWidth = Math.max(1, right - left);
-      const contentHeight = Math.max(1, bottom - top);
-      const fitFactor = Math.min(
-        1,
-        (viewportRect.width - FLOW_REVEAL_MARGIN * 2) / contentWidth,
-        (viewportRect.height - FLOW_REVEAL_MARGIN * 2) / contentHeight,
+      const nodeRect = connectorAnchor(nodeElement).getBoundingClientRect();
+      const currentCardLeft = surfaceRect.left + (editorPositionX ?? 0) * currentScale;
+      const currentCardTop = surfaceRect.top + (editorPositionY ?? 0) * currentScale;
+      const cardRect: ClientRectLike = {
+        left: currentCardLeft,
+        top: currentCardTop,
+        width: card.offsetWidth * currentScale,
+        height: card.offsetHeight * currentScale,
+      };
+      const currentTransform = canvasTransformRef.current;
+      const surfaceOriginLeft = surfaceRect.left - currentTransform.x;
+      const surfaceOriginTop = surfaceRect.top - currentTransform.y;
+      const contentRect: ClientRectLike = {
+        left: Math.min(nodeRect.left, cardRect.left),
+        top: Math.min(nodeRect.top, cardRect.top),
+        width:
+          Math.max(
+            nodeRect.right ?? nodeRect.left + nodeRect.width,
+            cardRect.left + cardRect.width,
+          ) - Math.min(nodeRect.left, cardRect.left),
+        height:
+          Math.max(
+            nodeRect.bottom ?? nodeRect.top + nodeRect.height,
+            cardRect.top + cardRect.height,
+          ) - Math.min(nodeRect.top, cardRect.top),
+      };
+      const contentWorld = {
+        left: (contentRect.left - surfaceRect.left) / currentScale,
+        top: (contentRect.top - surfaceRect.top) / currentScale,
+        width: contentRect.width / currentScale,
+        height: contentRect.height / currentScale,
+      };
+      const sideBySideWorldWidth =
+        nodeRect.width / currentScale + card.offsetWidth + 24 / currentScale;
+      const sideBySideScale = (viewportRect.width - 32) / sideBySideWorldWidth;
+      const targetScale = Math.min(
+        currentScale,
+        FLOW_FOCUS_SCALE,
+        sideBySideScale,
+        (viewportRect.width - FLOW_REVEAL_MARGIN * 2) / contentWorld.width,
+        (viewportRect.height - FLOW_REVEAL_MARGIN * 2) / contentWorld.height,
       );
-      const nextScale = Math.min(
-        FLOW_SCALE_MAX,
-        Math.max(FLOW_SCALE_MIN, currentScale * fitFactor),
-      );
-      if (Math.abs(nextScale - currentScale) > 0.01) {
-        const worldCenter = clientRectToCanvasPoint(
+      const nextScale = Math.min(FLOW_SCALE_MAX, Math.max(FLOW_REVEAL_MIN_SCALE, targetScale));
+      const nextX =
+        viewportRect.left +
+        (viewportRect.width - contentWorld.width * nextScale) / 2 -
+        surfaceOriginLeft -
+        contentWorld.left * nextScale;
+      const nextY =
+        viewportRect.top +
+        Math.max(FLOW_REVEAL_MARGIN, (viewportRect.height - contentWorld.height * nextScale) / 2) -
+        surfaceOriginTop -
+        contentWorld.top * nextScale;
+      const transformRect = (rect: ClientRectLike): ClientRectLike => ({
+        left:
+          surfaceOriginLeft + nextX + ((rect.left - surfaceRect.left) / currentScale) * nextScale,
+        top: surfaceOriginTop + nextY + ((rect.top - surfaceRect.top) / currentScale) * nextScale,
+        width: (rect.width / currentScale) * nextScale,
+        height: (rect.height / currentScale) * nextScale,
+      });
+      const nextNodeRect = transformRect(nodeRect);
+      const nextObstacleRects = readEditorObstacleRects(surface, nodeElement).map(transformRect);
+      const nextSurfaceRect: ClientRectLike = {
+        left: surfaceOriginLeft + nextX,
+        top: surfaceOriginTop + nextY,
+        width: (surfaceRect.width / currentScale) * nextScale,
+        height: (surfaceRect.height / currentScale) * nextScale,
+      };
+      const nextPreferred = {
+        ...clientRectToCanvasPoint(
           {
-            left: (left + right) / 2,
-            top: (top + bottom) / 2,
+            left: nextNodeRect.left + nextNodeRect.width,
+            top: nextNodeRect.top,
             width: 0,
             height: 0,
           },
-          surfaceRect,
-          currentScale,
-        );
-        const surfaceOriginLeft = surfaceRect.left - canvasTransformRef.current.x;
-        const surfaceOriginTop = surfaceRect.top - canvasTransformRef.current.y;
-        const leftWorld = (left - surfaceRect.left) / currentScale;
-        const topWorld = (top - surfaceRect.top) / currentScale;
-        const nextX = Math.max(
-          viewportRect.width / 2 - worldCenter.x * nextScale,
-          viewportRect.left + FLOW_REVEAL_MARGIN - surfaceOriginLeft - leftWorld * nextScale,
-        );
-        const nextY = Math.max(
-          viewportRect.height / 2 - worldCenter.y * nextScale,
-          viewportRect.top + FLOW_REVEAL_MARGIN - surfaceOriginTop - topWorld * nextScale,
-        );
-        lastRevealedKeyRef.current = revealKey;
+          nextSurfaceRect,
+          nextScale,
+        ),
+        detached: false,
+      } satisfies EmbeddedEditorPosition;
+      const nextPosition = positionEditorInViewport(
+        nextPreferred,
+        nextNodeRect,
+        nextSurfaceRect,
+        viewportRect,
+        card.offsetWidth,
+        nextScale,
+        card.offsetHeight,
+        nextObstacleRects,
+      );
+      setEditorPosition((current) => (current?.detached ? current : nextPosition));
+      lastRevealedKeyRef.current = revealKey;
+      if (
+        Math.abs(nextScale - currentScale) > 0.01 ||
+        Math.abs(nextX - currentTransform.x) > 0.5 ||
+        Math.abs(nextY - currentTransform.y) > 0.5
+      ) {
         setCanvasTransform({
           scale: nextScale,
           x: nextX,
           y: nextY,
         });
-        return;
       }
-      let dx = 0;
-      let dy = 0;
-      if (left < viewportRect.left + FLOW_REVEAL_MARGIN) {
-        dx = viewportRect.left + FLOW_REVEAL_MARGIN - left;
-      } else if (right > viewportRect.right - FLOW_REVEAL_MARGIN) {
-        dx = viewportRect.right - FLOW_REVEAL_MARGIN - right;
-      }
-      if (top < viewportRect.top + FLOW_REVEAL_MARGIN) {
-        dy = viewportRect.top + FLOW_REVEAL_MARGIN - top;
-      } else if (bottom > viewportRect.bottom - FLOW_REVEAL_MARGIN) {
-        dy = viewportRect.bottom - FLOW_REVEAL_MARGIN - bottom;
-      }
-      const currentTransform = canvasTransformRef.current;
-      const surfaceOriginLeft = surfaceRect.left - currentTransform.x;
-      const surfaceOriginTop = surfaceRect.top - currentTransform.y;
-      const leftWorld = (left - surfaceRect.left) / currentScale;
-      const topWorld = (top - surfaceRect.top) / currentScale;
-      const minimumX =
-        viewportRect.left + FLOW_REVEAL_MARGIN - surfaceOriginLeft - leftWorld * currentScale;
-      const minimumY =
-        viewportRect.top + FLOW_REVEAL_MARGIN - surfaceOriginTop - topWorld * currentScale;
-      const nextX = Math.max(currentTransform.x + dx, minimumX);
-      const nextY = Math.max(currentTransform.y + dy, minimumY);
-      if (nextX !== currentTransform.x || nextY !== currentTransform.y) {
-        setCanvasTransform((current) => ({ ...current, x: nextX, y: nextY }));
-      }
-      lastRevealedKeyRef.current = revealKey;
     });
     const release = window.setTimeout(() => setCanvasRevealAnimating(false), 260);
     return () => {
@@ -591,23 +714,30 @@ export function ScriptBlockEditor({
       const cardRect = card.getBoundingClientRect();
       const renderedScale =
         surface.offsetWidth > 0 ? surfaceRect.width / surface.offsetWidth : canvasTransform.scale;
-      const obstacleRects: CanvasRect[] = [
-        ...surface.querySelectorAll<HTMLElement>("[data-script-step-id]"),
-      ]
-        .filter((element) => element !== node && !element.contains(node) && !node.contains(element))
-        .map((element) => {
-          const rect = element.getBoundingClientRect();
-          return {
-            ...clientRectToCanvasPoint(rect, surfaceRect, renderedScale),
-            width: rect.width / renderedScale,
-            height: rect.height / renderedScale,
-          };
-        });
-      const stacked = cardRect.left < nodeRect.right && cardRect.top >= nodeRect.bottom;
+      const obstacleRects = toCanvasObstacleRects(
+        readEditorObstacleRects(surface, node),
+        surfaceRect,
+        renderedScale,
+      );
+      const nodeCenterX = nodeRect.left + nodeRect.width / 2;
+      const nodeCenterY = nodeRect.top + nodeRect.height / 2;
+      const cardCenterX = cardRect.left + cardRect.width / 2;
+      const cardCenterY = cardRect.top + cardRect.height / 2;
+      const connectorSide = connectorSideForRects(nodeRect, cardRect);
       const start = clientRectToCanvasPoint(
         {
-          left: stacked ? nodeRect.left + nodeRect.width / 2 : nodeRect.right,
-          top: stacked ? nodeRect.bottom : nodeRect.top + nodeRect.height / 2,
+          left:
+            connectorSide === "right"
+              ? nodeRect.right
+              : connectorSide === "left"
+                ? nodeRect.left
+                : nodeCenterX,
+          top:
+            connectorSide === "bottom"
+              ? nodeRect.bottom
+              : connectorSide === "top"
+                ? nodeRect.top
+                : nodeCenterY,
           width: 0,
           height: 0,
         },
@@ -616,22 +746,25 @@ export function ScriptBlockEditor({
       );
       const end = clientRectToCanvasPoint(
         {
-          left: stacked
-            ? Math.max(
-                cardRect.left + 16,
-                Math.min(start.x * renderedScale + surfaceRect.left, cardRect.right - 16),
-              )
-            : cardRect.left,
-          top: stacked ? cardRect.top : cardRect.top + cardRect.height / 2,
+          left:
+            connectorSide === "right"
+              ? cardRect.left
+              : connectorSide === "left"
+                ? cardRect.right
+                : cardCenterX,
+          top:
+            connectorSide === "bottom"
+              ? cardRect.top
+              : connectorSide === "top"
+                ? cardRect.bottom
+                : cardCenterY,
           width: 0,
           height: 0,
         },
         surfaceRect,
         renderedScale,
       );
-      const nextPath = stacked
-        ? `M ${start.x} ${start.y} C ${start.x} ${(start.y + end.y) / 2}, ${end.x} ${(start.y + end.y) / 2}, ${end.x} ${end.y}`
-        : editorConnectorPath(start, end, 72, obstacleRects);
+      const nextPath = editorConnectorPath(start, end, 72, obstacleRects);
       setConnectorPath((current) => (current === nextPath ? current : nextPath));
       framesRemaining -= 1;
       if (editorDragging || framesRemaining > 0) {
@@ -762,11 +895,12 @@ export function ScriptBlockEditor({
     if (event.target instanceof Element && event.target.closest("input, select, textarea, a")) {
       return;
     }
-    const nearestStep =
-      event.target instanceof Element
-        ? event.target.closest<HTMLElement>("[data-script-step-id]")
-        : null;
-    if (nearestStep !== event.currentTarget || event.button !== 0 || readOnly) {
+    if (
+      !(event.target instanceof Element) ||
+      !isStepSurfacePointerTarget(event.target, event.currentTarget) ||
+      event.button !== 0 ||
+      readOnly
+    ) {
       return;
     }
     const sourcePath = findPathByStepId(normalizedSteps, stepId, idForStep);
@@ -775,6 +909,7 @@ export function ScriptBlockEditor({
     }
     const ghostSource = connectorAnchor(event.currentTarget);
     const ghostRect = ghostSource.getBoundingClientRect();
+    const sourceRect = event.currentTarget.getBoundingClientRect();
     dragPointerRef.current = { x: event.clientX, y: event.clientY };
     dragOriginStepsRef.current = normalizedSteps;
     blockGesture.current = {
@@ -787,7 +922,7 @@ export function ScriptBlockEditor({
       sourcePath,
       selectedIds: selectedIds.has(stepId) ? selectedIds : new Set([stepId]),
       ghostWidth: ghostRect.width,
-      placeholderHeight: ghostRect.height,
+      placeholderHeight: sourceRect.height,
       ghostOffsetX: event.clientX - ghostRect.left,
       ghostOffsetY: event.clientY - ghostRect.top,
     };
@@ -828,7 +963,7 @@ export function ScriptBlockEditor({
     const stepId = gesture.nodeId;
     const dragBaseSteps = dragOriginStepsRef.current ?? normalizedSteps;
     const target = dropTargetRef.current;
-    let nextSteps = dragBaseSteps;
+    let nextSteps: readonly ExtensionScriptStep[];
     if (target) {
       if (gesture.kind === "insert" && gesture.step) {
         const ownerPath = target.pathPrefix;
@@ -887,9 +1022,6 @@ export function ScriptBlockEditor({
     setDraggingId(null);
     dragLayoutSnapshotRef.current = null;
     clearDragFlip();
-    setActiveId(stepId);
-    const movedPath = findPathByStepId(nextSteps, stepId, idForStep);
-    setCurrentStepEditor(movedPath ? { stepId, stepPath: movedPath } : null);
     if (dragGhostFrameRef.current !== null) {
       window.cancelAnimationFrame(dragGhostFrameRef.current);
       dragGhostFrameRef.current = null;
@@ -1081,6 +1213,15 @@ export function ScriptBlockEditor({
     const nextSteps = insertStepAtTarget(workingSteps, insertionTarget, step, idForStep);
     const stepId = idForStep(step);
     const insertedPath = findPathByStepId(nextSteps, stepId, idForStep);
+    const editorPath: StepPath | null =
+      insertedPath &&
+      step.op === "forEach" &&
+      step.steps.length === 1 &&
+      step.steps[0]?.op === "update"
+        ? [...insertedPath, { branch: "steps", index: 0 }]
+        : insertedPath;
+    const editorStep = editorPath ? stepAtPath(nextSteps, editorPath) : undefined;
+    const editorId = editorStep ? idForStep(editorStep) : stepId;
     publishFlowInteraction({
       kind: "insert",
       surface: "editor",
@@ -1089,19 +1230,67 @@ export function ScriptBlockEditor({
     });
     onChange?.(nextSteps);
     setPaletteOpen(false);
-    setSelectedIds(new Set([stepId]));
-    setActiveId(stepId);
-    setCurrentStepEditor(insertedPath ? { stepId, stepPath: insertedPath } : null);
+    setSelectedIds(new Set([editorId]));
+    setActiveId(editorId);
+    setCurrentStepEditor(editorPath ? { stepId: editorId, stepPath: editorPath } : null);
     setEditorPosition(null);
     setActiveExpressionEditor(null);
   };
+  const panelSteps = (
+    nextStep: ExtensionScriptStep,
+  ): {
+    steps: readonly ExtensionScriptStep[];
+    step: ExtensionScriptStep;
+  } => {
+    if (
+      !existingPath ||
+      nextStep.op !== "update" ||
+      existingPath.at(-1)?.branch !== "steps" ||
+      existingPath.at(-1)?.index !== 0
+    ) {
+      return {
+        steps: existingPath
+          ? replaceStepAtPath(workingSteps, existingPath, nextStep)
+          : workingSteps,
+        step: nextStep,
+      };
+    }
+    const parentPath = existingPath.slice(0, -1);
+    const parent = stepAtPath(workingSteps, parentPath);
+    if (
+      !parent ||
+      parent.op !== "forEach" ||
+      parent.steps.length !== 1 ||
+      parent.steps[0]?.op !== "update"
+    ) {
+      return { steps: replaceStepAtPath(workingSteps, existingPath, nextStep), step: nextStep };
+    }
+    const binding =
+      nextStep.object === "lines" ? "line" : nextStep.object === "events" ? "event" : "note";
+    const normalizedStep = {
+      ...nextStep,
+      id: memberExpression("id", nextStep.object, binding),
+    };
+    const normalizedParent = {
+      ...parent,
+      source: {
+        kind: "member" as const,
+        receiver: { kind: "selection" as const },
+        name: nextStep.object,
+      },
+      binding,
+      steps: [normalizedStep],
+    };
+    return {
+      steps: replaceStepAtPath(workingSteps, parentPath, normalizedParent),
+      step: normalizedStep,
+    };
+  };
   const candidateSteps = (nextStep: ExtensionScriptStep) =>
-    existingPath ? replaceStepAtPath(workingSteps, existingPath, nextStep) : workingSteps;
+    existingPath ? panelSteps(nextStep).steps : workingSteps;
   const validatePanelStep = (nextStep: ExtensionScriptStep): boolean => {
     try {
-      const result = compileEditorSteps(candidateSteps(nextStep));
-      const first = result.statements.get(nextStep);
-      return result.canExecute || first?.state === "valid";
+      return compileEditorSteps(candidateSteps(nextStep)).canExecute;
     } catch {
       return false;
     }
@@ -1113,10 +1302,13 @@ export function ScriptBlockEditor({
     if (existingPath) {
       const stepId = currentStepEditor?.stepId ?? activeId;
       if (stepId) {
-        stepIdRegistry.set(nextStep, stepId);
         setCurrentStepEditor({ stepId, stepPath: [...existingPath] });
       }
-      onChange?.(replaceStepAtPath(workingSteps, existingPath, nextStep));
+      const next = panelSteps(nextStep);
+      if (stepId) {
+        stepIdRegistry.set(next.step, stepId);
+      }
+      onChange?.(next.steps);
     }
     setActiveExpressionEditor(null);
     setEditorPosition(null);
@@ -1126,30 +1318,6 @@ export function ScriptBlockEditor({
     setActiveId(null);
     setActiveExpressionEditor(null);
     setEditorPosition(null);
-  };
-  const onExpressionSide = (side: ExpressionEditSide) => {
-    const stepId = currentStepEditor?.stepId;
-
-    if (!stepId) {
-      return;
-    }
-    setActiveExpressionEditor({
-      stepId,
-      side,
-      expressionPath: [side],
-    });
-  };
-  const onExpressionPath = (path: ExpressionPath) => {
-    const stepId = currentStepEditor?.stepId;
-    if (!stepId || path.length === 0) {
-      return;
-    }
-    const root = path[0];
-    setActiveExpressionEditor((current) => ({
-      stepId,
-      side: root === "target" || root === "value" ? root : (current?.side ?? "value"),
-      expressionPath: path,
-    }));
   };
   const onExpressionFocus = (path: ExpressionPath) => {
     if (!activeExpressionEditor || path.length === 0) {
@@ -1170,194 +1338,102 @@ export function ScriptBlockEditor({
   const editorScope = activeScope;
   const activeBindings = editorScope?.bindings ?? [];
   const variableNames = editorScope?.variables ?? [];
-  const setFlowViewportRef = useCallback((element: HTMLDivElement | null) => {
-    flowViewportRef.current = element;
-  }, []);
+  const deleteSelection = () => {
+    const paths = [...selectedIds]
+      .map((id) => findPathByStepId(workingSteps, id, idForStep))
+      .filter((path): path is StepPath => Boolean(path));
+    if (paths.length === 0 && existingPath) {
+      paths.push(existingPath);
+    }
+    const next = paths
+      .sort(
+        (left, right) =>
+          right.length - left.length || (right.at(-1)?.index ?? 0) - (left.at(-1)?.index ?? 0),
+      )
+      .reduce((current, path) => removeStepAtPath(current, path), workingSteps);
+    if (paths.length > 0) {
+      onChange?.(next);
+    }
+    closePanel();
+    setSelectedIds(new Set());
+  };
   return (
-    <div
-      className="redux-script-native-editor"
-      aria-label={t("workspace.scripts.studio.editor.ariaLabel" as never)}
-    >
-      <div
-        className={`redux-script-flow-scroll${draggingId && !dropTarget ? " is-drag-over-outside" : ""}`}
-        ref={setFlowViewportRef}
-        onPointerDown={beginCanvasPan}
-        onPointerMove={moveCanvasPan}
-        onPointerUp={endCanvasPan}
-        onPointerCancel={endCanvasPan}
-        onWheel={zoomCanvas}
-      >
-        <div
-          className={`redux-script-flow-canvas-surface${canvasRevealAnimating ? " is-reveal-animating" : ""}`}
-          ref={flowSurfaceRef}
-          style={{
-            transform: `translate(${canvasTransform.x}px, ${canvasTransform.y}px) scale(${canvasTransform.scale})`,
-          }}
-        >
-          <StepList
-            steps={renderedSteps}
-            readOnly={readOnly}
-            selectedPath={existingPath}
-            layout={blockLayout}
-            onEdit={(path, expressionPath) => {
-              setPaletteOpen(false);
-              setInsertionTarget(null);
-              const step = stepAtPath(workingSteps, path);
-              const stepId = step ? idForStep(step) : null;
-              setActiveId(stepId);
-              const switchingInsideOpenNode =
-                expressionPath !== undefined &&
-                existingPath !== null &&
-                pathKey(existingPath) === pathKey(path);
-              if (!switchingInsideOpenNode) {
-                setEditorPosition(null);
+    <ScriptWorkbenchCanvas
+      steps={renderedSteps}
+      readOnly={readOnly}
+      existingPath={existingPath}
+      layout={blockLayout}
+      canvasTransform={canvasTransform}
+      canvasRevealAnimating={canvasRevealAnimating}
+      draggingId={draggingId}
+      dropTarget={dropTarget}
+      editorKey={currentStepEditor?.stepId ?? "script-editor"}
+      currentStep={currentStep}
+      activeBindings={activeBindings}
+      variableNames={variableNames}
+      variableTypes={editorScope?.variableTypes ?? new Map()}
+      validObjectIds={validObjectIds}
+      connectorPath={connectorPath}
+      dragGhostStep={dragGhostStep}
+      dragGhostWidth={dragGhostWidth}
+      dragGhostPosition={dragGhostPosition}
+      editorPosition={editorPosition}
+      editorDragging={editorDragging}
+      actionHost={actionHost}
+      paletteOpen={paletteOpen}
+      activeTargets={activeTargets}
+      selectedTarget={insertionTarget}
+      flowViewportRef={flowViewportRef}
+      flowSurfaceRef={flowSurfaceRef}
+      onCanvasPointerDown={beginCanvasPan}
+      onCanvasPointerMove={moveCanvasPan}
+      onCanvasPointerUp={endCanvasPan}
+      onCanvasWheel={zoomCanvas}
+      onEdit={(path, expressionPath) => {
+        setPaletteOpen(false);
+        setInsertionTarget(null);
+        const step = stepAtPath(workingSteps, path);
+        const stepId = step ? idForStep(step) : null;
+        setActiveId(stepId);
+        const switchingInsideOpenNode =
+          expressionPath !== undefined &&
+          existingPath !== null &&
+          pathKey(existingPath) === pathKey(path);
+        if (!switchingInsideOpenNode) {
+          setEditorPosition(null);
+        }
+        const nextExpressionPath = expressionPath ? expressionPath : null;
+        setActiveExpressionEditor(
+          stepId && nextExpressionPath
+            ? {
+                stepId,
+                side:
+                  nextExpressionPath[0] === "target" || nextExpressionPath[0] === "value"
+                    ? nextExpressionPath[0]
+                    : "value",
+                expressionPath: nextExpressionPath,
               }
-
-              const nextExpressionPath = expressionPath ? expressionPath : null;
-
-              setActiveExpressionEditor(
-                stepId && nextExpressionPath
-                  ? {
-                      stepId,
-                      side:
-                        nextExpressionPath[0] === "target" || nextExpressionPath[0] === "value"
-                          ? nextExpressionPath[0]
-                          : "value",
-                      expressionPath: nextExpressionPath,
-                    }
-                  : null,
-              );
-              if (stepId) {
-                setCurrentStepEditor({ stepId, stepPath: [...path] });
-              } else {
-                setCurrentStepEditor(null);
-              }
-            }}
-          />
-          {connectorPath && (
-            <svg className="redux-script-connector-layer" aria-hidden="true" focusable="false">
-              <path d={connectorPath} pathLength={1} />
-            </svg>
-          )}
-          {currentStepEditor && (
-            <StepEditorSurface
-              key={currentStepEditor.stepId}
-              step={currentStep as ExtensionScriptStep}
-              isNew={false}
-              bindings={activeBindings}
-              variables={variableNames}
-
-              variableTypes={editorScope?.variableTypes}
-              validObjectIds={validObjectIds}
-              position={
-                editorPosition ?? {
-                  x: 640,
-                  y: 32,
-                  detached: false,
-                }
-              }
-              positionReady={editorPosition !== null}
-              isDragging={editorDragging}
-              canvasScale={canvasTransform.scale}
-              onPositionChange={setEditorPosition}
-              onDraggingChange={setEditorDragging}
-              activeExpressionPath={activeExpressionPath}
-
-              onExpressionFocus={onExpressionFocus}
-              onExpressionSide={onExpressionSide}
-              onExpressionPath={onExpressionPath}
-              onClose={closePanel}
-              onApply={applyPanel}
-              validateStep={validatePanelStep}
-              connected={true}
-            />
-          )}
-        </div>
-        {dragGhostStep && draggingId && dragGhostWidth !== null && (
-          <ScriptDragGhost
-            step={dragGhostStep}
-            width={dragGhostWidth}
-            position={dragGhostPosition}
-          />
-        )}
-      </div>
-      {!readOnly && (
-        <>
-          {actionHost &&
-            createPortal(
-              <ScriptActionLibrary
-                busy={false}
-                choose={beginCreate}
-                startDrag={onPalettePointerDown}
-              />,
-              actionHost,
-            )}
-          {(!actionHost || paletteOpen) && (
-            <div className="redux-script-add-anchor">
-              {paletteOpen ? (
-                <NodePalette
-                  targets={activeTargets}
-                  selectedTarget={insertionTarget}
-                  onTargetChange={(target) => {
-                    const path = target.listOwner
-                      ? findPathByStepId(steps, target.listOwner, idForStep)
-                      : [];
-                    if (path) {
-                      setInsertionTarget({
-                        path,
-                        branch: target.branch,
-                        index: target.index,
-                        steps,
-                      });
-                    }
-                  }}
-                  onChoose={beginCreate}
-                  onStartDrag={onPalettePointerDown}
-                />
-              ) : null}
-              {!actionHost && (
-                <IconButton
-                  icon="plus"
-                  size="small"
-                  variant="solid"
-                  label={t("workspace.scripts.studio.addNode" as never)}
-                  className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${editorVisible ? " is-editor-open" : ""}`}
-                  onClick={() => setPaletteOpen((open) => !open)}
-                />
-              )}
-            </div>
-          )}
-          <IconButton
-            icon="trash"
-            size="small"
-            variant="danger"
-            label={t("workspace.scripts.studio.deleteNode" as never)}
-            className="redux-script-flow-delete"
-            disabled={!existingPath && selectedIds.size === 0}
-            onClick={() => {
-              const paths = [...selectedIds]
-                .map((id) => findPathByStepId(workingSteps, id, idForStep))
-                .filter((path): path is StepPath => Boolean(path));
-              if (paths.length === 0 && existingPath) {
-                paths.push(existingPath);
-              }
-              const next = paths
-                .sort(
-                  (left, right) =>
-                    right.length - left.length ||
-                    (right.at(-1)?.index ?? 0) - (left.at(-1)?.index ?? 0),
-                )
-                .reduce((current, path) => removeStepAtPath(current, path), workingSteps);
-              if (paths.length > 0) {
-                onChange?.(next);
-              }
-              closePanel();
-              setSelectedIds(new Set());
-            }}
-          />
-        </>
-      )}
-    </div>
+            : null,
+        );
+        setCurrentStepEditor(stepId ? { stepId, stepPath: [...path] } : null);
+      }}
+      onExpressionFocus={onExpressionFocus}
+      onPositionChange={setEditorPosition}
+      onDraggingChange={setEditorDragging}
+      onCloseEditor={closePanel}
+      onApplyEditor={applyPanel}
+      validateEditorStep={validatePanelStep}
+      onInsertionTargetChange={(target) => {
+        const path = target.listOwner ? findPathByStepId(steps, target.listOwner, idForStep) : [];
+        if (path) {
+          setInsertionTarget({ path, branch: target.branch, index: target.index, steps });
+        }
+      }}
+      onChooseNode={beginCreate}
+      onStartPaletteDrag={onPalettePointerDown}
+      onTogglePalette={() => setPaletteOpen((open) => !open)}
+      onDeleteSelection={deleteSelection}
+    />
   );
 }
 

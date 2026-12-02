@@ -5,6 +5,7 @@ import type {
   StepBinaryOperator,
   StepUnaryOperator,
 } from "../../../../../core/extensions/steps.ts";
+import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 
 /** A path segment inside an expression draft. */
 export type ExpressionPathPart =
@@ -199,6 +200,94 @@ export function expressionValueKind(value: ExpressionDraftValue): string {
     return typeof record.kind === "string" ? record.kind : "unknown";
   }
   return "unknown";
+}
+
+/** Labels used to turn an expression AST into text that reads like the editor UI. */
+export type ExpressionTextLabels = {
+  readonly variable: "line" | "note" | "event";
+  readonly memberJoin: string;
+  readonly propertySuffix: string;
+  readonly methodCount: string;
+  readonly methodAggregate: string;
+};
+
+/** Format an expression for people, keeping member access out of the code-only syntax. */
+export function formatExpressionText(
+  value: ExpressionDraftValue,
+  labels: ExpressionTextLabels,
+): string {
+  const kind = expressionValueKind(value);
+  if (isEmptyExpression(value)) {
+    return "";
+  }
+  if (kind === "literal-number" || kind === "literal-boolean") {
+    return String(value);
+  }
+  if (kind === "literal-string") {
+    return JSON.stringify(value);
+  }
+  if (kind === "numberList" && isRecord(value) && Array.isArray(value.items)) {
+    return `[${value.items.join(", ")}]`;
+  }
+  if (kind === "literal-beat" && Array.isArray(value)) {
+    return `[${value.join(", ")}]`;
+  }
+  if (kind === "parameter" && isRecord(value)) {
+    return `params.${String(value.parameter ?? value.expression ?? "")}`;
+  }
+  if ((kind === "variable" || kind === "binding" || kind === "inlineVariable") && isRecord(value)) {
+    return String(value.name ?? "");
+  }
+  if (kind === "chart" || kind === "selection" || kind === "metadata") {
+    return kind;
+  }
+  if (kind === "member" && isRecord(value)) {
+    return `${formatExpressionText(asExpressionDraftValue(value.receiver), labels)}${labels.memberJoin}${String(value.name ?? "")}${labels.propertySuffix}`;
+  }
+  if (kind === "index" && isRecord(value)) {
+    return `${formatExpressionText(asExpressionDraftValue(value.receiver), labels)}[${formatExpressionText(asExpressionDraftValue(value.index), labels)}]`;
+  }
+  if (kind === "unary" && isRecord(value)) {
+    const operator = String(value.operator) === "not" ? "!" : "−";
+    return `${operator}(${formatExpressionText(asExpressionDraftValue(value.value), labels)})`;
+  }
+  if (kind === "binary" && isRecord(value)) {
+    const symbols: Readonly<Record<string, string>> = {
+      add: "+",
+      subtract: "−",
+      multiply: "×",
+      divide: "÷",
+      modulo: "%",
+      equal: "===",
+      notEqual: "!==",
+      less: "<",
+      lessOrEqual: "≤",
+      greater: ">",
+      greaterOrEqual: "≥",
+      and: "&&",
+      or: "||",
+    };
+    return `(${formatExpressionText(asExpressionDraftValue(value.left), labels)} ${symbols[String(value.operator)] ?? "?"} ${formatExpressionText(asExpressionDraftValue(value.right), labels)})`;
+  }
+  if (kind === "conditional" && isRecord(value)) {
+    return `(${formatExpressionText(asExpressionDraftValue(value.condition), labels)} ? ${formatExpressionText(asExpressionDraftValue(value.whenTrue), labels)} : ${formatExpressionText(asExpressionDraftValue(value.whenFalse), labels)})`;
+  }
+  if (kind === "method" && isRecord(value)) {
+    const method =
+      value.method === "count"
+        ? labels.methodCount
+        : String(value.method ?? labels.methodAggregate);
+    const args = Array.isArray(value.args)
+      ? value.args
+          .map((item) => formatExpressionText(asExpressionDraftValue(item), labels))
+          .join(", ")
+      : "";
+    return `${method}(${formatExpressionText(asExpressionDraftValue(value.receiver), labels)}${args ? `, ${args}` : ""})`;
+  }
+  if (kind === "array" && Array.isArray(value)) {
+    return `[${value.map((item) => formatExpressionText(asExpressionDraftValue(item), labels)).join(", ")}]`;
+  }
+  return expressionToSource(value as StepAssignmentValue, labels.variable);
 }
 
 /** Return whether a value is a leaf that can be selected without entering a composite expression. */

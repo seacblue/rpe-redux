@@ -119,24 +119,36 @@ export function checkStatement(value: unknown, path: string): ShapeResult {
         checkStatements(asArray(value.body), `${path}/body`),
       );
     case "create":
-      if (value.object !== "notes" && value.object !== "events") {
-        return reject("wrongFieldType", `${path}/object`, "a create targets notes or events");
+      if (value.object !== "lines" && value.object !== "notes" && value.object !== "events") {
+        return reject(
+          "wrongFieldType",
+          `${path}/object`,
+          "a create targets lines, notes, or events",
+        );
       }
       if (typeof value.binding !== "string") {
         return reject("missingField", `${path}/binding`, "a create needs the name for its handle");
       }
       return checkFields(value.fields, `${path}/fields`);
     case "update":
-      if (value.object !== "notes" && value.object !== "events") {
-        return reject("wrongFieldType", `${path}/object`, "an update targets notes or events");
+      if (value.object !== "lines" && value.object !== "notes" && value.object !== "events") {
+        return reject(
+          "wrongFieldType",
+          `${path}/object`,
+          "an update targets lines, notes, or events",
+        );
       }
       return first(
         checkExpression(value.id, `${path}/id`),
         checkFields(value.fields, `${path}/fields`),
       );
     case "delete":
-      if (value.object !== "notes" && value.object !== "events") {
-        return reject("wrongFieldType", `${path}/object`, "a delete targets notes or events");
+      if (value.object !== "lines" && value.object !== "notes" && value.object !== "events") {
+        return reject(
+          "wrongFieldType",
+          `${path}/object`,
+          "a delete targets lines, notes, or events",
+        );
       }
       return checkExpression(value.id, `${path}/id`);
     default:

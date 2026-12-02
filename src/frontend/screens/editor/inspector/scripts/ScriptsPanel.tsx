@@ -37,9 +37,11 @@ import { rememberedOrDefaultParameterValues, requestParameterValues } from "./Pa
 /** A list entry can come from either registry, while keeping one stable identity. */
 interface ScriptWorkbenchItem {
   readonly selection: ScriptSelection;
+  readonly metadataKey: string;
   readonly label: string;
   readonly description: string;
   readonly owner: string;
+  readonly folder: string;
   readonly script?: ExtensionScriptSnapshot;
   readonly local?: boolean;
 }
@@ -262,38 +264,49 @@ export function ScriptStudioPanel() {
     const known = new Set<string>();
     const result: ScriptWorkbenchItem[] = [];
     for (const script of library.scripts) {
+      const selection = { owner: "workbench-local", scriptId: script.id };
       result.push({
-        selection: { owner: "workbench-local", scriptId: script.id },
+        selection,
+        metadataKey: scriptSelectionKey(selection),
         label: script.name,
         description: "",
         owner:
           library.folders.find((entry) => entry.id === script.folder)?.name ??
           t("workspace.scripts.studio.library.myScripts"),
+        folder: script.folder,
         local: true,
       });
     }
     for (const script of scripts) {
       const selection = { owner: script.owner, scriptId: script.scriptId };
+      const metadataKey = scriptSelectionKey(selection);
+      const metadata = library.metadata?.[metadataKey];
       known.add(scriptSelectionKey(selection));
       known.add(scriptSelectionKey({ owner: script.owner, scriptId: localScriptId(script) }));
       result.push({
         selection,
-        label: tRaw(script.label),
+        metadataKey,
+        label: metadata?.name ?? tRaw(script.label),
         description: script.description ? tRaw(script.description) : "",
         owner: sourceName(script),
+        folder: metadata?.folder ?? "",
         script,
       });
     }
     for (const recipe of recipes) {
       const selection = { owner: recipe.owner, scriptId: recipe.id };
+      const metadataKey = scriptSelectionKey(selection);
+      const metadata = library.metadata?.[metadataKey];
       if (known.has(scriptSelectionKey(selection))) {
         continue;
       }
       result.push({
         selection,
-        label: recipeText(recipe, recipe.label),
+        metadataKey,
+        label: metadata?.name ?? recipeText(recipe, recipe.label),
         description: recipeText(recipe, recipe.description),
         owner: recipe.owner,
+        folder: metadata?.folder ?? "",
       });
     }
     return result;
@@ -312,10 +325,7 @@ export function ScriptStudioPanel() {
       if (!`${item.label} ${item.owner}`.toLocaleLowerCase().includes(normalized)) {
         continue;
       }
-      const key = item.local
-        ? library.scripts.find((entry) => entry.id === item.selection.scriptId)?.folder ||
-          "workbench-local"
-        : item.selection.owner;
+      const key = item.folder || (item.local ? "workbench-local" : item.selection.owner);
       const entries = grouped.get(key) ?? [];
       entries.push(item);
       grouped.set(key, entries);
@@ -323,7 +333,7 @@ export function ScriptStudioPanel() {
     return [...grouped.entries()].map(([key, folderItems]) => ({
       key,
       label:
-        folderItems[0]?.owner ?? library.folders.find((entry) => entry.id === key)?.name ?? key,
+        library.folders.find((entry) => entry.id === key)?.name ?? folderItems[0]?.owner ?? key,
       items: folderItems,
     }));
   }, [items, library, query]);
@@ -383,13 +393,23 @@ export function ScriptStudioPanel() {
         scripts: [...library.scripts, { id, name: value, folder, steps: [] }],
       });
       setSelectedKey(scriptSelectionKey({ owner: "workbench-local", scriptId: id }));
-    } else if (prompt === "rename" && localScript) {
-      saveLibrary({
-        ...library,
-        scripts: library.scripts.map((entry) =>
-          entry.id === localScript.id ? { ...entry, name: value, folder } : entry,
-        ),
-      });
+    } else if (prompt === "rename" && selectedItem) {
+      if (localScript) {
+        saveLibrary({
+          ...library,
+          scripts: library.scripts.map((entry) =>
+            entry.id === localScript.id ? { ...entry, name: value, folder } : entry,
+          ),
+        });
+      } else {
+        saveLibrary({
+          ...library,
+          metadata: {
+            ...library.metadata,
+            [selectedItem.metadataKey]: { name: value, folder },
+          },
+        });
+      }
     }
     setPrompt(null);
   };
@@ -413,26 +433,24 @@ export function ScriptStudioPanel() {
                 />
                 <span className="redux-script-library-name-group">
                   <strong className="redux-script-library-name">{selectedItem.label}</strong>
-                  {localScript && (
-                    <IconButton
-                      icon="pencil"
-                      size="small"
-                      variant="plain"
-                      className="redux-script-library-edit"
-                      label={t("workspace.scripts.studio.library.rename")}
-                      onClick={() => {
-                        setName(localScript.name);
-                        setFolder(localScript.folder);
-                        setPrompt("rename");
-                      }}
-                    />
-                  )}
+                  <IconButton
+                    icon="pencil"
+                    size="small"
+                    variant="plain"
+                    className="redux-script-library-edit"
+                    label={t("workspace.scripts.studio.library.rename")}
+                    onClick={() => {
+                      setName(selectedItem.label);
+                      setFolder(selectedItem.folder);
+                      setPrompt("rename");
+                    }}
+                  />
                 </span>
               </div>
               <div className="redux-script-action-host" ref={setActionHost} />
             </section>
           ) : (
-            <section className="redux-script-workbench-list">
+            <section className="redux-script-workbench-list redux-script-library-list">
               <div className="redux-script-library-toolbar">
                 <SearchField
                   value={query}
@@ -574,11 +592,11 @@ export function ScriptStudioPanel() {
         actions={
           <>
             {prompt === "rename" && (
-              <Button variant="plain" onClick={() => setPrompt("delete")}>
+              <Button variant="danger" className="urgent" onClick={() => setPrompt("delete")}>
                 {t("workspace.scripts.studio.library.delete")}
               </Button>
             )}
-            <Button variant="plain" onClick={() => setPrompt(null)}>
+            <Button variant="outlined" onClick={() => setPrompt(null)}>
               {t("common.action.cancel")}
             </Button>
             <Button

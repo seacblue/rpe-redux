@@ -1,17 +1,50 @@
 /** The script editor inserts nodes into the selected AST list, not only its root. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { placeExpressionPopup } from "../../../frontend/screens/editor/inspector/scripts/expressionPopupPlacement.ts";
 import {
   clientRectToCanvasPoint,
   chooseDropSlotGeometry,
   editorConnectorPath,
   insertStepAtTarget,
+  isStepSurfacePointerTarget,
   insertionTargetAfter,
   insertionTargetsForStep,
   positionEditorBesideNode,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
 
 const notice = (message) => ({ op: "notice", message });
+
+test("the expression popup uses a clear stacked lane when the available side overlaps steps", () => {
+  const card = { x: 320, y: 30, width: 440, height: 240 };
+  const viewport = { x: 0, y: 0, width: 800, height: 750 };
+  const steps = [{ x: 30, y: 150, width: 290, height: 200 }];
+
+  const popup = placeExpressionPopup(card, viewport, 16, steps);
+
+  assert.ok(popup.y >= card.y + card.height);
+  assert.ok(popup.x >= 0 && popup.x + popup.width <= viewport.width);
+  assert.ok(popup.y + popup.maxHeight <= viewport.height);
+});
+
+function closestTarget(surfaceOwner) {
+  return {
+    closest(selector) {
+      if (selector === ".redux-script-step-surface") {
+        return surfaceOwner;
+      }
+      return null;
+    },
+  };
+}
+
+function surfaceTarget(stepRoot) {
+  return {
+    closest(selector) {
+      return selector === "[data-script-step-id]" ? stepRoot : null;
+    },
+  };
+}
 
 function ids() {
   const names = new WeakMap();
@@ -38,6 +71,17 @@ test("the plus target inserts after the selected root node", () => {
     next.map((step) => step.message),
     ["first", "inserted", "last"],
   );
+});
+
+test("step dragging starts only from the current step surface", () => {
+  const stepRoot = {};
+  const childRoot = {};
+  const stepSurface = surfaceTarget(stepRoot);
+  const childSurface = surfaceTarget(childRoot);
+
+  assert.equal(isStepSurfacePointerTarget(closestTarget(stepSurface), stepRoot), true);
+  assert.equal(isStepSurfacePointerTarget(closestTarget(childSurface), stepRoot), false);
+  assert.equal(isStepSurfacePointerTarget({ closest: () => null }, stepRoot), false);
 });
 
 test("a control node exposes its branch insertion targets", () => {
@@ -110,8 +154,28 @@ test("embedded editor connector routes around another step", () => {
   const path = editorConnectorPath({ x: 10, y: 20 }, { x: 210, y: 80 }, 72, [
     { x: 70, y: 0, width: 80, height: 60 },
   ]);
-  assert.match(path, /M 10 20 C 10 -24/);
+  assert.match(path, /M 10 20 C 10 104/);
   assert.match(path, /210 80$/);
+});
+
+test("embedded editor connector keeps one curve topology while dragging", () => {
+  const obstacle = { x: 220, y: 40, width: 80, height: 80 };
+  const before = editorConnectorPath(
+    { x: 100, y: 100 },
+    { x: 210, y: 100 },
+    72,
+    [obstacle],
+    "direct",
+  );
+  const during = editorConnectorPath(
+    { x: 100, y: 100 },
+    { x: 230, y: 100 },
+    72,
+    [obstacle],
+    "direct",
+  );
+  assert.equal((before.match(/ C /g) ?? []).length, 1);
+  assert.equal((during.match(/ C /g) ?? []).length, 1);
 });
 
 test("drop-slot selection prefers the deepest empty nested body", () => {
@@ -151,6 +215,20 @@ test("drop-slot selection rejects a node's own child list", () => {
   assert.equal(chooseDropSlotGeometry([child], 20, 10, [{ branch: "root", index: 0 }]), null);
 });
 
+test("zero-height insertion slots still provide a stable drag target", () => {
+  const slot = {
+    listKey: "root|root",
+    pathPrefix: [],
+    branch: "root",
+    index: 1,
+    rect: { left: 0, top: 100, width: 400, height: 0 },
+    depth: 0,
+    empty: false,
+  };
+
+  assert.equal(chooseDropSlotGeometry([slot], 80, 106, [{ branch: "root", index: 0 }])?.index, 1);
+});
+
 test("a traversal end marker defines the boundary before the following sibling", () => {
   const traversalEnd = {
     listKey: "root:0|steps",
@@ -181,5 +259,50 @@ test("a traversal end marker defines the boundary before the following sibling",
     chooseDropSlotGeometry([traversalEnd, afterTraversal], 80, 136, [{ branch: "root", index: 3 }])
       ?.listKey,
     afterTraversal.listKey,
+  );
+});
+
+test("the indentation column disambiguates a nested end from the parent start", () => {
+  const nestedEnd = {
+    listKey: "root:0|steps",
+    pathPrefix: [{ branch: "root", index: 0 }],
+    branch: "steps",
+    index: 2,
+    rect: { left: 40, top: 140, width: 300, height: 0 },
+    depth: 1,
+    empty: false,
+    end: true,
+  };
+  const parentStart = {
+    listKey: "root|root",
+    pathPrefix: [],
+    branch: "root",
+    index: 1,
+    rect: { left: 0, top: 140, width: 400, height: 0 },
+    depth: 0,
+    empty: false,
+  };
+
+  assert.equal(
+    chooseDropSlotGeometry([nestedEnd, parentStart], 12, 140, [{ branch: "root", index: 3 }])
+      ?.listKey,
+    parentStart.listKey,
+  );
+  assert.equal(
+    chooseDropSlotGeometry([nestedEnd, parentStart], 64, 140, [{ branch: "root", index: 3 }])
+      ?.listKey,
+    nestedEnd.listKey,
+  );
+  assert.equal(
+    chooseDropSlotGeometry([nestedEnd, parentStart], 80, 140, [{ branch: "root", index: 3 }])
+      ?.listKey,
+    parentStart.listKey,
+  );
+  assert.equal(
+    chooseDropSlotGeometry([nestedEnd, parentStart], 80, 140, [
+      { branch: "root", index: 0 },
+      { branch: "steps", index: 0 },
+    ])?.listKey,
+    nestedEnd.listKey,
   );
 });

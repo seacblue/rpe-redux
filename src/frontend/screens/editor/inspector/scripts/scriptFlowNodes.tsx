@@ -26,7 +26,15 @@ import { useTranslation } from "../../../../../i18n/react.ts";
 
 import type { DragGhostPosition } from "./scriptEditorTypes.ts";
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
-import { ExpressionPreview } from "./scriptNodeEditors.tsx";
+import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
+
+/** Keep every compact node summary as one inline text run with real spaces. */
+export function SummaryGroup({ children }: { children: ReactNode }) {
+  return <span className="redux-script-summary-group">{children}</span>;
+}
+
+const summarySpace = " ";
+
 export function conditionSummary(condition: StepCondition, tRaw: (key: string) => string): string {
   const entity = tRaw(
     condition.kind === "lines"
@@ -75,9 +83,9 @@ export function assignmentNodeSummary(
   const colorValue = targetName === "color" ? colorHex(step.value) : null;
   const colorLabel = colorValue ? displayHexColor(colorValue) : null;
   return (
-    <>
+    <SummaryGroup>
       <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
-      <span aria-hidden="true">{"\u00a0"}</span>
+      {summarySpace}
       <span
         className={`redux-script-assignment-expression redux-script-assignment-expression-target${targetInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="target"
@@ -95,11 +103,9 @@ export function assignmentNodeSummary(
           <span className="redux-script-summary-muted">?</span>
         )}
       </span>
-      <span>
-        {"\u00a0"}
-        {tRaw("workspace.scripts.studio.assign.propertyTo")}
-        {"\u00a0"}
-      </span>
+      {summarySpace}
+      <span>{tRaw("workspace.scripts.studio.assign.propertyTo")}</span>
+      {summarySpace}
       <span
         className={`redux-script-assignment-expression redux-script-assignment-expression-value${valueInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="value"
@@ -124,13 +130,23 @@ export function assignmentNodeSummary(
           />
         )}
       </span>
-    </>
+    </SummaryGroup>
   );
 }
 
-/** Resolve the compact display label for a queried collection source. */
-export function forEachSourceLabel(step: Extract<ExtensionScriptStep, { op: "forEach" }>): string {
-  return expressionToSource(step.source);
+/** Resolve the compact, human-readable display for a queried collection source. */
+export function forEachSourceLabel(
+  step: Extract<ExtensionScriptStep, { op: "forEach" }>,
+  tRaw: (key: string) => string,
+): ReactNode {
+  return (
+    <ExpressionPreview
+      value={step.source}
+      variable="note"
+      memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+      propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+    />
+  );
 }
 
 export function forEachSourceIsInvalid(
@@ -157,10 +173,11 @@ export function forEachSummary(
   tRaw: (key: string) => string,
   sourceInvalid = false,
 ): ReactNode {
-  const sourceLabel = forEachSourceLabel(step);
+  const sourceLabel = forEachSourceLabel(step, tRaw);
   return (
-    <>
+    <SummaryGroup>
       <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
+      {summarySpace}
       <code
         className="redux-script-for-each-token redux-script-code-label"
         data-expression-anchor="binding"
@@ -168,7 +185,9 @@ export function forEachSummary(
       >
         {step.binding}
       </code>
+      {summarySpace}
       <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
+      {summarySpace}
       <code
         className={`redux-script-for-each-token redux-script-code-label${sourceInvalid ? " is-scope-invalid" : ""}`}
         data-expression-anchor="source"
@@ -182,7 +201,7 @@ export function forEachSummary(
       >
         {sourceLabel}
       </code>
-    </>
+    </SummaryGroup>
   );
 }
 
@@ -202,9 +221,9 @@ export function nodeSummary(
     const colorValue = targetName === "color" ? colorHex(step.value) : null;
     const colorLabel = colorValue ? displayHexColor(colorValue) : null;
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
-        <span aria-hidden="true">{"\u00a0"}</span>
+        {summarySpace}
         <span
           className={`redux-script-semantic-target${scopeInvalid ? " is-scope-invalid" : ""}`}
           translate="no"
@@ -220,11 +239,9 @@ export function nodeSummary(
             "?"
           )}
         </span>
-        <span>
-          {"\u00a0"}
-          {tRaw("workspace.scripts.studio.assign.propertyTo")}
-          {"\u00a0"}
-        </span>
+        {summarySpace}
+        <span>{tRaw("workspace.scripts.studio.assign.propertyTo")}</span>
+        {summarySpace}
         {colorLabel && colorValue ? (
           <span className="redux-script-color-value" translate="no">
             <code className="redux-script-syntax">{colorLabel}</code>
@@ -244,24 +261,27 @@ export function nodeSummary(
             />
           </code>
         )}
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "if") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.if")}</span>
+        {summarySpace}
         <span className="redux-script-summary-muted">{conditionSummary(step.condition, tRaw)}</span>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "repeat") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.repeat")}</span>
+        {summarySpace}
         <code className="redux-script-code-label">{String(step.count)}</code>
+        {summarySpace}
         <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "forEach") {
@@ -269,17 +289,18 @@ export function nodeSummary(
   }
   if (step.op === "notice") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.notice")}</span>
+        {summarySpace}
         <code className="redux-script-code-label">
           {typeof step.message === "string" ? step.message : step.message.key}
         </code>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "define" || step.op === "set") {
     return (
-      <>
+      <SummaryGroup>
         <span>
           {step.op === "define"
             ? tRaw(
@@ -291,6 +312,7 @@ export function nodeSummary(
               )
             : tRaw("workspace.scripts.studio.node.setVariable")}
         </span>
+        {summarySpace}
         <code className="redux-script-code-label" translate="no">
           {step.name} ={" "}
           <ExpressionPreview
@@ -300,13 +322,14 @@ export function nodeSummary(
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
         </code>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "for") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.for")}</span>
+        {summarySpace}
         <code className="redux-script-code-label" translate="no">
           {step.variable} ={" "}
           <ExpressionPreview
@@ -323,13 +346,14 @@ export function nodeSummary(
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
         </code>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "while") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.while")}</span>
+        {summarySpace}
         <code className="redux-script-code-label" translate="no">
           <ExpressionPreview
             value={step.condition}
@@ -338,40 +362,45 @@ export function nodeSummary(
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
         </code>
-      </>
+      </SummaryGroup>
     );
   }
   if (step.op === "create" || step.op === "update" || step.op === "delete") {
     return (
-      <>
+      <SummaryGroup>
         <span>{tRaw(`workspace.scripts.studio.action.${step.op}`)}</span>
+        {summarySpace}
         <code className="redux-script-code-label">
           {tRaw(`workspace.scripts.studio.entity.${step.object}`)}
         </code>
+        {summarySpace}
         {step.op === "create" ? (
           <>
             <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
+            {summarySpace}
             <code className="redux-script-code-label">{step.binding}</code>
           </>
         ) : null}
         {step.op === "update" && step.fields.length > 0 ? (
           <>
             <span>{tRaw("workspace.scripts.studio.crud.fieldSuffix")}</span>
+            {summarySpace}
             <code className="redux-script-code-label">
               {step.fields.map((entry) => entry.field).join(", ")}
             </code>
           </>
         ) : null}
-      </>
+      </SummaryGroup>
     );
   }
   return (
-    <>
+    <SummaryGroup>
       <span>{tRaw(`workspace.scripts.studio.operation.${unknownOp}`)}</span>
+      {summarySpace}
       <span className="redux-script-summary-muted">
         {tRaw(`workspace.scripts.studio.operation.${unknownOp}`)}
       </span>
-    </>
+    </SummaryGroup>
   );
 }
 

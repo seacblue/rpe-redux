@@ -795,7 +795,7 @@ export interface StepSchemaField {
 }
 
 /**
- * Add one note or event from a filled record.
+ * Add one line, note, or event from a filled record.
  *
  * The host assigns the new object an id, and this step binds it to `binding`, so
  * a later `update` or `delete` addresses exactly this object. Reading `id` off a
@@ -803,23 +803,23 @@ export interface StepSchemaField {
  */
 export interface CreateObjectStep {
   readonly op: "create";
-  readonly object: "notes" | "events";
+  readonly object: "lines" | "notes" | "events";
   readonly binding: string;
   readonly fields: readonly StepSchemaField[];
 }
 
-/** Patch one note or event addressed by its id. */
+/** Patch one line, note, or event addressed by its id. */
 export interface UpdateObjectStep {
   readonly op: "update";
-  readonly object: "notes" | "events";
+  readonly object: "lines" | "notes" | "events";
   readonly id: StepAssignmentValue;
   readonly fields: readonly StepSchemaField[];
 }
 
-/** Remove one note or event addressed by its id. */
+/** Remove one line, note, or event addressed by its id. */
 export interface DeleteObjectStep {
   readonly op: "delete";
-  readonly object: "notes" | "events";
+  readonly object: "lines" | "notes" | "events";
   readonly id: StepAssignmentValue;
 }
 
@@ -1390,7 +1390,7 @@ function validateStepList(
         break;
       case "create": {
         if (
-          (step.object !== "notes" && step.object !== "events") ||
+          (step.object !== "lines" && step.object !== "notes" && step.object !== "events") ||
           !Array.isArray(step.fields) ||
           !isStepVariableName(step.binding)
         ) {
@@ -1415,7 +1415,7 @@ function validateStepList(
       }
       case "update": {
         if (
-          (step.object !== "notes" && step.object !== "events") ||
+          (step.object !== "lines" && step.object !== "notes" && step.object !== "events") ||
           !Array.isArray(step.fields) ||
           step.fields.length !== 1
         ) {
@@ -1445,7 +1445,7 @@ function validateStepList(
         break;
       }
       case "delete": {
-        if (step.object !== "notes" && step.object !== "events") {
+        if (step.object !== "lines" && step.object !== "notes" && step.object !== "events") {
           return `Invalid delete operation at index ${index}`;
         }
         const idError = validateAssignmentValue(

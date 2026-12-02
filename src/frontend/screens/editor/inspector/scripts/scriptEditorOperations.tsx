@@ -510,6 +510,9 @@ export function assignmentVariable(step: AssignStep): Variable {
   const target = assignmentTarget(step);
   const receiver = target?.receiver;
   if (isRecord(receiver)) {
+    if (receiver.object === "lines") {
+      return "line";
+    }
     if (receiver.object === "events") {
       return "event";
     }

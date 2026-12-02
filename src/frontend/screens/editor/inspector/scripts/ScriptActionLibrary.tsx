@@ -35,10 +35,12 @@ export function ScriptActionLibrary({
       group: [
         "create-event",
         "create-note",
-        "update-notes",
-        "update-events",
+        "create-line",
+        "update-object",
         "delete-notes",
         "delete-events",
+        "delete-lines",
+        "edit-metadata",
       ].includes(item.id)
         ? "objects"
         : ["if", "repeat", "forEach", "while-loop"].includes(item.id)
@@ -52,7 +54,11 @@ export function ScriptActionLibrary({
           return { ...step, then: [], else: [] };
         }
         if (step.op === "repeat" || step.op === "forEach" || step.op === "for") {
-          if (item.id === "create-event" || item.id === "create-note") {
+          if (
+            item.id === "create-event" ||
+            item.id === "create-note" ||
+            item.id === "update-object"
+          ) {
             return step;
           }
           return { ...step, steps: [] };

@@ -1,0 +1,49 @@
+/*
+ * Script workbench responsive rules.
+ *
+ * Breakpoint behaviour is centralized here; surface modules only describe
+ * their normal geometry and interaction states.
+ */
+
+@media (min-width: 48rem) {
+  .redux-script-workbench {
+    flex-direction: row;
+  }
+
+  .redux-script-workbench-list {
+    flex: 0 1 30%;
+  }
+
+  .redux-script-workbench-details {
+    flex: 1 1 70%;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .redux-script-editor-card {
+    width: calc(100vw - var(--space-6));
+    min-width: 0;
+    max-width: calc(100vw - var(--space-6));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-script-library-edit,
+  .redux-script-package-row,
+  .redux-script-row,
+  .redux-script-step-surface,
+  .redux-script-flow-node,
+  .redux-script-insertion-slot {
+    transition: none;
+  }
+
+  .redux-script-editor-card,
+  .redux-script-flow-canvas-surface.is-reveal-animating {
+    transition: none;
+  }
+
+  .redux-script-connector-layer path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

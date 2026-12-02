@@ -40,12 +40,25 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
       if (index < 0) {
         continue;
       }
+      const rawRect = slot.getBoundingClientRect();
+      const rect =
+        slot.dataset.scriptDropEnd === "true" && rawRect.width === 0 && rawRect.height === 0
+          ? (() => {
+              const listRect = element.getBoundingClientRect();
+              return {
+                left: listRect.left,
+                top: listRect.bottom,
+                width: listRect.width,
+                height: 0,
+              };
+            })()
+          : rawRect;
       slots.push({
         listKey,
         pathPrefix,
         branch,
         index,
-        rect: slot.getBoundingClientRect(),
+        rect,
         depth: pathPrefix.length,
         empty: slot.dataset.scriptDropEmpty === "true",
         end: slot.dataset.scriptDropEnd === "true",

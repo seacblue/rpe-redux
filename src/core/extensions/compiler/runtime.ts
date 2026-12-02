@@ -30,6 +30,7 @@ import {
   type ChartTransactionRequest,
   type TransactionEventInsert,
   type TransactionIssue,
+  type TransactionLineInsert,
   type TransactionNoteInsert,
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
@@ -388,7 +389,7 @@ class Machine {
   }
 
   /**
-   * Add one note or event and bind the id the host assigned.
+   * Add one chart object and bind the id the host assigned.
    *
    * The handle is the whole point: the run reports the new object's id so a later
    * statement in the same program can patch or remove exactly what it created,
@@ -429,6 +430,19 @@ class Machine {
         (field.field === "startValue" || field.field === "endValue")
           ? value
           : coerceField(statement.object, field.field, undefined, value);
+    }
+    if (statement.object === "lines") {
+      const created = this.transaction({
+        lines: {
+          insert: [{ line: payload as TransactionLineInsert["line"] }],
+        },
+      });
+      const [id] = created;
+      if (id === undefined) {
+        throw new RuntimeRefusal("A created object received no chart identity");
+      }
+      this.frame(statement.frame).set(statement.binding, id);
+      return;
     }
     if (lineId === undefined) {
       throw new RuntimeRefusal("A created object needs the id of its judge line");
@@ -513,7 +527,7 @@ class Machine {
     this.state.focus = statement.object;
   }
 
-  /** Patch one note or event addressed by its handle. */
+  /** Patch one chart object addressed by its handle and exactly one field. */
   private update(statement: Extract<IrStatement, { op: "update" }>): void {
     if (statement.fields.length !== 1) {
       throw new RuntimeRefusal("An update must change exactly one field");
@@ -522,16 +536,33 @@ class Machine {
     const patch: Record<string, unknown> = {};
     for (const field of statement.fields) {
       const key = field.hostKey ?? field.field;
-      patch[key] = coerceField(statement.object, field.field, undefined, this.value(field.value));
+      const value = this.value(field.value);
+      patch[key] =
+        statement.object === "lines"
+          ? value
+          : coerceField(statement.object, field.field, undefined, value);
     }
-    this.transaction({ [statement.object]: { update: [{ id, patch }] } });
-    this.state.focus = statement.object;
+    this.transaction(
+      statement.object === "lines"
+        ? { lines: { update: [{ id, patch }] } }
+        : { [statement.object]: { update: [{ id, patch }] } },
+    );
+    if (statement.object === "notes" || statement.object === "events") {
+      this.state.focus = statement.object;
+    }
   }
 
-  /** Remove one note or event addressed by its handle. */
+  /** Remove one chart object addressed by its handle. */
   private remove(statement: Extract<IrStatement, { op: "delete" }>): void {
-    this.transaction({ [statement.object]: { delete: [this.handleOf(statement.id)] } });
-    this.state.focus = statement.object;
+    const id = this.handleOf(statement.id);
+    this.transaction(
+      statement.object === "lines"
+        ? { lines: { delete: [id] } }
+        : { [statement.object]: { delete: [id] } },
+    );
+    if (statement.object === "notes" || statement.object === "events") {
+      this.state.focus = statement.object;
+    }
   }
 
   /** Read one handle expression, refusing a value that is not an object id. */

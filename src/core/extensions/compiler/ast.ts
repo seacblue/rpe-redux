@@ -222,10 +222,10 @@ export interface FieldEntry {
 }
 
 /** The chart families a script may add to, patch, or remove from. */
-export type MutableObjectName = "notes" | "events";
+export type MutableObjectName = "lines" | "notes" | "events";
 
 /**
- * Add one note or event from a filled record.
+ * Add one line, note, or event from a filled record.
  *
  * The new object's id is the handle every later `update` and `delete` addresses,
  * so the statement declares one variable: `binding` receives that id. Reading
@@ -240,7 +240,7 @@ export interface CreateStatement {
   readonly range: SourceRange;
 }
 
-/** Patch one note or event addressed by its id. */
+/** Patch one line, note, or event addressed by its id. */
 export interface UpdateStatement {
   readonly op: "update";
   readonly object: MutableObjectName;
@@ -250,7 +250,7 @@ export interface UpdateStatement {
   readonly range: SourceRange;
 }
 
-/** Remove one note or event addressed by its id. */
+/** Remove one line, note, or event addressed by its id. */
 export interface DeleteStatement {
   readonly op: "delete";
   readonly object: MutableObjectName;

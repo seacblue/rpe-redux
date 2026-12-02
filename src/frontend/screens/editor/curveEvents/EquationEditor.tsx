@@ -6,7 +6,7 @@
  * wrapping, and scroll offsets so the caret stays aligned with the colors.
  */
 import { useMemo, useRef, type KeyboardEvent, type UIEvent } from "react";
-import { Button } from "../../../../design/components/button/Button.tsx";
+import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { tokenizeEquation, type EquationToken } from "./equationSyntax.ts";
 
 /** Props for one syntax-highlighted equation field. */
@@ -113,16 +113,16 @@ export function EquationEditor({
         onFocus={onFocus}
       />
       {onOpenEditor ? (
-        <Button
+        <IconButton
           type="button"
           variant="plain"
           className="curve-equation-more"
-          aria-label={actionLabel}
-          title={actionLabel}
+          icon="bezier"
+          size="small"
+          label={actionLabel ?? ariaLabel}
+          title={actionLabel ?? ariaLabel}
           onClick={onOpenEditor}
-        >
-          ⋯
-        </Button>
+        />
       ) : null}
     </div>
   );

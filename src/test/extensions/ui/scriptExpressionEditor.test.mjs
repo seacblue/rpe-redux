@@ -6,6 +6,7 @@ import {
   childExpressionPath,
   childExpressionPathAt,
   expressionEditorModeForPath,
+  formatExpressionText,
   firstEditableExpressionPath,
   firstSelectableExpressionPath,
   hasParentExpression,
@@ -19,6 +20,15 @@ import {
   previewExpressionMove,
   updateExpressionValueAtPath,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptExpressionEditorModel.ts";
+import { parseEditableScriptFormula } from "../../../frontend/screens/editor/inspector/scripts/scriptFormula.ts";
+
+const expressionTextLabels = {
+  variable: "note",
+  memberJoin: " 的 ",
+  propertySuffix: " 字段",
+  methodCount: "计数",
+  methodAggregate: "聚合",
+};
 
 test("expression traversal uses the assignable insertion vocabulary", () => {
   assert.equal(expressionEditorModeForPath(["source"]), "value");
@@ -86,6 +96,22 @@ test("direct selection starts on the member receiver leaf", () => {
     }),
     ["index"],
   );
+});
+
+test("member expressions use human-readable text instead of source syntax", () => {
+  const value = { kind: "member", receiver: { kind: "chart" }, name: "notes" };
+
+  assert.equal(formatExpressionText(value, expressionTextLabels), "chart 的 notes 字段");
+  assert.deepEqual(parseEditableScriptFormula("chart 的 notes 字段", " 的 ", " 字段"), value);
+});
+
+test("editable formulas accept the readable arithmetic symbols", () => {
+  assert.deepEqual(parseEditableScriptFormula("(chart 的 notes 字段 × 2)", " 的 ", " 字段"), {
+    kind: "binary",
+    operator: "multiply",
+    left: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
+    right: 2,
+  });
 });
 
 test("member receiver and property leaves share the complete member parent", () => {

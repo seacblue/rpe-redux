@@ -58,6 +58,31 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
   };
 }
 
+/** Build the single-field object patch used by the shared object CRUD action. */
+function updateObject(object: "lines" | "notes" | "events" = "notes"): ExtensionScriptStep {
+  const binding = object === "lines" ? "line" : object === "events" ? "event" : "note";
+  const fieldName = object === "lines" ? "Name" : object === "events" ? "startTime" : "positionX";
+  return {
+    op: "forEach",
+    source: {
+      kind: "member",
+      receiver: { kind: "selection" },
+      name: object,
+    },
+    binding,
+    steps: [
+      {
+        op: "update",
+        object,
+        id: boundId(object, binding),
+        fields: [
+          field(fieldName, fieldName === "Name" ? "" : fieldName === "startTime" ? [0, 0, 1] : 0),
+        ],
+      },
+    ],
+  };
+}
+
 function notice(): NoticeStep {
   return { op: "notice", message: "Selection inspected" };
 }
@@ -82,7 +107,7 @@ function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
 }
 
 /** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
-function boundId(object: "notes" | "events", binding: string) {
+function boundId(object: "lines" | "notes" | "events", binding: string) {
   return memberExpression("id", object, binding);
 }
 
@@ -135,20 +160,13 @@ function createEvent(): ExtensionScriptStep {
   };
 }
 
-/** The default field patch: one field of every selected note. */
-function updateNotes(): ExtensionScriptStep {
+/** The default judge-line insert: one fresh line with the host's defaults. */
+function createLine(): ExtensionScriptStep {
   return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-    binding: "note",
-    steps: [
-      {
-        op: "update",
-        object: "notes",
-        id: boundId("notes", "note"),
-        fields: [field("positionX", 0)],
-      },
-    ],
+    op: "create",
+    object: "lines",
+    binding: "lineId",
+    fields: [],
   };
 }
 
@@ -161,36 +179,16 @@ function deleteNotes(): ExtensionScriptStep {
   return deleteObjects("notes", "note");
 }
 
-function deleteObjects(object: "notes" | "events", binding: string): ExtensionScriptStep {
+function deleteLines(): ExtensionScriptStep {
+  return deleteObjects("lines", "line");
+}
+
+function deleteObjects(object: "lines" | "notes" | "events", binding: string): ExtensionScriptStep {
   return {
     op: "forEach",
     source: { kind: "member", receiver: { kind: "selection" }, name: object },
     binding,
     steps: [{ op: "delete", object, id: boundId(object, binding) }],
-  };
-}
-
-function updateEvents(): ExtensionScriptStep {
-  return updateObjects("events", "event", "startTime");
-}
-
-function updateObjects(
-  object: "notes" | "events",
-  binding: string,
-  fieldName: string,
-): ExtensionScriptStep {
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: object },
-    binding,
-    steps: [
-      {
-        op: "update",
-        object,
-        id: boundId(object, binding),
-        fields: [field(fieldName, fieldName === "startTime" ? [0, 0, 1] : 0)],
-      },
-    ],
   };
 }
 
@@ -216,27 +214,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: notice,
   },
   {
-    id: "assign-note",
-    category: "notes",
-    labelKey: "workspace.scripts.studio.node.assignNote",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: () => assignment("notes"),
-  },
-  {
-    id: "assign-line",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.assignLine",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: () => assignment("lines"),
-  },
-  {
-    id: "assign-event",
-    category: "events",
-    labelKey: "workspace.scripts.studio.node.assignEvent",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: () => assignment("events"),
-  },
-  {
     id: "create-note",
     category: "notes",
     labelKey: "workspace.scripts.studio.node.createNote",
@@ -251,18 +228,18 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: createEvent,
   },
   {
-    id: "update-notes",
-    category: "notes",
-    labelKey: "workspace.scripts.studio.node.updateNote",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: updateNotes,
+    id: "create-line",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.createLine",
+    capabilities: ["chart.write"],
+    create: createLine,
   },
   {
-    id: "update-events",
-    category: "events",
-    labelKey: "workspace.scripts.studio.node.updateEvent",
+    id: "update-object",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.updateObject",
     capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: updateEvents,
+    create: () => updateObject(),
   },
   {
     id: "delete-notes",
@@ -277,6 +254,13 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     labelKey: "workspace.scripts.studio.node.deleteEvent",
     capabilities: ["chart.read", "chart.write", "selection.read"],
     create: deleteEvents,
+  },
+  {
+    id: "delete-lines",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.deleteLine",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: deleteLines,
   },
   {
     id: "edit-metadata",

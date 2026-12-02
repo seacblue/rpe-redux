@@ -180,3 +180,38 @@ export function parseScriptFormula(source: string): StepAssignmentValue | null {
     return null;
   }
 }
+
+/** Convert the localized member wording shown in the editor back to formula syntax. */
+export function normalizeScriptFormulaText(
+  source: string,
+  memberJoinLabel: string,
+  propertySuffixLabel: string,
+): string {
+  let normalized = source.trim();
+  if (memberJoinLabel) {
+    normalized = normalized.split(memberJoinLabel).join(".");
+  }
+  if (propertySuffixLabel) {
+    normalized = normalized.split(propertySuffixLabel).join("");
+  }
+  return normalized
+    .replaceAll("×", "*")
+    .replaceAll("÷", "/")
+    .replaceAll("−", "-")
+    .replaceAll("≤", "<=")
+    .replaceAll("≥", ">=")
+    .replace(/'s\s+/gu, ".")
+    .replace(/\s+field\b/gu, "")
+    .trim();
+}
+
+/** Parse either formula syntax or the localized member wording used by the text editor. */
+export function parseEditableScriptFormula(
+  source: string,
+  memberJoinLabel: string,
+  propertySuffixLabel: string,
+): StepAssignmentValue | null {
+  return parseScriptFormula(
+    normalizeScriptFormulaText(source, memberJoinLabel, propertySuffixLabel),
+  );
+}

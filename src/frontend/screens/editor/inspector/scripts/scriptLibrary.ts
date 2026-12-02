@@ -10,10 +10,17 @@ export interface LibraryScript {
   readonly steps: readonly ExtensionScriptStep[];
 }
 
+/** Workbench-owned name and folder overrides for any registered script. */
+export interface ScriptLibraryMetadata {
+  readonly name: string;
+  readonly folder: string;
+}
+
 export interface ScriptLibraryState {
   readonly folders: readonly { readonly id: string; readonly name: string }[];
   readonly scripts: readonly LibraryScript[];
   readonly drafts: Readonly<Record<string, readonly ExtensionScriptStep[]>>;
+  readonly metadata?: Readonly<Record<string, ScriptLibraryMetadata>>;
 }
 
 /** Read the versioned local library, falling back to an empty library. */
@@ -28,7 +35,7 @@ export function readScriptLibrary(): ScriptLibraryState {
   } catch {
     // A missing or unavailable mirror starts with an empty library.
   }
-  return { folders: [], scripts: [], drafts: {} };
+  return { folders: [], scripts: [], drafts: {}, metadata: {} };
 }
 
 /** Persist the library snapshot and report whether the browser accepted it. */

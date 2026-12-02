@@ -2,16 +2,21 @@
  * The record schema an `create` or `update` statement fills.
  *
  * Writing a field on a selected object and creating a whole object are not the
- * same surface. An insert has to say which judge line the object belongs to and,
- * for an event, which track; those spellings address the object rather than
- * patch it, and neither can be changed afterwards. An insert also cannot omit
- * the fields the transaction kernel requires. This module is the one place that
- * records those differences, so the analyzer, the lowering step, and the editor
- * palette all read the same table.
+ * same surface. A note or event insert has to say which judge line the object
+ * belongs to and, for an event, which track; those spellings address the object
+ * rather than patch it. A line insert starts from the host's default line and
+ * only needs optional editable fields. Inserts also cannot omit the fields the
+ * transaction kernel requires. This module is the one place that records those
+ * differences, so the analyzer, lowering step, and editor palette share a table.
  */
 
 import type { MutableObjectName } from "./ast.ts";
-import { EVENT_PROPERTIES, NOTE_PROPERTIES, type PropertyEntry } from "./catalog.ts";
+import {
+  EVENT_PROPERTIES,
+  LINE_PROPERTIES,
+  NOTE_PROPERTIES,
+  type PropertyEntry,
+} from "./catalog.ts";
 import { BOOLEAN, NUMBER, STRING, type Type } from "./types.ts";
 
 /** A slot that says which object an insert belongs to instead of patching it. */
@@ -94,6 +99,13 @@ const eventValueOptions = ["startFromTrack", "endValueIsOffset"].map((name) =>
 
 /** The schema of one chart family, addressing fields first. */
 function schemaOf(object: MutableObjectName): readonly SchemaField[] {
+  if (object === "lines") {
+    return Object.freeze(
+      LINE_PROPERTIES.filter((entry) => entry.writeType !== undefined).map((entry) =>
+        patch(entry, false),
+      ),
+    );
+  }
   const line = address("lineId", "line", STRING, true);
   if (object === "notes") {
     const fields = NOTE_PROPERTIES.filter((entry) => entry.writeType !== undefined).map((entry) =>
@@ -112,6 +124,7 @@ function schemaOf(object: MutableObjectName): readonly SchemaField[] {
 }
 
 const SCHEMAS: ReadonlyMap<MutableObjectName, readonly SchemaField[]> = new Map([
+  ["lines", schemaOf("lines")],
   ["notes", schemaOf("notes")],
   ["events", schemaOf("events")],
 ]);
@@ -145,5 +158,5 @@ export function requiredCreateFields(object: MutableObjectName): readonly string
 
 /** Return whether a name denotes one of the mutable chart families. */
 export function isMutableObject(name: unknown): name is MutableObjectName {
-  return name === "notes" || name === "events";
+  return name === "lines" || name === "notes" || name === "events";
 }
