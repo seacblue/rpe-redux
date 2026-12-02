@@ -729,11 +729,7 @@ export function ScriptBlockEditor({
         Math.abs(nextX - currentTransform.x) > 0.5 ||
         Math.abs(nextY - currentTransform.y) > 0.5
       ) {
-        setCanvasTransform({
-          scale: nextScale,
-          x: nextX,
-          y: nextY,
-        });
+        // Final canvas fit is owned by the measured placement pass.
       }
     });
     const release = window.setTimeout(() => setCanvasRevealAnimating(false), 260);
@@ -954,11 +950,8 @@ export function ScriptBlockEditor({
     } else if (event.ctrlKey || event.metaKey) {
       setSelectedIds((current) => {
         const next = new Set(current);
-        if (next.has(stepId)) {
-          next.delete(stepId);
-        } else {
-          next.add(stepId);
-        }
+        // The measured placement effect owns the final canvas transform.
+        // Reveal may refresh card position, but cannot overwrite that fit.
         return next;
       });
     } else {
