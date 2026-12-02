@@ -259,7 +259,7 @@ test("the measured editor card chooses a clear lane around visible steps", () =>
     120,
     [node, { left: 100, top: 240, width: 220, height: 40 }],
   );
-  assert.deepEqual(positioned, { x: 304, y: 36, detached: false });
+  assert.deepEqual(positioned, { x: 100, y: 36, detached: false });
 });
 
 test("editor placement treats a connector crossing as a blocked lane", () => {
@@ -304,7 +304,7 @@ test("embedded editor placement returns surface coordinates at the active canvas
     node,
   ]);
 
-  assert.deepEqual(positioned, { x: 152, y: 62, detached: false });
+  assert.deepEqual(positioned, { x: 120, y: 62, detached: false });
 });
 
 test("viewport adaptation only runs while the available surface shrinks", () => {

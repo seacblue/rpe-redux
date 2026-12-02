@@ -332,7 +332,7 @@ export function connectorObstacleCount(
   target: ClientRectLike,
   obstacles: readonly ClientRectLike[],
   bend = 72,
-  clearance = 16,
+  clearance = 8,
 ): number {
   const { start, end } = connectorEndpoints(source, target);
   const points = connectorControlPoints(start, end, bend);
@@ -586,29 +586,9 @@ export function positionEditorInViewport(
     );
   const clampTop = (top: number) =>
     clamp(top, viewport.top + viewportPadding, viewportBottom - cardHeightPx - viewportPadding);
-  const obstacleRight = Math.max(nodeRight, ...obstacleRects.map((rect) => rect.left + rect.width));
-  const obstacleBottom = Math.max(
-    nodeBottom,
-    ...obstacleRects.map((rect) => rect.top + rect.height),
-  );
-  const obstacleTop = Math.min(node.top, ...obstacleRects.map((rect) => rect.top));
-  const rawCandidates = [
+  const candidates = [
     { left: preferredLeft, top: preferredTop },
-    // Last-resort outer lanes remain collision-free; the camera can move to them.
-    { left: obstacleRight + gap, top: obstacleTop - cardHeightPx - gap },
-    { left: obstacleRight + gap, top: obstacleBottom + gap },
-    // Keep right-hand lanes in world space; the camera moves after placement.
     { left: nodeRight + gap, top: node.top },
-    // Escape lanes are deliberately outside the current viewport; the final
-    // camera fit will bring the card back while preserving zero collisions.
-    {
-      left: nodeRight + gap,
-      top: Math.min(node.top, ...obstacleRects.map((rect) => rect.top)) - cardHeightPx - gap,
-    },
-    {
-      left: nodeRight + gap,
-      top: Math.max(nodeBottom, ...obstacleRects.map((rect) => rect.top + rect.height)) + gap,
-    },
     { left: node.left - cardWidthPx - gap, top: node.top },
     { left: node.left, top: nodeBottom + gap },
     { left: node.left, top: node.top - cardHeightPx - gap },
@@ -618,16 +598,9 @@ export function positionEditorInViewport(
       { left: obstacle.left, top: obstacle.top + obstacle.height + gap },
       { left: obstacle.left, top: obstacle.top - cardHeightPx - gap },
     ]),
-  ];
-  const candidates = rawCandidates.map(({ left, top }) => ({
+  ].map(({ left, top }) => ({
     left: clampLeft(left),
     top: clampTop(top),
-    width: cardWidthPx,
-    height: cardHeightPx,
-  }));
-  const worldCandidates = rawCandidates.map(({ left, top }) => ({
-    left,
-    top,
     width: cardWidthPx,
     height: cardHeightPx,
   }));
@@ -661,18 +634,7 @@ export function positionEditorInViewport(
     // lane over a nearby lane whose curve enters another Step.
     return connectorCollisions * 1_000_000 + cardOverlap;
   };
-  const isClearCandidate = (candidate: ClientRectLike) =>
-    placementObstacles.every((obstacle) => !intersects(candidate, obstacle)) &&
-    connectorObstacleCount(node, candidate, [node, ...obstacleRects]) === 0;
-  const clampedClearCandidates = candidates.filter(isClearCandidate);
-  const worldClearCandidates = worldCandidates.filter(isClearCandidate);
-  const candidatesToRank =
-    clampedClearCandidates.length > 0
-      ? clampedClearCandidates
-      : worldClearCandidates.length > 0
-        ? worldClearCandidates
-        : worldCandidates;
-  const chosen = candidatesToRank.reduce((best, candidate) => {
+  const chosen = candidates.reduce((best, candidate) => {
     const candidateScoreValue = candidateScore(candidate);
     const bestScoreValue = candidateScore(best);
     if (candidateScoreValue !== bestScoreValue) {

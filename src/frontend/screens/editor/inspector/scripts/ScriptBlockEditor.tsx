@@ -23,10 +23,6 @@ import {
   memberExpression,
 } from "../../../../../core/extensions/scriptBlocks.ts";
 import { compileEditorSteps } from "../../../../../core/extensions/editorProgram.ts";
-import {
-  entityNameForObject,
-  entityTargetCandidates,
-} from "../../../../../core/extensions/compiler/entityTargets.ts";
 import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 import {
@@ -215,7 +211,6 @@ export function ScriptBlockEditor({
   const canvasTransformRef = useRef(canvasTransform);
   const lastRevealedKeyRef = useRef<string | null>(null);
   const initialCanvasFittedRef = useRef(false);
-  const initialCanvasFittedStepsRef = useRef<readonly ExtensionScriptStep[] | null>(steps);
   canvasTransformRef.current = canvasTransform;
   const clearDragFlip = useCallback(() => {
     for (const element of dragFlipElementsRef.current) {
@@ -226,10 +221,6 @@ export function ScriptBlockEditor({
     dragFlipElementsRef.current = [];
   }, []);
   useLayoutEffect(() => {
-    if (initialCanvasFittedStepsRef.current !== steps) {
-      initialCanvasFittedStepsRef.current = steps;
-      initialCanvasFittedRef.current = false;
-    }
     if (initialCanvasFittedRef.current) {
       return;
     }
@@ -243,16 +234,7 @@ export function ScriptBlockEditor({
         .map((element) => element.getBoundingClientRect())
         .filter((rect) => rect.width > 0 && rect.height > 0);
       if (contentRects.length === 0) {
-        if (steps.length === 0) {
-          initialCanvasFittedRef.current = true;
-          return;
-        }
-        // Keep fitting pending until the flow nodes have measurable geometry.
-        // A zero-sized first paint must never lock the canvas at (0, 0).
-        window.requestAnimationFrame(() => {
-          initialCanvasFittedStepsRef.current = null;
-          setCanvasTransform((current) => ({ ...current }));
-        });
+        initialCanvasFittedRef.current = true;
         return;
       }
       const content = contentRects.reduce(
@@ -286,7 +268,7 @@ export function ScriptBlockEditor({
       setCanvasTransform(nextTransform);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [steps]);
+  }, []);
   const captureDragLayout = useCallback(() => {
     const surface = flowSurfaceRef.current;
     if (!surface) {
@@ -393,13 +375,6 @@ export function ScriptBlockEditor({
       return null;
     }
   }, [workingSteps]);
-  const activeCompilerRecord = currentStep
-    ? compilerResult?.statements.get(currentStep)
-    : undefined;
-  const targetCandidates =
-    currentStep?.op === "update" || currentStep?.op === "delete"
-      ? entityTargetCandidates(activeCompilerRecord, entityNameForObject(currentStep.object))
-      : [];
   const compilerInvalidIds = new Set(
     compilerResult
       ? [...compilerResult.statements.entries()]
@@ -517,39 +492,6 @@ export function ScriptBlockEditor({
               obstacleRects,
             )
           : preferred;
-
-        if (card) {
-          const positionedClient = {
-            left: surfaceRect.left + nextPosition.x * scale,
-            top: surfaceRect.top + nextPosition.y * scale,
-            width: card.offsetWidth * scale,
-            height: card.offsetHeight * scale,
-          };
-          const content = {
-            left: Math.min(nodeRect.left, positionedClient.left),
-            top: Math.min(nodeRect.top, positionedClient.top),
-            width:
-              Math.max(nodeRect.right, positionedClient.left + positionedClient.width) -
-              Math.min(nodeRect.left, positionedClient.left),
-            height:
-              Math.max(nodeRect.bottom, positionedClient.top + positionedClient.height) -
-              Math.min(nodeRect.top, positionedClient.top),
-          };
-          setCanvasTransform(
-            fitFlowContentToViewport(
-              viewportRect,
-              surfaceRect,
-              content,
-              canvasTransformRef.current,
-              FLOW_REVEAL_MARGIN,
-              FLOW_REVEAL_MIN_SCALE,
-              FLOW_SCALE_MAX,
-            ),
-          );
-        }
-        if (!card) {
-          frame = window.requestAnimationFrame(positionCard);
-        }
         setEditorPosition((current) =>
           current &&
           !current.detached &&
@@ -729,7 +671,11 @@ export function ScriptBlockEditor({
         Math.abs(nextX - currentTransform.x) > 0.5 ||
         Math.abs(nextY - currentTransform.y) > 0.5
       ) {
-        // Final canvas fit is owned by the measured placement pass.
+        setCanvasTransform({
+          scale: nextScale,
+          x: nextX,
+          y: nextY,
+        });
       }
     });
     const release = window.setTimeout(() => setCanvasRevealAnimating(false), 260);
@@ -849,71 +795,6 @@ export function ScriptBlockEditor({
     editorPositionY,
     editorVisible,
   ]);
-  const primeEditorPlacement = (nodeElement: HTMLElement) => {
-    const viewport = flowViewportRef.current;
-    const surface = flowSurfaceRef.current;
-    if (!viewport || !surface) {
-      return;
-    }
-    const viewportRect = viewport.getBoundingClientRect();
-    const surfaceRect = surface.getBoundingClientRect();
-    const nodeRect = connectorAnchor(nodeElement).getBoundingClientRect();
-    const scale = Math.min(
-      FLOW_SCALE_MAX,
-      Math.max(FLOW_SCALE_MIN, canvasTransformRef.current.scale),
-    );
-    const cardWidth = Math.min(608, Math.max(240, viewportRect.width - FLOW_REVEAL_MARGIN * 2));
-    const cardHeight = Math.min(672, Math.max(180, viewportRect.height * 0.76));
-    const obstacles = readEditorObstacleRects(surface, nodeElement);
-    const preferredClient = {
-      left: nodeRect.right + 24,
-      top: nodeRect.top,
-      width: cardWidth * scale,
-      height: cardHeight * scale,
-    };
-    const position = positionEditorInViewport(
-      {
-        ...clientRectToCanvasPoint(preferredClient, surfaceRect, scale),
-        detached: false,
-      },
-      nodeRect,
-      surfaceRect,
-      viewportRect,
-      cardWidth,
-      scale,
-      cardHeight,
-      obstacles,
-    );
-    // Fit around the position that survived obstacle and connector checks.
-    // The preferred right-hand lane must not drive the camera after the card moves.
-    const positionedClient = {
-      left: surfaceRect.left + position.x * scale,
-      top: surfaceRect.top + position.y * scale,
-      width: preferredClient.width,
-      height: preferredClient.height,
-    };
-    const content = {
-      left: Math.min(nodeRect.left, positionedClient.left),
-      top: Math.min(nodeRect.top, positionedClient.top),
-      width:
-        Math.max(nodeRect.right, positionedClient.left + positionedClient.width) -
-        Math.min(nodeRect.left, positionedClient.left),
-      height:
-        Math.max(nodeRect.bottom, positionedClient.top + positionedClient.height) -
-        Math.min(nodeRect.top, positionedClient.top),
-    };
-    const nextTransform = fitFlowContentToViewport(
-      viewportRect,
-      surfaceRect,
-      content,
-      canvasTransformRef.current,
-      FLOW_REVEAL_MARGIN,
-      FLOW_SCALE_MIN,
-      FLOW_SCALE_MAX,
-    );
-    setCanvasTransform(nextTransform);
-    setEditorPosition(position);
-  };
   const onBlockClick = (path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>) => {
     if (suppressClickId.current === stepId) {
       suppressClickId.current = null;
@@ -950,8 +831,11 @@ export function ScriptBlockEditor({
     } else if (event.ctrlKey || event.metaKey) {
       setSelectedIds((current) => {
         const next = new Set(current);
-        // The measured placement effect owns the final canvas transform.
-        // Reveal may refresh card position, but cannot overwrite that fit.
+        if (next.has(stepId)) {
+          next.delete(stepId);
+        } else {
+          next.add(stepId);
+        }
         return next;
       });
     } else {
@@ -967,7 +851,7 @@ export function ScriptBlockEditor({
       setPaletteOpen(false);
     } else {
       setCurrentStepEditor({ stepId, stepPath: [...path] });
-      primeEditorPlacement(event.currentTarget);
+      setEditorPosition(null);
       setActiveExpressionEditor(null);
     }
     setActiveId(stepId);
@@ -1486,9 +1370,9 @@ export function ScriptBlockEditor({
       editorKey={currentStepEditor?.stepId ?? "script-editor"}
       currentStep={currentStep}
       activeBindings={activeBindings}
+      targetCandidates={[]}
       variableNames={variableNames}
       variableTypes={editorScope?.variableTypes ?? new Map()}
-      targetCandidates={targetCandidates}
       validObjectIds={validObjectIds}
       connectorPath={connectorPath}
       dragGhostStep={dragGhostStep}
