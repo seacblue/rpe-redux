@@ -503,7 +503,7 @@ export default {
   "settings.field.pick-preview-lines.label": "Click a preview line to switch the edited line",
   "settings.field.preview-non-current-opacity.label": "Non-current line opacity",
 
-  "settings.field.preserve-pitch.label": "Keep pitch when changing speed",
+  "settings.field.preserve-pitch.label": "Playback speed",
   "settings.field.audio-visual-lead.label": "Picture lead",
   "settings.field.audio-visual-lead.description":
     "Milliseconds the picture is drawn ahead of the sound. Raise it if drum hits sound early.",

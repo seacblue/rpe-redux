@@ -11,6 +11,7 @@ import { editorRate, editorSeekBeat } from "../../../../core/edit/state/publishe
 import { requestInput, requestSelect } from "../../../overlays/modals/prompts.ts";
 import { t } from "../../../../i18n/index.ts";
 import { SHORTCUT_CATEGORIES } from "../../../../core/shortcuts/categories.ts";
+import { togglePreservePitch } from "../../transport/pitchPolicy.ts";
 
 /**
  * The transport actions.
@@ -110,6 +111,20 @@ export function registerViewActions() {
           }
         });
       },
+    }),
+    toolbar.register({
+      kind: "action",
+      id: "playback.togglePitch",
+      group: "playback",
+      order: 121,
+      icon: "rate",
+      label: "shortcuts.editor.togglePitch",
+      tooltip: "settings.field.preserve-pitch.label",
+      toolbar: false,
+      shortcuts: [],
+      shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutScope: "workspace",
+      run: togglePreservePitch,
     }),
     toolbar.register({
       kind: "action",

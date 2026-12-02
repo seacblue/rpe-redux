@@ -65,6 +65,7 @@ export default {
   "shortcuts.editor.stopPlaybackRestore": "停止播放并回到开头",
   "shortcuts.editor.stopPlaybackStay": "停止播放并保持位置",
   "shortcuts.editor.replayPlayback": "从头播放",
+  "shortcuts.editor.togglePitch": "播放速度",
   "shortcuts.editor.toggleSnapX": "切换横向网格",
   "shortcuts.editor.toggleSnapY": "切换纵向网格",
   "shortcuts.editor.lastBeat": "后退一横线",
