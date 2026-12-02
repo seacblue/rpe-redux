@@ -254,8 +254,8 @@ test("the frame stays the faintest line the painter draws", () => {
   assert.ok(EASING_FRAME_ALPHA < EASING_GUIDE_ALPHA, "the frame must be fainter than a guide");
 });
 
-test("a limit line only appears for the side that overshoots", () => {
-  const window = { minimum: -1.4, maximum: 1.6 };
+test("a unit line only appears for the side that overshoots", () => {
+  const window = { minimum: -0.4, maximum: 1.6 };
   const yOf = (value) =>
     EASING_PLOT.bottom -
     ((value - window.minimum) / (window.maximum - window.minimum)) *
@@ -268,29 +268,29 @@ test("a limit line only appears for the side that overshoots", () => {
 
   // Only the negative side overshoots.
   const low = recordingSurface();
-  drawEasingUnitLines(low.surface, yOf, [-1.25, 0.9]);
-  assert.equal(low.strokes.length, 1, "only y = -1 is marked");
-  assert.ok(Math.abs(low.strokes[0].y - yOf(-1)) < 1e-9, "the line sits at y = -1");
+  drawEasingUnitLines(low.surface, yOf, [-0.25, 0.9]);
+  assert.equal(low.strokes.length, 1, "only y = 0 is marked");
+  assert.ok(Math.abs(low.strokes[0].y - yOf(0)) < 1e-9, "the line sits at y = 0");
 
   // Only the positive side overshoots.
   const high = recordingSurface();
   drawEasingUnitLines(high.surface, yOf, [0.2, 1.4]);
   assert.equal(high.strokes.length, 1, "only y = +1 is marked");
-  assert.ok(Math.abs(high.strokes[0].y - yOf(1)) < 1e-9, "the line sits at y = +1");
+  assert.ok(Math.abs(high.strokes[0].y - yOf(1)) < 1e-9, "the line sits at y = 1");
 
   // Both sides overshoot, so both lines appear: +1 is painted first and sits
   // above -1.
   const both = recordingSurface();
   drawEasingUnitLines(both.surface, yOf, [-1.4, 1.6]);
   assert.equal(both.strokes.length, 2);
-  assert.ok(both.strokes[0].y < both.strokes[1].y, "+1 is higher than -1");
+  assert.ok(both.strokes[0].y < both.strokes[1].y, "1 is higher than 0");
   for (const stroke of both.strokes) {
     assert.equal(stroke.alpha, EASING_UNIT_ALPHA);
     assert.equal(stroke.style, "#guide");
   }
 });
 
-test("a limit line outside the frame is skipped", () => {
+test("a unit line outside the frame is skipped", () => {
   const { surface, strokes } = recordingSurface();
   // The value map puts both lines above the plot.
   drawEasingUnitLines(surface, () => EASING_PLOT.top - 40, [-2, 2]);
