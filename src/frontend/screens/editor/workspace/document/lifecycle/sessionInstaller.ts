@@ -28,8 +28,14 @@ export interface DocumentInstallOptions {
     document: Pick<DocumentReplacement, "assets" | "folders" | "name" | "diagnostics" | "readOnly">,
   ): void;
   resetEditClock(initialSeconds?: number): void;
-  /** Attach the new document to the installation-local charting ledger. */
-  attachLocalStats?(session: EditorSession): void;
+  /**
+   * Attach the new document to the installation-local charting ledger.
+   *
+   * @param baselineSeconds The document's persisted editing total. The ledger
+   * starts counting after it, so time a chart arrived with never becomes local
+   * editing time.
+   */
+  attachLocalStats?(session: EditorSession, baselineSeconds: number): void;
   hitSounds: Pick<HitSounds, "setProject">;
   images: Pick<ProjectImages, "load">;
   /** Re-applies editor preferences to the new session before the first frame. */
@@ -47,8 +53,13 @@ export function createSessionInstaller(options: DocumentInstallOptions) {
       ? EditorSession.fromDocument(replacement.chartDocument, replacement.readOnly)
       : new EditorSession(replacement.chart, replacement.readOnly);
     session.setMutationGate(options.mutationGate);
+    // Seed the clock before attaching the ledger: both must agree on the
+    // document's persisted total, or the total becomes a local time delta.
+    const initialEditSeconds = chartEditSeconds(replacement.chart);
+    options.resetEditClock(initialEditSeconds);
+    session.editSeconds = initialEditSeconds;
     options.session.replace(session);
-    options.attachLocalStats?.(session);
+    options.attachLocalStats?.(session, initialEditSeconds);
     options.resetSelectionView();
     session.history.limit = options.history.limit();
     session.addEventListener("change", options.history.onChange);
@@ -61,9 +72,6 @@ export function createSessionInstaller(options: DocumentInstallOptions) {
     options.recovery.autoSave.reset(performance.now());
     options.resetCurveDraft();
     options.installRecord(replacement);
-    const initialEditSeconds = chartEditSeconds(replacement.chart);
-    options.resetEditClock(initialEditSeconds);
-    session.editSeconds = initialEditSeconds;
     options.hitSounds.setProject(replacement.chart, replacement.assets, replacement.name);
     if (replacement.loadImages) {
       options.images.load(replacement.chart, replacement.assets, replacement.name);

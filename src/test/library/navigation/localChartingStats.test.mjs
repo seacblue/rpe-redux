@@ -30,7 +30,7 @@ test("unsaved placements disappear while a successful save keeps them", () => {
   const session = new EditorSession(createChart());
   let seconds = 0;
   const tracker = createLocalChartingStatsTracker({ currentEditSeconds: () => seconds });
-  tracker.attach(session);
+  tracker.attach(session, seconds);
 
   let pending = placeTimelineNote(session, 2, 4, 0, 0, null);
   placeTimelineNote(session, 2, 2, 0, 0, pending);
@@ -39,7 +39,7 @@ test("unsaved placements disappear while a successful save keeps them", () => {
   assert.deepEqual(readLocalChartingStats(), { notes: 0, events: 0, seconds: 0 });
 
   const savedSession = new EditorSession(createChart());
-  tracker.attach(savedSession);
+  tracker.attach(savedSession, seconds);
   pending = placeTimelineNote(savedSession, 2, 4, 0, 0, null);
   placeTimelineNote(savedSession, 2, 6, 0, 0, pending);
   seconds = 12;
@@ -53,11 +53,25 @@ test("an imported chart time is a baseline, not a duplicate local delta", () => 
   const session = new EditorSession(createChart());
   let seconds = 1159.0699582;
   const tracker = createLocalChartingStatsTracker({ currentEditSeconds: () => seconds });
-  tracker.attach(session);
+  tracker.attach(session, 1159.0699582);
 
   assert.equal(tracker.pendingEditSeconds(), 0);
-  seconds += 2.1;
+  seconds = 1159.0699582 + 2.1;
   assert.equal(tracker.pendingEditSeconds(), 2);
   tracker.markSaved();
   assert.deepEqual(readLocalChartingStats(), { notes: 0, events: 0, seconds: 2 });
+});
+
+test("a legacy total drops chart time inherited from imported files", () => {
+  storageData.set(
+    "redux.localChartingStats",
+    JSON.stringify({ notes: 9, events: 4, seconds: 98_765 }),
+  );
+
+  assert.deepEqual(readLocalChartingStats(), { notes: 9, events: 4, seconds: 0 });
+
+  updateLocalChartingStats({ seconds: 5 });
+  assert.deepEqual(readLocalChartingStats(), { notes: 9, events: 4, seconds: 5 });
+  const stored = JSON.parse(storageData.get("redux.localChartingStats"));
+  assert.equal(stored.version, 2);
 });

@@ -7,6 +7,15 @@ import type { EditorSession, PlacementStats } from "../../core/edit/session/sess
 /** Storage slot for counters owned by this browser installation. */
 export const LOCAL_CHARTING_STATS_KEY = "redux.localChartingStats";
 
+/**
+ * Stored schema version.
+ *
+ * Version 2 keeps only foreground seconds counted by this installation. A
+ * version-1 total may also contain the chart time a document shipped with, so
+ * that duration is discarded while the placement counters are kept.
+ */
+const LOCAL_CHARTING_STATS_VERSION = 2;
+
 /** Counters shown on the welcome panel. */
 export interface LocalChartingStats {
   notes: number;
@@ -47,7 +56,7 @@ export function readLocalChartingStats(): LocalChartingStats {
     return {
       notes: count(value.notes),
       events: count(value.events),
-      seconds: count(value.seconds),
+      seconds: count(value.version) >= LOCAL_CHARTING_STATS_VERSION ? count(value.seconds) : 0,
     };
   } catch {
     return { ...ZERO_STATS };
@@ -57,7 +66,10 @@ export function readLocalChartingStats(): LocalChartingStats {
 /** Publish the changed counters to the local storage slot and subscribers. */
 function writeLocalChartingStats(next: LocalChartingStats): void {
   try {
-    storage()?.setItem(LOCAL_CHARTING_STATS_KEY, JSON.stringify(next));
+    storage()?.setItem(
+      LOCAL_CHARTING_STATS_KEY,
+      JSON.stringify({ version: LOCAL_CHARTING_STATS_VERSION, ...next }),
+    );
   } catch {
     // A blocked or full storage area must not interrupt editing.
   }
@@ -116,13 +128,19 @@ export function createLocalChartingStatsTracker(options: { currentEditSeconds: (
     previousPlacement = { ...current };
   };
 
-  /** Stop tracking the previous session and start a fresh document baseline. */
-  const attach = (next: EditorSession): void => {
+  /**
+   * Stop tracking the previous session and start a document baseline.
+   *
+   * @param baselineSeconds The document's persisted editing total, including
+   * any time it arrived with. It seeds the clock but is never added to the
+   * local ledger; only foreground seconds accumulated after it are saved.
+   */
+  const attach = (next: EditorSession, baselineSeconds: number): void => {
     discard();
     session = next;
     previousPlacement = { ...next.localPlacementStats };
     unsavedPlacement = { notes: 0, events: 0 };
-    savedEditSeconds = count(options.currentEditSeconds());
+    savedEditSeconds = count(baselineSeconds);
     next.addEventListener("change", sync);
   };
 
