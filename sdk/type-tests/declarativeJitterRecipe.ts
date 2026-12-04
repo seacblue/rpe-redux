@@ -25,7 +25,7 @@ const recipe: ExtensionScriptDefinition = {
       op: "batch",
       kind: "notes",
       parameters: {
-        field: "x",
+        field: "positionX",
         operation: "By",
         lower: 0,
         upper: 0,

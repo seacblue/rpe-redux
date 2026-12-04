@@ -82,15 +82,49 @@ export function batchFieldDefinition(
   return kind === "events" ? eventBatchField(field) : noteBatchField(field);
 }
 
+/**
+ * The batch field keys whose bounds are typed as chart beats instead of plain
+ * numbers, so a value reads as `bar:beat/divisor` in the form.
+ */
+const BEAT_FIELD_KEYS: Readonly<Record<MultiEditKind, readonly string[]>> = Object.freeze({
+  notes: Object.freeze(["startTime", "endTime"]),
+  events: Object.freeze(["t1", "t2"]),
+});
+
+/** Whether one batch field's bounds are entered as chart beats. */
+export function batchFieldUsesBeat(kind: MultiEditKind, field: string): boolean {
+  return BEAT_FIELD_KEYS[kind].includes(field);
+}
+
+/**
+ * Note field keys the panel and stored drafts used before the vocabulary adopted
+ * the chart's own note property names. A draft, history entry, or scripted
+ * recipe that still carries one keeps working.
+ */
+const LEGACY_NOTE_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+  x: "positionX",
+  t1: "startTime",
+  t2: "endTime",
+});
+
+/** Resolve a stored or scripted field key to the key the current vocabulary uses. */
+export function normalizeBatchField(kind: MultiEditKind, field: string): string {
+  return kind === "notes" ? (LEGACY_NOTE_FIELDS[field] ?? field) : field;
+}
+
+/**
+ * The note channels in panel order: position first, then the two beat bounds
+ * directly above the line target so timing sits next to where it is applied.
+ */
 export const NOTE_BATCH_FIELDS: readonly BatchFieldDefinition[] = [
-  defineBatchField("x", "editor.commands.multiEdit.channel.x"),
+  defineBatchField("positionX", "editor.commands.multiEdit.channel.positionX"),
   defineBatchField("speed", "editor.commands.multiEdit.channel.speed"),
   defineBatchField("size", "editor.commands.multiEdit.channel.size"),
   defineBatchField("yOffset", "editor.commands.multiEdit.channel.yOffset"),
   defineBatchField("visibleTime", "editor.commands.multiEdit.channel.visibleTime"),
   defineBatchField("alpha", "editor.commands.multiEdit.channel.alpha"),
-  defineBatchField("t1", "editor.commands.multiEdit.channel.t1"),
-  defineBatchField("t2", "editor.commands.multiEdit.channel.t2"),
+  defineBatchField("startTime", "editor.commands.multiEdit.channel.startTime"),
+  defineBatchField("endTime", "editor.commands.multiEdit.channel.endTime"),
   defineBatchField("line", "editor.commands.multiEdit.channel.line"),
   defineBatchField("hitSound", "editor.commands.multiEdit.channel.hitSound", {
     operations: ["To"],

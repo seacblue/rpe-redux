@@ -30,7 +30,7 @@ test("multi-line note batches do not copy notes across lines or during undo", ()
   const session = multiLineNoteSession();
   const beforeIds = noteIds(session);
   const result = previewMultiEdit(captureSelection(session), "notes", {
-    field: "x",
+    field: "positionX",
     operation: "By",
     lower: "10",
     upper: "10",

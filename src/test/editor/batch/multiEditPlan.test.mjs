@@ -52,7 +52,7 @@ test("note channels without an editing switch stay available", () => {
 
   // Position and both timing channels have no switch, so an unrelated
   // note-properties setting cannot filter them out.
-  for (const key of ["x", "t1", "t2", "line", "judgeArea"]) {
+  for (const key of ["positionX", "startTime", "endTime", "line", "judgeArea"]) {
     assert.ok(offered.includes(key), `expected ${key} to be offered`);
   }
   assert.ok(!offered.includes("speed"));
@@ -60,16 +60,26 @@ test("note channels without an editing switch stay available", () => {
   assert.ok(offered.includes("hitSound"));
 });
 
+test("note channels lead with position and keep both beat bounds above line", () => {
+  const keys = noteBatchFields().map(({ key }) => key);
+  assert.equal(keys[0], "positionX");
+  assert.deepEqual(keys.slice(keys.indexOf("startTime"), keys.indexOf("startTime") + 3), [
+    "startTime",
+    "endTime",
+    "line",
+  ]);
+});
+
 test("batch labels resolve after the editor catalog is registered", () => {
   const previous = getLanguage();
   registerDeferredCatalogs();
   try {
     setLanguage("zh");
-    const field = noteBatchFields().find(({ key }) => key === "x");
+    const field = noteBatchFields().find(({ key }) => key === "positionX");
     const operation = BATCH_OPERATIONS.find(([key]) => key === "By");
-    assert.equal(field?.label, "editor.commands.multiEdit.channel.x");
+    assert.equal(field?.label, "editor.commands.multiEdit.channel.positionX");
     assert.equal(operation?.[1], "editor.commands.multiEdit.operation.by");
-    assert.equal(t(field?.label ?? ""), "X，横坐标");
+    assert.equal(t(field?.label ?? ""), "positionX，横坐标");
     assert.equal(t(operation?.[1]), "By，增减");
   } finally {
     setLanguage(previous);
@@ -369,7 +379,7 @@ test("note batch edits can set the start and end beat", () => {
   const snapshot = noteSnapshot([tap, hold]);
 
   const startEdit = previewMultiEdit(snapshot, "notes", {
-    field: "t1",
+    field: "startTime",
     operation: "To",
     lower: "0:1/2",
     upper: "0:1/2",
@@ -379,7 +389,7 @@ test("note batch edits can set the start and end beat", () => {
   assert.deepEqual(startEdit.changes[1].after.startTime, fromNumber(0.5));
 
   const endEdit = previewMultiEdit(snapshot, "notes", {
-    field: "t2",
+    field: "endTime",
     operation: "To",
     lower: "4",
     upper: "4",
@@ -390,6 +400,28 @@ test("note batch edits can set the start and end beat", () => {
   // A hold moves only its end.
   assert.deepEqual(endEdit.changes[1].after.startTime, fromNumber(1));
   assert.deepEqual(endEdit.changes[1].after.endTime, fromNumber(4));
+});
+
+test("a batch that still names the old note keys edits the same values", () => {
+  const tap = { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0.25 };
+  const snapshot = noteSnapshot([tap]);
+
+  const moved = previewMultiEdit(snapshot, "notes", {
+    field: "x",
+    operation: "By",
+    lower: "5",
+    upper: "5",
+  });
+  assert.equal(moved.changes[0].after.positionX, 5.25);
+
+  const retimed = previewMultiEdit(snapshot, "notes", {
+    field: "t1",
+    operation: "To",
+    lower: "2",
+    upper: "2",
+  });
+  assert.deepEqual(retimed.changes[0].after.startTime, fromNumber(2));
+  assert.deepEqual(retimed.changes[0].after.endTime, fromNumber(2));
 });
 
 test("an event bezier batch writes one curve to every selected event", () => {

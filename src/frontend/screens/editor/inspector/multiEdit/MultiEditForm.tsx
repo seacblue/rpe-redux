@@ -23,7 +23,9 @@ import { formatBeat, parseBeat, type Beat } from "../../../../../core/global/cha
 import {
   BATCH_OPERATIONS,
   batchFieldDefinition,
+  batchFieldUsesBeat,
   noteBatchFieldsFor,
+  normalizeBatchField,
   EVENT_BATCH_FIELDS,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { noteFields } from "../../../../../core/global/chart/noteFields.ts";
@@ -238,6 +240,8 @@ export function MultiEditForm({
             ? eventTypesForSelection((next as Partial<MultiEditFormValues>).eventTypes ?? [])
             : eventTypesForSelection(availableEventTypes).slice(0, 1),
         } as MultiEditFormValues;
+        // A saved draft or history entry may still name an older note channel.
+        value.field = normalizeBatchField(kind, String(value.field));
         const loadedStrategy = batchFieldDefinition(kind, value.field)?.value;
         if (
           kind === "events" &&
@@ -365,7 +369,7 @@ export function MultiEditForm({
       : BATCH_OPERATIONS
   ).map(([key, label]) => [key, shortLabel(t(label))] as const);
   const contributedField = selectedNoteField !== null;
-  const beatBounds = values.field === "t1" || values.field === "t2";
+  const beatBounds = batchFieldUsesBeat(kind, values.field);
   const historyIndex = Number(historySelection);
   const selectedHistoryIndex =
     Number.isInteger(historyIndex) && historyIndex >= 0 && historyIndex < history.length

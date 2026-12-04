@@ -26,7 +26,7 @@ import { eventFamilyForTypes, isEventFieldAllowed } from "./eventTargets.ts";
 import type { MultiEditKind } from "./parameters.ts";
 import type { SelectionSnapshot } from "../selection/snapshot.ts";
 import { batchOperation, beatDistribution, distribution, randomSource } from "./distribution.ts";
-import { batchFieldDefinition } from "./planVocabulary.ts";
+import { batchFieldDefinition, batchFieldUsesBeat, normalizeBatchField } from "./planVocabulary.ts";
 import type {
   BatchItem,
   BatchEditOptions,
@@ -162,9 +162,23 @@ function writeEventColorChannel(item: BatchItem, field: string, value: number): 
   }
 }
 
+/**
+ * The expression-scope variable each renamed note field still reads.
+ *
+ * A batch expression written against the panel's older keys (`x`, `t1`, `t2`)
+ * keeps resolving to the value the field now edits.
+ */
+const SCOPE_FIELD_NAME: Readonly<Record<string, string>> = Object.freeze({
+  positionX: "x",
+  startTime: "t1",
+  endTime: "t2",
+});
+
 function writeField(item: BatchItem, field: string, value: number): void {
-  if (field === "t1" || field === "t2") {
-    item[field === "t1" ? "startTime" : "endTime"] = fromNumber(value);
+  if (field === "startTime" || field === "t1") {
+    item.startTime = fromNumber(value);
+  } else if (field === "endTime" || field === "t2") {
+    item.endTime = fromNumber(value);
   } else if (field === "duration") {
     item.endTime = addBeats(item.startTime, toBeat(Math.max(0, value)));
   } else if (field === "both") {
@@ -180,7 +194,7 @@ function writeField(item: BatchItem, field: string, value: number): void {
     tint[["red", "green", "blue"].indexOf(field)] = Math.max(0, Math.min(255, Math.trunc(value)));
     item.tint = tint;
   } else {
-    item[field === "x" ? "positionX" : field === "easing" ? "easingType" : field] = value;
+    item[field === "easing" ? "easingType" : field] = value;
   }
 }
 
@@ -534,7 +548,10 @@ export function previewMultiEdit(
   kind: MultiEditKind,
   options: BatchEditOptions = {},
 ): MultiEditResult {
-  const field = options.field ?? (kind === "notes" ? "x" : "both");
+  const field = normalizeBatchField(
+    kind,
+    options.field ?? (kind === "notes" ? "positionX" : "both"),
+  );
   const eventTypes =
     kind === "events"
       ? options.eventTypes !== undefined
@@ -565,7 +582,7 @@ export function previewMultiEdit(
       ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
         ? null
         : distribution(options, random)
-      : field === "t1" || field === "t2"
+      : batchFieldUsesBeat(kind, field)
         ? beatDistribution(options, random)
         : distribution(options, random);
   const groups = new Map<string, BatchEntry[]>();
@@ -690,10 +707,11 @@ export function previewMultiEdit(
         } else if (field === "order") {
           change.priority = batchOperation(scope.u, value, fieldOperation);
         } else {
-          if (typeof scope[field] !== "number") {
+          const scopeField = SCOPE_FIELD_NAME[field] ?? field;
+          if (typeof scope[scopeField] !== "number") {
             throw new Error(t("editor.commands.multiEdit.error.unsupportedField"));
           }
-          writeField(after, field, batchOperation(scope[field], value, fieldOperation));
+          writeField(after, field, batchOperation(scope[scopeField], value, fieldOperation));
         }
       }
       groupChanges.push(change);
