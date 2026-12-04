@@ -325,7 +325,8 @@ export default {
   "editor.commands.multiEdit.eventField.bezier": "Bezier, control points",
   "editor.commands.multiEdit.eventField.t1": "StartTime, start beat",
   "editor.commands.multiEdit.eventField.t2": "EndTime, end beat",
-  "editor.commands.multiEdit.eventField.line": "Line, copy to line",
+  "editor.commands.multiEdit.eventField.line": "Line, move to line",
+  "editor.commands.multiEdit.eventField.layer": "Layer, move to layer",
   "editor.commands.multiEdit.eventField.linkgroup": "LinkGroup, link group",
   "editor.commands.multiEdit.eventField.duration": "Duration, duration, joined end to start",
   "editor.commands.multiEdit.eventField.order": "Order, reorder content (keeps time slots)",
@@ -357,7 +358,11 @@ export default {
   "editor.commands.multiEdit.error.eventTypesIncompatible":
     "Selected event types must share the same value type.",
   "editor.commands.multiEdit.error.eventFieldUnsupported":
-    "This field is not available for the selected event type.",
+    "The selected event types do not support this field.",
+  "editor.commands.multiEdit.error.eventLayerUnsupported":
+    "Only the five base event tracks live in an event layer.",
+  "editor.commands.multiEdit.error.eventLayerRange":
+    "The event layer must be 0–{count}, or the track has no layer.",
   "editor.commands.multiEdit.error.noMatch": "No selected object matches.",
   "editor.commands.multiEdit.clone.error.targets": "Enter at least one valid target line.",
   "editor.commands.multiEdit.clone.error.noSelection": "Select at least one event to clone.",

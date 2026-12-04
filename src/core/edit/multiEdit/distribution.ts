@@ -69,6 +69,16 @@ export function distribution(options: DistributionInput, random: () => number): 
   return createDistribution(options, random, lower, upper);
 }
 
+/**
+ * Evaluate a field that takes one value for the whole selection.
+ *
+ * Only the lower bound is read; the upper bound, easing, cycle, and disturbance
+ * are not part of such a field, so its value cannot spread across a range.
+ */
+export function singleBatchValue(options: DistributionInput): number {
+  return compileExpression(String(options.lower ?? 0))({});
+}
+
 /** Compiles a distribution whose bounds are entered as chart beats. */
 export function beatDistribution(options: DistributionInput, random: () => number): Distribution {
   const lower = beatValue(parseBeat(options.lower ?? 0));

@@ -481,6 +481,7 @@ export default {
   "editorPanels.multiEdit.distribution.easingType": "缓动类型",
   "editorPanels.multiEdit.distribution.cycle": "周期数列",
   "editorPanels.multiEdit.distribution.disturbance": "扰动",
+  "editorPanels.multiEdit.targetLayer": "目标层",
   "editorPanels.multiEdit.applicationMode": "多线应用",
   "editorPanels.multiEdit.applicationMode.perLine": "每条线分别应用",
   "editorPanels.multiEdit.applicationMode.global": "总体按时间顺序应用",

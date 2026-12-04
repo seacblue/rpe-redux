@@ -6,7 +6,9 @@ import { HOOK_TAIL_FIELD } from "../../../core/global/chart/chart.ts";
 import {
   EVENT_BATCH_FIELDS,
   batchFieldDefinition,
+  batchFieldsWithSelected,
   eventBatchField,
+  eventBatchFieldsFor,
   noteBatchFields,
   noteBatchFieldsFor,
   BATCH_OPERATIONS,
@@ -16,7 +18,7 @@ import { registerDeferredCatalogs } from "../../../i18n/deferred.ts";
 import { getLanguage, setLanguage, t } from "../../../i18n/index.ts";
 import { noteFields } from "../../../core/global/chart/noteFields.ts";
 
-test("event multi-edit omits duration and order and lists start before end", () => {
+test("event multi-edit lists line then layer above the link group", () => {
   assert.deepEqual(
     EVENT_BATCH_FIELDS.map(({ key }) => key),
     [
@@ -31,9 +33,32 @@ test("event multi-edit omits duration and order and lists start before end", () 
       "t1",
       "t2",
       "line",
+      "layer",
       "linkgroup",
     ],
   );
+});
+
+test("event channels follow their editing switches and keep a selected one", () => {
+  const offered = eventBatchFieldsFor({ layer: false, linkgroup: false }).map(({ key }) => key);
+  assert.ok(!offered.includes("layer"));
+  assert.ok(!offered.includes("linkgroup"));
+  assert.ok(offered.includes("bezier"));
+
+  // A stored draft that names a channel the switch now hides keeps it listed.
+  const kept = batchFieldsWithSelected(
+    "events",
+    eventBatchFieldsFor({ layer: false }),
+    "layer",
+  ).map(({ key }) => key);
+  assert.deepEqual(kept.slice(kept.indexOf("line")), ["line", "layer", "linkgroup"]);
+});
+
+test("a saved note channel stays offered while its switch is off", () => {
+  const offered = noteBatchFieldsFor({ speed: false, hitSound: false });
+  assert.ok(!offered.some(({ key }) => key === "speed"));
+  const kept = batchFieldsWithSelected("notes", offered, "speed").map(({ key }) => key);
+  assert.equal(kept[kept.indexOf("positionX") + 1], "speed");
 });
 
 test("event field strategies own specialized input and operations", () => {
@@ -354,6 +379,109 @@ test("a batch edit keeps a hooked event's pair pinned and caches a new tail", ()
   assert.equal(headEdit.changes[0].after.start, 15);
   assert.equal(headEdit.changes[0].after.end, 15);
   assert.equal(headEdit.changes[0].after[HOOK_TAIL_FIELD], 20);
+});
+
+test("a batch that sets an event's line moves the event to that line", () => {
+  const event = {
+    id: "event-a",
+    startTime: [0, 0, 1],
+    endTime: [1, 0, 1],
+    start: 0,
+    end: 1,
+    easingType: 1,
+  };
+  const snapshot = {
+    chart: {
+      judgeLineList: [
+        { eventLayers: [{ moveXEvents: [event] }] },
+        { eventLayers: [{ moveXEvents: [] }] },
+      ],
+    },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [{ type: "moveXEvents", index: 0, lineIndex: 0, event }],
+  };
+
+  const result = previewMultiEdit(snapshot, "events", {
+    field: "line",
+    operation: "To",
+    lower: "1",
+    upper: "1",
+  });
+
+  assert.equal(result.changes[0].copy, false, "a line edit moves the event, it does not copy");
+  assert.equal(result.changes[0].lineIndex, 1);
+  assert.equal(result.chart.judgeLineList[0].eventLayers[0].moveXEvents.length, 0);
+  const moved = result.chart.judgeLineList[1].eventLayers[0].moveXEvents;
+  assert.equal(moved.length, 1);
+  assert.equal(moved[0].id, "event-a");
+  assert.deepEqual([...(result.multiEventSelection.get(1) ?? [])], ["moveXEvents:0"]);
+});
+
+test("a batch that sets an event's layer moves it and follows that layer", () => {
+  const event = {
+    id: "event-b",
+    startTime: [0, 0, 1],
+    endTime: [1, 0, 1],
+    start: 0,
+    end: 1,
+    easingType: 1,
+  };
+  const snapshot = {
+    chart: { judgeLineList: [{ eventLayers: [{ moveXEvents: [event] }] }] },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [{ type: "moveXEvents", index: 0, lineIndex: 0, event }],
+  };
+
+  // The upper bound is not part of a layer destination.
+  const result = previewMultiEdit(snapshot, "events", {
+    field: "layer",
+    operation: "To",
+    lower: "2",
+    upper: "0",
+  });
+
+  assert.equal(result.eventLayer, 2);
+  assert.equal(result.chart.judgeLineList[0].eventLayers[0].moveXEvents.length, 0);
+  assert.equal(result.chart.judgeLineList[0].eventLayers[2].moveXEvents.length, 1);
+  assert.deepEqual([...result.eventSelection], ["moveXEvents:0"]);
+});
+
+test("an event track without layers rejects the layer field", () => {
+  const colour = {
+    startTime: [0, 0, 1],
+    endTime: [1, 0, 1],
+    start: [255, 0, 0],
+    end: [0, 0, 255],
+    easingType: 1,
+  };
+  assert.throws(
+    () =>
+      previewMultiEdit(
+        {
+          chart: { judgeLineList: [{ eventLayers: [{ colorEvents: [colour] }] }] },
+          lineIndex: 0,
+          eventLayer: 0,
+          focus: "events",
+          notes: [],
+          events: [{ type: "colorEvents", index: 0, lineIndex: 0, event: colour }],
+        },
+        "events",
+        {
+          eventTypes: ["colorEvents"],
+          field: "layer",
+          operation: "To",
+          lower: "1",
+          upper: "1",
+        },
+      ),
+    /event layer|事件层/u,
+  );
 });
 
 /** A note-only snapshot on one line. */

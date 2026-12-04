@@ -113,6 +113,14 @@ export function normalizeBatchField(kind: MultiEditKind, field: string): string 
 }
 
 /**
+ * Whether an event batch field is one destination rather than a per-object
+ * distribution. Such a field reads the lower bound only and offers `To`.
+ */
+export function batchFieldIsSingle(field: string): boolean {
+  return field === "layer";
+}
+
+/**
  * The note channels in panel order: position first, then the two beat bounds
  * directly above the line target so timing sits next to where it is applied.
  */
@@ -184,8 +192,50 @@ export const EVENT_BATCH_FIELDS: readonly BatchFieldDefinition[] = [
   defineBatchField("t1", "editor.commands.multiEdit.eventField.t1"),
   defineBatchField("t2", "editor.commands.multiEdit.eventField.t2"),
   defineBatchField("line", "editor.commands.multiEdit.eventField.line"),
+  defineBatchField("layer", "editor.commands.multiEdit.eventField.layer", {
+    operations: ["To"],
+  }),
   defineBatchField("linkgroup", "editor.commands.multiEdit.eventField.linkgroup"),
 ];
+
+/**
+ * The event channels a surface offers, given the editing switches that gate
+ * them.
+ *
+ * A channel without a switch is always offered. Only a channel whose own switch
+ * is off disappears, so a property the user turned off cannot hide an unrelated
+ * one.
+ */
+export function eventBatchFieldsFor(
+  switches: Readonly<Record<string, boolean | undefined>>,
+): readonly BatchFieldDefinition[] {
+  return EVENT_BATCH_FIELDS.filter((entry) => switches[entry.key] ?? true);
+}
+
+/**
+ * Offer a gated field list while keeping the field the current draft, history
+ * entry, or script recipe selected.
+ *
+ * A switch turned off after a value was stored must not leave the picker without
+ * the field it is showing; the selected field joins the visible ones in
+ * vocabulary order so the list still reads the same way.
+ */
+export function batchFieldsWithSelected(
+  kind: MultiEditKind,
+  offered: readonly BatchFieldDefinition[],
+  field: string,
+): readonly BatchFieldDefinition[] {
+  if (offered.some((entry) => entry.key === field)) {
+    return offered;
+  }
+  const vocabulary = kind === "notes" ? noteBatchFields() : EVENT_BATCH_FIELDS;
+  if (!vocabulary.some((entry) => entry.key === field)) {
+    return offered;
+  }
+  return vocabulary.filter(
+    (entry) => entry.key === field || offered.some((visible) => visible.key === entry.key),
+  );
+}
 
 export const BATCH_OPERATIONS: readonly (readonly [string, MessageKey])[] = [
   ["By", "editor.commands.multiEdit.operation.by"],
@@ -232,7 +282,13 @@ export interface BatchChange {
   index: number;
   before: BatchItem;
   after: BatchItem;
+  /** Target line; the source line when it is absent from `sourceLineIndex`. */
   lineIndex: number;
+  /** Line the object is read from when this change moves it to another line. */
+  sourceLineIndex?: number;
+  /** Event layer the change writes to; absent means the edited layer. */
+  eventLayer?: number;
+  /** Append the result instead of replacing the source object. */
   copy: boolean;
   priority?: number;
 }

@@ -81,3 +81,35 @@ test("multi-line note batches resolve sources by note id", () => {
     ],
   );
 });
+
+test("a note batch that sets Line moves the notes to that line", () => {
+  const session = multiLineNoteSession();
+  session.multiLineSelection = new Map([[0, new Set([0])]]);
+  const snapshot = captureSelection(session);
+  const result = previewMultiEdit(snapshot, "notes", {
+    field: "line",
+    operation: "To",
+    lower: "1",
+    upper: "1",
+  });
+
+  assert.deepEqual(
+    result.chart.judgeLineList.map((line) => line.notes.map((note) => note.positionX)),
+    [[1], [2, 3, 0]],
+  );
+  assert.equal(result.changes[0].lineIndex, 1);
+  assert.equal(result.changes[0].copy, false);
+  assert.equal(commitSelectionEdit(session, result, "batch", {}, { normalized: true }), true);
+  assert.deepEqual(
+    session.chart.judgeLineList.map((line) => line.notes.map((note) => note.positionX)),
+    [[1], [2, 3, 0]],
+  );
+  assert.equal(session.travel("undo"), true);
+  assert.deepEqual(
+    session.chart.judgeLineList.map((line) => line.notes.map((note) => note.positionX)),
+    [
+      [0, 1],
+      [2, 3],
+    ],
+  );
+});

@@ -507,6 +507,7 @@ export default {
   "editorPanels.multiEdit.distribution.easingType": "Easing type",
   "editorPanels.multiEdit.distribution.cycle": "Cycle sequence",
   "editorPanels.multiEdit.distribution.disturbance": "Disturbance",
+  "editorPanels.multiEdit.targetLayer": "Target layer",
   "editorPanels.multiEdit.applicationMode": "Multi-line application",
   "editorPanels.multiEdit.applicationMode.perLine": "Apply to each line separately",
   "editorPanels.multiEdit.applicationMode.global": "Apply globally in time order",

@@ -17,15 +17,20 @@ import {
 } from "../../global/chart/timing/beat.ts";
 import { countScoringNotes, HOOK_TAIL_FIELD, pinHookedEvent } from "../../global/chart/chart.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
+import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import { noteFields } from "../../global/chart/noteFields.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
-import { eventList, eventKey, chartWithEventLists } from "../events/eventTracks.ts";
-import type { EventSession } from "../events/eventTracks.ts";
-import { eventFamilyForTypes, isEventFieldAllowed } from "./eventTargets.ts";
+import { eventFamilyForTypes, isEventFieldAllowed, supportsEventLayer } from "./eventTargets.ts";
 import type { MultiEditKind } from "./parameters.ts";
 import type { SelectionSnapshot } from "../selection/snapshot.ts";
-import { batchOperation, beatDistribution, distribution, randomSource } from "./distribution.ts";
+import {
+  batchOperation,
+  beatDistribution,
+  distribution,
+  randomSource,
+  singleBatchValue,
+} from "./distribution.ts";
 import { batchFieldDefinition, batchFieldUsesBeat, normalizeBatchField } from "./planVocabulary.ts";
 import type {
   BatchItem,
@@ -33,6 +38,7 @@ import type {
   BatchChange,
   MultiEditResult,
 } from "./planVocabulary.ts";
+import { assembleEventBatch } from "./planEvents.ts";
 export { batchOperation } from "./distribution.ts";
 
 /** One note or event captured for a batch edit, normalized across the two kinds. */
@@ -214,6 +220,22 @@ export function validateChange(
       t("editor.commands.multiEdit.error.targetLineMissing", { index: change.lineIndex }),
     );
   }
+  if (kind === "events" && change.eventLayer !== undefined) {
+    if (
+      !Number.isInteger(change.eventLayer) ||
+      change.eventLayer < 0 ||
+      change.eventLayer >= MAX_BASE_EVENT_LAYERS
+    ) {
+      throw new Error(
+        t("editor.commands.multiEdit.error.eventLayerRange", {
+          count: MAX_BASE_EVENT_LAYERS - 1,
+        }),
+      );
+    }
+    if (!supportsEventLayer(type)) {
+      throw new Error(t("editor.commands.multiEdit.error.eventLayerUnsupported"));
+    }
+  }
   if (kind === "notes") {
     if (typeof after.type !== "number" || ![1, 2, 3, 4].includes(after.type)) {
       throw new Error(t("editor.commands.multiEdit.error.noteType"));
@@ -311,33 +333,8 @@ export function assemble(
 ): MultiEditResult {
   let chart = snapshot.chart;
   const selection = new Set<number>();
-  const eventSelection = new Set<string>(
-    kind === "events" && !removeSource
-      ? snapshot.events
-          .filter((entry) => (entry.lineIndex ?? snapshot.lineIndex) === snapshot.lineIndex)
-          .map((entry) => eventKey(entry.type, entry.index))
-      : [],
-  );
   const multiEventSelection = new Map<number, Set<string>>();
   const multiLineSelection = new Map<number, Set<number>>();
-  // A plan that keeps its sources leaves them selected on every source line;
-  // copies add their own entries below. A removal starts from an empty map.
-  if (kind === "events" && !removeSource) {
-    for (const entry of snapshot.events) {
-      const lineIndex = Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex;
-      let lineSelection = multiEventSelection.get(lineIndex);
-      if (!lineSelection) {
-        lineSelection = new Set();
-        multiEventSelection.set(lineIndex, lineSelection);
-      }
-      lineSelection.add(eventKey(entry.type, entry.index));
-    }
-  }
-  const sourceEventLines = new Set<number>(
-    snapshot.events.map((entry) =>
-      Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex,
-    ),
-  );
   const sourceNoteLines = new Set<number>(
     snapshot.notes.map((entry) =>
       Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex,
@@ -348,11 +345,9 @@ export function assemble(
       snapshot.lineIndex,
       change.lineIndex,
       ...(kind === "notes" ? sourceNoteLines : []),
-      ...(kind === "events" ? sourceEventLines : []),
     ]),
   );
   const notesByLine = new Map<number, JudgeLineNote[]>();
-  const eventsByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
   const selectedNotesByLine = new Map<number, Set<number>>();
   const noteChangesBySource = new Map<number, Map<number, BatchChange>>();
   // Note ids are the identity contract; the object map only supports an
@@ -416,27 +411,6 @@ export function assemble(
         notes.push(note);
       });
       notesByLine.set(lineIndex, notes);
-    } else {
-      eventsByLine.set(lineIndex, new Map());
-    }
-  }
-  if (removeSource) {
-    const selected = new Map<string, { lineIndex: number; type: string; indices: Set<number> }>();
-    for (const entry of snapshot.events) {
-      const lineIndex = Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex;
-      const key = `${lineIndex}:${entry.type}`;
-      if (!selected.has(key)) {
-        selected.set(key, { lineIndex, type: entry.type, indices: new Set() });
-      }
-      selected.get(key)?.indices.add(entry.index);
-    }
-    for (const { lineIndex, type, indices } of selected.values()) {
-      const session: EventSession = { chart, lineIndex, eventLayer: snapshot.eventLayer };
-      const original = eventList(session, type);
-      eventsByLine.get(lineIndex)?.set(
-        type,
-        original.filter((event, index) => !indices.has(index)),
-      );
     }
   }
   for (const change of changes) {
@@ -460,34 +434,6 @@ export function assemble(
         }
         lineSelection.add(position);
       }
-    } else {
-      const updates = eventsByLine.get(change.lineIndex);
-      if (updates && !updates.has(change.type)) {
-        const session: EventSession = {
-          chart,
-          lineIndex: change.lineIndex,
-          eventLayer: snapshot.eventLayer,
-        };
-        updates.set(change.type, [...eventList(session, change.type)]);
-      }
-      const events = updates?.get(change.type) ?? [];
-      if (change.copy) {
-        const position = events.length;
-        events.push(change.after as JudgeLineEvent);
-        if (change.lineIndex === snapshot.lineIndex) {
-          eventSelection.add(eventKey(change.type, position));
-        }
-        if (selectCopies) {
-          let lineSelection = multiEventSelection.get(change.lineIndex);
-          if (!lineSelection) {
-            lineSelection = new Set();
-            multiEventSelection.set(change.lineIndex, lineSelection);
-          }
-          lineSelection.add(eventKey(change.type, position));
-        }
-      } else {
-        events[change.index] = change.after as JudgeLineEvent;
-      }
     }
   }
   // `numOfNotes` counts playable notes, not Holds, everywhere else this chart is
@@ -507,28 +453,18 @@ export function assemble(
       ),
     };
   }
-  for (const [lineIndex, updates] of eventsByLine) {
-    if (updates.size) {
-      chart = chartWithEventLists(chart, lineIndex, snapshot.eventLayer, updates);
-    }
-  }
-  // This chart is a UI preview. The commit path (`commitSelectionEdit`) owns
-  // structural validation; validating here rebuilt and walked the whole large
-  // chart every time multi-selection changed.
-  if (kind === "events" && !removeSource) {
-    for (const change of changes) {
-      if (!change.copy) {
-        const lineIndex = Number.isInteger(change.lineIndex)
-          ? change.lineIndex
-          : snapshot.lineIndex;
-        let lineSelection = multiEventSelection.get(lineIndex);
-        if (!lineSelection) {
-          lineSelection = new Set();
-          multiEventSelection.set(lineIndex, lineSelection);
-        }
-        lineSelection.add(eventKey(change.type, change.index));
-      }
-    }
+  if (kind === "events") {
+    const eventResult = assembleEventBatch(snapshot, changes, chart, removeSource, selectCopies);
+    return {
+      chart: eventResult.chart,
+      lineIndex: snapshot.lineIndex,
+      eventLayer: eventResult.eventLayer,
+      focus: kind,
+      selection,
+      eventSelection: eventResult.eventSelection,
+      multiEventSelection: eventResult.multiEventSelection,
+      changes,
+    };
   }
   return {
     chart,
@@ -536,8 +472,8 @@ export function assemble(
     eventLayer: snapshot.eventLayer,
     focus: kind,
     selection,
-    eventSelection,
-    multiLineSelection: kind === "notes" ? multiLineSelection : undefined,
+    eventSelection: new Set<string>(),
+    multiLineSelection,
     multiEventSelection,
     changes,
   };
@@ -571,20 +507,36 @@ export function previewMultiEdit(
     if (!isEventFieldAllowed(field, eventFamily)) {
       throw new Error(t("editor.commands.multiEdit.error.eventFieldUnsupported"));
     }
+    if (field === "layer" && !eventTypes.every((type) => supportsEventLayer(type))) {
+      throw new Error(t("editor.commands.multiEdit.error.eventLayerUnsupported"));
+    }
   }
   const operation = options.operation ?? "By";
   const random = randomSource(options.seed ?? 1);
   const strategy = batchFieldDefinition(kind, field)?.value;
   const fieldValue = strategy?.parse ? strategy.parse(options.lower) : options.lower;
-  const modifier = strategy?.apply
-    ? null
-    : field === "hitSound" || (kind === "notes" && noteFields.findByField(field) !== null)
-      ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
-        ? null
-        : distribution(options, random)
-      : batchFieldUsesBeat(kind, field)
-        ? beatDistribution(options, random)
-        : distribution(options, random);
+  // A layer field names one destination, so it evaluates its lower bound once
+  // instead of spreading the selection over a range.
+  const layerTarget = kind === "events" && field === "layer" ? singleBatchValue(options) : null;
+  if (layerTarget !== null) {
+    if (!Number.isInteger(layerTarget) || layerTarget < 0 || layerTarget >= MAX_BASE_EVENT_LAYERS) {
+      throw new Error(
+        t("editor.commands.multiEdit.error.eventLayerRange", {
+          count: MAX_BASE_EVENT_LAYERS - 1,
+        }),
+      );
+    }
+  }
+  const modifier =
+    strategy?.apply || layerTarget !== null
+      ? null
+      : field === "hitSound" || (kind === "notes" && noteFields.findByField(field) !== null)
+        ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
+          ? null
+          : distribution(options, random)
+        : batchFieldUsesBeat(kind, field)
+          ? beatDistribution(options, random)
+          : distribution(options, random);
   const groups = new Map<string, BatchEntry[]>();
   const applicationMode =
     kind === "events" && options.eventApplicationMode === "global" ? "global" : "per-line";
@@ -682,13 +634,18 @@ export function previewMultiEdit(
         const endpointDistribution =
           kind === "notes" || ["line", "duration", "order"].includes(field);
         const progress = endpointDistribution ? scope.u : (index + 1) / entries.length;
-        const value = modifier !== null ? modifier(index, progress) : null;
+        const value = field === "layer" ? 0 : modifier !== null ? modifier(index, progress) : null;
         if (value === null) {
           return;
         }
         if (field === "line") {
+          change.sourceLineIndex = sourceLine;
           change.lineIndex = Math.round(batchOperation(sourceLine, value, fieldOperation));
-          change.copy = kind === "events";
+        } else if (field === "layer") {
+          if (layerTarget === null) {
+            throw new Error(t("editor.commands.multiEdit.error.eventLayerUnsupported"));
+          }
+          change.eventLayer = layerTarget;
         } else if (kind === "events" && eventColorChannelIndex(field) >= 0) {
           const before = eventColorChannelValue(after, field);
           writeEventColorChannel(after, field, batchOperation(before, value, fieldOperation));

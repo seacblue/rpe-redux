@@ -305,10 +305,6 @@ export class MultiEditPanel {
           try {
             const session = this.getSession();
             const visibleEventLayer = session.eventLayer;
-            const commitResult =
-              result.eventLayer === visibleEventLayer
-                ? result
-                : { ...result, eventLayer: visibleEventLayer };
             const values =
               this.read?.() ??
               ({
@@ -318,6 +314,17 @@ export class MultiEditPanel {
                 eventTypes: eventTypesForSelection(selectedEventTypes(session)).slice(0, 1),
               } satisfies MultiEditFormValues);
             const isClone = values.mode === "clone";
+            // A layer batch names the layer it writes, so the commit keeps that
+            // layer and the editor follows it. Every other batch keeps the layer
+            // the timeline shows, even when the user switched it mid-edit.
+            const movedLayer =
+              values.mode === "edit" &&
+              values.field === "layer" &&
+              result.eventLayer !== visibleEventLayer;
+            const commitResult =
+              result.eventLayer === visibleEventLayer || movedLayer
+                ? result
+                : { ...result, eventLayer: visibleEventLayer };
             const name = recipeName(values);
             commitSelectionEdit(
               session,
@@ -334,7 +341,7 @@ export class MultiEditPanel {
               },
               { normalized: true },
             );
-            if (result.eventLayer !== visibleEventLayer) {
+            if (!movedLayer && result.eventLayer !== visibleEventLayer) {
               // The retained selection belongs to the edited layer, while the
               // active timeline still shows the layer the user switched to.
               session.eventSelection.clear();
