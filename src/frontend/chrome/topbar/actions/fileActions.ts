@@ -7,10 +7,10 @@
  */
 import { toolbar } from "../../../../core/shell/registries/toolbar.ts";
 import {
-  EXPORT_DOCUMENT_EVENT,
   IMPORT_AND_OPEN_CHART_EVENT,
   IMPORT_CHART_EVENT,
 } from "../../../../core/shell/shellEventNames.ts";
+import { openPane } from "../../../screens/editor/inspector/controller.ts";
 import { getEditorVisibility } from "../../../../core/edit/state/visibility.ts";
 import { editorChromeCommands } from "../../../contracts/editorCommands.ts";
 import { SHORTCUT_CATEGORIES } from "../../../../core/shortcuts/categories.ts";
@@ -97,7 +97,7 @@ export function registerFileActions() {
       label: "editor.dialogs.exportDialog.title",
       tooltip: "editor.dialogs.exportDialog.title",
       enabled: () => !getEditorVisibility().atHome,
-      run: () => window.dispatchEvent(new Event(EXPORT_DOCUMENT_EVENT)),
+      run: () => openPane("export"),
     }),
     toolbar.register({
       kind: "divider",

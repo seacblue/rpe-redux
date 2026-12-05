@@ -44,6 +44,7 @@ import {
   chartExportWarnings,
   createChartExport,
   createChartTextExport,
+  projectChartForExportTarget,
 } from "../../../core/global/document/export.ts";
 import { download } from "../../platform/download.ts";
 import {
@@ -223,10 +224,10 @@ export function createEditorHomeRuntime(deps: {
           ...(background ? { media: { kind: "image" as const, src: background } } : {}),
         });
       },
-      async ({ name, format }) => {
+      async ({ name, format, target }) => {
         const chart = opened.project.chart as Chart;
         if (format !== "pez") {
-          const result = createChartTextExport(chart, opened.project.name, format, { name });
+          const result = createChartTextExport(chart, opened.project.name, format, { name, target });
           if (!(await confirmExportWarnings(format, result.warningDetails))) {
             return null;
           }
@@ -253,6 +254,7 @@ export function createEditorHomeRuntime(deps: {
         if (!deps.documents) {
           const result = createChartExport(chart, assets, opened.project.name, {
             name: exportFileName(name),
+            target,
           });
           if (!(await confirmExportWarnings("pez", result.warnings))) {
             return null;
@@ -263,17 +265,21 @@ export function createEditorHomeRuntime(deps: {
         if (
           !(await confirmExportWarnings(
             "pez",
-            chartExportWarnings(chart, opened.project.name, "pez"),
+            chartExportWarnings(chart, opened.project.name, "pez", target),
           ))
         ) {
           return null;
         }
         const exporter = new TauriDocumentStore();
         try {
-          const result = await exporter.export(chart, assets, {
-            format: "pez",
-            name: exportFileName(name),
-          });
+          const result = await exporter.export(
+            projectChartForExportTarget(chart, opened.project.name, target),
+            assets,
+            {
+              format: "pez",
+              name: exportFileName(name),
+            },
+          );
           return result?.path ?? null;
         } finally {
           await exporter.close();
