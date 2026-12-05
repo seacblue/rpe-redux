@@ -53,4 +53,3 @@ test("MirrorY projection contains declarative blocks without source projections"
   assert.equal(projection.blocks[0]?.implementation, undefined);
   assert.equal(projection.blocks[1]?.implementation, undefined);
 });
-
