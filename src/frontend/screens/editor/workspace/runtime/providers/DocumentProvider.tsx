@@ -10,7 +10,6 @@ import { createChart, type Chart } from "../../../../../../core/global/chart/cha
 import { createStarterChart } from "../../../../../../core/global/chart/starterChart.ts";
 import {
   bumpCollaborationAssetRevision,
-  collaborationPendingAssets,
   collaborationRoomDocument,
 } from "../../../../../../core/collaboration/ui.ts";
 import type { AssetMap, EditorCandidate } from "../../../../../../core/global/document/types.ts";
@@ -171,7 +170,7 @@ type DocumentPreviewResources = Pick<
 
 type DocumentTimelineResources = Pick<
   TimelineRuntime,
-  "audioAnalysis" | "clipboardHistory" | "lineSwitcher" | "scrubberSpectrumLoader" | "timeline"
+  "audioAnalysis" | "lineSwitcher" | "scrubberSpectrumLoader" | "timeline"
 >;
 
 type DocumentPlaybackResources = Pick<PlaybackRuntime, "autoSave" | "playback">;
@@ -313,7 +312,6 @@ export function createDocumentRuntime(options: {
       },
       mutationGate,
       history: {
-        clipboard: timeline.clipboardHistory,
         limit: () => Number(displayValues.historyLimit.get() ?? 150),
         onChange: () => {
           if (options.scheduleRenderSession) {
@@ -387,7 +385,6 @@ export function createDocumentRuntime(options: {
     loadAudio: (bytes, name, onDecoded) => preview.audio.load(bytes, name, { onDecoded }),
     pause: () => playback.playback.pause(),
     seek: (seconds) => playback.playback.seek(seconds),
-    chartSeconds: options.chartSeconds,
     offsetSeconds: options.offsetSeconds,
     getSession,
     setAnalysisSource: (source) => timeline.audioAnalysis.setSource(source),
@@ -441,12 +438,9 @@ export function createDocumentRuntime(options: {
     resolveDesktopSong: (song, assets, name) =>
       options.documents?.assets?.url(assetPath(assets, song, name) ?? song),
     loadMusic,
-    missingMusic: (name) => {
-      if (collaborationRoomDocument.get() || collaborationPendingAssets.get().includes(name)) {
-        return;
-      }
-      options.notify(t("editor.app.status.musicMissing", { name }), "warning");
-    },
+    // Missing chart media is published as a fatal resource issue by the
+    // inspector. Do not duplicate it in the transient notice host.
+    missingMusic: () => undefined,
     selectLine: (index) => getSession().selectLine(index),
     invalidate: options.invalidate,
     waitForFirstRender: options.waitForFirstRender,
@@ -909,7 +903,6 @@ export function createDocumentRuntime(options: {
         getSession().removeEventListener("change", options.renderSession);
         options.session.replace(previous);
         previous.addEventListener("change", options.renderSession);
-        timeline.clipboardHistory.attach(previous);
         options.document.assets = previousAssets;
         options.document.chartName = previousName;
         assignLibraryProject(previousProject);

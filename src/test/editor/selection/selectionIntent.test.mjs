@@ -14,6 +14,7 @@ import { createSessionSelection } from "../../../frontend/screens/editor/workspa
 import { resolveSelectionPane } from "../../../frontend/screens/editor/workspace/runtime/bridge/selectionPaneRouting.ts";
 import { publishAreaSelectionMode } from "../../../frontend/screens/editor/workspace/timeline/selection/rectangleSelection.ts";
 import { previewNoteContains } from "../../../frontend/screens/editor/workspace/preview/interaction/previewHitGeometry.ts";
+import { applyPointerSelection } from "../../../core/edit/timeline/selection.ts";
 
 const paneState = {
   activePane: "notes",
@@ -34,6 +35,26 @@ test("selection snapshots omit empty multi-line buckets", () => {
 
   assert.deepEqual(state.multiLineSelection, [[5, [2]]]);
   assert.deepEqual(state.multiEventSelection, [[6, ["moveXEvents:1"]]]);
+});
+
+test("a plain pointer target replaces a multi-selection for notes and events", () => {
+  const notes = new Set([4, 9]);
+  const events = new Set(["moveXEvents:4", "moveXEvents:9"]);
+
+  applyPointerSelection(notes, 4, "replace");
+  applyPointerSelection(events, "moveXEvents:4", "replace");
+
+  assert.deepEqual([...notes], [4]);
+  assert.deepEqual([...events], ["moveXEvents:4"]);
+});
+
+test("a toggle pointer target keeps additive selection semantics", () => {
+  const selection = new Set([4, 9]);
+
+  applyPointerSelection(selection, 4, "toggle");
+  assert.deepEqual([...selection], [9]);
+  applyPointerSelection(selection, 4, "toggle");
+  assert.deepEqual([...selection], [9, 4]);
 });
 
 test("one marquee-selected note or event opens multi-edit, while a click opens its single pane", () => {

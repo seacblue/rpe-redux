@@ -19,7 +19,6 @@ import { createPreviewRuntime } from "../providers/PreviewProvider.tsx";
 import { createTimelineRuntime } from "../providers/TimelineProvider.tsx";
 import { createInspectorRuntime } from "../providers/InspectorProvider.tsx";
 import { createDocumentRuntime } from "../providers/DocumentProvider.tsx";
-import { openAssets as openDocumentAssets } from "../../document/lifecycle/service.ts";
 import { appendAutomaticSnapshot } from "../../document/save/snapshots.ts";
 import type { EditorSurfaces } from "./editorSurfaces.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
@@ -30,11 +29,10 @@ import { MODAL_PRIORITY } from "../../../../../overlays/modals/modalQueue.ts";
 import { registerEditorShortcuts } from "../../../../../../core/edit/shortcuts/shortcutCatalog.ts";
 import { shortcutRegistry } from "../../../../../../core/shortcuts/registry.ts";
 import { t } from "../../../../../../i18n/index.ts";
-import { bindClipboardHistoryPersistence } from "../../../../../../core/edit/clipboard/clipboardHistoryPersistence.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
 import { nudgeBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { createEditorHomeRuntime } from "../../../../welcome/editorHome.ts";
-import { CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
+import { CHART_BROWSER_FILE_ACCEPT, CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
 import { connectPeImport } from "../../../../welcome/peImportService.ts";
 import { connectRpeImport } from "../../../../welcome/rpeImportService.ts";
@@ -120,7 +118,9 @@ import { getChartInfoExpanded } from "../../../../../chrome/statusbar/chartInfoP
 import { bindEditorInteractions } from "../bindings/editorBindings.ts";
 import { canvasShortcutTarget } from "../input/canvasShortcutTarget.ts";
 import type { CanvasShortcutTarget } from "../../../../../platform/shortcuts/canvasShortcuts.ts";
-import type { PrefixDigitSequenceSubmission } from "../../../../../../core/shortcuts/prefixDigitSequence.ts";
+import type { PrefixSequenceSubmission } from "../../../../../../core/shortcuts/prefixSequence.ts";
+import { shortcutKey } from "../../../../../../core/shortcuts/keyMatching.ts";
+import type { ShortcutEventLike } from "../../../../../../core/shortcuts/types.ts";
 import { bindEditorLanguageRefresh } from "../bindings/languageRefresh.ts";
 import {
   createHitTestPicker,
@@ -143,6 +143,24 @@ import {
   markBootSettled,
   resetBootSettled,
 } from "../../../../../contracts/appRoute.ts";
+
+/** Read either physical digit block as the token used by line jump. */
+function lineJumpDigitToken(event: ShortcutEventLike): string | null {
+  const key = shortcutKey(event);
+  return /^(?:DIGIT|NUMPAD)[0-9]$/.test(key) ? key : null;
+}
+
+/** Decode a collected physical digit sequence into a zero-based line index. */
+function decodeLineJumpTokens(
+  tokens: readonly string[],
+): { kind: "number"; value: number } | { kind: "invalid" } {
+  if (!tokens.length || tokens.some((token) => !/^(?:DIGIT|NUMPAD)[0-9]$/.test(token))) {
+    return { kind: "invalid" };
+  }
+  const value = Number(tokens.map((token) => token.slice(-1)).join(""));
+  return Number.isSafeInteger(value) ? { kind: "number", value } : { kind: "invalid" };
+}
+
 registerEditorShortcuts();
 
 /** Builds the editor's services, bindings, and providers for one mounted session. */
@@ -170,6 +188,11 @@ export function createEditorAssembly(
   // cache, so a theme switch schedules one more editor frame after the document
   // properties change.
   scope.listen(window, "redux-theme", () => invalidate());
+  // CSS resizes every canvas layer together, but the imperative renderer only
+  // paints dirty frames. Repaint the complete editor surface after a window
+  // resize so backing stores, viewport geometry, and size-dependent content all
+  // observe the same layout.
+  scope.listen(window, "resize", invalidate);
   scope.add(() => disposeProperties(ui.notes));
   scope.add(() => ui.events.clear());
   scope.add(() => ui.curve.fields.set(null));
@@ -392,9 +415,6 @@ export function createEditorAssembly(
     ui,
     invalidate,
     notify,
-    openAssets: () => {
-      void openDocumentAssets();
-    },
     atHome,
     offsetSeconds,
     tempo: tempo.get,
@@ -458,7 +478,6 @@ export function createEditorAssembly(
     batchControls,
     selectionOverlay,
     lineSwitcher,
-    clipboardHistory,
     selectionClipboard,
   } = timelineRuntime;
   // Hit-test geometry is demand-driven: `getCollisionGeometry()` performs one
@@ -501,14 +520,7 @@ export function createEditorAssembly(
   const { multiEdit, trajectoryPanel, multiLinePanel, linePanel, assetLibrary, curveEditor } =
     inspectorRuntime;
   batchControls.onCommit = () => multiEdit.clearPreview();
-  scope.add(
-    bindClipboardHistoryPersistence(clipboardHistory, (message) => notify(message, "error"), {
-      session: () => session.current,
-      invalidate,
-      onExternalClipboard: () =>
-        notify(t("editor.app.notice.clipboardHistoryReceived"), "info", 5000),
-    }),
-  );
+  scope.add(selectionClipboard.startSystemSync());
   scope.add(
     bindAnalysisActions({
       audioAnalysis,
@@ -711,6 +723,34 @@ export function createEditorAssembly(
     // value would jump instead of following the hand.
     return zoomAnimator.request(timelineZoomFactor(delta));
   };
+  const scrollMultiLineHorizontally = (event: WheelEvent, direction: -1 | 1): boolean => {
+    const target = event.target;
+    const sessionState = session.current;
+    const area =
+      target === timeline.notesCanvas
+        ? "notes"
+        : target === timeline.eventsCanvas
+          ? "events"
+          : null;
+    const activeArea = sessionState.multiLineMode === "events" ? "events" : "notes";
+    if (!area || area !== activeArea || !sessionState.multiLineActive) {
+      return false;
+    }
+    const canvas = area === "notes" ? timeline.notesCanvas : timeline.eventsCanvas;
+    if (timeline.viewport.panelCount(area) <= 1 || !event.deltaY || canvas.clientWidth <= 0) {
+      return false;
+    }
+    const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const distance = Math.abs(event.deltaY) * unit;
+    if (!distance) {
+      return false;
+    }
+    // `panMultiLine` consumes a pointer-style delta, so its positive value
+    // moves the content left. The binding direction is the requested viewport
+    // direction and remains stable if the user rebinds the wheel tokens.
+    timeline.viewport.panMultiLine(canvas.clientWidth, -direction * distance, area);
+    return true;
+  };
   const timelineNavigation = bindTimelineNavigation({
     timeline,
     session: () => session.current,
@@ -721,6 +761,7 @@ export function createEditorAssembly(
     }),
     lineSwitcher,
     zoomVertical: zoomTimelineVertically,
+    multiLineScroll: scrollMultiLineHorizontally,
   });
   // The preview and overview are under the timeline's stage, while progress is
   // a separate toolbar surface. Keep one wheel command so all three surfaces
@@ -787,7 +828,7 @@ export function createEditorAssembly(
     return true;
   }
   /** Resolves a passive line-jump submission through the overview selection path. */
-  function handleLineJump(submission: PrefixDigitSequenceSubmission): void {
+  function handleLineJump(submission: PrefixSequenceSubmission): void {
     if (submission.kind === "invalid") {
       notify({
         message: t("editor.app.notice.lineJumpInvalid"),
@@ -800,7 +841,17 @@ export function createEditorAssembly(
     if (submission.kind === "empty") {
       return;
     }
-    const index = submission.value;
+    const decoded = decodeLineJumpTokens(submission.tokens);
+    if (decoded.kind === "invalid") {
+      notify({
+        message: t("editor.app.notice.lineJumpInvalid"),
+        level: "warning",
+        duration: 4000,
+        key: "editor.lineJump",
+      });
+      return;
+    }
+    const index = decoded.value;
     if (selectOverviewLine(index)) {
       return;
     }
@@ -881,7 +932,11 @@ export function createEditorAssembly(
     if (documents) {
       imported = await home.importPaths(await documents.chooseImportPaths());
     } else {
-      const files = await pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true });
+      const files = await pickFiles({
+        accept: CHART_FILE_ACCEPT,
+        browserAccept: CHART_BROWSER_FILE_ACCEPT,
+        multiple: true,
+      });
       if (!files?.length) {
         return;
       }
@@ -1084,7 +1139,6 @@ export function createEditorAssembly(
       },
       timeline: {
         audioAnalysis: timelineRuntime.audioAnalysis,
-        clipboardHistory: timelineRuntime.clipboardHistory,
         lineSwitcher: timelineRuntime.lineSwitcher,
         scrubberSpectrumLoader: timelineRuntime.scrubberSpectrumLoader,
         timeline: timelineRuntime.timeline,
@@ -1198,6 +1252,7 @@ export function createEditorAssembly(
       reportError,
       notify,
       lineJump: handleLineJump,
+      lineJumpToken: lineJumpDigitToken,
       cancelTimelineZoom: () => zoomAnimator.cancel(),
     },
     timeline: {

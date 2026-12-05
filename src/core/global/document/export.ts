@@ -12,15 +12,26 @@ import {
   exportStem,
   inspectExport,
   type ChartExportFormat,
+  type ChartExportTarget,
   type ExportWarning,
 } from "./exportPipeline.ts";
 import type { Chart } from "../chart/chart.ts";
 
-export type { ChartExportFormat, ExportWarning } from "./exportPipeline.ts";
+export type { ChartExportFormat, ChartExportTarget, ExportWarning } from "./exportPipeline.ts";
+
+/** Project a chart for a player target without writing it. */
+export function projectChartForExportTarget(
+  chart: Chart,
+  chartName: string,
+  target: ChartExportTarget,
+): Chart {
+  return currentChartExportAdapter.convert(chart, { chartName, target }).chart;
+}
 
 /** Filename stem for a chart export. */
 export interface ChartExportOptions {
   name?: string;
+  target?: ChartExportTarget;
 }
 
 /** A single-file text export ready for a download or native write. */
@@ -51,6 +62,7 @@ export function createChartExport(
       chartName,
       name,
       format: "pez",
+      target: options.target ?? "phira",
     },
     currentChartExportAdapter,
   );
@@ -78,6 +90,7 @@ export function createChartTextExport(
       chartName,
       name,
       format,
+      target: options.target ?? "phira",
     },
     currentChartExportAdapter,
   );
@@ -98,6 +111,7 @@ export function chartExportWarnings(
   chart: Chart,
   chartName: string,
   format: ChartExportFormat,
+  target: ChartExportTarget = "phira",
 ): readonly ExportWarning[] {
-  return inspectExport({ model: chart, chartName, format }, currentChartExportAdapter);
+  return inspectExport({ model: chart, chartName, format, target }, currentChartExportAdapter);
 }

@@ -6,8 +6,10 @@
  */
 import { flushSync } from "react-dom";
 import { createValue } from "../../../core/state/values.ts";
-import { shaderEvents } from "../../../core/global/chart/shader/shaderEvents.ts";
+import { EVENT_TRACKS } from "../../../core/global/chart/chartVocabulary.ts";
+import { rootShaderEventCounts } from "../../../core/global/chart/shader/shaderEvents.ts";
 import type { Chart, JudgeLine } from "../../../core/global/chart/chart.ts";
+import type { ChartDocument } from "../../../core/global/chart/streaming/chartDocument.ts";
 import type { EditorSession } from "../../../core/edit/session/session.ts";
 import { getLanguage, t } from "../../../i18n/index.ts";
 import type { ChartInfoItem, ChartInfoRow } from "./ChartInfoView.tsx";
@@ -50,18 +52,20 @@ export const setChartInfoExpanded = expanded.set;
 export class EditorChartInfoPresenter {
   private rows: ChartInfoRow[] = [];
   private chart: Chart | null = null;
+  private document: ChartDocument | null = null;
   private contentRevision = -1;
+  private lineNotes: number[] = [];
   private lineEvents: number[] = [];
   private totalLines = 0;
   private totalNotes = 0;
   private totalEvents = 0;
   private items: ChartInfoItem[] = [];
   private lastValue = "";
-  /** Ordinary event counts are stable per line object across immutable chart edits. */
+  /** Canonical line event counts are stable per line object across immutable chart edits. */
   private readonly lineEventCounts = new WeakMap<JudgeLine, number>();
 
-  /** Counts non-paint events for one line, caching the result per line object. */
-  private baseEventCount(line: JudgeLine | undefined): number {
+  /** Counts all 12 canonical event tracks for one line, caching the result per line object. */
+  private lineEventCount(line: JudgeLine | undefined): number {
     if (!line) {
       return 0;
     }
@@ -70,9 +74,13 @@ export class EditorChartInfoPresenter {
       return cached;
     }
     let count = 0;
-    for (const layer of [...(line.eventLayers ?? []), line.extended ?? {}]) {
-      for (const [type, events] of Object.entries(layer ?? {})) {
-        if (type !== "paintEvents" && Array.isArray(events)) {
+    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
+      if (!layer || typeof layer !== "object") {
+        continue;
+      }
+      for (const type of EVENT_TRACKS) {
+        const events = layer[type];
+        if (Array.isArray(events)) {
           count += events.length;
         }
       }
@@ -87,40 +95,53 @@ export class EditorChartInfoPresenter {
    */
   render(session: EditorSession, editTime: string): number {
     // A selection-only publication keeps the same chart object. A paged
-    // document also keeps that object across line materialization, so its
-    // content revision is the signal for recounting the loaded snapshot.
-    const revision = session.chartDocument ? session.contentRevision : -1;
-    if (this.chart !== session.chart || this.contentRevision !== revision) {
+    // document also keeps that object across edits and line materialization,
+    // so its content revision is the signal for recounting live summaries.
+    const document = session.chartDocument ?? null;
+    const revision = document ? session.contentRevision : -1;
+    if (
+      this.chart !== session.chart ||
+      this.document !== document ||
+      this.contentRevision !== revision
+    ) {
       this.chart = session.chart;
+      this.document = document;
       this.contentRevision = revision;
-      const document = session.chartDocument;
-      const summaries = document?.index?.lines;
       const lines = session.chart.judgeLineList ?? [];
-      this.totalLines = document?.lineCount ?? lines.length;
+      this.totalLines = document ? document.lineCount : lines.length;
       this.totalNotes = 0;
       this.totalEvents = 0;
+      this.lineNotes = new Array<number>(this.totalLines).fill(0);
       this.lineEvents = new Array<number>(this.totalLines).fill(0);
-      if (summaries) {
-        // The streamed index already walked every line. Keeping its totals
-        // means placeholders never make the chart look shorter or emptier.
-        for (const summary of summaries) {
-          this.lineEvents[summary.index] = summary.eventCount;
-          this.totalNotes += summary.noteCount;
-          this.totalEvents += summary.eventCount;
+      const rootShaderCounts = rootShaderEventCounts(session.chart);
+      if (document) {
+        // Live summaries reflect edits, insertions, removals, and undo/redo
+        // immediately while keeping unloaded lines counted without loading them.
+        for (let index = 0; index < this.totalLines; index++) {
+          const summary = document.summary(index);
+          const notes = summary.noteCount;
+          const events = summary.eventCount + (rootShaderCounts.get(index) ?? 0);
+          this.lineNotes[index] = notes;
+          this.lineEvents[index] = events;
+          this.totalNotes += notes;
+          this.totalEvents += events;
         }
       } else {
         for (let index = 0; index < lines.length; index++) {
           const line = lines[index];
-          const events = this.baseEventCount(line) + shaderEvents(session.chart, index).length;
+          const notes = line?.notes?.length ?? 0;
+          const events = this.lineEventCount(line) + (rootShaderCounts.get(index) ?? 0);
+          this.lineNotes[index] = notes;
           this.lineEvents[index] = events;
-          this.totalNotes += line.notes?.length ?? 0;
+          this.totalNotes += notes;
           this.totalEvents += events;
         }
       }
     }
+    const currentNotes = this.lineNotes[session.lineIndex] ?? 0;
     const currentEvents = this.lineEvents[session.lineIndex] ?? 0;
     const items: ChartInfoItem[] = [
-      { key: "notes", text: t("chrome.statusBar.notes", { count: session.notes.length }) },
+      { key: "notes", text: t("chrome.statusBar.notes", { count: currentNotes }) },
       { key: "events", text: t("chrome.statusBar.events", { count: currentEvents }) },
       { key: "lines", text: t("chrome.statusBar.lines", { count: this.totalLines }) },
       { key: "totalNotes", text: t("chrome.statusBar.totalNotes", { count: this.totalNotes }) },

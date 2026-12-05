@@ -24,7 +24,11 @@ import { openPane } from "../../../inspector/controller.ts";
 import { showNoBackups, openRestorePrompt } from "../restore/restorePrompt.ts";
 import { appendSnapshot } from "../save/snapshots.ts";
 import { OPEN_METADATA_EVENT } from "../../../../../../core/shell/shellEventNames.ts";
-import { CHART_FILE_ACCEPT, openChartFiles } from "../open/chartFiles.ts";
+import {
+  CHART_BROWSER_FILE_ACCEPT,
+  CHART_FILE_ACCEPT,
+  openChartFiles,
+} from "../open/chartFiles.ts";
 import { requestChoice, requestConfirm } from "../../../../../overlays/modals/prompts.ts";
 import type { MediaKind } from "../../../chartMetadata/MediaFields.tsx";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
@@ -189,7 +193,11 @@ export function openDocument(): void {
     bound.guardReplace(() => bound.openNativeDocument());
     return;
   }
-  void pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true })
+  void pickFiles({
+    accept: CHART_FILE_ACCEPT,
+    browserAccept: CHART_BROWSER_FILE_ACCEPT,
+    multiple: true,
+  })
     .then((files) => (files ? loadPickedCharts(bound, files) : undefined))
     .catch(bound.reportError);
 }

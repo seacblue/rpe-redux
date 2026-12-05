@@ -13,7 +13,8 @@
  * field a rendering of a value rather than an owner of one.
  */
 import { useRef, useState, type ReactNode, type Ref } from "react";
-import { Icon, iconName } from "../../../../design/components/icon/Icon.tsx";
+import { iconName } from "../../../../design/components/icon/Icon.tsx";
+import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { Input, type InputTextAlign } from "../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../design/components/select/Select.tsx";
 import { values } from "../../../../core/state/values.ts";
@@ -59,6 +60,12 @@ export interface ToolbarNumberFieldProps {
   /** The shell's richer tooltip, drawn by the icon beside the field. */
   tipTitle?: string;
   tipDesc?: string;
+  /** Optional button behavior for the leading icon. */
+  iconAction?: {
+    label: string;
+    checked?: boolean;
+    run: () => void;
+  };
   /**
    * Whether the box may take the text as it is being typed.
    *
@@ -105,6 +112,7 @@ export function ToolbarNumberField({
   inputRef,
   tipTitle,
   tipDesc,
+  iconAction,
   accept,
   commitOnBlur = false,
   commitEmptyOnBlur = false,
@@ -235,14 +243,31 @@ export function ToolbarNumberField({
   if (!icon) {
     return field;
   }
+  const iconButton = iconAction ? (
+    <IconButton
+      icon={iconName(icon)}
+      size={16}
+      label={iconAction.label}
+      active={iconAction.checked}
+      onClick={iconAction.run}
+      data-tip-desc={tipDesc}
+      className="toolbar-field-icon-button"
+    />
+  ) : (
+    <IconButton
+      icon={iconName(icon)}
+      size={16}
+      label={tipTitle ?? label}
+      tabIndex={-1}
+      onClick={(event) => event.preventDefault()}
+      data-tip-desc={tipDesc}
+      className="toolbar-field-icon-button"
+    />
+  );
   return (
-    <div className="redux-group editor-grid">
-      <label className={fieldClassName}>
-        <span className="toolbar-field-icon" data-tip-title={tipTitle} data-tip-desc={tipDesc}>
-          <Icon name={iconName(icon)} size={16} />
-        </span>
-        {field}
-      </label>
+    <div className="redux-group editor-grid toolbar-field-with-icon">
+      {iconButton}
+      <label className={fieldClassName}>{field}</label>
     </div>
   );
 }
@@ -257,6 +282,15 @@ export interface ToolbarSelectProps {
   label?: string;
   /** The class the label carries; the sheet sizes the cells by it. */
   className?: string;
+  /** The leading glyph, reused by an interactive icon action when present. */
+  icon?: string;
+  /** Optional toggle behavior for the select's leading icon. */
+  iconAction?: {
+    label: string;
+    checked?: boolean;
+    tipDesc?: string;
+    run: () => void;
+  };
   onChange(value: string): void;
 }
 
@@ -307,25 +341,58 @@ function ToolbarSelect({
   leading,
   label,
   className,
+  icon,
+  iconAction,
   onChange,
 }: ToolbarSelectProps) {
+  const field = (
+    <Select
+      id={id}
+      className={`toolbar-field-${id}`}
+      aria-label={label}
+      textAlign="center"
+      value={value}
+      onChange={(event) => onChange(event.currentTarget.value)}
+    >
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {id === "rate" ? `${option}x` : option}
+        </option>
+      ))}
+    </Select>
+  );
+  if (icon) {
+    const iconButton = iconAction ? (
+      <IconButton
+        icon={iconName(icon)}
+        size={16}
+        label={iconAction.label}
+        active={iconAction.checked}
+        onClick={iconAction.run}
+        data-tip-desc={iconAction.tipDesc}
+        className="toolbar-field-icon-button"
+      />
+    ) : (
+      <IconButton
+        icon={iconName(icon)}
+        size={16}
+        label={label ?? ""}
+        tabIndex={-1}
+        onClick={(event) => event.preventDefault()}
+        className="toolbar-field-icon-button"
+      />
+    );
+    return (
+      <div className="redux-group editor-grid toolbar-field-with-icon">
+        {iconButton}
+        <label className={className}>{field}</label>
+      </div>
+    );
+  }
   return (
     <label className={className}>
       {leading}
-      <Select
-        id={id}
-        className={`toolbar-field-${id}`}
-        aria-label={label}
-        textAlign="center"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      >
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {id === "rate" ? `${option}x` : option}
-          </option>
-        ))}
-      </Select>
+      {field}
     </label>
   );
 }
@@ -339,9 +406,19 @@ export function toolbarFieldNode(entry: ToolbarField, tRaw: (key: string) => str
         id={entry.domId}
         value={value}
         options={entry.options(value)}
-        leading={leadingNode(entry, tRaw, entry.tipTitle ? tRaw(entry.tipTitle) : undefined)}
+        leading={leadingNode(entry, tRaw)}
         label={entry.tipTitle ? tRaw(entry.tipTitle) : undefined}
         className={entry.className}
+        icon={entry.icon}
+        iconAction={
+          entry.iconAction
+            ? {
+                label: tRaw(entry.iconAction.label),
+                checked: entry.iconAction.checked?.(),
+                run: entry.iconAction.run,
+              }
+            : undefined
+        }
         onChange={(next) => entry.commit(next)}
       />
     );
@@ -366,6 +443,15 @@ export function toolbarFieldNode(entry: ToolbarField, tRaw: (key: string) => str
       fieldClassName={entry.className}
       tipTitle={entry.tipTitle ? tRaw(entry.tipTitle) : undefined}
       tipDesc={entry.tipDesc ? tRaw(entry.tipDesc) : undefined}
+      iconAction={
+        entry.iconAction
+          ? {
+              label: tRaw(entry.iconAction.label),
+              checked: entry.iconAction.checked?.(),
+              run: entry.iconAction.run,
+            }
+          : undefined
+      }
       accept={entry.accept}
       commitOnBlur={entry.commitOnBlur}
       commitEmptyOnBlur={entry.commitEmptyOnBlur}
@@ -381,17 +467,9 @@ const resolvedBound = (bound: number | (() => number) | undefined): number | und
   typeof bound === "function" ? bound() : bound;
 
 /** The glyph or localized text in front of a select field. */
-function leadingNode(
-  entry: ToolbarSelectField,
-  tRaw: (key: string) => string,
-  tipTitle?: string,
-): ReactNode {
+function leadingNode(entry: ToolbarSelectField, tRaw: (key: string) => string): ReactNode {
   if (entry.leading) {
     return tRaw(entry.leading);
   }
-  return entry.icon ? (
-    <span className="toolbar-field-icon" data-tip-title={tipTitle}>
-      <Icon name={iconName(entry.icon)} size={16} />
-    </span>
-  ) : undefined;
+  return undefined;
 }

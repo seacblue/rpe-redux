@@ -42,6 +42,8 @@ export interface SchemaControlProps {
   suggestions?: readonly string[];
   /** Optional control placed after the value, such as a line-allocation action. */
   trailing?: ReactNode;
+  /** Accessible name for a compact field whose visible label is shared by a row. */
+  ariaLabel?: string;
   autoFocus?: boolean;
   disabled?: boolean;
 }
@@ -72,6 +74,7 @@ export function SchemaControl({
   emptyOption,
   suggestions,
   trailing,
+  ariaLabel,
   autoFocus,
   disabled,
 }: SchemaControlProps) {
@@ -111,6 +114,7 @@ export function SchemaControl({
           checked={checked}
           disabled={disabled}
           onChange={commit}
+          aria-label={ariaLabel}
           {...described}
         />
       );
@@ -144,6 +148,7 @@ export function SchemaControl({
             disabled={disabled}
             autoFocus={autoFocus}
             onChange={commit}
+            aria-label={ariaLabel}
             {...described}
             onBlur={(event) => {
               const next = event.currentTarget.value;
@@ -203,6 +208,7 @@ export function SchemaControl({
           spellCheck={false}
           autoComplete="off"
           onChange={commit}
+          aria-label={ariaLabel}
           {...described}
         />
       ) : (
@@ -219,6 +225,7 @@ export function SchemaControl({
             autoComplete="off"
             list={suggestions?.length ? `${id}-suggestions` : undefined}
             onChange={commit}
+            aria-label={ariaLabel}
             {...described}
           />
           {suggestions?.length ? (

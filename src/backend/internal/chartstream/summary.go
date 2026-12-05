@@ -404,7 +404,11 @@ func SummarizeLine(line any, index int, tempo *TempoMap, byteOffset, byteLength 
 			continue
 		}
 		start, startOK := secondsOfField(noteRecord, "startTime", tempo)
-		end, endOK := secondsOfField(noteRecord, "endTime", tempo)
+		noteType, typeOK := toNumber(noteRecord["type"])
+		end, endOK := start, startOK
+		if typeOK && noteType == 2 {
+			end, endOK = secondsOfField(noteRecord, "endTime", tempo)
+		}
 		lineBounds.extend(start, startOK)
 		lineBounds.extend(end, endOK)
 		visibleValue, visiblePresent := noteRecord["visibleTime"]

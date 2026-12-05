@@ -8,7 +8,7 @@
  * of what a chart document contains.
  */
 import { t } from "../../../i18n/index.ts";
-import { addBeatFraction, toBeat, type Beat } from "./timing/beat.ts";
+import { addBeatFraction, isBeat, isOrderedBeatRange, toBeat, type Beat } from "./timing/beat.ts";
 import type { EditableTrajectoryOptions } from "./trajectory/curveTrajectory.ts";
 import type { TrajectorySplitInput } from "./trajectory/trajectorySimplify.ts";
 import {
@@ -932,6 +932,39 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
 /** Read the RPE above/below flag in either boolean or numeric form. */
 export function noteIsAbove(note: { above?: unknown }): boolean {
   return Number(note.above ?? 1) === 1;
+}
+
+/** Whether a value is a dense beat tuple with no sparse array holes. */
+function isDenseBeat(value: unknown): value is Beat {
+  return (
+    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+  );
+}
+
+/**
+ * Whether a note carries a playable beat range for compilation and playback.
+ *
+ * Point notes (Tap, Flick, Drag) are anchored solely at `startTime`; Holds
+ * (`type === 2`) require an ordered `[startTime, endTime]` beat tuple range,
+ * allowing zero duration.
+ */
+export function isPlayableNoteRange(
+  note:
+    | { readonly type?: unknown; readonly startTime?: unknown; readonly endTime?: unknown }
+    | undefined,
+): boolean {
+  if (!note || typeof note !== "object") {
+    return false;
+  }
+  const startTime = note.startTime;
+  if (!isDenseBeat(startTime)) {
+    return false;
+  }
+  if (Number(note.type) === 2) {
+    const endTime = note.endTime;
+    return isDenseBeat(endTime) && isOrderedBeatRange(startTime, endTime);
+  }
+  return true;
 }
 
 /**

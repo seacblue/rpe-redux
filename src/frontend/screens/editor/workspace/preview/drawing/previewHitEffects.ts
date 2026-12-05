@@ -4,10 +4,16 @@
  * `hitParticles` readers; this module owns only the canvas pass.
  */
 import { HIT_FX_DURATION_DEFAULT, HIT_FRAME_COUNT, hitFrame } from "../../../canvas/hitFrame.ts";
-import { noteIsAbove } from "../../../../../../core/global/chart/chart.ts";
+import { isPlayableNoteRange, noteIsAbove } from "../../../../../../core/global/chart/chart.ts";
+import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
+import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import { PHIRA_HIT_FX_WIDTH_RATIO, previewNoteWidth } from "../scene/constants.ts";
 import type { PreviewFrame, PreviewSkin } from "../scene/previewTypes.ts";
-import type { SampledLineState } from "../../../../../../core/global/chart/runtime/scene.ts";
+import type {
+  LineRuntime,
+  NoteEntry,
+  SampledLineState,
+} from "../../../../../../core/global/chart/runtime/scene.ts";
 import { recentHitsInto, type Hit } from "./hitEffects.ts";
 import { hitParticleAlpha, hitParticlesInto, type HitParticle } from "./hitParticles.ts";
 
@@ -113,9 +119,104 @@ function hitEffectColor(
   return tinted ? defaultParticleColor : UNTINTED_HIT_COLOR;
 }
 
+/** True when a hit entry has invalid timing or authored range fields. */
+function hasInvalidHitEntry(entry: NoteEntry): boolean {
+  if (!entry || !entry.note || typeof entry.note !== "object" || !Number.isFinite(entry.start)) {
+    return true;
+  }
+  const isHold = Number(entry.note.type) === 2;
+  const hasAuthoredRange = isHold
+    ? entry.note.startTime !== undefined || entry.note.endTime !== undefined
+    : entry.note.startTime !== undefined;
+  if (hasAuthoredRange && !isPlayableNoteRange(entry.note)) {
+    return true;
+  }
+  return isHold && (!Number.isFinite(entry.end) || entry.end <= entry.start);
+}
+
+/** True when two hit entries refer to the same chart note by id or object identity. */
+function matchesActiveNote(existing: NoteEntry, incoming: NoteEntry): boolean {
+  const existingId = existing.note.id;
+  const incomingId = incoming.note.id;
+  if (
+    existingId !== undefined &&
+    existingId !== null &&
+    incomingId !== undefined &&
+    incomingId !== null
+  ) {
+    return existingId === incomingId;
+  }
+  return existing.note === incoming.note;
+}
+
+/** Resolve the live, non-noise, playable note entry for an in-flight hit, or `null` to evict. */
+function resolveActiveHitEntry(runtime: LineRuntime, entry: NoteEntry): NoteEntry | null {
+  if (isNoiseLine(runtime.line) || noteIsFake(entry.note) || hasInvalidHitEntry(entry)) {
+    return null;
+  }
+  const hasIndexLookup = Array.isArray(runtime.noteEntriesByIndex);
+  const hasNotesList = Array.isArray(runtime.notes);
+  if (!hasIndexLookup && !hasNotesList) {
+    return entry;
+  }
+  const positional =
+    hasIndexLookup &&
+    entry.noteIndex !== undefined &&
+    Number.isInteger(entry.noteIndex) &&
+    entry.noteIndex >= 0 &&
+    Object.hasOwn(runtime.noteEntriesByIndex, entry.noteIndex)
+      ? runtime.noteEntriesByIndex[entry.noteIndex]
+      : undefined;
+  const noteId = entry.note.id;
+  if (noteId !== undefined && noteId !== null) {
+    if (positional?.note?.id === noteId) {
+      return !noteIsFake(positional.note) && !hasInvalidHitEntry(positional) ? positional : null;
+    }
+    if (hasNotesList) {
+      for (let index = 0; index < runtime.notes.length; index += 1) {
+        if (!Object.hasOwn(runtime.notes, index)) {
+          continue;
+        }
+        const candidate = runtime.notes[index];
+        if (candidate?.note?.id === noteId) {
+          return !noteIsFake(candidate.note) && !hasInvalidHitEntry(candidate) ? candidate : null;
+        }
+      }
+    }
+    return null;
+  }
+  if (positional?.note === entry.note) {
+    return !noteIsFake(positional.note) && !hasInvalidHitEntry(positional) ? positional : null;
+  }
+  if (hasNotesList) {
+    for (let index = 0; index < runtime.notes.length; index += 1) {
+      if (!Object.hasOwn(runtime.notes, index)) {
+        continue;
+      }
+      const candidate = runtime.notes[index];
+      if (candidate?.note === entry.note) {
+        return !noteIsFake(candidate.note) && !hasInvalidHitEntry(candidate) ? candidate : null;
+      }
+    }
+  }
+  if (
+    positional &&
+    (positional.note?.id === undefined || positional.note?.id === null) &&
+    Number(positional.note?.type) === Number(entry.note.type) &&
+    positional.start === entry.start
+  ) {
+    return !noteIsFake(positional.note) && !hasInvalidHitEntry(positional) ? positional : null;
+  }
+  return null;
+}
+
 /** Draws the skin-owned hit frame and the four-square burst at each recent note hit. */
 export function drawHitEffects(surface: PreviewHitEffectSurface, frame: PreviewFrame): boolean {
-  if (surface.authoringRegionVisible || !Number.isFinite(surface.effectsSince)) {
+  if (
+    surface.authoringRegionVisible ||
+    !Number.isFinite(surface.effectsSince) ||
+    !Number.isFinite(frame.seconds)
+  ) {
     return false;
   }
   const { context, order, seconds, width, height, centerX, centerY, scaleX, scaleY } = frame;
@@ -144,25 +245,87 @@ export function drawHitEffects(surface: PreviewHitEffectSurface, frame: PreviewF
   const lifetime = Math.max(duration, 1e-6);
   const drawParticles = surface.showHitParticles !== false && surface.skin?.hideParticles !== true;
   const epoch = surface.hitEffectEpoch ?? 0;
-  for (const index of order) {
-    const runtime = frame.scene.lines[index];
-    if (!runtime) {
-      continue;
-    }
-    const hitCount = recentHitsInto(runtime, seconds, surface.effectsSince, hits, lifetime);
-    for (let hitIndex = 0; hitIndex < hitCount; hitIndex += 1) {
-      const hit = hits[hitIndex];
-      const { entry, time } = hit;
-      const key = `${epoch}:${index}:${hit.seed}:${time}`;
-      if (scratch.completedHits.has(key)) {
+  const lines = frame.scene?.lines;
+  if (Array.isArray(order) && lines) {
+    for (let orderIndex = 0; orderIndex < order.length; orderIndex += 1) {
+      if (!Object.hasOwn(order, orderIndex)) {
         continue;
       }
-      if (!scratch.activeHits.has(key)) {
-        scratch.hitStartedAt.set(key, effectTime - Math.max(0, seconds - time));
-        scratch.activeHits.set(key, {
-          lineIndex: index,
-          hit: { entry, time, seed: hit.seed },
-        });
+      const index = order[orderIndex];
+      if (
+        typeof index !== "number" ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        !Object.hasOwn(lines, index)
+      ) {
+        continue;
+      }
+      const runtime = lines[index];
+      if (!runtime || isNoiseLine(runtime.line)) {
+        continue;
+      }
+      const hitCount = recentHitsInto(runtime, seconds, surface.effectsSince, hits, lifetime);
+      const epochPrefix = `${epoch}:`;
+      for (let hitIndex = 0; hitIndex < hitCount; hitIndex += 1) {
+        const hit = hits[hitIndex];
+        const { entry, time } = hit;
+        const hitKind = Number(entry.note.type) === 2 ? "h" : "n";
+        const key = `${epoch}:${index}:${hitKind}:${hit.seed}:${time}`;
+        if (scratch.completedHits.has(key)) {
+          continue;
+        }
+        if (!scratch.activeHits.has(key)) {
+          let migratedKey: string | undefined;
+          for (const [existingKey, existing] of scratch.activeHits) {
+            if (
+              !existingKey.startsWith(epochPrefix) ||
+              existing.lineIndex !== index ||
+              existing.hit.time !== time
+            ) {
+              continue;
+            }
+            const existingKind = Number(existing.hit.entry.note.type) === 2 ? "h" : "n";
+            if (existingKind !== hitKind || !matchesActiveNote(existing.hit.entry, entry)) {
+              continue;
+            }
+            let oldKeyStillEmitted = false;
+            for (let other = 0; other < hitCount; other += 1) {
+              const candidate = hits[other];
+              const candidateKind = Number(candidate.entry.note.type) === 2 ? "h" : "n";
+              if (
+                candidateKind === existingKind &&
+                candidate.seed === existing.hit.seed &&
+                candidate.time === existing.hit.time
+              ) {
+                oldKeyStillEmitted = true;
+                break;
+              }
+            }
+            if (!oldKeyStillEmitted) {
+              migratedKey = existingKey;
+              break;
+            }
+          }
+          if (migratedKey !== undefined) {
+            const existing = scratch.activeHits.get(migratedKey)!;
+            const existingStartedAt = scratch.hitStartedAt.get(migratedKey);
+            scratch.activeHits.delete(migratedKey);
+            scratch.hitStartedAt.delete(migratedKey);
+            existing.hit.entry = entry;
+            existing.hit.seed = hit.seed;
+            scratch.activeHits.set(key, existing);
+            scratch.hitStartedAt.set(
+              key,
+              existingStartedAt ?? effectTime - Math.max(0, seconds - time),
+            );
+          } else {
+            scratch.hitStartedAt.set(key, effectTime - Math.max(0, seconds - time));
+            scratch.activeHits.set(key, {
+              lineIndex: index,
+              hit: { entry, time, seed: hit.seed },
+            });
+          }
+        }
       }
     }
   }
@@ -170,12 +333,17 @@ export function drawHitEffects(surface: PreviewHitEffectSurface, frame: PreviewF
   let active = false;
   for (const [key, activeHit] of scratch.activeHits) {
     const { lineIndex, hit } = activeHit;
-    const runtime = frame.scene.lines[lineIndex];
+    const runtime = lines && Object.hasOwn(lines, lineIndex) ? lines[lineIndex] : undefined;
     const startedAt = scratch.hitStartedAt.get(key);
-    if (!runtime || startedAt === undefined) {
+    const liveEntry =
+      runtime && startedAt !== undefined ? resolveActiveHitEntry(runtime, hit.entry) : null;
+    if (!runtime || startedAt === undefined || !liveEntry) {
       scratch.activeHits.delete(key);
+      scratch.hitStartedAt.delete(key);
+      scratch.completedHits.add(key);
       continue;
     }
+    hit.entry = liveEntry;
     const { entry, time } = hit;
     const age = Math.max(0, effectTime - startedAt);
     const effectFrame = hitFrame(age, frameCount, duration);

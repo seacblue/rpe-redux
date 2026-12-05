@@ -8,6 +8,7 @@ import {
   dockSelectionCounts,
   dockVisible,
 } from "../../../frontend/screens/editor/workspace/stage/batchControls/batchControlDock.ts";
+import { visualNoteChangeHints } from "../../../frontend/screens/editor/workspace/stage/batchControls/previewSession.ts";
 
 test("control balls are reserved for multi-selection", () => {
   const single = {
@@ -90,6 +91,7 @@ function controllerForDrag() {
       scaleForArea: () => 1,
       judgementOffset: 42,
       division: 1,
+      snapY: true,
       panelWidth: () => 100,
       panelStride: () => 100,
       noteInset: () => 0,
@@ -173,6 +175,7 @@ test("multi-line note drags convert time with the active area scale", () => {
       scaleForArea: () => 2,
       judgementOffset: 42,
       division: 1,
+      snapY: true,
       panelWidth: () => 100,
       noteInset: () => 0,
       factorForLine: () => 1,
@@ -215,34 +218,55 @@ test("multi-line note drags convert time with the active area scale", () => {
   assert.deepEqual(controller.active.result.chart.judgeLineList[0].notes[0].startTime, [-5, 0, 1]);
 });
 
-test("batch preview rebuilds coalesce within one display frame", () => {
-  const previousRequest = globalThis.requestAnimationFrame;
-  const previousCancel = globalThis.cancelAnimationFrame;
-  let scheduled;
-  let updates = 0;
+test("batch drag updates its preview on every pointer move", () => {
   const controller = Object.create(BatchControls.prototype);
-  controller.updateFrame = null;
-  controller.active = {};
+  controller.active = {
+    pointerId: 17,
+    point: { x: 10, y: 10 },
+    start: { x: 10, y: 10 },
+    bounds: { left: 0, right: 100, width: 100 },
+    canvas: { clientWidth: 100, clientHeight: 100 },
+  };
+  let updates = 0;
   controller.update = () => {
     updates += 1;
   };
-  globalThis.requestAnimationFrame = (callback) => {
-    scheduled = callback;
-    return 17;
+  controller.timeline = {
+    viewport: { point: () => ({ x: 45, y: 35 }) },
   };
-  globalThis.cancelAnimationFrame = () => {};
-  try {
-    controller.scheduleUpdate();
-    controller.scheduleUpdate();
-    assert.equal(updates, 0);
-    assert.equal(controller.updateFrame, 17);
-    scheduled(0);
-    assert.equal(updates, 1);
-    assert.equal(controller.updateFrame, null);
-  } finally {
-    globalThis.requestAnimationFrame = previousRequest;
-    globalThis.cancelAnimationFrame = previousCancel;
-  }
+
+  controller.move({
+    pointerId: 17,
+    preventDefault() {},
+  });
+
+  assert.equal(updates, 1);
+  assert.deepEqual(controller.active.point, { x: 45, y: 35 });
+});
+
+test("horizontal multi-line batch moves publish visual-only timeline hints", () => {
+  const result = {
+    multiLineSelection: new Map([
+      [2, new Set([4])],
+      [5, new Set([1, 3])],
+    ]),
+  };
+
+  assert.deepEqual(
+    visualNoteChangeHints(
+      result,
+      "note-move",
+      new Map([
+        [2, 0],
+        [5, 0],
+      ]),
+    ),
+    [
+      { lineIndex: 2, noteIndexes: [4], kind: "visual", overlapChanged: false },
+      { lineIndex: 5, noteIndexes: [1, 3], kind: "visual", overlapChanged: false },
+    ],
+  );
+  assert.deepEqual(visualNoteChangeHints(result, "note-move", new Map([[2, 1]])), []);
 });
 
 /** A controller docked on two selected notes, with a mutable viewport and element. */
@@ -266,6 +290,7 @@ function dockedController() {
     scaleForArea: () => 1,
     judgementOffset: 42,
     division: 4,
+    snapY: true,
     panelWidth: () => 200,
     panelIndex: () => 0,
     panelStride: () => 200,

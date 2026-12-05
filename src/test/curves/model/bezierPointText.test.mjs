@@ -4,10 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  formatBezierPoints,
-  parseBezierPointText,
-} from "../../../design/components/easing/bezierPointText.ts";
+import { formatBezierPoints, parseBezierPointText } from "../../../core/utils/bezierPointText.ts";
 
 test("the first four numbers of a paste become the control points", () => {
   assert.deepEqual(parseBezierPointText("0 0.753 0.389 1.3"), {

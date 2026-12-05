@@ -87,6 +87,13 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     scope: "editor",
     defaults: [{ key: "G", modifiers: ["CTRL", "SHIFT"] }],
   },
+  {
+    id: "view.showLineInfo",
+    category: SHORTCUT_CATEGORIES.editorPlayback.id,
+    title: "shortcuts.editor.showLineInfo",
+    scope: "editor",
+    defaults: [{ key: "TAB" }],
+  },
 ];
 /** Editor shortcuts that change a live editing mode. */
 const interactionShortcuts: readonly EditorShortcutDefinition[] = [
@@ -95,8 +102,17 @@ const interactionShortcuts: readonly EditorShortcutDefinition[] = [
     category: SHORTCUT_CATEGORIES.editorEditing.id,
     title: "shortcuts.editor.toggleSnapX",
     scope: "editor",
-    // RPE binds its global time-snap toggle here; a fresh install leaves it
-    // unbound and toggles snapping from the timeline controls.
+    // A fresh install leaves this unbound and toggles horizontal snapping from
+    // the timeline control beside the X-axis grid field.
+    defaults: [],
+  },
+  {
+    id: "timeline.toggleSnapY",
+    category: SHORTCUT_CATEGORIES.editorEditing.id,
+    title: "shortcuts.editor.toggleSnapY",
+    scope: "editor",
+    // A fresh install leaves this unbound and toggles beat-time snapping from
+    // the timeline control beside the beat-division field.
     defaults: [],
   },
 ];
@@ -241,20 +257,21 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     scope: "editor",
     defaults: [{ key: "WHEELDOWN", modifiers: ["ALT", "SHIFT"] }],
   },
-];
-/** Editor shortcuts without default keys but available for custom binding. */
-const lineInfoShortcuts: readonly EditorShortcutDefinition[] = [
   {
-    id: "view.showLineInfo",
-    category: SHORTCUT_CATEGORIES.editorPlayback.id,
-    title: "shortcuts.editor.showLineInfo",
+    id: TIMELINE_WHEEL_SHORTCUT_IDS.multiLineLeft,
+    category: SHORTCUT_CATEGORIES.editorNavigation.id,
+    title: "shortcuts.editor.multiLineScrollLeft",
     scope: "editor",
-    // Line information remains available through a custom binding; Tab stays
-    // free for focus traversal.
-    defaults: [],
+    defaults: [{ key: "WHEELUP", modifiers: ["CTRL", "SHIFT"] }],
+  },
+  {
+    id: TIMELINE_WHEEL_SHORTCUT_IDS.multiLineRight,
+    category: SHORTCUT_CATEGORIES.editorNavigation.id,
+    title: "shortcuts.editor.multiLineScrollRight",
+    scope: "editor",
+    defaults: [{ key: "WHEELDOWN", modifiers: ["CTRL", "SHIFT"] }],
   },
 ];
-
 /** The editor's categories, in the order the settings page lists them. */
 const EDITOR_CATEGORIES: readonly ShortcutCategory[] = [
   SHORTCUT_CATEGORIES.editorEditing,
@@ -296,7 +313,6 @@ export const EDITOR_SHORTCUTS: readonly EditorShortcutDefinition[] = [
   ...playbackShortcuts,
   ...viewShortcuts,
   ...interactionShortcuts,
-  ...lineInfoShortcuts,
   ...multiLineShortcuts,
 ];
 const EDITOR_SHORTCUT_IDS = new Set(EDITOR_SHORTCUTS.map((shortcut) => shortcut.id));

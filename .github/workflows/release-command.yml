@@ -1,0 +1,92 @@
+name: Release command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: release-command
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only repository owners, members, and collaborators may publish releases.
+    if: >-
+      github.event.issue.pull_request == null &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+      (startsWith(github.event.comment.body, '/release ') || startsWith(github.event.comment.body, '@github-actions release '))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Parse and validate command
+        id: command
+        env:
+          COMMENT: ${{ github.event.comment.body }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command="${COMMENT%%$'\n'*}"
+          if [[ "$command" == @github-actions\ release\ * ]]; then
+            command="/${command#@github-actions }"
+          fi
+          if [[ ! "$command" =~ ^/release[[:space:]]+v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)([[:space:]]+--changelog[=[:space:]]+([^[:space:]]+))?[[:space:]]*$ ]]; then
+            echo "Usage: /release <version> [--changelog path/to/notes.md]" >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          notes="${BASH_REMATCH[4]:-CHANGELOG.md}"
+          if [[ "$notes" == /* || "$notes" == *..* || "$notes" == *\\* || "$notes" != *.md ]]; then
+            echo "The changelog path must be a repository-relative Markdown file." >&2
+            exit 1
+          fi
+          if [[ ! -f "$notes" ]]; then
+            echo "Changelog file not found: $notes" >&2
+            exit 1
+          fi
+          printf 'version=%s\nnotes=%s\n' "$version" "$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release branch
+        env:
+          VERSION: ${{ steps.command.outputs.version }}
+          NOTES: ${{ steps.command.outputs.notes }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -- "$NOTES" CHANGELOG.md
+          find .changeset -type f -name '*.md' ! -name README.md -delete
+          npm ci
+          node scripts/prepareRelease.mjs --version "$VERSION" --allow-empty --offline
+          node scripts/checkChangelog.mjs "$VERSION"
+          branch="bot/release-${VERSION}-${{ github.event.issue.number }}"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit -m "chore(release): prepare $VERSION" -m "Prepared by release command from issue #${{ github.event.issue.number }}."
+          git push --force-with-lease origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_ENV"
+
+      - name: Start desktop release workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.command.outputs.version }}
+        shell: bash
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f version="$VERSION"
+
+      - name: Report release workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.command.outputs.version }}
+        shell: bash
+        run: gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" --body "Release command accepted for **$VERSION**. The desktop build workflow has been started from \\`$branch\\`."

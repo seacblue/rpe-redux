@@ -133,16 +133,18 @@ export function createEditorFrameRunner(options: FrameRunnerOptions): (timestamp
       const seconds = clock.seconds(timestamp);
       const contentRefreshRate = options.contentRefreshRate();
       const audioSeconds = options.readouts.audio.time;
-      // Expensive inspector and HUD work runs at its own lower cadence; the
-      // transport follows the same sampled time on every frame.
-      const refreshHud = state.dirty || timestamp - state.lastHudPaint >= 1000 / 12;
+      // Clear dirty before drawing so a paint-time invalidation (such as a
+      // budgeted scene compile that needs another slice) survives for the next frame.
+      const wasDirty = state.dirty;
+      state.dirty = false;
+      const refreshHud = wasDirty || timestamp - state.lastHudPaint >= 1000 / 12;
       const beat = drawing.draw(
         timestamp,
         seconds,
         current.session,
         current.tempo,
         refreshHud,
-        state.dirty,
+        wasDirty,
         contentRefreshRate,
       );
       drawMs = performance.now() - start;
@@ -157,7 +159,6 @@ export function createEditorFrameRunner(options: FrameRunnerOptions): (timestamp
       phaseStarted = performance.now();
       readouts.performance(timestamp, start, state, contentRefreshRate);
       performanceMs = performance.now() - phaseStarted;
-      state.dirty = false;
       if (clock.playing()) {
         options.metrics.record(timestamp, performance.now() - start, seconds);
       }

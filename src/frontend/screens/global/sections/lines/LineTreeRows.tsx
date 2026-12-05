@@ -12,6 +12,7 @@ import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
 import type { Chart, JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { lineDisplayName, lineNameLabel } from "../../../editor/workspace/lineLabels.ts";
+import { lineCardNoteCount } from "./lineTreeModel.ts";
 
 export interface LineRowProps {
   line: JudgeLine;
@@ -96,7 +97,7 @@ export const LineCard = memo(
     onPointerDown,
     onSelect,
   }: LineCardProps) {
-    const notes = line.numOfNotes ?? line.notes?.length ?? 0;
+    const notes = lineCardNoteCount(chart, line, index);
     return (
       <Button
         type="button"

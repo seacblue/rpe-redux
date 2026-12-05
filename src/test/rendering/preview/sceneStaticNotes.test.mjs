@@ -10,7 +10,8 @@ import {
   createLine,
   createNote,
 } from "../../../core/global/chart/chart.ts";
-import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
+import { NOISE_LINE_FIELD } from "../../../core/global/chart/noise/noiseLineSettings.ts";
+import { LineRuntime, SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { NoteVisibilityDirectory } from "../../../core/global/chart/runtime/noteVisibility.ts";
 import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
@@ -597,5 +598,201 @@ test("negative and zero note speeds keep their safe branches", () => {
     result.map((entry) => entry.noteIndex),
     [1],
     "negative speed uses its magnitude and expired spatial candidates are removed by time",
+  );
+});
+
+const [eq, is] = [assert.deepEqual, assert.equal];
+const tempoAt = (bpm = 60) => new TempoMap([{ bpm, startTime: [0, 0, 1] }]);
+const noteIdx = (rt) => rt.notes.map((e) => e.noteIndex);
+const patchX = (l, x) => ({
+  ...l,
+  eventLayers: [{ ...l.eventLayers[0], moveXEvents: [createEvent(x, x, 0, 5)] }],
+});
+const chartOf = (judgeLineList) => ({ ...createChart(), judgeLineList });
+const compileNew = (ls, t, s = new SceneRuntime()) => (s.compile(chartOf(ls), t), s);
+const mkHint = (lineIndex, noteIndexes, kind = "visual", overlapChanged = false) => ({
+  lineIndex,
+  noteIndexes,
+  kind,
+  overlapChanged,
+});
+const vHint = mkHint(0, [0]);
+const atB = (n, s, e = s, x) => ({ ...n, startTime: fromNumber(s), endTime: fromNumber(e), ...x });
+const wN = (l, notes) => ({ ...l, notes });
+const v2Noise = () => {
+  const [s, e, pt] = [fromNumber(0), fromNumber(16), (v) => ({ x: v, y: v })];
+  const area = { bottomLeft: pt(-0.5), topRight: pt(0.5), appearTime: s, disappearTime: e };
+  return {
+    version: 2,
+    invert: false,
+    area: { ...area, activeIntervals: [{ startTime: s, endTime: e }] },
+  };
+};
+
+test("non-Hold inverted and stale endTime compile as point notes without mutating raw JSON", () => {
+  const tempo = tempoAt();
+  const mk = (type, s, e) => ({ ...createNote(type, s, 0), endTime: fromNumber(e) });
+  const [tap, flick, drag] = [mk(1, 4, 2), mk(3, 5, 9), mk(4, 6, 1)];
+  const line = wN(createLine("PointNotes"), [tap, flick]);
+  const rt = new LineRuntime(line, tempo);
+  const pt = (e) => eq([e.end, e.endFloor, e.tail], [e.start, e.startFloor, e.floor]);
+  is(rt.notes.length, 2);
+  rt.notes.forEach(pt);
+  eq([tap.endTime[0], flick.endTime[0], rt.visibleNotes(5.5, rt.state(5.5), 1000)], [2, 9, []]);
+  rt.extendNotes(wN(line, [tap, flick, drag]));
+  eq([rt.notes.length, drag.endTime], [3, [1, 0, 1]]);
+  pt(rt.notes[2]);
+  const rebuilt = rt.withLine(wN(line, [drag]));
+  is(rebuilt.notes.length, 1);
+  pt(rebuilt.notes[0]);
+});
+
+test("reversed Holds are omitted while zero-length Holds stay compiled across all paths", () => {
+  const tempo = tempoAt();
+  const rev = (s, e) => ({ ...createNote(2, s, 0, s), endTime: fromNumber(e) });
+  const [r1, z1, r2, z2] = [rev(6, 3), createNote(2, 4, 0, 4), rev(9, 7), createNote(2, 8, 0, 8)];
+  const line = wN(createLine("Holds"), [r1, z1]);
+  const rt = new LineRuntime(line, tempo);
+  eq(noteIdx(rt), [1]);
+  rt.extendNotes(wN(line, [r1, z1, r2, z2]));
+  eq([noteIdx(rt), noteIdx(rt.withLine(wN(line, [r2, z2])))], [[1, 3], [1]]);
+});
+
+test("valid v2 noise lines suppress notes across LineRuntime and SceneRuntime while v1 keeps them", () => {
+  const tempo = tempoAt();
+  const [tap, hold] = [createNote(1, 2, 0), createNote(2, 3, 0, 5)];
+  const plain = wN(createLine("Plain"), [tap, hold]);
+  const noise = { ...plain, [NOISE_LINE_FIELD]: v2Noise() };
+  const noiseRt = new LineRuntime(noise, tempo);
+  const bad = (cfg) => new LineRuntime({ ...plain, [NOISE_LINE_FIELD]: cfg }, tempo).notes.length;
+  eq([noiseRt.notes.length, noiseRt.hitTimes.length, noiseRt.noteEntriesByIndex.length], [0, 0, 0]);
+  eq([bad({ version: 2, invert: "bad" }), bad({ version: 1 })], [2, 2]);
+  const mutRt = new LineRuntime(plain, tempo);
+  const [rev0, ext] = [mutRt.notesRevision, [tap, hold, createNote(1, 6, 0)]];
+  mutRt.extendNotes(wN(noise, ext));
+  eq([mutRt.notes.length, mutRt.notesRevision > rev0], [0, true]);
+  const rev1 = mutRt.notesRevision;
+  mutRt.extendNotes(wN(plain, ext));
+  eq([mutRt.notes.length, mutRt.notesRevision > rev1], [3, true]);
+  eq([mutRt.withLine(noise, vHint).notes.length, mutRt.withEventLine(wN(noise, ext))], [0, null]);
+  const noiseEv = noiseRt.withEventLine(patchX(noise, 10));
+  assert.ok(noiseEv && noiseEv.notesRevision === noiseRt.notesRevision);
+  const scene = compileNew([plain], tempo);
+  const prevOrder = scene.order;
+  eq(scene.noteOrder, [0]);
+  scene.compile(chartOf([noise]), tempo, undefined, [0]);
+  eq([scene.lines[0].notes.length, scene.noteOrder, scene.order !== prevOrder], [0, [], true]);
+});
+
+test("stringified Hold type '2' matches numeric Hold visibility, bucketing, and noteState", () => {
+  const t = tempoAt(120);
+  const yC = [0, 1000].map((x) => ({ x, y: 0.5 }));
+  const spd = [{ speedEvents: [createEvent(10, 10, 0, 100)] }];
+  const mk = (isCover, type, useY) => ({
+    ...createLine(`H-${isCover}-${String(type)}`),
+    isCover,
+    eventLayers: spd,
+    ...(useY && { yControl: yC }),
+    notes: [{ ...createNote(2, 1, 0, 3), type, speed: 1, yOffset: 0 }],
+  });
+  const check = (isCover, sec, useY) => {
+    const strRt = new LineRuntime(mk(isCover, "2", useY), t);
+    const numRt = new LineRuntime(mk(isCover, 2, useY), t);
+    const [normal, holds, st] = [[], [], strRt.state(sec)];
+    strRt.visibleNotes(sec, st, 1600, normal, holds);
+    const sampled = strRt.noteState(strRt.notes[0], st, sec);
+    eq([normal.length, holds.map((e) => e.noteIndex)], [0, [0]]);
+    eq(sampled, numRt.noteState(numRt.notes[0], numRt.state(sec), sec));
+    return sampled;
+  };
+  const mid = check(1, 1.0, false);
+  eq([mid.showHead, mid.y, mid.tail > 0], [false, 0, true]);
+  check(0, 0.25, true);
+});
+
+test("noteOnly transitions between 0 and >0 compiled notes invalidate cached paused floor across topologies", () => {
+  const tempo = tempoAt();
+  const spd = [{ speedEvents: [createEvent(10, 10, 0, 16)] }];
+  const wS = (n, f = -1, ns = []) => ({ ...createLine(n), father: f, eventLayers: spd, notes: ns });
+  const empty = wS("Empty");
+  const withTap = wN(empty, [createNote(1, 5, 0)]);
+  const sA = compileNew([empty], tempo);
+  const stA = sA.sampleInto(2, [], false);
+  is(stA[0].floor, 0);
+  sA.compile(chartOf([withTap]), tempo, undefined, [0]);
+  const coldA = compileNew([withTap], tempo).sampleInto(2, [], false)[0].floor;
+  eq([sA.sampleInto(2, stA, false)[0].floor, stA[0].floor], [2400, coldA]);
+  sA.compile(chartOf([empty]), tempo, undefined, [0]);
+  is(sA.sampleInto(2, stA, false)[0].floor, 0);
+  const parent = patchX(createLine("P"), 50);
+  const childBad = wS("Child", 0, [{ ...createNote(2, 5, 0, 5), endTime: fromNumber(2) }]);
+  const sB = compileNew([parent, childBad], tempo);
+  const stB = sB.sampleInto(2, [], false);
+  eq([stB[1].x, stB[1].floor], [50, 0]);
+  sB.compile(chartOf([parent, wN(childBad, [createNote(2, 5, 0, 6)])]), tempo, undefined, [1]);
+  sB.sampleInto(2, stB, false);
+  eq([stB[1].x, stB[1].floor], [50, 2400]);
+  const [cyc0, cyc1] = [wS("C0", 1), wS("C1", 0)];
+  const sC = compileNew([cyc0, cyc1], tempo);
+  const stC = sC.sampleInto(2, [], false);
+  const samp = () => sC.sampler(2, [], new Uint8Array(2), false)(0).floor;
+  eq([stC[0].floor, samp()], [0, 0]);
+  sC.compile(chartOf([wN(cyc0, [createNote(1, 5, 0)]), cyc1]), tempo, undefined, [0]);
+  eq([sC.sampleInto(2, stC, false)[0].floor, samp()], [2400, 2400]);
+});
+
+test("SceneRuntime and LineRuntime validate visual hints across deferred compiles, sparse beats, and type changes", () => {
+  const tempo = tempoAt();
+  const mk15 = (fn) => Array.from({ length: 15 }, (_, i) => wN(createLine(`L${i}`), fn(i)));
+  const h14 = [mkHint(14, [0])];
+  const c12 = (s, ls, i, h) => s.compile(chartOf(ls), tempo, undefined, i, h, { maxLines: 12 });
+  const x14 = (ls, x) =>
+    ls.map((l, i) =>
+      i === 14 ? wN(l, [{ ...l.notes[0], positionX: x }, ...l.notes.slice(1)]) : l,
+    );
+  const base = mk15(() => [createNote(1, 1, 0), createNote(1, 2, 0)]);
+  const s1 = compileNew(base, tempo);
+  const shift = base.map((l) => wN(l, [atB(l.notes[0], 5), atB(l.notes[1], 6, 6, { isFake: 1 })]));
+  c12(s1, shift);
+  c12(s1, x14(shift, 99), [14], h14);
+  const n14 = s1.lines[14].notes;
+  eq([s1.hasDeferredCompile, n14[0].start, n14[1].start, n14[1].note.isFake], [false, 5, 6, 1]);
+  const holds = mk15(() => [createNote(2, 2, 0, 4)]);
+  const s2 = compileNew(holds, tempo);
+  const revH = holds.map((l, i) => wN(l, [atB(l.notes[0], i === 14 ? 6 : 5, i === 14 ? 2 : 7)]));
+  c12(s2, revH);
+  c12(s2, x14(revH, 50), [14], h14);
+  eq([s2.hasDeferredCompile, s2.lines[14].notes.length], [false, 0]);
+  const line = wN(createLine("DupHints"), [createNote(1, 1, 0), createNote(1, 2, 0)]);
+  const s3 = compileNew([line], tempo);
+  const mv = wN(line, [atB(line.notes[0], 4), { ...line.notes[1], positionX: 12 }]);
+  const dupH = [undefined, mkHint(0, [0], "timing", true), mkHint(0, [1])];
+  s3.compile(chartOf([mv]), tempo, undefined, [0.5], dupH);
+  is(s3.lines[0].notes[0].start, 4);
+  const v0 = { ...mv.notes[0], isFake: 1 };
+  const v1 = { ...mv.notes[1], positionX: 77 };
+  const vis = wN(mv, [v0, v1]);
+  s3.compile(chartOf([vis]), tempo, undefined, [0], [vHint, mkHint(0, [1])]);
+  eq([s3.lines[0].notes[0].note.isFake, s3.lines[0].notes[1].note.positionX], [1, 77]);
+  is(s3.lines[0].withLine(wN(vis, [atB(v0, 9), v1]), vHint).notes[0].start, 9);
+  // Sparse beat tuples with visual hints fall back safely without throwing (`dense <-> sparse`).
+  const sparseBeat = Object.assign(new Array(3), { 0: 1, 2: 1 });
+  const denseL = wN(createLine("Sp"), [createNote(1, 1, 0)]);
+  const sparseL = wN(denseL, [{ ...denseL.notes[0], startTime: sparseBeat }]);
+  const rtSp = new LineRuntime(denseL, tempo).withLine(sparseL, vHint);
+  eq([rtSp.notes.length, rtSp.withLine(denseL, vHint).notes.length], [0, 1]);
+  // Non-monotone speed line `"2" -> 2` Hold with visual hint rebuilds visibility so Hold stays visible.
+  const nonMono = {
+    ...createLine("NonMono"),
+    isCover: 0,
+    eventLayers: [{ speedEvents: [createEvent(100, 100, 0, 2), createEvent(-100, -100, 2, 4)] }],
+    notes: [{ ...createNote(2, 0, 0, 4), type: "2", speed: 1, yOffset: 0 }],
+  };
+  const rtStr = new LineRuntime(nonMono, tempoAt(120));
+  const nextNM = wN(nonMono, [{ ...nonMono.notes[0], type: 2, positionX: 50 }]);
+  const rtNum = rtStr.withLine(nextNM, vHint);
+  eq(
+    [rtNum.visibility !== rtStr.visibility, rtNum.visibleNotes(1, rtNum.state(1), 1600).length],
+    [true, 1],
   );
 });

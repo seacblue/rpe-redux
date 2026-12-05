@@ -8,6 +8,7 @@ import {
   selectNotesInRectangle,
 } from "../../../core/edit/timeline/selection.ts";
 import { beatValue } from "../../../core/global/chart/timing/beat.ts";
+import { visibleSelectionLines } from "../../../frontend/screens/editor/workspace/timeline/selection/rectangleSelection.ts";
 
 function rectangle() {
   return { left: -10, right: 10, bottom: 0, top: 0.5 };
@@ -111,6 +112,25 @@ test("multi-line replace marquee only queries the visible panel lines", () => {
   );
   assert.deepEqual(queried, [1]);
   assert.deepEqual([...session.multiLineSelection.keys()], [1]);
+});
+
+test("merged multi-line marquee queries every target line in its single panel", () => {
+  const chart = createChart();
+  chart.judgeLineList = [createLine("line 0"), createLine("line 1"), createLine("line 2")];
+  const session = new EditorSession(chart);
+  session.multiLineEnabled = true;
+  session.multiLineMode = "notes";
+  session.multiLineIndices = [0, 1, 2];
+  session.multiLineMerge = true;
+
+  assert.deepEqual(
+    visibleSelectionLines(
+      { getSession: () => session, viewport: { visiblePanelRange: () => [0, 0] } },
+      "notes",
+      800,
+    ),
+    [0, 1, 2],
+  );
 });
 
 test("replace event marquee remembers its last hit", () => {

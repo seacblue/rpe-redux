@@ -31,9 +31,15 @@ import {
 import {
   checkedNotes,
   isTimelineNoteRenderable,
+  readTimelineBeatValue,
+  timelineNoteRenderRangeInto,
   timelineRenderRange,
+  type TimelineRenderRange,
 } from "../../../../../../core/edit/timeline/model.ts";
-import { refreshNoteIndex } from "../../../../../../core/edit/timeline/noteIndex.ts";
+import {
+  denseNoteArray,
+  refreshNoteIndex,
+} from "../../../../../../core/edit/timeline/noteIndex.ts";
 import type {
   NoteIndex,
   TimelineNote,
@@ -86,13 +92,51 @@ export interface TimelineNoteRenderData {
   readonly invalid: boolean;
 }
 
+/**
+ * Non-overlapping sentinel for sparse holes and malformed notes so consumers
+ * that range-filter prepared render data (such as offscreen cues) skip them
+ * under every finite viewport without throwing or painting phantom markers.
+ */
 const INVALID_NOTE_RENDER_DATA: TimelineNoteRenderData = Object.freeze({
-  start: 0,
-  end: 0,
+  start: Number.NEGATIVE_INFINITY,
+  end: Number.NEGATIVE_INFINITY,
   startSeconds: 0,
   endSeconds: 0,
   invalid: true,
 });
+
+/** Frozen Hold sentinel used to mask holes and invalid slots during overlap sweeps. */
+const OVERLAP_SKIP_NOTE = Object.freeze({ type: 2 }) as unknown as TimelineNote;
+
+/**
+ * Replace sparse holes, nullish entries, and malformed non-Hold slots with a
+ * dense Hold skip sentinel so `overlappingNoteRanks` preserves original indices
+ * without throwing or leaking `Array.prototype` properties.
+ */
+function sanitizeOverlapNotes(notes: readonly TimelineNote[]): readonly TimelineNote[] {
+  let sanitized: TimelineNote[] | undefined;
+  for (let index = 0; index < notes.length; index += 1) {
+    const note = Object.hasOwn(notes, index) ? notes[index] : undefined;
+    let valid = false;
+    if (note && typeof note === "object") {
+      valid =
+        Number(note.type) === 2 ||
+        (readTimelineBeatValue(note.startTime) !== null && Number.isFinite(note.positionX));
+    }
+    if (!valid) {
+      if (!sanitized) {
+        sanitized = new Array<TimelineNote>(notes.length);
+        for (let copy = 0; copy < index; copy += 1) {
+          sanitized[copy] = notes[copy];
+        }
+      }
+      sanitized[index] = OVERLAP_SKIP_NOTE;
+    } else if (sanitized) {
+      sanitized[index] = note!;
+    }
+  }
+  return sanitized ?? notes;
+}
 
 /** Stable source for a missing event track, so its cache identity never churns. */
 const NO_EVENTS: readonly JudgeLineEvent[] = [];
@@ -148,6 +192,11 @@ interface NoteBeatBounds {
   readonly end: number;
 }
 
+interface CachedNoteBeatBounds {
+  readonly bounds: NoteBeatBounds;
+  readonly empty: boolean;
+}
+
 interface CanvasLayerState {
   readonly key: string;
   readonly width: number;
@@ -177,7 +226,7 @@ export class TimelineCache {
   /** Aliases visual-only copy-on-write arrays to their unchanged timing data. */
   private noteOverlapAliases = new WeakMap<readonly TimelineNote[], readonly TimelineNote[]>();
   /** Conservative beat bounds let merged multi-line painting skip off-screen lines. */
-  private noteBeatBoundsCache = new WeakMap<readonly TimelineNote[], NoteBeatBounds>();
+  private noteBeatBoundsCache = new WeakMap<readonly TimelineNote[], CachedNoteBeatBounds>();
   private noteBeatBoundsAliases = new WeakMap<readonly TimelineNote[], readonly TimelineNote[]>();
   /** Whether each immutable note array can use the linear paint partition. */
   private notePaintOrderFastPaths = new WeakMap<readonly TimelineNote[], boolean>();
@@ -337,7 +386,7 @@ export class TimelineCache {
       if (!hint.overlapChanged) {
         this.noteOverlapAliases.set(notes, previous.notes);
       }
-      previous.index.replaceItemsPreservingRanges(notes);
+      previous.index.replaceItemsPreservingRanges(denseNoteArray(notes));
       previous.notes = notes;
       this.noteQueries.delete(lineIndex);
       if (timingProbe) {
@@ -350,10 +399,11 @@ export class TimelineCache {
       }
       return previous;
     }
+    const previousNotes = previous?.notes;
     const previousRebuilds = previous?.index.rebuildCount ?? 0;
     const previousIncrementalUpdates = previous?.index.incrementalUpdateCount ?? 0;
     refreshNoteIndex(this.noteIndexes, lineIndex, notes);
-    if (previous?.notes !== notes) {
+    if (previousNotes !== notes) {
       this.noteQueries.delete(lineIndex);
     }
     const current = this.noteIndexes.get(lineIndex);
@@ -381,8 +431,8 @@ export class TimelineCache {
     return this.noteIndexes.get(lineIndex);
   }
 
-  /** Return conservative beat bounds for one immutable note array. */
-  noteBeatBounds(notes: readonly TimelineNote[]): NoteBeatBounds {
+  /** Compute and cache conservative beat bounds plus emptiness for one immutable note array. */
+  private noteBeatBoundsEntry(notes: readonly TimelineNote[]): CachedNoteBeatBounds {
     const cached = this.noteBeatBoundsCache.get(notes);
     if (cached) {
       return cached;
@@ -395,30 +445,60 @@ export class TimelineCache {
     }
     let start = Number.POSITIVE_INFINITY;
     let end = Number.NEGATIVE_INFINITY;
-    for (const note of notes) {
-      const noteStart = beatValue(note.startTime);
-      const noteEnd = beatValue(note.endTime);
-      if (!Number.isFinite(noteStart) || !Number.isFinite(noteEnd)) {
-        const unbounded = { start: Number.NEGATIVE_INFINITY, end: Number.POSITIVE_INFINITY };
-        this.noteBeatBoundsCache.set(notes, unbounded);
-        return unbounded;
+    let hasBounds = false;
+    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+      if (!Object.hasOwn(notes, noteIndex)) {
+        continue;
       }
-      start = Math.min(start, noteStart, noteEnd);
-      end = Math.max(end, noteStart, noteEnd);
+      const note = notes[noteIndex];
+      if (!note || typeof note !== "object") {
+        continue;
+      }
+      const noteStart = readTimelineBeatValue(note.startTime);
+      if (noteStart === null) {
+        continue;
+      }
+      let noteEnd = noteStart;
+      if (Number(note.type) === 2) {
+        const rawEnd = readTimelineBeatValue(note.endTime);
+        if (rawEnd === null) {
+          continue;
+        }
+        if (rawEnd > noteStart) {
+          noteEnd = rawEnd;
+        }
+      }
+      hasBounds = true;
+      if (noteStart < start) {
+        start = noteStart;
+      }
+      if (noteEnd > end) {
+        end = noteEnd;
+      }
     }
-    const bounds = notes.length ? { start, end } : { start: 0, end: 0 };
-    this.noteBeatBoundsCache.set(notes, bounds);
-    return bounds;
+    const entry: CachedNoteBeatBounds = hasBounds
+      ? { bounds: { start, end }, empty: false }
+      : { bounds: { start: 0, end: 0 }, empty: true };
+    this.noteBeatBoundsCache.set(notes, entry);
+    return entry;
+  }
+
+  /** Return conservative beat bounds for one immutable note array. */
+  noteBeatBounds(notes: readonly TimelineNote[]): NoteBeatBounds {
+    return this.noteBeatBoundsEntry(notes).bounds;
   }
 
   /** Report whether one line can contribute a note to the visible beat range. */
   hasNotesInBeatRange(lineIndex: number, bottom: number, top: number): boolean {
+    if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
+      return false;
+    }
     const notes = this.noteIndexes.get(lineIndex)?.notes;
     if (!notes?.length) {
       return false;
     }
-    const bounds = this.noteBeatBounds(notes);
-    return bounds.end >= bottom && bounds.start <= top;
+    const entry = this.noteBeatBoundsEntry(notes);
+    return !entry.empty && entry.bounds.end >= bottom && entry.bounds.start <= top;
   }
 
   /**
@@ -435,38 +515,85 @@ export class TimelineCache {
     top: number,
     contentRevision?: number,
   ): NoteLineRangeQuery {
-    const sourceLines = chart.judgeLineList ?? [];
+    if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
+      let generation = this.noteLineRangeGeneration + 1;
+      if (generation > 0xffffffff) {
+        this.noteLineRangeMarks.fill(0);
+        generation = 1;
+      }
+      this.noteLineRangeGeneration = generation;
+      this.noteLineRangeIndices.length = 0;
+      return {
+        marks: this.noteLineRangeMarks,
+        generation,
+        indices: this.noteLineRangeIndices,
+      };
+    }
+    const sourceLines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : [];
     const cached = this.noteLineRangeIndex;
     const revisionChanged =
       contentRevision === undefined || cached?.contentRevision !== contentRevision;
     const cachedSources = cached?.sources;
-    const sourcesChanged =
-      cachedSources === undefined ||
-      cachedSources.length !== sourceLines.length ||
-      (revisionChanged &&
-        sourceLines.some((line, index) => cachedSources[index] !== (line?.notes ?? NO_NOTES)));
+    let sourcesChanged = cachedSources === undefined || cachedSources.length !== sourceLines.length;
+    if (!sourcesChanged && revisionChanged && cachedSources) {
+      for (let index = 0; index < sourceLines.length; index += 1) {
+        const line = Object.hasOwn(sourceLines, index) ? sourceLines[index] : undefined;
+        const rawNotes = line?.notes;
+        const source = Array.isArray(rawNotes) ? rawNotes : NO_NOTES;
+        if (cachedSources[index] !== source) {
+          sourcesChanged = true;
+          break;
+        }
+      }
+    }
     if (cached?.chart !== chart || cached.lines !== sourceLines || sourcesChanged) {
       const sources = new Array<readonly JudgeLineNote[]>(sourceLines.length);
       const entries = new Array<NoteLineRangeEntry | undefined>(sourceLines.length);
+      const indexedEntries: NoteLineRangeEntry[] = [];
+      let rangeChanged =
+        cached === undefined ||
+        cachedSources === undefined ||
+        cachedSources.length !== sourceLines.length;
       for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
-        const source = sourceLines[lineIndex]?.notes ?? NO_NOTES;
+        const line = Object.hasOwn(sourceLines, lineIndex) ? sourceLines[lineIndex] : undefined;
+        const rawNotes = line?.notes;
+        const source = Array.isArray(rawNotes) ? rawNotes : NO_NOTES;
         sources[lineIndex] = source;
+        let rangeEntry: NoteLineRangeEntry | undefined;
         if (cachedSources?.[lineIndex] === source) {
-          entries[lineIndex] = cached?.entries[lineIndex];
-          continue;
+          rangeEntry = cached?.entries[lineIndex];
+        } else {
+          const hint = this.noteChangeHints.find((entry) => entry.lineIndex === lineIndex);
+          if (
+            hint?.kind === "visual" &&
+            cached?.entries[lineIndex] !== undefined &&
+            cachedSources?.[lineIndex]?.length === source.length
+          ) {
+            // X-only note changes preserve beat bounds, so the cross-line interval index
+            // remains valid even though the chart carries a fresh note array.
+            rangeEntry = cached.entries[lineIndex];
+          } else {
+            rangeChanged = true;
+            const noteIndex = this.refreshNotes(lineIndex, source);
+            const notes = noteIndex?.notes;
+            if (notes?.length) {
+              const entry = this.noteBeatBoundsEntry(notes);
+              if (!entry.empty) {
+                rangeEntry = { lineIndex, start: entry.bounds.start, end: entry.bounds.end };
+              }
+            }
+          }
         }
-        const noteIndex = this.refreshNotes(lineIndex, source);
-        const notes = noteIndex?.notes;
-        if (notes?.length) {
-          const bounds = this.noteBeatBounds(notes);
-          entries[lineIndex] = { lineIndex, start: bounds.start, end: bounds.end };
+        entries[lineIndex] = rangeEntry;
+        if (rangeEntry !== undefined) {
+          indexedEntries.push(rangeEntry);
         }
       }
       const rangeIndex =
-        cached && !sourcesChanged
+        cached && !rangeChanged
           ? cached.index
           : new IntervalIndex(
-              entries.filter((entry): entry is NoteLineRangeEntry => entry !== undefined),
+              indexedEntries,
               (entry) => entry.start,
               (entry) => entry.end,
             );
@@ -505,13 +632,32 @@ export class TimelineCache {
     bottom: number,
     top: number,
   ): readonly IntervalEntry<TimelineNote>[] {
+    if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
+      return [];
+    }
     const noteIndex = this.noteIndexes.get(lineIndex);
     if (!noteIndex) {
       return [];
     }
     const entries = this.noteSelectionQueryBuffers.get(lineIndex) ?? [];
     this.noteSelectionQueryBuffers.set(lineIndex, entries);
-    return noteIndex.index.queryInto(bottom, top, entries);
+    noteIndex.index.queryInto(bottom, top, entries);
+    if (!Number.isFinite(bottom) || !Number.isFinite(top)) {
+      let write = 0;
+      for (let read = 0; read < entries.length; read += 1) {
+        const entry = entries[read];
+        if (
+          Number.isFinite(entry.start) &&
+          Number.isFinite(entry.end) &&
+          isTimelineNoteRenderable(entry.item)
+        ) {
+          entries[write] = entry;
+          write += 1;
+        }
+      }
+      entries.length = write;
+    }
+    return entries;
   }
 
   /**
@@ -532,7 +678,8 @@ export class TimelineCache {
       this.noteOverlaps.set(notes, aliased);
       return aliased.ranks;
     }
-    const ranks = overlappingNoteRanks(notes, threshold);
+    const overlapInput = threshold > 0 && notes.length >= 2 ? sanitizeOverlapNotes(notes) : notes;
+    const ranks = overlappingNoteRanks(overlapInput, threshold);
     this.noteOverlaps.set(notes, { threshold, ranks });
     return ranks;
   }
@@ -551,9 +698,16 @@ export class TimelineCache {
     }
     let previousStart = Number.NEGATIVE_INFINITY;
     let ordered = true;
-    for (const note of notes) {
-      const start = beatValue(note.startTime);
-      if (start < previousStart) {
+    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+      if (!Object.hasOwn(notes, noteIndex)) {
+        continue;
+      }
+      const note = notes[noteIndex];
+      if (!note || typeof note !== "object") {
+        continue;
+      }
+      const start = readTimelineBeatValue(note.startTime);
+      if (start === null || start < previousStart) {
         ordered = false;
         break;
       }
@@ -565,6 +719,9 @@ export class TimelineCache {
 
   /** Query one line's visible notes once per range shared by hit testing and painting. */
   visibleNotes(lineIndex: number, bottom: number, top: number): TimelineNoteEntry[] {
+    if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
+      return [];
+    }
     const noteIndex = this.noteIndexes.get(lineIndex);
     if (!noteIndex) {
       return [];
@@ -583,13 +740,15 @@ export class TimelineCache {
       if (!isTimelineNoteRenderable(entry.item)) {
         continue;
       }
-      const visibleEntry = entries[count] ?? {
-        item: entry.item,
-        index: entry.index,
-        start: entry.start,
-        end: entry.end,
-        lineIndex,
-      };
+      const visibleEntry = Object.hasOwn(entries, count)
+        ? entries[count]
+        : {
+            item: entry.item,
+            index: entry.index,
+            start: entry.start,
+            end: entry.end,
+            lineIndex,
+          };
       visibleEntry.item = entry.item;
       visibleEntry.index = entry.index;
       visibleEntry.start = entry.start;
@@ -602,7 +761,7 @@ export class TimelineCache {
     if (this.canPartitionPaintOrder(noteIndex.notes)) {
       let holdCount = 0;
       for (const entry of entries) {
-        if (notePaintLayer(entry.item.type) === 0) {
+        if (notePaintLayer(Number(entry.item.type)) === 0) {
           holdCount += 1;
         }
       }
@@ -610,7 +769,7 @@ export class TimelineCache {
       let holdPosition = 0;
       let headPosition = holdCount;
       for (const entry of entries) {
-        if (notePaintLayer(entry.item.type) === 0) {
+        if (notePaintLayer(Number(entry.item.type)) === 0) {
           paintEntries[holdPosition] = entry;
           holdPosition += 1;
         } else {
@@ -623,7 +782,7 @@ export class TimelineCache {
       paintEntries.push(...entries);
       paintEntries.sort(
         (left, right) =>
-          notePaintLayer(left.item.type) - notePaintLayer(right.item.type) ||
+          notePaintLayer(Number(left.item.type)) - notePaintLayer(Number(right.item.type)) ||
           left.index - right.index,
       );
     }
@@ -639,12 +798,20 @@ export class TimelineCache {
 
   /** Return the visible notes in stable hold-before-head paint order. */
   paintOrderedNotes(lineIndex: number, bottom: number, top: number): TimelineNoteEntry[] {
+    if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
+      return [];
+    }
+    const noteIndex = this.noteIndexes.get(lineIndex);
+    if (!noteIndex) {
+      return [];
+    }
     const cached = this.noteQueries.get(lineIndex);
-    if (cached?.bottom === bottom && cached.top === top) {
+    if (cached?.notes === noteIndex.notes && cached.bottom === bottom && cached.top === top) {
       return cached.paintEntries;
     }
     this.visibleNotes(lineIndex, bottom, top);
-    return this.noteQueries.get(lineIndex)?.paintEntries ?? [];
+    const updated = this.noteQueries.get(lineIndex);
+    return updated?.notes === noteIndex.notes ? updated.paintEntries : [];
   }
 
   /** Return the cached beat/second bounds for one note render configuration. */
@@ -665,7 +832,8 @@ export class TimelineCache {
       byNotes.set(notes, byConfiguration);
     }
     const normalizedFactor = Number.isFinite(factor) && Math.abs(factor) >= 0.001 ? factor : 1;
-    const key = `${normalizedFactor}:${Math.max(1, Math.round(gridCount))}`;
+    const normalizedGridCount = Number.isFinite(gridCount) ? Math.max(1, Math.round(gridCount)) : 1;
+    const key = `${normalizedFactor}:${normalizedGridCount}`;
     let values = byConfiguration.get(key);
     if (!values) {
       const alias = this.noteRenderDataAliases.get(notes);
@@ -682,13 +850,27 @@ export class TimelineCache {
     }
     if (!values || values.length !== notes.length) {
       const next = new Array<TimelineNoteRenderData>(notes.length);
-      for (let noteIndex = 0; noteIndex < notes.length; noteIndex++) {
-        const note = notes[noteIndex];
-        const range = timelineRenderRange(note.startTime, note.endTime, gridCount);
+      const range: TimelineRenderRange = { start: 0, end: 0, invalid: false };
+      for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+        if (!Object.hasOwn(notes, noteIndex)) {
+          next[noteIndex] = INVALID_NOTE_RENDER_DATA;
+          continue;
+        }
+        if (!timelineNoteRenderRangeInto(notes[noteIndex], normalizedGridCount, range)) {
+          next[noteIndex] = INVALID_NOTE_RENDER_DATA;
+          continue;
+        }
+        const startSeconds = this.tempoSeconds(tempo, range.start, normalizedFactor);
+        const endSeconds =
+          range.end === range.start
+            ? startSeconds
+            : this.tempoSeconds(tempo, range.end, normalizedFactor);
         next[noteIndex] = {
-          ...range,
-          startSeconds: this.tempoSeconds(tempo, range.start, normalizedFactor),
-          endSeconds: this.tempoSeconds(tempo, range.end, normalizedFactor),
+          start: range.start,
+          end: range.end,
+          startSeconds,
+          endSeconds,
+          invalid: range.invalid,
         };
       }
       values = next;
@@ -705,9 +887,16 @@ export class TimelineCache {
     gridCount: number,
     index: number,
   ): TimelineNoteRenderData {
-    return (
-      this.noteRenderDataSet(notes, tempo, factor, gridCount)[index] ?? INVALID_NOTE_RENDER_DATA
-    );
+    const dataSet = this.noteRenderDataSet(notes, tempo, factor, gridCount);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= dataSet.length ||
+      !Object.hasOwn(dataSet, index)
+    ) {
+      return INVALID_NOTE_RENDER_DATA;
+    }
+    return dataSet[index] ?? INVALID_NOTE_RENDER_DATA;
   }
 
   /** Build and memoize the interval index, chains, and overlaps for one event array. */

@@ -43,13 +43,11 @@ export interface ClipboardOptions {
   /** Keep source identities when projecting a visual-only clipboard preview. */
   preview?: boolean;
 }
-
 /** A beat interval covered by clipboard content or one paste. */
 export interface ClipboardBeatRange {
   start: number;
   end: number;
 }
-
 /** The clipboard projected onto a target beat, ready to be inserted. */
 export interface ClipboardProjection {
   notes: JudgeLineNote[];
@@ -62,7 +60,6 @@ export interface ClipboardProjection {
   anchorBeat?: number;
   targetLineIndex?: number;
 }
-
 /** Copies selected notes and events into the session clipboard; returns the count. */
 export function copyObjects(session: EditorSession): number {
   const snapshot = captureSelection(session);
@@ -84,9 +81,9 @@ export function copyObjects(session: EditorSession): number {
   // copying from one layer and pasting into another work.
   session.eventClipboardLayers = snapshot.events.map(() => session.eventLayer);
   session.eventClipboardPreserveLayers = false;
+  session.clipboardRelativePlacement = true;
   return count;
 }
-
 /** Base event tracks that exist once per line layer. */
 const BASE_EVENT_TYPES = new Set<string>(EVENT_TYPES);
 
@@ -171,6 +168,7 @@ export function copyObjectsAllLayers(session: EditorSession): number {
   session.eventClipboardLines = eventLines;
   session.eventClipboardLayers = eventLayers;
   session.eventClipboardPreserveLayers = true;
+  session.clipboardRelativePlacement = true;
   return session.clipboard.length + events.length;
 }
 
@@ -183,7 +181,6 @@ export function cutObjects(session: EditorSession): number {
   deleteObjects(session, t("editor.commands.clipboard.cutLabel"));
   return count;
 }
-
 /** Deletes selected notes and events and returns how many were removed. */
 export function deleteObjects(
   session: EditorSession,
@@ -359,6 +356,7 @@ export function projectClipboard(
   { mirror = false, keepTime = false, targetLineIndex, preview = false }: ClipboardOptions = {},
 ): ClipboardProjection {
   const lineCount = session.chart?.judgeLineList?.length ?? 0;
+  const relativePlacement = session.clipboardRelativePlacement !== false;
   const noteLines = session.clipboard.map((unused, index) =>
     Number.isInteger(session.clipboardNoteLines?.[index])
       ? session.clipboardNoteLines[index]
@@ -373,7 +371,8 @@ export function projectClipboard(
     const layer = session.eventClipboardLayers?.[index];
     return Number.isInteger(layer) ? layer : session.eventLayer;
   });
-  const targetLayerAnchor = session.eventClipboardPreserveLayers
+  const preserveEventLayers = relativePlacement && session.eventClipboardPreserveLayers;
+  const targetLayerAnchor = preserveEventLayers
     ? Math.min(
         ...session.eventClipboard.flatMap(({ type }, index) =>
           BASE_EVENT_TYPES.has(type) ? [sourceEventLayers[index]] : [],
@@ -386,7 +385,7 @@ export function projectClipboard(
   const eventEntries: { type: string; event: JudgeLineEvent }[] = [];
   for (const [index, entry] of session.eventClipboard.entries()) {
     let layer = session.eventLayer;
-    if (session.eventClipboardPreserveLayers) {
+    if (preserveEventLayers) {
       layer = BASE_EVENT_TYPES.has(entry.type)
         ? session.eventLayer + sourceEventLayers[index] - layerAnchor
         : session.eventLayer;
@@ -430,6 +429,9 @@ export function projectClipboard(
       ? targetLineIndex
       : session.lineIndex;
   const mapLine = (source: number): number => {
+    if (!relativePlacement) {
+      return target;
+    }
     const mapped = target + source - sourceAnchor;
     if (!lineCount) {
       return mapped;
@@ -480,7 +482,6 @@ export function projectClipboard(
     targetLineIndex: target,
   };
 }
-
 /** The beat span of one projected paste, after its relative shift. */
 function projectedBeatRange(projected: ClipboardProjection): ClipboardBeatRange | null {
   let start = Infinity;
@@ -498,6 +499,62 @@ function projectedBeatRange(projected: ClipboardProjection): ClipboardBeatRange 
   return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
 }
 
+/** A timeline field that can receive a paste. */
+export type ClipboardArea = "notes" | "events";
+
+/**
+ * The judge lines one timeline area paints, or null when it paints every line.
+ *
+ * Multi-line presentation shows only its selected lines, so a paste writes the
+ * tracks its preview draws. An entry mapped outside that set would otherwise
+ * land on a judge line the user never saw.
+ */
+export function visibleClipboardLines(
+  session: EditorSession,
+  area: ClipboardArea,
+): ReadonlySet<number> | null {
+  const multi = area === "notes" ? session.notesMode !== "single" : session.eventsMode === "multi";
+  return multi ? new Set(session.multiLineIndices) : null;
+}
+
+/**
+ * Drop the projected entries the visible fields cannot show.
+ *
+ * The paste anchor and every relative offset are already resolved, so dropping
+ * an entry never shifts the rest of the block. A field that paints every line
+ * keeps its whole projection.
+ */
+export function clipProjectionToVisibleLines(
+  session: EditorSession,
+  projected: ClipboardProjection,
+): void {
+  const noteLines = visibleClipboardLines(session, "notes");
+  const projectedNoteLines = projected.noteLines;
+  if (noteLines && projectedNoteLines) {
+    const keep = projected.notes.flatMap((unused, index) =>
+      noteLines.has(projectedNoteLines[index]) ? [index] : [],
+    );
+    if (keep.length !== projected.notes.length) {
+      projected.notes = keep.map((index) => projected.notes[index]);
+      projected.noteLines = keep.map((index) => projectedNoteLines[index]);
+    }
+  }
+  const eventLines = visibleClipboardLines(session, "events");
+  const projectedEventLines = projected.eventLines;
+  if (!eventLines || !projectedEventLines) {
+    return;
+  }
+  const keep = projected.events.flatMap((unused, index) =>
+    eventLines.has(projectedEventLines[index]) ? [index] : [],
+  );
+  if (keep.length === projected.events.length) {
+    return;
+  }
+  projected.events = keep.map((index) => projected.events[index]);
+  projected.eventLines = keep.map((index) => projectedEventLines[index]);
+  projected.eventLayers = keep.map((index) => projected.eventLayers?.[index] ?? session.eventLayer);
+}
+
 /** Inserts the projected clipboard as one history entry; false when empty. */
 export function pasteObjects(
   session: EditorSession,
@@ -505,6 +562,7 @@ export function pasteObjects(
   options: ClipboardOptions = {},
 ): boolean {
   const projected = structuredClone(projectClipboard(session, beat, options));
+  clipProjectionToVisibleLines(session, projected);
   if (!projected.notes.length && !projected.events.length) {
     return false;
   }

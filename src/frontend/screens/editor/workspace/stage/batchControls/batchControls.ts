@@ -14,7 +14,7 @@ import {
   routePendingPlacement,
   type BatchTimeline,
 } from "./batchControlTimeline.ts";
-import { previewSession } from "./previewSession.ts";
+import { previewSession, visualNoteChangeHints } from "./previewSession.ts";
 import {
   batchDragDeltas,
   batchSelectionSignature,
@@ -53,7 +53,6 @@ export interface BatchControlPresentation {
 }
 export interface BatchControlActions {
   onDown(area: string, kind: string, event: PointerEvent, button: HTMLButtonElement): void;
-  onMove(event: PointerEvent): void;
   onUp(event: PointerEvent): void;
   onCancel(): void;
   /** Hand the controller the group element it positions directly on every frame. */
@@ -190,8 +189,6 @@ export class BatchControls {
   /** Clear another inspector proposal after this batch becomes the committed chart. */
   onCommit?: () => void;
   private cancelledPointerCapture: { button: HTMLButtonElement; pointerId: number } | null;
-  /** Coalesces expensive chart-preview rebuilds to one update per display frame. */
-  private updateFrame: number | null;
   anchorMode: number;
   private readonly state: BatchControlsState;
 
@@ -214,7 +211,6 @@ export class BatchControls {
     this.dockElements = new Map();
     this.active = null;
     this.cancelledPointerCapture = null;
-    this.updateFrame = null;
     this.anchorMode = 0;
     for (const area of Object.keys(batchControlConfigurations) as TimelineArea[]) {
       this.groups.set(area, { signature: "", width: 0, height: 0, originX: 0, originY: 0 });
@@ -227,7 +223,6 @@ export class BatchControls {
     state.actions.set({
       onDown: (area, kind, event, button) =>
         this.down(event, area === "events" ? "events" : "notes", kind, button),
-      onMove: (event) => this.move(event),
       onUp: (event) => this.up(event),
       onCancel: () => this.cancel(),
       attachGroup: (area, element) => {
@@ -247,15 +242,14 @@ export class BatchControls {
         }
       },
     });
-    // Pointer capture is the primary path, but a few embedded WebView input sources can
-    // retarget a captured move/up to the canvas. Keep the active drag alive at the document
-    // seam and only handle events that did not reach the control button itself.
+    // Own every captured move at the native document seam. Pointer capture can leave the
+    // event targeted at the button, but a WebView may skip React's synthetic move dispatch;
+    // keeping this as the single move path makes the timeline preview follow every point.
     scope.listen(
       document,
       "pointermove",
       (event: Event) => {
-        const active = this.active;
-        if (active && event.target !== active.button) {
+        if (this.active) {
           this.move(event as PointerEvent);
         }
       },
@@ -561,31 +555,9 @@ export class BatchControls {
       this.active.bounds,
       this.active.canvas,
     );
-    this.scheduleUpdate();
-  }
-
-  /** Schedule one selection preview rebuild for the next browser frame. */
-  private scheduleUpdate(): void {
-    if (this.updateFrame !== null) {
-      return;
-    }
-    this.updateFrame = requestAnimationFrame(() => {
-      this.updateFrame = null;
-      if (this.active) {
-        this.update();
-      }
-    });
-  }
-
-  /** Flush a pending pointer update before committing or cancelling the drag. */
-  private flushUpdate(): void {
-    if (this.updateFrame !== null) {
-      cancelAnimationFrame(this.updateFrame);
-      this.updateFrame = null;
-    }
-    if (this.active) {
-      this.update();
-    }
+    // Keep the proposal and the dragged ball in the same pointer event. The timeline
+    // scheduler may still coalesce canvas paints, but the next paint must see this point.
+    this.update();
   }
 
   update(): void {
@@ -614,6 +586,7 @@ export class BatchControls {
       scale: this.timeline.viewport.scaleForArea(active.area),
       judgementOffset: this.timeline.viewport.judgementOffset ?? 42,
       division: this.timeline.viewport.division,
+      snapY: this.timeline.viewport.snapY,
       height: active.canvas.clientHeight,
       start,
       point,
@@ -638,7 +611,9 @@ export class BatchControls {
     // Publish the proposal instead of cloning the session: the timeline draws it for as long
     // as the pointer is down, and `up()` either commits it to `active.session` or `cancel()`
     // drops it. Built from `active.session` — the live document, not the current preview.
-    const preview = previewSession(active.session, result);
+    const preview = previewSession(active.session, result, {
+      noteChangeHints: visualNoteChangeHints(result, kind, deltas.deltaBeatByLine),
+    });
     this.timeline.setPreview(preview);
     this.state.hints.set(
       active.area,
@@ -672,7 +647,6 @@ export class BatchControls {
       return;
     }
     this.move(event);
-    this.flushUpdate();
     this.timeline.gestures.clipboardPointer = null;
     this.timeline.setPreview(null);
     this.timeline.gestures.scaleAxis = null;
@@ -747,10 +721,6 @@ export class BatchControls {
     if (!active) {
       return;
     }
-    if (this.updateFrame !== null) {
-      cancelAnimationFrame(this.updateFrame);
-      this.updateFrame = null;
-    }
     this.active = null;
     this.cancelledPointerCapture = preservePointerCapture
       ? { button: active.button, pointerId: active.pointerId }
@@ -767,10 +737,6 @@ export class BatchControls {
   }
 
   dispose(): void {
-    if (this.updateFrame !== null) {
-      cancelAnimationFrame(this.updateFrame);
-      this.updateFrame = null;
-    }
     const active = this.active;
     if (active?.button.hasPointerCapture(active.pointerId)) {
       active.button.releasePointerCapture(active.pointerId);

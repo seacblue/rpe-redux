@@ -66,9 +66,6 @@ function BatchControlGroup({
           onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
             actions.onDown(area, kind, event.nativeEvent, event.currentTarget)
           }
-          onPointerMove={(event: ReactPointerEvent<HTMLButtonElement>) =>
-            actions.onMove(event.nativeEvent)
-          }
           onPointerUp={(event: ReactPointerEvent<HTMLButtonElement>) =>
             actions.onUp(event.nativeEvent)
           }

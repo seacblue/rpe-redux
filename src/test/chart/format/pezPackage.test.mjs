@@ -157,8 +157,9 @@ test("package layout uses the project id as the root chart entry", () => {
     "nested/Package Test.pez",
   );
   const id = chartExportId(chart, "nested/Package Test.pez");
+  const flattenedCover = flattenPezAssetName("cover.png");
 
-  assert.deepEqual([...entries.keys()].sort(), ["cover.png", "info.txt", `${id}.json`].sort());
+  assert.deepEqual([...entries.keys()].sort(), [flattenedCover, "info.txt", `${id}.json`].sort());
   const chartEntry = JSON.parse(decoder.decode(entries.get(`${id}.json`)));
   assert.equal(chartEntry.META.id, id);
   assert.equal(chartEntry.judgeLineList[0].sizeControl.length, 2);
@@ -182,6 +183,36 @@ test("package layout flattens nested assets and rewrites chart references", () =
   assert.equal(entries.has("images/background.png"), false);
   const chartName = `${chartExportId(chart, "chart.pez")}.json`;
   assert.equal(JSON.parse(decoder.decode(entries.get(chartName))).META.background, flattened);
+});
+
+test("re-exporting an already flattened asset keeps its package entry name", () => {
+  const chart = createChart();
+  const flattened = flattenPezAssetName("effects/EscapeAscii.frag");
+  chart.META.background = flattened;
+  const bytes = new Uint8Array([1, 2, 3]);
+  const entries = packageEntries(chart, new Map([[flattened, bytes]]), "chart.pez");
+  const chartName = `${chartExportId(chart, "chart.pez")}.json`;
+  const written = JSON.parse(decoder.decode(entries.get(chartName)));
+
+  assert.equal(entries.has(flattened), true);
+  assert.equal([...entries.keys()].filter((name) => /EscapeAscii/i.test(name)).length, 1);
+  assert.equal(written.META.background, flattened);
+  assert.deepEqual(entries.get(flattened), bytes);
+});
+
+test("PEZ export keeps case-insensitive resource entry names unique", () => {
+  const chart = createChart();
+  const entries = packageEntries(
+    chart,
+    new Map([
+      ["effects/EscapeAscii.frag", new Uint8Array([1])],
+      ["effects/escapeascii.frag", new Uint8Array([2])],
+    ]),
+    "chart.pez",
+  );
+  const resourceNames = [...entries.keys()].filter((name) => /EscapeAscii/i.test(name));
+  assert.equal(resourceNames.length, 2);
+  assert.equal(new Set(resourceNames.map((name) => name.toLowerCase())).size, 2);
 });
 
 test("native PEZ export replaces a stale extra sidecar with current effects", () => {

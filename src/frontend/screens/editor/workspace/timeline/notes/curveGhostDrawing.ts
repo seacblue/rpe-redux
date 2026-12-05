@@ -7,12 +7,20 @@
  * falls back to the shared translucent geometry. Curve commit rules remain in
  * core.
  */
-import { beatValue, isOrderedBeatRange } from "../../../../../../core/global/chart/timing/beat.ts";
+import { readTimelineBeatValue } from "../../../../../../core/edit/timeline/model.ts";
 import { noteColor, readCanvasPalette } from "../../../canvas/palette.ts";
 import { NOTE_GHOST_FILTER } from "../../../canvas/noteGhostVisual.ts";
 import { notePaintLayer } from "../../../canvas/noteSpriteGroups.ts";
 import type { TimelineCurveGhostReceiver } from "../drawing/timelineReceiver.ts";
 import type { TimelineNote } from "../../../../../../core/edit/timeline/types.ts";
+
+interface GhostNoteSnapshot {
+  readonly note: TimelineNote;
+  readonly noteType: number;
+  readonly positionX: number;
+  readonly startBeat: number;
+  readonly endBeat: number;
+}
 
 /** Draw the dashed path and skin note previews for a pending note curve. */
 export function drawCurveGhost(
@@ -26,95 +34,127 @@ export function drawCurveGhost(
       return [];
     }
   })();
-  const renderableGhost = ghost.filter((note) => isOrderedBeatRange(note.startTime, note.endTime));
+  const renderableGhost: GhostNoteSnapshot[] = [];
+  if (Array.isArray(ghost)) {
+    for (let index = 0; index < ghost.length; index += 1) {
+      if (!Object.hasOwn(ghost, index)) {
+        continue;
+      }
+      const note = ghost[index];
+      if (!note || typeof note !== "object") {
+        continue;
+      }
+      const positionX = note.positionX;
+      if (!Number.isFinite(positionX)) {
+        continue;
+      }
+      const startBeat = readTimelineBeatValue(note.startTime);
+      if (startBeat === null) {
+        continue;
+      }
+      const noteType = Number(note.type);
+      let endBeat = startBeat;
+      if (noteType === 2) {
+        const parsedEnd = readTimelineBeatValue(note.endTime);
+        if (parsedEnd === null || parsedEnd < startBeat) {
+          continue;
+        }
+        endBeat = parsedEnd;
+      }
+      renderableGhost.push({ note, noteType, positionX, startBeat, endBeat });
+    }
+  }
   if (!renderableGhost.length) {
     return;
   }
 
   const palette = this.cache.palette() ?? readCanvasPalette();
   const skin = this.appearance.skin;
-  const fallbackFill = noteColor(palette, renderableGhost[0].type);
+  const fallbackFill = noteColor(palette, renderableGhost[0].noteType);
   context.save();
-  context.globalAlpha = 0.5;
-  context.filter = NOTE_GHOST_FILTER;
-  context.strokeStyle = palette.bottomValue;
-  context.fillStyle = fallbackFill;
-  context.lineWidth = 2.5;
+  try {
+    context.globalAlpha = 0.5;
+    context.filter = NOTE_GHOST_FILTER;
+    context.strokeStyle = palette.bottomValue;
+    context.fillStyle = fallbackFill;
+    context.lineWidth = 2.5;
 
-  // Draw real skin notes first; the dashed path stays on top of their bodies.
-  // Holds paint before heads so a ghost Hold body never covers a ghost head;
-  // the copy keeps the dashed path in the authored curve order.
-  const paintOrder = [...renderableGhost].sort(
-    (left, right) => notePaintLayer(left.type) - notePaintLayer(right.type),
-  );
-  for (const note of paintOrder) {
-    if (note.existing) {
-      continue;
-    }
-    const horizontal = this.viewport.noteHorizontal(note.positionX);
-    const width = this.viewport.noteWidth(note);
-    const renderedHorizontal = this.viewport.clampNoteHorizontal(horizontal, width);
-    if (renderedHorizontal == null) {
-      continue;
-    }
-    const startVertical = this.viewport.vertical(beatValue(note.startTime));
-    let drawn = false;
-    if (skin) {
-      try {
-        drawn =
-          note.type === 2
-            ? skin.hold(
-                context,
-                renderedHorizontal,
-                startVertical,
-                this.viewport.vertical(beatValue(note.endTime)),
-                width,
-                false,
-                true,
-                undefined,
-                undefined,
-                1,
-                true,
-                skin.holdCompact,
-                skin.holdRepeat,
-              )
-            : skin.head(context, note.type, renderedHorizontal, startVertical, width, false);
-      } catch {
-        drawn = false;
+    // Draw real skin notes first; the dashed path stays on top of their bodies.
+    // Holds paint before heads so a ghost Hold body never covers a ghost head;
+    // the copy keeps the dashed path in the authored curve order.
+    const paintOrder = [...renderableGhost].sort(
+      (left, right) => notePaintLayer(left.noteType) - notePaintLayer(right.noteType),
+    );
+    for (const entry of paintOrder) {
+      if (entry.note.existing) {
+        continue;
+      }
+      const horizontal = this.viewport.noteHorizontal(entry.positionX);
+      const width = this.viewport.noteWidth(entry.note);
+      const renderedHorizontal = this.viewport.clampNoteHorizontal(horizontal, width);
+      if (renderedHorizontal == null) {
+        continue;
+      }
+      const startVertical = this.viewport.vertical(entry.startBeat);
+      let drawn = false;
+      if (skin) {
+        try {
+          drawn =
+            entry.noteType === 2
+              ? skin.hold(
+                  context,
+                  renderedHorizontal,
+                  startVertical,
+                  this.viewport.vertical(entry.endBeat),
+                  width,
+                  false,
+                  true,
+                  undefined,
+                  undefined,
+                  1,
+                  true,
+                  skin.holdCompact,
+                  skin.holdRepeat,
+                )
+              : skin.head(context, entry.noteType, renderedHorizontal, startVertical, width, false);
+        } catch {
+          drawn = false;
+        }
+      }
+      if (!drawn) {
+        drawFallbackGhost(context, entry, renderedHorizontal, width, startVertical, this);
       }
     }
-    if (!drawn) {
-      drawFallbackGhost(context, note, renderedHorizontal, width, startVertical, this);
-    }
-  }
 
-  context.globalAlpha = 0.5;
-  context.setLineDash([6, 3]);
-  context.beginPath();
-  renderableGhost.forEach((note, index) => {
-    const horizontal = this.viewport.noteHorizontal(note.positionX);
-    const vertical = this.viewport.vertical(beatValue(note.startTime));
-    if (index === 0) {
-      context.moveTo(horizontal, vertical);
-    } else {
-      context.lineTo(horizontal, vertical);
-    }
-  });
-  context.stroke();
-  context.restore();
+    context.globalAlpha = 0.5;
+    context.setLineDash([6, 3]);
+    context.beginPath();
+    renderableGhost.forEach((entry, index) => {
+      const horizontal = this.viewport.noteHorizontal(entry.positionX);
+      const vertical = this.viewport.vertical(entry.startBeat);
+      if (index === 0) {
+        context.moveTo(horizontal, vertical);
+      } else {
+        context.lineTo(horizontal, vertical);
+      }
+    });
+    context.stroke();
+  } finally {
+    context.restore();
+  }
 }
 
 /** Transparent geometry for a chart or skin with no drawable note texture. */
 function drawFallbackGhost(
   context: CanvasRenderingContext2D,
-  note: TimelineNote,
+  entry: GhostNoteSnapshot,
   horizontal: number,
   width: number,
   startVertical: number,
   receiver: TimelineCurveGhostReceiver,
 ): void {
-  if (note.type === 2) {
-    const endVertical = receiver.viewport.vertical(beatValue(note.endTime));
+  if (entry.noteType === 2) {
+    const endVertical = receiver.viewport.vertical(entry.endBeat);
     const top = Math.min(startVertical, endVertical);
     const height = Math.abs(endVertical - startVertical);
     context.globalAlpha = 0.24;

@@ -4,8 +4,10 @@
  * Note types and custom hitsound names map to tap, drag, flick and custom offsets
  * on the chart's global BPM grid.
  */
-import type { Chart, JudgeLine } from "../global/chart/chart.ts";
+import { isPlayableNoteRange, type Chart, type JudgeLine } from "../global/chart/chart.ts";
 import type { TempoGrid } from "../global/chart/editing/editGrid.ts";
+import { isNoiseLine } from "../global/chart/noise/noiseLineSettings.ts";
+import { noteIsFake } from "../global/chart/optionalFeatures.ts";
 
 /** A chart-derived sound trigger in absolute seconds. */
 export interface HitTimelineEntry {
@@ -49,7 +51,9 @@ function offsetFor(offsets: number[] | HitSoundOffsetMap, noteType: number, soun
  * Build the sorted hit-sound triggers for a chart.
  *
  * Pass a `lineIndex` to include only that judge line. Offsets are added after the
- * chart's audio offset; every note uses the chart's global BPM grid.
+ * chart's audio offset; every note uses the chart's global BPM grid. Fake notes
+ * (`noteIsFake`), unplayable note ranges (`!isPlayableNoteRange`), and valid
+ * version-2 noise lines (`isNoiseLine`) are skipped.
  */
 export function hitTimeline(
   chart: Chart,
@@ -58,24 +62,47 @@ export function hitTimeline(
   lineIndex: number | null = null,
 ): HitTimelineEntry[] {
   const entries: HitTimelineEntry[] = [];
-  const lines: JudgeLine[] =
+  const chartOffsetSeconds = (chart.META?.offset ?? 0) / 1000;
+  const judgeLines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : [];
+  const lines: readonly (JudgeLine | null | undefined)[] =
     lineIndex === null || lineIndex === undefined
-      ? (chart.judgeLineList ?? [])
-      : [chart.judgeLineList?.[lineIndex]].filter((line): line is JudgeLine => Boolean(line));
-  for (const line of lines) {
-    for (const note of line.notes ?? []) {
-      if (note.isFake) {
+      ? judgeLines
+      : typeof lineIndex === "number" &&
+          Number.isInteger(lineIndex) &&
+          lineIndex >= 0 &&
+          lineIndex < judgeLines.length &&
+          Object.hasOwn(judgeLines, lineIndex)
+        ? [judgeLines[lineIndex]]
+        : [];
+  for (let lineSlot = 0; lineSlot < lines.length; lineSlot += 1) {
+    if (!Object.hasOwn(lines, lineSlot)) {
+      continue;
+    }
+    const line = lines[lineSlot];
+    if (!line || typeof line !== "object" || isNoiseLine(line)) {
+      continue;
+    }
+    const notes = Array.isArray(line.notes) ? line.notes : null;
+    if (!notes) {
+      continue;
+    }
+    for (let noteSlot = 0; noteSlot < notes.length; noteSlot += 1) {
+      if (!Object.hasOwn(notes, noteSlot)) {
         continue;
       }
+      const note = notes[noteSlot];
+      if (!note || noteIsFake(note) || !isPlayableNoteRange(note)) {
+        continue;
+      }
+      const noteType = Number(note.type);
       const custom = noteHitSound(note);
-      const sound = custom ? (custom === "hold" ? "tap" : custom) : defaultHitSound(note.type);
-      entries.push({
-        time:
-          tempo.seconds(note.startTime) +
-          (chart.META.offset ?? 0) / 1000 +
-          offsetFor(offsets, note.type, sound),
-        sound,
-      });
+      const sound = custom ? (custom === "hold" ? "tap" : custom) : defaultHitSound(noteType);
+      const time =
+        tempo.seconds(note.startTime) + chartOffsetSeconds + offsetFor(offsets, noteType, sound);
+      if (!Number.isFinite(time)) {
+        continue;
+      }
+      entries.push({ time, sound });
     }
   }
   return entries.sort((left, right) => left.time - right.time);

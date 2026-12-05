@@ -24,9 +24,11 @@ import {
   editorMultiLineActive,
   editorPreviewRatio,
   editorRate,
+  editorSnapX,
+  editorSnapY,
 } from "../../../../core/edit/state/publishedValues.ts";
 import { parseLineSelectionInput } from "../../../../core/edit/state/lineSelectionInput.ts";
-import { commitTimelineNumeric } from "./timelineControls.ts";
+import { commitTimelineNumeric, toggleTimelineSnap } from "./timelineControls.ts";
 import { SCREEN_RATIOS, viewControls } from "../workspace/runtime/commands/viewControls.ts";
 import { getEditorRegionSnapshot } from "../workspace/runtime/commands/viewControls.ts";
 import { transportControlNode } from "../../../chrome/transport/TransportControls.tsx";
@@ -34,6 +36,10 @@ import { ExtensionPicker } from "./ExtensionPicker.tsx";
 import { NoiseRenderingToggle } from "./NoiseRenderingToggle.tsx";
 import { freeCameraState, toggleFreeCamera } from "../workspace/stage/freeCamera/freeCamera.ts";
 import { commitParentLine, isParentLineInput } from "./parentLineControls.ts";
+import {
+  preservePitchEnabled,
+  togglePreservePitch,
+} from "../../../chrome/transport/pitchPolicy.ts";
 
 /**
  * Register the editor's two toolbar rows.
@@ -170,6 +176,11 @@ const ROW_ONE: readonly ToolbarEntry[] = [
     row: 1,
     order: 60,
     icon: "linesHorizontal",
+    iconAction: {
+      label: "chrome.toolbar.divisionSnap",
+      checked: () => editorSnapY.get(),
+      run: () => toggleTimelineSnap("y"),
+    },
     className: "division-field",
     min: 1,
     max: 100,
@@ -192,6 +203,11 @@ const ROW_ONE: readonly ToolbarEntry[] = [
     className: "rate-field",
     icon: "rate",
     tipTitle: "chrome.time.rate",
+    iconAction: {
+      label: "chrome.time.rate",
+      checked: preservePitchEnabled,
+      run: togglePreservePitch,
+    },
     value: "editor.rate",
     options: () => PLAYBACK_RATES,
     commit: (value) => editorRate.set(value),
@@ -261,6 +277,11 @@ const ROW_TWO: readonly ToolbarEntry[] = [
     row: 2,
     order: 40,
     icon: "linesVertical",
+    iconAction: {
+      label: "chrome.toolbar.gridCountSnap",
+      checked: () => editorSnapX.get(),
+      run: () => toggleTimelineSnap("x"),
+    },
     className: "grid-count-field",
     min: 1,
     max: 100,

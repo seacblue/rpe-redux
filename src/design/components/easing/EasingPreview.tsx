@@ -30,7 +30,9 @@ import {
   EASING_GUIDE_ALPHA,
   EASING_PLOT,
   drawEasingFrame,
+  drawEasingUnitLines,
   easingOutputY,
+  easingValueWindow,
   easingProgressX,
   prepareEasingCanvas,
   strokeEasingPolyline,
@@ -70,6 +72,7 @@ const SEGMENTS = 96;
 function sampleTransfer(
   transfer: (progress: number) => number,
   style: EasingPolyline["style"],
+  yOf: (value: number) => number,
 ): EasingPolyline {
   const points: number[] = [];
   for (let index = 0; index <= SEGMENTS; index++) {
@@ -78,7 +81,7 @@ function sampleTransfer(
     if (!Number.isFinite(eased)) {
       continue;
     }
-    points.push(easingProgressX(progress, EASING_PLOT), easingOutputY(eased, EASING_PLOT));
+    points.push(easingProgressX(progress, EASING_PLOT), yOf(eased));
   }
   return { points, style };
 }
@@ -117,6 +120,9 @@ export function EasingPreview({ event }: { event: EasingPreviewEvent }) {
 
     if (isBezier) {
       const points = bezierPoints ?? [];
+      const window = easingValueWindow([points[1] ?? 0, points[3] ?? 1]);
+      const yOf = (value: number) => easingOutputY(value, plot, window);
+      drawEasingUnitLines(surface, yOf, [window.minimum, window.maximum]);
       // The control handles are context for the curve, so they share the guide
       // weight rather than the curve's.
       context.save();
@@ -125,15 +131,15 @@ export function EasingPreview({ event }: { event: EasingPreviewEvent }) {
       context.lineWidth = 1;
       context.setLineDash([3, 3]);
       context.beginPath();
-      context.moveTo(easingProgressX(0, plot), easingOutputY(0, plot));
-      context.lineTo(easingProgressX(points[0] ?? 0, plot), easingOutputY(points[1] ?? 0, plot));
-      context.moveTo(easingProgressX(1, plot), easingOutputY(1, plot));
-      context.lineTo(easingProgressX(points[2] ?? 1, plot), easingOutputY(points[3] ?? 1, plot));
+      context.moveTo(easingProgressX(0, plot), yOf(0));
+      context.lineTo(easingProgressX(points[0] ?? 0, plot), yOf(points[1] ?? 0));
+      context.moveTo(easingProgressX(1, plot), yOf(1));
+      context.lineTo(easingProgressX(points[2] ?? 1, plot), yOf(points[3] ?? 1));
       context.stroke();
       context.restore();
       strokeEasingPolyline(
         surface,
-        sampleTransfer((progress) => bezier(progress, points), "curve"),
+        sampleTransfer((progress) => bezier(progress, points), "curve", yOf),
         2,
       );
       return;
@@ -142,13 +148,18 @@ export function EasingPreview({ event }: { event: EasingPreviewEvent }) {
     const type = easingType ?? 1;
     const left = clamp01(easingLeft ?? 0);
     const right = clamp01(easingRight ?? 1);
+    const transfer = (progress: number) => easing(progress, type, 0, 1);
+    const samples = Array.from({ length: SEGMENTS + 1 }, (_, index) => transfer(index / SEGMENTS));
+    const window = easingValueWindow(samples);
+    const yOf = (value: number) => easingOutputY(value, plot, window);
+    drawEasingUnitLines(surface, yOf, [window.minimum, window.maximum]);
     // The family curve is what the bounds are read against: the animation plays
     // the segment between them and discards the rest, so that segment is drawn
     // at full weight and everything else stays dim.
     strokeEasingPolyline(
       surface,
       {
-        ...sampleTransfer((progress) => easing(progress, type, 0, 1), "curve"),
+        ...sampleTransfer(transfer, "curve", yOf),
         highlight: { from: left, to: right },
       },
       2,

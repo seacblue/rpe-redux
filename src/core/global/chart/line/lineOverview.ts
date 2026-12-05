@@ -10,6 +10,7 @@ import { upperBound } from "../../../utils/search.ts";
 import { isRecord } from "../../../utils/guards.ts";
 import { EVENT_TYPES } from "../chart.ts";
 import type { JudgeLine, JudgeLineNote, LineEventLayer } from "../chart.ts";
+import { isBeat, type Beat } from "../timing/beat.ts";
 import type { TempoSource } from "../timing/events.ts";
 
 /** True when a value carries the beat pair the overview timeline needs. */
@@ -113,6 +114,54 @@ export interface OverviewEntry<TItem extends OverviewTimedItem = OverviewTimedIt
   item: TItem;
 }
 
+/** Whether a value is a dense beat tuple with no sparse array holes. */
+function isDenseBeat(value: unknown): value is Beat {
+  return (
+    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+  );
+}
+
+/**
+ * Resolve one note into a finite, ordered overview entry without mutating it.
+ *
+ * Non-Hold notes (`Number(note.type) !== 2`) are anchored as point intervals
+ * `[start, start]` and never read `note.endTime`. Hold notes clamp reversed or
+ * invalid end times to `start`; notes without a valid finite `startTime` are omitted.
+ */
+function overviewNoteEntry(
+  note: JudgeLineNote | undefined,
+  tempo: TempoSource,
+): OverviewEntry<JudgeLineNote> | null {
+  if (!note || typeof note !== "object") {
+    return null;
+  }
+  const startTime = note.startTime;
+  if (!isDenseBeat(startTime)) {
+    return null;
+  }
+  const start = tempo.seconds(startTime);
+  if (!Number.isFinite(start)) {
+    return null;
+  }
+  let end = start;
+  if (Number(note.type) === 2) {
+    const endTime = note.endTime;
+    if (isDenseBeat(endTime)) {
+      const rawEnd = tempo.seconds(endTime);
+      if (Number.isFinite(rawEnd) && rawEnd > start) {
+        end = rawEnd;
+      }
+    }
+  }
+  return {
+    item: note,
+    start,
+    end,
+    channel: 0,
+    layer: 0,
+  };
+}
+
 /** Seconds-resolved indexes of one line's notes and events for the overview. */
 export class LineOverviewIndex {
   declare notes: IntervalIndex<OverviewEntry<JudgeLineNote>>;
@@ -140,7 +189,17 @@ export class LineOverviewIndex {
       channel: 0,
       layer: 0,
     });
-    const notes = (line.notes ?? []).map((note) => timing(note));
+    const notes: OverviewEntry<JudgeLineNote>[] = [];
+    const rawNotes = Array.isArray(line.notes) ? line.notes : [];
+    for (let noteIndex = 0; noteIndex < rawNotes.length; noteIndex += 1) {
+      if (!Object.hasOwn(rawNotes, noteIndex)) {
+        continue;
+      }
+      const entry = overviewNoteEntry(rawNotes[noteIndex], tempo);
+      if (entry) {
+        notes.push(entry);
+      }
+    }
     const events: OverviewEntry[] = [];
     if (extended) {
       const extendedTypes = [

@@ -7,6 +7,7 @@
  */
 import { t } from "../../../i18n/index.ts";
 import { values } from "../../state/values.ts";
+import { normalizeBatchField } from "./planVocabulary.ts";
 
 /** How many applied parameter sets the panel keeps, newest last. */
 export const MULTI_EDIT_HISTORY_LIMIT_KEY = "multi-edit-history-limit";
@@ -122,7 +123,7 @@ const memoryStorage = (): DraftStorage => {
 /** Returns the default parameter set for one object kind. */
 export function defaultBatchParameters(kind: MultiEditKind): BatchParameters {
   return {
-    field: kind === "notes" ? "x" : "both",
+    field: kind === "notes" ? "positionX" : "both",
     operation: "By",
     lower: "0",
     upper: "0",
@@ -185,6 +186,9 @@ function parameters(kind: MultiEditKind, value: unknown): BatchParameters {
       result[key] = stored[key];
     }
   }
+  // A draft or history entry saved before the note channels adopted the chart's
+  // property names still names its field with the old key.
+  result.field = normalizeBatchField(kind, String(result.field));
   return result as BatchParameters;
 }
 

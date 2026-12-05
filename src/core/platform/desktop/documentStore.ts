@@ -40,6 +40,7 @@ import type {
 import { DOCUMENT_DISK_CHANGE_EVENT } from "../../global/document/desktopTypes.ts";
 import type { AssetMap } from "../../global/document/types.ts";
 import { localizeDocumentError } from "./documentErrors.ts";
+import { CHART_FILE_EXTENSIONS } from "../../global/document/chartFormats.ts";
 /** Tauri invocation with the shared generic signature used by this host adapter. */
 const invoke = async <T>(
   command: string,
@@ -558,7 +559,12 @@ export class TauriDocumentStore {
     ).open({
       multiple: false,
       defaultPath: dialogDefaultPath("chart"),
-      filters: [{ name: t("system.document.chartFilter"), extensions: ["json", "pez", "zip"] }],
+      filters: [
+        {
+          name: t("system.document.chartFilter"),
+          extensions: [...CHART_FILE_EXTENSIONS],
+        },
+      ],
     });
     if (typeof path === "string") {
       rememberDialogFile("chart", path);
@@ -572,7 +578,12 @@ export class TauriDocumentStore {
     ).open({
       multiple: true,
       defaultPath: dialogDefaultPath("chart"),
-      filters: [{ name: t("system.document.chartFilter"), extensions: ["json", "pez", "zip"] }],
+      filters: [
+        {
+          name: t("system.document.chartFilter"),
+          extensions: [...CHART_FILE_EXTENSIONS],
+        },
+      ],
     });
     const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
     for (const path of paths) {

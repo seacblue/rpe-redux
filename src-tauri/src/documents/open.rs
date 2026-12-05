@@ -4,16 +4,16 @@
 use super::{
     archive_has_entry, document, error, load_external_grants, read_entry_limited,
     read_file_limited, rejected_reference_names, resolve_reference, resolve_references,
-    store_external_grants, watch, zip_name, Document, DocumentHost, Entry, ExternalResources,
-    LoadProgress, Opened, Result, MAX_CHART_BYTES, MAX_RESOURCE_BYTES, MAX_RESOURCE_TOTAL_BYTES,
-    MAX_SIDECAR_BYTES,
+    resource_names, store_external_grants, watch, zip_name, Document, DocumentHost, Entry,
+    ExternalResources, LoadProgress, Opened, Result, MAX_CHART_BYTES, MAX_RESOURCE_BYTES,
+    MAX_RESOURCE_TOTAL_BYTES, MAX_SIDECAR_BYTES,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     fs::{self, File},
     io::{Read, Seek},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use tauri::{
     ipc::{Channel, JavaScriptChannelId, Request, Response},
@@ -32,6 +32,7 @@ enum ChartStreamMessage {
 }
 
 const CHART_STREAM_LINES: usize = 12;
+
 /// Largest number of entries accepted from one PEZ archive.
 pub(crate) const MAX_PEZ_ENTRIES: usize = 16_384;
 /// Largest number of JSON chart candidates parsed from one PEZ archive.
@@ -162,7 +163,12 @@ pub(crate) fn apply_info_metadata_to_meta(meta: &mut serde_json::Map<String, Val
 pub(crate) fn read_pez_progress<R: Read + Seek>(
     reader: R,
     mut progress: impl FnMut(usize, usize),
-) -> Result<(String, Value, Vec<Entry>)> {
+) -> Result<(
+    String,
+    Value,
+    Vec<Entry>,
+    std::collections::HashMap<String, String>,
+)> {
     let mut archive = ZipArchive::new(reader).map_err(error)?;
     if archive.len() > MAX_PEZ_ENTRIES {
         return Err("pez_entry_limit".into());
@@ -257,7 +263,48 @@ pub(crate) fn read_pez_progress<R: Read + Seek>(
     if let Some((_, info)) = selected_info {
         apply_info_metadata(&mut chart, info);
     }
-    Ok((name, chart, entries))
+
+    // Keep the archive's real relative paths in the working document. If a chart
+    // reference is relative to a chart stored in a subdirectory, resolve it to
+    // the matching archive entry without flattening the name. Flattening belongs
+    // only to the PEZ export boundary.
+    let chart_parent = name
+        .rsplit_once('/')
+        .map(|(parent, _)| format!("{parent}/"))
+        .unwrap_or_default();
+    let archive_names = entries
+        .iter()
+        .filter(|entry| {
+            let lower = entry.name.to_ascii_lowercase();
+            entry.name != name
+                && !lower.ends_with('/')
+                && lower != "info.txt"
+                && !lower.ends_with("/info.txt")
+        })
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    let mut remap = std::collections::HashMap::new();
+    for reference in resource_names(&chart) {
+        let candidates = [format!("{chart_parent}{reference}"), reference.clone()];
+        if let Some(actual) = candidates.iter().find_map(|candidate| {
+            let normalized = normalize_pez_path(candidate);
+            archive_names
+                .iter()
+                .find(|name| normalize_pez_path(name) == normalized)
+        }) {
+            remap.insert(reference, actual.clone());
+        }
+    }
+    // Keep chart references in their authored, chart-relative form. The alias
+    // table carries the archive entry that satisfies each logical reference, so
+    // reading and exporting can resolve nested package paths without changing
+    // the project's internal path semantics.
+    let mut aliases = archive_names
+        .into_iter()
+        .map(|archive_name| (archive_name.clone(), archive_name))
+        .collect::<std::collections::HashMap<_, _>>();
+    aliases.extend(remap);
+    Ok((name, chart, entries, aliases))
 }
 
 /// Open a chart or package, register its resources, and optionally stream the
@@ -293,10 +340,11 @@ pub async fn open_document(
         Some("pez" | "zip")
     );
     let mut entries = Vec::new();
+    let mut packed_aliases = std::collections::HashMap::new();
     let chart_name;
     let chart;
     if packed {
-        (chart_name, chart, entries) =
+        (chart_name, chart, entries, packed_aliases) =
             read_pez_progress(File::open(&path).map_err(error)?, |completed, total| {
                 if let Some(channel) = &on_progress {
                     let _ = channel.send(LoadProgress { completed, total });
@@ -427,13 +475,30 @@ pub async fn open_document(
     let mut resources = chart_references
         .map(|references| references.allowed)
         .unwrap_or_default();
+    if packed {
+        for (name, original) in &packed_aliases {
+            resources.insert(name.clone(), Path::new(original).to_path_buf());
+        }
+    }
     if let Some(references) = extra_references {
         for (name, path) in references.allowed {
             resources.entry(name).or_insert(path);
         }
     }
     if packed {
-        resources.insert("extra.json".into(), parent.join("extra.json"));
+        let chart_parent = Path::new(&chart_name).parent().unwrap_or(Path::new(""));
+        let extra_name = [
+            chart_parent
+                .join("extra.json")
+                .to_string_lossy()
+                .replace('\\', "/"),
+            "extra.json".into(),
+        ]
+        .into_iter()
+        .find(|candidate| packed_aliases.contains_key(candidate));
+        if let Some(extra_name) = extra_name {
+            resources.insert("extra.json".into(), PathBuf::from(extra_name));
+        }
     } else if let Some(extra_path) = extra_path {
         resources.insert("extra.json".into(), extra_path);
     }

@@ -34,6 +34,7 @@ import type { TimelineViewportReceiver } from "./timelineViewportReceiver.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
 import { syncMultiLineChrome as publishMultiLineChrome } from "../multiLine/multiLineChrome.ts";
 import { multiLinePanelScale, multiLineScale } from "../multiLine/multiLinePresentation.ts";
+import { viewportLayoutScale } from "../../../../../app/layout/layoutScale.ts";
 
 type ViewportSettings = Pick<
   ReturnType<typeof readEditorDisplaySettings>["timeline"],
@@ -43,10 +44,19 @@ type ViewportSettings = Pick<
   | "scale"
   | "division"
   | "snapX"
+  | "snapY"
   | "multiLineWindowWidth"
   | "scrollSpeed"
   | "judgementOffset"
 >;
+
+/** Return the shared window factor used by every responsive editor surface. */
+function currentViewportScale(): number {
+  if (typeof window === "undefined") {
+    return 1;
+  }
+  return viewportLayoutScale(window.innerWidth, window.innerHeight);
+}
 
 /** Return the local beat delta represented by one pixel at a timeline origin. */
 export function beatsPerPixelAtOrigin(
@@ -94,6 +104,7 @@ export class TimelineViewport {
   scale = TIMELINE_SCALE_DEFAULT;
   division = 4;
   snapX = true;
+  snapY = true;
   gridCount = 11;
   originalPanelWidth = 0;
   exclusiveRatio = 0.75;
@@ -187,10 +198,27 @@ export class TimelineViewport {
     this.playbackOwnsOrigin = false;
   }
 
-  /** Drop geometry that belongs to the previous timeline presentation mode. */
+  /**
+   * Drop geometry that belongs to the previous timeline presentation mode.
+   *
+   * The per-area horizontal position survives: it is the user's view state, so
+   * closing multi-line editing or switching the visible field and returning
+   * must resume the same panels. Only the scrollbar's frame projection is
+   * cleared here; the next paint republishes it from the stored position.
+   */
   resetModeState(): void {
     this.originalPanelWidth = 0;
     this.columnGap = undefined;
+    this.multiLineScrollState.snapshot.set({ visible: false, max: "0", value: "0" });
+  }
+
+  /**
+   * Drop the multi-line horizontal position for a different document.
+   *
+   * The position belongs to one chart's editing session: switching the visible
+   * field keeps it, while a newly installed document starts at the left edge.
+   */
+  resetMultiLineScroll(): void {
     this.multiLineScroll = { notes: 0, events: 0 };
     this.multiLineScrollState.snapshot.set({ visible: false, max: "0", value: "0" });
   }
@@ -219,6 +247,7 @@ export class TimelineViewport {
       scale,
       division,
       snapX,
+      snapY,
       multiLineWindowWidth,
       scrollSpeed,
       judgementOffset,
@@ -230,6 +259,7 @@ export class TimelineViewport {
       scale: clampTimelineScale(scale),
       division,
       snapX,
+      snapY,
       multiLineWindowWidth: clampMultiLineWindowWidth(multiLineWindowWidth),
       scrollSpeed,
       judgementOffset,
@@ -247,9 +277,9 @@ export class TimelineViewport {
   panelLayout(area: TimelineArea): TimelinePanelLayout {
     const session = this.getSession();
     const count = this.panelCount(area);
-    // Event windows separate at one eighth of a window; note panels keep their
-    // narrower surface gap. Both values still come from this layout.
-    const gapRatio = area === "events" ? 1 / 8 : 0.04;
+    // Note and event windows share one surface gap so their panel widths stay
+    // identical when the same multi-line selection is shown in either mode.
+    const gapRatio = 0.04;
     return {
       active: session.multiLineActive,
       count,
@@ -411,7 +441,9 @@ export class TimelineViewport {
             true,
           )
         : 1;
-    return noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale;
+    return (
+      noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale * currentViewportScale()
+    );
   }
 
   /**

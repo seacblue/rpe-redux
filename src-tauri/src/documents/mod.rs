@@ -1077,29 +1077,40 @@ pub(crate) fn remap_chart(chart: &mut Value, remap: &HashMap<String, String>) {
     }
 }
 
-/// Flatten one relative PEZ resource path while preserving a readable name.
+/// Flatten one relative PEZ resource path and append a stable full-path hash.
 ///
-/// Phira-compatible packages keep resources at the archive root. Directory
-/// components therefore become `<folder><stable-eight-digit-hash>`, joined to
-/// the file name with underscores. The hash is stable so repeated exports keep
-/// chart references and archive diffs predictable.
+/// Phira-compatible packages keep resources at the archive root. The readable
+/// directory and file components are joined with underscores, then an
+/// eight-digit hash of the normalized source path is inserted before the
+/// extension. This keeps names deterministic while separating paths that would
+/// otherwise flatten to the same ZIP entry.
 pub(crate) fn flatten_pez_name(name: &str) -> String {
-    let parts: Vec<&str> = name.split('/').filter(|part| !part.is_empty()).collect();
-    if parts.len() < 2 {
-        return name.to_owned();
-    }
+    let normalized = name.replace('\\', "/");
+    let parts: Vec<&str> = normalized
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
     let file = parts.last().copied().unwrap_or_default();
-    let mut folders = Vec::new();
-    for index in 0..parts.len() - 1 {
-        let path = parts[..=index].join("/");
-        let mut hash = 0x811c9dc5u32;
-        for byte in path.as_bytes() {
-            hash ^= u32::from(*byte);
-            hash = hash.wrapping_mul(0x01000193);
-        }
-        folders.push(format!("{}{hash:08x}", parts[index]));
+    let stem = file
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(stem, extension)| (stem, Some(extension)))
+        .unwrap_or((file, None));
+    let prefix = parts[..parts.len().saturating_sub(1)].join("_");
+    let readable = if prefix.is_empty() {
+        stem.0.to_owned()
+    } else {
+        format!("{prefix}_{}", stem.0)
+    };
+    let mut hash = 0x811c9dc5u32;
+    for byte in normalized.to_ascii_lowercase().as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x01000193);
     }
-    format!("{}_{}", folders.join("_"), file)
+    match stem.1 {
+        Some(extension) => format!("{readable}_{hash:08x}.{extension}"),
+        None => format!("{readable}_{hash:08x}"),
+    }
 }
 
 /// Resource bytes supplied either directly or staged in a session directory.
@@ -1171,9 +1182,9 @@ impl AssetSource<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        external_asset_copy_path, read_entry_limited, read_file_limited, read_grant_store,
-        rejected_reference_names, resolve_named_references, resolve_references, write_grant_store,
-        ExternalGrantStore, ExternalResources, Opened,
+        external_asset_copy_path, flatten_pez_name, read_entry_limited, read_file_limited,
+        read_grant_store, rejected_reference_names, resolve_named_references, resolve_references,
+        write_grant_store, ExternalGrantStore, ExternalResources, Opened,
     };
     use serde_json::json;
     use std::{fs, io::Cursor, path::Path};
@@ -1555,8 +1566,11 @@ mod tests {
     fn flat_pez_names_keep_files_at_the_archive_root() {
         let first = flatten_pez_name("images/background.png");
         assert!(first.starts_with("images"));
-        assert!(first.ends_with("_background.png"));
+        assert!(first.contains("_background_"));
         assert_eq!(first, flatten_pez_name("images/background.png"));
-        assert_eq!(flatten_pez_name("song.ogg"), "song.ogg");
+        let flat_song = flatten_pez_name("song.ogg");
+        assert!(flat_song.starts_with("song_"));
+        assert!(flat_song.ends_with(".ogg"));
+        assert_eq!(flat_song.len(), "song_".len() + 8 + ".ogg".len());
     }
 }

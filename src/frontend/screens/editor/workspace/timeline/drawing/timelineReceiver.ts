@@ -174,6 +174,7 @@ export type TimelineEventInteractionReceiver = Pick<
     | "panelCount"
     | "timeAt"
     | "tempo"
+    | "snapY"
     | "origin"
     | "viewHeight"
     | "judgementOffset"
@@ -185,6 +186,7 @@ export type TimelineEventInteractionReceiver = Pick<
     | "verticalForLine"
     | "eventVertical"
     | "division"
+    | "visiblePanelRange"
   >;
 };
 

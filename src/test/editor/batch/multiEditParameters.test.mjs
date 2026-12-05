@@ -56,3 +56,33 @@ test("history is not restored from storage and can be cleared per chart", () => 
   reopened.clearHistory();
   assert.deepEqual(reopened.history, { notes: [], events: [] });
 });
+
+test("a stored bezier draft keeps its text in the generic lower bound", () => {
+  assert.equal(defaultBatchParameters("events").lower, "0");
+
+  const stored = (lower) =>
+    storage(
+      JSON.stringify({
+        drafts: { events: { ...defaultBatchParameters("events"), lower } },
+      }),
+    );
+
+  const kept = new MultiEditParameters(stored("0.2 0 0.8 1.4"));
+  assert.equal(kept.read("events").lower, "0.2 0 0.8 1.4");
+});
+
+test("a stored note draft keeps the channel it named before the rename", () => {
+  for (const [stored, current] of [
+    ["x", "positionX"],
+    ["t1", "startTime"],
+    ["t2", "endTime"],
+  ]) {
+    const saved = storage(
+      JSON.stringify({
+        drafts: { notes: { ...defaultBatchParameters("notes"), field: stored } },
+      }),
+    );
+    assert.equal(new MultiEditParameters(saved).read("notes").field, current);
+  }
+  assert.equal(defaultBatchParameters("notes").field, "positionX");
+});
