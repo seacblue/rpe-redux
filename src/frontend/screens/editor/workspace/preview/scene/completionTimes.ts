@@ -5,7 +5,9 @@
  * the tempo source. Edits usually replace one line, so caching per line avoids
  * filtering, mapping, and sorting every note in the chart on each commit.
  */
-import type { JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
+import type { JudgeLine, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
+import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
+import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import type { NoteEntry } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
 
@@ -13,10 +15,10 @@ import type { TempoSource } from "../../../../../../core/global/chart/timing/eve
 export function completionTimesForEntries(entries: readonly NoteEntry[]): number[] {
   const times: number[] = [];
   for (const entry of entries) {
-    if (entry.note.isFake) {
+    if (noteIsFake(entry.note)) {
       continue;
     }
-    times.push(entry.note.type === 2 ? entry.end : entry.start);
+    times.push(Number(entry.note.type) === 2 ? entry.end : entry.start);
   }
   return times.sort((left, right) => left - right);
 }
@@ -109,56 +111,89 @@ export function mergeCompletionTimes(parts: readonly (readonly number[])[]): num
   return merged;
 }
 
-/** Per-line completion-time cache, rebuilt only for lines whose notes changed. */
+/** Minimal compiled-line view consumed by `CompletionTimesCache`. */
+export interface CompletionTimesLineRuntime {
+  readonly notes: readonly NoteEntry[];
+  readonly notesRevision?: number;
+  readonly line?: JudgeLine;
+}
+
+/** Per-line completion-time cache, rebuilt only for lines whose compiled notes changed. */
 export class CompletionTimesCache {
   private tempo: TempoSource | null = null;
-  private sources: readonly (readonly JudgeLineNote[] | undefined)[] = [];
-  /** Runtime identities, so a line that materializes after a partial compile is recomputed. */
-  private lines: readonly unknown[] = [];
+  /** Cache-owned snapshots so in-place mutations on caller arrays never alias history. */
+  private sources: Array<readonly JudgeLineNote[] | undefined> = [];
+  private hasRuntime: boolean[] = [];
+  private noteRevisions: Array<number | undefined> = [];
+  private noiseFlags: boolean[] = [];
   private lineTimes: number[][] = [];
   private merged: number[] = [];
+  private hasMerged = false;
 
   /** Recompute changed lines and merge their sorted completion times. */
   update(
-    lines: readonly { readonly notes: readonly NoteEntry[] }[],
+    lines: readonly (CompletionTimesLineRuntime | undefined)[],
     sources: readonly (readonly JudgeLineNote[] | undefined)[],
     tempo: TempoSource,
   ): number[] {
-    const tempoChanged = this.tempo !== tempo;
+    const tempoChanged = !this.hasMerged || this.tempo !== tempo;
     if (tempoChanged) {
-      this.sources = [];
-      this.lines = [];
-      this.lineTimes = [];
+      this.sources.length = 0;
+      this.hasRuntime.length = 0;
+      this.noteRevisions.length = 0;
+      this.noiseFlags.length = 0;
+      this.lineTimes.length = 0;
+      this.merged = [];
+      this.hasMerged = false;
       this.tempo = tempo;
     }
-    const previousSources = this.sources;
-    const previousLines = this.lines;
-    let changed = tempoChanged || previousSources.length !== lines.length;
-    if (this.lineTimes.length !== lines.length) {
-      this.lineTimes.length = lines.length;
+    const previousLength = this.lineTimes.length;
+    const nextLength = lines.length;
+    let changed = tempoChanged || previousLength !== nextLength;
+    if (previousLength !== nextLength) {
+      this.sources.length = nextLength;
+      this.hasRuntime.length = nextLength;
+      this.noteRevisions.length = nextLength;
+      this.noiseFlags.length = nextLength;
+      this.lineTimes.length = nextLength;
     }
-    for (let index = 0; index < lines.length; index += 1) {
-      // A partially compiled paged scene leaves a line without a runtime while
-      // its note array is already visible. Recompute the first time that runtime
-      // appears, but keep the normal edit path keyed on the note array so an
-      // unchanged line is never walked again.
-      const runtimeAppeared = !previousLines[index] && Boolean(lines[index]);
-      if (
+    for (let index = 0; index < nextLength; index += 1) {
+      const runtime = lines[index];
+      const source = sources[index];
+      const nextHasRuntime = Boolean(runtime);
+      const prevHasRuntime = this.hasRuntime[index] === true;
+      const nextRevision = runtime?.notesRevision;
+      const prevRevision = this.noteRevisions[index];
+      const hasRevision = nextRevision !== undefined || prevRevision !== undefined;
+      const nextNoise = runtime?.line !== undefined ? isNoiseLine(runtime.line) : false;
+      const prevNoise = this.noiseFlags[index] === true;
+      // Track compiled-line revisions when present (catching runtime swaps and
+      // in-place `extendNotes`), falling back to note-array identity for minimal
+      // runtimes without a revision so unchanged lines are never walked again.
+      const slotChanged =
         tempoChanged ||
-        previousSources[index] !== sources[index] ||
-        runtimeAppeared ||
-        !this.lineTimes[index]
-      ) {
-        this.lineTimes[index] = completionTimesForEntries(lines[index]?.notes ?? []);
+        index >= previousLength ||
+        !this.lineTimes[index] ||
+        prevHasRuntime !== nextHasRuntime ||
+        prevNoise !== nextNoise ||
+        (nextHasRuntime &&
+          !nextNoise &&
+          (hasRevision ? prevRevision !== nextRevision : this.sources[index] !== source));
+      if (slotChanged) {
+        this.lineTimes[index] =
+          runtime && !nextNoise ? completionTimesForEntries(runtime.notes) : [];
         changed = true;
       }
+      this.sources[index] = source;
+      this.hasRuntime[index] = nextHasRuntime;
+      this.noteRevisions[index] = nextRevision;
+      this.noiseFlags[index] = nextNoise;
     }
-    this.sources = sources;
-    this.lines = lines;
-    if (!changed && this.merged.length) {
+    if (!changed && this.hasMerged) {
       return this.merged;
     }
     this.merged = mergeCompletionTimes(this.lineTimes);
+    this.hasMerged = true;
     return this.merged;
   }
 
@@ -166,8 +201,11 @@ export class CompletionTimesCache {
   clear(): void {
     this.tempo = null;
     this.sources = [];
-    this.lines = [];
+    this.hasRuntime = [];
+    this.noteRevisions = [];
+    this.noiseFlags = [];
     this.lineTimes = [];
     this.merged = [];
+    this.hasMerged = false;
   }
 }

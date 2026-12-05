@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PreviewObject, PreviewSnapshot } from "../../../../../../core/edit/preview/api.ts";
 import { getPreviewApi, onPreviewApiChange } from "../../../../../../core/edit/preview/api.ts";
+import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { useLanguage } from "../../../../../../i18n/react.ts";
 import { useTimelineDomSurface } from "../../timeline/surface/TimelineDomSurface.tsx";
@@ -102,7 +103,7 @@ function debugRows(object: PreviewObject): readonly { label: string; value: stri
   if (debug.isFake !== undefined) {
     rows.push({
       label: t("editorPanels.preview.debug.fake"),
-      value: debug.isFake
+      value: noteIsFake(debug)
         ? t("editorPanels.preview.debug.yes")
         : t("editorPanels.preview.debug.no"),
     });

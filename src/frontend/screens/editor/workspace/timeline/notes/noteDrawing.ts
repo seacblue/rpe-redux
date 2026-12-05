@@ -28,8 +28,7 @@ import { multiLineLineOpacity } from "../multiLine/multiLinePresentation.ts";
 import {
   checkedNote,
   checkedNotes,
-  isTimelineNoteRenderable,
-  timelineRenderRangeInto,
+  timelineNoteRenderRangeInto,
   type TimelineRenderRange,
 } from "../../../../../../core/edit/timeline/model.ts";
 import type { TimelineNote } from "../../../../../../core/edit/timeline/types.ts";
@@ -123,6 +122,70 @@ function noteProjectionFor(
   };
 }
 
+/** True when every panel/line visited by `drawNoteTimelineCues` has finite ordered beat bounds. */
+function canDrawNoteTimelineCues(
+  receiver: TimelineNoteDrawingReceiver,
+  width: number,
+  height: number,
+): boolean {
+  if (width <= 0 || height <= 0) {
+    return false;
+  }
+  const session = receiver.getSession();
+  const multiplePanels = session.multiLineActive && receiver.viewport.panelCount("notes") > 1;
+  const lineIndices = session.multiLineActive
+    ? session.targetLineIndices.length > 0
+      ? session.targetLineIndices
+      : [session.lineIndex]
+    : [session.lineIndex];
+  if (!Array.isArray(lineIndices)) {
+    return false;
+  }
+  const [firstPanel, lastPanel] = multiplePanels
+    ? receiver.viewport.visiblePanelRange(width, "notes")
+    : [0, 0];
+  const startPanel = multiplePanels ? firstPanel : 0;
+  const endPanel = multiplePanels ? Math.min(lastPanel, lineIndices.length - 1) : 0;
+  for (let panel = startPanel; panel <= endPanel; panel += 1) {
+    if (multiplePanels) {
+      if (!Object.hasOwn(lineIndices, panel)) {
+        return false;
+      }
+      const lineIndex = lineIndices[panel] ?? session.lineIndex;
+      if (typeof lineIndex !== "number" || !Number.isInteger(lineIndex)) {
+        return false;
+      }
+      const [bottomBeat, topBeat] = receiver.viewport.noteBeatRangeForLine(
+        lineIndex,
+        height,
+        "notes",
+      );
+      if (!Number.isFinite(bottomBeat) || !Number.isFinite(topBeat) || bottomBeat > topBeat) {
+        return false;
+      }
+      continue;
+    }
+    for (let index = 0; index < lineIndices.length; index += 1) {
+      if (!Object.hasOwn(lineIndices, index)) {
+        return false;
+      }
+      const lineIndex = lineIndices[index];
+      if (typeof lineIndex !== "number" || !Number.isInteger(lineIndex)) {
+        return false;
+      }
+      const [bottomBeat, topBeat] = receiver.viewport.noteBeatRangeForLine(
+        lineIndex,
+        height,
+        "notes",
+      );
+      if (!Number.isFinite(bottomBeat) || !Number.isFinite(topBeat) || bottomBeat > topBeat) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /** Create a beat projection that reuses the frame's origin lookup. */
 function cachedNoteVerticalProjection(
   receiver: Pick<TimelineNoteDrawingReceiver, "cache" | "viewport">,
@@ -144,10 +207,12 @@ export function drawNote(
 ): void {
   const { note, horizontal, vertical, endVertical, noteWidth, height } = options;
   const { palette } = options;
+  const noteType = Number(note.type);
+  const isHold = noteType === 2;
   const alpha =
     timelineNoteAlpha(note) * (this.appearance.noteOpacity ?? 1) * (options.opacityMultiplier ?? 1);
-  const shear = note.type === 2 ? 0 : (options.shear ?? 0);
-  const rotation = note.type === 2 ? 0 : (options.rotation ?? 0);
+  const shear = isHold ? 0 : (options.shear ?? 0);
+  const rotation = isHold ? 0 : (options.rotation ?? 0);
   context.globalAlpha = alpha;
   const selected = options.selected === true;
   const remoteSelected = !selected && options.remoteSelected === true;
@@ -157,49 +222,48 @@ export function drawNote(
       ? remoteSelectionHighlightColor(palette)
       : null;
   const solidColor = selected
-    ? sourceOverColor(noteColor(palette, note.type), palette.selectionHighlightStroke)
+    ? sourceOverColor(noteColor(palette, noteType), palette.selectionHighlightStroke)
     : remoteSelected
-      ? sourceOverColor(noteColor(palette, note.type), palette.remoteSelectionHighlight)
-      : noteColor(palette, note.type);
+      ? sourceOverColor(noteColor(palette, noteType), palette.remoteSelectionHighlight)
+      : noteColor(palette, noteType);
   context.fillStyle = solidColor;
   const tint = selectionTint ?? note.tint ?? note.color;
   const noteColorStyle = tint
     ? { mode: selected || remoteSelected ? ("selected" as const) : ("tint" as const), color: tint }
     : undefined;
-  const batched =
-    note.type === 2
-      ? this.noteBatch.addHold(
-          this.appearance.skin,
-          false,
-          horizontal,
-          vertical,
-          horizontal,
-          endVertical,
-          noteWidth,
-          true,
-          alpha,
-          noteColorStyle,
-          undefined,
-          1,
-          true,
-          this.appearance.skin?.holdCompact === true,
-          this.appearance.skin?.holdRepeat === true,
-        )
-      : this.noteBatch.addHead(
-          this.appearance.skin,
-          note.type,
-          false,
-          horizontal,
-          vertical,
-          noteWidth,
-          rotation,
-          shear,
-          alpha,
-          noteColorStyle,
-        );
+  const batched = isHold
+    ? this.noteBatch.addHold(
+        this.appearance.skin,
+        false,
+        horizontal,
+        vertical,
+        horizontal,
+        endVertical,
+        noteWidth,
+        true,
+        alpha,
+        noteColorStyle,
+        undefined,
+        1,
+        true,
+        this.appearance.skin?.holdCompact === true,
+        this.appearance.skin?.holdRepeat === true,
+      )
+    : this.noteBatch.addHead(
+        this.appearance.skin,
+        noteType,
+        false,
+        horizontal,
+        vertical,
+        noteWidth,
+        rotation,
+        shear,
+        alpha,
+        noteColorStyle,
+      );
   let textured = batched;
   if (!textured) {
-    if (note.type === 2) {
+    if (isHold) {
       textured =
         this.appearance.skin?.hold(
           context,
@@ -222,14 +286,14 @@ export function drawNote(
       context.rotate(rotation);
       context.transform(1, 0, shear, 1, 0, 0);
       textured =
-        this.appearance.skin?.head(context, note.type, 0, 0, noteWidth, false, noteColorStyle) ??
+        this.appearance.skin?.head(context, noteType, 0, 0, noteWidth, false, noteColorStyle) ??
         false;
       context.restore();
     } else {
       textured =
         this.appearance.skin?.head(
           context,
-          note.type,
+          noteType,
           horizontal,
           vertical,
           noteWidth,
@@ -238,7 +302,7 @@ export function drawNote(
         ) ?? false;
     }
   }
-  if (!textured && !this.appearance.skin && note.type === 2) {
+  if (!textured && !this.appearance.skin && isHold) {
     textured = this.noteSolidBatch.addHold(
       horizontal,
       vertical,
@@ -265,7 +329,7 @@ export function drawNote(
     }
   }
   if (!textured && !this.appearance.skin) {
-    if (note.type !== 2) {
+    if (!isHold) {
       textured = this.noteSolidBatch.addHead(
         horizontal,
         vertical,
@@ -276,14 +340,14 @@ export function drawNote(
         solidColor,
       );
     }
-    if (!textured && note.type !== 2 && (shear !== 0 || rotation !== 0)) {
+    if (!textured && !isHold && (shear !== 0 || rotation !== 0)) {
       context.save();
       context.translate(horizontal, vertical);
       context.rotate(rotation);
       context.transform(1, 0, shear, 1, 0, 0);
       context.fillRect(-noteWidth / 2, -4, noteWidth, 8);
       context.restore();
-    } else if (!textured && note.type !== 2) {
+    } else if (!textured && !isHold) {
       context.fillRect(horizontal - noteWidth / 2, vertical - 4, noteWidth, 8);
     }
   }
@@ -313,55 +377,84 @@ function drawClipboardGhostNotes(
     number,
     { factor: number; project: (seconds: number) => number; panel: NotePanelProjection }
   >();
+  const range: TimelineRenderRange = { start: 0, end: 0, invalid: false };
   context.save();
-  context.filter = NOTE_GHOST_FILTER;
-  for (const [index, sourceNote] of projection.notes.entries()) {
-    const lineIndex = projection.noteLines?.[index] ?? targetLine;
-    if (!multiArea && lineIndex !== session.lineIndex) {
-      continue;
+  try {
+    context.filter = NOTE_GHOST_FILTER;
+    for (let index = 0; index < projection.notes.length; index += 1) {
+      if (!Object.hasOwn(projection.notes, index)) {
+        continue;
+      }
+      const sourceNote = projection.notes[index];
+      if (!sourceNote || typeof sourceNote !== "object" || !Number.isFinite(sourceNote.positionX)) {
+        continue;
+      }
+      const lineIndex =
+        projection.noteLines && Object.hasOwn(projection.noteLines, index)
+          ? (projection.noteLines[index] ?? targetLine)
+          : targetLine;
+      if (!multiArea && lineIndex !== session.lineIndex) {
+        continue;
+      }
+      let target = panels.get(lineIndex);
+      if (!target) {
+        target = {
+          ...noteProjectionFor(this, lineIndex, height),
+          panel: this.viewport.notePanelProjectionForLine(width, lineIndex),
+        };
+        panels.set(lineIndex, target);
+      }
+      const note = checkedNote(sourceNote);
+      if (!timelineNoteRenderRangeInto(note, this.viewport.gridCount, range)) {
+        continue;
+      }
+      const isHold = Number(note.type) === 2;
+      const vertical = target.project(
+        this.cache.tempoSeconds(this.viewport.tempo, range.start, target.factor),
+      );
+      const endVertical = isHold
+        ? target.project(this.cache.tempoSeconds(this.viewport.tempo, range.end, target.factor))
+        : vertical;
+      const noteWidth = this.viewport.noteWidth(note);
+      const renderedHorizontal = target.panel.clamp(
+        target.panel.horizontal(note.positionX),
+        noteWidth,
+      );
+      if (
+        renderedHorizontal == null ||
+        Math.max(vertical, endVertical) < 0 ||
+        Math.min(vertical, endVertical) > height
+      ) {
+        continue;
+      }
+      drawNote.call(this, context, {
+        palette,
+        note,
+        horizontal: renderedHorizontal,
+        vertical,
+        endVertical,
+        noteWidth,
+        height,
+        opacityMultiplier: this.appearance.clipboardGhostOpacity,
+      });
+      if (isHold && range.invalid) {
+        context.globalAlpha = this.appearance.clipboardGhostOpacity ?? 1;
+        drawEventOverlapFilter(
+          context,
+          {
+            x: renderedHorizontal - noteWidth / 2,
+            y: Math.min(vertical, endVertical),
+            width: noteWidth,
+            height: Math.max(2, Math.abs(endVertical - vertical)),
+          },
+          palette,
+        );
+        context.globalAlpha = 1;
+      }
     }
-    let target = panels.get(lineIndex);
-    if (!target) {
-      target = {
-        ...noteProjectionFor(this, lineIndex, height),
-        panel: this.viewport.notePanelProjectionForLine(width, lineIndex),
-      };
-      panels.set(lineIndex, target);
-    }
-    const note = checkedNote(sourceNote);
-    if (!isTimelineNoteRenderable(note)) {
-      continue;
-    }
-    const vertical = target.project(
-      this.cache.tempoSeconds(this.viewport.tempo, beatValue(note.startTime), target.factor),
-    );
-    const endVertical = target.project(
-      this.cache.tempoSeconds(this.viewport.tempo, beatValue(note.endTime), target.factor),
-    );
-    const noteWidth = this.viewport.noteWidth(note);
-    const renderedHorizontal = target.panel.clamp(
-      target.panel.horizontal(note.positionX),
-      noteWidth,
-    );
-    if (
-      renderedHorizontal == null ||
-      (Math.max(vertical, endVertical) < 0 && Math.min(vertical, endVertical) < 0) ||
-      (Math.min(vertical, endVertical) > height && Math.max(vertical, endVertical) > height)
-    ) {
-      continue;
-    }
-    drawNote.call(this, context, {
-      palette,
-      note,
-      horizontal: renderedHorizontal,
-      vertical,
-      endVertical,
-      noteWidth,
-      height,
-      opacityMultiplier: this.appearance.clipboardGhostOpacity,
-    });
+  } finally {
+    context.restore();
   }
-  context.restore();
 }
 
 /** Draw the note field for the current mode: grid, notes, ghosts, and multi-line chrome. */
@@ -456,16 +549,24 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
       : undefined;
     if (draggingSelection && entries) {
       for (const index of session.selection) {
-        entries.set(index, { item: checkedNote(session.notes[index]), index });
+        if (!Object.hasOwn(session.notes, index)) {
+          continue;
+        }
+        const selectedNote = session.notes[index];
+        if (!selectedNote || typeof selectedNote !== "object") {
+          continue;
+        }
+        entries.set(index, { item: checkedNote(selectedNote), index });
       }
     }
     const paintEntries = entries
       ? [...entries.values()].sort(
-          (left, right) => notePaintLayer(left.item.type) - notePaintLayer(right.item.type),
+          (left, right) =>
+            notePaintLayer(Number(left.item.type)) - notePaintLayer(Number(right.item.type)),
         )
       : this.cache.paintOrderedNotes(session.lineIndex, bottomBeat, topBeat);
     const visiblePaintEntries = hidden
-      ? paintEntries.filter((entry) => !hidden.has(entry.item))
+      ? paintEntries.filter((entry) => entry && !hidden.has(entry.item))
       : paintEntries;
     const hasRemoteSelection = this.remoteSelectedNoteIds.size > 0;
     // One options object per pass: `drawNote` reads every field synchronously,
@@ -473,6 +574,9 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     let paintOptions: NotePaintOptions | undefined;
     // Holds paint before the note heads so a Hold body never covers one.
     for (const entry of visiblePaintEntries) {
+      if (!entry?.item) {
+        continue;
+      }
       const selected = session.selection.has(entry.index);
       // The hover check only decides the highlight while the overlap picker is open.
       const highlightSelected = overlapSelectionSuppressed
@@ -485,25 +589,32 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
         entry.item.id !== undefined &&
         this.remoteSelectedNoteIds.has(entry.item.id);
       const note = selected ? this.movedNote(entry.item) : entry.item;
-      // The cache already dropped unrenderable notes; only a selection
-      // transform can change the fields this check guards.
-      if (selected && !isTimelineNoteRenderable(note)) {
+      const prepared = selected
+        ? undefined
+        : Object.hasOwn(cachedNoteData, entry.index)
+          ? cachedNoteData[entry.index]
+          : undefined;
+      if (prepared && (!Number.isFinite(prepared.start) || !Number.isFinite(prepared.end))) {
         continue;
       }
-      if (selected) {
-        timelineRenderRangeInto(note.startTime, note.endTime, this.viewport.gridCount, range);
+      // The cache already dropped unrenderable notes; a selection transform or
+      // uncached slot must re-project and verify renderability before drawing.
+      if (!prepared && !timelineNoteRenderRangeInto(note, this.viewport.gridCount, range)) {
+        continue;
       }
-      const prepared = selected ? undefined : cachedNoteData[entry.index];
+      const isHold = Number(note.type) === 2;
       const startBeat = prepared?.start ?? range.start;
-      const endBeat = prepared?.end ?? range.end;
+      const endBeat = isHold ? (prepared?.end ?? range.end) : startBeat;
       const startSeconds =
         prepared?.startSeconds ??
         this.cache.tempoSeconds(this.viewport.tempo, startBeat, noteFactor);
-      const endSeconds =
-        prepared?.endSeconds ?? this.cache.tempoSeconds(this.viewport.tempo, endBeat, noteFactor);
+      const endSeconds = isHold
+        ? (prepared?.endSeconds ??
+          this.cache.tempoSeconds(this.viewport.tempo, endBeat, noteFactor))
+        : startSeconds;
       const horizontal = panelProjection.horizontal(note.positionX);
       const vertical = verticalProjection(startSeconds);
-      const endVertical = verticalProjection(endSeconds);
+      const endVertical = isHold ? verticalProjection(endSeconds) : vertical;
       const noteWidth =
         68 * this.viewport.renderNoteScale * Math.min(3, Math.max(0.2, note.size ?? 1));
       const renderedHorizontal = panelProjection.clamp(horizontal, noteWidth);
@@ -528,10 +639,10 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
       paintOptions.height = height;
       paintOptions.selected = highlightSelected;
       paintOptions.remoteSelected = remoteSelected;
-      paintOptions.shear = skewCurve ? noteSkewShear(noteSkewAtHit(skewCurve, note)) : 0;
+      paintOptions.shear = !isHold && skewCurve ? noteSkewShear(noteSkewAtHit(skewCurve, note)) : 0;
       paintOptions.rotation = noteOverlapRotation(overlapRanks.get(entry.index));
       drawNote.call(this, context, paintOptions);
-      if (note.type === 2 && (prepared?.invalid ?? range.invalid)) {
+      if (isHold && (prepared?.invalid ?? range.invalid)) {
         drawEventOverlapFilter(
           context,
           {
@@ -595,21 +706,33 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
   context.globalAlpha = 1;
   if (typeof this.gestures.scaleAxis === "number" && Number.isFinite(this.gestures.scaleAxis)) {
     context.save();
-    context.strokeStyle = palette.bottomValue;
-    context.lineWidth = 2;
-    context.setLineDash([8, 5]);
-    const lines =
-      session.multiLineActive && session.multiLineMode === "notes"
-        ? session.targetLineIndices
-        : [this.gestures.scaleAxisLine ?? session.lineIndex];
-    for (const lineIndex of lines) {
-      const horizontal = this.viewport.noteHorizontal(this.gestures.scaleAxis, lineIndex);
-      context.beginPath();
-      context.moveTo(horizontal, 0);
-      context.lineTo(horizontal, height);
-      context.stroke();
+    try {
+      context.strokeStyle = palette.bottomValue;
+      context.lineWidth = 2;
+      context.setLineDash([8, 5]);
+      const lines =
+        session.multiLineActive && session.multiLineMode === "notes"
+          ? session.targetLineIndices
+          : [this.gestures.scaleAxisLine ?? session.lineIndex];
+      if (Array.isArray(lines)) {
+        for (let index = 0; index < lines.length; index += 1) {
+          if (!Object.hasOwn(lines, index)) {
+            continue;
+          }
+          const lineIndex = lines[index];
+          if (typeof lineIndex !== "number" || !Number.isInteger(lineIndex)) {
+            continue;
+          }
+          const horizontal = this.viewport.noteHorizontal(this.gestures.scaleAxis, lineIndex);
+          context.beginPath();
+          context.moveTo(horizontal, 0);
+          context.lineTo(horizontal, height);
+          context.stroke();
+        }
+      }
+    } finally {
+      context.restore();
     }
-    context.restore();
   }
   if (multiplePanels) {
     this.drawMultiLineGrid(context, width, height, playBeat, "notes", FOREGROUND_GRID);
@@ -624,7 +747,9 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
   this.noteSolidBatch.finish();
   // Paint the edge cue after note batches so it remains visible above every
   // note layer while staying clipped to the current note's vertical span.
-  drawNoteTimelineCues(this, cueCanvas.context, palette, width, height, noteProjectionFor);
+  if (canDrawNoteTimelineCues(this, width, height)) {
+    drawNoteTimelineCues(this, cueCanvas.context, palette, width, height, noteProjectionFor);
+  }
   if (!(session.multiLineActive && session.multiLineMode === "notes")) {
     this.drawEvents(playBeat);
   }
@@ -687,7 +812,19 @@ export function drawMultiLineNotes(
   if (mergedLineCandidates && mergedLineCandidates.indices.length < lineIndices.length) {
     let selected = targetLineSets.get(lineIndices);
     if (!selected) {
-      selected = new Set(lineIndices);
+      const selectedSet = new Set<number>();
+      if (Array.isArray(lineIndices)) {
+        for (let index = 0; index < lineIndices.length; index += 1) {
+          if (!Object.hasOwn(lineIndices, index)) {
+            continue;
+          }
+          const candidate = lineIndices[index];
+          if (typeof candidate === "number" && Number.isInteger(candidate)) {
+            selectedSet.add(candidate);
+          }
+        }
+      }
+      selected = selectedSet;
       targetLineSets.set(lineIndices, selected);
     }
     scratch.mergedLineIndices.length = 0;
@@ -709,152 +846,179 @@ export function drawMultiLineNotes(
   // `drawNote` consumes every field synchronously, so one options object can
   // serve every panel and note in this pass.
   let paintOptions: NotePaintOptions | undefined;
+  const sourceLineIndices = multiplePanels ? lineIndices : mergedLineIndices;
+  const lineList = session.chart.judgeLineList;
   context.save();
-  for (let panel = startPanel; panel <= endPanel; panel++) {
-    const lineIndex = multiplePanels ? lineIndices[panel] : mergedLineIndices[panel];
-    if (lineIndex === undefined) {
-      continue;
-    }
-    const line = session.chart.judgeLineList?.[lineIndex];
-    let lineBeatRange = mergedBeatRange;
-    if (!lineBeatRange) {
-      const factor = this.viewport.noteFactorForLine(lineIndex);
-      const cachedRange = beatRangesByFactor.get(factor);
-      if (cachedRange) {
-        lineBeatRange = cachedRange;
-      } else {
-        lineBeatRange = this.viewport.noteBeatRangeForLine(lineIndex, height, "notes");
-        beatRangesByFactor.set(factor, lineBeatRange);
-      }
-    }
-    const [bottomBeat, topBeat] = lineBeatRange;
-    if (
-      mergedLineCandidates &&
-      !mergedCandidatesFiltered &&
-      mergedLineCandidates.marks[lineIndex] !== mergedLineCandidates.generation
-    ) {
-      continue;
-    }
-    this.cache.refreshNotes(lineIndex, line?.notes ?? []);
-    const noteIndex = this.cache.noteIndex(lineIndex);
-    if (!noteIndex || !this.cache.hasNotesInBeatRange(lineIndex, bottomBeat, topBeat)) {
-      continue;
-    }
-    const lineOpacity = multiLineLineOpacity(
-      lineIndex,
-      session.lineIndex,
-      this.appearance.multiLineNonCurrentOpacity,
-    );
-    const skewCurve = noteSkewCurve(line);
-    const overlapRanks = this.cache.noteOverlapRanks(
-      noteIndex.notes,
-      this.appearance.overlapThreshold,
-    );
-    const { factor: noteFactor, project: verticalProjection } = noteProjectionFor(
-      this,
-      lineIndex,
-      height,
-    );
-    const cachedNoteData = this.cache.noteRenderDataSet(
-      noteIndex.notes,
-      this.viewport.tempo,
-      noteFactor,
-      this.viewport.gridCount,
-    );
-    const panelProjection = this.viewport.notePanelProjectionForLine(width, lineIndex);
-    const selectedSet = selectedNoteIndices(session, lineIndex);
-    const draggingLine = this.gestures.drag?.lineIndex === lineIndex && !this.gestures.preview;
-    // Paint layer first so Holds stay beneath note heads; author order keeps
-    // the original index order inside one layer.
-    const hidden = this.getPreviewSession?.() ? undefined : this.hiddenNotes;
-    const entries = this.cache.paintOrderedNotes(lineIndex, bottomBeat, topBeat);
-    for (const { index, item: sourceNote } of hidden
-      ? entries.filter((entry) => !hidden.has(entry.item))
-      : entries) {
-      const selected = selectedSet.has(index);
-      const moved = selected && draggingLine;
-      const note = moved ? this.movedNote(sourceNote) : sourceNote;
-      if (moved) {
-        timelineRenderRangeInto(note.startTime, note.endTime, this.viewport.gridCount, range);
-      }
-      const prepared = moved ? undefined : cachedNoteData[index];
-      const beat = prepared?.start ?? range.start;
-      const endBeat = prepared?.end ?? range.end;
-      if (Math.max(beat, endBeat) < bottomBeat || Math.min(beat, endBeat) > topBeat) {
+  try {
+    for (let panel = startPanel; panel <= endPanel; panel++) {
+      if (!Object.hasOwn(sourceLineIndices, panel)) {
         continue;
       }
-      const horizontal = panelProjection.horizontal(note.positionX);
-      const noteWidth = this.viewport.noteWidth(note);
-      const rendered = panelProjection.clamp(horizontal, noteWidth);
-      if (rendered == null) {
+      const lineIndex = sourceLineIndices[panel];
+      if (lineIndex === undefined) {
         continue;
       }
-      const startSeconds =
-        prepared?.startSeconds ?? this.cache.tempoSeconds(this.viewport.tempo, beat, noteFactor);
-      const endSeconds =
-        prepared?.endSeconds ?? this.cache.tempoSeconds(this.viewport.tempo, endBeat, noteFactor);
-      const vertical = verticalProjection(startSeconds);
-      const endVertical = verticalProjection(endSeconds);
-      // The hover check only decides the highlight while the overlap picker is open.
-      const highlightSelected = overlapSelectionSuppressed
-        ? this.gestures.isNoteOverlapHovered(lineIndex, index)
-        : selected;
-      const remoteSelected =
-        !highlightSelected &&
-        !overlapSelectionSuppressed &&
-        hasRemoteSelection &&
-        note.id !== undefined &&
-        this.remoteSelectedNoteIds.has(note.id);
-      paintOptions ??= {
-        palette,
-        note,
-        horizontal: 0,
-        vertical: 0,
-        endVertical: 0,
-        noteWidth: 0,
-        height,
-      };
-      paintOptions.palette = palette;
-      paintOptions.note = note;
-      paintOptions.horizontal = rendered;
-      paintOptions.vertical = vertical;
-      paintOptions.endVertical = endVertical;
-      paintOptions.noteWidth = noteWidth;
-      paintOptions.height = height;
-      paintOptions.selected = highlightSelected;
-      paintOptions.remoteSelected = remoteSelected;
-      paintOptions.opacityMultiplier = lineOpacity;
-      paintOptions.shear = skewCurve ? noteSkewShear(noteSkewAtHit(skewCurve, note)) : 0;
-      paintOptions.rotation = noteOverlapRotation(overlapRanks.get(index));
-      drawNote.call(this, context, paintOptions);
-      if (note.type === 2 && (prepared?.invalid ?? range.invalid)) {
-        drawEventOverlapFilter(
-          context,
-          {
-            x: rendered - noteWidth / 2,
-            y: Math.min(vertical, endVertical),
-            width: noteWidth,
-            height: Math.max(2, Math.abs(endVertical - vertical)),
-          },
-          palette,
-        );
+      const line =
+        Array.isArray(lineList) && Object.hasOwn(lineList, lineIndex)
+          ? lineList[lineIndex]
+          : undefined;
+      let lineBeatRange = mergedBeatRange;
+      if (!lineBeatRange) {
+        const factor = this.viewport.noteFactorForLine(lineIndex);
+        const cachedRange = beatRangesByFactor.get(factor);
+        if (cachedRange) {
+          lineBeatRange = cachedRange;
+        } else {
+          lineBeatRange = this.viewport.noteBeatRangeForLine(lineIndex, height, "notes");
+          beatRangesByFactor.set(factor, lineBeatRange);
+        }
       }
+      const [bottomBeat, topBeat] = lineBeatRange;
       if (
-        session.notesMode === "multi_merged" &&
-        this.appearance.multiLineNoteLineNumbers &&
-        session.targetLineIndices.length > 1 &&
-        lineLabelCuller.tryPlace(
-          { x: rendered, y: vertical },
-          { horizontalGap: 14, verticalGap: 18, force: selected },
-        )
+        mergedLineCandidates &&
+        !mergedCandidatesFiltered &&
+        mergedLineCandidates.marks[lineIndex] !== mergedLineCandidates.generation
       ) {
-        context.fillStyle = palette.bottomValue;
-        context.font = canvasFont("body");
-        context.textAlign = "center";
-        context.fillText(String(lineIndex), rendered, vertical + 18);
-        context.textAlign = "left";
+        continue;
+      }
+      const rawNotes = Array.isArray(line?.notes) ? line.notes : [];
+      this.cache.refreshNotes(lineIndex, rawNotes);
+      const noteIndex = this.cache.noteIndex(lineIndex);
+      if (!noteIndex || !this.cache.hasNotesInBeatRange(lineIndex, bottomBeat, topBeat)) {
+        continue;
+      }
+      const lineOpacity = multiLineLineOpacity(
+        lineIndex,
+        session.lineIndex,
+        this.appearance.multiLineNonCurrentOpacity,
+      );
+      const skewCurve = noteSkewCurve(line);
+      const overlapRanks = this.cache.noteOverlapRanks(
+        noteIndex.notes,
+        this.appearance.overlapThreshold,
+      );
+      const { factor: noteFactor, project: verticalProjection } = noteProjectionFor(
+        this,
+        lineIndex,
+        height,
+      );
+      const cachedNoteData = this.cache.noteRenderDataSet(
+        noteIndex.notes,
+        this.viewport.tempo,
+        noteFactor,
+        this.viewport.gridCount,
+      );
+      const panelProjection = this.viewport.notePanelProjectionForLine(width, lineIndex);
+      const selectedSet = selectedNoteIndices(session, lineIndex);
+      const draggingLine = this.gestures.drag?.lineIndex === lineIndex && !this.gestures.preview;
+      // Paint layer first so Holds stay beneath note heads; author order keeps
+      // the original index order inside one layer.
+      const hidden = this.getPreviewSession?.() ? undefined : this.hiddenNotes;
+      const entries = this.cache.paintOrderedNotes(lineIndex, bottomBeat, topBeat);
+      for (const entry of hidden
+        ? entries.filter((candidate) => candidate && !hidden.has(candidate.item))
+        : entries) {
+        if (!entry?.item) {
+          continue;
+        }
+        const { index, item: sourceNote } = entry;
+        const selected = selectedSet.has(index);
+        const moved = selected && draggingLine;
+        const note = moved ? this.movedNote(sourceNote) : sourceNote;
+        const prepared = moved
+          ? undefined
+          : Object.hasOwn(cachedNoteData, index)
+            ? cachedNoteData[index]
+            : undefined;
+        if (prepared && (!Number.isFinite(prepared.start) || !Number.isFinite(prepared.end))) {
+          continue;
+        }
+        if (!prepared && !timelineNoteRenderRangeInto(note, this.viewport.gridCount, range)) {
+          continue;
+        }
+        const isHold = Number(note.type) === 2;
+        const beat = prepared?.start ?? range.start;
+        const endBeat = isHold ? (prepared?.end ?? range.end) : beat;
+        if (Math.max(beat, endBeat) < bottomBeat || Math.min(beat, endBeat) > topBeat) {
+          continue;
+        }
+        const horizontal = panelProjection.horizontal(note.positionX);
+        const noteWidth = this.viewport.noteWidth(note);
+        const rendered = panelProjection.clamp(horizontal, noteWidth);
+        if (rendered == null) {
+          continue;
+        }
+        const startSeconds =
+          prepared?.startSeconds ?? this.cache.tempoSeconds(this.viewport.tempo, beat, noteFactor);
+        const endSeconds = isHold
+          ? (prepared?.endSeconds ??
+            this.cache.tempoSeconds(this.viewport.tempo, endBeat, noteFactor))
+          : startSeconds;
+        const vertical = verticalProjection(startSeconds);
+        const endVertical = isHold ? verticalProjection(endSeconds) : vertical;
+        // The hover check only decides the highlight while the overlap picker is open.
+        const highlightSelected = overlapSelectionSuppressed
+          ? this.gestures.isNoteOverlapHovered(lineIndex, index)
+          : selected;
+        const remoteSelected =
+          !highlightSelected &&
+          !overlapSelectionSuppressed &&
+          hasRemoteSelection &&
+          note.id !== undefined &&
+          this.remoteSelectedNoteIds.has(note.id);
+        paintOptions ??= {
+          palette,
+          note,
+          horizontal: 0,
+          vertical: 0,
+          endVertical: 0,
+          noteWidth: 0,
+          height,
+        };
+        paintOptions.palette = palette;
+        paintOptions.note = note;
+        paintOptions.horizontal = rendered;
+        paintOptions.vertical = vertical;
+        paintOptions.endVertical = endVertical;
+        paintOptions.noteWidth = noteWidth;
+        paintOptions.height = height;
+        paintOptions.selected = highlightSelected;
+        paintOptions.remoteSelected = remoteSelected;
+        paintOptions.opacityMultiplier = lineOpacity;
+        paintOptions.shear =
+          !isHold && skewCurve ? noteSkewShear(noteSkewAtHit(skewCurve, note)) : 0;
+        paintOptions.rotation = noteOverlapRotation(overlapRanks.get(index));
+        drawNote.call(this, context, paintOptions);
+        if (isHold && (prepared?.invalid ?? range.invalid)) {
+          drawEventOverlapFilter(
+            context,
+            {
+              x: rendered - noteWidth / 2,
+              y: Math.min(vertical, endVertical),
+              width: noteWidth,
+              height: Math.max(2, Math.abs(endVertical - vertical)),
+            },
+            palette,
+          );
+        }
+        if (
+          session.notesMode === "multi_merged" &&
+          this.appearance.multiLineNoteLineNumbers &&
+          session.targetLineIndices.length > 1 &&
+          lineLabelCuller.tryPlace(
+            { x: rendered, y: vertical },
+            { horizontalGap: 14, verticalGap: 18, force: selected },
+          )
+        ) {
+          context.fillStyle = palette.bottomValue;
+          context.font = canvasFont("body");
+          context.textAlign = "center";
+          context.fillText(String(lineIndex), rendered, vertical + 18);
+          context.textAlign = "left";
+        }
       }
     }
+  } finally {
+    context.restore();
   }
-  context.restore();
 }

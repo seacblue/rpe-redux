@@ -62,8 +62,119 @@ export type ShaderParameterOverrides = Record<string, ShaderParameterOverride>;
 
 const SHADER_PARAMETER_CONFIG_KEY = "ReduxShaderParameters";
 
-/** Per-chart cache of normalized shader events, keyed by line index. */
-const cache = new WeakMap<Chart, Map<number, ShaderChartEvent[]>>();
+/** Snapshot of one source event entry used to detect in-place edits. */
+interface ShaderSourceEntrySnapshot {
+  readonly ref: unknown;
+  readonly line: unknown;
+  readonly shader: unknown;
+  readonly shaderType: unknown;
+  readonly name: unknown;
+  readonly clone: unknown;
+  readonly startStamp: string;
+  readonly endStamp: string;
+}
+
+/** Snapshot of one source array (root shader list or per-line paint list). */
+interface ShaderArraySnapshot {
+  readonly source: readonly unknown[] | undefined;
+  readonly entries: readonly ShaderSourceEntrySnapshot[];
+}
+
+/** Per-line cached shader events paired with its paint-track snapshot. */
+interface CachedLineShaderEvents {
+  readonly paint: ShaderArraySnapshot;
+  readonly events: ShaderChartEvent[];
+}
+
+/** Per-chart cache of normalized shader events validated against live sources. */
+interface CachedChartShaderEvents {
+  readonly lineCount: number;
+  readonly effects: ShaderArraySnapshot;
+  readonly shaderEvents: ShaderArraySnapshot;
+  readonly metaEffects: ShaderArraySnapshot;
+  readonly lines: Map<number, CachedLineShaderEvents>;
+}
+
+/** Compact stamp for a beat tuple or scalar value so in-place tuple edits invalidate the cache. */
+function beatStamp(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((part) => String(part)).join(",")}]`;
+  }
+  return String(value);
+}
+
+/** Capture identity and routing/timing fields for one raw shader event entry. */
+function snapshotEntry(entry: unknown): ShaderSourceEntrySnapshot {
+  if (isRecord(entry) || Array.isArray(entry)) {
+    const record = entry as Record<string, unknown>;
+    return {
+      ref: entry,
+      line: record.line,
+      shader: record.shader,
+      shaderType: record.shaderType,
+      name: record.name,
+      clone: record.clone,
+      startStamp: beatStamp(record.startTime ?? record.start),
+      endStamp: beatStamp(record.endTime ?? record.end),
+    };
+  }
+  return {
+    ref: entry,
+    line: undefined,
+    shader: undefined,
+    shaderType: undefined,
+    name: undefined,
+    clone: undefined,
+    startStamp: "",
+    endStamp: "",
+  };
+}
+
+/** Capture a source array reference and its entry snapshots. */
+function snapshotArray(source: unknown): ShaderArraySnapshot {
+  if (!Array.isArray(source)) {
+    return { source: undefined, entries: [] };
+  }
+  return {
+    source,
+    entries: source.map(snapshotEntry),
+  };
+}
+
+/** True when `source` still matches `previous` by reference, length, and entry fields. */
+function sameArraySnapshot(previous: ShaderArraySnapshot, source: unknown): boolean {
+  if (!Array.isArray(source)) {
+    return previous.source === undefined;
+  }
+  if (previous.source !== source || previous.entries.length !== source.length) {
+    return false;
+  }
+  for (let index = 0; index < source.length; index += 1) {
+    const entry = source[index];
+    const prior = previous.entries[index];
+    if (entry !== prior.ref) {
+      return false;
+    }
+    if (isRecord(entry) || Array.isArray(entry)) {
+      const record = entry as Record<string, unknown>;
+      if (
+        record.line !== prior.line ||
+        record.shader !== prior.shader ||
+        record.shaderType !== prior.shaderType ||
+        record.name !== prior.name ||
+        record.clone !== prior.clone ||
+        beatStamp(record.startTime ?? record.start) !== prior.startStamp ||
+        beatStamp(record.endTime ?? record.end) !== prior.endStamp
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Per-chart cache of normalized shader events, validated against live chart inputs. */
+const cache = new WeakMap<Chart, CachedChartShaderEvents>();
 
 /** Assign overlapping events to lanes and report each group's lane count. */
 export function shaderEventLanes(
@@ -131,46 +242,83 @@ function eventBeat(value: unknown): Beat {
 }
 
 /**
+ * Count root shader events (`effects`, `shaderEvents`, `META.effects`) bucketed
+ * by their wrapped target judge-line index.
+ *
+ * Excludes per-line `extended.paintEvents` so callers summing line event totals
+ * can add root shader counts without double-counting paint tracks.
+ */
+export function rootShaderEventCounts(chart: Chart): ReadonlyMap<number, number> {
+  const counts = new Map<number, number>();
+  const roots = [chart.effects, chart.shaderEvents, chart.META?.effects];
+  for (const list of roots) {
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    for (const event of list) {
+      if (!isRecord(event) && !Array.isArray(event)) {
+        continue;
+      }
+      const lineIndex = shaderLine(event as Record<string, unknown>, chart);
+      counts.set(lineIndex, (counts.get(lineIndex) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
  * Return the shader events attached to one line.
  *
  * Sources are `effects`, `shaderEvents`, `META.effects` and the line's paint
- * track; results are cached per chart and line.
+ * track; results are cached per chart and line and validated against live
+ * facade, eviction, line-count, and in-place source changes.
  */
 export function shaderEvents(chart: Chart, lineIndex: number): ShaderChartEvent[] {
-  let lines = cache.get(chart);
-  if (!lines) {
-    lines = new Map();
-    cache.set(chart, lines);
+  const lineCount = chart.judgeLineList?.length ?? 0;
+  let entry = cache.get(chart);
+  if (
+    !entry ||
+    entry.lineCount !== lineCount ||
+    !sameArraySnapshot(entry.effects, chart.effects) ||
+    !sameArraySnapshot(entry.shaderEvents, chart.shaderEvents) ||
+    !sameArraySnapshot(entry.metaEffects, chart.META?.effects)
+  ) {
+    entry = {
+      lineCount,
+      effects: snapshotArray(chart.effects),
+      shaderEvents: snapshotArray(chart.shaderEvents),
+      metaEffects: snapshotArray(chart.META?.effects),
+      lines: new Map(),
+    };
+    cache.set(chart, entry);
   }
-  if (!lines.has(lineIndex)) {
-    const roots: Record<string, unknown>[] = [
-      chart.effects,
-      chart.shaderEvents,
-      chart.META?.effects,
-    ]
-      .filter(Array.isArray)
-      .flat()
-      .filter((event): event is Record<string, unknown> => isRecord(event) || Array.isArray(event));
-    const effects = [
-      ...roots.filter((event) => shaderLine(event, chart) === lineIndex),
-      ...(chart.judgeLineList?.[lineIndex]?.extended?.paintEvents ?? []),
-    ];
-    lines.set(
-      lineIndex,
-      effects.map((event): ShaderChartEvent => {
-        const startTime = eventBeat(event.startTime ?? event.start);
-        const endTime = eventBeat(event.endTime ?? event.end);
-        return {
-          ...event,
-          startTime,
-          endTime,
-          start: startTime,
-          end: endTime,
-        };
-      }),
-    );
+  const paintSource = chart.judgeLineList?.[lineIndex]?.extended?.paintEvents;
+  const cachedLine = entry.lines.get(lineIndex);
+  if (cachedLine && sameArraySnapshot(cachedLine.paint, paintSource)) {
+    return cachedLine.events;
   }
-  return lines.get(lineIndex) ?? [];
+  const roots: Record<string, unknown>[] = [chart.effects, chart.shaderEvents, chart.META?.effects]
+    .filter(Array.isArray)
+    .flat()
+    .filter((event): event is Record<string, unknown> => isRecord(event) || Array.isArray(event));
+  const paint = Array.isArray(paintSource) ? paintSource : [];
+  const effects = [...roots.filter((event) => shaderLine(event, chart) === lineIndex), ...paint];
+  const normalized = effects.map((event): ShaderChartEvent => {
+    const startTime = eventBeat(event.startTime ?? event.start);
+    const endTime = eventBeat(event.endTime ?? event.end);
+    return {
+      ...event,
+      startTime,
+      endTime,
+      start: startTime,
+      end: endTime,
+    };
+  });
+  entry.lines.set(lineIndex, {
+    paint: snapshotArray(paintSource),
+    events: normalized,
+  });
+  return normalized;
 }
 
 /** Project one event into the on-disk shader effect shape for `lineIndex`. */

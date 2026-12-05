@@ -155,7 +155,7 @@ export function summarizeChartLine(
       allIds = false;
     }
     const start = secondsOf(note.startTime, tempo);
-    const end = secondsOf(note.endTime, tempo);
+    const end = Number(note.type) === 2 ? secondsOf(note.endTime, tempo) : start;
     extend(bounds, start);
     extend(bounds, end);
     const visibleTime = Number(note.visibleTime ?? 999999);

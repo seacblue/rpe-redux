@@ -23,6 +23,7 @@ import {
   noteHasCustomVisibleTime,
   noteHasCustomYOffset,
   noteHasHitSound,
+  noteIsFake,
 } from "../../../../../core/global/chart/optionalFeatures.ts";
 import {
   visibleBeats,
@@ -497,7 +498,7 @@ export function renderProperties(
       }
       let value = String(note[key] ?? (typeof options === "number" ? options : 0));
       if (key === "isFake") {
-        value = Number(note.isFake ?? 0) === 1 ? "1" : "0";
+        value = noteIsFake(note) ? "1" : "0";
       }
       if (key === "above") {
         value = String(noteIsAbove(note) ? 1 : note.type === 2 ? 0 : 2);
@@ -546,7 +547,7 @@ export function renderProperties(
           }
         } catch (error) {
           reportError(error);
-          control.value = String(note[key] ?? 0);
+          control.value = value;
         }
       };
       const optional =
@@ -558,7 +559,7 @@ export function renderProperties(
       const preservesDraft = kind === "number" || kind === "duration" || kind === "text";
       const present =
         key === "isFake"
-          ? Number(note.isFake ?? 0) === 1
+          ? noteIsFake(note)
           : key === "speed"
             ? noteHasCustomSpeed(note)
             : key === "size"

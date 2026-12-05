@@ -21,18 +21,20 @@ import {
   channelInteger,
   colorChannels,
   inheritsParentRotation,
+  isPlayableNoteRange,
   lineParentIndex,
   noteIsAbove,
 } from "../chart.ts";
 import { CONTROL_TRACKS, type ControlTrackProperty } from "../chartTracks.ts";
 import { trajectoryHasRotation } from "../trajectory/curveTrajectory.ts";
-import { beatValue, isOrderedBeatRange } from "../timing/beat.ts";
+import { beatValue, compareBeats } from "../timing/beat.ts";
 import { isPlaceholderLine } from "../streaming/chartDocument.ts";
 import { registeredChartDocument } from "../streaming/chartDocumentRegistry.ts";
-import { noteAlpha } from "../optionalFeatures.ts";
+import { noteAlpha, noteIsFake } from "../optionalFeatures.ts";
+import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { renderDetailedProfileEnabled } from "../../../diagnostics/renderMetrics.ts";
 import { contentFingerprint } from "../chartContentHash.ts";
-import type { JudgeLine, JudgeLineEvent, LineEventValue } from "../chart.ts";
+import type { JudgeLine, JudgeLineEvent, JudgeLineNote, LineEventValue } from "../chart.ts";
 import type { ControlPoint } from "../chart.ts";
 import type { Chart } from "../chart.ts";
 import type { TempoSource } from "../timing/events.ts";
@@ -410,6 +412,40 @@ function canCoverActiveHoldsSpatially(speeds: readonly SpeedIntegral[]): boolean
   return true;
 }
 
+/** Monotonic revision counter bumped whenever a line's compiled note set changes. */
+let nextLineNotesRevision = 1;
+
+/**
+ * Compile one source note into its runtime entry, or return null when its beat
+ * range is not playable. Non-Hold notes compile as point notes (`end = start`)
+ * without reading or mutating `note.endTime`.
+ */
+function compileNoteEntry(
+  runtime: LineRuntime,
+  note: JudgeLineNote,
+  noteIndex: number,
+): NoteEntry | null {
+  if (!isPlayableNoteRange(note)) {
+    return null;
+  }
+  const start = runtime.tempo.seconds(note.startTime);
+  const isHold = Number(note.type) === 2;
+  const end = isHold ? runtime.tempo.seconds(note.endTime) : start;
+  const startFloor = runtime.floor(start);
+  const endFloor = isHold ? runtime.floor(end) : startFloor;
+  const offset = note.yOffset ?? 0;
+  return {
+    noteIndex,
+    note,
+    start,
+    end,
+    startFloor,
+    endFloor,
+    floor: startFloor + offset,
+    tail: endFloor + offset,
+  };
+}
+
 /** A compiled judge line with its event tracks, controls and visibility directory. */
 export class LineRuntime {
   declare line: JudgeLine;
@@ -469,8 +505,24 @@ export class LineRuntime {
   >;
   declare controls: Record<ControlProperty, ControlCurve>;
   declare notes: NoteEntry[];
+  /** Monotonic revision bumped whenever compiled notes or fake status change. */
+  declare notesRevision: number;
+  /** Shared mutable generation counter for a `LineRuntime`'s note arrays and directories. */
+  private noteStorageToken: { version: number };
+  /** Storage generation this runtime snapshot was built against. */
+  private noteStorageVersion: number;
   /** Direct source-index lookup used by copy-on-write visual note edits. */
   declare noteEntriesByIndex: Array<NoteEntry | undefined>;
+
+  /** True while this runtime's shared note arrays and indexes have not been mutated by a successor. */
+  get isNoteStorageValid(): boolean {
+    return this.noteStorageVersion === this.noteStorageToken.version;
+  }
+
+  /** Shared identity token for this runtime's mutable note arrays and directories. */
+  get noteStorageIdentity(): object {
+    return this.noteStorageToken;
+  }
   declare hitTimes: NoteEntry[];
   /** Time directory used by hit effects; separate from visibility culling. */
   declare holdIndex: IntervalIndex<NoteEntry>;
@@ -564,23 +616,15 @@ export class LineRuntime {
     this.hasAlphaControl = !this.controls.alpha.isNeutral;
     this.hasSkewControl = !this.controls.skew.isNeutral;
     this.simpleNoteState = computeSimpleNoteState(this);
-    this.notes = (line.notes ?? []).flatMap((note, noteIndex) => {
-      if (!isOrderedBeatRange(note.startTime, note.endTime)) {
-        return [];
-      }
-      const start = tempo.seconds(note.startTime);
-      const end = tempo.seconds(note.endTime);
-      return [
-        {
-          noteIndex,
-          note,
-          start,
-          end,
-          floor: this.floor(start) + (note.yOffset ?? 0),
-          tail: this.floor(end) + (note.yOffset ?? 0),
-        },
-      ];
-    });
+    this.notes = isNoiseLine(line)
+      ? []
+      : (line.notes ?? []).flatMap((note, noteIndex) => {
+          const entry = compileNoteEntry(this, note, noteIndex);
+          return entry ? [entry] : [];
+        });
+    this.notesRevision = nextLineNotesRevision++;
+    this.noteStorageToken = { version: 0 };
+    this.noteStorageVersion = 0;
     this.noteEntriesByIndex = [];
     for (const entry of this.notes) {
       this.noteEntriesByIndex[entry.noteIndex ?? 0] = entry;
@@ -590,7 +634,7 @@ export class LineRuntime {
     }
     this.hitTimes = [...this.notes].sort((left, right) => left.start - right.start);
     this.holdIndex = new IntervalIndex(
-      this.notes.filter((entry) => entry.note.type === 2),
+      this.notes.filter((entry) => Number(entry.note.type) === 2),
       (entry) => entry.start,
       (entry) => entry.end,
     );
@@ -615,39 +659,45 @@ export class LineRuntime {
   extendNotes(line: JudgeLine): void {
     const previous = this.line.notes ?? [];
     const next = line.notes ?? [];
+    const wasNoise = isNoiseLine(this.line);
+    const nextIsNoise = isNoiseLine(line);
     this.line = line;
     this.holdHitRate = holdHitRateOf(line);
+    if (nextIsNoise) {
+      if (this.notes.length > 0 || this.noteEntriesByIndex.length > 0) {
+        this.notes = [];
+        this.noteEntriesByIndex = [];
+        this.hitTimes = [];
+        this.holdIndex.replaceItems([]);
+        this.visibility.replaceItems([]);
+        this.visibilityCandidateCache = undefined;
+        this.visibilityOrderCache = undefined;
+        this.noteStorageToken.version += 1;
+        this.noteStorageVersion = this.noteStorageToken.version;
+        this.notesRevision = nextLineNotesRevision++;
+      }
+      return;
+    }
+    const startIndex = wasNoise ? 0 : previous.length;
+    let changed = false;
     let appendedHold = false;
-    for (let index = previous.length; index < next.length; index++) {
+    for (let index = startIndex; index < next.length; index++) {
       const note = next[index];
-      if (!isOrderedBeatRange(note.startTime, note.endTime)) {
+      const entry = compileNoteEntry(this, note, index);
+      if (!entry) {
         continue;
       }
-      if (note.type === 2) {
+      changed = true;
+      if (Number(note.type) === 2) {
         appendedHold = true;
       }
-      const start = this.tempo.seconds(note.startTime);
-      const end = this.tempo.seconds(note.endTime);
-      const startFloor = this.floor(start);
-      const endFloor = this.floor(end);
-      const offset = note.yOffset ?? 0;
-      const entry = {
-        noteIndex: index,
-        note,
-        start,
-        end,
-        startFloor,
-        endFloor,
-        floor: startFloor + offset,
-        tail: endFloor + offset,
-      };
       this.notes.push(entry);
       this.noteEntriesByIndex[index] = entry;
       let low = 0;
       let high = this.hitTimes.length;
       while (low < high) {
         const middle = (low + high) >> 1;
-        if (this.hitTimes[middle].start < start) {
+        if (this.hitTimes[middle].start < entry.start) {
           low = middle + 1;
         } else {
           high = middle;
@@ -658,11 +708,16 @@ export class LineRuntime {
     if (appendedHold) {
       // The existing hold directory is already correct unless a new hold
       // arrived; taps and flicks must not force a full-line filter on every key.
-      this.holdIndex.replaceItems(this.notes.filter((entry) => entry.note.type === 2));
+      this.holdIndex.replaceItems(this.notes.filter((entry) => Number(entry.note.type) === 2));
     }
-    this.visibility.replaceItems(this.notes);
-    this.visibilityCandidateCache = undefined;
-    this.visibilityOrderCache = undefined;
+    if (changed || wasNoise) {
+      this.visibility.replaceItems(this.notes);
+      this.visibilityCandidateCache = undefined;
+      this.visibilityOrderCache = undefined;
+      this.noteStorageToken.version += 1;
+      this.noteStorageVersion = this.noteStorageToken.version;
+      this.notesRevision = nextLineNotesRevision++;
+    }
   }
 
   /** Rebuild only note state and indexes while reusing the compiled event tracks. */
@@ -672,9 +727,13 @@ export class LineRuntime {
     next.line = line;
     next.holdHitRate = holdHitRateOf(line);
     const sourceNotes = line.notes ?? [];
-    const reusableChanges =
-      hint?.kind === "visual" && sourceNotes.length === (this.line.notes ?? []).length
-        ? hint.noteIndexes
+    const canReuse = !isNoiseLine(this.line) && !isNoiseLine(line);
+    const reusableChanges = !canReuse
+      ? null
+      : hint?.kind === "visual"
+        ? validVisualHint(this, line, hint.noteIndexes)
+          ? hint.noteIndexes
+          : null
         : hint
           ? null
           : reusableNoteChanges(this, line);
@@ -684,40 +743,40 @@ export class LineRuntime {
       // and transfer the entry storage to the replacement runtime. Updating
       // the entry references keeps the renderer's direct `entry.note` reads
       // correct without rebuilding every NoteEntry for a one-note edit.
+      let fakeChanged = false;
+      let mutatedEntry = false;
       for (const noteIndex of reusableChanges) {
         const entry = next.noteEntriesByIndex[noteIndex];
         const current = sourceNotes[noteIndex];
-        if (entry && current) {
+        if (entry && current && entry.note !== current) {
+          if (noteIsFake(entry.note) !== noteIsFake(current)) {
+            fakeChanged = true;
+          }
           entry.note = current;
+          mutatedEntry = true;
         }
+      }
+      if (mutatedEntry) {
+        next.noteStorageToken.version += 1;
+        next.noteStorageVersion = next.noteStorageToken.version;
+      }
+      if (fakeChanged) {
+        next.notesRevision = nextLineNotesRevision++;
       }
       return next;
     }
     next.visibilityCandidateCache = undefined;
     next.visibilityOrderCache = undefined;
     next.floorCursor = new LineFloorCursor(next.speeds);
-    next.notes = (line.notes ?? []).flatMap((note, noteIndex) => {
-      if (!isOrderedBeatRange(note.startTime, note.endTime)) {
-        return [];
-      }
-      const start = next.tempo.seconds(note.startTime);
-      const end = next.tempo.seconds(note.endTime);
-      const startFloor = next.floor(start);
-      const endFloor = next.floor(end);
-      const offset = note.yOffset ?? 0;
-      return [
-        {
-          noteIndex,
-          note,
-          start,
-          end,
-          startFloor,
-          endFloor,
-          floor: startFloor + offset,
-          tail: endFloor + offset,
-        },
-      ];
-    });
+    next.notes = isNoiseLine(line)
+      ? []
+      : (line.notes ?? []).flatMap((note, noteIndex) => {
+          const entry = compileNoteEntry(next, note, noteIndex);
+          return entry ? [entry] : [];
+        });
+    next.notesRevision = nextLineNotesRevision++;
+    next.noteStorageToken = { version: 0 };
+    next.noteStorageVersion = 0;
     next.noteEntriesByIndex = [];
     for (const entry of next.notes) {
       next.noteEntriesByIndex[entry.noteIndex ?? 0] = entry;
@@ -725,7 +784,7 @@ export class LineRuntime {
     next.hitTimes = [...next.notes].sort((left, right) => left.start - right.start);
     next.visibility = next.createVisibilityDirectory();
     next.holdIndex = new IntervalIndex(
-      next.notes.filter((entry) => entry.note.type === 2),
+      next.notes.filter((entry) => Number(entry.note.type) === 2),
       (entry) => entry.start,
       (entry) => entry.end,
     );
@@ -739,6 +798,7 @@ export class LineRuntime {
       line.bpmfactor !== this.line.bpmfactor ||
       line.Texture !== this.line.Texture ||
       line.attachUI !== this.line.attachUI ||
+      isNoiseLine(this.line) !== isNoiseLine(line) ||
       !sameControlSources(this.line, line) ||
       !sameSpeedSources(this.line, line)
     ) {
@@ -1102,9 +1162,10 @@ export class LineRuntime {
       // line, so a Hold is only hidden once both of its anchors are behind.
       // Judging it by the tail alone dropped the whole Hold as soon as that
       // tail dipped below the line, which is exactly the negative-speed case.
+      const isHold = Number(note.type) === 2;
       const speed = Number(note.speed ?? 1);
       if (this.line.isCover === 1 && speed !== 0) {
-        if (note.type === 2) {
+        if (isHold) {
           const headBehind = (entry.floor - state.floor) * speed < 0;
           const tailBehind = (entry.tail - state.floor) * speed < 0;
           if (headBehind && tailBehind) {
@@ -1114,7 +1175,7 @@ export class LineRuntime {
           continue;
         }
       }
-      if (holdResult && note.type === 2) {
+      if (holdResult && isHold) {
         holdResult[holdWrite++] = entry;
       } else {
         result[write++] = entry;
@@ -1160,7 +1221,7 @@ export class LineRuntime {
     if (!Number.isFinite(speed) || speed === 0) {
       return Number.POSITIVE_INFINITY;
     }
-    if (entry.note.type === 2) {
+    if (Number(entry.note.type) === 2) {
       return 1 / Math.abs(speed);
     }
     if (this.hasYControl) {
@@ -1175,7 +1236,8 @@ export class LineRuntime {
   /** Sample one note's local position and visuals relative to the line state. */
   noteState(entry: NoteEntry, state: LineState, seconds: number, result?: NoteState): NoteState {
     const note = entry.note;
-    const activeHold = note.type === 2 && entry.start < seconds;
+    const isHold = Number(note.type) === 2;
+    const activeHold = isHold && entry.start < seconds;
     const offset = note.yOffset ?? 0;
     // Subtract cumulative floors before adding the local
     // offset. Adding the offset to a huge floor first loses precision and makes
@@ -1185,7 +1247,6 @@ export class LineRuntime {
     const distance = activeHold ? offset : startFloor - state.floor + offset;
     const speed = note.speed ?? 1;
     const side = noteIsAbove(note) ? 1 : -1;
-    const isHold = note.type === 2;
     const positionX = note.positionX ?? 0;
     if (!isHold && this.simpleNoteState) {
       const target =
@@ -1290,7 +1351,7 @@ function copyLineState(
   source: SampledLineState,
 ): SampledLineState {
   const next =
-    target ??
+    reusableLineState(target) ??
     ({
       x: source.x,
       y: source.y,
@@ -1458,8 +1519,76 @@ function extendsNotes(previous: JudgeLine, next: JudgeLine): boolean {
   return true;
 }
 
+/** True when `value` is a dense beat tuple with no sparse array holes. */
+function isDenseBeat(value: unknown): value is readonly [number, number, number] {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    Number.isSafeInteger(value[0]) &&
+    Number.isSafeInteger(value[1]) &&
+    Number.isSafeInteger(value[2]) &&
+    value[2] > 0
+  );
+}
+
+/** True when two beat fields match by reference or represent the same valid rational beat. */
+function sameBeatTuple(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!isDenseBeat(left) || !isDenseBeat(right)) {
+    return false;
+  }
+  return (
+    (left[0] === right[0] && left[1] === right[1] && left[2] === right[2]) ||
+    compareBeats(left, right) === 0
+  );
+}
+
+/**
+ * Verify in O(k) that every hinted visual note edit preserves timing,
+ * playability, and visibility broad-phase inputs against `runtime.line`.
+ */
+function validVisualHint(
+  runtime: LineRuntime,
+  line: JudgeLine,
+  noteIndexes: readonly number[],
+): boolean {
+  const previous = runtime.line.notes ?? [];
+  const next = line.notes ?? [];
+  if (previous.length !== next.length || (noteIndexes.length === 0 && previous !== next)) {
+    return false;
+  }
+  for (const index of noteIndexes) {
+    if (!Number.isInteger(index) || index < 0 || index >= next.length) {
+      return false;
+    }
+    const before = previous[index];
+    const after = next[index];
+    if (!before || !after) {
+      return false;
+    }
+    if (
+      !sameBeatTuple(before.startTime, after.startTime) ||
+      ((Number(before.type) === 2 || Number(after.type) === 2) &&
+        !sameBeatTuple(before.endTime, after.endTime)) ||
+      (before.yOffset ?? 0) !== (after.yOffset ?? 0) ||
+      (before.speed ?? 1) !== (after.speed ?? 1) ||
+      (before.visibleTime ?? 999999) !== (after.visibleTime ?? 999999) ||
+      before.type !== after.type ||
+      Boolean(runtime.noteEntriesByIndex[index]) !== isPlayableNoteRange(after)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Return changed source indexes when a note edit preserves visibility broad phases. */
 function reusableNoteChanges(runtime: LineRuntime, line: JudgeLine): number[] | null {
+  if (isNoiseLine(runtime.line) || isNoiseLine(line)) {
+    return null;
+  }
   const previous = runtime.line.notes ?? [];
   const next = line.notes ?? [];
   if (previous.length !== next.length) {
@@ -1474,11 +1603,13 @@ function reusableNoteChanges(runtime: LineRuntime, line: JudgeLine): number[] | 
     }
     if (
       before.startTime !== after.startTime ||
-      before.endTime !== after.endTime ||
+      ((Number(before.type) === 2 || Number(after.type) === 2) &&
+        before.endTime !== after.endTime) ||
       (before.yOffset ?? 0) !== (after.yOffset ?? 0) ||
       (before.speed ?? 1) !== (after.speed ?? 1) ||
       (before.visibleTime ?? 999999) !== (after.visibleTime ?? 999999) ||
-      before.type !== after.type
+      before.type !== after.type ||
+      noteIsFake(before) !== noteIsFake(after)
     ) {
       return null;
     }
@@ -1501,8 +1632,23 @@ function sameLineSources(previous: JudgeLine, next: JudgeLine): boolean {
     previous.posControl === next.posControl &&
     previous.sizeControl === next.sizeControl &&
     previous.skewControl === next.skewControl &&
-    previous.yControl === next.yControl
+    previous.yControl === next.yControl &&
+    isNoiseLine(previous) === isNoiseLine(next) &&
+    isPlaceholderLine(previous) === isPlaceholderLine(next)
   );
+}
+
+/** True when `lines[index]` carries `id` uniquely across `lines`. */
+function hasUniqueLineIdAt(lines: readonly JudgeLine[], index: number, id: string): boolean {
+  if (lines[index]?.id !== id) {
+    return false;
+  }
+  for (let other = 0; other < lines.length; other += 1) {
+    if (other !== index && lines[other]?.id === id) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Optional per-pass budget for changed lines a paged document just materialized. */
@@ -1559,6 +1705,8 @@ export class SceneRuntime {
   readonly lastSampleStats: SceneSampleStats = emptySceneSampleStats();
   /** Changed lines the last patch pass left for the next frame. */
   private deferredPatchCount = 0;
+  /** True when a deferred non-local patch still needs final order and world-cache rebuild. */
+  private pendingTopologyFinalize = false;
   /** A fresh full-chart compile split across calls; finalized only when complete. */
   private incrementalCompile: {
     chart: Chart;
@@ -1570,7 +1718,7 @@ export class SceneRuntime {
 
   /** True when a patch pass stopped at its budget and needs another frame. */
   get hasDeferredCompile(): boolean {
-    return this.deferredPatchCount > 0;
+    return this.deferredPatchCount > 0 || this.pendingTopologyFinalize;
   }
 
   /** Return whether a line's world transform is time-invariant, including its parent chain. */
@@ -1617,6 +1765,7 @@ export class SceneRuntime {
     this.lastSampleStats.parentComposeCount = 0;
     this.lastSampleStats.stateCopyCount = 0;
     this.deferredPatchCount = 0;
+    this.pendingTopologyFinalize = false;
     this.incrementalCompile = null;
   }
 
@@ -1629,6 +1778,10 @@ export class SceneRuntime {
     noteChangeHints?: readonly NoteChangeHint[],
     options: SceneCompileOptions = {},
   ): void {
+    if (this.incrementalCompile) {
+      this.clear();
+    }
+    const hadDeferredCompile = this.hasDeferredCompile;
     const nextColor = normalizedColor(defaultLineColor);
     const colorChanged = !colorsEqual(this.defaultLineColor, nextColor);
     const sourceLines = chart.judgeLineList ?? [];
@@ -1640,23 +1793,36 @@ export class SceneRuntime {
     const patchIndexes: number[] = [];
     if (sameLineCount) {
       for (let index = 0; index < sourceLines.length; index += 1) {
-        if (sourceLines[index] !== previousLines[index]) {
+        const runtime = this.lines[index];
+        if (
+          sourceLines[index] !== previousLines[index] ||
+          (runtime && (runtime.line !== sourceLines[index] || !runtime.isNoteStorageValid))
+        ) {
           patchIndexes.push(index);
         }
       }
     }
     const hinted = new Set(patchIndexes);
     for (const index of changedLineIndexes ?? []) {
-      if (index >= 0 && index < sourceLines.length && !hinted.has(index)) {
+      if (
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < sourceLines.length &&
+        !hinted.has(index) &&
+        (!sameLineCount || sourceLines[index] !== previousLines[index])
+      ) {
         hinted.add(index);
         patchIndexes.push(index);
       }
     }
     for (const hint of noteChangeHints ?? []) {
       if (
+        hint &&
+        Number.isInteger(hint.lineIndex) &&
         hint.lineIndex >= 0 &&
         hint.lineIndex < sourceLines.length &&
-        !hinted.has(hint.lineIndex)
+        !hinted.has(hint.lineIndex) &&
+        (!sameLineCount || sourceLines[hint.lineIndex] !== previousLines[hint.lineIndex])
       ) {
         hinted.add(hint.lineIndex);
         patchIndexes.push(hint.lineIndex);
@@ -1668,7 +1834,8 @@ export class SceneRuntime {
       this.tempo === tempo &&
       !colorChanged &&
       sameLineCount &&
-      patchIndexes.length === 0
+      patchIndexes.length === 0 &&
+      !this.pendingTopologyFinalize
     ) {
       this.deferredPatchCount = 0;
       return;
@@ -1696,29 +1863,116 @@ export class SceneRuntime {
       : patchIndexes;
     const deferredPatchCount = canPatch ? patchIndexes.length - compileIndexes.length : 0;
     const previousById = this.runtimeById;
-    const noteHintsByLine = new Map(
-      (noteChangeHints ?? []).map((hint) => [hint.lineIndex, hint] as const),
-    );
+    const noteHintsByLine = new Map<number, NoteChangeHint>();
+    if (canPatch && !hadDeferredCompile) {
+      for (const hint of noteChangeHints ?? []) {
+        if (!hint || !Number.isInteger(hint.lineIndex)) {
+          continue;
+        }
+        const lineId = sourceLines[hint.lineIndex]?.id;
+        if (
+          typeof lineId !== "string" ||
+          !hasUniqueLineIdAt(previousLines, hint.lineIndex, lineId) ||
+          !hasUniqueLineIdAt(sourceLines, hint.lineIndex, lineId)
+        ) {
+          continue;
+        }
+        const existing = noteHintsByLine.get(hint.lineIndex);
+        if (!existing) {
+          noteHintsByLine.set(hint.lineIndex, hint);
+        } else if (existing.kind !== "visual") {
+          continue;
+        } else if (hint.kind !== "visual") {
+          noteHintsByLine.set(hint.lineIndex, hint);
+        } else {
+          noteHintsByLine.set(hint.lineIndex, {
+            lineIndex: hint.lineIndex,
+            kind: "visual",
+            noteIndexes: [...new Set([...existing.noteIndexes, ...hint.noteIndexes])],
+            overlapChanged: existing.overlapChanged || hint.overlapChanged,
+          });
+        }
+      }
+    }
+    let liveTokenCounts: Map<object, number> | null = null;
+    const liveTokenCount = (runtime: LineRuntime): number => {
+      if (liveTokenCounts === null) {
+        liveTokenCounts = new Map();
+        for (const live of this.lines) {
+          if (!live) {
+            continue;
+          }
+          const token = live.noteStorageIdentity;
+          liveTokenCounts.set(token, (liveTokenCounts.get(token) ?? 0) + 1);
+        }
+      }
+      return liveTokenCounts.get(runtime.noteStorageIdentity) ?? 0;
+    };
+    const updateLiveTokenCounts = (
+      previous: LineRuntime | undefined,
+      next: LineRuntime | undefined,
+    ): void => {
+      if (liveTokenCounts === null) {
+        return;
+      }
+      const previousToken = previous?.noteStorageIdentity;
+      const nextToken = next?.noteStorageIdentity;
+      if (previousToken === nextToken) {
+        return;
+      }
+      if (previousToken) {
+        const remaining = (liveTokenCounts.get(previousToken) ?? 0) - 1;
+        if (remaining > 0) {
+          liveTokenCounts.set(previousToken, remaining);
+        } else {
+          liveTokenCounts.delete(previousToken);
+        }
+      }
+      if (nextToken) {
+        liveTokenCounts.set(nextToken, (liveTokenCounts.get(nextToken) ?? 0) + 1);
+      }
+    };
+    const assignedTokens = canPatch ? null : new Set<object>();
     const compileLine = (
       line: (typeof sourceLines)[number],
       noteHint?: NoteChangeHint,
+      slotRuntime?: LineRuntime,
     ): LineRuntime | undefined => {
       if (isPlaceholderLine(line)) {
         return undefined;
       }
       let runtime = this.cache.get(line);
+      if (runtime && (runtime.line !== line || !runtime.isNoteStorageValid)) {
+        this.cache.delete(line);
+        runtime = undefined;
+      }
       if (!runtime) {
-        const previous = typeof line.id === "string" ? previousById.get(line.id) : undefined;
-        if (previous && sameLineSources(previous.line, line)) {
+        const candidate = typeof line.id === "string" ? previousById.get(line.id) : undefined;
+        const previous = candidate?.isNoteStorageValid ? candidate : undefined;
+        const canMutatePrevious =
+          previous !== undefined &&
+          sameLineSources(previous.line, line) &&
+          (assignedTokens === null
+            ? previous === slotRuntime && liveTokenCount(previous) <= 1
+            : !assignedTokens.has(previous.noteStorageIdentity));
+        if (previous && canMutatePrevious) {
           if (extendsNotes(previous.line, line)) {
             const previousLine = previous.line;
             previous.extendNotes(line);
             // The runtime mutated in place, so drop the earlier chart's cache
-            // entry; undo rebuilds that note directory from scratch.
+            // and sample entries; undo rebuilds that note directory from scratch.
             this.cache.delete(previousLine);
+            this.lineSamples.delete(previous);
+            if (previousById !== this.runtimeById && typeof line.id === "string") {
+              previousById.delete(line.id);
+            }
             runtime = previous;
           } else {
-            runtime = previous.withLine(line, noteHint);
+            const previousLine = previous.line;
+            runtime = previous.withLine(line, previous === slotRuntime ? noteHint : undefined);
+            if (!previous.isNoteStorageValid) {
+              this.cache.delete(previousLine);
+            }
           }
         } else {
           const eventRuntime = previous?.withEventLine(line);
@@ -1728,6 +1982,9 @@ export class SceneRuntime {
       }
       if (typeof line.id === "string") {
         this.runtimeById.set(line.id, runtime);
+      }
+      if (assignedTokens !== null) {
+        assignedTokens.add(runtime.noteStorageIdentity);
       }
       return runtime;
     };
@@ -1744,7 +2001,7 @@ export class SceneRuntime {
       // sampled transform untouched; any other line-local source edit (an event
       // or control placement) rebuilds just that runtime and invalidates its
       // samples. Neither path rebuilds the parent topology or line order.
-      let lineLocal = patchIndexes.length > 0;
+      let lineLocal = patchIndexes.length > 0 && !this.pendingTopologyFinalize;
       let noteOnly = true;
       for (const index of patchIndexes) {
         const previousLine = previousLines[index];
@@ -1772,23 +2029,30 @@ export class SceneRuntime {
         for (const index of compileIndexes) {
           const previousLine = previousLines[index];
           const nextLine = sourceLines[index];
-          if (!nextLine || previousLine === nextLine) {
+          const previousRuntime = this.lines[index];
+          if (
+            !nextLine ||
+            (previousLine === nextLine &&
+              (!previousRuntime ||
+                (previousRuntime.line === nextLine && previousRuntime.isNoteStorageValid)))
+          ) {
             continue;
           }
-          const previousRuntime = this.lines[index];
           const hadNotes = (previousRuntime?.notes.length ?? 0) > 0;
           if (previousLine) {
             this.cache.delete(previousLine);
           }
-          const runtime = compileLine(nextLine, noteHintsByLine.get(index));
+          const runtime = compileLine(nextLine, noteHintsByLine.get(index), previousRuntime);
           this.lines[index] = runtime as unknown as LineRuntime;
+          updateLiveTokenCounts(previousRuntime, runtime);
           this.orderLines[index] = nextLine;
           if ((runtime?.notes.length ?? 0) > 0 !== hadNotes) {
             noteOrderChanged = true;
           }
           if (
             !noteOnly &&
-            (runtime?.staticState ?? true) !== (previousRuntime?.staticState ?? true)
+            (Boolean(runtime) !== Boolean(previousRuntime) ||
+              (runtime?.staticState ?? true) !== (previousRuntime?.staticState ?? true))
           ) {
             staticnessChanged = true;
           }
@@ -1798,11 +2062,25 @@ export class SceneRuntime {
         }
         this.deferredPatchCount = deferredPatchCount;
         if (noteOnly) {
+          if (noteOrderChanged && !this.sampledIncludeFloorForEmptyLines) {
+            this.sampledSeconds = Number.NaN;
+            this.sampledStates = null;
+            for (const index of compileIndexes) {
+              this.localStates[index] = undefined;
+              const runtime = this.lines[index];
+              if (runtime) {
+                this.lineSamples.delete(runtime);
+              }
+            }
+            if (this.hasParentLines) {
+              this.resetWorldStateTracking();
+            }
+          }
           return;
         }
         // Sampled transform inputs changed. A fresh order identity invalidates
-        // the retained line and guide caches; clearing the changed local states
-        // makes the version checks resample them and their descendants.
+        // the retained line and guide caches; resetting local states and the
+        // world-state cache prevents stale descendant compositions.
         this.sortedOrder = [...this.sortedOrder];
         this.order = this.sortedOrder;
         if (staticnessChanged) {
@@ -1812,9 +2090,8 @@ export class SceneRuntime {
         this.sampledStates = null;
         for (const index of compileIndexes) {
           this.localStates[index] = undefined;
-          this.localStateVersions[index] = (this.localStateVersions[index] + 1) >>> 0;
-          this.worldStateCache[index] = undefined;
         }
+        this.resetWorldStateTracking();
         return;
       }
       this.sampledSeconds = Number.NaN;
@@ -1824,16 +2101,16 @@ export class SceneRuntime {
       for (const index of compileIndexes) {
         const previousLine = previousLines[index];
         const nextLine = sourceLines[index];
+        const previousRuntime = this.lines[index];
         if (previousLine && previousLine !== nextLine) {
           this.cache.delete(previousLine);
           if (typeof previousLine.id === "string" && previousLine.id !== nextLine?.id) {
             this.runtimeById.delete(previousLine.id);
           }
         }
-        this.lines[index] = compileLine(
-          nextLine,
-          noteHintsByLine.get(index),
-        ) as unknown as LineRuntime;
+        const runtime = compileLine(nextLine, noteHintsByLine.get(index), previousRuntime);
+        this.lines[index] = runtime as unknown as LineRuntime;
+        updateLiveTokenCounts(previousRuntime, runtime);
         if (nextLine) {
           this.orderLines[index] = nextLine;
         }
@@ -1864,24 +2141,24 @@ export class SceneRuntime {
       // Keep the compiled lines' sample caches coherent, but leave the
       // `orderLines` snapshot alone for the lines still waiting. The next pass
       // sees them as changed and resumes from this budget.
-      for (const index of compileIndexes) {
-        this.localStateVersions[index] = (this.localStateVersions[index] + 1) >>> 0;
-        this.worldStateVersions[index] = (this.worldStateVersions[index] + 1) >>> 0;
-        this.worldStateCache[index] = undefined;
-      }
+      this.pendingTopologyFinalize = true;
+      this.resetWorldStateTracking();
       this.refreshWorldStaticStates(sourceLines);
+      this.sortedOrder = [...this.sortedOrder];
+      this.order = this.sortedOrder;
       this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
       return;
     }
+    this.pendingTopologyFinalize = false;
     // A line patch can change an ancestor, inheritance mode, or local transform. The
     // identity checks below make frame reuse safe, while this reset prevents a stale
     // world object from surviving a chart topology change.
-    this.worldStateCache = new Array(this.lines.length);
-    this.localStateVersions = new Uint32Array(this.lines.length);
-    this.worldStateVersions = new Uint32Array(this.lines.length);
+    this.resetWorldStateTracking();
     this.refreshWorldStaticStates(sourceLines);
     const sameOrder =
       sourceLines.length === this.orderLines.length &&
+      sourceLines.length === this.orderValues.length &&
+      sourceLines.length === this.sortedOrder.length &&
       sourceLines.every(
         (line, index) =>
           line === this.orderLines[index] && Number(line.zOrder ?? 0) === this.orderValues[index],
@@ -1892,6 +2169,8 @@ export class SceneRuntime {
       this.sortedOrder = sourceLines
         .map((unused, index) => index)
         .sort((left, right) => this.orderValues[left] - this.orderValues[right] || left - right);
+    } else {
+      this.sortedOrder = [...this.sortedOrder];
     }
     this.order = this.sortedOrder;
     this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
@@ -1985,10 +2264,9 @@ export class SceneRuntime {
     this.parentOrder = null;
     this.dynamicSampleOrder = [];
     this.deferredPatchCount = 0;
+    this.pendingTopologyFinalize = false;
     this.localStates = new Array(this.lines.length);
-    this.worldStateCache = new Array(this.lines.length);
-    this.localStateVersions = new Uint32Array(this.lines.length);
-    this.worldStateVersions = new Uint32Array(this.lines.length);
+    this.resetWorldStateTracking();
     this.refreshWorldStaticStates(sourceLines);
     this.orderValues = Float64Array.from(sourceLines, (line) => Number(line.zOrder ?? 0));
     this.sortedOrder = sourceLines
@@ -2036,6 +2314,13 @@ export class SceneRuntime {
       objects += cost;
     }
     return selected;
+  }
+
+  /** Reset parent-composed world state caches and monotonic version counters together. */
+  private resetWorldStateTracking(): void {
+    this.worldStateCache = new Array(this.lines.length);
+    this.localStateVersions = new Uint32Array(this.lines.length);
+    this.worldStateVersions = new Uint32Array(this.lines.length);
   }
 
   /**
@@ -2117,12 +2402,17 @@ export class SceneRuntime {
     seconds: number,
     includeFloorForEmptyLines: boolean,
   ): SampledLineState {
-    const cached =
-      this.localStates[index] ??
-      (runtime.staticState ? this.lineSamples.get(runtime)?.state : undefined);
+    const cached = this.localStates[index];
     if (cached && runtime.staticState) {
-      this.localStates[index] = cached;
       return cached;
+    }
+    if (!cached && runtime.staticState) {
+      const saved = this.lineSamples.get(runtime)?.state;
+      if (saved) {
+        const copy = copyLineState(undefined, saved);
+        this.localStates[index] = copy;
+        return copy;
+      }
     }
     const local = runtime.state(seconds, cached, includeFloorForEmptyLines);
     this.localStates[index] = local;
@@ -2132,7 +2422,7 @@ export class SceneRuntime {
     if (runtime.staticState && !this.lineSamples.has(runtime)) {
       this.lineSamples.set(runtime, {
         seconds,
-        state: local,
+        state: copyLineState(undefined, local),
         includeFloorForEmptyLines,
       });
     }
@@ -2307,10 +2597,8 @@ export class SceneRuntime {
           // A root has no world-space composition to apply. Reusing its local state avoids
           // copying every field into a second object on every playback frame.
           const wasComposed = this.worldStateCache[index] !== undefined;
-          if (wasComposed) {
+          if (wasComposed || !runtime.staticState) {
             this.worldStateVersions[index] = (this.worldStateVersions[index] + 1) >>> 0;
-          } else {
-            this.worldStateVersions[index] = this.localStateVersions[index];
           }
           this.worldStateCache[index] = undefined;
           target[index] = local;
@@ -2324,10 +2612,8 @@ export class SceneRuntime {
           // rotated parents, where the local object must stay reusable.
           if (ancestor && ancestor.x === 0 && ancestor.y === 0 && ancestor.rotation === 0) {
             const wasComposed = this.worldStateCache[index] !== undefined;
-            if (wasComposed) {
+            if (wasComposed || !runtime.staticState) {
               this.worldStateVersions[index] = (this.worldStateVersions[index] + 1) >>> 0;
-            } else {
-              this.worldStateVersions[index] = this.localStateVersions[index];
             }
             this.worldStateCache[index] = undefined;
             target[index] = local;
@@ -2340,10 +2626,11 @@ export class SceneRuntime {
               target[index] = cachedWorld.state;
               continue;
             }
-            // A prior frame may have aliased this slot to `local` through the
-            // identity fast path. Never compose into that local cache when a
-            // parent starts moving; allocate a separate world-state object.
-            const world = copyLineState(target[index] === local ? undefined : target[index], local);
+            // Reuse only the slot's own prior composed world object. Prior frames
+            // may hold `local`, a swapped line's state, or frozen `EMPTY_LINE_STATE`.
+            const reusableWorld =
+              cachedWorld && target[index] === cachedWorld.state ? cachedWorld.state : undefined;
+            const world = copyLineState(reusableWorld, local);
             this.lastSampleStats.stateCopyCount += 1;
             if (ancestor && world) {
               composeParentState(ancestor, world, runtime.line);

@@ -33,6 +33,8 @@ import {
 
 /** Marker attached to a not-yet-loaded line in a paged chart facade. */
 const LINE_PLACEHOLDER = Symbol("chart-line-placeholder");
+/** Durable summary associated with each placeholder object across shifts and undo/redo. */
+const placeholderSummaries = new WeakMap<JudgeLine, ChartLineSummary>();
 let nextPendingFingerprintId = 1;
 
 /**
@@ -112,6 +114,7 @@ function placeholderLine(summary: ChartLineSummary): JudgeLine {
     numOfNotes: summary.noteCount,
   } as JudgeLine;
   Object.defineProperty(line, LINE_PLACEHOLDER, { value: true });
+  placeholderSummaries.set(line, summary);
   return line;
 }
 
@@ -262,6 +265,9 @@ export class ChartDocument {
     const initial = options.initialLines;
     if (initial) {
       for (let index = 0; index < Math.min(initial.length, this.lineCount); index++) {
+        if (!options.index?.lines[index]) {
+          this.slots[index].summary = summarizeChartLine(initial[index], index, this.tempo);
+        }
         this.installLine(index, initial[index], "loaded");
         for (const object of this.lineObjects(initial[index])) {
           const id = object.id;
@@ -349,6 +355,9 @@ export class ChartDocument {
     if (seed.digest && !slot.summary.digest) {
       const summary = { ...slot.summary, digest: seed.digest, childDigests: seed.childDigests };
       slot.summary = summary;
+      if (isPlaceholderLine(this.lines[index])) {
+        placeholderSummaries.set(this.lines[index], summary);
+      }
       const indexedLines = this.index?.lines as ChartLineSummary[] | undefined;
       if (indexedLines) {
         indexedLines[index] = summary;
@@ -509,7 +518,25 @@ export class ChartDocument {
 
   /** Replace one line after an edit and mark it dirty. */
   replaceLine(index: number, line: JudgeLine): void {
-    this.installLine(index, this.normalizeLine(line, true), "dirty");
+    const slot = this.slots[index];
+    if (!slot) {
+      return;
+    }
+    const normalized = this.normalizeLine(line, true);
+    const previousLine =
+      slot.line && !isPlaceholderLine(this.lines[index]) && normalized !== this.lines[index]
+        ? this.lines[index]
+        : undefined;
+    slot.summary = slot.line
+      ? summarizeChartLineIncremental(slot.summary, normalized, index, previousLine)
+      : summarizeChartLine(
+          normalized,
+          index,
+          this.tempo,
+          slot.summary.byteOffset,
+          slot.summary.byteLength,
+        );
+    this.installLine(index, normalized, "dirty");
     this.changed();
   }
 
@@ -525,9 +552,13 @@ export class ChartDocument {
     options: { changedLineIndexes?: readonly number[]; normalized?: boolean } = {},
   ): void {
     const tempoWasDirty = this.tempoDirty;
+    const previousLength = this.slots.length;
     this.setHeader(header);
     const recomputeAll = tempoWasDirty || this.tempoDirty;
     this.lineCount = lines.length;
+    if (this.header.lineCount !== lines.length) {
+      this.header = { ...this.header, lineCount: lines.length };
+    }
     while (this.slots.length < lines.length) {
       const index = this.slots.length;
       this.slots.push({ summary: emptySummary(index), state: "missing", lastUsed: 0 });
@@ -544,7 +575,7 @@ export class ChartDocument {
     const canPatchChangedLines =
       !recomputeAll &&
       changed !== undefined &&
-      this.slots.length === lines.length &&
+      previousLength === lines.length &&
       changed.every((index) => Number.isInteger(index) && index >= 0 && index < lines.length);
     if (canPatchChangedLines && changed) {
       for (const index of new Set(changed)) {
@@ -558,14 +589,21 @@ export class ChartDocument {
           slot.line = undefined;
           slot.state = "missing";
           slot.raw = undefined;
-          slot.summary = { ...slot.summary, index };
+          const summary = { ...(placeholderSummaries.get(line) ?? slot.summary), index };
+          slot.summary = summary;
+          placeholderSummaries.set(line, summary);
           this.lines[index] = line;
           continue;
         }
         const normalized = options.normalized ? line : this.normalizeLine(line, true);
         slot.summary =
           slot.line && !isPlaceholderLine(this.lines[index])
-            ? summarizeChartLineIncremental(slot.summary, normalized, index, this.lines[index])
+            ? summarizeChartLineIncremental(
+                slot.summary,
+                normalized,
+                index,
+                normalized !== this.lines[index] ? this.lines[index] : undefined,
+              )
             : summarizeChartLine(
                 normalized,
                 index,
@@ -584,7 +622,11 @@ export class ChartDocument {
       // A remote change reuses every untouched line object. Keep its summary
       // instead of re-hashing the whole chart on each accepted batch.
       if (!recomputeAll && line === this.lines[index]) {
-        slot.summary = { ...slot.summary, index };
+        const summary = { ...slot.summary, index };
+        slot.summary = summary;
+        if (isPlaceholderLine(line)) {
+          placeholderSummaries.set(line, summary);
+        }
         continue;
       }
       if (isPlaceholderLine(line)) {
@@ -592,14 +634,21 @@ export class ChartDocument {
         slot.line = undefined;
         slot.state = "missing";
         slot.raw = undefined;
-        slot.summary = { ...slot.summary, index };
+        const summary = { ...(placeholderSummaries.get(line) ?? slot.summary), index };
+        slot.summary = summary;
+        placeholderSummaries.set(line, summary);
         this.lines[index] = line;
         continue;
       }
       const normalized = options.normalized ? line : this.normalizeLine(line, true);
       slot.summary =
         !recomputeAll && slot.line && !isPlaceholderLine(this.lines[index])
-          ? summarizeChartLineIncremental(slot.summary, normalized, index, this.lines[index])
+          ? summarizeChartLineIncremental(
+              slot.summary,
+              normalized,
+              index,
+              normalized !== this.lines[index] ? this.lines[index] : undefined,
+            )
           : summarizeChartLine(
               normalized,
               index,
@@ -637,6 +686,8 @@ export class ChartDocument {
     const summary = summarizeChartLine(normalized, at, this.tempo);
     this.slots.splice(at, 0, { summary, state: "dirty", line: normalized, lastUsed: ++this.clock });
     this.lines.splice(at, 0, normalized);
+    this.lineCount = this.slots.length;
+    this.header = { ...this.header, lineCount: this.lineCount };
     this.reindex(at);
     this.changed();
   }
@@ -649,6 +700,8 @@ export class ChartDocument {
     const [removed] = this.slots.splice(index, 1);
     this.cachedBytes = Math.max(0, this.cachedBytes - (removed?.raw?.length ?? 0));
     this.lines.splice(index, 1);
+    this.lineCount = this.slots.length;
+    this.header = { ...this.header, lineCount: this.lineCount };
     this.reindex(index);
     this.changed();
   }
@@ -927,7 +980,11 @@ export class ChartDocument {
   /** Renumber summaries after an insertion or removal. */
   private reindex(from: number): void {
     for (let index = from; index < this.slots.length; index++) {
-      this.slots[index].summary = { ...this.slots[index].summary, index };
+      const summary = { ...this.slots[index].summary, index };
+      this.slots[index].summary = summary;
+      if (isPlaceholderLine(this.lines[index])) {
+        placeholderSummaries.set(this.lines[index], summary);
+      }
     }
   }
 
@@ -948,7 +1005,14 @@ export class ChartDocument {
     if (tempoChanged) {
       this.tempoDirty = true;
     }
-    Object.assign(this.chart, headerValues(header));
+    const nextValues = headerValues(header);
+    const facade = this.chart as unknown as Record<string, unknown>;
+    for (const key of Object.keys(facade)) {
+      if (key !== "judgeLineList" && !Object.hasOwn(nextValues, key)) {
+        delete facade[key];
+      }
+    }
+    Object.assign(facade, nextValues);
   }
 
   /** Assign stable ids to one line and its owned objects. */

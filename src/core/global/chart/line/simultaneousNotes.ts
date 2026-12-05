@@ -11,23 +11,70 @@
  * a multi-set of counts, so a redraw after one line's notes were replaced only
  * revisits that line.
  */
-import type { JudgeLineNote } from "../chart.ts";
+import { isPlayableNoteRange, type JudgeLineNote } from "../chart.ts";
+import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import type { TempoSource } from "../timing/events.ts";
+
+/** Structural shape of one judge line accepted by simultaneous-note queries. */
+export interface SimultaneousLineInput<T extends JudgeLineNote = JudgeLineNote> {
+  readonly id?: string;
+  readonly notes?: readonly T[];
+  readonly _reduxNoiseLine?: unknown;
+}
+
+/** Structural shape of a chart accepted by simultaneous-note queries. */
+export interface SimultaneousChartInput<T extends JudgeLineNote = JudgeLineNote> {
+  readonly judgeLineList?: readonly (SimultaneousLineInput<T> | null | undefined)[];
+}
+
+/** Resolve a playable note's start time in chart microseconds, or null when excluded. */
+function noteTimeMicros(note: JudgeLineNote | undefined, tempo: TempoSource): number | null {
+  if (!note || !isPlayableNoteRange(note)) {
+    return null;
+  }
+  const seconds = tempo.seconds(note.startTime);
+  if (!Number.isFinite(seconds)) {
+    return null;
+  }
+  const micros = Math.round(seconds * 1000000);
+  return Number.isFinite(micros) ? micros : null;
+}
 
 /**
  * Return every note whose start shares a chart time with another note.
  *
- * Times are compared at microsecond resolution across all judge lines.
+ * Times are compared at microsecond resolution across all non-noise judge lines;
+ * unplayable note ranges (such as reversed Holds) are excluded while fake notes
+ * remain eligible.
  */
 export function simultaneousNotes<T extends JudgeLineNote>(
-  chart: { judgeLineList?: readonly { notes?: readonly T[] }[] },
+  chart: SimultaneousChartInput<T>,
   tempo: TempoSource,
 ): Set<T> {
   const counts = new Map<number, number>();
   const times = new Map<T, number>();
-  for (const line of chart.judgeLineList ?? []) {
-    for (const note of line.notes ?? []) {
-      const time = Math.round(tempo.seconds(note.startTime) * 1000000);
+  const lines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    if (!Object.hasOwn(lines, lineIndex)) {
+      continue;
+    }
+    const line = lines[lineIndex];
+    if (typeof line !== "object" || line === null || isNoiseLine(line)) {
+      continue;
+    }
+    const notes = Array.isArray(line.notes) ? line.notes : null;
+    if (!notes) {
+      continue;
+    }
+    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+      if (!Object.hasOwn(notes, noteIndex)) {
+        continue;
+      }
+      const note = notes[noteIndex];
+      const time = noteTimeMicros(note, tempo);
+      if (time === null) {
+        continue;
+      }
       times.set(note, time);
       counts.set(time, (counts.get(time) ?? 0) + 1);
     }
@@ -37,22 +84,29 @@ export function simultaneousNotes<T extends JudgeLineNote>(
   );
 }
 
-/** A line's cached note times and the note array they were computed from. */
+/** A line's cached note times and the note array snapshot they were computed from. */
 interface CachedLineTimes<T extends JudgeLineNote> {
   notes: readonly T[] | undefined;
+  length: number;
   entries: Array<[T, number]>;
 }
 
-/** True when `next` keeps every previous note by identity as its prefix. */
+/** True when `next` keeps every previous raw slot by identity as its prefix. */
 function appendsTo<T extends JudgeLineNote>(
   previous: readonly T[] | undefined,
+  previousLength: number,
   next: readonly T[] | undefined,
 ): boolean {
-  if (!previous || !next || next.length < previous.length) {
+  if (!previous || !next || previous === next || next.length < previousLength) {
     return false;
   }
-  for (let index = 0; index < previous.length; index += 1) {
-    if (previous[index] !== next[index]) {
+  if (previous.length !== previousLength) {
+    return false;
+  }
+  for (let index = 0; index < previousLength; index += 1) {
+    const prevOwn = Object.hasOwn(previous, index);
+    const nextOwn = Object.hasOwn(next, index);
+    if (prevOwn !== nextOwn || (prevOwn && previous[index] !== next[index])) {
       return false;
     }
   }
@@ -62,8 +116,8 @@ function appendsTo<T extends JudgeLineNote>(
 /** Incremental per-line cache for simultaneous-note detection. */
 export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
   private tempo: TempoSource | null = null;
-  /** Stable line id when present, because an edit replaces the line object. */
-  private readonly lines = new Map<object | string, CachedLineTimes<T>>();
+  /** Stable line id when present, bucketed so duplicate ids or line refs never collide. */
+  private readonly lines = new Map<object | string, CachedLineTimes<T>[]>();
   private readonly groups = new Map<number, Map<T, number>>();
   private readonly counts = new Map<number, number>();
   private readonly simultaneous = new Set<T>();
@@ -80,62 +134,89 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
   /**
    * Refresh the cache for `chart` and return the simultaneous-note set.
    *
-   * Only lines whose note array changed are recomputed; changing the tempo
-   * source clears the cache.
+   * Only lines whose note array or noise-line state changed are recomputed;
+   * changing the tempo source clears the cache.
    */
-  update(
-    chart: {
-      judgeLineList?: readonly {
-        id?: string;
-        notes?: readonly T[];
-      }[];
-    },
-    tempo: TempoSource,
-  ): Set<T> {
+  update(chart: SimultaneousChartInput<T>, tempo: TempoSource): Set<T> {
     if (this.tempo !== tempo) {
       this.clear();
       this.tempo = tempo;
     }
-    const seen = new Set<object | string>();
-    for (const line of chart.judgeLineList ?? []) {
-      if (typeof line !== "object" || line === null) {
+    const seenCounts = new Map<object | string, number>();
+    const judgeLines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : [];
+    for (let lineIndex = 0; lineIndex < judgeLines.length; lineIndex += 1) {
+      if (!Object.hasOwn(judgeLines, lineIndex)) {
         continue;
       }
-      const key = typeof line.id === "string" ? line.id : line;
-      seen.add(key);
-      const cached = this.lines.get(key);
-      if (cached && cached.notes === line.notes) {
+      const line = judgeLines[lineIndex];
+      if (typeof line !== "object" || line === null || isNoiseLine(line)) {
         continue;
       }
-      if (cached && appendsTo(cached.notes, line.notes)) {
+      const key = typeof line.id === "string" && line.id.length > 0 ? line.id : line;
+      const slot = seenCounts.get(key) ?? 0;
+      seenCounts.set(key, slot + 1);
+      const bucket = this.lines.get(key);
+      const cached = bucket && slot < bucket.length ? bucket[slot] : undefined;
+      const notes = Array.isArray(line.notes) ? line.notes : undefined;
+      const notesLength = notes?.length ?? 0;
+      if (cached && cached.notes === notes && cached.length === notesLength) {
+        continue;
+      }
+      if (cached && notes && appendsTo(cached.notes, cached.length, notes)) {
         // Placement appends to the same line. The cached note times are still
         // valid and only the new notes need a tempo lookup and a group update.
-        const notes = line.notes ?? [];
         const entries = cached.entries;
-        for (let index = cached.notes?.length ?? 0; index < notes.length; index += 1) {
+        for (let index = cached.length; index < notesLength; index += 1) {
+          if (!Object.hasOwn(notes, index)) {
+            continue;
+          }
           const note = notes[index];
-          const time = Math.round(tempo.seconds(note.startTime) * 1000000);
+          const time = noteTimeMicros(note, tempo);
+          if (time === null) {
+            continue;
+          }
           entries.push([note, time]);
           this.add(note, time);
         }
-        this.lines.set(key, { notes: line.notes, entries });
+        bucket![slot] = { notes, length: notesLength, entries };
         continue;
       }
       if (cached) {
         this.remove(cached.entries);
       }
       const entries: Array<[T, number]> = [];
-      for (const note of line.notes ?? []) {
-        const time = Math.round(tempo.seconds(note.startTime) * 1000000);
-        entries.push([note, time]);
-        this.add(note, time);
+      if (notes) {
+        for (let index = 0; index < notesLength; index += 1) {
+          if (!Object.hasOwn(notes, index)) {
+            continue;
+          }
+          const note = notes[index];
+          const time = noteTimeMicros(note, tempo);
+          if (time === null) {
+            continue;
+          }
+          entries.push([note, time]);
+          this.add(note, time);
+        }
       }
-      this.lines.set(key, { notes: line.notes, entries });
+      if (bucket) {
+        bucket[slot] = { notes, length: notesLength, entries };
+      } else {
+        this.lines.set(key, [{ notes, length: notesLength, entries }]);
+      }
     }
-    for (const [key, cached] of this.lines) {
-      if (!seen.has(key)) {
-        this.remove(cached.entries);
+    for (const [key, bucket] of this.lines) {
+      const kept = seenCounts.get(key) ?? 0;
+      if (kept === 0) {
+        for (const cached of bucket) {
+          this.remove(cached.entries);
+        }
         this.lines.delete(key);
+      } else if (kept < bucket.length) {
+        for (let index = kept; index < bucket.length; index += 1) {
+          this.remove(bucket[index].entries);
+        }
+        bucket.length = kept;
       }
     }
     return this.simultaneous;
@@ -176,11 +257,7 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
         group.set(note, occurrences - 1);
       }
       const nextTotal = Math.max(0, total - 1);
-      if (nextTotal > 1) {
-        if (occurrences <= 1) {
-          this.simultaneous.delete(note);
-        }
-      } else {
+      if (nextTotal <= 1) {
         for (const member of group.keys()) {
           this.simultaneous.delete(member);
         }

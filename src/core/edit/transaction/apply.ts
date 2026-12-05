@@ -23,6 +23,7 @@ import {
   isChartObjectId,
   type ChartObjectId,
 } from "../../global/chart/identity.ts";
+import { noteIsFake } from "../../global/chart/optionalFeatures.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
 import {
   markValueContentFingerprintDirty,
@@ -611,7 +612,7 @@ function updateNotes(
         (located.note.speed ?? 1) !== (changedNote.speed ?? 1) ||
         (located.note.visibleTime ?? 999999) !== (changedNote.visibleTime ?? 999999) ||
         located.note.type !== changedNote.type ||
-        Boolean(located.note.isFake) !== Boolean(changedNote.isFake);
+        noteIsFake(located.note) !== noteIsFake(changedNote);
       markNoteChange(
         state,
         located.lineIndex,

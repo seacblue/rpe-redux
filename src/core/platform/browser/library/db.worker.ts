@@ -15,6 +15,7 @@ import type {
   LibraryRevision,
   LibraryRevisionSummary,
 } from "../../../global/library/client.ts";
+import { extractMeta, type ChartMeta } from "./chartMeta.ts";
 
 const DB_PATH = "/redux.db";
 const POOL_DIR = "/rpe-redux-pool";
@@ -343,16 +344,6 @@ interface WorkerScope {
 
 const scope = self as unknown as WorkerScope;
 
-interface ChartMeta {
-  charter: string;
-  composer: string;
-  level: string;
-  background: string;
-  song: string;
-  noteCount: number;
-  eventCount: number;
-}
-
 class DbError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -372,90 +363,6 @@ function nowString(): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function metaString(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Number.isInteger(value) ? String(value) : String(value);
-  }
-  if (typeof value === "boolean") {
-    return value ? "true" : "false";
-  }
-  return "";
-}
-
-function metaInt(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.trunc(value);
-  }
-  if (typeof value === "string") {
-    const parsed = Number.parseFloat(value.trim());
-    return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
-  }
-  return 0;
-}
-
-/** Chart event arrays counted in the home library's created-event total. */
-const EVENT_TRACKS = [
-  "moveXEvents",
-  "moveYEvents",
-  "rotateEvents",
-  "alphaEvents",
-  "speedEvents",
-  "scaleXEvents",
-  "scaleYEvents",
-  "colorEvents",
-  "paintEvents",
-  "textEvents",
-  "inclineEvents",
-  "gifEvents",
-];
-
-function extractMeta(chart: unknown): ChartMeta {
-  const meta: ChartMeta = {
-    charter: "",
-    composer: "",
-    level: "",
-    background: "",
-    song: "",
-    noteCount: 0,
-    eventCount: 0,
-  };
-  if (!isRecord(chart)) {
-    return meta;
-  }
-  const metaObject = isRecord(chart.META) ? chart.META : {};
-  const lines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : null;
-  if (lines) {
-    let count = 0;
-    let events = 0;
-    for (const line of lines) {
-      if (!isRecord(line)) {
-        continue;
-      }
-      if (Array.isArray(line.notes)) {
-        count += line.notes.length;
-      }
-      for (const track of EVENT_TRACKS) {
-        if (Array.isArray(line[track])) {
-          events += line[track].length;
-        }
-      }
-    }
-    meta.noteCount = count;
-    meta.eventCount = events;
-  } else if (metaObject.numOfNotes !== undefined) {
-    meta.noteCount = metaInt(metaObject.numOfNotes);
-  }
-  meta.charter = metaString(metaObject.charter);
-  meta.composer = metaString(metaObject.composer);
-  meta.level = metaString(metaObject.level);
-  meta.background = metaString(metaObject.background);
-  meta.song = metaString(metaObject.song);
-  return meta;
 }
 
 const IMAGE_ASSET = /\.(?:png|jpe?g|webp|gif|bmp|avif)$/iu;

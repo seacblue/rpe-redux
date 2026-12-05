@@ -10,6 +10,8 @@ import {
 } from "../../../core/global/chart/chart.ts";
 import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
+import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
+import { setNoiseLineMode } from "../../../core/global/chart/noise/noiseLine.ts";
 import {
   DEFAULT_LINE_HEIGHT,
   DEFAULT_LINE_WIDTH,
@@ -19,6 +21,7 @@ import {
 import {
   HOLD_HIT_INTERVAL,
   recentHits,
+  recentHitsInto,
 } from "../../../frontend/screens/editor/workspace/preview/drawing/hitEffects.ts";
 import { drawHitEffects } from "../../../frontend/screens/editor/workspace/preview/drawing/previewHitEffects.ts";
 
@@ -453,4 +456,326 @@ test("a hit samples both the line and its parent after simultaneous teleports", 
   );
   assert.equal(pictures.length, 1);
   assert.equal(pictures[0][1] + pictures[0][3] / 2, 350);
+});
+
+test("recentHits follows noteIsFake and numeric note.type across non-Holds and Holds", () => {
+  const nonFakeValues = [0, undefined, "0", "false", false, 2, -1, Number.NaN, null, ""];
+  const fakeValues = [1, "1", true];
+
+  for (const isFake of nonFakeValues) {
+    const tap = { start: 1, end: 1, note: { type: 1, isFake } };
+    const hold = { start: 1, end: 2, note: { type: "2", isFake } };
+    const runtime = {
+      hitTimes: [tap, hold],
+      holdIndex: { query: () => [{ item: hold, index: 0 }] },
+      holdHitRate: 1,
+    };
+    const hits = recentHits(runtime, 1.25, 0);
+    assert.equal(
+      hits.filter((hit) => hit.entry === tap).length,
+      1,
+      `non-fake Tap (${String(isFake)}) emits 1 hit`,
+    );
+    assert.equal(
+      hits.filter((hit) => hit.entry === hold).length,
+      2,
+      `string-typed Hold (${String(isFake)}) emits only Hold pulses, never a duplicate non-Hold hit`,
+    );
+  }
+
+  for (const isFake of fakeValues) {
+    const tap = { start: 1, end: 1, note: { type: 1, isFake } };
+    const hold = { start: 1, end: 2, note: { type: 2, isFake } };
+    const runtime = {
+      hitTimes: [tap, hold],
+      holdIndex: { query: () => [{ item: hold, index: 0 }] },
+      holdHitRate: 1,
+    };
+    assert.deepEqual(recentHits(runtime, 1.25, 0), []);
+  }
+});
+
+test("recentHits handles inverted non-Holds without reading endTime, and rejects reversed/zero-length Hold pulses", () => {
+  let endReads = 0;
+  const tapWithStart = { type: 1, startTime: [2, 0, 1] };
+  const tapMockOnly = { type: 1 };
+  for (const note of [tapWithStart, tapMockOnly]) {
+    Object.defineProperty(note, "endTime", {
+      configurable: true,
+      get() {
+        endReads += 1;
+        throw new Error("non-Hold endTime must not be read");
+      },
+    });
+  }
+  const authoredReversedHold = {
+    start: 1,
+    end: 2,
+    note: { type: 2, startTime: [4, 0, 1], endTime: [2, 0, 1] },
+  };
+  const compiledReversedHold = { start: 2, end: 1, note: { type: 2 } };
+  const zeroHold = { start: 1, end: 1, note: { type: 2 } };
+  const runtime = {
+    hitTimes: [
+      { start: 1, end: 1, note: tapWithStart },
+      { start: 1.05, end: 1.05, note: tapMockOnly },
+      authoredReversedHold,
+      compiledReversedHold,
+      zeroHold,
+    ],
+    holdIndex: {
+      query: () => [
+        { item: authoredReversedHold, index: 0 },
+        { item: compiledReversedHold, index: 1 },
+        { item: zeroHold, index: 2 },
+      ],
+    },
+    holdHitRate: 1,
+  };
+  const hits = recentHits(runtime, 1.2, 0);
+  assert.equal(hits.length, 2);
+  assert.equal(endReads, 0, "neither authored nor mock non-Holds read endTime");
+
+  // Also verify via compiled SceneRuntime with inverted non-Hold, reversed Hold, and zero-length Hold.
+  const chart = createChart();
+  const invertedTap = { ...createNote(1, 2, 0), endTime: fromNumber(1) };
+  const reversedHold = { ...createNote(2, 2, 0, 4), endTime: fromNumber(1) };
+  const zeroLengthHold = createNote(2, 2, 0, 2);
+  chart.judgeLineList[0].notes = [invertedTap, reversedHold, zeroLengthHold];
+  const tempo = new TempoMap(chart.BPMList);
+  const scene = new SceneRuntime();
+  scene.compile(chart, tempo);
+  const hitAt = tempo.seconds(2);
+  const compiledHits = recentHits(scene.lines[0], hitAt + 0.1, 0);
+  assert.equal(compiledHits.length, 1);
+  assert.equal(compiledHits[0].entry.note, invertedTap);
+  assert.deepEqual(invertedTap.endTime, fromNumber(1));
+});
+
+test("recentHits suppresses valid v2 noise lines while preserving legacy v1 and malformed v2", () => {
+  const tap = { start: 1, end: 1, note: { type: 1 } };
+  const hold = { start: 1, end: 3, note: { type: 2 } };
+  const makeRuntime = (line) => ({
+    line,
+    hitTimes: [tap, hold],
+    holdIndex: { query: () => [{ item: hold, index: 0 }] },
+    holdHitRate: 1,
+  });
+
+  for (const mode of ["normal", "inverted"]) {
+    const noiseLine = setNoiseLineMode(createLine("noise"), mode, true);
+    const buffer = [{ entry: tap, time: 1, seed: 0 }];
+    assert.equal(recentHitsInto(makeRuntime(noiseLine), 1.2, 0, buffer), 0);
+    assert.equal(buffer.length, 0, "pre-populated buffer is cleared on v2 noise line");
+  }
+
+  const legacyV1 = { ...createLine("v1"), _reduxNoiseLine: { version: 1, invert: false } };
+  const malformedV2 = { ...createLine("bad"), _reduxNoiseLine: { version: 2, invert: false } };
+  assert.ok(recentHits(makeRuntime(legacyV1), 1.2, 0).length >= 2);
+  assert.ok(recentHits(makeRuntime(malformedV2), 1.2, 0).length >= 2);
+});
+
+test("recentHits handles sparse buffers, non-finite timing inputs, and extreme holdHitRate", () => {
+  const tap1 = { start: 1, end: 1, note: { type: 1 } };
+  const tap3 = { start: 1.2, end: 1.2, note: { type: 1 } };
+  const hold = { start: 1, end: 3, note: { type: 2 } };
+  const sparseHits = [];
+  sparseHits[0] = tap1;
+  sparseHits[2] = tap3;
+  const leadingHoleHits = [];
+  leadingHoleHits[1] = tap1;
+  const sparseHoldResult = [];
+  sparseHoldResult[1] = { item: hold, index: 0 };
+
+  const sparseRuntime = {
+    hitTimes: sparseHits,
+    holdIndex: { query: () => sparseHoldResult },
+    holdHitRate: 1,
+  };
+  const found = recentHits(sparseRuntime, 1.3, 0);
+  assert.equal(found.filter((hit) => hit.entry === tap1).length, 1);
+  assert.equal(found.filter((hit) => hit.entry === tap3).length, 1);
+  assert.ok(found.filter((hit) => hit.entry === hold).length >= 2);
+
+  assert.equal(
+    recentHits(
+      { hitTimes: leadingHoleHits, holdIndex: { query: () => [] }, holdHitRate: 1 },
+      1.2,
+      0,
+    ).length,
+    1,
+  );
+
+  const validRuntime = {
+    hitTimes: [tap1],
+    holdIndex: { query: () => [{ item: hold, index: 0 }] },
+    holdHitRate: 1,
+  };
+  assert.deepEqual(recentHits(validRuntime, Number.NaN, 0), []);
+  assert.deepEqual(recentHits(validRuntime, Number.POSITIVE_INFINITY, 0), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, Number.NaN), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, Number.POSITIVE_INFINITY), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, 1.2), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, 0, 0), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, 0, -1), []);
+  assert.deepEqual(recentHits(validRuntime, 1.2, 0, Number.NaN), []);
+
+  for (const extremeRate of [1e308, Number.NaN, -2]) {
+    const rateRuntime = {
+      hitTimes: [],
+      holdIndex: { query: () => [{ item: hold, index: 0 }] },
+      holdHitRate: extremeRate,
+    };
+    const rateHits = recentHits(rateRuntime, 1.5, 0);
+    assert.equal(
+      rateHits.length,
+      4,
+      `extreme holdHitRate ${String(extremeRate)} falls back safely`,
+    );
+  }
+});
+
+test("drawHitEffects evicts v2 noise-line hits without ghost reappearance and replays on new epoch", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].notes = [createNote(1, 2, 0)];
+  const tempo = new TempoMap(chart.BPMList);
+  const scene = new SceneRuntime();
+  scene.compile(chart, tempo);
+  const hitAt = tempo.seconds(2);
+
+  const surface = {
+    skin: { particleFrameCount: 8, hitFxDuration: 0.4, tinted: () => ({}) },
+    noteSize: 1,
+    hitEffectScale: 1,
+    effectsSince: 0,
+    hitEffectEpoch: 0,
+    defaultParticleColor: [255, 255, 255],
+    hitStateCache: new Map(),
+  };
+  const renderFrame = (seconds, effectTime) => {
+    const pictures = [];
+    const bursts = [];
+    const active = drawHitEffects(surface, {
+      context: {
+        drawImage: (...args) => pictures.push(args),
+        fillRect: (...args) => bursts.push(args),
+      },
+      scene,
+      order: scene.order,
+      seconds,
+      effectTime,
+      width: 200,
+      height: 200,
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    return { active, pictures: pictures.length, bursts: bursts.length };
+  };
+
+  // Frame 1: normal line plays sprite + particles.
+  const f1 = renderFrame(hitAt + 0.05, 10.0);
+  assert.equal(f1.active, true);
+  assert.equal(f1.pictures, 1);
+  assert.ok(f1.bursts > 0);
+
+  // Frame 2: line switches to valid v2 noise line (keeping residual note) -> immediately evicted.
+  const validNoiseSettings = setNoiseLineMode(createLine("noise"), "normal", true)._reduxNoiseLine;
+  const noiseChart = {
+    ...chart,
+    judgeLineList: [{ ...chart.judgeLineList[0], _reduxNoiseLine: validNoiseSettings }],
+  };
+  scene.compile(noiseChart, tempo);
+  const f2 = renderFrame(hitAt + 0.1, 10.05);
+  assert.deepEqual(f2, { active: false, pictures: 0, bursts: 0 });
+
+  // Frame 3: noise toggled back off on the SAME epoch -> no ghost reappearance.
+  scene.compile(chart, tempo);
+  const f3 = renderFrame(hitAt + 0.15, 10.1);
+  assert.deepEqual(f3, { active: false, pictures: 0, bursts: 0 });
+
+  // Frame 4: new seek epoch replays cleanly.
+  surface.hitEffectEpoch = 1;
+  const f4 = renderFrame(hitAt + 0.05, 10.2);
+  assert.equal(f4.active, true);
+  assert.equal(f4.pictures, 1);
+
+  // Legacy v1 / malformed v2 lines keep drawing normally.
+  const v1Chart = {
+    ...chart,
+    judgeLineList: [{ ...chart.judgeLineList[0], _reduxNoiseLine: { version: 1, invert: false } }],
+  };
+  scene.compile(v1Chart, tempo);
+  surface.hitEffectEpoch = 2;
+  assert.equal(renderFrame(hitAt + 0.05, 10.3).active, true);
+});
+
+test("drawHitEffects evicts mid-flight fake/reversed-Hold edits and tolerates sparse order or lines", () => {
+  const chart = createChart();
+  const tap = createNote(1, 2, 0);
+  const hold = createNote(2, 2.02, 0, 6);
+  chart.judgeLineList[0].notes = [tap, hold];
+  const tempo = new TempoMap(chart.BPMList);
+  const scene = new SceneRuntime();
+  scene.compile(chart, tempo);
+  const hitAt = tempo.seconds(2);
+
+  const surface = {
+    skin: { particleFrameCount: 8, hitFxDuration: 0.4, tinted: () => ({}) },
+    noteSize: 1,
+    hitEffectScale: 1,
+    effectsSince: 0,
+    hitEffectEpoch: 0,
+    defaultParticleColor: [255, 255, 255],
+    hitStateCache: new Map(),
+  };
+  const run = (seconds, effectTime, customOrder = scene.order, customScene = scene) => {
+    const pictures = [];
+    const active = drawHitEffects(surface, {
+      context: { drawImage: (...args) => pictures.push(args), fillRect() {} },
+      scene: customScene,
+      order: customOrder,
+      seconds,
+      effectTime,
+      width: 200,
+      height: 200,
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    return { active, pictures: pictures.length };
+  };
+
+  assert.equal(run(hitAt + 0.05, 10.0).pictures, 2);
+
+  // Mid-flight: Tap becomes fake AND Hold becomes reversed -> both evicted immediately.
+  const edited = {
+    ...chart,
+    judgeLineList: [
+      {
+        ...chart.judgeLineList[0],
+        notes: [
+          { ...tap, isFake: 1 },
+          { ...hold, endTime: fromNumber(1) },
+        ],
+      },
+    ],
+  };
+  scene.compile(edited, tempo);
+  assert.deepEqual(run(hitAt + 0.1, 10.05), { active: false, pictures: 0 });
+
+  // Sparse order/lines and non-finite seconds never throw.
+  scene.compile(chart, tempo);
+  surface.hitEffectEpoch = 1;
+  const sparseOrder = [];
+  sparseOrder[1] = 0;
+  sparseOrder[3] = 5;
+  const sparseLines = [];
+  sparseLines[0] = scene.lines[0];
+  assert.equal(
+    run(hitAt + 0.05, 10.2, sparseOrder, { lines: sparseLines, sampler: scene.sampler.bind(scene) })
+      .active,
+    true,
+  );
+  assert.deepEqual(run(Number.NaN, 10.3), { active: false, pictures: 0 });
 });
