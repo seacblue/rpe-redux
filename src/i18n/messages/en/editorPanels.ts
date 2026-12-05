@@ -518,6 +518,7 @@ export default {
   "editorPanels.multiEdit.previewToggle": "Show the result ghost",
   "editorPanels.multiEdit.apply": "Apply changes",
   "editorPanels.multiEdit.appliedNotify": "Applied a batch edit to {count} objects",
+  "editorPanels.multiEdit.skippedNotify": "Apply failed: {count} objects were not applied",
   "editorPanels.multiEdit.history": "Batch edit history",
   "editorPanels.multiEdit.historyPrevious": "Previous batch edit",
   "editorPanels.multiEdit.historyNext": "Next batch edit",

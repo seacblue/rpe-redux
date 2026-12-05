@@ -492,6 +492,7 @@ export default {
   "editorPanels.multiEdit.previewToggle": "显示结果虚影",
   "editorPanels.multiEdit.apply": "应用更改",
   "editorPanels.multiEdit.appliedNotify": "已应用 {count} 个物件的批量编辑",
+  "editorPanels.multiEdit.skippedNotify": "应用修改失败：有 {count} 个物件未执行",
   "editorPanels.multiEdit.history": "批量编辑历史",
   "editorPanels.multiEdit.historyPrevious": "上一条批量编辑",
   "editorPanels.multiEdit.historyNext": "下一条批量编辑",

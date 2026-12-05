@@ -301,6 +301,14 @@ export class MultiEditPanel {
           }
           const result = this.result;
           const amount = result.changes.length;
+          const skipped = result.skipped ?? 0;
+          const skippedNotice = t("editorPanels.multiEdit.skippedNotify", { count: skipped });
+          if (!amount) {
+            // Nothing in the selection could store the result, so the chart stays
+            // as it is and the notice reports how many objects were left alone.
+            this.notify(skippedNotice, "error");
+            return;
+          }
           this.committing = true;
           try {
             const session = this.getSession();
@@ -364,14 +372,18 @@ export class MultiEditPanel {
             this.form?.setReady?.(false);
             this.form?.setWarning?.("");
             const lineCount = new Set(result.changes.map((change) => change.lineIndex)).size;
+            // A batch the chart only partly accepts keeps its applied objects and
+            // reports the rest, so the notice names the objects that stayed put.
             this.notify(
-              isClone
-                ? t("editorPanels.multiEdit.clone.appliedNotify", {
-                    count: amount,
-                    lines: lineCount,
-                  })
-                : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
-              "success",
+              skipped
+                ? skippedNotice
+                : isClone
+                  ? t("editorPanels.multiEdit.clone.appliedNotify", {
+                      count: amount,
+                      lines: lineCount,
+                    })
+                  : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
+              skipped ? "error" : "success",
             );
             this.invalidate();
           } catch (error) {

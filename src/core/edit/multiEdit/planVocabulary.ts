@@ -296,4 +296,11 @@ export interface BatchChange {
 /** The chart a batch edit would produce, plus the changes behind it. */
 export interface MultiEditResult extends SelectionEditResult {
   changes: BatchChange[];
+  /**
+   * Objects whose planned result the chart could not store, such as a note moved
+   * to a line that no longer exists. The plan leaves them untouched and the
+   * commit only writes `changes`, so the editing surface can apply the batch to
+   * the objects that accept it and report the rest.
+   */
+  skipped?: number;
 }

@@ -479,6 +479,14 @@ export function assemble(
   };
 }
 
+/**
+ * Plan one batch edit over a captured selection.
+ *
+ * A parameter set that cannot describe any value for the whole selection — an
+ * unknown operation, an incompatible event family — is refused with an error.
+ * A single object the chart cannot store keeps the batch alive: it is left out
+ * of `changes` and reported in `skipped`, so the caller can apply the rest.
+ */
 export function previewMultiEdit(
   snapshot: SelectionSnapshot,
   kind: MultiEditKind,
@@ -572,6 +580,11 @@ export function previewMultiEdit(
     groups.get(key)?.push(entry);
   }
   const changes: BatchChange[] = [];
+  // A selection can mix objects that accept the result with ones the chart
+  // cannot store — a note aimed at a line that no longer exists, a layer a track
+  // cannot hold. Those are counted and left out instead of refusing the batch,
+  // so one bad target cannot cost the author every other object.
+  let skipped = 0;
   for (const entries of groups.values()) {
     entries.sort(
       (left, right) =>
@@ -686,12 +699,18 @@ export function previewMultiEdit(
       });
     }
     for (const change of groupChanges) {
-      validateChange(change, (snapshot.chart.judgeLineList ?? []).length, snapshot);
+      try {
+        validateChange(change, (snapshot.chart.judgeLineList ?? []).length, snapshot);
+      } catch {
+        skipped += 1;
+        continue;
+      }
       changes.push(change);
     }
   }
-  if (!changes.length) {
+  if (!changes.length && !skipped) {
     throw new Error(t("editor.commands.multiEdit.error.noMatch"));
   }
-  return assemble(snapshot, changes, kind);
+  const result = assemble(snapshot, changes, kind);
+  return skipped ? { ...result, skipped } : result;
 }

@@ -104,7 +104,7 @@ test("batch labels resolve after the editor catalog is registered", () => {
     const operation = BATCH_OPERATIONS.find(([key]) => key === "By");
     assert.equal(field?.label, "editor.commands.multiEdit.channel.positionX");
     assert.equal(operation?.[1], "editor.commands.multiEdit.operation.by");
-    assert.equal(t(field?.label ?? ""), "positionX，横坐标");
+    assert.equal(t(field?.label ?? ""), "PositionX，横坐标");
     assert.equal(t(operation?.[1]), "By，增减");
   } finally {
     setLanguage(previous);
@@ -640,5 +640,66 @@ test("notes do not accept the bezier event field", () => {
       operation: "To",
       lower: "0 0 1 1",
     }),
+  );
+});
+
+/** A note snapshot over a chart with `lineCount` lines. */
+function noteLinesSnapshot(notes, lineCount) {
+  const lines = Array.from({ length: lineCount }, () => ({ notes: [], numOfNotes: 0 }));
+  lines[0].notes = notes;
+  lines[0].numOfNotes = notes.length;
+  return {
+    chart: { judgeLineList: lines },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "notes",
+    notes: notes.map((note, index) => ({ index, lineIndex: 0, note })),
+    events: [],
+  };
+}
+
+test("a batch skips the objects the chart cannot store and reports how many", () => {
+  const notes = [
+    { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0 },
+    { type: 1, startTime: [1, 0, 1], endTime: [1, 0, 1], positionX: 1 },
+    { type: 1, startTime: [2, 0, 1], endTime: [2, 0, 1], positionX: 2 },
+  ];
+  // The bounds spread the targets over lines 1, 1.5, and 2; the chart has two
+  // lines, so only the first note has a line to land on.
+  const result = previewMultiEdit(noteLinesSnapshot(notes, 2), "notes", {
+    field: "line",
+    operation: "To",
+    lower: "1",
+    upper: "2",
+  });
+
+  assert.equal(result.changes.length, 1);
+  assert.equal(result.skipped, 2);
+  assert.equal(result.changes[0].lineIndex, 1);
+  assert.deepEqual(
+    result.chart.judgeLineList.map((line) => line.notes.map((note) => note.positionX)),
+    [[1, 2], [0]],
+    "the skipped notes stay on their line instead of failing the batch",
+  );
+});
+
+test("a batch with no object left to change commits nothing", () => {
+  const notes = [
+    { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0 },
+    { type: 1, startTime: [1, 0, 1], endTime: [1, 0, 1], positionX: 1 },
+  ];
+  const snapshot = noteLinesSnapshot(notes, 2);
+  const result = previewMultiEdit(snapshot, "notes", {
+    field: "line",
+    operation: "To",
+    lower: "5",
+    upper: "5",
+  });
+
+  assert.equal(result.changes.length, 0);
+  assert.equal(result.skipped, 2);
+  assert.deepEqual(
+    result.chart.judgeLineList.map((line) => line.notes.map((note) => note.positionX)),
+    [[0, 1], []],
   );
 });
