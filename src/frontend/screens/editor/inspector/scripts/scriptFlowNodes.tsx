@@ -6,7 +6,7 @@
  * state has exactly one owner.
  */
 
-import { type ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type { StatementRecord } from "../../../../../core/extensions/compiler/ir.ts";
 
@@ -368,6 +368,18 @@ export function nodeSummary(
     );
   }
   if (step.op === "create" || step.op === "update" || step.op === "delete") {
+    if (step.op === "create") {
+      return (
+        <span className="redux-script-create-summary">
+          <span>{tRaw("workspace.scripts.studio.action.create")}</span>
+          <span>{tRaw(`workspace.scripts.studio.entity.${step.object}`)}</span>
+          <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>{" "}
+          <code className="redux-script-token-binding" translate="no">
+            {step.binding}
+          </code>
+        </span>
+      );
+    }
     return (
       <SummaryGroup>
         <span>{tRaw(`workspace.scripts.studio.action.${step.op}`)}</span>
@@ -376,13 +388,6 @@ export function nodeSummary(
           {tRaw(`workspace.scripts.studio.entity.${step.object}`)}
         </code>
         {summarySpace}
-        {step.op === "create" ? (
-          <>
-            <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
-            {summarySpace}
-            <code className="redux-script-code-label">{step.binding}</code>
-          </>
-        ) : null}
         {step.op === "update" && step.fields.length > 0 ? (
           <>
             <span>{tRaw("workspace.scripts.studio.crud.fieldSuffix")}</span>
@@ -437,13 +442,42 @@ export function stepSummary(
 export function ScriptDragGhost({
   step,
   width,
+  height,
   position,
+  sourceElement,
 }: {
   step: ExtensionScriptStep;
   width: number;
+  height: number;
   position: DragGhostPosition | null;
+  sourceElement: HTMLElement | null;
 }) {
   const { tRaw } = useTranslation();
+  const cloneHost = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const host = cloneHost.current;
+    if (!host) {
+      return;
+    }
+    if (!sourceElement) {
+      return;
+    }
+    host.replaceChildren();
+    const clone = sourceElement.cloneNode(true) as HTMLElement;
+    clone.classList.remove("is-dragging");
+    clone.style.width = "100%";
+    clone.style.boxSizing = "border-box";
+    clone.querySelectorAll<HTMLElement>("[data-script-step-id]").forEach((element) => {
+      element.removeAttribute("data-script-step-id");
+    });
+    clone.querySelectorAll<HTMLElement>(".is-dragging").forEach((element) => {
+      element.classList.remove("is-dragging");
+    });
+    host.appendChild(clone);
+    return () => {
+      host.replaceChildren();
+    };
+  }, [sourceElement]);
   return (
     <div
       className="redux-script-drag-overlay redux-script-drag-ghost"
@@ -451,10 +485,12 @@ export function ScriptDragGhost({
       aria-hidden="true"
       style={{
         width: `${width}px`,
+        height: `${height}px`,
         transform: position ? `translate3d(${position.x}px, ${position.y}px, 0)` : undefined,
       }}
+      ref={cloneHost}
     >
-      <StepVisual step={step} tRaw={tRaw} />
+      {!sourceElement && <StepVisual step={step} tRaw={tRaw} />}
     </div>
   );
 }

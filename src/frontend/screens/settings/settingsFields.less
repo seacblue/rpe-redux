@@ -6,25 +6,6 @@
   margin: var(--space-5) 0;
 }
 
-// Group headings are the direct rows that introduce a settings group. A
-// feature card nested in the group owns its own heading style instead.
-.redux-setting-group > h3 {
-  position: relative;
-  margin: 0 0 var(--space-3);
-  padding: 0 var(--space-3) var(--space-2);
-  color: var(--foreground);
-  font-size: var(--type-label);
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1.2;
-  text-transform: none;
-}
-
-// The bar starts at the row inset so it aligns with the labels below it.
-.redux-settings .redux-setting-group > h3::after {
-  left: var(--space-3);
-}
-
 .redux-data-backup {
   // The heading sits in the group-heading column like every other group. Its
   // body keeps the row inset so the description and action line up with the

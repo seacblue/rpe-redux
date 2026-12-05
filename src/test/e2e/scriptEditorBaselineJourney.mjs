@@ -203,7 +203,7 @@ export async function scriptEditorBaseline(runner) {
 
   // Open one real Step editor after the refresh. The expanded canvas alone is
   // not a floating-window screenshot and can hide a lost plugin mount.
-  const openedCard = await clickSelector(runner, '[data-script-action="update-object"]');
+  const openedCard = await clickSelector(runner, '[data-script-action="update-note"]');
   runner.assert(openedCard, "the refreshed plugin did not expose the move action");
   await runner.waitFor("primary script editor card", () =>
     runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 1"),
@@ -213,9 +213,15 @@ export async function scriptEditorBaseline(runner) {
 
   runner.assert(
     (await runner.evaluate(
+      "document.querySelectorAll('[data-editor-card] .redux-script-assignment-editor').length",
+    )) === 1,
+    "modify-note did not open the field-assignment editor",
+  );
+  runner.assert(
+    (await runner.evaluate(
       "document.querySelectorAll('[data-editor-card] .reduxScriptExpressionFxButton').length",
-    )) === 0,
-    "CRUD editor still exposes an advanced expression button",
+    )) === 1,
+    "field-assignment editor did not expose the value expression button",
   );
   runner.assert(
     (await runner.evaluate(

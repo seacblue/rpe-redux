@@ -1,12 +1,53 @@
 /** Lists the actions available at the current insertion point. */
-import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 
-/** Search and insert API-backed script nodes and the existing control building blocks. */
+const OBJECT_CREATE_ACTIONS = new Set(["create-event", "create-note", "create-line"]);
+const OBJECT_UPDATE_ACTIONS = new Set([
+  "update-note",
+  "update-event",
+  "update-line",
+  "edit-metadata",
+]);
+const OBJECT_DELETE_ACTIONS = new Set(["delete-notes", "delete-events", "delete-lines"]);
+const OBJECT_ACTIONS = new Set([
+  ...OBJECT_CREATE_ACTIONS,
+  ...OBJECT_UPDATE_ACTIONS,
+  ...OBJECT_DELETE_ACTIONS,
+]);
+const ACTION_GROUPS = [
+  "objects-create",
+  "objects-update",
+  "objects-delete",
+  "flow",
+  "data",
+  "control",
+] as const;
+
+/** Resolve the palette section for one registered action without rebuilding the action taxonomy. */
+function actionGroup(id: string): (typeof ACTION_GROUPS)[number] {
+  if (OBJECT_CREATE_ACTIONS.has(id)) {
+    return "objects-create";
+  }
+  if (OBJECT_UPDATE_ACTIONS.has(id)) {
+    return "objects-update";
+  }
+  if (OBJECT_DELETE_ACTIONS.has(id)) {
+    return "objects-delete";
+  }
+  if (["if", "repeat", "forEach", "while-loop"].includes(id)) {
+    return "flow";
+  }
+  if (["define-variable", "set-variable"].includes(id)) {
+    return "data";
+  }
+  return "control";
+}
+
+/** Lists and inserts API-backed script nodes and the existing control building blocks. */
 export function ScriptActionLibrary({
   busy,
   choose,
@@ -17,8 +58,6 @@ export function ScriptActionLibrary({
   startDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t, tRaw } = useTranslation();
-  const [query, setQuery] = useState("");
-  const normalized = query.trim().toLocaleLowerCase();
   const entries = [
     {
       id: "define-list",
@@ -32,33 +71,14 @@ export function ScriptActionLibrary({
     },
     ...SCRIPT_NODE_REGISTRY.map((item) => ({
       ...item,
-      group: [
-        "create-event",
-        "create-note",
-        "create-line",
-        "update-object",
-        "delete-notes",
-        "delete-events",
-        "delete-lines",
-        "edit-metadata",
-      ].includes(item.id)
-        ? "objects"
-        : ["if", "repeat", "forEach", "while-loop"].includes(item.id)
-          ? "flow"
-          : ["define-variable", "set-variable"].includes(item.id)
-            ? "data"
-            : "control",
+      group: actionGroup(item.id),
       create: () => {
         const step = item.create();
         if (step.op === "if") {
           return { ...step, then: [], else: [] };
         }
         if (step.op === "repeat" || step.op === "forEach" || step.op === "for") {
-          if (
-            item.id === "create-event" ||
-            item.id === "create-note" ||
-            item.id === "update-object"
-          ) {
+          if (OBJECT_ACTIONS.has(item.id)) {
             return step;
           }
           return { ...step, steps: [] };
@@ -66,27 +86,25 @@ export function ScriptActionLibrary({
         return step;
       },
     })),
-  ].filter((item) => `${tRaw(item.labelKey)} ${item.id}`.toLocaleLowerCase().includes(normalized));
+  ];
   return (
     <section
       className="redux-script-action-library"
       aria-label={t("workspace.scripts.studio.library.actions")}
     >
-      <div className="redux-script-library-toolbar">
-        <SearchField
-          value={query}
-          onChange={setQuery}
-          label={t("workspace.scripts.studio.library.searchActions")}
-          placeholder={t("workspace.scripts.studio.library.searchActions")}
-        />
-      </div>
       <div className="redux-script-library-scroll">
-        {["objects", "flow", "data", "control"].map((group) => {
+        {ACTION_GROUPS.map((group) => {
           const items = entries.filter((item) => item.group === group);
           return (
             items.length > 0 && (
-              <section key={group} className="redux-script-node-palette-group">
-                <h3>{tRaw(`workspace.scripts.studio.library.category.${group}`)}</h3>
+              <section
+                key={group}
+                className="redux-script-node-palette-group"
+                data-action-group={group}
+              >
+                <h3 className="redux-compact-section-heading">
+                  {tRaw(`workspace.scripts.studio.library.category.${group}`)}
+                </h3>
                 {items.map((item) => (
                   <Button
                     key={item.id}
@@ -94,6 +112,7 @@ export function ScriptActionLibrary({
                     variant="plain"
                     block
                     className="redux-script-node-palette-item"
+                    data-action-group={group}
                     data-script-action={item.id}
                     disabled={busy}
                     onPointerDown={(event) => startDrag(item.create(), event)}

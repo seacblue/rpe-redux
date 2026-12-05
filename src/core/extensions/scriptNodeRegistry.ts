@@ -32,6 +32,8 @@ export interface ScriptNodeDefinition {
 function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
   const object = kind;
   const binding = kind === "lines" ? "line" : kind === "notes" ? "note" : "event";
+  const fieldName = kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime";
+  const defaultValue = kind === "lines" ? "" : kind === "notes" ? 0 : [0, 0, 1];
   return {
     op: "forEach",
     source: {
@@ -46,38 +48,9 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
         target: {
           kind: "member",
           receiver: { kind: "identifier", name: binding },
-          name: kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime",
+          name: fieldName,
         },
-        value: memberExpression(
-          kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime",
-          object,
-          binding,
-        ),
-      },
-    ],
-  };
-}
-
-/** Build the single-field object patch used by the shared object CRUD action. */
-function updateObject(object: "lines" | "notes" | "events" = "notes"): ExtensionScriptStep {
-  const binding = object === "lines" ? "line" : object === "events" ? "event" : "note";
-  const fieldName = object === "lines" ? "Name" : object === "events" ? "startTime" : "positionX";
-  return {
-    op: "forEach",
-    source: {
-      kind: "member",
-      receiver: { kind: "selection" },
-      name: object,
-    },
-    binding,
-    steps: [
-      {
-        op: "update",
-        object,
-        id: boundId(object, binding),
-        fields: [
-          field(fieldName, fieldName === "Name" ? "" : fieldName === "startTime" ? [0, 0, 1] : 0),
-        ],
+        value: defaultValue,
       },
     ],
   };
@@ -106,6 +79,13 @@ function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
   return { field: name, value };
 }
 
+/** Generate an editable binding name for the object returned by a create step. */
+function generatedCreateBinding(object: "lines" | "notes" | "events"): string {
+  const prefix = object === "lines" ? "newLine" : object === "notes" ? "newNote" : "newEvent";
+  const suffix = Math.random().toString(36).slice(2, 7) || "value";
+  return `${prefix}${suffix}`;
+}
+
 /** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
 function boundId(object: "lines" | "notes" | "events", binding: string) {
   return memberExpression("id", object, binding);
@@ -122,7 +102,7 @@ function createNote(): ExtensionScriptStep {
   const create: CreateObjectStep = {
     op: "create",
     object: "notes",
-    binding: "noteId",
+    binding: generatedCreateBinding("notes"),
     fields: [
       field("lineId", memberExpression("id", "lines", "line")),
       field("type", 1),
@@ -144,7 +124,7 @@ function createEvent(): ExtensionScriptStep {
   const create: CreateObjectStep = {
     op: "create",
     object: "events",
-    binding: "eventId",
+    binding: generatedCreateBinding("events"),
     fields: [
       field("lineId", memberExpression("id", "lines", "line")),
       field("eventType", "moveXEvents"),
@@ -165,7 +145,7 @@ function createLine(): ExtensionScriptStep {
   return {
     op: "create",
     object: "lines",
-    binding: "lineId",
+    binding: generatedCreateBinding("lines"),
     fields: [],
   };
 }
@@ -235,11 +215,25 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: createLine,
   },
   {
-    id: "update-object",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.updateObject",
+    id: "update-note",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.updateNote",
     capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: () => updateObject(),
+    create: () => assignment("notes"),
+  },
+  {
+    id: "update-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.updateEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: () => assignment("events"),
+  },
+  {
+    id: "update-line",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.updateLine",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: () => assignment("lines"),
   },
   {
     id: "delete-notes",

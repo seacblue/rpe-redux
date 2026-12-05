@@ -13,26 +13,20 @@ import {
 } from "react";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
-import {
-  inferStepValueType,
-  stepValueTypeMatches,
-  type StepScopeBinding,
-  type StepValueType,
-} from "../../../../../core/extensions/steps.ts";
+import type { StepScopeBinding, StepValueType } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { ExpressionInspector } from "./ExpressionInspector.tsx";
-import { ExpressionReferences } from "./ExpressionReferences.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
 import { expressionConnectorPath, placeExpressionPopup } from "./expressionPopupPlacement.ts";
+import { ScriptEquationEditorPopup } from "./ScriptEquationEditorModal.tsx";
 import {
   expressionValueAtPath,
   expressionValueKind,
   formatExpressionText,
   firstSelectableExpressionPath,
-  hasEmptyExpression,
   isEmptyExpression,
   moveExpressionValue,
   updateExpressionValueAtPath,
@@ -49,11 +43,12 @@ type FxLayout = {
   readonly unit: number;
   readonly placement: ReturnType<typeof placeExpressionPopup>;
 };
-
 /** Lets the primary step editor close every secondary expression surface first. */
 export const ExpressionEditorOwnerContext = createContext<{
   registerClose(close: () => void): () => void;
   activate(close: () => void): void;
+  activeSurface: "primary" | "secondary";
+  setActiveSurface(surface: "primary" | "secondary"): void;
 } | null>(null);
 
 /** Render one expression field with a single selection model and inspector. */
@@ -70,6 +65,7 @@ export function ExpressionEditor({
   onFocus,
   mode = "value",
   floating,
+  compact = false,
   advanced = false,
 }: {
   value: ExpressionDraftValue;
@@ -86,6 +82,8 @@ export function ExpressionEditor({
   mode?: ExpressionEditorMode;
   /** Keep the raw expression popup hidden in the schema-driven script editor. */
   advanced?: boolean;
+  /** Render a plain text field and defer structural editing to the FX popup. */
+  compact?: boolean;
   /** Open with a separate draft and apply it back to the field on confirmation. */
   floating?: {
     readonly label: string;
@@ -130,6 +128,10 @@ export function ExpressionEditor({
     readonly originLeft: number;
     readonly originTop: number;
   } | null>(null);
+  const fxDragFrameRef = useRef<number | null>(null);
+  const fxDragPendingPositionRef = useRef<{ left: number; top: number } | null>(null);
+  const fxDragScaleRef = useRef(1);
+  const fxConnectorPathRef = useRef<SVGPathElement>(null);
   const [fxLayout, setFxLayout] = useState<FxLayout | null>(null);
   const [fxDraggedPosition, setFxDraggedPosition] = useState<{
     readonly left: number;
@@ -145,6 +147,12 @@ export function ExpressionEditor({
     text: string;
   } | null>(null);
   const textDraft = textEdit?.value === fxValue ? textEdit.text : formattedText;
+  const formulaText =
+    textEdit?.value === fxValue
+      ? textEdit.text
+      : isEmptyExpression(fxValue)
+        ? ""
+        : expressionToSource(fxValue);
   const effectivePath =
     expressionValueAtPath(fxValue, selectedPath) === undefined ? [] : selectedPath;
   const selectedValue = expressionValueAtPath(fxValue, effectivePath) ?? fxValue;
@@ -163,12 +171,6 @@ export function ExpressionEditor({
   const updateSelected = (next: ExpressionDraftValue) => {
     setTextEdit(null);
     changeFxValue(updateExpressionValueAtPath(fxValue, effectivePath, () => next));
-  };
-  const insertReference = (next: ExpressionDraftValue) => {
-    setTextEdit(null);
-    const path = effectivePath.at(-1) === "memberName" ? effectivePath.slice(0, -1) : effectivePath;
-    changeFxValue(updateExpressionValueAtPath(fxValue, path, () => next));
-    selectPath(path);
   };
   const moveSelected = (from: ExpressionPath, to: ExpressionPath) => {
     if (readOnly) {
@@ -194,7 +196,6 @@ export function ExpressionEditor({
       return;
     }
     let initialPlacement: ReturnType<typeof placeExpressionPopup> | undefined;
-    const origin = { x: card.offsetLeft, y: card.offsetTop };
     const measure = () => {
       const surfaceRect = surface.getBoundingClientRect();
       const viewportRect = viewport.getBoundingClientRect();
@@ -206,13 +207,11 @@ export function ExpressionEditor({
         width: rect.width / scale,
         height: rect.height / scale,
       });
-      const x = card.offsetLeft - origin.x;
-      const y = card.offsetTop - origin.y;
       const base = (initialPlacement ??= placeExpressionPopup(
-        { ...origin, width: card.offsetWidth, height: card.offsetHeight },
+        toCanvasBounds(card.getBoundingClientRect()),
         toCanvasBounds(viewportRect),
         unit,
-        Array.from(surface.querySelectorAll(".redux-script-step-surface"), (step) =>
+        Array.from(surface.querySelectorAll<HTMLElement>(".redux-script-step-surface"), (step) =>
           toCanvasBounds(step.getBoundingClientRect()),
         ),
       ));
@@ -221,82 +220,230 @@ export function ExpressionEditor({
         unit,
         placement: {
           ...base,
-          x: base.x + x,
-          y: base.y + y,
-          from: base.from && { x: base.from.x + x, y: base.from.y + y },
+          from: (() => {
+            const currentCard = toCanvasBounds(card.getBoundingClientRect());
+            if (base.side === "left") {
+              return { x: currentCard.x, y: currentCard.y + currentCard.height / 2 };
+            }
+            if (base.side === "below") {
+              return {
+                x: currentCard.x + currentCard.width / 2,
+                y: currentCard.y + currentCard.height,
+              };
+            }
+            if (base.side === "above") {
+              return { x: currentCard.x + currentCard.width / 2, y: currentCard.y };
+            }
+            return {
+              x: currentCard.x + currentCard.width,
+              y: currentCard.y + currentCard.height / 2,
+            };
+          })(),
         },
       });
     };
     measure();
     const mutationObserver = new MutationObserver(measure);
     mutationObserver.observe(card, { attributes: true, attributeFilter: ["style"] });
-    return () => {
-      mutationObserver.disconnect();
-    };
+    return () => mutationObserver.disconnect();
   }, [fxOpen]);
   const placement = fxLayout?.placement;
+  const fxVisible = fxOpen && fxLayout !== null;
   const fxLeft = fxDraggedPosition?.left ?? placement?.x ?? 0;
   const fxTop = fxDraggedPosition?.top ?? placement?.y ?? 0;
+  const applyFxVisualPosition = (next: { left: number; top: number }) => {
+    if (fxWindowRef.current) {
+      fxWindowRef.current.style.left = `${next.left}px`;
+      fxWindowRef.current.style.top = `${next.top}px`;
+    }
+    if (fxConnectorPathRef.current && fxLayout?.placement) {
+      const nextPath = expressionConnectorPath(
+        fxLayout.placement,
+        next.left,
+        next.top,
+        fxLayout.unit,
+      );
+      if (nextPath) {
+        fxConnectorPathRef.current.setAttribute("d", nextPath);
+      }
+    }
+  };
   const beginFxDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || target.closest("button, input, select, textarea, a") || !fxLayout) {
       return;
     }
+    const surface = fxLayout.surface;
+    const surfaceRect = surface.getBoundingClientRect();
+    fxDragScaleRef.current = surface.offsetWidth > 0 ? surfaceRect.width / surface.offsetWidth : 1;
+    const popupRect = fxWindowRef.current?.getBoundingClientRect();
+    const originLeft = popupRect
+      ? (popupRect.left - surfaceRect.left) / fxDragScaleRef.current
+      : fxLeft;
+    const originTop = popupRect
+      ? (popupRect.top - surfaceRect.top) / fxDragScaleRef.current
+      : fxTop;
     event.currentTarget.setPointerCapture(event.pointerId);
     fxDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originLeft: fxLeft,
-      originTop: fxTop,
+      originLeft,
+      originTop,
     };
+  };
+  const flushFxDrag = () => {
+    fxDragFrameRef.current = null;
+    const next = fxDragPendingPositionRef.current;
+    fxDragPendingPositionRef.current = null;
+    if (next) {
+      applyFxVisualPosition(next);
+    }
   };
   const moveFxDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = fxDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || !fxLayout) {
       return;
     }
-    const surface = fxLayout.surface;
-    const scale = surface.getBoundingClientRect().width / surface.offsetWidth || 1;
-    setFxDraggedPosition({
-      left: drag.originLeft + (event.clientX - drag.startX) / scale,
-      top: drag.originTop + (event.clientY - drag.startY) / scale,
-    });
+    fxDragPendingPositionRef.current = {
+      left: drag.originLeft + (event.clientX - drag.startX) / fxDragScaleRef.current,
+      top: drag.originTop + (event.clientY - drag.startY) / fxDragScaleRef.current,
+    };
+    if (fxDragFrameRef.current === null) {
+      fxDragFrameRef.current = window.requestAnimationFrame(flushFxDrag);
+    }
   };
   const endFxDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (fxDragRef.current?.pointerId === event.pointerId) {
+      if (fxDragFrameRef.current !== null) {
+        window.cancelAnimationFrame(fxDragFrameRef.current);
+        fxDragFrameRef.current = null;
+      }
+      const pending = fxDragPendingPositionRef.current;
+      fxDragPendingPositionRef.current = null;
+      if (pending) {
+        applyFxVisualPosition(pending);
+        setFxDraggedPosition(pending);
+      }
       fxDragRef.current = null;
     }
   };
-  const fxVisible = fxOpen && fxLayout !== null;
-  const fxType =
-    floating && fxVisible
-      ? inferStepValueType(
-          fxDraft,
-          variableTypes,
-          new Map(bindings.map(({ name, object }) => [name, object])),
-        )
-      : null;
-  const typeMismatch =
-    floating !== undefined &&
-    fxType !== null &&
-    !(fxType.kind === "primitive" && fxType.name === "value") &&
-    !stepValueTypeMatches(
-      fxType,
-      floating.result === "array" ? { kind: "array" } : { kind: "primitive", name: "boolean" },
-    );
+  const inlineInspector =
+    !floating && !compact ? (
+      <ExpressionInspector
+        value={selectedValue}
+        variable={variable}
+        bindings={bindings}
+        variables={variables}
+        variableTypes={variableTypes}
+        readOnly={readOnly}
+        validObjectIds={validObjectIds}
+        mode={mode}
+        onChange={updateSelected}
+      />
+    ) : null;
+  const closeFx = useCallback(() => {
+    if (fxDragFrameRef.current !== null) {
+      window.cancelAnimationFrame(fxDragFrameRef.current);
+      fxDragFrameRef.current = null;
+    }
+    fxDragPendingPositionRef.current = null;
+    setFxOpen(false);
+    setFxLayout(null);
+    setFxDraggedPosition(null);
+    fxDragRef.current = null;
+    owner?.setActiveSurface("primary");
+    triggerRef.current?.focus({ preventScroll: true });
+  }, [owner]);
   useEffect(() => {
     if (fxVisible) {
       fxWindowRef.current?.focus({ preventScroll: true });
     }
   }, [fxVisible]);
-  const closeFx = useCallback(() => {
-    setFxOpen(false);
-    setFxLayout(null);
-    setFxDraggedPosition(null);
-    fxDragRef.current = null;
-    triggerRef.current?.focus({ preventScroll: true });
-  }, []);
+  useLayoutEffect(() => {
+    if (!fxVisible || !fxLayout || !placement) {
+      return;
+    }
+    let frame = 0;
+    let framesRemaining = 8;
+    const syncFxConnector = () => {
+      const surface = fxLayout.surface;
+      const popup = fxWindowRef.current;
+      const path = fxConnectorPathRef.current;
+      const card = composerRef.current?.closest<HTMLElement>("[data-editor-card='true']");
+      const header = popup?.querySelector<HTMLElement>(".reduxScriptExpressionFxHeader");
+      if (!popup || !path || !card || !header) {
+        return;
+      }
+      const surfaceRect = surface.getBoundingClientRect();
+      const renderedScale = surface.offsetWidth > 0 ? surfaceRect.width / surface.offsetWidth : 1;
+      const cardRect = card.getBoundingClientRect();
+      const popupRect = popup.getBoundingClientRect();
+      const headerRect = header.getBoundingClientRect();
+      const source =
+        placement.side === "left"
+          ? { x: cardRect.left, y: cardRect.top + cardRect.height / 2 }
+          : placement.side === "below"
+            ? { x: cardRect.left + cardRect.width / 2, y: cardRect.bottom }
+            : placement.side === "above"
+              ? { x: cardRect.left + cardRect.width / 2, y: cardRect.top }
+              : { x: cardRect.right, y: cardRect.top + cardRect.height / 2 };
+      const target =
+        placement.side === "left"
+          ? { x: popupRect.right, y: headerRect.top + headerRect.height / 2 }
+          : placement.side === "below"
+            ? { x: popupRect.left + popupRect.width / 2, y: popupRect.top }
+            : placement.side === "above"
+              ? { x: popupRect.left + popupRect.width / 2, y: popupRect.bottom }
+              : { x: popupRect.left, y: headerRect.top + headerRect.height / 2 };
+      const from = {
+        x: (source.x - surfaceRect.left) / renderedScale,
+        y: (source.y - surfaceRect.top) / renderedScale,
+      };
+      const end = {
+        x: (target.x - surfaceRect.left) / renderedScale,
+        y: (target.y - surfaceRect.top) / renderedScale,
+      };
+      const nextPath = expressionConnectorPath(
+        {
+          ...placement,
+          from,
+          to: { x: end.x - fxLeft, y: end.y - fxTop },
+        },
+        fxLeft,
+        fxTop,
+        fxLayout.unit,
+      );
+      if (nextPath) {
+        path.setAttribute("d", nextPath);
+      }
+      framesRemaining -= 1;
+      if (framesRemaining > 0) {
+        frame = window.requestAnimationFrame(syncFxConnector);
+      }
+    };
+    const popup = fxWindowRef.current;
+    const card = composerRef.current?.closest<HTMLElement>("[data-editor-card='true']");
+    const refreshAfterAnimation = (event: AnimationEvent) => {
+      if (event.animationName !== "redux-script-floating-window-enter") {
+        return;
+      }
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(syncFxConnector);
+    };
+    popup?.addEventListener("animationend", refreshAfterAnimation);
+    popup?.addEventListener("animationcancel", refreshAfterAnimation);
+    card?.addEventListener("animationend", refreshAfterAnimation);
+    card?.addEventListener("animationcancel", refreshAfterAnimation);
+    frame = window.requestAnimationFrame(syncFxConnector);
+    return () => {
+      popup?.removeEventListener("animationend", refreshAfterAnimation);
+      popup?.removeEventListener("animationcancel", refreshAfterAnimation);
+      card?.removeEventListener("animationend", refreshAfterAnimation);
+      card?.removeEventListener("animationcancel", refreshAfterAnimation);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [fxVisible, fxLayout, placement, fxLeft, fxTop]);
   useEffect(() => {
     if (!owner || !fxOpen) {
       return;
@@ -309,6 +456,7 @@ export function ExpressionEditor({
       return;
     }
     owner?.activate(closeFx);
+    owner?.setActiveSurface("secondary");
     if (floating) {
       setFxDraft(value);
       setSelectedPath([]);
@@ -316,31 +464,31 @@ export function ExpressionEditor({
     }
     setFxOpen(true);
   };
-  const formulaInput = (
+  const updateFormulaText = (nextText: string) => {
+    const nextValue = parseEditableScriptFormula(
+      nextText,
+      floating ? "" : memberJoinLabel,
+      floating ? "" : propertySuffixLabel,
+    );
+    setTextEdit({ value: nextValue ?? fxValue, text: nextText });
+    if (nextValue !== null) {
+      changeFxValue(nextValue);
+    }
+  };
+  const compactInput = (
     <Input
       className="reduxScriptExpressionInput"
       value={textDraft}
       disabled={readOnly}
       aria-label={t("workspace.scripts.studio.expression.textInput")}
       aria-invalid={textInvalid}
-      onChange={(event) => {
-        const nextText = event.currentTarget.value;
-        const nextValue = parseEditableScriptFormula(
-          nextText,
-          floating ? "" : memberJoinLabel,
-          floating ? "" : propertySuffixLabel,
-        );
-        setTextEdit({ value: nextValue ?? fxValue, text: nextText });
-        if (nextValue !== null) {
-          changeFxValue(nextValue);
-        }
-      }}
+      onChange={(event) => updateFormulaText(event.currentTarget.value)}
     />
   );
   const connectorPath =
     fxLayout && placement ? expressionConnectorPath(placement, fxLeft, fxTop, fxLayout.unit) : null;
   const fxWindow =
-    fxOpen && fxLayout && placement
+    fxVisible && fxLayout && placement
       ? createPortal(
           <>
             {connectorPath && (
@@ -349,114 +497,31 @@ export function ExpressionEditor({
                 aria-hidden="true"
                 focusable="false"
               >
-                <path d={connectorPath} />
+                <path ref={fxConnectorPathRef} d={connectorPath} />
               </svg>
             )}
-            <div
-              ref={fxWindowRef}
-              className="reduxScriptExpressionFxWindow"
-              role="dialog"
-              tabIndex={-1}
-              aria-label={t("workspace.scripts.studio.expression.fxTitle" as never)}
-              data-control-popup-boundary="escape"
-              data-control-popup-stack="above-sidebar"
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerMove={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !event.defaultPrevented) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeFx();
-                }
-              }}
+            <ScriptEquationEditorPopup
+              value={formulaText}
+              variables={variables}
+              bindings={bindings}
+              readOnly={readOnly}
+              onChange={updateFormulaText}
+              onClose={closeFx}
+              onActivate={() => owner?.setActiveSurface("secondary")}
+              isActive={owner?.activeSurface === "secondary"}
               style={{
                 left: fxLeft,
                 top: fxTop,
                 width: placement.width,
                 maxHeight: placement.maxHeight,
+                height: placement.maxHeight,
               }}
-            >
-              <div
-                className="reduxScriptExpressionFxHeader"
-                onPointerDown={beginFxDrag}
-                onPointerMove={moveFxDrag}
-                onPointerUp={endFxDrag}
-                onPointerCancel={endFxDrag}
-              >
-                <strong>{t("workspace.scripts.studio.expression.fxTitle" as never)}</strong>
-                <IconButton
-                  icon="close"
-                  size="small"
-                  variant="plain"
-                  label={t("workspace.scripts.studio.expression.fxClose" as never)}
-                  onClick={closeFx}
-                />
-              </div>
-              <div className="reduxScriptExpressionFxBody">
-                {floating && formulaInput}
-                <ExpressionTree
-                  value={fxValue}
-                  selectedPath={effectivePath}
-                  variable={variable}
-                  onSelect={selectPath}
-                  onMove={moveSelected}
-                />
-                <ExpressionInspector
-                  value={selectedValue}
-                  variable={variable}
-                  bindings={bindings}
-                  variables={variables}
-                  variableTypes={variableTypes}
-                  readOnly={readOnly}
-                  validObjectIds={validObjectIds}
-                  mode={mode}
-                  onChange={updateSelected}
-                />
-                {floating && !readOnly && (
-                  <ExpressionReferences
-                    bindings={bindings}
-                    variables={variables}
-                    onChoose={insertReference}
-                  />
-                )}
-                {textInvalid ? (
-                  <small className="redux-script-expression-error" role="status">
-                    {t("workspace.scripts.studio.expression.invalidValue")}
-                  </small>
-                ) : (
-                  typeMismatch && (
-                    <small className="redux-script-expression-error" role="status">
-                      {t(
-                        floating?.result === "array"
-                          ? "workspace.scripts.studio.expression.forEachSourceInvalid"
-                          : "workspace.scripts.studio.expression.conditionInvalid",
-                      )}
-                    </small>
-                  )
-                )}
-              </div>
-              {floating && (
-                <div className="reduxScriptExpressionFxFooter">
-                  <Button variant="outlined" size="sm" onClick={closeFx}>
-                    {t("workspace.scripts.studio.editor.cancel")}
-                  </Button>
-                  <Button
-                    variant="solid"
-                    size="sm"
-                    disabled={
-                      readOnly || textInvalid || typeMismatch || hasEmptyExpression(fxDraft)
-                    }
-                    onClick={() => {
-                      onChange(fxDraft);
-                      closeFx();
-                    }}
-                  >
-                    {t("workspace.scripts.studio.editor.apply")}
-                  </Button>
-                </div>
-              )}
-            </div>
+              windowRef={fxWindowRef}
+              onHeaderPointerDown={beginFxDrag}
+              onHeaderPointerMove={moveFxDrag}
+              onHeaderPointerUp={endFxDrag}
+              onHeaderPointerCancel={endFxDrag}
+            />
           </>,
           fxLayout.surface,
         )
@@ -464,13 +529,19 @@ export function ExpressionEditor({
   return (
     <div
       ref={composerRef}
-      className={floating ? "reduxScriptExpressionField" : "redux-script-expression-composer"}
+      className={
+        floating
+          ? "reduxScriptExpressionField"
+          : `redux-script-expression-composer${compact ? " is-compact" : ""}`
+      }
     >
       <div className={floating ? "reduxScriptExpressionFieldRow" : "reduxScriptExpressionInputRow"}>
         {floating ? (
           floating.showPreview && (
             <span title={expressionToSource(value)}>{formatExpressionText(value, textLabels)}</span>
           )
+        ) : compact ? (
+          compactInput
         ) : (
           <ExpressionTree
             value={value}
@@ -480,20 +551,21 @@ export function ExpressionEditor({
             onMove={moveSelected}
           />
         )}
+        {!floating && !compact && inlineInspector}
         {advanced && (
-          <IconButton
+          <Button
             ref={triggerRef}
-            className="reduxScriptExpressionFxButton"
-            icon="bezier"
-            label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
-            size="small"
+            className={`reduxScriptExpressionFxButton${fxOpen ? " active" : ""}`}
+            size="sm"
+            density="compact"
             variant="plain"
-            active={fxOpen}
             aria-expanded={fxOpen}
             aria-haspopup="dialog"
             aria-label={floating?.label ?? t("workspace.scripts.studio.expression.fx")}
             onClick={toggleFx}
-          />
+          >
+            <Icon name="fx" size={14} />
+          </Button>
         )}
       </div>
       {fxWindow}

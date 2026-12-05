@@ -75,14 +75,19 @@ export type BlockLayout = {
   readonly expressionTypeInvalidIds: ReadonlySet<string>;
   readonly activeExpressionEditor: ActiveExpressionEditor | null;
   readonly selectedIds: ReadonlySet<string>;
+  readonly collapsedScopeIds: ReadonlySet<string>;
+  readonly collapsedBranchIds: ReadonlySet<string>;
   readonly draggingId: string | null;
-  readonly dragPlaceholderHeight: number | null;
   readonly dropTarget: DropTarget | null;
+  /** Height reserved at the active slot while the drag preview occupies it. */
+  readonly dragPlaceholderHeight: number | null;
   readonly insertionTarget?: InsertionTarget;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;
   onBlockClick(path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>): boolean;
   onBlockPointerDown(stepId: string, event: ReactPointerEvent<HTMLElement>): void;
+  onToggleScope(stepId: string): void;
+  onToggleBranch(stepId: string, branch: "then" | "else"): void;
 };
 
 /** Where the drag ghost currently sits. */

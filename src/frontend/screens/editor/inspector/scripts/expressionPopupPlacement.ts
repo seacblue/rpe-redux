@@ -1,4 +1,6 @@
 /** Places the expression card beside its owning node editor in canvas coordinates. */
+import { SCRIPT_FLOATING_WINDOW_GAP } from "./scriptEditorModel.ts";
+
 type Point = { readonly x: number; readonly y: number };
 type Bounds = Point & { readonly width: number; readonly height: number };
 type ExpressionPopupPlacement = Point & {
@@ -28,10 +30,10 @@ function expressionConnectorGeometry(
   }
   const end = { x: left + placement.to.x, y: top + placement.to.y };
   const distance = Math.max(
-    unit * 2,
+    unit * 3,
     Math.min(
-      unit * 8,
-      Math.max(Math.abs(end.x - placement.from.x), Math.abs(end.y - placement.from.y)) * 0.45,
+      unit * 12,
+      Math.max(Math.abs(end.x - placement.from.x), Math.abs(end.y - placement.from.y)) * 0.55,
     ),
   );
   if (placement.side === "below" || placement.side === "above") {
@@ -103,7 +105,7 @@ export function placeExpressionPopup(
   unit: number,
   steps: readonly Bounds[] = [],
 ): ExpressionPopupPlacement {
-  const gap = unit;
+  const gap = SCRIPT_FLOATING_WINDOW_GAP;
   const inset = unit / 2;
   const cardRight = card.x + card.width;
   const cardBottom = card.y + card.height;
@@ -113,6 +115,7 @@ export function placeExpressionPopup(
   const viewBottom = viewport.y + viewport.height - inset;
   const preferredWidth = Math.min(26 * unit, Math.max(unit, viewRight - viewLeft));
   const preferredHeight = Math.min(25 * unit, Math.max(unit, viewBottom - viewTop));
+  const headerAnchorY = unit * 1.5;
   const right = viewRight - cardRight - gap;
   const left = card.x - gap - viewLeft;
   const below = viewBottom - cardBottom - gap;
@@ -135,7 +138,7 @@ export function placeExpressionPopup(
       maxHeight: preferredHeight,
       side: useRight ? "right" : "left",
       from: { x: useRight ? cardRight : card.x, y: card.y + card.height / 2 },
-      to: { x: useRight ? 0 : width, y: unit },
+      to: { x: useRight ? 0 : width, y: headerAnchorY },
     });
   }
 

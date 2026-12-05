@@ -8,6 +8,7 @@
 
 import { createPortal } from "react-dom";
 import type {
+  KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   RefObject,
   WheelEvent as ReactWheelEvent,
@@ -44,9 +45,9 @@ export type ScriptWorkbenchCanvasProps = {
   readonly existingPath: StepPath | null;
   readonly layout: BlockLayout;
   readonly canvasTransform: CanvasTransform;
-  readonly canvasRevealAnimating: boolean;
   readonly draggingId: string | null;
   readonly dropTarget: DropTarget | null;
+  readonly dragGhostHeight: number | null;
   readonly editorKey: string;
   readonly currentStep?: ExtensionScriptStep;
   readonly activeBindings: readonly StepScopeBinding[];
@@ -57,9 +58,11 @@ export type ScriptWorkbenchCanvasProps = {
   readonly connectorPath: string | null;
   readonly dragGhostStep: ExtensionScriptStep | null;
   readonly dragGhostWidth: number | null;
+  readonly dragGhostSource: HTMLElement | null;
   readonly dragGhostPosition: DragGhostPosition | null;
   readonly editorPosition: EmbeddedEditorPosition | null;
   readonly editorDragging: boolean;
+  readonly editorClosing: boolean;
   readonly actionHost?: HTMLElement | null;
   readonly paletteOpen: boolean;
   readonly activeTargets: readonly InsertionTarget[];
@@ -75,6 +78,7 @@ export type ScriptWorkbenchCanvasProps = {
   onPositionChange(position: EmbeddedEditorPosition): void;
   onDraggingChange(dragging: boolean): void;
   onCloseEditor(): void;
+  onEditorCloseAnimationEnd(): void;
   onApplyEditor(step: ExtensionScriptStep): void;
   validateEditorStep(step: ExtensionScriptStep): boolean;
   onInsertionTargetChange(target: InsertionTarget): void;
@@ -82,6 +86,7 @@ export type ScriptWorkbenchCanvasProps = {
   onStartPaletteDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
   onTogglePalette(): void;
   onDeleteSelection(): void;
+  onEditorKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void;
 };
 
 /** Render the canvas, the embedded editor, and the add/delete action rail. */
@@ -91,9 +96,9 @@ export function ScriptWorkbenchCanvas({
   existingPath,
   layout,
   canvasTransform,
-  canvasRevealAnimating,
   draggingId,
   dropTarget,
+  dragGhostHeight,
   editorKey,
   currentStep,
   activeBindings,
@@ -104,9 +109,11 @@ export function ScriptWorkbenchCanvas({
   connectorPath,
   dragGhostStep,
   dragGhostWidth,
+  dragGhostSource,
   dragGhostPosition,
   editorPosition,
   editorDragging,
+  editorClosing,
   actionHost,
   paletteOpen,
   activeTargets,
@@ -122,6 +129,7 @@ export function ScriptWorkbenchCanvas({
   onPositionChange,
   onDraggingChange,
   onCloseEditor,
+  onEditorCloseAnimationEnd,
   onApplyEditor,
   validateEditorStep,
   onInsertionTargetChange,
@@ -129,6 +137,7 @@ export function ScriptWorkbenchCanvas({
   onStartPaletteDrag,
   onTogglePalette,
   onDeleteSelection,
+  onEditorKeyDown,
 }: ScriptWorkbenchCanvasProps) {
   const { t } = useTranslation();
 
@@ -136,6 +145,7 @@ export function ScriptWorkbenchCanvas({
     <div
       className="redux-script-native-editor"
       aria-label={t("workspace.scripts.studio.editor.ariaLabel" as never)}
+      onKeyDown={onEditorKeyDown}
     >
       <div
         className={`redux-script-flow-scroll${draggingId && !dropTarget ? " is-drag-over-outside" : ""}`}
@@ -147,7 +157,7 @@ export function ScriptWorkbenchCanvas({
         onWheel={onCanvasWheel}
       >
         <div
-          className={`redux-script-flow-canvas-surface${canvasRevealAnimating ? " is-reveal-animating" : ""}`}
+          className="redux-script-flow-canvas-surface"
           ref={flowSurfaceRef}
           style={{
             transform: `translate(${canvasTransform.x}px, ${canvasTransform.y}px) scale(${canvasTransform.scale})`,
@@ -184,24 +194,28 @@ export function ScriptWorkbenchCanvas({
               }
               positionReady={editorPosition !== null}
               isDragging={editorDragging}
+              isClosing={editorClosing}
               canvasScale={canvasTransform.scale}
               onPositionChange={onPositionChange}
               onDraggingChange={onDraggingChange}
               onExpressionFocus={onExpressionFocus}
               onClose={onCloseEditor}
+              onCloseAnimationEnd={onEditorCloseAnimationEnd}
               onApply={onApplyEditor}
               validateStep={validateEditorStep}
               connected={true}
             />
           )}
+          {dragGhostStep && draggingId && dragGhostWidth !== null && (
+            <ScriptDragGhost
+              step={dragGhostStep}
+              width={dragGhostWidth}
+              height={dragGhostHeight ?? 0}
+              sourceElement={dragGhostSource}
+              position={dragGhostPosition}
+            />
+          )}
         </div>
-        {dragGhostStep && draggingId && dragGhostWidth !== null && (
-          <ScriptDragGhost
-            step={dragGhostStep}
-            width={dragGhostWidth}
-            position={dragGhostPosition}
-          />
-        )}
       </div>
       {!readOnly && (
         <div className="redux-script-flow-actions">

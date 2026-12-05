@@ -1,4 +1,5 @@
 /** Pure AST list operations shared by the script editor and its regression tests. */
+/* eslint-disable max-lines -- placement and connector routing share one canvas geometry contract. */
 export {
   insertStepAtTarget,
   insertionTargetAfter,
@@ -41,7 +42,6 @@ export type CanvasRect = CanvasPoint & {
   readonly width: number;
   readonly height: number;
 };
-
 /** A rectangle measured in client coordinates. */
 export type ClientRectLike = {
   readonly left: number;
@@ -50,91 +50,186 @@ export type ClientRectLike = {
   readonly height: number;
 };
 
-/** Return whether the available viewport became smaller in either dimension. */
-export function viewportShrank(previous: ClientRectLike | null, next: ClientRectLike): boolean {
-  if (!previous) {
-    return false;
-  }
-  return next.width < previous.width - 0.5 || next.height < previous.height - 0.5;
-}
-
 /** The side of a rectangle used to attach the embedded editor connector. */
 export type ConnectorSide = "right" | "left" | "bottom" | "top";
-
-/** Choose the connector side from the relative rectangle positions. */
-export function connectorSideForRects(
-  source: ClientRectLike,
-  target: ClientRectLike,
-): ConnectorSide {
-  const sourceCenterX = source.left + source.width / 2;
-  const sourceCenterY = source.top + source.height / 2;
-  const targetCenterX = target.left + target.width / 2;
-  const targetCenterY = target.top + target.height / 2;
-  if (target.left >= source.left + source.width) {
-    return "right";
-  }
-  if (target.left + target.width <= source.left) {
-    return "left";
-  }
-  if (target.top >= source.top + source.height) {
-    return "bottom";
-  }
-  if (target.top + target.height <= source.top) {
-    return "top";
-  }
-  return Math.abs(targetCenterX - sourceCenterX) >= Math.abs(targetCenterY - sourceCenterY)
-    ? targetCenterX >= sourceCenterX
-      ? "right"
-      : "left"
-    : targetCenterY >= sourceCenterY
-      ? "bottom"
-      : "top";
-}
-
 type ConnectorPoint = CanvasPoint;
 
-/** Return the client-space endpoints used by the visual connector. */
-function connectorEndpoints(
-  source: ClientRectLike,
-  target: ClientRectLike,
-): { readonly start: ConnectorPoint; readonly end: ConnectorPoint } {
-  const side = connectorSideForRects(source, target);
-  const sourceCenterX = source.left + source.width / 2;
-  const sourceCenterY = source.top + source.height / 2;
-  const targetCenterX = target.left + target.width / 2;
-  const targetCenterY = target.top + target.height / 2;
+/** Shared geometry constants for the editor-card connector and its obstacle router. */
+const CONNECTOR_HANDLE_MIN = 24;
+export const EMBEDDED_EDITOR_CONNECTOR_BEND = 72;
+const CONNECTOR_HANDLE_MAX = EMBEDDED_EDITOR_CONNECTOR_BEND;
+const CONNECTOR_ROUTE_HANDLE_MAX = 48;
+const CONNECTOR_OBSTACLE_CLEARANCE = 8;
+const CONNECTOR_ROUTE_CLEARANCE = 24;
+const CONNECTOR_ROUTE_TURN_MARGIN = CONNECTOR_ROUTE_CLEARANCE + CONNECTOR_ROUTE_HANDLE_MAX;
+// The router only needs enough samples to catch entry into the expanded
+// rectangles.  The bounding-box rejection below handles the broad phase;
+// keeping the narrow phase small prevents routing from blocking interaction.
+const CONNECTOR_CURVE_SAMPLES = 16;
+/** The selected sides are carried into path construction so the tangent leaves the step correctly. */
+export type ConnectorEndpointSelection = {
+  readonly start: ConnectorPoint;
+  readonly end: ConnectorPoint;
+  readonly startSide: ConnectorSide;
+  readonly endSide: ConnectorSide;
+};
+/** Return the geometric midpoint of one rectangle edge. */
+function attachmentPoint(rect: ClientRectLike, side: ConnectorSide): ConnectorPoint {
   switch (side) {
     case "right":
       return {
-        start: { x: source.left + source.width, y: sourceCenterY },
-        end: { x: target.left, y: targetCenterY },
+        x: rect.left + rect.width,
+        y: rect.top + rect.height / 2,
       };
     case "left":
       return {
-        start: { x: source.left, y: sourceCenterY },
-        end: { x: target.left + target.width, y: targetCenterY },
+        x: rect.left,
+        y: rect.top + rect.height / 2,
       };
     case "bottom":
       return {
-        start: { x: sourceCenterX, y: source.top + source.height },
-        end: { x: targetCenterX, y: target.top },
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height,
       };
     case "top":
       return {
-        start: { x: sourceCenterX, y: source.top },
-        end: { x: targetCenterX, y: target.top + target.height },
+        x: rect.left + rect.width / 2,
+        y: rect.top,
       };
   }
 }
+/** Return a control point that leaves an attached edge along its outward normal. */
+function controlAfterPoint(
+  point: ConnectorPoint,
+  side: ConnectorSide,
+  distance: number,
+): ConnectorPoint {
+  if (side === "left" || side === "right") {
+    return { x: point.x + (side === "right" ? 1 : -1) * distance, y: point.y };
+  }
+  return { x: point.x, y: point.y + (side === "bottom" ? 1 : -1) * distance };
+}
+/** Return a control point that approaches an attached target edge normally. */
+function controlBeforePoint(
+  point: ConnectorPoint,
+  side: ConnectorSide,
+  distance: number,
+): ConnectorPoint {
+  switch (side) {
+    case "left":
+      return { x: point.x - distance, y: point.y };
+    case "right":
+      return { x: point.x + distance, y: point.y };
+    case "top":
+      return { x: point.x, y: point.y - distance };
+    case "bottom":
+      return { x: point.x, y: point.y + distance };
+  }
+}
 
+/** Return the fallback control point for one side of a routed lane. */
+function routedLaneControl(
+  point: ConnectorPoint,
+  axis: "x" | "y",
+  lane: number,
+  terminal: boolean,
+): ConnectorPoint {
+  const coordinate = axis === "y" ? point.y : point.x;
+  const offset =
+    Math.sign(lane - coordinate) *
+    Math.min(CONNECTOR_ROUTE_HANDLE_MAX, Math.abs(lane - coordinate));
+  if (axis === "y") {
+    return { x: point.x, y: point.y + (terminal ? -offset : offset) };
+  }
+  return { x: point.x + (terminal ? -offset : offset), y: point.y };
+}
+/** Return the shortest smooth endpoints: source exits right, target uses any edge. */
+export function connectorEndpoints(
+  source: ClientRectLike,
+  target: ClientRectLike,
+  obstacles: readonly ClientRectLike[] = [],
+): ConnectorEndpointSelection {
+  // The step is the stable source of this relationship. Always leave its
+  // right midpoint; obstacles are handled by the routed path below instead
+  // of changing the source edge and making the connector jump across the step.
+  const sourceSide: ConnectorSide = "right";
+  const targetSides: readonly ConnectorSide[] = ["left", "right", "bottom", "top"];
+  const candidates = targetSides.map((targetSide) => ({
+    start: attachmentPoint(source, sourceSide),
+    end: attachmentPoint(target, targetSide),
+    startSide: sourceSide,
+    endSide: targetSide,
+  }));
+  const chosen = candidates.reduce((best, candidate) => {
+    const candidateLength = connectorCurvesLength([
+      connectorControlPoints(
+        candidate.start,
+        candidate.end,
+        CONNECTOR_HANDLE_MAX,
+        candidate.startSide,
+        candidate.endSide,
+      ),
+    ]);
+    const bestLength = connectorCurvesLength([
+      connectorControlPoints(
+        best.start,
+        best.end,
+        CONNECTOR_HANDLE_MAX,
+        best.startSide,
+        best.endSide,
+      ),
+    ]);
+    if (Math.abs(candidateLength - bestLength) > 0.5) {
+      return candidateLength < bestLength ? candidate : best;
+    }
+    return targetSides.indexOf(candidate.endSide) < targetSides.indexOf(best.endSide)
+      ? candidate
+      : best;
+  });
+  return chosen;
+}
+
+/** Rebuild endpoint coordinates while preserving a previously chosen topology. */
+export function connectorEndpointsForSides(
+  source: ClientRectLike,
+  target: ClientRectLike,
+  sides: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
+): ConnectorEndpointSelection {
+  return {
+    start: attachmentPoint(source, sides.startSide),
+    end: attachmentPoint(target, sides.endSide),
+    startSide: sides.startSide,
+    endSide: sides.endSide,
+  };
+}
 /** Return the four control points for the fallback routed connector. */
 function connectorControlPoints(
   start: ConnectorPoint,
   end: ConnectorPoint,
   bend: number,
+  startSide?: ConnectorSide,
+  endSide?: ConnectorSide,
 ): readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint] {
+  if (startSide === "left" || startSide === "right") {
+    const startDirection = startSide === "right" ? 1 : -1;
+    const startOffset = Math.max(
+      CONNECTOR_HANDLE_MIN,
+      Math.min(Math.abs(end.x - start.x) * 0.5, bend),
+    );
+    const endOffset = Math.max(
+      CONNECTOR_HANDLE_MIN,
+      Math.min(Math.hypot(end.x - start.x, end.y - start.y) * 0.5, bend),
+    );
+    const endControl = endSide
+      ? controlBeforePoint(end, endSide, endOffset)
+      : { x: end.x - startDirection * endOffset, y: end.y };
+    return [start, { x: start.x + startDirection * startOffset, y: start.y }, endControl, end];
+  }
   if (Math.abs(end.y - start.y) > Math.abs(end.x - start.x)) {
-    const controlOffset = Math.max(24, Math.min(Math.abs(end.y - start.y) * 0.5, bend));
+    const controlOffset = Math.max(
+      CONNECTOR_HANDLE_MIN,
+      Math.min(Math.abs(end.y - start.y) * 0.5, bend),
+    );
     return [
       start,
       { x: start.x, y: start.y + controlOffset },
@@ -142,7 +237,10 @@ function connectorControlPoints(
       end,
     ];
   }
-  const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
+  const controlOffset = Math.max(
+    CONNECTOR_HANDLE_MIN,
+    Math.min(Math.abs(end.x - start.x) * 0.5, bend),
+  );
   return [
     start,
     { x: start.x + controlOffset, y: start.y },
@@ -152,59 +250,157 @@ function connectorControlPoints(
 }
 
 type ConnectorCurve = readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint];
-
-/** Build a smooth two-segment route through a horizontal or vertical lane. */
+/** Build a smooth route through a lane, turning outside obstacle boundaries. */
 function routedConnectorCurves(
   start: ConnectorPoint,
   end: ConnectorPoint,
   axis: "x" | "y",
   lane: number,
+  startSide?: ConnectorSide,
+  endSide?: ConnectorSide,
+  obstacles: readonly CanvasRect[] = [],
 ): readonly ConnectorCurve[] {
-  const midpoint = axis === "x" ? (start.x + end.x) / 2 : (start.y + end.y) / 2;
+  const canUseObstacleTurns =
+    (axis === "y" &&
+      (startSide === "left" || startSide === "right") &&
+      (endSide === "left" || endSide === "right") &&
+      Math.sign(end.x - start.x) === (startSide === "right" ? 1 : -1)) ||
+    (axis === "x" &&
+      (startSide === "top" || startSide === "bottom") &&
+      (endSide === "top" || endSide === "bottom") &&
+      Math.sign(end.y - start.y) === (startSide === "bottom" ? 1 : -1));
+  const routeDirection = axis === "y" ? Math.sign(end.x - start.x) : Math.sign(end.y - start.y);
+  const minimumTravel = axis === "y" ? Math.min(start.x, end.x) : Math.min(start.y, end.y);
+  const maximumTravel = axis === "y" ? Math.max(start.x, end.x) : Math.max(start.y, end.y);
+  const expandedObstacles = obstacles
+    .map((obstacle) => ({
+      left: obstacle.x - CONNECTOR_OBSTACLE_CLEARANCE,
+      top: obstacle.y - CONNECTOR_OBSTACLE_CLEARANCE,
+      width: obstacle.width + CONNECTOR_OBSTACLE_CLEARANCE * 2,
+      height: obstacle.height + CONNECTOR_OBSTACLE_CLEARANCE * 2,
+    }))
+    .filter((obstacle) => {
+      const left = obstacle.left;
+      const right = obstacle.left + obstacle.width;
+      const top = obstacle.top;
+      const bottom = obstacle.top + obstacle.height;
+      const travelStart = axis === "y" ? left : top;
+      const travelEnd = axis === "y" ? right : bottom;
+      const transitionMinimum =
+        axis === "y" ? Math.min(lane, start.y, end.y) : Math.min(lane, start.x, end.x);
+      const transitionMaximum =
+        axis === "y" ? Math.max(lane, start.y, end.y) : Math.max(lane, start.x, end.x);
+      const crossesTransition =
+        axis === "y"
+          ? top <= transitionMaximum && bottom >= transitionMinimum
+          : left <= transitionMaximum && right >= transitionMinimum;
+      return travelStart <= maximumTravel && travelEnd >= minimumTravel && crossesTransition;
+    });
+  if (canUseObstacleTurns && expandedObstacles.length > 0) {
+    const firstBoundary =
+      routeDirection > 0
+        ? Math.min(
+            ...expandedObstacles.map((obstacle) => (axis === "y" ? obstacle.left : obstacle.top)),
+          )
+        : Math.max(
+            ...expandedObstacles.map((obstacle) =>
+              axis === "y" ? obstacle.left + obstacle.width : obstacle.top + obstacle.height,
+            ),
+          );
+    const secondBoundary =
+      routeDirection > 0
+        ? Math.max(
+            ...expandedObstacles.map((obstacle) =>
+              axis === "y" ? obstacle.left + obstacle.width : obstacle.top + obstacle.height,
+            ),
+          )
+        : Math.min(
+            ...expandedObstacles.map((obstacle) => (axis === "y" ? obstacle.left : obstacle.top)),
+          );
+    const travelStart = axis === "y" ? start.x : start.y;
+    const travelEnd = axis === "y" ? end.x : end.y;
+    const low = Math.min(travelStart, travelEnd) + CONNECTOR_HANDLE_MIN;
+    const high = Math.max(travelStart, travelEnd) - CONNECTOR_HANDLE_MIN;
+    const first = Math.min(high, Math.max(low, firstBoundary));
+    const second = Math.min(high, Math.max(low, secondBoundary));
+    const firstPoint = axis === "y" ? { x: first, y: lane } : { x: lane, y: first };
+    const secondPoint = axis === "y" ? { x: second, y: lane } : { x: lane, y: second };
+    const startDistance = Math.abs(first - travelStart);
+    const middleDistance = Math.abs(second - first);
+    const endDistance = Math.abs(travelEnd - second);
+    const startHandle = Math.max(8, Math.min(CONNECTOR_ROUTE_HANDLE_MAX, startDistance * 0.5));
+    const middleHandle = Math.max(8, Math.min(CONNECTOR_ROUTE_HANDLE_MAX, middleDistance * 0.5));
+    const endHandle = Math.max(8, Math.min(CONNECTOR_ROUTE_HANDLE_MAX, endDistance * 0.5));
+    const signedStartHandle = routeDirection * startHandle;
+    const signedMiddleHandle = routeDirection * middleHandle;
+    const signedEndHandle = routeDirection * endHandle;
+    if (axis === "y") {
+      return [
+        [
+          start,
+          controlAfterPoint(start, startSide!, startHandle),
+          { x: firstPoint.x - signedStartHandle, y: lane },
+          firstPoint,
+        ],
+        [
+          firstPoint,
+          { x: firstPoint.x + signedMiddleHandle, y: lane },
+          { x: secondPoint.x - signedMiddleHandle, y: lane },
+          secondPoint,
+        ],
+        [
+          secondPoint,
+          { x: secondPoint.x + signedEndHandle, y: lane },
+          controlBeforePoint(end, endSide!, endHandle),
+          end,
+        ],
+      ];
+    }
+    return [
+      [
+        start,
+        controlAfterPoint(start, startSide!, startHandle),
+        { x: lane, y: firstPoint.y - signedStartHandle },
+        firstPoint,
+      ],
+      [
+        firstPoint,
+        { x: lane, y: firstPoint.y + signedMiddleHandle },
+        { x: lane, y: secondPoint.y - signedMiddleHandle },
+        secondPoint,
+      ],
+      [
+        secondPoint,
+        { x: lane, y: secondPoint.y + signedEndHandle },
+        controlBeforePoint(end, endSide!, endHandle),
+        end,
+      ],
+    ];
+  }
+  const midpoint = axis === "x" ? (start.y + end.y) / 2 : (start.x + end.x) / 2;
   const span = axis === "x" ? Math.abs(end.y - start.y) : Math.abs(end.x - start.x);
-  const handle = Math.max(16, Math.min(48, span * 0.25));
+  const handle = Math.max(CONNECTOR_HANDLE_MIN, Math.min(CONNECTOR_ROUTE_HANDLE_MAX, span * 0.25));
+  const startControl =
+    (startSide && controlAfterPoint(start, startSide, handle)) ??
+    routedLaneControl(start, axis, lane, false);
+  const endControl =
+    (endSide && controlBeforePoint(end, endSide, handle)) ??
+    routedLaneControl(end, axis, lane, true);
   if (axis === "y") {
     const junction = { x: midpoint, y: lane };
     const direction = Math.sign(end.x - start.x) || 1;
     return [
-      [
-        start,
-        {
-          x: start.x,
-          y: start.y + Math.sign(lane - start.y) * Math.min(48, Math.abs(lane - start.y)),
-        },
-        { x: junction.x - direction * handle, y: lane },
-        junction,
-      ],
-      [
-        junction,
-        { x: junction.x + direction * handle, y: lane },
-        { x: end.x, y: end.y - Math.sign(end.y - lane) * Math.min(48, Math.abs(end.y - lane)) },
-        end,
-      ],
+      [start, startControl, { x: junction.x - direction * handle, y: lane }, junction],
+      [junction, { x: junction.x + direction * handle, y: lane }, endControl, end],
     ];
   }
   const junction = { x: lane, y: midpoint };
   const direction = Math.sign(end.y - start.y) || 1;
   return [
-    [
-      start,
-      {
-        x: start.x + Math.sign(lane - start.x) * Math.min(48, Math.abs(lane - start.x)),
-        y: start.y,
-      },
-      { x: lane, y: junction.y - direction * handle },
-      junction,
-    ],
-    [
-      junction,
-      { x: lane, y: junction.y + direction * handle },
-      { x: end.x - Math.sign(end.x - lane) * Math.min(48, Math.abs(end.x - lane)), y: end.y },
-      end,
-    ],
+    [start, startControl, { x: lane, y: junction.y - direction * handle }, junction],
+    [junction, { x: lane, y: junction.y + direction * handle }, endControl, end],
   ];
 }
-
 /** Serialize the routed cubic segments used by the connector SVG. */
 function connectorCurvesPath(curves: readonly ConnectorCurve[]): string {
   const [first] = curves;
@@ -220,12 +416,71 @@ function connectorCurvesPath(curves: readonly ConnectorCurve[]): string {
   ].join(" ");
 }
 
+/** Return one broad-phase rectangle for a set of cubic connector segments. */
+function connectorCurvesBounds(curves: readonly ConnectorCurve[]): ClientRectLike {
+  const bounds = curves.reduce(
+    (current, curve) =>
+      curve.reduce(
+        (next, point) => ({
+          left: Math.min(next.left, point.x),
+          top: Math.min(next.top, point.y),
+          right: Math.max(next.right, point.x),
+          bottom: Math.max(next.bottom, point.y),
+        }),
+        current,
+      ),
+    {
+      left: Number.POSITIVE_INFINITY,
+      top: Number.POSITIVE_INFINITY,
+      right: Number.NEGATIVE_INFINITY,
+      bottom: Number.NEGATIVE_INFINITY,
+    },
+  );
+  return {
+    left: bounds.left,
+    top: bounds.top,
+    width: bounds.right - bounds.left,
+    height: bounds.bottom - bounds.top,
+  };
+}
+
+/** Return whether two rectangles overlap, including their boundaries. */
+function rectanglesOverlap(first: ClientRectLike, second: ClientRectLike): boolean {
+  return (
+    first.left <= second.left + second.width &&
+    first.left + first.width >= second.left &&
+    first.top <= second.top + second.height &&
+    first.top + first.height >= second.top
+  );
+}
+/** Count expanded routing obstacles entered by cubic connector segments. */
+function connectorCurvesObstacleCount(
+  curves: readonly ConnectorCurve[],
+  obstacles: readonly CanvasRect[],
+  clearance: number,
+): number {
+  const curveBounds = connectorCurvesBounds(curves);
+  return obstacles.reduce((count, obstacle) => {
+    const expanded = {
+      left: obstacle.x - clearance,
+      top: obstacle.y - clearance,
+      width: obstacle.width + clearance * 2,
+      height: obstacle.height + clearance * 2,
+    };
+    if (!rectanglesOverlap(curveBounds, expanded)) {
+      return count;
+    }
+    return count + (curves.some((curve) => cubicIntersectsRect(curve, expanded)) ? 1 : 0);
+  }, 0);
+}
+
 /** Return whether any cubic segment enters an expanded routing obstacle. */
 function connectorCurvesHitObstacles(
   curves: readonly ConnectorCurve[],
   obstacles: readonly CanvasRect[],
   clearance: number,
 ): boolean {
+  const curveBounds = connectorCurvesBounds(curves);
   return obstacles.some((obstacle) => {
     const expanded = {
       left: obstacle.x - clearance,
@@ -233,10 +488,12 @@ function connectorCurvesHitObstacles(
       width: obstacle.width + clearance * 2,
       height: obstacle.height + clearance * 2,
     };
-    return curves.some((curve) => cubicIntersectsRect(curve, expanded));
+    return (
+      rectanglesOverlap(curveBounds, expanded) &&
+      curves.some((curve) => cubicIntersectsRect(curve, expanded))
+    );
   });
 }
-
 /** Estimate a route length so the router prefers the least intrusive clear lane. */
 function connectorCurvesLength(curves: readonly ConnectorCurve[]): number {
   return curves.reduce((total, curve) => {
@@ -249,6 +506,68 @@ function connectorCurvesLength(curves: readonly ConnectorCurve[]): number {
       controlLength(curve[2], curve[3])
     );
   }, 0);
+}
+
+/** Prefer routing lanes that stay close to both connector endpoints. */
+function connectorLaneTravel(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  axis: "x" | "y",
+  lane: number,
+): number {
+  const startCoordinate = axis === "x" ? start.x : start.y;
+  const endCoordinate = axis === "x" ? end.x : end.y;
+  return Math.abs(lane - startCoordinate) + Math.abs(lane - endCoordinate);
+}
+
+/** Prefer a route topology that stays near the route used on the previous drag frame. */
+function connectorRouteChangeCost(
+  candidate: { readonly axis: "x" | "y"; readonly lane: number },
+  preferredRoute?: ConnectorRoute,
+): number {
+  if (!preferredRoute) {
+    return 0;
+  }
+  if (preferredRoute.kind !== "lane") {
+    return 200 + Math.abs(candidate.lane);
+  }
+  return (
+    (candidate.axis === preferredRoute.axis ? 0 : 200) +
+    Math.abs(candidate.lane - preferredRoute.lane)
+  );
+}
+
+/** Reject a lane that would force a connector to reverse through its source or target edge. */
+function connectorLaneIsCompatible(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  axis: "x" | "y",
+  lane: number,
+  startSide?: ConnectorSide,
+  endSide?: ConnectorSide,
+): boolean {
+  if (axis !== "x") {
+    if (endSide === "top") {
+      return lane <= end.y - CONNECTOR_HANDLE_MIN;
+    }
+    if (endSide === "bottom") {
+      return lane >= end.y + CONNECTOR_HANDLE_MIN;
+    }
+    return true;
+  }
+  if (startSide === "right" && lane < start.x + CONNECTOR_HANDLE_MIN) {
+    return false;
+  }
+  if (startSide === "left" && lane > start.x - CONNECTOR_HANDLE_MIN) {
+    return false;
+  }
+  if (endSide === "right" && lane < end.x + CONNECTOR_HANDLE_MIN) {
+    return false;
+  }
+  if (endSide === "left" && lane > end.x - CONNECTOR_HANDLE_MIN) {
+    return false;
+  }
+  return true;
 }
 
 /** Evaluate one point on a cubic connector. */
@@ -271,43 +590,43 @@ function cubicPoint(
   };
 }
 
-/** Return the orientation of three points for segment intersection tests. */
-function orientation(a: ConnectorPoint, b: ConnectorPoint, c: ConnectorPoint): number {
-  return (b.y - a.y) * (c.x - b.x) - (b.x - a.x) * (c.y - b.y);
-}
-
-/** Return whether a point lies on a segment, including its endpoints. */
-function pointOnSegment(a: ConnectorPoint, b: ConnectorPoint, point: ConnectorPoint): boolean {
-  return (
-    point.x >= Math.min(a.x, b.x) - 0.001 &&
-    point.x <= Math.max(a.x, b.x) + 0.001 &&
-    point.y >= Math.min(a.y, b.y) - 0.001 &&
-    point.y <= Math.max(a.y, b.y) + 0.001
-  );
-}
-
-/** Return whether two line segments intersect. */
-function segmentsIntersect(
-  firstStart: ConnectorPoint,
-  firstEnd: ConnectorPoint,
-  secondStart: ConnectorPoint,
-  secondEnd: ConnectorPoint,
+/** Return whether a sampled cubic segment enters a rectangle. */
+function segmentIntersectsRect(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  rect: ClientRectLike,
 ): boolean {
-  const first = orientation(firstStart, firstEnd, secondStart);
-  const second = orientation(firstStart, firstEnd, secondEnd);
-  const third = orientation(secondStart, secondEnd, firstStart);
-  const fourth = orientation(secondStart, secondEnd, firstEnd);
-  if (
-    ((first > 0 && second < 0) || (first < 0 && second > 0)) &&
-    ((third > 0 && fourth < 0) || (third < 0 && fourth > 0))
-  ) {
-    return true;
-  }
+  const left = rect.left;
+  const right = rect.left + rect.width;
+  const top = rect.top;
+  const bottom = rect.top + rect.height;
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  let minimumT = 0;
+  let maximumT = 1;
+  const clip = (coefficient: number, distance: number): boolean => {
+    if (coefficient === 0) {
+      return distance >= 0;
+    }
+    const ratio = distance / coefficient;
+    if (coefficient < 0) {
+      if (ratio > maximumT) {
+        return false;
+      }
+      minimumT = Math.max(minimumT, ratio);
+    } else {
+      if (ratio < minimumT) {
+        return false;
+      }
+      maximumT = Math.min(maximumT, ratio);
+    }
+    return minimumT <= maximumT;
+  };
   return (
-    (Math.abs(first) < 0.001 && pointOnSegment(firstStart, firstEnd, secondStart)) ||
-    (Math.abs(second) < 0.001 && pointOnSegment(firstStart, firstEnd, secondEnd)) ||
-    (Math.abs(third) < 0.001 && pointOnSegment(secondStart, secondEnd, firstStart)) ||
-    (Math.abs(fourth) < 0.001 && pointOnSegment(secondStart, secondEnd, firstEnd))
+    clip(-deltaX, start.x - left) &&
+    clip(deltaX, right - start.x) &&
+    clip(-deltaY, start.y - top) &&
+    clip(deltaY, bottom - start.y)
   );
 }
 
@@ -316,36 +635,17 @@ function cubicIntersectsRect(
   points: readonly [ConnectorPoint, ConnectorPoint, ConnectorPoint, ConnectorPoint],
   rect: ClientRectLike,
 ): boolean {
-  const edges: readonly [ConnectorPoint, ConnectorPoint][] = [
-    [
-      { x: rect.left, y: rect.top },
-      { x: rect.left + rect.width, y: rect.top },
-    ],
-    [
-      { x: rect.left + rect.width, y: rect.top },
-      { x: rect.left + rect.width, y: rect.top + rect.height },
-    ],
-    [
-      { x: rect.left + rect.width, y: rect.top + rect.height },
-      { x: rect.left, y: rect.top + rect.height },
-    ],
-    [
-      { x: rect.left, y: rect.top + rect.height },
-      { x: rect.left, y: rect.top },
-    ],
-  ];
   let previous = points[0];
-  for (let index = 1; index <= 24; index += 1) {
-    const next = cubicPoint(points, index / 24);
-    const inside = (point: ConnectorPoint) =>
-      point.x >= rect.left &&
-      point.x <= rect.left + rect.width &&
-      point.y >= rect.top &&
-      point.y <= rect.top + rect.height;
+  const left = rect.left;
+  const right = rect.left + rect.width;
+  const top = rect.top;
+  const bottom = rect.top + rect.height;
+  for (let index = 1; index <= CONNECTOR_CURVE_SAMPLES; index += 1) {
+    const next = cubicPoint(points, index / CONNECTOR_CURVE_SAMPLES);
     if (
-      inside(previous) ||
-      inside(next) ||
-      edges.some(([start, end]) => segmentsIntersect(previous, next, start, end))
+      (previous.x >= left && previous.x <= right && previous.y >= top && previous.y <= bottom) ||
+      (next.x >= left && next.x <= right && next.y >= top && next.y <= bottom) ||
+      segmentIntersectsRect(previous, next, rect)
     ) {
       return true;
     }
@@ -359,11 +659,11 @@ export function connectorObstacleCount(
   source: ClientRectLike,
   target: ClientRectLike,
   obstacles: readonly ClientRectLike[],
-  bend = 72,
-  clearance = 8,
+  bend = CONNECTOR_HANDLE_MAX,
+  clearance = CONNECTOR_OBSTACLE_CLEARANCE,
 ): number {
-  const { start, end } = connectorEndpoints(source, target);
-  const points = connectorControlPoints(start, end, bend);
+  const { start, end, startSide, endSide } = connectorEndpoints(source, target);
+  const points = connectorControlPoints(start, end, bend, startSide, endSide);
   return obstacles.filter((obstacle) => {
     if (
       obstacle.left === source.left &&
@@ -475,10 +775,71 @@ export type EmbeddedEditorPosition = CanvasPoint & {
   readonly detached: boolean;
 };
 
+/** World-unit clearance shared by every connected script-editor floating window. */
+export const SCRIPT_FLOATING_WINDOW_GAP = 24;
+
 /** A transform applied to the unbounded script flow surface. */
 export type CanvasTransform = CanvasPoint & {
   readonly scale: number;
 };
+
+/** Shared minimum scale that keeps the flow and its embedded cards readable. */
+export const SCRIPT_FLOW_SCALE_MIN = 0.65;
+
+/** Shared maximum scale for cursor-anchored flow zoom. */
+export const SCRIPT_FLOW_SCALE_MAX = 1.8;
+
+/** Normalize a wheel delta to pixels so mouse and trackpad events share one response. */
+export function normalizeCanvasWheelDelta(
+  deltaY: number,
+  deltaMode: number,
+  pageSize: number,
+): number {
+  const safeDelta = Number.isFinite(deltaY) ? deltaY : 0;
+  if (deltaMode === 1) {
+    return safeDelta * 16;
+  }
+  if (deltaMode === 2) {
+    return safeDelta * Math.max(1, pageSize);
+  }
+  return safeDelta;
+}
+
+/** Compute a cursor-anchored canvas zoom target from one normalized wheel delta. */
+export function zoomCanvasTransformAtPoint(
+  current: CanvasTransform,
+  pointer: CanvasPoint,
+  deltaY: number,
+  minScale = SCRIPT_FLOW_SCALE_MIN,
+  maxScale = SCRIPT_FLOW_SCALE_MAX,
+  sensitivity = 0.001,
+): CanvasTransform {
+  const safeScale = Number.isFinite(current.scale) && current.scale > 0 ? current.scale : 1;
+  const safeSensitivity = Number.isFinite(sensitivity) && sensitivity > 0 ? sensitivity : 0.001;
+  const zoomFactor = Math.exp(-deltaY * safeSensitivity);
+  const nextScale = Math.min(maxScale, Math.max(minScale, safeScale * zoomFactor));
+  const worldX = (pointer.x - current.x) / safeScale;
+  const worldY = (pointer.y - current.y) / safeScale;
+  return {
+    scale: nextScale,
+    x: pointer.x - worldX * nextScale,
+    y: pointer.y - worldY * nextScale,
+  };
+}
+
+/** Interpolate two canvas transforms for a smooth frame-based zoom transition. */
+export function interpolateCanvasTransform(
+  current: CanvasTransform,
+  target: CanvasTransform,
+  progress: number,
+): CanvasTransform {
+  const safeProgress = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  return {
+    x: current.x + (target.x - current.x) * safeProgress,
+    y: current.y + (target.y - current.y) * safeProgress,
+    scale: current.scale + (target.scale - current.scale) * safeProgress,
+  };
+}
 
 /** Center the visible flow content horizontally and place it below the top edge. */
 export function fitFlowContentToViewport(
@@ -487,7 +848,7 @@ export function fitFlowContentToViewport(
   content: ClientRectLike,
   current: CanvasTransform,
   padding = 32,
-  minScale = 0.55,
+  minScale = SCRIPT_FLOW_SCALE_MIN,
   maxScale = 1,
 ): CanvasTransform {
   const safeCurrentScale = Number.isFinite(current.scale) && current.scale > 0 ? current.scale : 1;
@@ -556,82 +917,44 @@ export function positionEditorBesideNode(
   return { ...point, x: point.x + gap, detached: false };
 }
 
-/** Stack the connected card below its node when both cannot fit side by side. */
-export function positionEditorInViewport(
+/** Place the connected card in canvas coordinates without clamping it to the viewport. */
+export function positionEditorOnCanvas(
   preferred: EmbeddedEditorPosition,
   node: ClientRectLike,
   surface: ClientRectLike,
-  viewport: ClientRectLike,
   cardWidth: number,
   scale: number,
-  cardHeight?: number,
+  cardHeight: number,
   obstacleRects: readonly ClientRectLike[] = [],
 ): EmbeddedEditorPosition {
   const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
   const cardWidthPx = Math.max(1, cardWidth) * safeScale;
-  // Keep the old compact-inspector fallback for callers that do not yet have
-  // a measured card height. The browser needs one layout pass before the
-  // obstacle-aware candidates can be evaluated.
-  if (cardHeight === undefined) {
-    const rightSpace = viewport.left + viewport.width - (surface.left + preferred.x * safeScale);
-    if (rightSpace >= cardWidthPx + 16) {
-      return preferred;
-    }
-    const left = Math.max(
-      viewport.left + 16,
-      Math.min(node.left, viewport.left + viewport.width - cardWidthPx - 16),
-    );
-    const point = clientRectToCanvasPoint(
-      {
-        left,
-        top: node.top + node.height + 24,
-        width: 0,
-        height: 0,
-      },
-      surface,
-      safeScale,
-    );
-    return { ...point, detached: false };
-  }
-
   const cardHeightPx = Math.max(1, cardHeight) * safeScale;
-  const gap = 24;
-  const viewportPadding = 16;
-  const horizontalViewportPadding = viewportPadding;
+  const gap = SCRIPT_FLOATING_WINDOW_GAP * safeScale;
   const nodeRight = node.left + node.width;
   const nodeBottom = node.top + node.height;
-  const viewportRight = viewport.left + viewport.width;
-  const viewportBottom = viewport.top + viewport.height;
   const preferredLeft = surface.left + preferred.x * safeScale;
   const preferredTop = surface.top + preferred.y * safeScale;
-  const clamp = (value: number, minimum: number, maximum: number) =>
-    Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
-  const clampLeft = (left: number) =>
-    clamp(
-      left,
-      viewport.left + horizontalViewportPadding,
-      viewportRight - cardWidthPx - horizontalViewportPadding,
-    );
-  const clampTop = (top: number) =>
-    clamp(top, viewport.top + viewportPadding, viewportBottom - cardHeightPx - viewportPadding);
+  type PlacementCandidate = ClientRectLike & { readonly sideRank: number };
   const candidates = [
-    { left: preferredLeft, top: preferredTop },
-    { left: nodeRight + gap, top: node.top },
-    { left: node.left - cardWidthPx - gap, top: node.top },
-    { left: node.left, top: nodeBottom + gap },
-    { left: node.left, top: node.top - cardHeightPx - gap },
+    { left: preferredLeft, top: preferredTop, sideRank: 0 },
+    { left: nodeRight + gap, top: node.top, sideRank: 0 },
+    { left: node.left - cardWidthPx - gap, top: node.top, sideRank: 1 },
+    { left: node.left, top: nodeBottom + gap, sideRank: 2 },
+    { left: node.left, top: node.top - cardHeightPx - gap, sideRank: 3 },
     ...obstacleRects.flatMap((obstacle) => [
-      { left: obstacle.left + obstacle.width + gap, top: obstacle.top },
-      { left: obstacle.left - cardWidthPx - gap, top: obstacle.top },
-      { left: obstacle.left, top: obstacle.top + obstacle.height + gap },
-      { left: obstacle.left, top: obstacle.top - cardHeightPx - gap },
+      { left: obstacle.left + obstacle.width + gap, top: obstacle.top, sideRank: 0 },
+      { left: obstacle.left - cardWidthPx - gap, top: obstacle.top, sideRank: 1 },
+      { left: obstacle.left, top: obstacle.top + obstacle.height + gap, sideRank: 2 },
+      { left: obstacle.left, top: obstacle.top - cardHeightPx - gap, sideRank: 3 },
     ]),
-  ].map(({ left, top }) => ({
-    left: clampLeft(left),
-    top: clampTop(top),
+  ].map(({ left, top, sideRank }) => ({
+    left,
+    top,
     width: cardWidthPx,
     height: cardHeightPx,
-  }));
+    sideRank,
+  })) satisfies PlacementCandidate[];
   const intersects = (candidate: ClientRectLike, obstacle: ClientRectLike) =>
     candidate.left < obstacle.left + obstacle.width &&
     candidate.left + candidate.width > obstacle.left &&
@@ -651,24 +974,57 @@ export function positionEditorInViewport(
   };
   const preferredDistance = (candidate: ClientRectLike) =>
     Math.abs(candidate.left - preferredLeft) + Math.abs(candidate.top - preferredTop);
-  const placementObstacles = [node, ...obstacleRects];
-  const candidateScore = (candidate: ClientRectLike) => {
-    const cardOverlap = placementObstacles.reduce(
-      (total, obstacle) => total + overlapArea(candidate, obstacle),
+  const expandedByClearance = (obstacle: ClientRectLike): ClientRectLike => ({
+    left: obstacle.left - gap,
+    top: obstacle.top - gap,
+    width: obstacle.width + gap * 2,
+    height: obstacle.height + gap * 2,
+  });
+  const candidateScore = (candidate: PlacementCandidate) => {
+    const cardOverlap =
+      overlapArea(candidate, node) +
+      obstacleRects.reduce((total, obstacle) => total + overlapArea(candidate, obstacle), 0);
+    const sourceClearanceOverlap = overlapArea(candidate, expandedByClearance(node));
+    const otherStepClearanceOverlap = obstacleRects.reduce(
+      (total, obstacle) => total + overlapArea(candidate, expandedByClearance(obstacle)),
       0,
     );
-    const connectorCollisions = connectorObstacleCount(node, candidate, [node, ...obstacleRects]);
-    // A connector crossing is a hard visual collision. Prefer a farther clear
-    // lane over a nearby lane whose curve enters another Step.
-    return connectorCollisions * 1_000_000 + cardOverlap;
+    // Only steps in the card's clearance corridor participate in connector
+    // scoring. Candidates on the preferred side can still win when a route can
+    // be drawn around a nearby step.
+    const nearbyConnectorObstacles = obstacleRects.filter((obstacle) =>
+      intersects(candidate, expandedByClearance(obstacle)),
+    );
+    const connectorCollisions = connectorObstacleCount(node, candidate, [
+      node,
+      ...nearbyConnectorObstacles,
+    ]);
+    // Actual card overlap is a hard boundary. Side preference comes next so a
+    // valid right-hand lane is not sent below the graph merely because its
+    // clearance corridor is close to another step.
+    return {
+      cardOverlap,
+      sideRank: candidate.sideRank,
+      connectorCollisions,
+      clearanceOverlap: sourceClearanceOverlap + otherStepClearanceOverlap,
+      preferredDistance: preferredDistance(candidate),
+    };
   };
   const chosen = candidates.reduce((best, candidate) => {
-    const candidateScoreValue = candidateScore(candidate);
-    const bestScoreValue = candidateScore(best);
-    if (candidateScoreValue !== bestScoreValue) {
-      return candidateScoreValue < bestScoreValue ? candidate : best;
+    const candidateMetrics = candidateScore(candidate);
+    const bestMetrics = candidateScore(best);
+    for (const key of [
+      "cardOverlap",
+      "sideRank",
+      "connectorCollisions",
+      "clearanceOverlap",
+      "preferredDistance",
+    ] as const) {
+      if (candidateMetrics[key] !== bestMetrics[key]) {
+        return candidateMetrics[key] < bestMetrics[key] ? candidate : best;
+      }
     }
-    return preferredDistance(candidate) < preferredDistance(best) ? candidate : best;
+    return best;
   });
   const point = clientRectToCanvasPoint(
     { left: chosen.left, top: chosen.top, width: 0, height: 0 },
@@ -679,8 +1035,14 @@ export function positionEditorInViewport(
 }
 
 /** Build the ordinary connector with the same cubic geometry used by routed paths. */
-function roundedConnectorPath(start: ConnectorPoint, end: ConnectorPoint, bend = 72): string {
-  return connectorCurvesPath([connectorControlPoints(start, end, bend)]);
+function roundedConnectorPath(
+  start: ConnectorPoint,
+  end: ConnectorPoint,
+  bend = CONNECTOR_HANDLE_MAX,
+  startSide?: ConnectorSide,
+  endSide?: ConnectorSide,
+): string {
+  return connectorCurvesPath([connectorControlPoints(start, end, bend, startSide, endSide)]);
 }
 
 /** Build a routed connector without corner primitives so route changes stay visually continuous. */
@@ -689,50 +1051,263 @@ function roundedRoutedConnectorPath(
   end: ConnectorPoint,
   axis: "x" | "y",
   lane: number,
+  startSide?: ConnectorSide,
+  endSide?: ConnectorSide,
+  obstacles: readonly CanvasRect[] = [],
 ): string {
-  return connectorCurvesPath(routedConnectorCurves(start, end, axis, lane));
+  return connectorCurvesPath(
+    routedConnectorCurves(start, end, axis, lane, startSide, endSide, obstacles),
+  );
 }
 
 /** Select whether a connector may change topology to route around obstacles. */
 export type ConnectorPathMode = "avoid-obstacles" | "direct";
 
-/** Build a compact rounded connector that routes around visible Step rectangles. */
-export function editorConnectorPath(
+/** The route topology selected for one connector drag session. */
+export type ConnectorRoute =
+  | { readonly kind: "direct" }
+  | { readonly kind: "lane"; readonly axis: "x" | "y"; readonly lane: number };
+
+/** Build a compact connector and return its topology for drag-session reuse. */
+export function editorConnectorPathWithRoute(
   start: CanvasPoint,
   end: CanvasPoint,
-  bend = 72,
+  bend = CONNECTOR_HANDLE_MAX,
   obstacles: readonly CanvasRect[] = [],
   mode: ConnectorPathMode = "avoid-obstacles",
-): string {
-  const routeObstacles = mode === "direct" ? [] : obstacles;
-  const directCurves: readonly ConnectorCurve[] = [connectorControlPoints(start, end, bend)];
-  if (mode === "direct") {
-    return roundedConnectorPath(start, end);
-  }
-  if (!connectorCurvesHitObstacles(directCurves, routeObstacles, 8)) {
-    return roundedConnectorPath(start, end);
+  endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
+  preferredRoute?: ConnectorRoute,
+): { readonly path: string; readonly route: ConnectorRoute } {
+  // Keep the embedded-editor connector deliberately simple: one smooth cubic
+  // is predictable while the card moves and avoids per-frame obstacle routing.
+  const directRoute: ConnectorRoute = { kind: "direct" };
+  const directCurves: readonly ConnectorCurve[] = [
+    connectorControlPoints(start, end, bend, endpointSides?.startSide, endpointSides?.endSide),
+  ];
+  if (mode === "direct" || mode === "avoid-obstacles") {
+    return { path: connectorCurvesPath(directCurves), route: directRoute };
   }
 
-  const clearance = 24;
-  const minimumLane = 8;
+  const routeObstacles = mode === "direct" ? [] : obstacles;
+  if (mode === "direct") {
+    return { path: connectorCurvesPath(directCurves), route: directRoute };
+  }
+  const routeIsClear = (route: ConnectorRoute): boolean => {
+    if (route.kind === "direct") {
+      return !connectorCurvesHitObstacles(
+        directCurves,
+        routeObstacles,
+        CONNECTOR_OBSTACLE_CLEARANCE,
+      );
+    }
+    if (
+      !connectorLaneIsCompatible(
+        start,
+        end,
+        route.axis,
+        route.lane,
+        endpointSides?.startSide,
+        endpointSides?.endSide,
+      )
+    ) {
+      return false;
+    }
+    return !connectorCurvesHitObstacles(
+      routedConnectorCurves(
+        start,
+        end,
+        route.axis,
+        route.lane,
+        endpointSides?.startSide,
+        endpointSides?.endSide,
+        routeObstacles,
+      ),
+      routeObstacles,
+      CONNECTOR_OBSTACLE_CLEARANCE,
+    );
+  };
+  // Keep the current topology during a drag while its lane remains clear.
+  // This prevents the connector from snapping between a direct curve and a
+  // routed curve as the card crosses an obstacle threshold.
+  if (preferredRoute && routeIsClear(preferredRoute)) {
+    if (preferredRoute.kind === "direct") {
+      return { path: connectorCurvesPath(directCurves), route: preferredRoute };
+    }
+    return {
+      path: roundedRoutedConnectorPath(
+        start,
+        end,
+        preferredRoute.axis,
+        preferredRoute.lane,
+        endpointSides?.startSide,
+        endpointSides?.endSide,
+        routeObstacles,
+      ),
+      route: preferredRoute,
+    };
+  }
+  // Do not switch a routed drag back to a direct curve merely because the
+  // direct curve becomes shorter.  That topology change is what makes the
+  // connector visibly snap or fold while the card is moving.
+  if (!preferredRoute || preferredRoute.kind !== "lane") {
+    if (!routeIsClear(directRoute)) {
+      // Continue into lane selection below.
+    } else {
+      return {
+        path: roundedConnectorPath(
+          start,
+          end,
+          bend,
+          endpointSides?.startSide,
+          endpointSides?.endSide,
+        ),
+        route: directRoute,
+      };
+    }
+  }
+
+  const clearance = CONNECTOR_ROUTE_CLEARANCE;
+  const turnMargin = CONNECTOR_ROUTE_TURN_MARGIN;
   const minimumX = Math.min(start.x, end.x);
   const maximumX = Math.max(start.x, end.x);
   const minimumY = Math.min(start.y, end.y);
   const maximumY = Math.max(start.y, end.y);
-  const routeCandidates = [
-    routedConnectorCurves(start, end, "y", Math.max(minimumLane, minimumY - clearance)),
-    routedConnectorCurves(start, end, "y", maximumY + clearance),
-    routedConnectorCurves(start, end, "x", Math.max(minimumLane, minimumX - clearance)),
-    routedConnectorCurves(start, end, "x", maximumX + clearance),
+  const laneSearchBounds = {
+    left: minimumX - clearance,
+    top: minimumY - clearance,
+    width: maximumX - minimumX + clearance * 2,
+    height: maximumY - minimumY + clearance * 2,
+  };
+  const laneObstacles = routeObstacles.filter((obstacle) =>
+    rectanglesOverlap(laneSearchBounds, {
+      left: obstacle.x - clearance,
+      top: obstacle.y - clearance,
+      width: obstacle.width + clearance * 2,
+      height: obstacle.height + clearance * 2,
+    }),
+  );
+  const laneCandidates: readonly (readonly ["x" | "y", number])[] = [
+    ["y", minimumY - turnMargin],
+    ["y", maximumY + turnMargin],
+    ["x", minimumX - turnMargin],
+    ["x", maximumX + turnMargin],
+    ...laneObstacles.flatMap(
+      (obstacle) =>
+        [
+          ["y", obstacle.y - turnMargin],
+          ["y", obstacle.y + obstacle.height + turnMargin],
+          ["x", obstacle.x - turnMargin],
+          ["x", obstacle.x + obstacle.width + turnMargin],
+        ] as const,
+    ),
   ];
+  const seenLanes = new Set<string>();
+  const routeLanes = laneCandidates.filter(([axis, lane]) => {
+    const key = `${axis}:${lane}`;
+    if (
+      seenLanes.has(key) ||
+      !connectorLaneIsCompatible(
+        start,
+        end,
+        axis,
+        lane,
+        endpointSides?.startSide,
+        endpointSides?.endSide,
+      )
+    ) {
+      return false;
+    }
+    seenLanes.add(key);
+    return true;
+  });
+  const routeCandidates = routeLanes.map(([axis, lane]) => ({
+    axis,
+    lane,
+    curves: routedConnectorCurves(
+      start,
+      end,
+      axis,
+      lane,
+      endpointSides?.startSide,
+      endpointSides?.endSide,
+      routeObstacles,
+    ),
+  }));
+  if (routeCandidates.length === 0) {
+    return {
+      path: connectorCurvesPath(directCurves),
+      route: directRoute,
+    };
+  }
   const clearRoutes = routeCandidates.filter(
-    (candidate) => !connectorCurvesHitObstacles(candidate, routeObstacles, 8),
+    (candidate) =>
+      !connectorCurvesHitObstacles(candidate.curves, routeObstacles, CONNECTOR_OBSTACLE_CLEARANCE),
   );
-  const chosen = (clearRoutes.length > 0 ? clearRoutes : routeCandidates).reduce(
-    (best, candidate) =>
-      connectorCurvesLength(candidate) < connectorCurvesLength(best) ? candidate : best,
-  );
-  const chosenAxis = routeCandidates.indexOf(chosen) < 2 ? "y" : "x";
-  const chosenLane = chosenAxis === "y" ? chosen[0][1].y : chosen[0][1].x;
-  return roundedRoutedConnectorPath(start, end, chosenAxis, chosenLane);
+  const candidatesToScore = clearRoutes.length > 0 ? clearRoutes : routeCandidates;
+  const preferredAxis =
+    endpointSides?.startSide &&
+    endpointSides.endSide &&
+    ["left", "right"].includes(endpointSides.startSide) &&
+    ["left", "right"].includes(endpointSides.endSide)
+      ? "y"
+      : "x";
+  const chosen = candidatesToScore.reduce((best, candidate) => {
+    const candidateCollisions = connectorCurvesObstacleCount(
+      candidate.curves,
+      routeObstacles,
+      CONNECTOR_OBSTACLE_CLEARANCE,
+    );
+    const bestCollisions = connectorCurvesObstacleCount(
+      best.curves,
+      routeObstacles,
+      CONNECTOR_OBSTACLE_CLEARANCE,
+    );
+    if (candidateCollisions !== bestCollisions) {
+      return candidateCollisions < bestCollisions ? candidate : best;
+    }
+    const candidateChange = connectorRouteChangeCost(candidate, preferredRoute);
+    const bestChange = connectorRouteChangeCost(best, preferredRoute);
+    if (candidateChange !== bestChange) {
+      return candidateChange < bestChange ? candidate : best;
+    }
+    const candidateAxisRank = candidate.axis === preferredAxis ? 0 : 1;
+    const bestAxisRank = best.axis === preferredAxis ? 0 : 1;
+    if (candidateAxisRank !== bestAxisRank) {
+      return candidateAxisRank < bestAxisRank ? candidate : best;
+    }
+    const candidateLaneTravel = connectorLaneTravel(start, end, candidate.axis, candidate.lane);
+    const bestLaneTravel = connectorLaneTravel(start, end, best.axis, best.lane);
+    if (candidateLaneTravel !== bestLaneTravel) {
+      return candidateLaneTravel < bestLaneTravel ? candidate : best;
+    }
+    return connectorCurvesLength(candidate.curves) < connectorCurvesLength(best.curves)
+      ? candidate
+      : best;
+  });
+  const route: ConnectorRoute = { kind: "lane", axis: chosen.axis, lane: chosen.lane };
+  return {
+    path: roundedRoutedConnectorPath(
+      start,
+      end,
+      chosen.axis,
+      chosen.lane,
+      endpointSides?.startSide,
+      endpointSides?.endSide,
+      routeObstacles,
+    ),
+    route,
+  };
+}
+
+/** Build a compact rounded connector that routes around visible Step rectangles. */
+export function editorConnectorPath(
+  start: CanvasPoint,
+  end: CanvasPoint,
+  bend = CONNECTOR_HANDLE_MAX,
+  _obstacles: readonly CanvasRect[] = [],
+  _mode: ConnectorPathMode = "direct",
+  _endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
+): string {
+  const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
+  return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
 }

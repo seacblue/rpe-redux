@@ -37,6 +37,7 @@ export const ICON_SOURCES = {
   "icons/folder.png": "folder",
   "icons/folder_open.png": "folder-open",
   "icons/forward.png": "forward",
+  "icons/fx.png": "fx",
   "icons/grid.png": "grid-3x3",
   "icons/help.png": "circle-help",
   "icons/history.png": "history",

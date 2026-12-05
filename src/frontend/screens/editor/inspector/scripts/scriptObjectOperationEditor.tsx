@@ -297,9 +297,20 @@ export function ObjectOperationEditor({
         </label>
       )}
       {step.op === "create" ? (
-        <div className="redux-script-create-summary">
-          <span>{t("workspace.scripts.studio.editor.createSummary" as never)}</span>
-        </div>
+        <label className="redux-script-form-field">
+          <span className="redux-script-form-label">
+            {t("workspace.scripts.studio.editor.objectVariable" as never)}
+          </span>
+          <Input
+            value={step.binding}
+            disabled={readOnly}
+            translate="no"
+            spellCheck={false}
+            inputMode="text"
+            aria-label={t("workspace.scripts.studio.editor.objectVariable" as never)}
+            onChange={(event) => onChange({ ...step, binding: event.currentTarget.value })}
+          />
+        </label>
       ) : (
         <div className="redux-script-form-field">
           <span className="redux-script-form-label">

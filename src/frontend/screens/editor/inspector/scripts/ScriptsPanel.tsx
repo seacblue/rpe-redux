@@ -46,6 +46,12 @@ interface ScriptWorkbenchItem {
   readonly local?: boolean;
 }
 
+/** Keeps one local undo branch for the declarative steps of one script. */
+interface ScriptStepHistory {
+  undo: (readonly ExtensionScriptStep[])[];
+  redo: (readonly ExtensionScriptStep[])[];
+}
+
 /** Observe both registries without coupling the UI to their refresh order. */
 function subscribeRegistries(listener: () => void): () => void {
   const unsubscribeScripts = scriptRegistry.subscribe(listener);
@@ -152,6 +158,10 @@ function ScriptDetails({
   language,
   validObjectIds,
   actionHost,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onChange,
 }: {
   item: ScriptWorkbenchItem | undefined;
@@ -160,6 +170,10 @@ function ScriptDetails({
   language: string;
   validObjectIds: ReadonlySet<ChartObjectId>;
   actionHost: HTMLElement | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo(): void;
+  onRedo(): void;
   onChange(steps: readonly ExtensionScriptStep[]): void;
 }) {
   const { t } = useTranslation();
@@ -193,6 +207,10 @@ function ScriptDetails({
                   language={language}
                   validObjectIds={validObjectIds}
                   actionHost={actionHost}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  onUndo={onUndo}
+                  onRedo={onRedo}
                   onChange={(next) => {
                     onChange(next);
                   }}
@@ -242,6 +260,7 @@ export function ScriptStudioPanel() {
   const [prompt, setPrompt] = useState<"script" | "folder" | "rename" | "delete" | null>(null);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
+  const [scriptHistory, setScriptHistory] = useState(() => new Map<string, ScriptStepHistory>());
   const saveLibrary = (next: ScriptLibraryState) => {
     setStorageFailed(!writeScriptLibrary(next));
     setLibrary(next);
@@ -356,6 +375,64 @@ export function ScriptStudioPanel() {
     (activeKey ? library.drafts[activeKey] : undefined) ??
     selectedScript?.steps ??
     selectedRecipe?.steps;
+  const saveScriptSteps = (next: readonly ExtensionScriptStep[]) => {
+    if (!activeKey) {
+      return;
+    }
+    saveLibrary(
+      localScript
+        ? {
+            ...library,
+            scripts: library.scripts.map((entry) =>
+              entry.id === localScript.id ? { ...entry, steps: next } : entry,
+            ),
+          }
+        : { ...library, drafts: { ...library.drafts, [activeKey]: next } },
+    );
+  };
+  const editHistory = activeKey ? scriptHistory.get(activeKey) : undefined;
+  const commitScriptSteps = (next: readonly ExtensionScriptStep[]) => {
+    if (!activeKey || !baseSteps) {
+      return;
+    }
+    const history = editHistory ?? { undo: [], redo: [] };
+    const nextHistory: ScriptStepHistory = {
+      undo: [...history.undo, baseSteps].slice(-100),
+      redo: [],
+    };
+    saveScriptSteps(next);
+    setScriptHistory((current) => new Map(current).set(activeKey, nextHistory));
+  };
+  const undoScriptSteps = () => {
+    if (!activeKey || !baseSteps || !editHistory || editHistory.undo.length === 0) {
+      return;
+    }
+    const previous = editHistory.undo.at(-1);
+    if (!previous) {
+      return;
+    }
+    const nextHistory: ScriptStepHistory = {
+      undo: editHistory.undo.slice(0, -1),
+      redo: [...editHistory.redo, baseSteps],
+    };
+    saveScriptSteps(previous);
+    setScriptHistory((current) => new Map(current).set(activeKey, nextHistory));
+  };
+  const redoScriptSteps = () => {
+    if (!activeKey || !baseSteps || !editHistory || editHistory.redo.length === 0) {
+      return;
+    }
+    const next = editHistory.redo.at(-1);
+    if (!next) {
+      return;
+    }
+    const nextHistory: ScriptStepHistory = {
+      undo: [...editHistory.undo, baseSteps].slice(-100),
+      redo: editHistory.redo.slice(0, -1),
+    };
+    saveScriptSteps(next);
+    setScriptHistory((current) => new Map(current).set(activeKey, nextHistory));
+  };
   const projection =
     selectedItem && baseSteps
       ? projectScript({
@@ -421,7 +498,7 @@ export function ScriptStudioPanel() {
         bottomLabel={t("workspace.scripts.studio.details")}
         top={
           selectedItem ? (
-            <section className="redux-script-workbench-list">
+            <section className="redux-script-workbench-list redux-script-workbench-detail-list">
               <div className="redux-script-library-detail-heading">
                 <IconButton
                   icon="chevronLeft"
@@ -560,21 +637,11 @@ export function ScriptStudioPanel() {
             language={language}
             validObjectIds={validObjectIds}
             actionHost={actionHost}
-            onChange={(steps) => {
-              if (!activeKey) {
-                return;
-              }
-              saveLibrary(
-                localScript
-                  ? {
-                      ...library,
-                      scripts: library.scripts.map((entry) =>
-                        entry.id === localScript.id ? { ...entry, steps } : entry,
-                      ),
-                    }
-                  : { ...library, drafts: { ...library.drafts, [activeKey]: steps } },
-              );
-            }}
+            canUndo={Boolean(editHistory?.undo.length)}
+            canRedo={Boolean(editHistory?.redo.length)}
+            onUndo={undoScriptSteps}
+            onRedo={redoScriptSteps}
+            onChange={commitScriptSteps}
           />
         }
       />

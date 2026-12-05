@@ -19,6 +19,7 @@ export interface EquationEditorProps {
   inputId?: string;
   multiline?: boolean;
   placeholder?: string;
+  disabled?: boolean;
   /** Receives the textarea node for palette insertion and focus management. */
   inputRef?: (node: HTMLTextAreaElement | null) => void;
   onFocus?(): void;
@@ -40,6 +41,7 @@ export function EquationEditor({
   inputId,
   multiline = false,
   placeholder,
+  disabled = false,
   inputRef,
   onFocus,
   autoFocus = false,
@@ -102,6 +104,7 @@ export function EquationEditor({
         aria-label={ariaLabel}
         value={value}
         placeholder={placeholder}
+        disabled={disabled}
         rows={multiline ? 5 : 1}
         wrap={multiline ? "soft" : "off"}
         spellCheck={false}

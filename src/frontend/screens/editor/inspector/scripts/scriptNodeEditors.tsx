@@ -40,15 +40,50 @@ import {
   isRecord,
   assignmentTarget,
   assignmentVariable,
-  AssignmentFieldPicker,
   assignmentFieldObject,
-  assignmentReceiver,
   hasInvalidFieldReference,
 } from "./scriptEditorOperations.tsx";
+import { AssignmentTargetEditor } from "./AssignmentTargetEditor.tsx";
 import { colorHex } from "./scriptFlowNodes.tsx";
 import { ConditionEditor, NoticeEditor } from "./scriptNodeEditorFields.tsx";
 import { isObjectOperation, ObjectOperationEditor } from "./scriptObjectOperationEditor.tsx";
 
+/** Resolve a business-facing editor title for chart mutation steps. */
+function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
+  if (isNew) {
+    return "workspace.scripts.studio.editor.addTitle";
+  }
+  if (step.op === "assign") {
+    return (
+      {
+        notes: "workspace.scripts.studio.node.assignNote",
+        events: "workspace.scripts.studio.node.assignEvent",
+        lines: "workspace.scripts.studio.node.assignLine",
+        metadata: "workspace.scripts.studio.node.editMetadata",
+      } as const
+    )[assignmentFieldObject(step)];
+  }
+  if (step.op === "update" || step.op === "delete") {
+    const action = step.op === "update" ? "update" : "delete";
+    const object = step.object === "notes" ? "Note" : step.object === "events" ? "Event" : "Line";
+    return `workspace.scripts.studio.node.${action}${object}`;
+  }
+  if (step.op === "create") {
+    const object = step.object === "notes" ? "Note" : step.object === "events" ? "Event" : "Line";
+    return `workspace.scripts.studio.node.create${object}`;
+  }
+  const titleByOperation = {
+    notice: "workspace.scripts.studio.node.notice",
+    if: "workspace.scripts.studio.node.if",
+    repeat: "workspace.scripts.studio.node.repeat",
+    forEach: "workspace.scripts.studio.node.forEach",
+    define: "workspace.scripts.studio.node.defineVariable",
+    set: "workspace.scripts.studio.node.setVariable",
+    for: "workspace.scripts.studio.node.for",
+    while: "workspace.scripts.studio.node.while",
+  } as const;
+  return titleByOperation[step.op];
+}
 export function AssignmentEditor({
   step,
   readOnly,
@@ -79,7 +114,14 @@ export function AssignmentEditor({
         <span className="redux-script-form-label">
           {t("workspace.scripts.studio.assign.target" as never)}
         </span>
-        {target ? (
+        {target.kind === "member" ? (
+          <AssignmentTargetEditor
+            step={step}
+            bindings={bindings}
+            readOnly={readOnly}
+            onChange={onChange}
+          />
+        ) : target ? (
           <ExpressionComposer
             value={targetDraft}
             variable={variable}
@@ -96,23 +138,7 @@ export function AssignmentEditor({
             }
             onFocus={onExpressionFocus}
           />
-        ) : (
-          <AssignmentFieldPicker
-            step={step}
-            onChoose={(field) => {
-              const object = assignmentFieldObject(step);
-              onChange({
-                ...step,
-                target: {
-                  kind: "member",
-                  receiver: assignmentReceiver(step, object),
-                  name: field.name,
-                  ...(field.extension ? { extension: field.extension } : {}),
-                },
-              });
-            }}
-          />
-        )}
+        ) : null}
       </div>
       <div className="redux-script-form-field">
         <span className="redux-script-form-label">
@@ -136,7 +162,8 @@ export function AssignmentEditor({
             variableTypes={variableTypes}
             validObjectIds={validObjectIds}
             readOnly={readOnly}
-            allowRemove
+            compact
+            advanced
             onChange={(value) => onChange({ ...step, value })}
             expressionPath={["value"]}
             onFocus={onExpressionFocus}
@@ -146,7 +173,6 @@ export function AssignmentEditor({
     </div>
   );
 }
-
 /** Edit a named variable declaration or update without exposing JavaScript. */
 export function VariableEditor({
   step,
@@ -193,7 +219,6 @@ export function VariableEditor({
     </div>
   );
 }
-
 /** Edit the bounds and body-independent settings of a numeric for loop. */
 export function ForEditor({
   step,
@@ -272,7 +297,6 @@ export function ForEditor({
     </div>
   );
 }
-
 /** Edit the condition and finite safety limit of a while loop. */
 export function WhileEditor({
   step,
@@ -325,7 +349,6 @@ export function WhileEditor({
     </div>
   );
 }
-
 const commonCollections = (["selection", "chart"] as const).flatMap((scope) =>
   (["lines", "notes", "events"] as const).map((entity) => ({
     scope,
@@ -333,7 +356,6 @@ const commonCollections = (["selection", "chart"] as const).flatMap((scope) =>
     key: `${scope}.${entity}`,
   })),
 );
-
 /** Match plain context members without collapsing filtered or extension-backed expressions. */
 function commonCollectionKey(source: StepAssignmentValue): string {
   if (!isRecord(source) || source.kind !== "member" || source.extension !== undefined) {
@@ -353,7 +375,6 @@ function commonCollectionKey(source: StepAssignmentValue): string {
     )?.key ?? ""
   );
 }
-
 /** Render and edit the selected step's canvas card. */
 export function StepEditorSurface({
   step,
@@ -366,11 +387,13 @@ export function StepEditorSurface({
   position,
   positionReady,
   isDragging,
+  isClosing = false,
   canvasScale,
   onPositionChange,
   onDraggingChange,
   onExpressionFocus,
   onClose,
+  onCloseAnimationEnd,
   onApply,
   validateStep,
   connected = !isNew,
@@ -384,12 +407,14 @@ export function StepEditorSurface({
   position: EmbeddedEditorPosition;
   positionReady: boolean;
   isDragging: boolean;
+  isClosing?: boolean;
   targetCandidates?: readonly EntityTargetCandidate[];
   canvasScale: number;
   onPositionChange(position: EmbeddedEditorPosition): void;
   onDraggingChange(dragging: boolean): void;
   onExpressionFocus(path: ExpressionPath): void;
   onClose(): void;
+  onCloseAnimationEnd?(): void;
   onApply(step: ExtensionScriptStep): void;
   validateStep?(step: ExtensionScriptStep): boolean;
   connected?: boolean;
@@ -398,6 +423,7 @@ export function StepEditorSurface({
   const [draft, setDraft] = useState(() =>
     step.op === "if" && step.when !== undefined ? { ...step, when: undefined } : step,
   );
+  const [activeSurface, setActiveSurface] = useState<"primary" | "secondary">("primary");
   const [isEntered, setIsEntered] = useState(false);
   const expressionCloseHandlers = useRef(new Set<() => void>());
   const activeExpressionClose = useRef<(() => void) | null>(null);
@@ -432,10 +458,10 @@ export function StepEditorSurface({
     dragging: boolean;
     currentX: number;
     currentY: number;
+    scale: number;
     frame: number | null;
   } | null>(null);
   const loopCollection = draft.op === "forEach" ? commonCollectionKey(draft.source) : "";
-  const loopCollectionOption = commonCollections.find(({ key }) => key === loopCollection);
   useEffect(() => {
     if (!positionReady) {
       return;
@@ -443,21 +469,44 @@ export function StepEditorSurface({
     const frame = window.requestAnimationFrame(() => setIsEntered(true));
     return () => window.cancelAnimationFrame(frame);
   }, [positionReady]);
+  useEffect(() => {
+    if (!isClosing) {
+      return;
+    }
+    for (const close of expressionCloseHandlers.current) {
+      close();
+    }
+  }, [isClosing]);
   const beginPanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || target.closest("button, input, select, textarea, a")) {
       return;
     }
+    const surface = event.currentTarget.closest<HTMLElement>(".redux-script-flow-canvas-surface");
+    const renderedScale =
+      surface && surface.offsetWidth > 0
+        ? surface.getBoundingClientRect().width / surface.offsetWidth
+        : canvasScale;
+    const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
+    const panel = event.currentTarget.closest<HTMLElement>("[data-editor-card='true']");
+    const surfaceRect = surface?.getBoundingClientRect();
+    const panelRect = panel?.getBoundingClientRect();
+    const originX =
+      surfaceRect && panelRect ? (panelRect.left - surfaceRect.left) / safeScale : position.x;
+    const originY =
+      surfaceRect && panelRect ? (panelRect.top - surfaceRect.top) / safeScale : position.y;
+    onDraggingChange(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     panelGesture.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originX: position.x,
-      originY: position.y,
+      originX,
+      originY,
       dragging: false,
-      currentX: position.x,
-      currentY: position.y,
+      currentX: originX,
+      currentY: originY,
+      scale: safeScale,
       frame: null,
     };
   };
@@ -473,11 +522,9 @@ export function StepEditorSurface({
     }
     if (!gesture.dragging) {
       gesture.dragging = true;
-      onDraggingChange(true);
     }
-    const scale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;
-    gesture.currentX = gesture.originX + dx / scale;
-    gesture.currentY = gesture.originY + dy / scale;
+    gesture.currentX = gesture.originX + dx / gesture.scale;
+    gesture.currentY = gesture.originY + dy / gesture.scale;
     if (gesture.frame === null) {
       gesture.frame = window.requestAnimationFrame(() => {
         const current = panelGesture.current;
@@ -508,8 +555,8 @@ export function StepEditorSurface({
         y: gesture.currentY,
         detached: true,
       });
-      onDraggingChange(false);
     }
+    onDraggingChange(false);
     panelGesture.current = null;
   };
   const cancelPanelDrag = (event: ReactPointerEvent<HTMLElement>) => {
@@ -518,7 +565,7 @@ export function StepEditorSurface({
     if (gesture?.frame !== null && gesture?.frame !== undefined) {
       window.cancelAnimationFrame(gesture.frame);
     }
-    if (gesture?.dragging) {
+    if (gesture) {
       onDraggingChange(false);
     }
     panelGesture.current = null;
@@ -528,23 +575,31 @@ export function StepEditorSurface({
   const draftCompilerInvalid = validateStep !== undefined && !validateStep(draft);
   const draftScopeInvalid = false;
   const draftHasEmptyExpression = hasEmptyExpression(draft);
-  const headerTitle = t(
-    (isNew
-      ? "workspace.scripts.studio.editor.addTitle"
-      : "workspace.scripts.studio.editor.editTitle") as never,
-  );
+  const headerTitle = t(editorTitleKey(draft, isNew) as never);
   return (
     <section
-      className={`redux-script-editor-card${connected ? " is-connected" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}`}
+      className={`redux-script-floating-window redux-script-editor-card${connected ? " is-connected" : ""}${activeSurface === "primary" ? " is-active-surface" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}${isClosing ? " is-closing" : ""}`}
       data-editor-card="true"
       data-control-popup-boundary="escape"
       data-control-popup-stack="above-sidebar"
-      style={{ left: position.x, top: position.y }}
+      style={{
+        left: position.x,
+        top: position.y,
+      }}
       aria-label={t("workspace.scripts.studio.editor.ariaLabel" as never)}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        setActiveSurface("primary");
+        event.stopPropagation();
+      }}
+      onFocusCapture={() => setActiveSurface("primary")}
       onPointerMove={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}
       onPointerCancel={cancelPanelDrag}
+      onAnimationEnd={(event) => {
+        if (event.animationName === "redux-script-floating-window-exit") {
+          onCloseAnimationEnd?.();
+        }
+      }}
       onWheelCapture={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
@@ -555,7 +610,12 @@ export function StepEditorSurface({
       }}
     >
       <ExpressionEditorOwnerContext.Provider
-        value={{ registerClose: registerExpressionClose, activate: activateExpression }}
+        value={{
+          registerClose: registerExpressionClose,
+          activate: activateExpression,
+          activeSurface,
+          setActiveSurface,
+        }}
       >
         <div
           className="redux-script-editor-card-header"
@@ -668,11 +728,6 @@ export function StepEditorSurface({
                         </option>
                       ))}
                     </Select>
-                    <span className="redux-script-for-each-source-summary" translate="no">
-                      {loopCollectionOption
-                        ? `${t(`workspace.scripts.studio.condition.source.${loopCollectionOption.scope}`)} · ${t(`workspace.scripts.studio.entity.${loopCollectionOption.entity}`)}`
-                        : t("workspace.scripts.studio.expression.customCollection" as never)}
-                    </span>
                   </div>
                 </div>
               </div>

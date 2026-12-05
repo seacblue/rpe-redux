@@ -560,7 +560,7 @@ export function ExpressionTree({
           onSelect={onSelect}
           className="is-expression-root"
           interactive={false}
-          showSelected
+          showSelected={!isDirectlySelectableExpression(value)}
         >
           <ExpressionTreeNode
             value={value}

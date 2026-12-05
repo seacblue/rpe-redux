@@ -63,6 +63,16 @@
   padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
 }
 
+.redux-script-inspector-split .redux-script-workbench-detail-list {
+  overflow: hidden;
+  padding-inline-end: 0;
+}
+
+.redux-script-workbench-detail-list .redux-script-library-detail-heading {
+  position: static;
+  flex: none;
+}
+
 .redux-script-workbench-items.line-tree {
   flex: 1 1 0;
   max-height: none;
@@ -128,14 +138,6 @@
   height: max-content;
   padding: 0;
   transform-origin: top left;
-}
-
-/* Opening a node may also fit the node and card into the viewport. The state
- * class limits this transition to that reveal; normal pan and wheel zoom stay
- * direct so pointer tracking never feels delayed. */
-.redux-script-flow-canvas-surface.is-reveal-animating {
-  transition: transform var(--design-dur-enter) var(--design-ease-move);
-  will-change: transform;
 }
 
 .redux-script-connector-layer {

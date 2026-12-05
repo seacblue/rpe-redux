@@ -450,16 +450,17 @@ export function ExpressionInspector({
       receiverObject === "metadata"
         ? []
         : registeredFields.filter((field) => field.object === receiverObject);
-    const fieldOptions = receiverIsArray
-      ? []
-      : isContextReceiver
-        ? contextProperties
-        : [
-            ...builtInFields,
-            ...memberFields
-              .filter((field) => mode !== "target" || field.writable !== false || field.write)
-              .map((field) => field.name),
-          ];
+    const fieldOptions =
+      receiverIsArray && mode !== "target"
+        ? []
+        : isContextReceiver
+          ? contextProperties
+          : [
+              ...builtInFields,
+              ...memberFields
+                .filter((field) => mode !== "target" || field.writable !== false || field.write)
+                .map((field) => field.name),
+            ];
     const currentName = String(value.name ?? fieldOptions[0] ?? "");
     const selectedField = memberFields.find((field) => field.name === currentName);
     const isInvalidTarget =

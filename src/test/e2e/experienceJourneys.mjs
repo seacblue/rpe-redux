@@ -609,7 +609,7 @@ export async function experienceScriptWorkbench(runner) {
   await clickWorkbenchControl(
     runner,
     "[data-script-apply-action]",
-    `Boolean(document.querySelector('${palette} .redux-script-library-toolbar > button:not([disabled])'))`,
+    `!document.querySelector('[data-editor-card]') && Boolean(document.querySelector('${palette} [data-script-action="move"]'))`,
     "the drafted movement was not applied",
   );
   await clickSelector(

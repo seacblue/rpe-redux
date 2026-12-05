@@ -519,6 +519,18 @@ export function assignmentVariable(step: AssignStep): Variable {
     if (receiver.object === "notes") {
       return "note";
     }
+    if (receiver.kind === "identifier" || receiver.kind === "variable") {
+      const binding = String(receiver.name ?? "");
+      if (binding === "line") {
+        return "line";
+      }
+      if (binding === "event") {
+        return "event";
+      }
+      if (binding === "note") {
+        return "note";
+      }
+    }
   }
   const receiverType = inferStepValueType(receiver);
   if (isArrayStepValueType(receiverType) && stepArrayElement(receiverType) === "events") {
@@ -530,6 +542,13 @@ export function assignmentVariable(step: AssignStep): Variable {
 export type EditableAssignmentField = {
   readonly name: string;
   readonly extension?: ExpressionRegistrationRef;
+};
+
+/** One safe receiver choice exposed by the compact assignment target editor. */
+export type AssignmentTargetSource = {
+  readonly key: string;
+  readonly object: FieldObject;
+  readonly receiver: StepAssignmentValue;
 };
 
 export function fieldObjectFromValue(value: unknown): FieldObject | null {
@@ -551,8 +570,10 @@ export function fieldObjectFromValue(value: unknown): FieldObject | null {
 export function assignmentFieldObject(step: AssignStep): FieldObject {
   const target = assignmentTarget(step);
   const receiver = target?.receiver;
+  const variable = assignmentVariable(step);
   return (
-    fieldObjectFromValue(receiver) ?? (assignmentVariable(step) === "event" ? "events" : "notes")
+    fieldObjectFromValue(receiver) ??
+    (variable === "line" ? "lines" : variable === "event" ? "events" : "notes")
   );
 }
 
@@ -572,20 +593,66 @@ export function assignmentReceiver(step: AssignStep, object: FieldObject): StepA
   };
 }
 
-export function AssignmentFieldPicker({
-  step,
-  onChoose,
-}: {
-  step: AssignStep;
-  onChoose(field: EditableAssignmentField): void;
-}) {
-  const { t, tRaw } = useTranslation();
+/** Return the receiver choices that can be represented by the compact target selector. */
+export function assignmentTargetSources(
+  step: AssignStep,
+  bindings: readonly BindingInfo[],
+): readonly AssignmentTargetSource[] {
+  const receiver = assignmentTarget(step).receiver;
   const object = assignmentFieldObject(step);
-  const registered = useSyncExternalStore(
-    expressionRegistry.subscribe,
-    expressionRegistry.snapshot,
-    expressionRegistry.snapshot,
-  );
+  if (isRecord(receiver) && (receiver.kind === "identifier" || receiver.kind === "variable")) {
+    const currentReceiver =
+      receiver.kind === "variable"
+        ? { kind: "variable" as const, name: String(receiver.name ?? "") }
+        : { kind: "identifier" as const, name: String(receiver.name ?? "") };
+    const receiverObject =
+      bindings.find((binding) => binding.name === currentReceiver.name)?.object ??
+      (object === "metadata" ? "notes" : object);
+    const sources: AssignmentTargetSource[] = Array.from(
+      new Map(
+        bindings.map((binding) => [
+          `binding:${binding.name}:${binding.object}`,
+          {
+            key: `binding:${binding.name}:${binding.object}`,
+            object: binding.object,
+            receiver: { kind: "identifier" as const, name: binding.name },
+          },
+        ]),
+      ).values(),
+    );
+    if (
+      !sources.some((source) => source.key === `binding:${currentReceiver.name}:${receiverObject}`)
+    ) {
+      sources.unshift({
+        key: `binding:${currentReceiver.name}:${receiverObject}`,
+        object: receiverObject,
+        receiver: currentReceiver,
+      });
+    }
+    return sources;
+  }
+  if (
+    isRecord(receiver) &&
+    receiver.kind === "member" &&
+    isRecord(receiver.receiver) &&
+    (receiver.receiver.kind === "selection" || receiver.receiver.kind === "chart") &&
+    (receiver.name === "lines" || receiver.name === "notes" || receiver.name === "events")
+  ) {
+    return (["lines", "notes", "events"] as const).map((candidate) => ({
+      key: candidate,
+      object: candidate,
+      receiver: { ...receiver, name: candidate },
+    }));
+  }
+  return [{ key: object, object, receiver }];
+}
+
+/** Return built-in and registered writable fields for one assignment object family. */
+export function editableAssignmentFields(
+  step: AssignStep,
+  object: FieldObject = assignmentFieldObject(step),
+): readonly EditableAssignmentField[] {
+  const registered = expressionRegistry.snapshot().fields;
   const builtInFields =
     object === "metadata"
       ? metadataFields
@@ -594,9 +661,9 @@ export function AssignmentFieldPicker({
         : object === "events"
           ? eventFields
           : lineFields;
-  const fields: readonly EditableAssignmentField[] = [
+  return [
     ...builtInFields.map((name) => ({ name })),
-    ...registered.fields
+    ...registered
       .filter(
         (field) =>
           object !== "metadata" &&
@@ -606,6 +673,23 @@ export function AssignmentFieldPicker({
       )
       .map((field) => ({ name: field.name, extension: field.ref })),
   ];
+}
+
+export function AssignmentFieldPicker({
+  step,
+  onChoose,
+}: {
+  step: AssignStep;
+  onChoose(field: EditableAssignmentField): void;
+}) {
+  const { t, tRaw } = useTranslation();
+  const object = assignmentFieldObject(step);
+  useSyncExternalStore(
+    expressionRegistry.subscribe,
+    expressionRegistry.snapshot,
+    expressionRegistry.snapshot,
+  );
+  const fields = editableAssignmentFields(step, object);
   const entityKey =
     object === "metadata"
       ? "workspace.scripts.studio.expression.metadata"
