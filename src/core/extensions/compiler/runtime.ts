@@ -762,9 +762,7 @@ class Machine {
           return undefined;
         }
         const ids = idsOf(this.state.chart, target.object);
-        return context === "chart"
-          ? ids
-          : ids.filter((id) => this.state.currentObjectIds.has(id));
+        return context === "chart" ? ids : ids.filter((id) => this.state.currentObjectIds.has(id));
       }
       case "objectField": {
         const object = target.object;
@@ -799,7 +797,7 @@ class Machine {
 
   /** Find the detached record behind an opaque UUID without exposing it to scripts. */
   private recordsForId(id: ChartObjectId): Record<string, unknown>[] {
-    return (['lines', 'notes', 'events'] as const).flatMap((object) => {
+    return (["lines", "notes", "events"] as const).flatMap((object) => {
       const record = recordOfId(this.state.chart, object, id);
       return record === undefined ? [] : [record];
     });
@@ -915,18 +913,20 @@ class Machine {
       }
       return [];
     });
-    const located: (LocatedRecord & { readonly field: string })[] = records.map(({ record, id }) => {
-      const object = member.kind === "objectField" ? member.object : this.objectOfRecord(record);
-      if (!object) {
-        throw new RuntimeRefusal("Assignment target names no chart object");
-      }
-      return {
-        object,
-        record,
-        field: member.kind === "objectField" ? member.hostKey : member.name,
-        id,
-      };
-    });
+    const located: (LocatedRecord & { readonly field: string })[] = records.map(
+      ({ record, id }) => {
+        const object = member.kind === "objectField" ? member.object : this.objectOfRecord(record);
+        if (!object) {
+          throw new RuntimeRefusal("Assignment target names no chart object");
+        }
+        return {
+          object,
+          record,
+          field: member.kind === "objectField" ? member.hostKey : member.name,
+          id,
+        };
+      },
+    );
     if (located.length === 0) {
       throw new RuntimeRefusal("Assignment target did not address any chart object");
     }

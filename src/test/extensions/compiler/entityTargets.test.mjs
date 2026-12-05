@@ -13,9 +13,15 @@ const record = {
 };
 
 test("note CRUD candidates contain only visible NoteId bindings", () => {
-  assert.deepEqual(entityTargetCandidates(record, "note").map((item) => item.name), ["note"]);
+  assert.deepEqual(
+    entityTargetCandidates(record, "note").map((item) => item.name),
+    ["note"],
+  );
 });
 
 test("event CRUD candidates do not include note ids or plain strings", () => {
-  assert.deepEqual(entityTargetCandidates(record, "event").map((item) => item.name), ["event"]);
+  assert.deepEqual(
+    entityTargetCandidates(record, "event").map((item) => item.name),
+    ["event"],
+  );
 });

@@ -59,13 +59,7 @@ export interface ErrorType {
 }
 
 /** The complete type algebra. */
-export type Type =
-  | PrimitiveType
-  | ArrayType
-  | EntityIdType
-  | ObjectType
-  | UnknownType
-  | ErrorType;
+export type Type = PrimitiveType | ArrayType | EntityIdType | ObjectType | UnknownType | ErrorType;
 
 /** An object that can appear as an array element. */
 export type ChartObjectName = "lines" | "notes" | "events";
@@ -137,7 +131,9 @@ export function isPrimitive(type: Type, name: PrimitiveName): boolean {
 /** Return whether `type` is an array whose elements are UUIDs of `name`. */
 export function isChartObjectArray(type: Type, name: ChartObjectName): boolean {
   const entity = name === "lines" ? "line" : name === "notes" ? "note" : "event";
-  return type.kind === "array" && type.element.kind === "entityId" && type.element.entity === entity;
+  return (
+    type.kind === "array" && type.element.kind === "entityId" && type.element.entity === entity
+  );
 }
 
 /**
