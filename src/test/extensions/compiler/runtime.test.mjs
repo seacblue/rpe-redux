@@ -43,6 +43,15 @@ const text = (value, start = 0) => ({
   range: at(start),
 });
 
+/** A typed chart-object id literal. */
+const entityId = (entity, value, start = 0) => ({
+  kind: "literal",
+  literalKind: "entityId",
+  entity,
+  value,
+  range: at(start),
+});
+
 /** A beat literal, spelled as its integer triple. */
 const beat = (whole, numerator, denominator, start = 0) => ({
   kind: "literal",
@@ -644,7 +653,7 @@ test("a created object's id is a handle the program can patch and delete", () =>
         object: "notes",
         binding: "handle",
         fields: [
-          { field: "lineId", value: text(lineId), range: at(0) },
+          { field: "lineId", value: entityId("line", lineId), range: at(0) },
           { field: "type", value: number(1), range: at(0) },
           { field: "startTime", value: beat(0, 0, 1), range: at(0) },
           { field: "endTime", value: beat(0, 0, 1), range: at(0) },
