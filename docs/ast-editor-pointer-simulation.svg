@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760">
+  <rect width="1200" height="760" fill="#17191d"/>
+  <rect x="42" y="34" width="1116" height="692" rx="18" fill="#242831" stroke="#424957"/>
+  <text x="78" y="86" fill="#f2f4f7" font-family="Arial, sans-serif" font-size="27" font-weight="700">AST Block Editor · pointer interaction simulation</text>
+  <text x="78" y="119" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="16">Current state: dragging left operand toward the right operand slot</text>
+  <rect x="78" y="154" width="1044" height="150" rx="14" fill="#1c1f25" stroke="#586273"/>
+  <text x="104" y="190" fill="#8e99aa" font-family="Arial, sans-serif" font-size="14">BINARY · ADD</text>
+  <text x="104" y="246" fill="#f2f4f7" font-family="Arial, sans-serif" font-size="34">(</text>
+  <rect x="134" y="210" width="150" height="58" rx="9" fill="#303947" stroke="#78a9ff" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="171" y="247" fill="#dce8ff" font-family="Arial, sans-serif" font-size="26">x</text>
+  <text x="308" y="248" fill="#8e99aa" font-family="Arial, sans-serif" font-size="29">+</text>
+  <rect x="352" y="210" width="190" height="58" rx="9" fill="#332b25" stroke="#ffbd72" stroke-width="3"/>
+  <text x="382" y="246" fill="#ffd9a6" font-family="Arial, sans-serif" font-size="20">放到这里</text>
+  <text x="566" y="246" fill="#f2f4f7" font-family="Arial, sans-serif" font-size="34">)</text>
+  <text x="104" y="286" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="15">拖动预览：目标槽位已有 y · 松开后将出现“替换 / 交换 / 取消”确认</text>
+  <path d="M 265 180 C 310 133, 401 134, 445 184" fill="none" stroke="#78a9ff" stroke-width="3" stroke-dasharray="8 7"/>
+  <circle cx="265" cy="180" r="7" fill="#78a9ff"/>
+  <circle cx="445" cy="184" r="7" fill="#ffbd72"/>
+  <rect x="78" y="342" width="500" height="314" rx="14" fill="#1c1f25" stroke="#424957"/>
+  <text x="106" y="385" fill="#f2f4f7" font-family="Arial, sans-serif" font-size="21" font-weight="700">事件分离</text>
+  <circle cx="116" cy="428" r="8" fill="#78a9ff"/><text x="140" y="434" fill="#dce8ff" font-family="Arial, sans-serif" font-size="17">按下 + 移动 &lt; 6px</text><text x="140" y="458" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="14">保持点击候选，不启动拖拽</text>
+  <circle cx="116" cy="500" r="8" fill="#ffbd72"/><text x="140" y="506" fill="#ffd9a6" font-family="Arial, sans-serif" font-size="17">移动 ≥ 6px</text><text x="140" y="530" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="14">进入拖拽会话，显示目标槽位</text>
+  <circle cx="116" cy="572" r="8" fill="#9de6b1"/><text x="140" y="578" fill="#c8f4d2" font-family="Arial, sans-serif" font-size="17">松开</text><text x="140" y="602" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="14">提交重组，并吞掉后续 click</text>
+  <rect x="612" y="342" width="510" height="314" rx="14" fill="#1c1f25" stroke="#424957"/>
+  <text x="640" y="385" fill="#f2f4f7" font-family="Arial, sans-serif" font-size="21" font-weight="700">手机操作路径</text>
+  <text x="640" y="431" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="17">1  点击 x：只选中 x</text>
+  <text x="640" y="473" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="17">2  长按并移动：进入拖拽</text>
+  <text x="640" y="515" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="17">3  移到右槽位：显示替换/交换</text>
+  <text x="640" y="557" fill="#aeb7c5" font-family="Arial, sans-serif" font-size="17">4  松开：确认后才修改 AST</text>
+  <rect x="640" y="594" width="416" height="34" rx="8" fill="#26352d" stroke="#4f9b67"/>
+  <text x="660" y="617" fill="#b9edc5" font-family="Arial, sans-serif" font-size="14">点击和拖拽不会互相误触</text>
+</svg>

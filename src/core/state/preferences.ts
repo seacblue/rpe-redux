@@ -51,6 +51,8 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   language: "language",
   /** Toolbar judge-line selection mode and folder disclosure state. */
   lineSelection: "lineSelection",
+  /** Locally saved script-workbench block drafts and folder disclosure state. */
+  scriptStudio: "scriptStudio",
   /** Workspace sampler grid, angle step, and XY binding. */
   sampler: "sampler",
   /** Home-screen presentation choices, such as the chart library view. */

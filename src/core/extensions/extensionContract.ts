@@ -22,6 +22,7 @@ import type {
   ExtensionServiceDefinition,
   ExtensionServiceInfo,
 } from "./serviceRegistry.ts";
+import type { ExpressionRegistration } from "./expressionRegistry.ts";
 
 /** Where the host found this package. A host fact, never a manifest field. */
 export type ExtensionSource =
@@ -190,6 +191,10 @@ export interface ExtensionHostContext {
   };
   readonly scripts: {
     register(definition: ExtensionScriptDefinition): ExtensionDisposer;
+  };
+  readonly expressions: {
+    /** Register Extension-owned fields, methods, and inline variables. */
+    register(definition: ExpressionRegistration): ExtensionDisposer;
   };
   readonly settings: ExtensionKeyValueStore;
   readonly storage: ExtensionJsonStore;

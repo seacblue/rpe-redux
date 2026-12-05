@@ -1,0 +1,514 @@
+/*
+ * Script flow graph presentation.
+ *
+ * This module owns step lists, nested scopes, node summaries, insertion slots,
+ * and drag visuals. The editor card is deliberately kept separate.
+ */
+
+.redux-script-block-list,
+.redux-script-step-list {
+  display: grid;
+  align-content: start;
+  width: max-content;
+  max-width: min(100%, 48rem);
+  min-width: 0;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.redux-script-block-list:not(.is-nested) {
+  min-width: 16rem;
+}
+
+.redux-script-block-row,
+.redux-script-step-container,
+.redux-script-scope {
+  position: relative;
+  z-index: 1;
+  width: max-content;
+  max-width: min(100%, 48rem);
+  min-width: 0;
+}
+
+.redux-script-step-container {
+  display: grid;
+  gap: 0;
+}
+
+.redux-script-step-container > .redux-script-block-row {
+  width: fit-content;
+}
+
+.redux-script-scope-header-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.redux-script-scope-header-row::before {
+  position: absolute;
+  z-index: 0;
+  inset-block-start: 0;
+  inset-inline-start: calc(var(--control-height-compact) * -1);
+  width: var(--control-height-compact);
+  height: 100%;
+  pointer-events: auto;
+  content: "";
+}
+
+.redux-script-scope-header-row > .redux-script-block-control {
+  flex: 0 1 auto;
+}
+
+.redux-script-scope-disclosure {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: calc(var(--control-height-compact) * -1);
+  inset-block-start: 50%;
+  width: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(var(--space-1));
+  transition:
+    opacity var(--design-dur-tint) var(--design-ease-move),
+    transform var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-script-scope-header-row:hover > .redux-script-scope-disclosure,
+.redux-script-scope-header-row:focus-within > .redux-script-scope-disclosure {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.redux-script-scope-disclosure:hover:not(:disabled),
+.redux-script-scope-disclosure:focus-visible {
+  border-radius: var(--radius-control);
+  background: var(--design-fill-hover);
+  color: var(--foreground);
+}
+
+.redux-script-scope-disclosure:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+}
+
+.redux-script-branch {
+  position: relative;
+  display: contents;
+}
+
+.redux-script-branch-body {
+  position: relative;
+  margin-inline-start: var(--space-4);
+}
+
+.redux-script-branch-content {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.redux-script-step-children {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  margin-inline-start: var(--space-4);
+}
+
+// Scope bodies remain mounted while folding so the height can animate instead
+// of disappearing on the same render as the disclosure state changes.
+.redux-script-collapsible-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: visible;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--design-dur-tint) var(--design-ease-move),
+    opacity var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-script-collapsible-body.is-collapsed {
+  overflow: hidden;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.redux-script-collapsible-body > .redux-script-step-list,
+.redux-script-collapsible-body > .redux-script-branch-content {
+  min-height: 0;
+  overflow: visible;
+}
+
+.redux-script-collapsible-body.is-collapsed > .redux-script-step-list,
+.redux-script-collapsible-body.is-collapsed > .redux-script-branch-content {
+  overflow: hidden;
+}
+
+// Connector spans are rendered by each step so the tree geometry is explicit
+// in the DOM. The middle of the vertical stroke is deliberately open where
+// the horizontal branch enters the step.
+.redux-script-step-children > .redux-script-step-list > .redux-script-block-row,
+.redux-script-step-children > .redux-script-step-list > .redux-script-step-container {
+  display: block;
+  position: relative;
+}
+
+.redux-script-tree-connector {
+  position: absolute;
+  inset-inline-start: calc(var(--space-4) / -2);
+  width: calc(var(--space-4) / 2);
+  box-sizing: border-box;
+  border-inline-start: 1px solid var(--edge-divider);
+  pointer-events: none;
+}
+
+.redux-script-tree-connector-top {
+  inset-block-start: 0;
+  height: 50%;
+  border-inline-start: 1px solid var(--edge-divider);
+  border-block-end: 1px solid var(--edge-divider);
+  border-end-start-radius: var(--radius-control);
+}
+
+.redux-script-tree-connector-bottom {
+  inset-block-start: 50%;
+  height: 50%;
+  border-block-start: 1px solid var(--edge-divider);
+  border-start-start-radius: var(--radius-control);
+}
+
+// Empty body rows must win over the generic nested-row display rule so their
+// copy is centered inside the same row geometry as a real step.
+.redux-script-step-children > .redux-script-step-list > .redux-script-empty-body-row,
+.redux-script-empty-body-row {
+  display: flex;
+  position: relative;
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  width: fit-content;
+  max-width: min(100%, 48rem);
+  align-items: center;
+}
+
+// A scope's lower connector starts at the header center and continues beside
+// the whole nested body, so the next sibling remains connected after a scope.
+.redux-script-step-container > .redux-script-tree-connector-top {
+  height: calc(var(--control-height) / 2);
+}
+
+.redux-script-step-container > .redux-script-tree-connector-bottom {
+  inset-block-start: calc(var(--control-height) / 2);
+  height: calc(100% - (var(--control-height) / 2));
+}
+
+// Step surfaces use the same four groups as the action library. The connector
+// rail stays neutral so category colour belongs to the step itself, not the
+// line running beside the nested list.
+.redux-script-block-row.is-category-flow,
+.redux-script-step-container.is-category-flow,
+.redux-script-empty-body-hint.is-category-flow {
+  --redux-script-step-border-color: var(--accent);
+}
+
+.redux-script-block-row.is-category-objects,
+.redux-script-step-container.is-category-objects,
+.redux-script-empty-body-hint.is-category-objects {
+  --redux-script-step-border-color: var(--playing-indicator);
+}
+
+.redux-script-block-row.is-category-data,
+.redux-script-step-container.is-category-data,
+.redux-script-empty-body-hint.is-category-data {
+  --redux-script-step-border-color: var(--warning);
+}
+
+.redux-script-block-row.is-category-advanced,
+.redux-script-step-container.is-category-advanced,
+.redux-script-empty-body-hint.is-category-advanced {
+  --redux-script-step-border-color: var(--canvas-event-shader-fill);
+}
+
+.redux-script-scope-header,
+.redux-script-block,
+.redux-script-block-control,
+.redux-script-step-surface,
+.redux-script-flow-node {
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: var(--radius-control);
+}
+
+.redux-script-block,
+.redux-script-block-control {
+  width: fit-content;
+  max-width: min(100%, 38rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.redux-script-step-surface,
+.redux-script-flow-node {
+  display: inline-flex;
+  align-items: baseline;
+  width: fit-content;
+  max-width: min(100%, 38rem);
+  min-height: var(--control-height);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--edge-control);
+  border-inline-start: 2px solid var(--redux-script-step-border-color, var(--edge-control));
+  background: var(--surface-raised);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-label);
+  font-weight: 500;
+  line-height: var(--line-body);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition:
+    border-color var(--design-dur-tint) ease,
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.redux-script-step-surface:hover:not(:disabled),
+.redux-script-step-surface:focus-visible,
+.redux-script-step-surface.is-selected,
+.redux-script-flow-node:hover:not(:disabled),
+.redux-script-flow-node:focus-visible,
+.redux-script-flow-node.is-selected {
+  border-color: var(--accent);
+  border-inline-start-color: var(--redux-script-step-border-color, var(--accent));
+  background: var(--surface-hover);
+}
+
+.redux-script-step-surface:focus-visible,
+.redux-script-flow-node:focus-visible {
+  .focus-ring(1px);
+}
+
+.redux-script-flow-node > span,
+.redux-script-flow-node > strong,
+.redux-script-flow-node > code,
+.redux-script-step-surface > span,
+.redux-script-step-surface > strong,
+.redux-script-step-surface > code {
+  min-width: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-synthesis: none;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.redux-script-flow-node strong {
+  color: var(--foreground);
+  font-weight: inherit;
+}
+
+.redux-script-flow-node code,
+.redux-script-code-label,
+.redux-script-syntax,
+.redux-script-summary-muted {
+  color: var(--foreground-muted);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.redux-script-summary-muted {
+  color: var(--foreground-muted);
+}
+
+.redux-script-summary-group {
+  display: inline;
+  min-width: 0;
+  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  word-spacing: var(--space-1);
+}
+
+.redux-script-summary-group > *,
+.redux-script-summary-group code {
+  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.redux-script-create-summary {
+  color: var(--foreground);
+  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.redux-script-create-summary > * {
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.redux-script-token-object,
+.redux-script-token-field,
+.redux-script-semantic-target {
+  color: var(--warning);
+}
+
+// Built-in references and inline chart variables use the Tokyo Night foreground.
+.redux-script-token-parameter,
+.redux-script-token-inline-variable {
+  color: var(--foreground);
+}
+
+.redux-script-token-binding,
+.redux-script-token-variable {
+  color: var(--accent);
+}
+
+.redux-script-create-summary .redux-script-token-binding {
+  color: var(--accent);
+}
+
+// Chart context roots are constants, kept darker than editable field names.
+.redux-script-token-constant {
+  color: color-mix(in srgb, var(--warning) 78%, var(--surface-sunken));
+}
+
+.redux-script-token-plain {
+  color: var(--foreground-muted);
+}
+
+.redux-script-token-function {
+  color: var(--success);
+}
+
+.redux-script-token-literal,
+.redux-script-token-number,
+.redux-script-token-string,
+.redux-script-flow-node code.redux-script-token-literal,
+.redux-script-flow-node .redux-script-code-label .redux-script-token-plain {
+  color: color-mix(in srgb, var(--warning) 78%, var(--surface-sunken));
+}
+
+.redux-script-token-operator,
+.redux-script-token-punctuation {
+  color: var(--foreground-muted);
+}
+
+.redux-script-color-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-color-preview {
+  width: var(--space-3);
+  height: var(--space-3);
+  border: 1px solid var(--edge-control);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.redux-script-insertion-slot {
+  position: relative;
+  min-height: 0;
+  border-radius: var(--radius-control);
+  transition:
+    min-height var(--design-dur-tint) ease,
+    background-color var(--design-dur-tint) ease;
+}
+
+.redux-script-insertion-slot.is-drag-target,
+.redux-script-insertion-slot.is-over,
+.redux-script-insertion-slot.is-active {
+  min-height: 0;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.redux-script-insertion-slot.is-drag-target {
+  background: transparent;
+}
+
+.redux-script-insertion-slot.is-drag-target::before {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  display: block;
+  border-block-start: 1px solid var(--accent);
+  content: "";
+}
+
+.redux-script-insertion-slot[data-script-drop-end="true"] {
+  display: none;
+}
+
+.redux-script-insertion-slot[data-script-drop-end="true"].is-drag-target {
+  display: block;
+}
+
+.redux-script-empty-body-hint,
+.redux-script-scope-end-marker {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-script-empty-body-hint {
+  box-sizing: border-box;
+  padding-block: 0;
+  padding-inline-start: var(--space-2);
+  line-height: var(--line-body);
+}
+
+// Remove the source row while the moving preview follows the pointer. Drop
+// intent is carried by the pointer target and accent line, so no empty row is
+// reserved between the real Steps for the ghost.
+.redux-script-block-row.is-dragging,
+.redux-script-step-container.is-dragging {
+  display: none;
+}
+
+.redux-script-drag-overlay {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: var(--z-floating);
+  pointer-events: none;
+}
+
+.redux-script-drag-ghost {
+  opacity: 0.55;
+  transform-origin: top left;
+}
+
+.redux-script-block-row.is-drag-flip-initial,
+.redux-script-step-container.is-drag-flip-initial {
+  transform: translate3d(var(--redux-script-drag-flip-x), var(--redux-script-drag-flip-y), 0);
+}
+
+.redux-script-block-row.is-drag-flip-settling,
+.redux-script-step-container.is-drag-flip-settling {
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--design-dur-overlay) var(--design-ease-move);
+}

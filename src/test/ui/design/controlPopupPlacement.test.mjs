@@ -169,6 +169,39 @@ test("a dialog clamps both edges and keeps the origin inside the panel", () => {
   assert.equal(style["--control-origin-x"], "292px");
 });
 
+test("a bounded popup stays inside its owning surface", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 560, top: 150, bottom: 180, width: 40 },
+    panelWidth: 300,
+    panelHeight: 400,
+    boundary: { left: 100, top: 50, width: 500, height: 300 },
+    viewport,
+    clampHeight: true,
+    placement: "below",
+  });
+
+  assert.equal(style.position, "absolute");
+  assert.equal(style.left, 194);
+  assert.equal(style.top, 133);
+  assert.equal(style.maxHeight, 162);
+  assert.equal(style["--control-origin-x"], "286px");
+});
+
+test("an overflowing popup keeps the anchor's left edge", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 480, top: 150, bottom: 180, width: 80 },
+    panelWidth: 600,
+    panelHeight: 100,
+    boundary: { left: 100, top: 50, width: 500, height: 300 },
+    viewport,
+    placement: "below",
+    clampHorizontal: false,
+  });
+
+  assert.equal(style.left, 380);
+  assert.equal(style.top, 133);
+});
+
 test("flipAboveInset preserves the colour panel's raw top comparison", () => {
   const dialog = { left: 100, top: 50, width: 600, height: 400 };
   const anchor = { left: 200, top: 255, bottom: 480, width: 40 };

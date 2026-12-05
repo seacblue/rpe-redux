@@ -27,6 +27,7 @@ import {
   manifestDescription,
   resolveGitHubExtension,
   resolveLocalExtension,
+  resolveLocalExtensionFile,
   type ResolvedExtensionPackage,
 } from "../../../platform/extensionInstaller.ts";
 import { requestConfirm } from "../../../overlays/modals/prompts.ts";
@@ -52,6 +53,8 @@ export interface ExtensionInstallDialogProps {
   initialSource?: string;
   /** A local folder or ZIP to review immediately, used by a package drop or ZIP picker. */
   initialLocalPath?: string;
+  /** A browser-selected ZIP to review immediately. */
+  initialLocalFile?: File;
   /** Catalog author shown when the manifest omits one. */
   fallbackAuthor?: string;
   /** Catalog description shown when the manifest omits one. */
@@ -69,6 +72,7 @@ export interface ExtensionInstallDialogProps {
 export function ExtensionInstallDialog({
   initialSource = "",
   initialLocalPath,
+  initialLocalFile,
   fallbackAuthor,
   fallbackDescription,
   onClose,
@@ -83,7 +87,9 @@ export function ExtensionInstallDialog({
   const [installedId, setInstalledId] = useState<string | null>(null);
   const [installedEnabled, setInstalledEnabled] = useState(true);
   const [autoResolving, setAutoResolving] = useState(
-    initialSource.trim().length > 0 || Boolean(initialLocalPath?.trim()),
+    initialSource.trim().length > 0 ||
+      Boolean(initialLocalPath?.trim()) ||
+      initialLocalFile !== undefined,
   );
   const [consentSelection, setConsentSelection] = useState<ReadonlySet<ExtensionCapability>>(
     () => new Set(),
@@ -97,6 +103,35 @@ export function ExtensionInstallDialog({
   // through the GitHub reader, or a dropped package through the local reader.
   useEffect(() => {
     const localPath = initialLocalPath?.trim();
+    if (initialLocalFile) {
+      let active = true;
+      void resolveLocalExtensionFile(initialLocalFile).then(
+        (next) => {
+          if (active) {
+            setSource(initialLocalFile.name);
+            setResolved(next);
+            setConsentSelection(defaultConsentSelection(next.manifest.capabilities ?? []));
+            setAutoResolving(false);
+          }
+        },
+        (error: unknown) => {
+          if (active) {
+            setFailure(
+              asExtensionInstallFailure(error, {
+                code: "unknown",
+                phase: "resolve",
+                source: initialLocalFile.name,
+                message: "Unable to read the local Extension ZIP.",
+              }),
+            );
+            setAutoResolving(false);
+          }
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }
     if (localPath) {
       let active = true;
       void resolveLocalExtension(localPath).then(
@@ -155,7 +190,7 @@ export function ExtensionInstallDialog({
     return () => {
       active = false;
     };
-  }, [initialLocalPath, initialSource]);
+  }, [initialLocalFile, initialLocalPath, initialSource]);
 
   /** Read the repository and show the package for review. */
   const inspect = async () => {

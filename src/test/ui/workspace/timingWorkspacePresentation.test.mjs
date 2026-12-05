@@ -84,7 +84,8 @@ test("a split page is two fixed faces above and below one full-width rule", () =
   const ruleRule = pageStyles.match(/\.inspector-page-split-rule \{([\s\S]*?)\}/u);
   assert.ok(ruleRule);
   assert.match(ruleRule[1], /height: 1px;/u);
-  assert.match(ruleRule[1], /background: var\(--edge-emphasis\);/u);
+  assert.match(ruleRule[1], /background: var\(--edge-divider\);/u);
+  assert.match(ruleRule[1], /pointer-events: none;/u);
   const faceRule = pageStyles.match(/\.inspector-page-split-face \{([\s\S]*?)\}/u);
   assert.ok(faceRule);
   assert.match(faceRule[1], /overflow-y: auto;/u);

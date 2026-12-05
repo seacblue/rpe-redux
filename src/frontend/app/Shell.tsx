@@ -32,6 +32,8 @@ import {
 } from "./layout/useLayoutProportions.ts";
 import { LayoutEditor } from "../overlays/layoutEditor/LayoutEditor.tsx";
 import { followSavedArrangement, syncPaintedLayout } from "../../core/shell/layoutEditorState.ts";
+import { installDevScriptFixtures } from "../../core/extensions/devScriptFixtures.ts";
+import { ControlPopupLayer } from "../../design/controls/ControlPopupLayer.tsx";
 
 // Bind the editor's chrome commands before the actions that call them are
 // registered. The rail's own buttons come with the panes: each one registers
@@ -39,9 +41,14 @@ import { followSavedArrangement, syncPaintedLayout } from "../../core/shell/layo
 // `frontend/screens/editor/inspector/inspectorShell.ts`.
 const unregisterEditorHost = connectEditorChromeHost();
 const unregister = registerBuiltins();
+const unregisterDevScriptFixtures =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_FIXTURES === "true"
+    ? installDevScriptFixtures()
+    : () => {};
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     unregister();
+    unregisterDevScriptFixtures();
     unregisterEditorHost();
   });
 }
@@ -99,6 +106,7 @@ export const Shell = memo(function Shell() {
           <div className="theme-ambient" aria-hidden="true" />
           <Workbench atHome={editorVisibility.atHome} />
           <WelcomePage onCoverUrlChange={setWelcomeCoverUrl} />
+          <ControlPopupLayer />
         </div>
         <StatusBar hidden={editorVisibility.atHome} />
         <Splitter

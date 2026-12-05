@@ -1,0 +1,781 @@
+/*
+ * Script node-editor presentation.
+ *
+ * This module owns the embedded editor card, its form controls, assignment
+ * field list, and expression inspector. Flow graph rules live in scripts-flow.
+ */
+
+.redux-script-floating-window {
+  position: relative;
+  box-sizing: border-box;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition:
+    opacity var(--design-dur-enter) var(--design-ease-enter),
+    transform var(--design-dur-enter) var(--design-ease-enter);
+}
+
+.redux-script-floating-window.is-entered {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.redux-script-floating-window::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    var(--accent) 32%,
+    var(--accent-hover) 52%,
+    transparent 84%
+  );
+  background-size: 240% 100%;
+  background-position: 0% 50%;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(currentColor 0 0) content-box,
+    linear-gradient(currentColor 0 0);
+  mask:
+    linear-gradient(currentColor 0 0) content-box,
+    linear-gradient(currentColor 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-script-floating-window.is-active-surface {
+  border-color: var(--accent-hover);
+  animation: redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+}
+
+.redux-script-floating-window.is-active-surface::after {
+  animation: redux-script-floating-window-edge-pulse 1.6s var(--design-ease-move) infinite;
+  opacity: 1;
+}
+
+@keyframes redux-script-floating-window-edge-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+    opacity: 0.62;
+  }
+
+  50% {
+    filter: brightness(1.32);
+    opacity: 1;
+  }
+}
+
+@keyframes redux-script-floating-window-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes redux-script-floating-window-pulse {
+  0%,
+  100% {
+    box-shadow:
+      var(--shadow-panel),
+      0 0 0 1px color-mix(in srgb, var(--accent-hover) 36%, transparent);
+  }
+
+  50% {
+    box-shadow:
+      var(--shadow-panel),
+      0 0 0 0.25rem color-mix(in srgb, var(--accent-hover) 12%, transparent);
+  }
+}
+
+.redux-script-editor-card {
+  position: absolute;
+  z-index: var(--z-floating);
+  display: flex;
+  flex-direction: column;
+  width: 30rem;
+  min-width: 20rem;
+  max-height: 42rem;
+  overflow: hidden;
+  transform-origin: top left;
+}
+
+.redux-script-editor-card.is-entered {
+  animation: redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter)
+    both;
+  transition:
+    left var(--design-dur-tint) var(--design-ease-move),
+    top var(--design-dur-tint) var(--design-ease-move),
+    opacity var(--design-dur-enter) var(--design-ease-enter),
+    transform var(--design-dur-enter) var(--design-ease-enter);
+}
+
+.redux-script-editor-card.is-entered.is-active-surface {
+  animation:
+    redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter) both,
+    redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+}
+
+.redux-script-editor-card.is-connected {
+  transform-origin: top left;
+  transition:
+    left var(--design-dur-tint) var(--design-ease-move),
+    top var(--design-dur-tint) var(--design-ease-move),
+    opacity var(--design-dur-enter) var(--design-ease-enter),
+    transform var(--design-dur-enter) var(--design-ease-enter),
+    border-color var(--design-dur-tint) var(--design-ease-move),
+    box-shadow var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-script-editor-card.is-dragging {
+  transition: none;
+}
+
+.redux-script-editor-card.is-closing {
+  pointer-events: none;
+  animation: redux-script-floating-window-exit var(--design-dur-enter) var(--design-ease-enter) both;
+  transition: none;
+}
+
+@keyframes redux-script-floating-window-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.redux-script-editor-card-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-lg);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--edge-divider);
+  cursor: grab;
+  user-select: none;
+}
+
+.redux-script-editor-card-header:active {
+  cursor: grabbing;
+}
+
+.redux-script-editor-card-header strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-editor-card-header .redux-close-button {
+  flex: none;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground-muted);
+}
+
+.redux-script-editor-card-header .redux-close-button:hover:not(:disabled),
+.redux-script-editor-card-header .redux-close-button:focus-visible {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-script-editor-card-body,
+.redux-script-editor-card-content {
+  min-height: 0;
+}
+
+.redux-script-editor-card-body {
+  display: flex;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.redux-script-editor-card-content {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--space-3);
+  overflow: auto;
+  padding: var(--space-3);
+}
+
+.redux-script-editor-card-footer {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-editor-card-footer button {
+  min-width: 6rem;
+}
+
+.redux-script-assignment-editor,
+.redux-script-condition-editor,
+.redux-script-object-operation-editor,
+.redux-script-action-form,
+.redux-script-for-each-editor {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.redux-script-assignment-editor > .redux-script-form-field {
+  grid-template-columns: minmax(8rem, 0.36fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.redux-script-assignment-editor > .redux-script-form-field > .redux-script-form-label {
+  white-space: nowrap;
+}
+
+.redux-script-assignment-editor > .redux-script-form-field > :not(.redux-script-form-label) {
+  min-width: 0;
+  max-width: 100%;
+  justify-self: end;
+}
+
+.redux-script-assignment-target-picker {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.redux-script-assignment-target-picker > .redux-select {
+  flex: 1 1 8rem;
+  min-width: 0;
+  max-width: 12rem;
+}
+
+.redux-script-form-field,
+.redux-script-node-field,
+.redux-script-schema-field,
+.redux-script-condition-editor label,
+.redux-script-object-operation-editor label {
+  display: grid;
+  // Keep the label and control in the same row while reserving a bounded
+  // label share, so a short input does not expand across the whole card.
+  grid-template-columns: minmax(8rem, 0.36fr) minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.redux-script-form-label,
+.redux-script-node-field > span,
+.redux-script-condition-editor label > span,
+.redux-script-object-operation-editor label > span {
+  white-space: nowrap;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-form-field > :not(.redux-script-form-label),
+.redux-script-node-field > :not(span),
+.redux-script-condition-editor label > :not(span),
+.redux-script-object-operation-editor label > :not(span),
+.redux-script-schema-field > :not(.redux-script-form-label) {
+  min-width: 0;
+  max-width: 100%;
+  justify-self: end;
+}
+
+.redux-script-form-field > .redux-script-expression-composer,
+.redux-script-node-field > .redux-script-expression-composer,
+.redux-script-schema-control > .redux-script-expression-composer {
+  min-width: 0;
+}
+
+.redux-script-schema-field {
+  column-gap: var(--space-2);
+}
+
+.redux-script-schema-control {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(8rem, 0.36fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.redux-script-schema-control > .redux-select,
+.redux-script-schema-control > .redux-input,
+.redux-script-schema-control > .redux-script-expression-composer,
+.redux-script-schema-control > .redux-beat-field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.redux-script-node-field input,
+.redux-script-node-field select,
+.redux-script-condition-editor select,
+.redux-script-object-operation-editor input,
+.redux-script-object-operation-editor select,
+.redux-script-expression-input,
+.redux-script-operator {
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.redux-script-node-field input:focus-visible,
+.redux-script-node-field select:focus-visible,
+.redux-script-condition-editor select:focus-visible,
+.redux-script-object-operation-editor input:focus-visible,
+.redux-script-object-operation-editor select:focus-visible,
+.redux-script-expression-input:focus-visible,
+.redux-script-operator:focus-visible {
+  border-color: var(--accent);
+  .focus-ring(1px);
+}
+
+.redux-script-assignment-field-picker {
+  display: grid;
+  width: min(34rem, calc(100vw - var(--space-8)));
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-assignment-field-picker-heading {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-assignment-field-picker-heading span {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-script-assignment-field-picker-options {
+  display: grid;
+  max-height: min(18rem, 42vh);
+  gap: var(--space-1);
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.redux-script-assignment-field-option {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height-compact);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  text-align: start;
+}
+
+.redux-script-assignment-field-option:hover:not(:disabled),
+.redux-script-assignment-field-option:focus-visible {
+  background: var(--surface-hover);
+}
+
+.redux-script-expression-composer,
+.redux-script-expression-inspector {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-composer {
+  position: relative;
+  gap: 0;
+  padding: 0;
+}
+
+.redux-script-expression-composer > .redux-script-expression-inspector {
+  padding-block-start: var(--space-1);
+  border-block-start: 0;
+}
+
+.reduxScriptExpressionInputRow {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-composer.is-compact {
+  width: 100%;
+  margin-inline-start: auto;
+}
+
+.redux-script-expression-composer.is-compact .reduxScriptExpressionInputRow {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.redux-script-expression-composer.is-compact .reduxScriptExpressionInput {
+  flex: 0 1 15rem;
+  width: min(15rem, 100%);
+}
+
+.reduxScriptExpressionInputRow > .redux-script-expression-inspector {
+  flex: 0 1 auto;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.reduxScriptExpressionInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.reduxScriptExpressionField,
+.reduxScriptExpressionFieldRow > span {
+  min-width: 0;
+}
+
+.reduxScriptExpressionFieldRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.reduxScriptExpressionFieldRow > span {
+  overflow-wrap: anywhere;
+}
+
+.reduxScriptExpressionFxButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  line-height: 1;
+  text-align: center;
+}
+
+.reduxScriptExpressionFxButton:hover:not(:disabled),
+.reduxScriptExpressionFxButton:focus-visible:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--accent-hover);
+}
+
+.reduxScriptExpressionFxButton.active:not(:disabled) {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+}
+
+.redux-script-equation-modal {
+  width: min(760px, calc(100vw - var(--space-7)));
+}
+
+.redux-script-equation-modal .modal-content {
+  max-height: 72vh;
+}
+
+.redux-script-equation-modal .curve-equation-editor.is-multiline {
+  min-height: 180px;
+}
+
+.redux-script-equation-palette {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--edge-divider);
+}
+
+.redux-script-equation-palette-head {
+  color: var(--foreground-muted);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.redux-script-equation-palette-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.redux-script-equation-chip {
+  min-width: 52px;
+  min-height: var(--design-control-height-compact);
+  justify-content: center;
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.redux-script-for-each-source-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.redux-script-for-each-source-controls > .redux-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-script-for-each-source-controls > .reduxScriptExpressionField {
+  flex: none;
+  min-width: 0;
+}
+
+.redux-script-for-each-source-controls .reduxScriptExpressionFieldRow {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+
+.reduxScriptExpressionFxWindow {
+  position: absolute;
+  z-index: var(--z-floating);
+  display: flex;
+  flex-direction: column;
+  transform-origin: top left;
+  width: min(30rem, calc(100vw - var(--space-6)));
+  min-width: min(20rem, calc(100vw - var(--space-6)));
+  max-height: min(42rem, 60vh);
+  overflow: hidden;
+  margin: 0;
+}
+
+.reduxScriptExpressionFxWindow.is-entered {
+  animation: redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter)
+    both;
+}
+
+.reduxScriptExpressionFxWindow.is-entered.is-active-surface {
+  animation:
+    redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter) both,
+    redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+}
+
+.reduxScriptExpressionFxConnector {
+  position: absolute;
+  z-index: var(--z-content-overlay);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.reduxScriptExpressionFxConnector path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  opacity: 0.9;
+  vector-effect: none;
+}
+
+.reduxScriptExpressionFxHeader {
+  cursor: grab;
+}
+
+.reduxScriptExpressionFxHeader:active {
+  cursor: grabbing;
+}
+
+.reduxScriptExpressionFxBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.reduxScriptExpressionFxBody > .redux-script-editor-card-content {
+  min-height: 0;
+  max-height: 100%;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar {
+  display: none;
+}
+
+.reduxScriptExpressionReferences {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.reduxScriptExpressionReferenceGroup,
+.reduxScriptExpressionFxFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.reduxScriptExpressionReferenceGroup > span {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.reduxScriptExpressionFxFooter {
+  justify-content: flex-end;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-expression-preview,
+.redux-script-expression-tree {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.redux-script-expression-preview-row,
+.redux-script-expression-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-preview-row {
+  min-width: 0;
+  min-height: var(--control-height-compact);
+  overflow-wrap: anywhere;
+}
+
+.redux-script-expression-actions {
+  justify-content: flex-end;
+  min-height: var(--control-height-compact);
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-expression-token,
+.redux-script-expression-constant,
+.redux-script-expression-input,
+.redux-script-expression-empty-label,
+.redux-script-expression-inspector-hint {
+  min-width: 0;
+}
+
+.redux-script-expression-token {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.redux-script-expression-token.is-member {
+  color: var(--accent);
+}
+
+.redux-script-expression-token.is-operator {
+  color: var(--foreground-muted);
+}
+
+.redux-script-expression-inspector {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-expression-inspector-editor {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-inspector-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-inspector-fields.is-beat {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.redux-script-expression-inspector-input,
+.redux-script-expression-inspector-fields .redux-input,
+.redux-script-expression-inspector-fields .redux-select,
+.redux-script-expression-inspector-fields input,
+.redux-script-expression-inspector-fields select {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+
+.redux-script-expression-token:hover,
+.redux-script-expression-token:focus-visible,
+.redux-script-expression-token.is-selected,
+.redux-script-expression-token.is-drag-over {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.redux-script-expression-punctuation,
+.redux-script-expression-inspector-hint {
+  color: var(--foreground-muted);
+}
+
+.redux-script-expression-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--type-caption);
+}
+
+.redux-script-schema-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}

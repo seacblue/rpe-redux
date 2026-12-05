@@ -17,6 +17,8 @@ export interface InspectorPageSplitProps {
   /** Accessible names for the two scroll regions. */
   topLabel: string;
   bottomLabel: string;
+  /** Optional surface class for pages with a full-bleed detail editor. */
+  className?: string;
 }
 
 /** A fixed list/properties split for a compact inspector page. */
@@ -25,9 +27,10 @@ export function InspectorPageSplit({
   bottom,
   topLabel,
   bottomLabel,
+  className,
 }: InspectorPageSplitProps) {
   return (
-    <div className="inspector-page-split">
+    <div className={`inspector-page-split${className ? ` ${className}` : ""}`}>
       <section
         className="inspector-page-split-face inspector-page-split-top"
         aria-label={topLabel}

@@ -219,7 +219,10 @@
   );
   min-width: 0;
   max-width: none;
-  overflow: hidden;
+  /* Expanded inspector content owns its own scroll regions. Keep the frame
+   * itself open so the status bar, card shadow, and rounded corners are not
+   * cut at the compact panel box while the surface morphs. */
+  overflow: visible;
   isolation: isolate;
   background: var(--surface);
   // The frame border keeps its compact width while the panel grows; the radius

@@ -79,7 +79,9 @@ test("the official built-in package validates after the package cleanup", () => 
   const i18n = JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8"));
   const materialized = materializeManifest(manifest, i18n);
   assert.equal(validateManifest(materialized, 1), null, id);
-  assert.equal(typeof materialized.entry, "string");
+  // The built-in catalogue ships declarative scripts, so it needs no entry module.
+  assert.equal(materialized.entry, undefined);
+  assert.equal(hasDeclarativeScripts(materialized), true);
 });
 
 /** Build a minimal manifest the script registry and script context accept. */

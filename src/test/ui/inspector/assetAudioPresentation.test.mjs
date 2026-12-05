@@ -75,7 +75,7 @@ test("Space toggles the visible audio preview instead of the chart transport", (
 test("only the asset title keeps a text margin", () => {
   assert.match(
     pageStyles,
-    /\.inspector-page-split-bottom > \.inspector-page-content \{\s*padding-top: var\(--space-2\);/u,
+    /\.inspector-page-split-bottom > \.inspector-page-content \{\s*padding-top: var\(--space-1\);/u,
   );
   assert.match(assetsStyles, /\.inspector-page-split \.asset-details \{\s*margin: 0;\s*\}/u);
   assert.match(

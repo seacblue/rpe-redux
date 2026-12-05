@@ -123,7 +123,7 @@ export function EquationEditorModal({
             <Button
               key={name}
               type="button"
-              variant="ghost"
+              variant="outlined"
               className="curve-equation-chip"
               title={`${name}()`}
               onClick={() => insert(name, true)}
@@ -140,7 +140,7 @@ export function EquationEditorModal({
             <Button
               key={name}
               type="button"
-              variant="ghost"
+              variant="outlined"
               className="curve-equation-chip"
               onClick={() => insert(name, false)}
             >

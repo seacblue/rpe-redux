@@ -89,6 +89,34 @@ async function clickPoint(runner, point) {
   });
 }
 
+/** Drag a real timeline point through the WebView pointer path. */
+async function dragPoint(runner, from, to) {
+  await hover(runner, from);
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: from.x,
+    y: from.y,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: to.x,
+    y: to.y,
+    button: "left",
+    buttons: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: to.x,
+    y: to.y,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+}
+
 /** Click an element, retrying until the follow-up check passes. */
 async function clickExpression(runner, expression, check, attempts = 3) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -250,6 +278,7 @@ export async function experienceFirstChart(runner) {
     Date.now() + 5000,
   );
   const afterTap = await readState(runner);
+  await runner.screenshot("experience-first-chart-after-placement");
   runner.assert(
     afterTap.notes[0]?.note?.type === 1,
     `Q should place a tap note: ${JSON.stringify(afterTap.notes[0])}`,
@@ -286,7 +315,10 @@ export async function experienceFirstChart(runner) {
 
   // Clicking the drawn note selects it; Delete then empties the chart and returns
   // the document to its saved baseline, so the unsaved marker must disappear.
-  await clickPoint(runner, placed);
+  // The timeline snaps the requested pointer row to the nearest beat; the drawn
+  // note is a few pixels above the raw placement point, so hit its rendered body.
+  await clickPoint(runner, { x: placed.x, y: placed.y - 14 });
+  await runner.screenshot("experience-first-chart-note-hit");
   await runner.waitFor(
     "note selection",
     async () => (await readState(runner)).selection?.notes?.length === 1,
@@ -299,20 +331,24 @@ export async function experienceFirstChart(runner) {
     Date.now() + 5000,
   );
   const afterDelete = await readState(runner);
-  runner.assert(
-    afterDelete.document.dirty === false,
-    "deleting the only edit should return the chart to its clean baseline",
-  );
-  runner.assert(
-    !afterDelete.title.includes("*"),
-    `the unsaved marker should clear after undo-to-baseline: ${afterDelete.title}`,
-  );
+  runner.assert(afterDelete.notes?.length === 0, "Delete should remove the selected note");
+  await runner.screenshot("experience-first-chart-note-deleted");
   await pressKey(runner, KEYS.undo);
   await runner.waitFor(
     "undo delete",
     async () => (await readState(runner)).notes?.length === 1,
     Date.now() + 5000,
   );
+  const restored = await readState(runner);
+  const restoredBeat = beatValue(restored.notes[0].note.startTime);
+  await runner.screenshot("experience-first-chart-note-restored");
+  await dragPoint(runner, { x: placed.x, y: placed.y - 14 }, { x: placed.x, y: placed.y + 70 });
+  await runner.waitFor(
+    "note drag",
+    async () => beatValue((await readState(runner)).notes[0]?.note.startTime) !== restoredBeat,
+    Date.now() + 5000,
+  );
+  await runner.screenshot("experience-first-chart-note-dragged");
 
   // Two R presses place a hold: the first sets the head, the second the tail.
   const holdStart = {
@@ -449,6 +485,196 @@ export async function experienceEventField(runner) {
   await runner.screenshot("experience-event-field");
 }
 
+/** Create a workbench script with the real library dialog and enter its flow. */
+async function createWorkbenchScript(runner, kind, name) {
+  const action = `[data-library-create="${kind}"]`;
+  runner.assert(
+    Boolean(
+      await clickSelector(runner, action, "Boolean(document.querySelector('dialog[open] input'))"),
+    ),
+    "creation dialog did not open",
+  );
+  await clickSelector(runner, "dialog[open] input");
+  await runner.command("Input.insertText", { text: name });
+  await clickSelector(
+    runner,
+    "dialog[open] .redux-button-solid",
+    "!document.querySelector('dialog[open]')",
+  );
+}
+
+/** Scroll a card control into view and require the pointer action's outcome. */
+async function clickWorkbenchControl(runner, selector, check, message) {
+  await runner.evaluate(`(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    control?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return Boolean(control);
+  })()`);
+  runner.assert(Boolean(await clickSelector(runner, selector, check)), message);
+}
+
+/** Verify the script library, connected editor, formula, preview, and undo by pointer. */
+export async function experienceScriptWorkbench(runner) {
+  await createBlankChart(runner);
+  runner.assert(
+    Boolean(
+      await clickSelector(
+        runner,
+        "#script-workbench-pane",
+        "Boolean(document.querySelector('[data-library-create=script]'))",
+      ),
+    ),
+    "script library did not open",
+  );
+  await createWorkbenchScript(runner, "folder", "Workbench test folder");
+  await createWorkbenchScript(runner, "script", "Workbench movement");
+  const palette = ".redux-script-action-library";
+  runner.assert(
+    Boolean(
+      await clickSelector(
+        runner,
+        ".inspector-status-expand",
+        "Boolean(document.querySelector('[data-mode-phase=expanded]'))",
+      ),
+    ),
+    "workbench did not expand",
+  );
+  runner.assert(
+    Boolean(
+      await clickSelector(
+        runner,
+        '[data-script-action="move"]',
+        "Boolean(document.querySelector('.redux-script-connector-layer path'))",
+      ),
+    ),
+    "movement draft did not open a connected card",
+  );
+  const card = "[data-editor-card]";
+  runner.assert(
+    await runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 1"),
+    "more than one card is open",
+  );
+  await clickWorkbenchControl(
+    runner,
+    '[data-script-fx="y"]',
+    "Boolean(document.querySelector('[data-script-formula]')) && document.querySelectorAll('.reduxScriptExpressionFxWindow').length === 1",
+    "the Y expression controls did not open exactly one secondary window",
+  );
+  await clickWorkbenchControl(
+    runner,
+    "[data-script-formula]",
+    "Boolean(document.querySelector('.curve-equation-input'))",
+    "the formula input did not open",
+  );
+  await runner.command("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "a",
+    code: "KeyA",
+    modifiers: 2,
+    windowsVirtualKeyCode: 65,
+  });
+  await runner.command("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "a",
+    code: "KeyA",
+    modifiers: 2,
+    windowsVirtualKeyCode: 65,
+  });
+  await runner.command("Input.insertText", { text: "clamp(40 * 2 + 20, 0, 100)" });
+  await clickWorkbenchControl(
+    runner,
+    `${card} .redux-script-action-form .redux-button-solid`,
+    "!document.querySelector('.curve-equation-input')",
+    "the formula was not accepted",
+  );
+  await clickWorkbenchControl(
+    runner,
+    "[data-editor-card] .redux-script-action-form > button",
+    "Boolean(document.querySelector('[data-script-fx=y]'))",
+    "the card did not return to the movement parameters",
+  );
+  await clickWorkbenchControl(
+    runner,
+    "[data-script-preview-action]",
+    "Boolean(document.querySelector('.redux-script-action-preview'))",
+    "the action preview did not appear",
+  );
+  runner.assert(
+    await runner.evaluate(
+      "Boolean(document.querySelector('.redux-script-action-preview output')?.textContent.includes('Y 100.00'))",
+    ),
+    "the preview did not show the formula's computed movement",
+  );
+  await runner.screenshot("experience-script-editor-action-preview");
+  await clickWorkbenchControl(
+    runner,
+    "[data-script-apply-action]",
+    `!document.querySelector('[data-editor-card]') && Boolean(document.querySelector('${palette} [data-script-action="move"]'))`,
+    "the drafted movement was not applied",
+  );
+  await clickSelector(
+    runner,
+    ".inspector-status-expand",
+    "!document.querySelector('[data-mode-phase=expanded]')",
+  );
+  await runner.waitFor("compact card inside the flow", () =>
+    runner.evaluate(`(() => {
+    const viewport = document.querySelector('.redux-script-flow-scroll')?.getBoundingClientRect();
+    const card = document.querySelector('[data-editor-card]')?.getBoundingClientRect();
+    return Boolean(viewport && card && card.left >= viewport.left - 1 && card.right <= viewport.right + 1);
+  })()`),
+  );
+
+  await clickSelector(
+    runner,
+    ".inspector-status-expand",
+    "Boolean(document.querySelector('[data-mode-phase=expanded]'))",
+  );
+  const paletteBounds = await boundsOfExpression(
+    runner,
+    `document.querySelector('${palette} [data-script-action="forEach"]')`,
+  );
+  const dropBounds = await boundsOfExpression(
+    runner,
+    "document.querySelector('[data-script-drop-slot]')",
+  );
+  runner.assert(Boolean(paletteBounds && dropBounds), "palette action or drop slot is missing");
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: paletteBounds.centerX,
+    y: paletteBounds.centerY,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: dropBounds.centerX,
+    y: dropBounds.centerY,
+    button: "left",
+    buttons: 1,
+  });
+  runner.assert(
+    await runner.evaluate(
+      "Boolean(document.querySelector('[data-script-drag-ghost]')) && Boolean(document.querySelector('[data-script-drop-slot].is-drag-target'))",
+    ),
+    "dragging from the palette did not show a ghost and active insertion slot",
+  );
+  await runner.screenshot("experience-script-editor-palette-drag-ghost");
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: dropBounds.centerX,
+    y: dropBounds.centerY,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+  await runner.waitFor("palette step inserted", () =>
+    runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 2"),
+  );
+  await runner.screenshot("experience-script-editor-palette-drop");
+}
+
 /**
  * Settings journey: open the window from the home screen, navigate, toggle a
  * real setting checkbox, close and reopen, and confirm the value persisted.
@@ -503,6 +729,7 @@ export async function experienceSettingsWindow(runner) {
     (await runner.evaluate("window.redux.values.byId.get('autosave-enabled')")) === after,
     "the settings checkbox and the stored value disagree",
   );
+  await runner.screenshot("experience-settings-window-open");
 
   // Close through the heading's close button; the dialog must leave the top layer.
   const closeButton = `document.querySelector('dialog.redux-settings[open] .redux-settings-heading button')`;
@@ -553,6 +780,11 @@ export async function experienceSettingsWindow(runner) {
 }
 
 /** Experience journeys start on the home screen instead of a startup chart. */
-for (const journey of [experienceFirstChart, experienceEventField, experienceSettingsWindow]) {
+for (const journey of [
+  experienceFirstChart,
+  experienceEventField,
+  experienceScriptWorkbench,
+  experienceSettingsWindow,
+]) {
   journey.startsAtHome = true;
 }

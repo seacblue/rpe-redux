@@ -30,6 +30,7 @@
     "benchmark:browser": "node scripts/benchmarkBrowserPreview.mjs",
     "test:server": "go -C src/backend test ./...",
     "smoke": "node scripts/smoke.mjs",
+    "test:script-editor-baseline": "node scripts/smoke.mjs --scenario=script-editor-baseline",
     "icons:check": "node scripts/checkThemeIcons.mjs",
     "icons:export": "node scripts/exportIconSet.mjs",
     "changeset": "changeset",

@@ -3,11 +3,19 @@
  * time, mirrors disabled and selected rows, and writes the choice back to the
  * element, which remains the value holder.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "../../i18n/react.ts";
 import { closeControlPopup, handleControlPopupEscape } from "./controlActions.ts";
 import type { SelectPopupState } from "./controlActions.ts";
 import { placeControlPopup } from "./controlPopupPlacement.ts";
+
+/** Keep the portaled list's typography and rows in step with a transformed control. */
+function popupScaleOf(element: HTMLSelectElement, anchorWidth: number): number {
+  if (element.offsetWidth <= 0) {
+    return 1;
+  }
+  return Math.min(1.8, Math.max(0.55, anchorWidth / element.offsetWidth));
+}
 
 /** One option as the popup renders it. */
 interface OptionEntry {
@@ -56,6 +64,7 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   const { element, anchor } = state;
   const options = optionsOf(element);
   const [active, setActive] = useState(() => Math.max(0, element.selectedIndex));
+  const scale = popupScaleOf(element, anchor.width);
 
   /** Commit one option index and close the popup with focus restored. */
   const choose = useCallback(
@@ -138,24 +147,54 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   }, [active, choose, options]);
 
   const viewport = { width: window.innerWidth, height: window.innerHeight };
-  const width = Math.min(Math.max(anchor.width, 1), Math.max(1, viewport.width - 12));
+  const boundary = anchor.boundary;
+  const modal = anchor.modal;
+  const container = modal ?? boundary;
+  const width = Math.max(anchor.width, 1);
+  const logicalWidth = width / scale;
+  const popupScale = container ? 1 : scale;
   const groupCount = options.filter(
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
   const naturalHeight = Math.min(options.length * 36 + groupCount * 28 + 2, 320);
-  const { style } = placeControlPopup({
+  const { style: placementStyle } = placeControlPopup({
     anchor,
     panelWidth: width,
-    panelHeight: naturalHeight,
+    panelHeight: naturalHeight * scale,
     viewport,
+    dialog: modal,
+    boundary: modal ? null : boundary,
     clampHeight: true,
     flipThreshold: Math.min(naturalHeight, 120),
     preferLargerSide: true,
     placement: "below",
+    clampHorizontal: false,
   });
+  const localLeft = typeof placementStyle.left === "number" ? placementStyle.left : 0;
+  const localTop = typeof placementStyle.top === "number" ? placementStyle.top : 0;
+  const style = {
+    ...placementStyle,
+    ...(container
+      ? {
+          left: localLeft / scale,
+          top: localTop / scale,
+        }
+      : {}),
+    width: logicalWidth,
+    maxHeight:
+      typeof placementStyle.maxHeight === "number"
+        ? placementStyle.maxHeight / scale
+        : placementStyle.maxHeight,
+    "--redux-control-scale": popupScale,
+    transformOrigin: "top left",
+  } as CSSProperties;
 
   return (
-    <div className="redux-control-popup redux-select-popup" role="listbox" style={style}>
+    <div
+      className={`redux-control-popup redux-select-popup${anchor.stack === "below-sidebar" ? " is-below-sidebar" : ""}${modal ? " is-modal" : ""}`}
+      role="listbox"
+      style={style}
+    >
       {options.length === 0 && <div className="redux-select-empty">{t("design.select.empty")}</div>}
       {options.map((option, index) => (
         <div key={`${option.index}:${option.value}`}>

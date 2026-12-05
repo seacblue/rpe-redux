@@ -1,0 +1,338 @@
+/** Owns the declarative script-node catalogue shared by the editor and tests. */
+import { memberExpression } from "./scriptBlocks.ts";
+import type { ExtensionCapability } from "./capabilities.ts";
+import type {
+  AssignStep,
+  CreateObjectStep,
+  ExtensionScriptStep,
+  IfStep,
+  NoticeStep,
+  StepSchemaField,
+} from "./steps.ts";
+
+/** Palette groups exposed by the product-owned script editor. */
+export type ScriptNodeCategory = "selection" | "notes" | "events" | "control";
+
+/** One public API path and the visual-editor status assigned to it. */
+export interface ScriptApiMapping {
+  readonly path: string;
+  readonly status: "supported" | "host-only" | "deferred";
+  readonly capabilities: readonly ExtensionCapability[];
+}
+
+/** The small, framework-free interface used by the React palette adapter. */
+export interface ScriptNodeDefinition {
+  readonly id: string;
+  readonly category: ScriptNodeCategory;
+  readonly labelKey: string;
+  readonly capabilities: readonly ExtensionCapability[];
+  readonly create: () => ExtensionScriptStep;
+}
+
+function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
+  const object = kind;
+  const binding = kind === "lines" ? "line" : kind === "notes" ? "note" : "event";
+  const fieldName = kind === "lines" ? "Name" : kind === "notes" ? "positionX" : "startTime";
+  const defaultValue = kind === "lines" ? "" : kind === "notes" ? 0 : [0, 0, 1];
+  return {
+    op: "forEach",
+    source: {
+      kind: "member",
+      receiver: { kind: "selection" },
+      name: object,
+    },
+    binding,
+    steps: [
+      {
+        op: "assign",
+        target: {
+          kind: "member",
+          receiver: { kind: "identifier", name: binding },
+          name: fieldName,
+        },
+        value: defaultValue,
+      },
+    ],
+  };
+}
+
+function notice(): NoticeStep {
+  return { op: "notice", message: "Selection inspected" };
+}
+
+function conditional(): IfStep {
+  return {
+    op: "if",
+    condition: {
+      source: "selection",
+      kind: "notes",
+      test: "count",
+      operator: "greater",
+      value: 0,
+    },
+    then: [assignment("notes")],
+  };
+}
+
+/** One filled record field, as the palette's default node spells it. */
+function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
+  return { field: name, value };
+}
+
+/** Generate an editable binding name for the object returned by a create step. */
+function generatedCreateBinding(object: "lines" | "notes" | "events"): string {
+  const prefix = object === "lines" ? "newLine" : object === "notes" ? "newNote" : "newEvent";
+  const suffix = Math.random().toString(36).slice(2, 7) || "value";
+  return `${prefix}${suffix}`;
+}
+
+/** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
+function boundId(object: "lines" | "notes" | "events", binding: string) {
+  return memberExpression("id", object, binding);
+}
+
+/**
+ * The default note insert: one note on every selected judge line.
+ *
+ * The wrapper is what makes the added node runnable as it stands — an insert has
+ * to name the line it belongs to, and a selection is the only line list a fresh
+ * program has.
+ */
+function createNote(): ExtensionScriptStep {
+  const create: CreateObjectStep = {
+    op: "create",
+    object: "notes",
+    binding: generatedCreateBinding("notes"),
+    fields: [
+      field("lineId", memberExpression("id", "lines", "line")),
+      field("type", 1),
+      field("startTime", [0, 0, 1]),
+      field("endTime", [0, 0, 1]),
+      field("positionX", 0),
+    ],
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "lines" },
+    binding: "line",
+    steps: [create],
+  };
+}
+
+/** The default event insert: one event on every selected judge line. */
+function createEvent(): ExtensionScriptStep {
+  const create: CreateObjectStep = {
+    op: "create",
+    object: "events",
+    binding: generatedCreateBinding("events"),
+    fields: [
+      field("lineId", memberExpression("id", "lines", "line")),
+      field("eventType", "moveXEvents"),
+      field("startTime", [0, 0, 1]),
+      field("endTime", [0, 0, 1]),
+    ],
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "lines" },
+    binding: "line",
+    steps: [create],
+  };
+}
+
+/** The default judge-line insert: one fresh line with the host's defaults. */
+function createLine(): ExtensionScriptStep {
+  return {
+    op: "create",
+    object: "lines",
+    binding: generatedCreateBinding("lines"),
+    fields: [],
+  };
+}
+
+/** The default removal: every selected event. */
+function deleteEvents(): ExtensionScriptStep {
+  return deleteObjects("events", "event");
+}
+
+function deleteNotes(): ExtensionScriptStep {
+  return deleteObjects("notes", "note");
+}
+
+function deleteLines(): ExtensionScriptStep {
+  return deleteObjects("lines", "line");
+}
+
+function deleteObjects(object: "lines" | "notes" | "events", binding: string): ExtensionScriptStep {
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: object },
+    binding,
+    steps: [{ op: "delete", object, id: boundId(object, binding) }],
+  };
+}
+
+function metadataAssignment(): AssignStep {
+  return {
+    op: "assign",
+    target: {
+      kind: "member",
+      receiver: { kind: "metadata" },
+      name: "name",
+    },
+    value: "",
+  };
+}
+
+/** Every node that can currently be created from the visual editor palette. */
+export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.freeze([
+  {
+    id: "notice",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.notice",
+    capabilities: ["ui.notice"],
+    create: notice,
+  },
+  {
+    id: "create-note",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.createNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: createNote,
+  },
+  {
+    id: "create-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.createEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: createEvent,
+  },
+  {
+    id: "create-line",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.createLine",
+    capabilities: ["chart.write"],
+    create: createLine,
+  },
+  {
+    id: "update-note",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.updateNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: () => assignment("notes"),
+  },
+  {
+    id: "update-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.updateEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: () => assignment("events"),
+  },
+  {
+    id: "update-line",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.updateLine",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: () => assignment("lines"),
+  },
+  {
+    id: "delete-notes",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.deleteNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: deleteNotes,
+  },
+  {
+    id: "delete-events",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.deleteEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: deleteEvents,
+  },
+  {
+    id: "delete-lines",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.deleteLine",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: deleteLines,
+  },
+  {
+    id: "edit-metadata",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.editMetadata",
+    capabilities: ["chart.read", "chart.write"],
+    create: metadataAssignment,
+  },
+  {
+    id: "if",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.if",
+    capabilities: ["selection.read"],
+    create: conditional,
+  },
+  {
+    id: "repeat",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.repeat",
+    capabilities: [],
+    create: (): ExtensionScriptStep => ({ op: "repeat", count: 2, steps: [assignment("notes")] }),
+  },
+  {
+    id: "forEach",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.forEach",
+    capabilities: ["chart.read"],
+    create: (): ExtensionScriptStep => ({
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
+      binding: "note",
+      steps: [],
+    }),
+  },
+  {
+    id: "set-variable",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.setVariable",
+    capabilities: ["chart.read"],
+    create: (): ExtensionScriptStep => ({ op: "set", name: "value", value: 0 }),
+  },
+  {
+    id: "while-loop",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.while",
+    capabilities: ["chart.read"],
+    create: (): ExtensionScriptStep => ({
+      op: "while",
+      condition: false,
+      maxIterations: 64,
+      steps: [],
+    }),
+  },
+]);
+
+/** Inventory of the public chart-script seam, including intentionally deferred host APIs. */
+export const SCRIPT_API_MAPPING: readonly ScriptApiMapping[] = Object.freeze([
+  { path: "chart.state", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.range", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.metadata", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.resources", status: "deferred", capabilities: ["chart.read"] },
+  { path: "chart.lines", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.lineGroups", status: "deferred", capabilities: ["chart.read"] },
+  { path: "chart.line", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.parentId", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.notes", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.note", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.events", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.event", status: "supported", capabilities: ["chart.read"] },
+  { path: "selection.state", status: "supported", capabilities: ["selection.read"] },
+  { path: "selection.lines", status: "supported", capabilities: ["selection.read"] },
+  { path: "selection.notes", status: "supported", capabilities: ["selection.read"] },
+  { path: "selection.events", status: "supported", capabilities: ["selection.read"] },
+  { path: "transaction.apply", status: "supported", capabilities: ["chart.write"] },
+  { path: "transaction.preview", status: "supported", capabilities: ["chart.write"] },
+  { path: "document", status: "host-only", capabilities: ["document.read"] },
+  { path: "playback", status: "host-only", capabilities: ["playback.read"] },
+  { path: "sidebar", status: "host-only", capabilities: ["ui.sidebar"] },
+  { path: "toolbar", status: "host-only", capabilities: ["ui.toolbar"] },
+  { path: "library", status: "host-only", capabilities: ["library.read"] },
+]);

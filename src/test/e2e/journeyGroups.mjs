@@ -21,8 +21,10 @@ import { startupHome } from "./startupHomeJourney.mjs";
 import {
   experienceEventField,
   experienceFirstChart,
+  experienceScriptWorkbench,
   experienceSettingsWindow,
 } from "./experienceJourneys.mjs";
+import { scriptEditorBaseline } from "./scriptEditorBaselineJourney.mjs";
 
 function sequence(steps) {
   return async (runner) => {
@@ -54,5 +56,7 @@ export const journeys = {
   "startup-home": startupHome,
   "experience-create": experienceFirstChart,
   "experience-events": experienceEventField,
+  "experience-script-editor": experienceScriptWorkbench,
+  "script-editor-baseline": scriptEditorBaseline,
   "experience-settings": experienceSettingsWindow,
 };

@@ -12,6 +12,19 @@ export interface PopupAnchor {
   bottom: number;
   width: number;
   height: number;
+  /** Optional viewport box that constrains the portaled popup. */
+  boundary?: PopupBoundary;
+  /** Optional open modal that owns the control. */
+  modal?: PopupBoundary;
+  /** Optional stacking policy for a popup that escapes its owning surface. */
+  stack?: "above-sidebar" | "below-sidebar";
+}
+export interface PopupBoundary {
+  element: HTMLElement;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 interface PopupBase {
   seq: number;
@@ -76,6 +89,12 @@ export function popupAnchorVisible(element: Element): boolean {
 /** Measure an element as a viewport-relative popup anchor. */
 export function popupAnchorOf(element: Element): PopupAnchor {
   const box = element.getBoundingClientRect();
+  const boundaryElement = element.closest<HTMLElement>("[data-control-popup-boundary]");
+  const boundaryBox = boundaryElement?.getBoundingClientRect();
+  const boundaryMode = boundaryElement?.dataset.controlPopupBoundary;
+  const stack = boundaryElement?.dataset.controlPopupStack;
+  const modalElement = element.closest<HTMLDialogElement>("dialog[open]");
+  const modalBox = modalElement?.getBoundingClientRect();
   return {
     left: box.left,
     top: box.top,
@@ -83,6 +102,29 @@ export function popupAnchorOf(element: Element): PopupAnchor {
     bottom: box.bottom,
     width: box.width,
     height: box.height,
+    ...(stack === "above-sidebar" || stack === "below-sidebar" ? { stack } : {}),
+    ...(modalElement && modalBox
+      ? {
+          modal: {
+            element: modalElement,
+            left: modalBox.left,
+            top: modalBox.top,
+            width: modalBox.width,
+            height: modalBox.height,
+          },
+        }
+      : {}),
+    ...(boundaryElement && boundaryBox && boundaryMode === "clip"
+      ? {
+          boundary: {
+            element: boundaryElement,
+            left: boundaryBox.left,
+            top: boundaryBox.top,
+            width: boundaryBox.width,
+            height: boundaryBox.height,
+          },
+        }
+      : {}),
   };
 }
 /** Publish the active control popup. */

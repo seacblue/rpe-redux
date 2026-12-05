@@ -61,12 +61,13 @@ test("built-in window rows are visible only on the desktop host", () => {
 });
 
 test("desktop-only settings pages disappear on the web host", () => {
-  const desktopOnly = ["files", "extensions", "general.codeCell"];
+  const desktopOnly = ["files", "general.codeCell"];
   withHost(false, () => {
     const keys = settingsNavigations().map((entry) => entry.key);
     for (const key of desktopOnly) {
       assert.equal(keys.includes(key), false, `${key} should be hidden on web`);
     }
+    assert.equal(keys.includes("extensions"), true, "extensions should be visible on web");
     assert.equal(keys.includes("general"), true);
     assert.equal(keys.includes("help"), true);
   });

@@ -1,0 +1,156 @@
+/*
+ * Script action palette and source preview presentation.
+ *
+ * These styles are kept apart from the flow graph so palette changes cannot
+ * change node geometry or editor-card layout.
+ */
+
+.redux-script-flow-actions {
+  position: absolute;
+  inset-block-end: var(--space-3);
+  inset-inline-start: 0;
+  inset-inline-end: var(--space-3);
+  z-index: var(--z-floating);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  pointer-events: none;
+}
+
+.redux-script-flow-actions > * {
+  pointer-events: auto;
+}
+
+.redux-script-add-anchor,
+.redux-script-flow-actions .redux-icon-button {
+  flex: none;
+}
+
+/* Keep the destructive action pinned to the rail's right edge even when the
+ * palette/add anchor is mounted or portaled separately. */
+.redux-script-flow-actions .redux-script-flow-delete {
+  margin-inline-start: auto;
+  align-self: flex-end;
+}
+
+.redux-script-flow-actions .redux-icon-button {
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  border-radius: var(--radius-control);
+}
+
+.redux-app-root .redux-script-flow-actions .redux-script-flow-delete.redux-icon-button-small {
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  min-width: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  padding: 0;
+}
+
+.redux-app-root .redux-script-flow-actions .redux-script-flow-delete.redux-button-danger {
+  background: var(--surface-raised);
+}
+
+.redux-app-root
+  .redux-script-flow-actions
+  .redux-script-flow-delete.redux-button-danger:hover:not(:disabled),
+.redux-app-root
+  .redux-script-flow-actions
+  .redux-script-flow-delete.redux-button-danger:focus-visible {
+  background: var(--surface-hover);
+}
+
+.redux-app-root
+  .redux-script-flow-actions
+  .redux-script-flow-delete.redux-button-danger:active:not(:disabled) {
+  background: var(--danger);
+}
+
+.redux-app-root .redux-script-flow-actions .redux-script-flow-delete.redux-button-danger:disabled {
+  background: var(--surface-raised);
+}
+
+.redux-script-node-palette {
+  display: grid;
+  width: min(18rem, calc(100vw - var(--space-6)));
+  max-height: min(28rem, 60vh);
+  gap: var(--space-2);
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+}
+
+.redux-script-node-palette-title,
+.redux-script-node-palette-group h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 650;
+}
+
+.redux-script-node-palette-group,
+.redux-script-node-list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-node-palette-item {
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: start;
+}
+
+.redux-script-node-palette-item:hover,
+.redux-script-node-palette-item:focus-visible {
+  background: var(--surface-hover);
+}
+
+.redux-script-workbench-preview,
+.redux-script-workbench-source-section {
+  min-width: 0;
+}
+
+.redux-script-workbench-source-section {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  overflow: auto;
+}
+
+.redux-script-workbench-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.redux-script-workbench-section-heading h3 {
+  margin: 0;
+  font-size: var(--type-body);
+}
+
+.redux-script-workbench-source,
+.redux-script-workbench-block-payload pre {
+  max-width: 100%;
+  margin: 0;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.redux-script-workbench-block-payload summary {
+  cursor: pointer;
+}

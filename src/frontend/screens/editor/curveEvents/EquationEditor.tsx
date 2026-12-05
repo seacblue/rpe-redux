@@ -6,8 +6,8 @@
  * wrapping, and scroll offsets so the caret stays aligned with the colors.
  */
 import { useMemo, useRef, type KeyboardEvent, type UIEvent } from "react";
-import { Button } from "../../../../design/components/button/Button.tsx";
-import { tokenizeEquation } from "./equationSyntax.ts";
+import { IconButton } from "../../../../design/components/button/IconButton.tsx";
+import { tokenizeEquation, type EquationToken } from "./equationSyntax.ts";
 
 /** Props for one syntax-highlighted equation field. */
 export interface EquationEditorProps {
@@ -19,6 +19,7 @@ export interface EquationEditorProps {
   inputId?: string;
   multiline?: boolean;
   placeholder?: string;
+  disabled?: boolean;
   /** Receives the textarea node for palette insertion and focus management. */
   inputRef?: (node: HTMLTextAreaElement | null) => void;
   onFocus?(): void;
@@ -27,6 +28,8 @@ export interface EquationEditorProps {
   onOpenEditor?(): void;
   /** Accessible name for the three-dot action. */
   actionLabel?: string;
+  /** Supplies a different display vocabulary for another formula editor. */
+  tokenize?(value: string): readonly EquationToken[];
 }
 
 /** One equation field with live token coloring. */
@@ -38,14 +41,16 @@ export function EquationEditor({
   inputId,
   multiline = false,
   placeholder,
+  disabled = false,
   inputRef,
   onFocus,
   autoFocus = false,
   onOpenEditor,
   actionLabel,
+  tokenize = tokenizeEquation,
 }: EquationEditorProps) {
   const highlight = useRef<HTMLPreElement>(null);
-  const tokens = useMemo(() => tokenizeEquation(value), [value]);
+  const tokens = useMemo(() => tokenize(value), [value, tokenize]);
 
   /** Keep the highlight layer aligned with the textarea's scroll offsets. */
   const syncScroll = (event: UIEvent<HTMLTextAreaElement>) => {
@@ -99,6 +104,7 @@ export function EquationEditor({
         aria-label={ariaLabel}
         value={value}
         placeholder={placeholder}
+        disabled={disabled}
         rows={multiline ? 5 : 1}
         wrap={multiline ? "soft" : "off"}
         spellCheck={false}
@@ -110,16 +116,16 @@ export function EquationEditor({
         onFocus={onFocus}
       />
       {onOpenEditor ? (
-        <Button
+        <IconButton
           type="button"
           variant="plain"
           className="curve-equation-more"
-          aria-label={actionLabel}
-          title={actionLabel}
+          icon="bezier"
+          size="small"
+          label={actionLabel ?? ariaLabel}
+          title={actionLabel ?? ariaLabel}
           onClick={onOpenEditor}
-        >
-          ⋯
-        </Button>
+        />
       ) : null}
     </div>
   );

@@ -52,6 +52,7 @@ import type {
 } from "../../core/extensions/scripts.ts";
 import type { ExtensionParameterSchema } from "../../core/extensions/parameters.ts";
 import type { ExtensionText } from "../../core/extensions/i18n.ts";
+import type { ExpressionRegistration } from "../../core/extensions/expressionRegistry.ts";
 import type { MaterializedExtensionManifest } from "../../core/extensions/extensionContract.ts";
 import type {
   ExtensionSandboxFactoryInput,
@@ -2403,6 +2404,45 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         disposers.set(localId, input.context.scripts.register(definition));
         return undefined;
       }
+      case "expressions.register": {
+        const localId = String(args[0]);
+        const metadata = args[1] as ExpressionRegistration;
+        const callbackIds = args[2] as {
+          methods?: Record<string, unknown>;
+          inlineVariables?: Record<string, unknown>;
+        };
+        if (!metadata || typeof metadata !== "object") {
+          throw new Error("Expression registration is invalid");
+        }
+        const methods = (metadata.methods ?? []).map((method) => {
+          const callbackId = Number(callbackIds?.methods?.[method.id]);
+          if (!Number.isSafeInteger(callbackId)) {
+            throw new Error(`Expression method callback is invalid: ${method.id}`);
+          }
+          return {
+            ...method,
+            evaluate: (context: unknown, receiver: unknown, values: readonly unknown[]) =>
+              invokeSandboxCallback(callbackId, [context, receiver, values]),
+          };
+        });
+        const inlineVariables = (metadata.inlineVariables ?? []).map((variable) => {
+          const callbackId = Number(callbackIds?.inlineVariables?.[variable.id]);
+          if (!Number.isSafeInteger(callbackId)) {
+            throw new Error(`Expression inline variable callback is invalid: ${variable.id}`);
+          }
+          return {
+            ...variable,
+            evaluate: (context: unknown) => invokeSandboxCallback(callbackId, [context]),
+          };
+        });
+        const definition = {
+          fields: metadata.fields,
+          methods,
+          inlineVariables,
+        } as ExpressionRegistration;
+        disposers.set(localId, input.context.expressions.register(definition));
+        return undefined;
+      }
       case "events.on": {
         const localId = String(args[0]);
         const name = String(args[1]);
@@ -2600,7 +2640,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (method.startsWith("timers.")) {
       return "timers";
     }
-    if (method === "scripts.register") {
+    if (method === "scripts.register" || method === "expressions.register") {
       return "scripts";
     }
     if (method === "events.on") {

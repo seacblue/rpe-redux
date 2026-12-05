@@ -62,7 +62,7 @@ The Extensions settings page accepts a repository URL, a raw link, or `owner/rep
 
 **Install from GitHub** accepts a repository link, while **Choose ZIP** sits to its left and uses the same review. The install dialog keeps only the GitHub link field and no longer offers a folder picker. The native host reads only the manifest, its declared entry and i18n files, and declared assets; a ZIP is never extracted to disk. Local packages use the managed install root, so later updates still need the same review and fingerprint. A folder placed directly in the portable extensions root remains discoverable without the install step.
 
-Inspecting a link downloads only `manifest.json`, the declared `entry`, and the declared or conventional `i18n.json`. The review dialog shows the package name, author, description, version, engine range, capabilities, source commit, and files. Confirming writes those exact bytes to `user-data/extensions/<id>` and enables the package without a restart. A failed install reports a stable code and the phase that failed (`input`, `marketplace`, `resolve`, `download`, `validate`, `persist`, `load`, or `enable`), plus the request URL, HTTP status, detail, cause, and recovery hint. Inspection and installation are desktop-only; the browser preview cannot read a repository or write the managed root.
+Inspecting a link downloads only `manifest.json`, the declared `entry`, and the declared or conventional `i18n.json`. The review dialog shows the package name, author, description, version, engine range, capabilities, source commit, and files. Confirming writes those exact bytes to `user-data/extensions/<id>` on desktop, or to the browser's Extension package store on the Web host, and enables the package without a restart. A failed install reports a stable code and the phase that failed (`input`, `marketplace`, `resolve`, `download`, `validate`, `persist`, `load`, or `enable`), plus the request URL, HTTP status, detail, cause, and recovery hint. GitHub packages can be inspected and installed in both hosts; local folder access remains desktop-only, while the browser accepts a ZIP file through its file picker.
 
 ## Marketplace catalog
 
@@ -157,6 +157,8 @@ Runtime limits: 2 MB entry source; 64 active scripts; 32 stylesheets of 100 KB e
 
 `context.timers` is the only timer surface inside the sandbox. Global `setTimeout`, `setInterval`, `setImmediate`, and animation-frame helpers are blocked whether or not the package holds `timers`; granted handles cross the bridge to the host timer wrapper, which owns the 64-handle budget and clamps every interval to at least 16 ms. Timer calls still return their synchronous local handle.
 
+Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Workbench formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
+
 ### `context.services`
 
 Extensions with the `services` capability can publish a namespaced, versioned service or consume one from another Extension. A service exposes JSON-safe operation arguments and results through the asynchronous bridge.
@@ -230,20 +232,38 @@ A `judgeLine` parameter passes an integer line index, or an ordered array when `
 
 Scripts may declare default shortcuts. Registering them requires the `shortcuts` capability; a script that omits it keeps running but its default bindings are ignored with a host warning. A script's default shortcut registers as `extension.<owner>.script.<local>`; explicit `api.shortcuts` registrations and package values use `extension.<owner>.<local>`. Bindings stored under the former `mod.<owner>.script.*` id migrate to the Extension id on first load. `shortcutScope` is `app`, `instrument`, `workspace`, or `editor`, and defaults to `editor`. The scripts pane and the shortcut editor are the listing surfaces.
 
+An Extension with the `scripts` capability may also call `context.expressions.register`. It can contribute namespaced chart fields, collection methods, and inline variables with a declarative value schema; methods and inline variables receive a bounded evaluator context and may return a Promise. Persisted references contain the owner and registration id, so two Extensions may use the same display name. Unloading the owner removes the live registration while leaving the AST reference intact; affected scripts remain visibly invalid and cannot be applied or executed until the owner is loaded again.
+
 ## Declarative steps
 
 Data-only packages and script definitions may use these step operations:
 
-| Operation     | Contract                                                                 |
-| ------------- | ------------------------------------------------------------------------ |
-| `batch`       | Runs a multi-edit over `notes` or `events` with the declared parameters. |
-| `transaction` | Applies one `ChartTransactionRequest` through the transaction owner.     |
-| `select`      | Selects the `original` or `changed` objects from the preceding steps.    |
-| `notice`      | Emits one localized notice.                                              |
+| Operation | Contract |
+| --- | --- |
+| `notice` | Emits one localized notice. Requires `ui.notice`. |
+| `if` | Branches on whether the detached chart or current selection has notes or events. Requires `chart.read` or `selection.read` for its condition, plus the capabilities of its branches. |
+| `repeat` | Repeats a nested step list within the host execution bounds. Requires the capabilities of its nested steps. |
+| `forEach` | Iterates a stable `lines`, `notes`, or `events` selection array and binds each item to a safe DSL identifier. Requires `chart.read` and `selection.read`, plus the capabilities of its body. |
+| `assign` | Assigns a public note or event field from a host-evaluated expression through the transaction kernel. Requires `chart.read`, `chart.write`, and `selection.read`. |
+| `define` | Defines a named DSL variable from a literal, parameter, or host-evaluated expression. |
+| `set` | Updates a previously defined DSL variable. Requires `chart.read` when its value reads chart state. |
+| `for` | Runs a numeric loop with a named variable and a finite host-enforced iteration limit. |
+| `while` | Runs a condition loop with a finite host-enforced iteration limit; the body must update state through Steps. |
+| `create` | Adds one note or event from a filled record and binds the id the host assigns to a named handle. Requires `chart.write`, plus `chart.read` when a field reads chart state. |
+| `update` | Patches one note or event addressed by its id handle. Requires `chart.write`, plus `chart.read` when the handle or a field reads chart state. |
+| `delete` | Removes one note or event addressed by its id handle. Requires `chart.write`. |
 
 A step value may be a literal, a validated parameter reference (`{ "parameter": "name" }` or `{ "expression": "..." }`), an array, or a record. There is no arbitrary code step.
 
-`batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
+A run is already one batch, one transaction, and one selection change, so a script cannot ask for them separately. A step that asks for one of those is refused by name when the script is registered rather than approximated; use the public `api.transaction` request from a `run(context)` script when a workflow needs it.
+
+An object is addressed by its id, and the id is the handle: reading `id` off a note, event, or judge line yields it, and `create` binds the id it receives. A `create` record must name the judge line it belongs to (`lineId`) and, for an event, its track (`eventType`, with an optional `layer`); it must also fill the fields the host requires — `type`, `startTime`, `endTime`, and `positionX` for a note, `startTime` and `endTime` for an event. `update` may fill any field a patch can change but no addressing field. A field name outside that family is reported, not silently written.
+
+Chart metadata is a record with typed fields, not a step: `metadata.composer` reads it and assigning to `metadata.composer` writes it through the same transaction. Judge lines are read-only to a script. Metadata keys outside the documented set are reported, so a misspelt key cannot become a new chart property.
+
+Field expressions always name their source explicitly. A `forEach` step exposes a stable selection array (`lines`, `notes`, or `events`) through its declared `binding`; field reads and writes in its body reference that binding. There is no implicit `self` object and array indexes are never persisted. Use an `if` condition with `test: "count"` and a comparison operator to guard on selection size. The editor renders the loop body below its header with indentation, but execution remains the same bounded Step program.
+
+The declarative vocabulary is intentionally finite and host-owned. It is suitable for small, bounded recipes, but it must not grow a business-specific operation for one workflow. Algorithmic scripts compose the public API instead: read detached data with `api.chart.read` or `api.chart.readAll`, calculate the desired result in `run(context)`, then submit one atomic `api.transaction.apply` request. A package that only does this needs `scripts`, `chart.read`, and `chart.write`; it does not need `selection.read` unless it also reads the current selection, and it does not need `selection.write` for chart transactions. `batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
 
 ## Panels, overlays, and sidebar entries
 
@@ -546,11 +566,11 @@ Only a package whose id, version, manifest, translations, and entry bytes match 
 
 Mutation hooks (`session:before-commit`, `chart:parse`, `chart:parsed`, `chart:validate`, `chart:serialize`, and document lifecycle hooks) are not available in the sandbox. Use an explicit transaction or the public document and chart APIs. Owner-scoped ids keep package resources separate: script-default shortcuts use `extension.<owner>.script.*`, while explicit shortcut, toolbar, and value registrations use `extension.<owner>.*`; a package may write only its own declared values. Legacy `mod.<owner>.script.*` bindings are migrated once.
 
-## Safe mode
+## Start with all Extensions disabled
 
-Safe mode skips all Extension code for one launch. The host still registers manifests and reads package text, but it never evaluates an entry or enables a default built-in, so Settings → Extensions remains available for disabling or removing the package that broke the previous launch.
+Starting with all Extensions disabled skips Extension code for one launch. The host still registers manifests and reads package text, but it never evaluates an entry or enables a default built-in, so Settings → Extensions remains available for disabling or removing the package that broke the previous launch.
 
-Safe mode is entered when the launch URL sets `extensions=off` (or the legacy `mods=off`), when the desktop host starts with `--extensions-off` or its watchdog marks the previous activation pass as unfinished, or when the user chooses **Start in safe mode** on the startup failure screen. That last request is stored once and cleared as soon as the next launch consumes it, so the following normal start loads Extensions again.
+All Extensions are disabled when the launch URL sets `extensions=off` (or the legacy `mods=off`), when the desktop host starts with `--extensions-off` or its watchdog marks the previous activation pass as unfinished, or when the user chooses **Start with all Extensions disabled** on the startup failure screen. That last request is stored once and cleared as soon as the next launch consumes it, so the following normal start loads Extensions again.
 
 ## Preview geometry
 

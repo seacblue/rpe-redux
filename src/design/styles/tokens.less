@@ -137,8 +137,11 @@
   // join the shared ladder. `scripts/checkStyleRules.mjs` rejects every other
   // raw z-index value, every name that is not defined here, and inline styles.
   --z-nav: 100; // navigation rail and the drawer it opens
+  --z-under-nav: 90; // portaled controls that the navigation rail may cover
   --z-content-overlay: 200; // drag target, hover preview, toolbar dropdown
   --z-floating: 300; // floating inspector, property panel, transport card
+  --z-control-popup: 350; // native-control menus above workspace and inspector
+  --z-sidebar: 375; // navigation rail above control menus, below global menus
   --z-menu: 400; // popup menus and pickers
   --z-search: 500; // command-search scrim; the search panel is +1
   --z-collab: 600; // collaborator cursors and playheads

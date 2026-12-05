@@ -115,6 +115,12 @@ React owns DOM layout and low-frequency state. Canvas hosts are rendered by the 
 - Onboarding: `frontend/onboarding/` owns the first-run choice, the step list, and the anchored coach card. Owning components register guide anchors through `anchors.ts`; the guide never searches the document for shell markup.
 - Extensions: `core/extensions/`, `frontend/platform/` (loader, installer, and bridge), `frontend/overlays/extensions/` (shared notice styles), `src/assets/extensions/`, the managed `user-data/extensions/` root, and the generated `sdk/`. Extension style sheets are wrapped in an owner-scoped `@scope` against the panel/overlay mount, so a package can style only its own surfaces, never the host chrome.
 
+### Script workbench
+
+The script workbench keeps one inspector split. The top face in compact mode and left face in expanded mode show the script library until a script is opened. That face then shows the action library and the insertion position selected in the flow. The other face owns the flow and its single connected editing card. Workbench-owned scripts, folders and edits to registered scripts are stored locally in the editor profile.
+
+Move, color and fade actions use the chart's event tracks and store the target judge-line ID. Their start time is a chart time. The card can fill it from a selected note's hit time. Relative moves sample the addressed track at execution time, including earlier statements in the same run. The card previews the detached script plan, and running a draft applies the plan through the chart transaction history. Parameter formulas and visual expression controls both produce the same typed expression model.
+
 ## Rules
 
 - Put a rule beside the data it governs and a visual fact beside its surface.

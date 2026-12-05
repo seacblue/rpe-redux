@@ -295,6 +295,7 @@
   color: var(--foreground-muted);
   font-size: var(--type-label);
   line-height: 1;
+  --icon-color: var(--accent);
 }
 
 .curve-equation-editor:not(.is-multiline) .curve-equation-more {
@@ -303,7 +304,8 @@
 }
 
 .curve-equation-more:hover {
-  color: var(--foreground);
+  color: var(--accent-hover);
+  --icon-color: var(--accent-hover);
 }
 
 .redux-app-root .curve-equation-editor .curve-equation-input::placeholder {

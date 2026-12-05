@@ -12,6 +12,7 @@ import { extensionRegistry } from "./runtime.ts";
 import { ExtensionEventNameError, isExtensionEventName } from "./contract.ts";
 import { settingsRegistry } from "../settings/settings.ts";
 import { values as valueRegistry } from "../state/values.ts";
+import { expressionRegistry, type ExpressionRegistration } from "./expressionRegistry.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
 import { createExtensionUiContext, scriptRegistry } from "./scripts.ts";
 import { requireExtensionApi } from "./extensionApi.ts";
@@ -19,6 +20,8 @@ import type { ReduxApi } from "../api/index.ts";
 import {
   createExtensionI18n,
   registerExtensionTranslations,
+  resolveExtensionText,
+  type ExtensionText,
   type ExtensionTranslations,
 } from "./i18n.ts";
 import {
@@ -1385,6 +1388,7 @@ export class ExtensionRuntime {
     // cleanup runs last (LIFO) so other registrations can still read them while
     // they tear down, and a later enable declares them afresh.
     add(() => valueRegistry.removeOwner(manifest.id));
+    add(() => expressionRegistry.removeOwner(manifest.id));
     add(() => removeExtensionServices(manifest.id));
     add(() => clearRecipePlans(manifest.id));
     add(() => clearPlaybackSubscriptions(manifest.id));
@@ -1598,6 +1602,29 @@ export class ExtensionRuntime {
         );
       },
     };
+    const resolveExpressionText = (value: ExtensionText): string =>
+      resolveExtensionText(manifest.id, translations, value);
+    const localizeExpressionRegistration = (
+      definition: ExpressionRegistration,
+    ): ExpressionRegistration => ({
+      ...definition,
+      fields: definition.fields?.map((field) => ({
+        ...field,
+        ...(field.label === undefined ? {} : { label: resolveExpressionText(field.label) }),
+        enumOptions: field.enumOptions?.map((option) => ({
+          ...option,
+          label: resolveExpressionText(option.label),
+        })),
+      })),
+      methods: definition.methods?.map((method) => ({
+        ...method,
+        ...(method.label === undefined ? {} : { label: resolveExpressionText(method.label) }),
+      })),
+      inlineVariables: definition.inlineVariables?.map((variable) => ({
+        ...variable,
+        ...(variable.label === undefined ? {} : { label: resolveExpressionText(variable.label) }),
+      })),
+    });
     return {
       manifest,
       signal: scope.controller.signal,
@@ -1631,6 +1658,14 @@ export class ExtensionRuntime {
             dispose();
           };
           return add(tracked);
+        },
+      },
+      expressions: {
+        register: (definition: ExpressionRegistration): ExtensionDisposer => {
+          requireCapability("scripts", "expressions.register");
+          return add(
+            expressionRegistry.register(manifest.id, localizeExpressionRegistration(definition)),
+          );
         },
       },
       settings: guardedStore(settingsStore, "settings", "settings"),

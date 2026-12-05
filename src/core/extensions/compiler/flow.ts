@@ -1,0 +1,755 @@
+/**
+ * Statement flow analysis: walk every statement once, inferring in the right
+ * scope and reporting each slot's obligation.
+ *
+ * The walk answers two questions per statement. What type does each of its slots
+ * have — so lowering never re-infers — and what scope continues after it — so the
+ * next statement sees exactly the bindings that are actually in scope.
+ *
+ * A statement that cannot be analyzed becomes `invalid`, and each body it owns
+ * becomes `unavailable` with a `blockedBy` path and no diagnostics of its own.
+ * That is how one mistake produces one error rather than one error per line
+ * beneath it. The suppression is structural: a body is not even walked, so there
+ * is nothing to filter afterwards.
+ */
+
+import type { Expression, FieldEntry, MutableObjectName, NodePath, Statement } from "./ast.ts";
+import type { Diagnostic } from "./diagnostics.ts";
+import { diagnostic } from "./diagnostics.ts";
+import type { SlotName } from "./expectations.ts";
+import { checkExpectation } from "./expectations.ts";
+import type { InferenceContext, TypedExpression } from "./infer.ts";
+import { analyzeTarget, expressionPath, inferExpression, satisfiesWrite } from "./infer.ts";
+import type { SchemaField } from "./schema.ts";
+import { createField, requiredCreateFields, updateField } from "./schema.ts";
+import type { Scope } from "./scopes.ts";
+import { assignBinding, declare, isBound, lookup, openScope, unavailableIn } from "./scopes.ts";
+import { describeType, entityId, ERROR_TYPE, NUMBER, sameType, type Type } from "./types.ts";
+
+/** Whether one statement compiled, cannot be type-checked, or cannot run at all. */
+export type StepState = "valid" | "invalid" | "unavailable";
+
+/** The roles a statement's nested bodies occupy. */
+export type BodyRole = "then" | "otherwise" | "body";
+
+/** One analyzed statement. */
+export interface StatementAnalysis {
+  /** The path to this statement from the program root. */
+  readonly path: NodePath;
+  readonly op: Statement["op"];
+  readonly state: StepState;
+  /** The scope current when this statement began. */
+  readonly entry: Scope;
+  /** The scope that continues after this statement. */
+  readonly exit: Scope;
+  /** Diagnostics owned by this statement, not by its bodies. */
+  readonly diagnostics: readonly Diagnostic[];
+  /** For an unavailable body: the statement whose failure blocked it. */
+  readonly blockedBy: NodePath | undefined;
+  /** The type inferred for each slot this statement analyzed, keyed by role. */
+  readonly types: ReadonlyMap<string, Type>;
+  /** The write surface an assignment target resolved to, when it resolved. */
+  readonly writeType: Type | undefined;
+  /** The analyzed bodies of this statement, keyed by role. */
+  readonly children: ReadonlyMap<BodyRole, readonly StatementAnalysis[]>;
+}
+
+/** What analyzing one statement produced. */
+interface StatementOutcome {
+  readonly analysis: StatementAnalysis;
+  /** The scope that continues after the statement. */
+  readonly exit: Scope;
+}
+
+/** Analyze one statement list in `scope`, starting at `basePath`. */
+export function analyzeStatements(
+  context: InferenceContext,
+  statements: readonly Statement[],
+  scope: Scope,
+  basePath: NodePath,
+): StatementAnalysis[] {
+  let current = scope;
+  const analyses: StatementAnalysis[] = [];
+  for (const [index, statement] of statements.entries()) {
+    const path = Object.freeze([...basePath, index]);
+    const outcome = analyzeStatement({ ...context, scope: current }, statement, path);
+    analyses.push(outcome.analysis);
+    current = outcome.exit;
+  }
+  return analyses;
+}
+
+/** Analyze one statement, returning its analysis and the scope that continues. */
+function analyzeStatement(
+  context: InferenceContext,
+  statement: Statement,
+  path: NodePath,
+): StatementOutcome {
+  const blocked = unavailableIn(context.scope);
+  if (blocked) {
+    return {
+      analysis: unavailableAnalysis(statement.op, context.scope, path, blocked.blockedBy),
+      exit: context.scope,
+    };
+  }
+  switch (statement.op) {
+    case "assign":
+      return analyzeAssign(context, statement, path);
+    case "define":
+      return analyzeDefine(context, statement, path);
+    case "set":
+      return analyzeSet(context, statement, path);
+    case "notice":
+      return analyzeNotice(context, statement, path);
+    case "if":
+      return analyzeIf(context, statement, path);
+    case "forEach":
+      return analyzeForEach(context, statement, path);
+    case "repeat":
+      return analyzeRepeat(context, statement, path);
+    case "for":
+      return analyzeFor(context, statement, path);
+    case "while":
+      return analyzeWhile(context, statement, path);
+    case "create":
+      return analyzeCreate(context, statement, path);
+    case "update":
+      return analyzeUpdate(context, statement, path);
+    case "delete":
+      return analyzeDelete(context, statement, path);
+  }
+}
+
+/** The analysis of a statement skipped because its enclosing header failed. */
+function unavailableAnalysis(
+  op: Statement["op"],
+  scope: Scope,
+  path: NodePath,
+  blockedBy: NodePath,
+): StatementAnalysis {
+  return Object.freeze({
+    path,
+    op,
+    state: "unavailable",
+    entry: scope,
+    exit: scope,
+    diagnostics: Object.freeze([]),
+    blockedBy,
+    types: EMPTY_TYPES,
+    writeType: undefined,
+    children: EMPTY_CHILDREN,
+  });
+}
+
+const EMPTY_TYPES: ReadonlyMap<string, Type> = Object.freeze(new Map());
+const EMPTY_CHILDREN: ReadonlyMap<BodyRole, readonly StatementAnalysis[]> = Object.freeze(
+  new Map(),
+);
+
+/** Build one analysis record, filling the optional fields with their defaults. */
+function analysis(
+  scope: Scope,
+  path: NodePath,
+  op: Statement["op"],
+  fields: {
+    readonly exit: Scope;
+    readonly diagnostics: readonly Diagnostic[];
+    readonly types?: ReadonlyMap<string, Type>;
+    readonly writeType?: Type;
+    readonly children?: ReadonlyMap<BodyRole, readonly StatementAnalysis[]>;
+  },
+): StatementAnalysis {
+  return Object.freeze({
+    path,
+    op,
+    state: fields.diagnostics.length === 0 ? "valid" : "invalid",
+    entry: scope,
+    exit: fields.exit,
+    diagnostics: Object.freeze([...fields.diagnostics]),
+    blockedBy: undefined,
+    types: fields.types ?? EMPTY_TYPES,
+    writeType: fields.writeType,
+    children: fields.children ?? EMPTY_CHILDREN,
+  });
+}
+
+/** Report a value that does not satisfy its slot. */
+function checkSlot(
+  slot: SlotName,
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+): Diagnostic[] {
+  if (typed.type.kind === "error") {
+    return [];
+  }
+  const result = checkExpectation(slot, typed.type);
+  if (result.ok) {
+    return [];
+  }
+  return [
+    diagnostic(slotDiagnosticCode(slot), expression.range, path, {
+      slot,
+      expected: result.expected,
+      actual: result.actual,
+    }),
+  ];
+}
+
+/** Map a slot to the diagnostic code its mismatch reports. */
+function slotDiagnosticCode(slot: SlotName): Diagnostic["code"] {
+  switch (slot) {
+    case "forEach.source":
+      return "type.expectedArray";
+    case "if.condition":
+    case "while.condition":
+      return "type.expectedBoolean";
+    case "repeat.count":
+    case "for.from":
+    case "for.to":
+    case "for.step":
+      return "type.expectedNumber";
+    default:
+      return "type.mismatch";
+  }
+}
+
+/** `target = value`: resolve the target's write surface, then check the right side. */
+function analyzeAssign(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "assign" }>,
+  path: NodePath,
+): StatementOutcome {
+  const resolve = analyzeTarget(context, statement.target, expressionPath(path, "target"));
+  const value = inferExpression(context, statement.value, expressionPath(path, "value"));
+  const diagnostics = [...resolve.diagnostics, ...value.diagnostics];
+  const types = new Map<string, Type>([
+    ["target", resolve.status === "writable" ? resolve.writeType : ERROR_TYPE],
+    [
+      "receiver",
+      inferExpression(context, statement.target.receiver, expressionPath(path, "receiver")).type,
+    ],
+    ["value", value.type],
+  ]);
+  if (statement.target.kind === "index") {
+    types.set(
+      "index",
+      inferExpression(context, statement.target.index, expressionPath(path, "index")).type,
+    );
+  }
+  if (resolve.status === "writable" && value.type.kind !== "error") {
+    if (!satisfiesWrite(resolve.writeType, resolve.accepts, value.type)) {
+      diagnostics.push(
+        diagnostic("type.mismatch", statement.value.range, expressionPath(path, "value"), {
+          slot: "assign.value",
+          expected: describeType(resolve.writeType),
+          actual: describeType(value.type),
+        }),
+      );
+    }
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      writeType: resolve.status === "writable" ? resolve.writeType : undefined,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `define name = value`: the name must be fresh and the value be typed. */
+function analyzeDefine(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "define" }>,
+  path: NodePath,
+): StatementOutcome {
+  const value = inferExpression(context, statement.value, expressionPath(path, "value"));
+  const diagnostics = [...value.diagnostics];
+  const types = new Map([["value", value.type]]);
+  if (isBound(context.scope, statement.name)) {
+    diagnostics.push(diagnostic("name.duplicate", statement.range, path, { name: statement.name }));
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  if (value.type.kind === "error") {
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const exit = declare(context.scope, statement.name, value.type, "variable", path);
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
+  };
+}
+
+/** `set name = value`: infer a fresh name, then require compatible later writes. */
+function analyzeSet(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "set" }>,
+  path: NodePath,
+): StatementOutcome {
+  const value = inferExpression(context, statement.value, expressionPath(path, "value"));
+  const diagnostics = [...value.diagnostics];
+  const types = new Map([["value", value.type]]);
+  if (value.type.kind === "error") {
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const existing = lookup(context.scope, statement.name);
+  if (!existing) {
+    const exit = declare(context.scope, statement.name, value.type, "variable", path);
+    return {
+      analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+      exit,
+    };
+  }
+  if (!sameType(existing.binding.type, value.type)) {
+    diagnostics.push(
+      diagnostic("type.mismatch", statement.range, path, {
+        expected: describeType(existing.binding.type),
+        actual: describeType(value.type),
+      }),
+    );
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const exit = assignBinding(context.scope, statement.name, path);
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
+  };
+}
+
+/** `notice`: the message is a template the runtime resolves; nothing to type. */
+function analyzeNotice(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "notice" }>,
+  path: NodePath,
+): StatementOutcome {
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit: context.scope, diagnostics: [] }),
+    exit: context.scope,
+  };
+}
+
+/** `if`: the condition must be boolean; either branch may declare locals. */
+function analyzeIf(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "if" }>,
+  path: NodePath,
+): StatementOutcome {
+  const conditionPath = expressionPath(path, "condition");
+  const condition = inferExpression(context, statement.condition, conditionPath);
+  const diagnostics = [
+    ...condition.diagnostics,
+    ...checkSlot("if.condition", condition, statement.condition, conditionPath),
+  ];
+  const types = new Map([["condition", condition.type]]);
+  const children = new Map<BodyRole, readonly StatementAnalysis[]>();
+  if (condition.type.kind !== "error") {
+    children.set("then", analyzeBody(context, statement.then, path, "then"));
+    if (statement.otherwise) {
+      children.set("otherwise", analyzeBody(context, statement.otherwise, path, "otherwise"));
+    }
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      children,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** Analyze one body in a child scope. */
+function analyzeBody(
+  context: InferenceContext,
+  body: readonly Statement[],
+  ownerPath: NodePath,
+  role: BodyRole,
+): readonly StatementAnalysis[] {
+  const bodyPath: NodePath = Object.freeze([...ownerPath, role]);
+  return analyzeStatements(context, body, openScope(context.scope, bodyPath), bodyPath);
+}
+
+/** `forEach source as name`: an array source is required and its element types the binding. */
+function analyzeForEach(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "forEach" }>,
+  path: NodePath,
+): StatementOutcome {
+  const sourcePath = expressionPath(path, "source");
+  const source = inferExpression(context, statement.source, sourcePath);
+  const diagnostics = [
+    ...source.diagnostics,
+    ...checkSlot("forEach.source", source, statement.source, sourcePath),
+  ];
+  const types = new Map([["source", source.type]]);
+  const children = new Map<BodyRole, readonly StatementAnalysis[]>();
+  if (source.type.kind === "array") {
+    const bodyPath: NodePath = Object.freeze([...path, "body"]);
+    const opened = openScope(context.scope, bodyPath);
+    const bound = declare(opened, statement.binding, source.type.element, "binding", path);
+    children.set("body", analyzeStatements(context, statement.body, bound, bodyPath));
+  } else if (source.type.kind !== "error") {
+    children.set("body", blockedBody(context, statement.body, path));
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      children,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** Record every statement of a body that cannot run as unavailable. */
+function blockedBody(
+  context: InferenceContext,
+  body: readonly Statement[],
+  ownerPath: NodePath,
+): readonly StatementAnalysis[] {
+  const bodyPath: NodePath = Object.freeze([...ownerPath, "body"]);
+  return body.map((statement, index) =>
+    unavailableAnalysis(
+      statement.op,
+      context.scope,
+      Object.freeze([...bodyPath, index]),
+      ownerPath,
+    ),
+  );
+}
+
+/** `repeat count`: a numeric count, bounded by the runtime. */
+function analyzeRepeat(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "repeat" }>,
+  path: NodePath,
+): StatementOutcome {
+  const countPath = expressionPath(path, "count");
+  const count = inferExpression(context, statement.count, countPath);
+  const diagnostics = [
+    ...count.diagnostics,
+    ...checkSlot("repeat.count", count, statement.count, countPath),
+  ];
+  const types = new Map([["count", count.type]]);
+  const children = new Map<BodyRole, readonly StatementAnalysis[]>([
+    ["body", analyzeBody(context, statement.body, path, "body")],
+  ]);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      children,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `for i from .. to ..`: every limit is numeric and the index is a number. */
+function analyzeFor(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "for" }>,
+  path: NodePath,
+): StatementOutcome {
+  const fromPath = expressionPath(path, "from");
+  const toPath = expressionPath(path, "to");
+  const from = inferExpression(context, statement.from, fromPath);
+  const to = inferExpression(context, statement.to, toPath);
+  const diagnostics = [
+    ...from.diagnostics,
+    ...checkSlot("for.from", from, statement.from, fromPath),
+    ...to.diagnostics,
+    ...checkSlot("for.to", to, statement.to, toPath),
+  ];
+  const types = new Map<string, Type>([
+    ["from", from.type],
+    ["to", to.type],
+  ]);
+  if (statement.step) {
+    const stepPath = expressionPath(path, "step");
+    const step = inferExpression(context, statement.step, stepPath);
+    diagnostics.push(...step.diagnostics, ...checkSlot("for.step", step, statement.step, stepPath));
+    types.set("step", step.type);
+  }
+  const bodyPath: NodePath = Object.freeze([...path, "body"]);
+  const opened = openScope(context.scope, bodyPath);
+  const indexed = declare(opened, statement.variable, NUMBER, "loopVariable", path);
+  const children = new Map<BodyRole, readonly StatementAnalysis[]>([
+    ["body", analyzeStatements(context, statement.body, indexed, bodyPath)],
+  ]);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      children,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `while condition`: the condition must be boolean. */
+function analyzeWhile(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "while" }>,
+  path: NodePath,
+): StatementOutcome {
+  const conditionPath = expressionPath(path, "condition");
+  const condition = inferExpression(context, statement.condition, conditionPath);
+  const diagnostics = [
+    ...condition.diagnostics,
+    ...checkSlot("while.condition", condition, statement.condition, conditionPath),
+  ];
+  const types = new Map([["condition", condition.type]]);
+  const children = new Map<BodyRole, readonly StatementAnalysis[]>();
+  if (condition.type.kind !== "error") {
+    children.set("body", analyzeBody(context, statement.body, path, "body"));
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+      children,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** The outcome of analyzing one filled record against a schema. */
+interface FieldAnalysis {
+  readonly diagnostics: readonly Diagnostic[];
+  readonly types: ReadonlyMap<string, Type>;
+  /** The field names filled at least once. */
+  readonly filled: ReadonlySet<string>;
+}
+
+/**
+ * Analyze the fields of one create or update record.
+ *
+ * A name outside the schema is an error rather than a new chart property,
+ * because the transaction kernel would refuse it. A field written twice is
+ * ambiguous, so it is reported instead of letting the last entry win. A value is
+ * checked against that one field's write surface, so a beat where a number
+ * belongs is caught here instead of after the run has already begun.
+ */
+function analyzeFields(
+  context: InferenceContext,
+  object: MutableObjectName,
+  fields: readonly FieldEntry[],
+  path: NodePath,
+  lookupField: (object: MutableObjectName, name: string) => SchemaField | undefined,
+  slot: Extract<SlotName, "create.field" | "update.field">,
+): FieldAnalysis {
+  const diagnostics: Diagnostic[] = [];
+  const types = new Map<string, Type>();
+  const filled = new Set<string>();
+  for (const [index, entry] of fields.entries()) {
+    const valuePath: NodePath = Object.freeze([...path, "fields", index, "value"]);
+    const value = inferExpression(context, entry.value, valuePath);
+    diagnostics.push(...value.diagnostics);
+    types.set(`field${index}`, value.type);
+    const declared = lookupField(object, entry.field);
+    if (!declared) {
+      diagnostics.push(
+        diagnostic("schema.unknownField", entry.range, valuePath, { object, name: entry.field }),
+      );
+      continue;
+    }
+    if (filled.has(entry.field)) {
+      diagnostics.push(
+        diagnostic("schema.duplicateField", entry.range, valuePath, { object, name: entry.field }),
+      );
+      continue;
+    }
+    filled.add(entry.field);
+    if (
+      value.type.kind !== "error" &&
+      !satisfiesWrite(declared.type, declared.accepts, value.type)
+    ) {
+      diagnostics.push(
+        diagnostic("type.mismatch", entry.value.range, valuePath, {
+          slot,
+          expected: describeType(declared.type),
+          actual: describeType(value.type),
+        }),
+      );
+    }
+  }
+  return { diagnostics, types, filled };
+}
+
+/**
+ * `create object as name from { ... }`: the record must fill its schema and the
+ * name is a fresh handle.
+ *
+ * The declared value is a string, because the id the host assigns is the handle
+ * the rest of the program addresses the object with, and an id is a string.
+ */
+function analyzeCreate(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "create" }>,
+  path: NodePath,
+): StatementOutcome {
+  const fields = analyzeFields(
+    context,
+    statement.object,
+    statement.fields,
+    path,
+    createField,
+    "create.field",
+  );
+  const diagnostics = [...fields.diagnostics];
+  for (const name of requiredCreateFields(statement.object)) {
+    if (!fields.filled.has(name)) {
+      // Each missing field gets its own node path: one diagnostic per field is what
+      // lets the editor list them all instead of collapsing them into one.
+      diagnostics.push(
+        diagnostic(
+          "schema.missingField",
+          statement.range,
+          Object.freeze([...path, "fields", name]),
+          { object: statement.object, name },
+        ),
+      );
+    }
+  }
+  if (isBound(context.scope, statement.binding)) {
+    diagnostics.push(
+      diagnostic("name.duplicate", statement.range, path, { name: statement.binding }),
+    );
+  }
+  if (diagnostics.length > 0) {
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types: fields.types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const entity =
+    statement.object === "lines" ? "line" : statement.object === "notes" ? "note" : "event";
+  const exit = declare(context.scope, statement.binding, entityId(entity), "variable", path);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit,
+      diagnostics,
+      types: fields.types,
+    }),
+    exit,
+  };
+}
+
+/** Check that a CRUD id is the UUID family addressed by the operation. */
+function checkEntityId(
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+  object: MutableObjectName,
+): Diagnostic[] {
+  if (typed.type.kind === "error") {
+    return [];
+  }
+  const expected = object === "lines" ? "line" : object === "notes" ? "note" : "event";
+  if (typed.type.kind === "entityId" && typed.type.entity === expected) {
+    return [];
+  }
+  return [
+    diagnostic("type.mismatch", expression.range, path, {
+      expected: `${expected}Id`,
+      actual: describeType(typed.type),
+    }),
+  ];
+}
+
+/** `update object id from { ... }`: the id is a handle and every field must patch. */
+function analyzeUpdate(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "update" }>,
+  path: NodePath,
+): StatementOutcome {
+  const idPath = expressionPath(path, "id");
+  const id = inferExpression(context, statement.id, idPath);
+  const fields = analyzeFields(
+    context,
+    statement.object,
+    statement.fields,
+    path,
+    updateField,
+    "update.field",
+  );
+  const diagnostics = [
+    ...(statement.fields.length === 1
+      ? []
+      : [diagnostic("schema.duplicateField", statement.range, path, { field: "update" })]),
+    ...id.diagnostics,
+    ...checkEntityId(id, statement.id, idPath, statement.object),
+    ...fields.diagnostics,
+  ];
+  const types = new Map<string, Type>([...fields.types, ["id", id.type]]);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `delete object id`: the id is a handle and nothing else is required. */
+function analyzeDelete(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "delete" }>,
+  path: NodePath,
+): StatementOutcome {
+  const idPath = expressionPath(path, "id");
+  const id = inferExpression(context, statement.id, idPath);
+  const diagnostics = [
+    ...id.diagnostics,
+    ...checkEntityId(id, statement.id, idPath, statement.object),
+  ];
+  const types = new Map<string, Type>([["id", id.type]]);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}

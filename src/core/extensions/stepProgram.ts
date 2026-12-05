@@ -1,0 +1,633 @@
+/**
+ * The bridge between the editor's step vocabulary and a canonical program.
+ *
+ * A script is stored as a program. The block editor still speaks steps, so the
+ * workbench needs both directions: a step list becomes a program before it runs,
+ * and a program becomes a step list so the editor can open it. The conversion
+ * lives here because it is a projection, not a semantic step: nothing in this
+ * file decides what a script means, and the compiler never reads a step.
+ *
+ * Two rules keep the mapping honest. A step shape the language cannot express is
+ * refused with the operation named, rather than approximated, so a script either
+ * runs with the meaning its author wrote or fails where the author can see it.
+ * And a conversion to steps is allowed to return `undefined`, which the workbench
+ * already renders as a read-only block projection; that is the truthful answer
+ * for a program whose shape the editor has no control for.
+ */
+
+import type { Expression, FieldEntry, Statement } from "./compiler/ast.ts";
+import { SYNTHETIC_RANGE } from "./compiler/ast.ts";
+import type { ScriptProgram } from "./scriptProgram.ts";
+import type { ExtensionText } from "./i18n.ts";
+import type {
+  ExtensionScriptStep,
+  StepAssignmentValue,
+  StepCondition,
+  StepSchemaField,
+  StepValue,
+} from "./steps.ts";
+
+/** Refuse one step because the program language has no shape for it. */
+export class StepProgramRefused extends Error {
+  /** The step operation that has no program shape. */
+  readonly operation: string;
+
+  constructor(operation: string, reason: string) {
+    super(`Step "${operation}" cannot become a program: ${reason}`);
+    this.name = "StepProgramRefused";
+    this.operation = operation;
+  }
+}
+
+/** Resolve one authored notice or label, so a program carries the text a user reads. */
+export type StepTextResolver = (text: ExtensionText) => string;
+
+const literal = (
+  literalKind: "number" | "string" | "boolean" | "beat" | "numberList" | "entityId",
+  value: number | string | boolean | readonly number[],
+  entity?: "line" | "note" | "event",
+): Expression => ({
+  kind: "literal",
+  literalKind,
+  value,
+  ...(entity ? { entity } : {}),
+  range: SYNTHETIC_RANGE,
+});
+
+const identifier = (name: string): Expression => ({
+  kind: "identifier",
+  name,
+  range: SYNTHETIC_RANGE,
+});
+
+const member = (receiver: Expression, name: string): Expression => ({
+  kind: "member",
+  receiver,
+  name,
+  range: SYNTHETIC_RANGE,
+});
+
+const method = (receiver: Expression, name: string, args: readonly Expression[]): Expression => ({
+  kind: "method",
+  receiver,
+  method: name,
+  args,
+  range: SYNTHETIC_RANGE,
+});
+
+/** Read the array a control-flow condition counts, as an ordinary member access. */
+function conditionArray(condition: StepCondition): Expression {
+  return member(identifier(condition.source), condition.kind);
+}
+
+/** Turn the host's count condition into the program's own comparison. */
+function conditionExpression(condition: StepCondition): Expression {
+  const count = method(conditionArray(condition), "count", []);
+  const operator = condition.operator;
+  return {
+    kind: "binary",
+    operator,
+    left: count,
+    right: expressionOf(condition.value ?? 0, () => ""),
+    range: SYNTHETIC_RANGE,
+  };
+}
+
+/** Convert one authored value into a program expression. */
+export function expressionOf(
+  value: StepAssignmentValue,
+  resolveText: StepTextResolver,
+): Expression {
+  if (typeof value === "string") {
+    return literal("string", value);
+  }
+  if (typeof value === "boolean") {
+    return literal("boolean", value);
+  }
+  if (typeof value === "number") {
+    return literal("number", value);
+  }
+  if (Array.isArray(value)) {
+    const numbers = value as readonly StepAssignmentValue[];
+    if (numbers.every((item) => typeof item === "number")) {
+      const channels = numbers as readonly number[];
+      // A beat is stored as its integer triple; a colour as four channels the
+      // host writes as a normalized hex string.
+      if (channels.length === 3) {
+        return literal("beat", [channels[0], channels[1], channels[2]]);
+      }
+      if (channels.length === 4) {
+        return literal("string", hexColor(channels));
+      }
+      throw new StepProgramRefused("literal", "an array is a beat triple or a colour quadruple");
+    }
+    throw new StepProgramRefused("literal", "a nested array has no program shape");
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.expression === "string") {
+    return { kind: "parameter", name: record.expression, range: SYNTHETIC_RANGE };
+  }
+  if (typeof record.parameter === "string") {
+    return { kind: "parameter", name: record.parameter, range: SYNTHETIC_RANGE };
+  }
+  const kind = record.kind;
+  switch (kind) {
+    case "numberList":
+      return literal("numberList", record.items as readonly number[]);
+    case "selection":
+      return identifier("selection");
+    case "chart":
+      if (
+        record.judgeLine !== undefined ||
+        record.layer !== undefined ||
+        record.type !== undefined
+      ) {
+        throw new StepProgramRefused("chart", "the program language has no chart filters");
+      }
+      return identifier("chart");
+    case "variable":
+    case "identifier":
+      return identifier(String(record.name));
+    case "entityId": {
+      const entity = record.entity;
+      if (entity !== "lines" && entity !== "notes" && entity !== "events") {
+        throw new StepProgramRefused("entityId", "the entity family is required");
+      }
+      return literal(
+        "entityId",
+        String(record.value ?? ""),
+        entity === "lines" ? "line" : entity === "notes" ? "note" : "event",
+      );
+    }
+    case "binding":
+      return identifier(String(record.name));
+    case "object":
+      throw new StepProgramRefused("object", "a stable object reference has no program shape");
+    case "metadata":
+      return identifier("metadata");
+    case "member":
+      return member(
+        expressionOf(record.receiver as StepAssignmentValue, resolveText),
+        String(record.name),
+      );
+    case "index":
+      return {
+        kind: "index",
+        receiver: expressionOf(record.receiver as StepAssignmentValue, resolveText),
+        index: expressionOf(record.index as StepAssignmentValue, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "binary":
+      return {
+        kind: "binary",
+        operator: record.operator as never,
+        left: expressionOf(record.left as StepAssignmentValue, resolveText),
+        right: expressionOf(record.right as StepAssignmentValue, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "unary":
+      return {
+        kind: "unary",
+        operator: record.operator as never,
+        operand: expressionOf(record.value as StepAssignmentValue, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "method": {
+      const receiver = expressionOf(record.receiver as StepAssignmentValue, resolveText);
+      const name = String(record.method);
+      const args = Array.isArray(record.args)
+        ? (record.args as readonly StepAssignmentValue[]).map((arg) =>
+            expressionOf(arg, resolveText),
+          )
+        : [];
+      // Collection aggregation names the member it reads through an explicit argument.
+      return method(receiver, name, args);
+    }
+    case "conditional":
+      return {
+        kind: "conditional",
+        condition: expressionOf(record.condition as StepAssignmentValue, resolveText),
+        whenTrue: expressionOf(record.whenTrue as StepAssignmentValue, resolveText),
+        whenFalse: expressionOf(record.whenFalse as StepAssignmentValue, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "beatOffset": {
+      const base = expressionOf(record.value as StepAssignmentValue, resolveText);
+      const numerator = Number(record.numerator);
+      const denominator = record.denominator;
+      if (denominator === "lineCount") {
+        throw new StepProgramRefused("beatOffset", "a line-count fraction has no program shape");
+      }
+      const fraction: Expression = {
+        kind: "binary",
+        operator: "divide",
+        left: literal("beat", [0, numerator, Number(denominator) || 1]),
+        right: literal("number", 1),
+        range: SYNTHETIC_RANGE,
+      };
+      return {
+        kind: "binary",
+        operator: "add",
+        left: base,
+        right: fraction,
+        range: SYNTHETIC_RANGE,
+      };
+    }
+    case "inlineVariable":
+      return identifier(String(record.name));
+    default:
+      throw new StepProgramRefused("expression", `unknown value shape ${JSON.stringify(kind)}`);
+  }
+}
+
+/** Render four colour channels as the normalized hex string the chart stores. */
+function hexColor(channels: readonly number[]): string {
+  const hex = channels
+    .map((channel) =>
+      Math.max(0, Math.min(255, Math.round(channel)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("");
+  return `#${hex}`;
+}
+
+/** Convert one step list into program statements. */
+export function statementsOf(
+  steps: readonly ExtensionScriptStep[],
+  resolveText: StepTextResolver,
+): readonly Statement[] {
+  return steps.map((step) => statementOf(step, resolveText));
+}
+
+/** Convert one step into a program statement. */
+export function statementOf(step: ExtensionScriptStep, resolveText: StepTextResolver): Statement {
+  switch (step.op) {
+    case "notice":
+      return { op: "notice", message: resolveText(step.message), range: SYNTHETIC_RANGE };
+    case "assign":
+      return {
+        op: "assign",
+        target: expressionOf(step.target, resolveText) as never,
+        value: expressionOf(step.value, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "define":
+      return {
+        op: "define",
+        name: step.name,
+        value: expressionOf(step.value, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "set":
+      return {
+        op: "set",
+        name: step.name,
+        value: expressionOf(step.value, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "if":
+      return {
+        op: "if",
+        condition:
+          step.when === undefined
+            ? conditionExpression(step.condition)
+            : expressionOf(step.when, resolveText),
+        then: statementsOf(step.then, resolveText),
+        otherwise: step.else === undefined ? undefined : statementsOf(step.else, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "repeat":
+      return {
+        op: "repeat",
+        count: expressionOf(step.count, resolveText),
+        body: statementsOf(step.steps, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "forEach":
+      return {
+        op: "forEach",
+        source: expressionOf(step.source, resolveText),
+        binding: step.binding,
+        body: statementsOf(step.steps, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "for":
+      return {
+        op: "for",
+        variable: step.variable,
+        from: expressionOf(step.from, resolveText),
+        to: expressionOf(step.to, resolveText),
+        step: step.step === undefined ? undefined : expressionOf(step.step, resolveText),
+        body: statementsOf(step.steps, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "while":
+      return {
+        op: "while",
+        condition: expressionOf(step.condition, resolveText),
+        body: statementsOf(step.steps, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "create":
+      return {
+        op: "create",
+        object: step.object,
+        binding: step.binding,
+        fields: fieldsOf(step.fields, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "update":
+      return {
+        op: "update",
+        object: step.object,
+        id: expressionOf(step.id, resolveText),
+        fields: fieldsOf(step.fields, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "delete":
+      return {
+        op: "delete",
+        object: step.object,
+        id: expressionOf(step.id, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    default:
+      throw new StepProgramRefused("step", "unknown step operation");
+  }
+}
+
+/** Convert one filled record into program fields. */
+function fieldsOf(
+  fields: readonly StepSchemaField[],
+  resolveText: StepTextResolver,
+): readonly FieldEntry[] {
+  return fields.map((entry) => ({
+    field: entry.field,
+    value: expressionOf(entry.value, resolveText),
+    range: SYNTHETIC_RANGE,
+  }));
+}
+
+/** Build the program a step list describes, resolving any authored text. */
+export function programFromSteps(
+  steps: readonly ExtensionScriptStep[],
+  options: {
+    readonly name?: string;
+    readonly source?: string;
+    readonly resolveText?: StepTextResolver;
+  } = {},
+): ScriptProgram {
+  const resolveText = options.resolveText ?? ((text) => (typeof text === "string" ? text : ""));
+  return Object.freeze({
+    source: options.source ?? "",
+    statements: statementsOf(steps, resolveText),
+  });
+}
+
+/** The step vocabulary a program uses, or undefined when the editor cannot show it. */
+export function stepsFromProgram(
+  program: ScriptProgram,
+): readonly ExtensionScriptStep[] | undefined {
+  try {
+    return program.statements.map((statement) => stepOf(statement));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Convert one program statement back into the editor's vocabulary. */
+function stepOf(statement: Statement): ExtensionScriptStep {
+  switch (statement.op) {
+    case "notice":
+      return { op: "notice", message: statement.message };
+    case "assign": {
+      const target = valueOf(statement.target as Expression) as { readonly kind?: string };
+      if (target.kind !== "member" && target.kind !== "index") {
+        throw new Error("not a writable step target");
+      }
+      return {
+        op: "assign",
+        target,
+        value: valueOf(statement.value),
+      } as ExtensionScriptStep;
+    }
+    case "define":
+      return { op: "define", name: statement.name, value: valueOf(statement.value) };
+    case "set":
+      return { op: "set", name: statement.name, value: valueOf(statement.value) };
+    case "if":
+      return {
+        op: "if",
+        ...stepConditionOf(statement.condition),
+        then: statement.then.map(stepOf),
+        ...(statement.otherwise === undefined ? {} : { else: statement.otherwise.map(stepOf) }),
+      };
+    case "repeat":
+      return {
+        op: "repeat",
+        count: valueOf(statement.count) as StepValue,
+        steps: statement.body.map(stepOf),
+      };
+    case "forEach":
+      return {
+        op: "forEach",
+        source: valueOf(statement.source),
+        binding: statement.binding,
+        steps: statement.body.map(stepOf),
+      };
+    case "for":
+      return {
+        op: "for",
+        variable: statement.variable,
+        from: valueOf(statement.from),
+        to: valueOf(statement.to),
+        ...(statement.step === undefined ? {} : { step: valueOf(statement.step) }),
+        steps: statement.body.map(stepOf),
+      };
+    case "while":
+      return {
+        op: "while",
+        condition: valueOf(statement.condition),
+        steps: statement.body.map(stepOf),
+      };
+    case "create":
+      return {
+        op: "create",
+        object: statement.object,
+        binding: statement.binding,
+        fields: statement.fields.map(stepFieldOf),
+      };
+    case "update":
+      return {
+        op: "update",
+        object: statement.object,
+        id: valueOf(statement.id),
+        fields: statement.fields.map(stepFieldOf),
+      };
+    case "delete":
+      return {
+        op: "delete",
+        object: statement.object,
+        id: valueOf(statement.id),
+      };
+  }
+}
+
+/** Convert one program field back into an editor field. */
+function stepFieldOf(entry: FieldEntry): StepSchemaField {
+  return { field: entry.field, value: valueOf(entry.value) };
+}
+
+/** Recover the host count condition from the comparison the program spells. */
+/** Preserve general boolean expressions that cannot be represented by the shorthand form. */
+function stepConditionOf(
+  condition: Expression,
+): Pick<Extract<ExtensionScriptStep, { op: "if" }>, "condition" | "when"> {
+  try {
+    return { condition: conditionOf(condition) };
+  } catch {
+    return {
+      condition: {
+        source: "selection",
+        kind: "notes",
+        test: "count",
+        operator: "greater",
+        value: 0,
+      },
+      when: valueOf(condition),
+    };
+  }
+}
+
+function conditionOf(condition: Expression): StepCondition {
+  if (condition.kind === "binary") {
+    const counted = countedArray(condition.left) ?? countedArray(condition.right);
+    const other = countedArray(condition.left) === undefined ? condition.left : condition.right;
+    if (counted !== undefined) {
+      const threshold = valueOf(other);
+      if (condition.operator === "greater" && threshold === 0) {
+        return counted;
+      }
+      if (condition.operator === "equal" && threshold === 0) {
+        return { ...counted, test: "count", operator: "equal", value: 0 };
+      }
+      if (condition.operator === "and" || condition.operator === "or") {
+        throw new Error("a logical operator has no count comparison");
+      }
+      return {
+        ...counted,
+        test: "count",
+        operator: condition.operator,
+        value: threshold,
+      };
+    }
+  }
+  throw new Error("the editor has no control for this condition");
+}
+
+/** Read `selection.notes.count()` back into the array a condition counts. */
+function countedArray(expression: Expression): StepCondition | undefined {
+  if (expression.kind !== "method" || expression.method !== "count") {
+    return undefined;
+  }
+  const receiver = expression.receiver;
+  if (receiver.kind !== "member") {
+    return undefined;
+  }
+  const source = receiver.receiver;
+  if (source.kind !== "identifier" || (source.name !== "selection" && source.name !== "chart")) {
+    return undefined;
+  }
+  if (receiver.name !== "lines" && receiver.name !== "notes" && receiver.name !== "events") {
+    return undefined;
+  }
+  return {
+    source: source.name,
+    kind: receiver.name,
+    test: "count",
+    operator: "greater",
+    value: 0,
+  };
+}
+
+/** Convert one program expression back into an editor value. */
+function valueOf(expression: Expression): StepAssignmentValue {
+  switch (expression.kind) {
+    case "literal":
+      if (expression.literalKind === "entityId") {
+        const entity = expression.entity;
+        return {
+          kind: "entityId",
+          entity: entity === "line" ? "lines" : entity === "note" ? "notes" : "events",
+          value: String(expression.value),
+        };
+      }
+      return literalValueOf(expression.literalKind, expression.value);
+    case "parameter":
+      return { expression: expression.name };
+    case "identifier":
+      if (expression.name === "selection") {
+        return { kind: "selection" } as StepAssignmentValue;
+      }
+      if (expression.name === "chart") {
+        return { kind: "chart" } as StepAssignmentValue;
+      }
+      return { kind: "variable", name: expression.name } as StepAssignmentValue;
+    case "member":
+      return {
+        kind: "member",
+        receiver: valueOf(expression.receiver),
+        name: expression.name,
+      } as StepAssignmentValue;
+    case "index":
+      return {
+        kind: "index",
+        receiver: valueOf(expression.receiver),
+        index: valueOf(expression.index),
+      } as StepAssignmentValue;
+    case "binary":
+      return {
+        kind: "binary",
+        operator: expression.operator,
+        left: valueOf(expression.left),
+        right: valueOf(expression.right),
+      } as StepAssignmentValue;
+    case "unary":
+      return {
+        kind: "unary",
+        operator: expression.operator,
+        value: valueOf(expression.operand),
+      } as StepAssignmentValue;
+    case "method":
+      return {
+        kind: "method",
+        method: expression.method,
+        receiver: valueOf(expression.receiver),
+        ...(expression.args.length === 0
+          ? {}
+          : { args: expression.args.map((argument) => valueOf(argument)) }),
+      } as StepAssignmentValue;
+    case "conditional":
+      return {
+        kind: "conditional",
+        condition: valueOf(expression.condition),
+        whenTrue: valueOf(expression.whenTrue),
+        whenFalse: valueOf(expression.whenFalse),
+      } as StepAssignmentValue;
+  }
+}
+
+/** Recover the authored value for one literal, keeping beats and colours in their editor form. */
+function literalValueOf(
+  literalKind: "number" | "string" | "boolean" | "beat" | "numberList",
+  value: number | string | boolean | readonly number[],
+): StepAssignmentValue {
+  if (literalKind === "numberList" && typeof value === "object") {
+    return { kind: "numberList", items: [...value] };
+  }
+  if (typeof value === "object") {
+    return [value[0], value[1], value[2]] as unknown as StepAssignmentValue;
+  }
+  return value;
+}

@@ -309,6 +309,7 @@ type ContextMethodPath =
   | "hooks.register"
   | "hooks.invoke"
   | "scripts.register"
+  | "expressions.register"
   | `settings.${"get" | "set" | "delete" | "clear"}`
   | `storage.${"get" | "set" | "delete" | "clear" | "getJSON" | "setJSON"}`
   | `timers.${"setTimeout" | "setInterval" | "requestAnimationFrame" | "clearTimeout" | "clearInterval" | "cancelAnimationFrame"}`
@@ -325,6 +326,7 @@ const CONTEXT_METHODS = [
   ["hooks.register", "hooks", "write", true],
   ["hooks.invoke", "hooks", "write", false],
   ["scripts.register", "scripts", "write", true],
+  ["expressions.register", "scripts", "write", true],
   ["settings.get", "settings", "read", false],
   ["settings.set", "settings", "write", true],
   ["settings.delete", "settings", "write", true],

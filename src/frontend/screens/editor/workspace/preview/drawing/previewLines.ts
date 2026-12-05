@@ -192,6 +192,7 @@ export interface PreviewLineSurface extends PreviewTextureSurface {
   /** Draw this line in `focusLineColor`; the curve preview uses it for the edited line. */
   focusLine?: number | null;
   focusLineColor?: readonly number[];
+  scriptFocusLine?: number | null;
   /** Workspace sampler focus: only this line takes the selected-line colour. */
   samplingFocus?: { lineIndex: number; color: readonly number[] } | null;
   /** Workspace sampler opacity override for one judge line. */
@@ -1053,13 +1054,15 @@ export function drawLinePasses(
           ? (surface.focusLineColor ?? [255, 64, 64])
           : samplingFocus
             ? samplingFocus.color
-            : selected
-              ? index === frame.selectedLine
-                ? surface.selectedLineColor
-                : surface.multiSelectLineColor.length >= 3
-                  ? surface.multiSelectLineColor
-                  : surface.selectedLineColor
-              : state.color;
+            : surface.scriptFocusLine === index && surface.selectedLineColor.length >= 3
+              ? surface.selectedLineColor
+              : selected
+                ? index === frame.selectedLine
+                  ? surface.selectedLineColor
+                  : surface.multiSelectLineColor.length >= 3
+                    ? surface.multiSelectLineColor
+                    : surface.selectedLineColor
+                : state.color;
         if (lineBatch && !canvasLyrics && state.scaleX > 0 && state.scaleY > 0) {
           lineColorStyle.color[0] = effectiveLineColor[0] ?? 255;
           lineColorStyle.color[1] = effectiveLineColor[1] ?? 255;

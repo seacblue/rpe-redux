@@ -1,0 +1,193 @@
+// Macro recorder styling: the compact page stacks its faces and the expanded
+// Inspector morph turns the same page into a left-list/right-detail workspace.
+.macro-recorder-panel {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.macro-recorder-list,
+.macro-recorder-details {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 100%;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.macro-recorder-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.macro-recorder-status {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.macro-recorder-status strong,
+.macro-recorder-step-copy strong,
+.macro-recorder-detail-heading h2 {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: var(--line-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-recorder-status small,
+.macro-recorder-step-copy small,
+.macro-recorder-detail-heading small,
+.macro-recorder-detail-hint {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.macro-recorder-status.is-recording::before {
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--danger) 18%, transparent);
+  content: "";
+  animation: macro-recorder-pulse var(--design-dur-overlay) ease-in-out infinite alternate;
+}
+
+.macro-recorder-status.is-recording {
+  grid-template-columns: var(--space-1-5) minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+
+.macro-recorder-status.is-recording strong,
+.macro-recorder-status.is-recording small {
+  grid-column: 2;
+}
+
+.macro-recorder-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--space-1);
+}
+
+.macro-recorder-actions > .redux-button {
+  min-width: 0;
+}
+
+.macro-recorder-step-list {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow: auto;
+}
+
+.macro-recorder-step {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  text-align: start;
+  transition:
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    border-color var(--design-dur-tint) var(--design-ease-move);
+}
+
+.macro-recorder-step:hover,
+.macro-recorder-step:focus-visible,
+.macro-recorder-step.is-selected {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.macro-recorder-step-index {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--accent);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.macro-recorder-step-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.macro-recorder-detail-heading {
+  display: grid;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.macro-recorder-detail-heading h2 {
+  margin: 0;
+  font-size: var(--type-heading);
+}
+
+.macro-recorder-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.macro-recorder-detail-grid div {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.macro-recorder-detail-grid dt {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.macro-recorder-detail-grid dd {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.macro-recorder-detail-hint {
+  margin: 0;
+}
+
+@keyframes macro-recorder-pulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .macro-recorder-status.is-recording::before {
+    animation: none;
+  }
+}

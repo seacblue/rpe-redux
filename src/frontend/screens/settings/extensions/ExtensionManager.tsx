@@ -1,7 +1,7 @@
 /**
  * The Extensions settings group.
  *
- * The page owns the safe-mode notice, the installed-extension list, and the
+ * The page owns the all-extensions-disabled notice, the installed-extension list, and the
  * install dialog; individual cards only enable, disable, or remove a package.
  * A package dropped on the window arrives here through `requestLocalPackageReview`
  * and opens the ordinary review dialog with that path pre-filled.
@@ -9,7 +9,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { registerSettingsPage, type SettingsPageContext } from "../settingsContributions.ts";
-import type { MessageKey } from "../../../../i18n/index.ts";
 import {
   getExtensionStartupState,
   refreshPackagedExtensions,
@@ -25,7 +24,7 @@ import {
 } from "../settingsWindowController.ts";
 
 /**
- * The settings page owns the page-level safe-mode notice, the installed
+ * The settings page owns the page-level all-extensions-disabled notice, the installed
  * extension list, and the install dialog.
  */
 export function ExtensionManager({ active }: SettingsPageContext) {
@@ -35,6 +34,7 @@ export function ExtensionManager({ active }: SettingsPageContext) {
   // A package drop publishes a path and opens this page; consuming it here keeps
   // the dialog mounted for exactly the review the user asked for.
   const [reviewPath, setReviewPath] = useState<string | null>(null);
+  const [reviewFile, setReviewFile] = useState<File | null>(null);
   useEffect(() => {
     /** Take one pending package and open its review. */
     const consume = () => {
@@ -52,13 +52,24 @@ export function ExtensionManager({ active }: SettingsPageContext) {
   // and manifest reloads only run while this section is the active one.
   useSurfacePolling(active, refreshPackagedExtensions);
   const startup = getExtensionStartupState();
-  const safeModeReason =
-    startup.reason === "request"
-      ? t("startup.safeMode.requested")
-      : t(`settings.extensions.safeMode.${startup.reason ?? "unknown"}` as MessageKey);
-
   /** Select a local ZIP, then route it through the ordinary review dialog. */
   const selectZip = async () => {
+    if (!("__TAURI_INTERNALS__" in window)) {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".zip,application/zip";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) {
+          return;
+        }
+        setReviewPath(null);
+        setReviewFile(file);
+        setInstallOpen(true);
+      };
+      input.click();
+      return;
+    }
     setZipPickerBusy(true);
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
@@ -71,6 +82,7 @@ export function ExtensionManager({ active }: SettingsPageContext) {
       if (typeof selected !== "string") {
         return;
       }
+      setReviewFile(null);
       setReviewPath(selected);
       setInstallOpen(true);
     } finally {
@@ -82,7 +94,7 @@ export function ExtensionManager({ active }: SettingsPageContext) {
     <section className="redux-setting-group redux-extension-manager">
       {startup.safeMode && (
         <InlineAlert className="extension-safe-mode">
-          {t("settings.extensions.review.safeMode", { value: safeModeReason })}
+          {t("settings.extensions.review.extensionsDisabled")}
         </InlineAlert>
       )}
       <div className="redux-extension-manager-heading">
@@ -90,7 +102,7 @@ export function ExtensionManager({ active }: SettingsPageContext) {
           <h2>{t("settings.extensions.installed.title")}</h2>
           {startup.safeMode && (
             <p className="redux-setting-description">
-              {t("settings.extensions.install.safeModeHint")}
+              {t("settings.extensions.install.extensionsDisabledHint")}
             </p>
           )}
         </div>
@@ -120,9 +132,11 @@ export function ExtensionManager({ active }: SettingsPageContext) {
       {installOpen && (
         <ExtensionInstallDialog
           {...(reviewPath ? { initialLocalPath: reviewPath } : {})}
+          {...(reviewFile ? { initialLocalFile: reviewFile } : {})}
           onClose={() => {
             setInstallOpen(false);
             setReviewPath(null);
+            setReviewFile(null);
           }}
         />
       )}

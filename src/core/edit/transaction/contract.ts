@@ -18,11 +18,11 @@ export type ChartPatch = Readonly<Record<string, unknown>>;
 /**
  * Fields owned by the chart topology rather than by one judge line.
  *
- * These fields are intentionally excluded from line patches. Notes and event
- * tracks have their own ID-addressed operations, while the line list itself is
- * not mutable through this interface. This keeps unknown format fields
- * forward-compatible without allowing a patch to replace an identity-bearing
- * container or a derived count.
+ * These fields are intentionally excluded from one-line patches. Notes and
+ * event tracks have their own ID-addressed operations, while line insertion and
+ * deletion use the separate `lines` collection operations. This keeps unknown
+ * format fields forward-compatible without allowing a patch to replace an
+ * identity-bearing container or a derived count.
  */
 export const JUDGE_LINE_STRUCTURAL_FIELDS = Object.freeze([
   "id",

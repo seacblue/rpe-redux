@@ -1,0 +1,173 @@
+/*
+ * Script workbench layout.
+ *
+ * This module owns the inspector split, canvas viewport, and connector layer.
+ * It contains no node styling or editor-form rules.
+ */
+
+.redux-script-inspector-split,
+.redux-script-inspector-split > .inspector-page-split-top,
+.redux-script-inspector-split > .inspector-page-split-bottom,
+.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
+.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content,
+.redux-script-inspector-split .redux-script-workbench,
+.redux-script-inspector-split .redux-script-workbench-details,
+.redux-script-inspector-split .redux-script-workbench-preview,
+.redux-script-inspector-split .redux-script-workbench-editor-shell,
+.redux-script-inspector-split .redux-script-workbench-canvas-area,
+.redux-script-inspector-split .redux-script-workbench-canvas {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The split owns the viewport rectangle; its children own their scrollable
+ * regions. Keeping overflow off the faces prevents a second scrollbar from
+ * changing the measured right edge during the surface morph. */
+.redux-script-inspector-split > .inspector-page-split-top,
+.redux-script-inspector-split > .inspector-page-split-bottom,
+.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
+.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
+.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+/* The expanded inspector page adds a detail-column inset after editor styles
+ * load. The workbench is an edge-to-edge canvas, so its two faces opt out of
+ * that document-page inset explicitly. */
+.inspector[data-mode-surface="true"]
+  .redux-script-inspector-split
+  > .inspector-page-split-top
+  > .inspector-page-content,
+.inspector[data-mode-surface="true"]
+  .redux-script-inspector-split
+  > .inspector-page-split-bottom
+  > .inspector-page-content {
+  margin: 0;
+  padding: 0;
+}
+
+.redux-script-inspector-split .redux-script-workbench-list {
+  width: 100%;
+  flex: 1 1 0;
+  overflow: hidden;
+  padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
+}
+
+.redux-script-inspector-split .redux-script-workbench-detail-list {
+  overflow: hidden;
+  padding-inline-end: 0;
+}
+
+.redux-script-workbench-detail-list .redux-script-library-detail-heading {
+  position: static;
+  flex: none;
+}
+
+.redux-script-workbench-items.line-tree {
+  flex: 1 1 0;
+  max-height: none;
+}
+
+.redux-script-inspector-split .redux-script-workbench {
+  height: 100%;
+  overflow: hidden;
+}
+
+.redux-script-inspector-split .redux-script-workbench-details,
+.redux-script-inspector-split .redux-script-workbench-preview,
+.redux-script-inspector-split .redux-script-workbench-editor-shell,
+.redux-script-inspector-split .redux-script-workbench-canvas-area,
+.redux-script-inspector-split .redux-script-workbench-canvas {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.redux-script-inspector-split .redux-script-workbench-canvas {
+  position: relative;
+}
+
+.redux-script-inspector-split .redux-script-workbench-canvas > .redux-script-native-editor {
+  position: absolute;
+  inset: 0;
+}
+
+.redux-script-native-editor {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.redux-script-flow-scroll {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  cursor: grab;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.redux-script-flow-scroll:active {
+  cursor: grabbing;
+}
+
+.redux-script-flow-canvas-surface {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  height: max-content;
+  padding: 0;
+  transform-origin: top left;
+}
+
+.redux-script-connector-layer {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.redux-script-connector-layer path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  opacity: 0.9;
+  vector-effect: none;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: redux-script-connector-draw var(--design-dur-enter) var(--design-ease-enter) both;
+}
+
+@keyframes redux-script-connector-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}

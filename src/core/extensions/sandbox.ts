@@ -33,6 +33,7 @@ import type {
 } from "./serviceRegistry.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
+import type { ExpressionRegistration } from "./expressionRegistry.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
 import type {
   ExtensionAssetResolver,
@@ -511,6 +512,7 @@ export interface SandboxScriptDefinition {
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
   readonly parameters?: ExtensionParameterSchema;
+  readonly source?: string;
   readonly steps?: readonly ExtensionScriptStep[];
   run?(context: SandboxScriptContext): void | Promise<void>;
 }
@@ -542,6 +544,9 @@ export interface SandboxExtensionContext {
   readonly services: SandboxServices;
   readonly scripts: {
     register(definition: SandboxScriptDefinition): () => void;
+  };
+  readonly expressions: {
+    register(definition: ExpressionRegistration): () => void;
   };
   readonly settings: SandboxStore;
   readonly storage: SandboxJsonStore;

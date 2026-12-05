@@ -60,7 +60,15 @@ import {
   type ExtensionText,
   type ExtensionTranslations,
 } from "./i18n.ts";
-import { runSteps, type ExtensionScriptStep } from "./steps.ts";
+import type { CompileEnvironment } from "./compiler/compile.ts";
+import { requiredProgramCapabilities } from "./compiler/capabilities.ts";
+import { compileProgram } from "./compiler/compile.ts";
+import { runProgram, type RunProgramOptions } from "./compiler/runtime.ts";
+import { BOOLEAN, NUMBER, STRING, type Type } from "./compiler/types.ts";
+import type { ExtensionParameter } from "./parameters.ts";
+import type { ScriptProgram } from "./scriptProgram.ts";
+import { programFromSteps, stepsFromProgram, StepProgramRefused } from "./stepProgram.ts";
+import type { ExtensionScriptStep } from "./steps.ts";
 import {
   appendScriptRun,
   recentScriptIds,
@@ -69,6 +77,7 @@ import {
 } from "./scriptRunHistory.ts";
 import { tRaw } from "../../i18n/index.ts";
 
+export type { ScriptBody, ScriptProgram } from "./scriptProgram.ts";
 export type { ExtensionScriptStep } from "./steps.ts";
 
 /** Capability-gated editor handles one script can reach. */
@@ -155,7 +164,7 @@ export interface ExtensionScriptContext {
   readonly ui: ScriptUiContext;
 }
 
-/** A script contribution: either a code runner or declarative steps, never both. */
+/** A script contribution: a program in the script language, or code the package runs. */
 export interface ExtensionScriptDefinition {
   readonly id: string;
   readonly label: string;
@@ -165,9 +174,18 @@ export interface ExtensionScriptDefinition {
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
   readonly parameters?: ExtensionParameterSchema;
-  /** A sandboxed code contribution, or a declarative steps contribution, but not both. */
+  /** Optional author-provided source shown when a code script cannot become blocks. */
+  readonly source?: string;
+  readonly program?: ScriptProgram;
+  /**
+   * The editor's step vocabulary, converted to a program when the script registers.
+   *
+   * A package that authors blocks declares steps; a package that generates its own
+   * AST declares a program. Registration converts the first into the second, so only
+   * a program reaches the compiler and only a program can run.
+   */
   readonly steps?: readonly ExtensionScriptStep[];
-  run?(context: ExtensionScriptContext): void | Promise<void>;
+  readonly run?: (context: ExtensionScriptContext) => void | Promise<void>;
 }
 
 /** The immutable listing entry for one registered script. */
@@ -180,6 +198,9 @@ export interface ExtensionScriptSnapshot {
   readonly description?: string;
   readonly icon?: string;
   readonly parameters?: ExtensionParameterSchema;
+  readonly source?: string;
+  readonly program?: ScriptProgram;
+  /** The editor's step view of the program, when the editor can show it. */
   readonly steps?: readonly ExtensionScriptStep[];
 }
 
@@ -219,24 +240,82 @@ function scriptKey(owner: string, id: string): string {
   return `${owner}:${id}`;
 }
 
-/** Declarative steps still have to obey the capabilities their manifest declares. */
-function requireStepCapabilities(
-  steps: readonly ExtensionScriptStep[],
-  granted: ReadonlySet<ExtensionCapability>,
-): void {
-  for (const step of steps) {
-    if (step.op === "transaction" || step.op === "batch") {
-      requireExtensionCapability(granted, "chart.read", `steps.${step.op}`);
-      requireExtensionCapability(granted, "chart.write", `steps.${step.op}`);
-      requireExtensionCapability(granted, "selection.read", `steps.${step.op}`);
-    } else if (step.op === "select") {
-      requireExtensionCapability(granted, "selection.read", "steps.select");
-      requireExtensionCapability(granted, "selection.write", "steps.select");
-    } else if (step.op === "notice") {
-      requireExtensionCapability(granted, "ui.notice", "steps.notice");
-    }
+/**
+ * The compile environment a script runs in: its declared parameters, typed.
+ *
+ * A parameter kind is the contract a program is checked against, so this is the
+ * only place a parameter becomes a type. A judge-line or expression parameter
+ * cannot be typed by the language, so it stays dynamic and the program may read
+ * it without a check.
+ */
+function environmentFor(definition: ScriptDefinitionForCompile): CompileEnvironment {
+  const parameters = new Map<string, Type>();
+  for (const [name, parameter] of Object.entries(definition.parameters?.parameters ?? {})) {
+    parameters.set(name, parameterType(parameter as ExtensionParameter));
+  }
+  return { declarations: { properties: [], methods: [] }, parameters };
+}
+
+/** The declared type of one parameter, from the kind the package chose. */
+export function parameterType(parameter: ExtensionParameter): Type {
+  switch (parameter.kind) {
+    case "number":
+    case "beat":
+      return NUMBER;
+    case "boolean":
+      return BOOLEAN;
+    case "text":
+    case "select":
+      return STRING;
+    default:
+      return { kind: "unknown", reason: "the caller supplies this value" };
   }
 }
+
+/** Compile one program against its manifest, refusing a program that cannot run. */
+function compileForRun(
+  program: ScriptProgram,
+  definition: ScriptDefinitionForCompile,
+):
+  | { readonly ok: true; readonly compiled: ReturnType<typeof compileProgram> }
+  | { readonly ok: false; readonly reason: string } {
+  const compiled = compileProgram(
+    { name: definition.id, source: program.source, statements: program.statements },
+    environmentFor(definition),
+  );
+  if (!compiled.canExecute || !compiled.typedProgram) {
+    const [first] = compiled.diagnostics;
+    const node = first?.node.join("/") ?? "<program>";
+    return {
+      ok: false,
+      reason: `Script ${definition.id} does not compile at ${node}: ${first?.code ?? "unknown"}`,
+    };
+  }
+  return { ok: true, compiled };
+}
+
+/** The capabilities one program uses, checked against what its manifest declares. */
+function requireProgramCapabilities(
+  program: ScriptProgram,
+  manifest: TrustedExtensionManifest,
+  definition: ScriptDefinitionForCompile,
+): void {
+  const result = compileForRun(program, definition);
+  if (!result.ok) {
+    throw new Error(result.reason);
+  }
+  const granted = new Set(manifest.capabilities ?? []);
+  const typed = result.compiled.typedProgram;
+  if (!typed) {
+    return;
+  }
+  for (const requirement of requiredProgramCapabilities(typed)) {
+    requireExtensionCapability(granted, requirement.capability, requirement.action);
+  }
+}
+
+/** The parts of a script definition a compilation needs. */
+type ScriptDefinitionForCompile = Pick<ExtensionScriptDefinition, "id" | "parameters">;
 
 /** Host-qualified shortcut id for one owner script. */
 function scriptId(owner: string, id: string): string {
@@ -282,6 +361,18 @@ function notify(): void {
   }
 }
 
+/**
+ * The editor projection of a program, or an empty object when it has none.
+ *
+ * The workbench opens a block editor for a script it can show as steps. A program
+ * whose shape the editor has no control for yields no projection, and the panel
+ * falls back to the read-only block view rather than showing an empty editor.
+ */
+function stepProjectionOf(program: ScriptProgram): { steps?: readonly ExtensionScriptStep[] } {
+  const steps = stepsFromProgram(program);
+  return steps === undefined ? {} : { steps };
+}
+
 /** Rebuild the full and recent-first listings from registered records. */
 function refreshSnapshot(): void {
   snapshot = Object.freeze(
@@ -297,7 +388,15 @@ function refreshSnapshot(): void {
           : {}),
         ...(record.definition.icon ? { icon: record.definition.icon } : {}),
         ...(record.definition.parameters ? { parameters: record.definition.parameters } : {}),
-        ...(record.definition.steps ? { steps: record.definition.steps } : {}),
+        ...(record.definition.source || typeof record.definition.run === "function"
+          ? { source: record.definition.source ?? record.definition.run?.toString() }
+          : {}),
+        ...(record.definition.program ? { program: record.definition.program } : {}),
+        ...(record.definition.program
+          ? stepProjectionOf(record.definition.program)
+          : record.definition.steps
+            ? { steps: record.definition.steps }
+            : {}),
       }),
     ),
   );
@@ -666,6 +765,8 @@ type ParameterResolution =
 /** Options for one script invocation; interactive prompts default to enabled. */
 interface ScriptRunOptions {
   readonly interactive?: boolean;
+  /** Host-owned workbench override for a locally saved program draft. */
+  readonly programOverride?: ScriptProgram;
   /**
    * Test-only override for the script body budget.
    *
@@ -823,6 +924,37 @@ async function resolveParameters(
   return { ok: true, values: result.values, rawValues: Object.freeze({ ...collected }) };
 }
 
+/**
+ * Read one authored definition into the shape the registry stores.
+ *
+ * A definition that declares steps is converted exactly once, here: the program is
+ * the form every later stage sees, so the compiler, the runtime, and the recipe view
+ * never learn the step vocabulary exists. Conversion refuses a step the language
+ * cannot express instead of running a different script than the author wrote.
+ */
+function withProgram(
+  definition: ExtensionScriptDefinition,
+  owner: string,
+  translations: ExtensionTranslations | undefined,
+): ExtensionScriptDefinition {
+  if (definition.program !== undefined || definition.steps === undefined) {
+    return definition;
+  }
+  try {
+    const program = programFromSteps(definition.steps, {
+      source: definition.source ?? "",
+      resolveText: (text) => resolveExtensionText(owner, translations, text),
+    });
+    const { steps: _authored, ...rest } = definition;
+    return { ...rest, program };
+  } catch (error) {
+    if (error instanceof StepProgramRefused) {
+      throw new Error(`Extension script ${definition.id}: ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
 /** Application-wide script registry keyed by owner-qualified script id. */
 export const scriptRegistry = {
   /**
@@ -834,20 +966,21 @@ export const scriptRegistry = {
   register(
     owner: string,
     manifest: TrustedExtensionManifest,
-    definition: ExtensionScriptDefinition,
+    authored: ExtensionScriptDefinition,
     signal: AbortSignal,
     translations: ExtensionTranslations | undefined,
     api: () => ReduxApi,
     onFailure?: (error: unknown, action: string) => void,
   ): ExtensionDisposer {
+    const definition = withProgram(authored, owner, translations);
     if (!definition || typeof definition.id !== "string" || !definition.id.trim()) {
       throw new Error("Extension script id must be non-empty");
     }
-    if (typeof definition.run !== "function" && definition.steps === undefined) {
-      throw new Error(`Extension script must provide run or steps: ${definition.id}`);
+    if (typeof definition.run !== "function" && definition.program === undefined) {
+      throw new Error(`Extension script must provide run or program: ${definition.id}`);
     }
-    if (typeof definition.run === "function" && definition.steps !== undefined) {
-      throw new Error(`Extension script cannot provide both run and steps: ${definition.id}`);
+    if (typeof definition.run === "function" && definition.program !== undefined) {
+      throw new Error(`Extension script cannot provide both run and program: ${definition.id}`);
     }
     if (
       definition.parameters !== undefined &&
@@ -862,8 +995,8 @@ export const scriptRegistry = {
     if (records.has(key)) {
       throw new Error(`Extension script id is already registered: ${key}`);
     }
-    if (definition.steps !== undefined) {
-      requireStepCapabilities(definition.steps, new Set(manifest.capabilities ?? []));
+    if (definition.program !== undefined) {
+      requireProgramCapabilities(definition.program, manifest, definition);
     }
     const group = registerOwnerGroup(owner, manifest);
     const id = scriptId(owner, definition.id);
@@ -959,13 +1092,11 @@ export const scriptRegistry = {
       // the user.
       await withScriptTimeout(
         async () => {
-          if (record.definition.steps !== undefined) {
-            requireStepCapabilities(
-              record.definition.steps,
-              new Set(record.manifest.capabilities ?? []),
-            );
+          const program = options.programOverride ?? record.definition.program;
+          if (program !== undefined) {
+            requireProgramCapabilities(program, record.manifest, record.definition);
             const session = getSelectionSession();
-            const result = runSteps(session, record.definition.steps, {
+            const runOptions: RunProgramOptions = {
               params: params.values,
               label: record.definition.label,
               metadata: {
@@ -983,7 +1114,17 @@ export const scriptRegistry = {
                   record.signal,
                   granted,
                 ).notice(message),
-            });
+            };
+            const result = runProgram(
+              session,
+              {
+                name: record.definition.id,
+                source: program.source,
+                statements: program.statements,
+              },
+              environmentFor(record.definition),
+              runOptions,
+            );
             if (!result.ok) {
               failedAffectedCount = result.plan?.affectedObjectIds.length ?? 0;
               throw new Error(result.reason);

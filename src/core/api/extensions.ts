@@ -103,3 +103,14 @@ export type {
   ChartRenderLayerId,
 } from "../global/chart/shader/renderLayers.ts";
 export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
+export type {
+  ExpressionEnumOption,
+  ExpressionEvaluationContext,
+  ExpressionFieldDefinition,
+  ExpressionInlineVariableDefinition,
+  ExpressionMethodDefinition,
+  ExpressionObject,
+  ExpressionRegistration,
+  ExpressionRegistrationRef,
+  ExpressionValueType,
+} from "../extensions/expressionRegistry.ts";
