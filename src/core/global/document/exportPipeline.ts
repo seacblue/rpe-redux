@@ -8,6 +8,7 @@
  * confirmation before a lossy file is written.
  */
 import { type Chart } from "../chart/chart.ts";
+import { EVENT_TRACKS } from "../chart/chartVocabulary.ts";
 import { projectChartForExportWithWarnings } from "../chart/exportProjection.ts";
 import { serializeOfficialChart } from "../chart/formats/official.ts";
 import { serializePecChart } from "../chart/formats/pec.ts";
@@ -16,6 +17,9 @@ import { packageEntries } from "./package.ts";
 
 /** The file formats offered by the export dialog. */
 export type ChartExportFormat = "pez" | "official" | "pec";
+
+/** The player/editor contract the exported file is intended for. */
+export type ChartExportTarget = "rpe" | "phira" | "phira-pro" | "phigros" | "phiedit";
 
 /** One user-visible fact that the target format cannot preserve exactly. */
 export interface ExportWarning {
@@ -29,9 +33,54 @@ export interface ExportConversion {
   readonly warnings: readonly ExportWarning[];
 }
 
+const PHIRA_UNSUPPORTED_TRACKS = new Set(["gifEvents"]);
+
+function nonEmptyEvents(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0;
+}
+
+export function projectChartForTarget(
+  chart: Chart,
+  target: ChartExportTarget,
+): { chart: Chart; warnings: ExportWarning[] } {
+  const next = structuredClone(chart) as Chart;
+  const warnings: ExportWarning[] = [];
+  if (target !== "phira") {
+    return { chart: next, warnings };
+  }
+  for (const line of next.judgeLineList ?? []) {
+    const texture =
+      typeof line.Texture === "string"
+        ? line.Texture.replaceAll("\\\\", "/").split("/").at(-1)
+        : "";
+    const layers = [...(line.eventLayers ?? []), line.extended];
+    for (const layer of layers) {
+      if (!layer) {
+        continue;
+      }
+      for (const type of EVENT_TRACKS) {
+        const events = layer[type];
+        const unsupported =
+          PHIRA_UNSUPPORTED_TRACKS.has(type) ||
+          ((type === "textEvents" || type === "paintEvents") && texture !== "line.png") ||
+          (type === "textEvents" && nonEmptyEvents(layer.paintEvents));
+        if (unsupported && nonEmptyEvents(events)) {
+          warnings.push({
+            code: `phira.loss.${type}`,
+            message: `Phira cannot preserve non-empty ${type} on this line; it will be omitted.`,
+          });
+          delete layer[type];
+        }
+      }
+    }
+  }
+  return { chart: next, warnings };
+}
+
 /** Context supplied to an editor-model adapter before target serialization. */
 export interface ExportConversionContext {
   readonly chartName: string;
+  readonly target: ChartExportTarget;
 }
 
 /** Converts an authoring model into the stable RPE export intermediate model. */
@@ -43,9 +92,13 @@ export interface ExportModelAdapter<TModel> {
 export const currentChartExportAdapter: ExportModelAdapter<Chart> = Object.freeze({
   convert(chart: Chart, context: ExportConversionContext) {
     const projected = projectChartForExportWithWarnings(chart, context.chartName);
+    const targeted = projectChartForTarget(projected.chart, context.target);
     return {
-      chart: projected.chart,
-      warnings: projected.warnings.map(({ code, message }) => ({ code, message })),
+      chart: targeted.chart,
+      warnings: [
+        ...projected.warnings.map(({ code, message }) => ({ code, message })),
+        ...targeted.warnings,
+      ],
     };
   },
 });
@@ -57,6 +110,7 @@ export interface ExportArtifactRequest<TModel> {
   readonly chartName: string;
   readonly name: string;
   readonly format: ChartExportFormat;
+  readonly target: ChartExportTarget;
 }
 
 /** A fully prepared export, before the platform chooses where to write it. */
@@ -99,7 +153,10 @@ export function inspectExport<TModel>(
   request: Omit<ExportArtifactRequest<TModel>, "assets" | "name">,
   adapter: ExportModelAdapter<TModel>,
 ): readonly ExportWarning[] {
-  const conversion = adapter.convert(request.model, { chartName: request.chartName });
+  const conversion = adapter.convert(request.model, {
+    chartName: request.chartName,
+    target: request.target,
+  });
   if (request.format === "pez") {
     return conversion.warnings;
   }
@@ -115,7 +172,10 @@ export function createExportArtifact<TModel>(
   request: ExportArtifactRequest<TModel>,
   adapter: ExportModelAdapter<TModel>,
 ): ExportArtifact {
-  const conversion = adapter.convert(request.model, { chartName: request.chartName });
+  const conversion = adapter.convert(request.model, {
+    chartName: request.chartName,
+    target: request.target,
+  });
   const stem = exportStem(request.name);
   if (!stem) {
     throw new Error("An export file name is required.");

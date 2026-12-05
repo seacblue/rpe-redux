@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The export question and its submit path.
  *
  * Owns the queued prompt, the default name, and the call into the core exporter;
@@ -8,8 +8,10 @@ import { t } from "../../../../../../i18n/index.ts";
 import {
   createChartExport,
   createChartTextExport,
+  projectChartForExportTarget,
   chartExportWarnings,
   type ChartExportFormat,
+  type ChartExportTarget,
   type ExportWarning,
 } from "../../../../../../core/global/document/export.ts";
 import { download } from "../../../../../platform/download.ts";
@@ -23,6 +25,7 @@ import type { Chart } from "../../../../../../core/global/chart/chart.ts";
 export interface ExportPromptOptions {
   name: string;
   format: ChartExportFormat;
+  target: ChartExportTarget;
 }
 
 /** Writes one answer to the export question; null means the save was cancelled. */
@@ -58,27 +61,29 @@ async function exportChart(
   chartName: string,
   options: ExportPromptOptions,
 ): Promise<string | null> {
-  const { name, format } = options;
+  const { name, format, target } = options;
   const native = currentDocumentStore();
   if (format === "pez") {
-    if (!(await confirmExportWarnings(format, chartExportWarnings(chart, chartName, format)))) {
+    const warnings = chartExportWarnings(chart, chartName, format, target);
+    if (!(await confirmExportWarnings(format, warnings))) {
       return null;
     }
     if (native) {
-      const result = await native.export(chart, assets, {
-        format: "pez",
-        name: `${name}.pez`,
-      });
+      const result = await native.export(
+        projectChartForExportTarget(chart, chartName, target),
+        assets,
+        {
+          format: "pez",
+          name: `${name}.pez`,
+        },
+      );
       return result?.path ?? null;
     }
-    const result = createChartExport(chart, assets, chartName, { name });
-    if (!(await confirmExportWarnings(format, result.warnings))) {
-      return null;
-    }
+    const result = createChartExport(chart, assets, chartName, { name, target });
     download(result.blob, result.name);
     return result.name;
   }
-  const result = createChartTextExport(chart, chartName, format, { name });
+  const result = createChartTextExport(chart, chartName, format, { name, target });
   if (!(await confirmExportWarnings(format, result.warningDetails))) {
     return null;
   }
@@ -96,6 +101,29 @@ async function exportChart(
 }
 
 /** Ask for confirmation when the conversion reports target-format loss. */
+function warningLabel(warning: ExportWarning): string {
+  const track = warning.code.split(".").at(-1);
+  switch (track) {
+    case "gifEvents":
+      return t("editor.dialogs.exportDialog.loss.gifEvents");
+    case "textEvents":
+      return t("editor.dialogs.exportDialog.loss.textEvents");
+    case "paintEvents":
+      return t("editor.dialogs.exportDialog.loss.paintEvents");
+    case "scaleXEvents":
+      return t("editor.dialogs.exportDialog.loss.scaleXEvents");
+    case "scaleYEvents":
+      return t("editor.dialogs.exportDialog.loss.scaleYEvents");
+    case "colorEvents":
+      return t("editor.dialogs.exportDialog.loss.colorEvents");
+    case "inclineEvents":
+      return t("editor.dialogs.exportDialog.loss.inclineEvents");
+    default:
+      return warning.message;
+  }
+}
+
+/** Ask the user to confirm after listing the concrete content that will be omitted. */
 export async function confirmExportWarnings(
   format: ChartExportFormat,
   warnings: readonly ExportWarning[],
@@ -109,12 +137,14 @@ export async function confirmExportWarnings(
       : format === "official"
         ? t("editor.dialogs.exportDialog.formatOfficial")
         : t("editor.dialogs.exportDialog.formatPec");
+  const details = [...new Set(warnings.map(warningLabel))].join("、");
   return requestConfirm({
     title: t("editor.dialogs.exportDialog.lossWarningTitle"),
     description: t("editor.dialogs.exportDialog.lossWarningDescription", {
       format: label,
       count: warnings.length,
     }),
+    detail: t("editor.dialogs.exportDialog.lossWarningDetails", { details }),
     label: t("editor.dialogs.exportDialog.exportAnyway"),
     cancelLabel: t("workspace.dialogs.dismiss"),
   });
@@ -153,7 +183,7 @@ function createExportPrompt() {
     prompt.enqueue({
       id: nextId,
       title: t("editor.dialogs.exportDialog.title"),
-      initial: { name: initialName(chartName), format: "pez" },
+      initial: { name: initialName(chartName), format: "pez", target: "phira" },
       submit: async (options) => {
         const name = await (writer ?? ((value) => exportChart(chart, assets, chartName, value)))(
           options,

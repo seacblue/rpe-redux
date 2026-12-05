@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Renders the export question and the shared prompt shell. The folder and file
  * name are chosen in the system save dialog after the user confirms. The prompt
  * state and the write belong to `exportPrompt`; this file draws the dialog and
@@ -7,7 +7,10 @@
 import { useState } from "react";
 import { FieldRow } from "../../../../../../design/components/field/FieldRow.tsx";
 import { Select } from "../../../../../../design/components/select/Select.tsx";
-import type { ChartExportFormat } from "../../../../../../core/global/document/export.ts";
+import type {
+  ChartExportFormat,
+  ChartExportTarget,
+} from "../../../../../../core/global/document/export.ts";
 import { useTranslation } from "../../../../../../i18n/react.ts";
 import {
   PromptDialog,
@@ -40,6 +43,10 @@ export function ExportDialog() {
 function ExportBody({ request, open }: { request: ExportPrompt; open: boolean }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState<ChartExportFormat>(request.initial.format);
+  const [target, setTarget] = useState<ChartExportTarget>(request.initial.target);
+  // Targets describe PEZ's player compatibility; text formats always use the
+  // default Phira projection and therefore do not expose this choice.
+  const effectiveTarget = format === "pez" ? target : "phira";
   // The request takes itself down once the file is written; only a failed write
   // keeps the dialog open so the same options can be tried again.
   const action = usePromptAction(closeExportPrompt, { closeOnSuccess: false });
@@ -54,7 +61,11 @@ function ExportBody({ request, open }: { request: ExportPrompt; open: boolean })
       pending={action.pending}
       submitLabel={t("editor.dialogs.exportDialog.export")}
       cancelLabel={t("workspace.dialogs.dismiss")}
-      onSubmit={() => action.run(() => request.submit({ name: request.initial.name, format }))}
+      onSubmit={() =>
+        action.run(() =>
+          request.submit({ name: request.initial.name, format, target: effectiveTarget }),
+        )
+      }
     >
       <FieldRow
         layout="inline"
@@ -72,6 +83,23 @@ function ExportBody({ request, open }: { request: ExportPrompt; open: boolean })
           </Select>
         )}
       />
+      {format === "pez" && (
+        <FieldRow
+          layout="inline"
+          className="modal-field"
+          label={t("editor.dialogs.exportDialog.target")}
+          control={(id) => (
+            <Select
+              id={id}
+              value={target}
+              onChange={(event) => setTarget(event.target.value as ChartExportTarget)}
+            >
+              <option value="phira">{t("editor.dialogs.exportDialog.targetPhira")}</option>
+              <option value="phira-pro">{t("editor.dialogs.exportDialog.targetPhiraPro")}</option>
+            </Select>
+          )}
+        />
+      )}
     </PromptDialog>
   );
 }
