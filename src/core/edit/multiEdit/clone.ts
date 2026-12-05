@@ -35,8 +35,6 @@ export interface EventClonePreview {
   targets: readonly number[];
   /** How many selected events supplied the copies. */
   sourceCount: number;
-  /** Whether a target line is also one of the source lines. */
-  overlapsSource: boolean;
 }
 
 /** Build one channel's distribution from the same fields the edit page uses. */
@@ -102,11 +100,6 @@ export function previewEventClone(
     );
   }
   const lineCount = snapshot.chart.judgeLineList?.length ?? 0;
-  const sourceLines = new Set(
-    snapshot.events.map((entry) =>
-      Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex,
-    ),
-  );
   const changes: BatchChange[] = [];
   for (const entry of snapshot.events) {
     const { type, index, event } = entry;
@@ -148,6 +141,5 @@ export function previewEventClone(
     result: assemble(snapshot, changes, "events", options.retainSource === false, true),
     targets,
     sourceCount,
-    overlapsSource: targets.some((line) => sourceLines.has(line)),
   };
 }

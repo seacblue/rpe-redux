@@ -1,12 +1,20 @@
 /** Owns event-track value families and the batch-edit compatibility rules. */
-import { EVENT_TRACKS } from "../../global/chart/chartVocabulary.ts";
+import { EVENT_TRACKS, EVENT_TYPES } from "../../global/chart/chartVocabulary.ts";
 import { NOISE_ACTIVE_EVENTS } from "../events/eventTracks.ts";
 
 /** The value shape shared by an event track's start and end endpoints. */
 export type EventValueFamily = "number" | "rgb" | "text" | "shader";
 
 /** Fields that operate on every event family without reading its endpoint value. */
-export const EVENT_COMMON_FIELDS = ["easing", "bezier", "t1", "t2", "line", "linkgroup"] as const;
+export const EVENT_COMMON_FIELDS = [
+  "easing",
+  "bezier",
+  "t1",
+  "t2",
+  "line",
+  "layer",
+  "linkgroup",
+] as const;
 
 /** Numeric endpoint fields available to ordinary number-valued event tracks. */
 export const EVENT_NUMBER_FIELDS = ["both", "start", "end"] as const;
@@ -60,6 +68,17 @@ export function canSelectEventType(selectedTypes: readonly string[], candidate: 
   }
   const selectedFamily = eventFamilyForTypes(selectedTypes);
   return selectedFamily === null || selectedFamily === candidateFamily;
+}
+
+/**
+ * Whether one track is stored inside an event layer.
+ *
+ * The five base tracks live in `judgeLine.eventLayers[]`; every other track —
+ * scale, colour, shader, text, incline, gif, and the synthetic noise track — is
+ * stored once per line, so it has no layer to move to.
+ */
+export function supportsEventLayer(type: string): boolean {
+  return (EVENT_TYPES as readonly string[]).includes(type);
 }
 
 /** De-duplicate and return eligible event tracks in the stable chart vocabulary order. */

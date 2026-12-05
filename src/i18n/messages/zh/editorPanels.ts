@@ -481,6 +481,7 @@ export default {
   "editorPanels.multiEdit.distribution.easingType": "缓动类型",
   "editorPanels.multiEdit.distribution.cycle": "周期数列",
   "editorPanels.multiEdit.distribution.disturbance": "扰动",
+  "editorPanels.multiEdit.targetLayer": "目标层",
   "editorPanels.multiEdit.applicationMode": "多线应用",
   "editorPanels.multiEdit.applicationMode.perLine": "每条线分别应用",
   "editorPanels.multiEdit.applicationMode.global": "总体按时间顺序应用",
@@ -491,6 +492,7 @@ export default {
   "editorPanels.multiEdit.previewToggle": "显示结果虚影",
   "editorPanels.multiEdit.apply": "应用更改",
   "editorPanels.multiEdit.appliedNotify": "已应用 {count} 个物件的批量编辑",
+  "editorPanels.multiEdit.skippedNotify": "已应用 {applied} 个物件，{skipped} 个未执行",
   "editorPanels.multiEdit.history": "批量编辑历史",
   "editorPanels.multiEdit.historyPrevious": "上一条批量编辑",
   "editorPanels.multiEdit.historyNext": "下一条批量编辑",
@@ -510,7 +512,6 @@ export default {
   "editorPanels.multiEdit.clone.retainSource": "保留源",
   "editorPanels.multiEdit.clone.reset": "重置",
   "editorPanels.multiEdit.clone.apply": "执行",
-  "editorPanels.multiEdit.clone.overlapWarning": "目标线包含源线；保留源会让副本与源事件重叠",
   "editorPanels.multiEdit.clone.appliedNotify": "已克隆 {count} 个事件到 {lines} 条线",
   "editorPanels.multiEdit.clone.recipe": "克隆事件",
 

@@ -256,26 +256,6 @@ test("a target sequence may repeat the source line after removal", () => {
   );
 });
 
-test("clone reports when a target line is also a source line", () => {
-  const chart = cloneChart();
-  chart.judgeLineList[0].eventLayers[0].moveXEvents = [createEvent(10, 20, 0, 1)];
-  const snapshot = cloneSnapshot(chart);
-
-  const overlapping = previewEventClone(
-    snapshot,
-    cloneParameters({ targets: "0 1", retainSource: true }),
-    4,
-  );
-  assert.equal(overlapping.overlapsSource, true);
-
-  const separate = previewEventClone(
-    snapshot,
-    cloneParameters({ targets: "1 2", retainSource: true }),
-    4,
-  );
-  assert.equal(separate.overlapsSource, false);
-});
-
 test("clone selects the new copies per target line", () => {
   const chart = cloneChart();
   chart.judgeLineList[0].eventLayers[0].moveXEvents = [createEvent(10, 20, 0, 1)];

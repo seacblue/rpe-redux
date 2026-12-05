@@ -299,6 +299,11 @@ function planBatch(
   const options = resolveValue(step.options ?? {}, params);
   const plannerOptions = { ...(parameters as object), ...(options as object) } as BatchEditOptions;
   const result = previewMultiEdit(snapshotFor(state, step.kind), step.kind, plannerOptions);
+  // The editing surface applies what it can and reports the rest to the author;
+  // a script has no such moment, so a partially applicable batch is a failure.
+  if (result.skipped) {
+    throw new Error(`${result.skipped} selected object(s) cannot take this batch result`);
+  }
   normalizeChartObjectIds(result.chart);
   assertChart(result.chart);
   const ids = objectIdsFromBatch(result, result.chart);

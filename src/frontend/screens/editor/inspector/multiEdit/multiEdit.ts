@@ -301,14 +301,21 @@ export class MultiEditPanel {
           }
           const result = this.result;
           const amount = result.changes.length;
+          const skipped = result.skipped ?? 0;
+          const skippedNotice = t("editorPanels.multiEdit.skippedNotify", {
+            applied: amount,
+            skipped,
+          });
+          if (!amount) {
+            // Nothing in the selection could store the result, so the chart stays
+            // as it is and the notice reports how many objects were left alone.
+            this.notify(skippedNotice, "success");
+            return;
+          }
           this.committing = true;
           try {
             const session = this.getSession();
             const visibleEventLayer = session.eventLayer;
-            const commitResult =
-              result.eventLayer === visibleEventLayer
-                ? result
-                : { ...result, eventLayer: visibleEventLayer };
             const values =
               this.read?.() ??
               ({
@@ -318,6 +325,17 @@ export class MultiEditPanel {
                 eventTypes: eventTypesForSelection(selectedEventTypes(session)).slice(0, 1),
               } satisfies MultiEditFormValues);
             const isClone = values.mode === "clone";
+            // A layer batch names the layer it writes, so the commit keeps that
+            // layer and the editor follows it. Every other batch keeps the layer
+            // the timeline shows, even when the user switched it mid-edit.
+            const movedLayer =
+              values.mode === "edit" &&
+              values.field === "layer" &&
+              result.eventLayer !== visibleEventLayer;
+            const commitResult =
+              result.eventLayer === visibleEventLayer || movedLayer
+                ? result
+                : { ...result, eventLayer: visibleEventLayer };
             const name = recipeName(values);
             commitSelectionEdit(
               session,
@@ -334,7 +352,7 @@ export class MultiEditPanel {
               },
               { normalized: true },
             );
-            if (result.eventLayer !== visibleEventLayer) {
+            if (!movedLayer && result.eventLayer !== visibleEventLayer) {
               // The retained selection belongs to the edited layer, while the
               // active timeline still shows the layer the user switched to.
               session.eventSelection.clear();
@@ -355,15 +373,19 @@ export class MultiEditPanel {
             this.signature = this.selectionSignature();
             this.form?.setResult("", false);
             this.form?.setReady?.(false);
-            this.form?.setWarning?.("");
+
             const lineCount = new Set(result.changes.map((change) => change.lineIndex)).size;
+            // A batch the chart only partly accepts keeps its applied objects and
+            // reports the rest, so the notice names the objects that stayed put.
             this.notify(
-              isClone
-                ? t("editorPanels.multiEdit.clone.appliedNotify", {
-                    count: amount,
-                    lines: lineCount,
-                  })
-                : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
+              skipped
+                ? skippedNotice
+                : isClone
+                  ? t("editorPanels.multiEdit.clone.appliedNotify", {
+                      count: amount,
+                      lines: lineCount,
+                    })
+                  : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
               "success",
             );
             this.invalidate();
@@ -415,7 +437,7 @@ export class MultiEditPanel {
     this.result = null;
     this.clearSelectionSnapshot();
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.updateHistory?.();
     this.invalidate();
   }
@@ -434,7 +456,7 @@ export class MultiEditPanel {
     this.signature = this.selectionSignature();
     this.form?.setResult("", false);
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.invalidate();
   }
 
@@ -555,11 +577,6 @@ export class MultiEditPanel {
             ? new Set(snapshot.events.map((entry) => entry.event))
             : undefined;
         this.form?.setReady?.(true);
-        this.form?.setWarning?.(
-          options.retainSource && preview.overlapsSource
-            ? t("editorPanels.multiEdit.clone.overlapWarning")
-            : "",
-        );
       } else {
         const previewOptions =
           this.kind === "events" && this.noiseActivationSelected
@@ -580,7 +597,6 @@ export class MultiEditPanel {
           );
         }
         this.form?.setReady?.(false);
-        this.form?.setWarning?.("");
       }
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
@@ -590,7 +606,6 @@ export class MultiEditPanel {
         isError = true;
       }
       this.form?.setReady?.(false);
-      this.form?.setWarning?.("");
     }
     this.form?.setResult(message, isError);
     const previewOn = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;

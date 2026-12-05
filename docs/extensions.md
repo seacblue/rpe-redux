@@ -243,6 +243,8 @@ Data-only packages and script definitions may use these step operations:
 
 A step value may be a literal, a validated parameter reference (`{ "parameter": "name" }` or `{ "expression": "..." }`), an array, or a record. There is no arbitrary code step.
 
+`batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
+
 ## Panels, overlays, and sidebar entries
 
 `ui.registerPanel` and `ui.registerOverlay` take a declarative element/text tree and return `{ update(tree, options?), dispose() }`. The host renders the tree; nodes never receive host DOM, React components, or file handles. Interactive nodes carry stable ids and report click, input, change, or file events through the bridge.

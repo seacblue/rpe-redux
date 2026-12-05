@@ -44,7 +44,6 @@ export interface EventCloneFormHandle {
   selectHistory(value: string): void;
   setResult(message: string, error: boolean): void;
   setReady(ready: boolean): void;
-  setWarning(warning: string): void;
   isPreviewEnabled(): boolean;
 }
 
@@ -110,7 +109,6 @@ export function EventCloneForm({
   const [resultMessage, setResultMessage] = useState("");
   const [resultError, setResultError] = useState(false);
   const [ready, setReady] = useState(false);
-  const [warning, setWarning] = useState("");
   const currentValues = useRef(values);
 
   /** Merge one clone draft change, persist it, and clear the history marker. */
@@ -159,7 +157,6 @@ export function EventCloneForm({
         setResultError(error);
       },
       setReady: (next) => setReady(next),
-      setWarning: (next) => setWarning(next),
       isPreviewEnabled: () => previewEnabled,
     }),
     [values, previewEnabled],
@@ -299,11 +296,6 @@ export function EventCloneForm({
           )}
         />
       </FieldRows>
-      {warning !== "" && (
-        <InlineAlert tone="warning" role="status" className="batch-warning">
-          {warning}
-        </InlineAlert>
-      )}
       {resultMessage !== "" && (
         <InlineAlert tone="danger" role="status" className="batch-error">
           {resultMessage}
