@@ -39,14 +39,20 @@ function nonEmptyEvents(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
-export function projectChartForTarget(chart: Chart, target: ChartExportTarget): { chart: Chart; warnings: ExportWarning[] } {
+export function projectChartForTarget(
+  chart: Chart,
+  target: ChartExportTarget,
+): { chart: Chart; warnings: ExportWarning[] } {
   const next = structuredClone(chart) as Chart;
   const warnings: ExportWarning[] = [];
   if (target !== "phira") {
     return { chart: next, warnings };
   }
   for (const line of next.judgeLineList ?? []) {
-    const texture = typeof line.Texture === "string" ? line.Texture.replaceAll("\\\\", "/").split("/").at(-1) : "";
+    const texture =
+      typeof line.Texture === "string"
+        ? line.Texture.replaceAll("\\\\", "/").split("/").at(-1)
+        : "";
     const layers = [...(line.eventLayers ?? []), line.extended];
     for (const layer of layers) {
       if (!layer) {
@@ -54,9 +60,10 @@ export function projectChartForTarget(chart: Chart, target: ChartExportTarget): 
       }
       for (const type of EVENT_TRACKS) {
         const events = layer[type];
-        const unsupported = PHIRA_UNSUPPORTED_TRACKS.has(type)
-          || ((type === "textEvents" || type === "paintEvents") && texture !== "line.png")
-          || (type === "textEvents" && nonEmptyEvents(layer.paintEvents));
+        const unsupported =
+          PHIRA_UNSUPPORTED_TRACKS.has(type) ||
+          ((type === "textEvents" || type === "paintEvents") && texture !== "line.png") ||
+          (type === "textEvents" && nonEmptyEvents(layer.paintEvents));
         if (unsupported && nonEmptyEvents(events)) {
           warnings.push({
             code: `phira.loss.${type}`,

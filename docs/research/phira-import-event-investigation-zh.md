@@ -22,8 +22,7 @@
 
 ## Phira/prpr 侧源码对照
 
-来源是 prpr 主仓库的 RPE parser：
-[prpr `parse/rpe.rs`](https://github.com/Mivik/prpr/blob/main/prpr/src/parse/rpe.rs)
+来源是 prpr 主仓库的 RPE parser： [prpr `parse/rpe.rs`](https://github.com/Mivik/prpr/blob/main/prpr/src/parse/rpe.rs)
 
 其反序列化结构的关键字段：
 
@@ -34,16 +33,14 @@
 - 扩展事件的行为在 `parse_judge_line`：`scaleX/Y`、`incline`、`color` 会被解析；`paint` 和 `text` 只有在线纹理为 `line.png` 时才转成特殊判定线类型；而且代码先检查 `paint_events`，否则才检查 `text_events`，二者同时存在时 text 会被忽略。对于普通贴图判定线，扩展 text/paint 不会变成可见事件。
 - Rust `serde` 结构没有 `deny_unknown_fields`。因此 Redux 写出的 `gifEvents` 不会报错，而是被反序列化时静默丢弃。
 
-官方 Phira 文档也把判定线事件定义限制在官方格式的 move/rotate/disappear/speed 字段，且 formatVersion 3 的 move 使用 `start/end/start2/end2`：
-[Phira event format](https://teamflos.github.io/phira-docs/en/chart-standard/chart-format/phi/event.html)
+官方 Phira 文档也把判定线事件定义限制在官方格式的 move/rotate/disappear/speed 字段，且 formatVersion 3 的 move 使用 `start/end/start2/end2`： [Phira event format](https://teamflos.github.io/phira-docs/en/chart-standard/chart-format/phi/event.html)
 
-prpr 的包入口同样说明 `info.yml` 的 `format` 可为 `rpe`、`pgr`、`pec`，所以“导出 official JSON”与“导出 RPE/PEZ”必须分开判断：
-[prpr README / chart info](https://github.com/xin456/prpr#chart-information)
+prpr 的包入口同样说明 `info.yml` 的 `format` 可为 `rpe`、`pgr`、`pec`，所以“导出 official JSON”与“导出 RPE/PEZ”必须分开判断： [prpr README / chart info](https://github.com/xin456/prpr#chart-information)
 
 ## 事件兼容矩阵
 
 | Redux 事件 | RPE/PEZ → Phira/prpr | official JSON → Phira | 结论 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `moveXEvents`, `moveYEvents` | 读取 | 采样成 `judgeLineMoveEvents` | 兼容（注意时间排序/数值范围） |
 | `rotateEvents` | 读取 | 采样成 `judgeLineRotateEvents` | 兼容 |
 | `alphaEvents` | 读取 | 采样成 `judgeLineDisappearEvents` | 兼容 |

@@ -227,7 +227,10 @@ export function createEditorHomeRuntime(deps: {
       async ({ name, format, target }) => {
         const chart = opened.project.chart as Chart;
         if (format !== "pez") {
-          const result = createChartTextExport(chart, opened.project.name, format, { name, target });
+          const result = createChartTextExport(chart, opened.project.name, format, {
+            name,
+            target,
+          });
           if (!(await confirmExportWarnings(format, result.warningDetails))) {
             return null;
           }

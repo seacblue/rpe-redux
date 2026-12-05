@@ -62,7 +62,7 @@ export function createChartExport(
       chartName,
       name,
       format: "pez",
-       target: options.target ?? "phira",
+      target: options.target ?? "phira",
     },
     currentChartExportAdapter,
   );
@@ -90,7 +90,7 @@ export function createChartTextExport(
       chartName,
       name,
       format,
-       target: options.target ?? "phira",
+      target: options.target ?? "phira",
     },
     currentChartExportAdapter,
   );
