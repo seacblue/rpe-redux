@@ -35,7 +35,6 @@ export interface MultiEditPaneHandle {
   selectHistory(value: string): void;
   setResult(message: string, error: boolean): void;
   setReady(ready: boolean): void;
-  setWarning(warning: string): void;
   isPreviewEnabled(): boolean;
 }
 
@@ -126,7 +125,6 @@ export function MultiEditPane({
         }
       },
       setReady: (ready) => cloneHandle.current?.setReady(ready),
-      setWarning: (warning) => cloneHandle.current?.setWarning(warning),
       isPreviewEnabled: () =>
         mode === "clone"
           ? (cloneHandle.current?.isPreviewEnabled() ?? false)

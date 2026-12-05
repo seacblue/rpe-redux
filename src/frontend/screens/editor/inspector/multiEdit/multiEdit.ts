@@ -302,11 +302,14 @@ export class MultiEditPanel {
           const result = this.result;
           const amount = result.changes.length;
           const skipped = result.skipped ?? 0;
-          const skippedNotice = t("editorPanels.multiEdit.skippedNotify", { count: skipped });
+          const skippedNotice = t("editorPanels.multiEdit.skippedNotify", {
+            applied: amount,
+            skipped,
+          });
           if (!amount) {
             // Nothing in the selection could store the result, so the chart stays
             // as it is and the notice reports how many objects were left alone.
-            this.notify(skippedNotice, "error");
+            this.notify(skippedNotice, "success");
             return;
           }
           this.committing = true;
@@ -370,7 +373,7 @@ export class MultiEditPanel {
             this.signature = this.selectionSignature();
             this.form?.setResult("", false);
             this.form?.setReady?.(false);
-            this.form?.setWarning?.("");
+
             const lineCount = new Set(result.changes.map((change) => change.lineIndex)).size;
             // A batch the chart only partly accepts keeps its applied objects and
             // reports the rest, so the notice names the objects that stayed put.
@@ -383,7 +386,7 @@ export class MultiEditPanel {
                       lines: lineCount,
                     })
                   : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
-              skipped ? "error" : "success",
+              "success",
             );
             this.invalidate();
           } catch (error) {
@@ -434,7 +437,7 @@ export class MultiEditPanel {
     this.result = null;
     this.clearSelectionSnapshot();
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.updateHistory?.();
     this.invalidate();
   }
@@ -453,7 +456,7 @@ export class MultiEditPanel {
     this.signature = this.selectionSignature();
     this.form?.setResult("", false);
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.invalidate();
   }
 
@@ -574,11 +577,6 @@ export class MultiEditPanel {
             ? new Set(snapshot.events.map((entry) => entry.event))
             : undefined;
         this.form?.setReady?.(true);
-        this.form?.setWarning?.(
-          options.retainSource && preview.overlapsSource
-            ? t("editorPanels.multiEdit.clone.overlapWarning")
-            : "",
-        );
       } else {
         const previewOptions =
           this.kind === "events" && this.noiseActivationSelected
@@ -599,7 +597,6 @@ export class MultiEditPanel {
           );
         }
         this.form?.setReady?.(false);
-        this.form?.setWarning?.("");
       }
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
@@ -609,7 +606,6 @@ export class MultiEditPanel {
         isError = true;
       }
       this.form?.setReady?.(false);
-      this.form?.setWarning?.("");
     }
     this.form?.setResult(message, isError);
     const previewOn = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;

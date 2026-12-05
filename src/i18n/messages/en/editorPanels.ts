@@ -518,7 +518,7 @@ export default {
   "editorPanels.multiEdit.previewToggle": "Show the result ghost",
   "editorPanels.multiEdit.apply": "Apply changes",
   "editorPanels.multiEdit.appliedNotify": "Applied a batch edit to {count} objects",
-  "editorPanels.multiEdit.skippedNotify": "Apply failed: {count} objects were not applied",
+  "editorPanels.multiEdit.skippedNotify": "Applied {applied} objects; {skipped} were not applied",
   "editorPanels.multiEdit.history": "Batch edit history",
   "editorPanels.multiEdit.historyPrevious": "Previous batch edit",
   "editorPanels.multiEdit.historyNext": "Next batch edit",
@@ -538,8 +538,6 @@ export default {
   "editorPanels.multiEdit.clone.retainSource": "Keep source",
   "editorPanels.multiEdit.clone.reset": "Reset",
   "editorPanels.multiEdit.clone.apply": "Execute",
-  "editorPanels.multiEdit.clone.overlapWarning":
-    "A target line is also a source line; keeping the source will overlap the copies.",
   "editorPanels.multiEdit.clone.appliedNotify": "Cloned {count} events onto {lines} lines",
   "editorPanels.multiEdit.clone.recipe": "Clone events",
 
