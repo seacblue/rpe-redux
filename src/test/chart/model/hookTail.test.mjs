@@ -3,7 +3,7 @@
  *
  * The cached tail is what an unhook restores, so the tests below cover the
  * toggle, the head edit that deliberately leaves the cache alone, and the export
- * round trip that strips the editor-only field and records it for reopening.
+ * round trip that strips the editor-only field without persisting it.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -102,16 +102,16 @@ test("an unhooked event is left alone by the pin step", () => {
   assert.equal(pinHookedEvent(event), event);
 });
 
-test("export strips the cached tail and records it for reopening", () => {
+test("export strips the cached tail without persisting an export cache", () => {
   const chart = createChart();
   chart.judgeLineList[0].eventLayers[0].moveXEvents[0] = setEventHooked(authoredEvent(), true);
 
   const projected = projectChartForExport(chart, "Hooked.pez");
-  const exported = chartEvents(projected).find(({ event }) => event.id === "event:hook");
+  const exported = chartEvents(projected)[0];
   assert.ok(exported, "the hooked event is exported");
   assert.equal(exported.event.end, 10, "the file carries the pinned pair");
   assert.equal(HOOK_TAIL_FIELD in exported.event, false, "the editor-only cache is not written");
-  assert.deepEqual(projected.META.ReduxExportDefaults?.hookTails, { "event:hook": 20 });
+  assert.equal(projected.META.ReduxExportDefaults, undefined);
 
   // The working chart is untouched by the projection.
   const live = chartEvents(chart).find(({ event }) => event.id === "event:hook");
@@ -126,15 +126,15 @@ test("a chart without hooks carries no hook-tail record", () => {
   assert.equal(projected.META.ReduxExportDefaults?.hookTails, undefined);
 });
 
-test("reopening an exported chart restores the cached tail", () => {
+test("reopening an exported chart does not restore the editor-only cached tail", () => {
   const chart = createChart();
   chart.judgeLineList[0].eventLayers[0].moveXEvents[0] = setEventHooked(authoredEvent(), true);
   const projected = projectChartForExport(chart, "Hooked.pez");
 
   stripReduxExportVersion(projected);
-  const reopened = chartEvents(projected).find(({ event }) => event.id === "event:hook");
+  const reopened = chartEvents(projected)[0];
   assert.ok(reopened, "the hooked event survives the round trip");
-  assert.equal(reopened.event[HOOK_TAIL_FIELD], 20);
+  assert.equal(reopened.event[HOOK_TAIL_FIELD], undefined);
   assert.equal(reopened.event.end, 10);
   assert.equal(projected.META.ReduxExportDefaults, undefined);
 });
