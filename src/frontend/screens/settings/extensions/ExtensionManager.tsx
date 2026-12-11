@@ -6,12 +6,14 @@
  * A package dropped on the window arrives here through `requestLocalPackageReview`
  * and opens the ordinary review dialog with that path pre-filled.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { registerSettingsPage, type SettingsPageContext } from "../settingsContributions.ts";
 import {
+  exitExtensionSafeMode,
   getExtensionStartupState,
   refreshPackagedExtensions,
+  subscribeExtensionStartupState,
 } from "../../../platform/extensionLoader.ts";
 import { useSurfacePolling } from "../useSurfacePolling.ts";
 import { Button } from "../../../../design/components/button/Button.tsx";
@@ -31,6 +33,7 @@ export function ExtensionManager({ active }: SettingsPageContext) {
   const { t } = useTranslation();
   const [installOpen, setInstallOpen] = useState(false);
   const [zipPickerBusy, setZipPickerBusy] = useState(false);
+  const [exitingSafeMode, setExitingSafeMode] = useState(false);
   // A package drop publishes a path and opens this page; consuming it here keeps
   // the dialog mounted for exactly the review the user asked for.
   const [reviewPath, setReviewPath] = useState<string | null>(null);
@@ -51,7 +54,21 @@ export function ExtensionManager({ active }: SettingsPageContext) {
   // The page stays mounted while the settings window is open; folder discovery
   // and manifest reloads only run while this section is the active one.
   useSurfacePolling(active, refreshPackagedExtensions);
-  const startup = getExtensionStartupState();
+  const startup = useSyncExternalStore(
+    subscribeExtensionStartupState,
+    getExtensionStartupState,
+    getExtensionStartupState,
+  );
+  const canExitSafeMode = startup.safeMode && startup.reason !== "query";
+  /** Leave safe mode in this session and restore Extensions without restarting. */
+  const leaveSafeMode = async () => {
+    setExitingSafeMode(true);
+    try {
+      await exitExtensionSafeMode();
+    } finally {
+      setExitingSafeMode(false);
+    }
+  };
   /** Select a local ZIP, then route it through the ordinary review dialog. */
   const selectZip = async () => {
     if (!("__TAURI_INTERNALS__" in window)) {
@@ -94,7 +111,16 @@ export function ExtensionManager({ active }: SettingsPageContext) {
     <section className="redux-setting-group redux-extension-manager">
       {startup.safeMode && (
         <InlineAlert className="extension-safe-mode">
-          {t("settings.extensions.review.extensionsDisabled")}
+          <span>{t("settings.extensions.review.extensionsDisabled")}</span>
+          {canExitSafeMode && (
+            <Button
+              variant="outlined"
+              disabled={exitingSafeMode}
+              onClick={() => void leaveSafeMode()}
+            >
+              {t("settings.extensions.action.exitSafeMode")}
+            </Button>
+          )}
         </InlineAlert>
       )}
       <div className="redux-extension-manager-heading">

@@ -154,6 +154,25 @@ test("entry-only edits stay on the explicit reload path", () => {
   // action calls reloadPackagedExtension(id), which forces a re-read.
   assert.equal(index.needsReload(manifest.id, identity), false);
   assert.equal(index.needsReload(manifest.id, identity, true), true);
+  // Explicit reloads also re-read source-rooted packages when forced.
+  assert.equal(
+    index.reconcile(manifest.id, identity, {
+      existing: true,
+      userManaged: false,
+      skipExisting: true,
+      force: false,
+    }),
+    "skip",
+  );
+  assert.equal(
+    index.reconcile(manifest.id, identity, {
+      existing: true,
+      userManaged: false,
+      skipExisting: true,
+      force: true,
+    }),
+    "reload",
+  );
 });
 
 test("a removed package stays hidden for the same bytes and returns after a change", () => {

@@ -60,11 +60,17 @@ export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefi
   if (target?.closest?.('dialog[open],[role="dialog"]')) {
     return true;
   }
+  if (target?.closest?.("[data-redux-extension-scope]")) {
+    return Boolean(target.closest('input,select,textarea,button,[contenteditable="true"]'));
+  }
   return Boolean(target?.closest?.('[role="listbox"]:not([data-inline-shortcut-surface])'));
 }
 
 /** Drops focus from buttons and selects so a shortcut does not re-trigger them. */
 export function releaseShortcutFocus(target: ShortcutTarget | null | undefined): void {
+  if (target?.closest?.("[data-redux-extension-scope]")) {
+    return;
+  }
   if (!isTypingText(target) && target?.closest?.("input,select,button")) {
     target.blur?.();
   }

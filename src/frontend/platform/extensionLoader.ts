@@ -31,8 +31,6 @@ import {
   clearExtensionBootMarker,
   consumeExtensionSafeModeRequest,
   EMPTY_EXTENSION_STARTUP_DIAGNOSTICS,
-  hasDisabledExtensionVersion,
-  hasPersistedExtensionState,
   readExtensionBootMarker,
   summarizeExtensionStartup,
   writeExtensionBootMarker,
@@ -55,6 +53,7 @@ import {
 } from "./extensionReview.ts";
 import {
   setExtensionStartupState,
+  subscribeExtensionStartupState,
   type ExtensionSafeModeReason,
   type ExtensionStartupState,
 } from "../../core/extensions/extensionStartupState.ts";
@@ -131,6 +130,8 @@ let startupCaughtFailures: ExtensionStartupFailure[] = [];
 export function getExtensionStartupState(): ExtensionStartupState {
   return startupState;
 }
+
+export { subscribeExtensionStartupState };
 
 /** Keep the lightweight failure-screen mirror on the same evidence. */
 function updateStartupState(next: ExtensionStartupState): void {
@@ -585,17 +586,14 @@ async function registerReview(
 }
 
 /**
- * Enable a verified built-in only on the first launch for that version.
+ * Enable a verified default built-in package on startup.
  *
- * A persisted state (including an explicit disable) always wins; this prevents
- * an application update from re-enabling a package the user turned off.
+ * Verified built-ins are host-owned and read-only, so a stale persisted
+ * disable flag (for example from an earlier failed activation or emergency
+ * recovery) never locks them out permanently.
  */
 async function enableDefaultBuiltin(manifest: TrustedExtensionManifest): Promise<void> {
-  if (
-    !DEFAULT_ENABLED_BUILTIN_IDS.has(manifest.id) ||
-    hasPersistedExtensionState(manifest, preferences) ||
-    hasDisabledExtensionVersion(manifest, preferences)
-  ) {
+  if (!DEFAULT_ENABLED_BUILTIN_IDS.has(manifest.id)) {
     return;
   }
   const result = await extensionRuntime.enableAsync(manifest.id, true);
@@ -631,12 +629,6 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
       const assets = bundledAssetResolver(manifest, manifestPath);
       const assetsDigest = await resolverDigest(assets);
       const identity = packageContentIdentity(manifest, translationValue, assetsDigest);
-      if (isExtensionRemoved(preferences, manifest.id, identity)) {
-        // A browser bundled package removed from the list stays hidden until its
-        // manifest bytes change.
-        continue;
-      }
-      clearStaleExtensionRemoved(preferences, manifest.id, identity);
       const entryPath =
         manifest.entry === undefined
           ? undefined
@@ -658,6 +650,16 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
         manifest.version,
         await builtinTrustFingerprint(manifest, translationValue, entrySource, assetsDigest),
       );
+      if (verifiedBuiltin) {
+        clearExtensionRemoved(preferences, manifest.id);
+      } else {
+        if (isExtensionRemoved(preferences, manifest.id, identity)) {
+          // A browser bundled package removed from the list stays hidden until its
+          // manifest bytes change.
+          continue;
+        }
+        clearStaleExtensionRemoved(preferences, manifest.id, identity);
+      }
       await registerReview(manifest, "bundled", null, fingerprint, [
         { path: "manifest.json", text: manifestRaw },
         ...(translationRaw === undefined
@@ -793,7 +795,9 @@ async function loadPortableExtensions(
         );
         continue;
       }
-      if (isExtensionRemoved(preferences, manifest.id, identity)) {
+      if (verifiedBuiltin) {
+        clearExtensionRemoved(preferences, manifest.id);
+      } else if (isExtensionRemoved(preferences, manifest.id, identity)) {
         // The user removed this package while its entry was being read.
         continue;
       }
@@ -1255,7 +1259,56 @@ export async function loadPackagedExtensions(): Promise<void> {
   }
 }
 
+/**
+ * Leave safe mode for the current session and run a normal Extension startup pass.
+ *
+ * Clears the safe-mode state and boot marker, re-enables verified built-ins, and
+ * restores persisted user-managed packages without requiring an application restart.
+ */
+export async function exitExtensionSafeMode(): Promise<void> {
+  if (!startupState.safeMode || startupPassActive) {
+    return;
+  }
+  clearExtensionBootMarker(preferences);
+  delete document.documentElement.dataset.extensionSafeMode;
+  updateStartupState(
+    Object.freeze({
+      safeMode: false,
+      reason: null,
+      failures: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.failures,
+      activations: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.activations,
+    }),
+  );
+  startupPassActive = true;
+  resetStartupDiagnostics();
+  writeExtensionBootMarker("startup", preferences);
+  try {
+    if (isTauri()) {
+      await loadPortableExtensions(true, [], true);
+    } else {
+      await loadBundledExtensions(true);
+      await loadWebExtensions(true, []);
+    }
+    for (const snapshot of extensionRuntime.list()) {
+      if (snapshot.verifiedBuiltin && snapshot.status !== "enabled") {
+        await enableDefaultBuiltin(snapshot.manifest);
+      }
+    }
+    for (const result of await extensionRuntime.restorePersisted()) {
+      recordStartupResult(result);
+    }
+  } catch (error) {
+    console.error("Unable to exit Extension safe mode", error);
+  } finally {
+    publishStartupDiagnostics();
+    startupPassActive = false;
+    startupComplete = true;
+    clearExtensionBootMarker(preferences);
+  }
+}
+
 let refreshPromise: Promise<void> | null = null;
+const pendingForceIds = new Set<string>();
 
 /**
  * Re-scans the host Extension roots without a page reload.
@@ -1263,19 +1316,27 @@ let refreshPromise: Promise<void> | null = null;
  * New folders are registered disabled, a missing package is unloaded (its
  * persisted state is kept), and changed manifest/i18n bytes drop the old record
  * so consent is re-evaluated. An explicit removal marker keeps the same bytes
- * hidden until the manifest changes or the package is installed again. The poll
- * is best-effort: a malformed package logs and leaves the current set alone.
+ * hidden until the manifest changes or the package is installed again. Force ids
+ * arriving during an active pass are queued for an immediate follow-up pass so
+ * explicit reloads are never dropped.
  */
 export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
   if (startupState.safeMode || startupPassActive || !startupComplete) {
     return Promise.resolve();
   }
-  if (refreshPromise) {
-    return refreshPromise;
+  for (const id of forceIds) {
+    pendingForceIds.add(id);
   }
+  if (refreshPromise) {
+    return refreshPromise.then(() =>
+      pendingForceIds.size > 0 ? refreshPackagedExtensions() : undefined,
+    );
+  }
+  const batchForceIds = [...pendingForceIds];
+  pendingForceIds.clear();
   refreshPromise = (async () => {
     if (!isTauri()) {
-      await loadWebExtensions(true, forceIds);
+      await loadWebExtensions(true, batchForceIds);
       await extensionRuntime.restorePersisted();
       return;
     }
@@ -1296,7 +1357,7 @@ export function refreshPackagedExtensions(forceIds: readonly string[] = []): Pro
         }
       }
     }
-    await loadPortableExtensions(true, forceIds);
+    await loadPortableExtensions(true, batchForceIds);
     await extensionRuntime.restorePersisted();
   })()
     .catch((error) => {
@@ -1305,7 +1366,9 @@ export function refreshPackagedExtensions(forceIds: readonly string[] = []): Pro
     .finally(() => {
       refreshPromise = null;
     });
-  return refreshPromise;
+  return refreshPromise.then(() =>
+    pendingForceIds.size > 0 ? refreshPackagedExtensions() : undefined,
+  );
 }
 
 /**
@@ -1327,6 +1390,14 @@ export function reloadPackagedExtension(extensionId: string): Promise<void> {
  */
 export function removePackagedExtension(extensionId: string): ExtensionOperationResult {
   const snapshot = extensionRuntime.list().find((entry) => entry.manifest.id === extensionId);
+  if (snapshot?.verifiedBuiltin) {
+    return {
+      ok: false,
+      reason: "Built-in Extensions cannot be removed",
+      code: "builtinProtected",
+      extensionId,
+    };
+  }
   const identity = extensionContent.identityOf(extensionId);
   const shipped =
     snapshot?.source === "bundled" ||

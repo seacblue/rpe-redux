@@ -200,6 +200,9 @@ export default {
     "The Extension conflicts with enabled Extension: {value}.",
   "settings.extensions.error.dependentEnabled":
     "An enabled Extension depends on this Extension: {value}.",
+  "settings.extensions.error.builtinProtected":
+    "Built-in Extensions are read-only and stay enabled.",
+  "settings.extensions.error.recentFailures": "Recent failures",
   "settings.extensions.installed.title": "Extensions",
   "settings.extensions.install.github": "Install from GitHub",
   "settings.extensions.install.extensionsDisabledHint":
@@ -315,9 +318,18 @@ export default {
     "the previous Extension startup did not finish, so all Extensions were disabled",
   "settings.extensions.safeMode.unknown": "all Extension code was disabled",
   "settings.extensions.action.enable": "Enable",
+  "settings.extensions.action.retry": "Retry",
+  "settings.extensions.action.reviewChanges": "Review changes",
+  "settings.extensions.action.acceptAndEnable": "Accept and enable",
+  "settings.extensions.action.exitSafeMode": "Exit safe mode and reload",
   "settings.extensions.action.disable": "Disable",
   "settings.extensions.action.reload": "Reload",
   "settings.extensions.action.remove": "Remove",
+  "settings.extensions.dialog.confirmTitle": "{name} (Extension)",
+  "settings.extensions.recovery.disabledCount":
+    "Emergency recovery disabled {count} third-party Extension(s); built-in tools remain active.",
+  "settings.extensions.recovery.noneActive":
+    "Emergency recovery checked running Extensions; no third-party Extensions were active.",
   "settings.extensions.remove.title": "Remove Extension?",
   "settings.extensions.remove.description":
     "Remove {name} from the loaded Extensions? The package files stay on disk; the Extension reappears if its manifest changes or you install it again.",

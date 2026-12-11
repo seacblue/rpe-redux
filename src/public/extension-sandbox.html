@@ -666,14 +666,22 @@
             select: (options) => rpc("ui.select", [options]),
             guide: (options) => rpc("ui.guide", [options]),
             progress(title, totalSteps) {
-              const registration = rpc("ui.progress", [title, totalSteps]);
+              const controller = new AbortController();
+              const cancelId = registerCallback(() => {
+                dropCallback(cancelId);
+                controller.abort();
+              });
+              const registration = rpc("ui.progress", [title, totalSteps, cancelId]);
+              void registration.catch(() => dropCallback(cancelId));
               return {
+                signal: controller.signal,
                 update(message, options) {
                   void registration
                     .then((id) => rpc("ui.progress.update", [id, message, options]))
                     .catch((error) => fail(error, "ui.progress.update"));
                 },
                 close() {
+                  dropCallback(cancelId);
                   void registration
                     .then((id) => rpc("ui.progress.close", [id]))
                     .catch((error) => fail(error, "ui.progress.close"));

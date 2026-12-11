@@ -599,11 +599,19 @@ export class ExtensionRuntime {
     }
   }
 
-  /** Disable one package; refused while an enabled package depends on it. */
+  /** Disable one package; refused for verified built-ins or while an enabled package depends on it. */
   disable(extensionId: string): ExtensionOperationResult {
     const record = this.records.get(extensionId);
     if (!record) {
       return { ok: false, reason: "Extension is not loaded", code: "notLoaded", extensionId };
+    }
+    if (record.verifiedBuiltin) {
+      return {
+        ok: false,
+        reason: "Built-in Extensions cannot be disabled",
+        code: "builtinProtected",
+        extensionId,
+      };
     }
     if (record.activation) {
       this.cancelActivation(record);
@@ -698,14 +706,19 @@ export class ExtensionRuntime {
   }
 
   /**
-   * Force every loaded package off, visiting dependents before dependencies.
+   * Force every non-builtin loaded package off, visiting dependents before dependencies.
    *
-   * Used by the recovery path so a broken package can be stopped even when its
-   * dependency graph is inconsistent. A cycle falls back to the recorded order.
+   * Used by the recovery path so a broken third-party package can be stopped even
+   * when its dependency graph is inconsistent. Verified built-ins stay active so
+   * emergency recovery never locks the shipped tools out. A cycle falls back to
+   * the recorded order.
    */
   disableAll(): readonly ExtensionOperationResult[] {
     const results: ExtensionOperationResult[] = [];
     for (const record of this.teardownOrder([...this.records.values()])) {
+      if (record.verifiedBuiltin) {
+        continue;
+      }
       if (record.activation) {
         this.cancelActivation(record);
         record.scope = null;

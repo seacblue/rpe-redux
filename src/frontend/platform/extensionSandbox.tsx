@@ -38,10 +38,13 @@ import {
   lookupMethod,
 } from "../../core/extensions/methodRegistry.ts";
 import {
+  buildSandboxInputEvent,
   cloneForSandbox,
   createSandboxValueHandleTable,
   decodeBridgeArgs,
   encodeBridgeResult,
+  handleSandboxRpcFrame,
+  recordModalSurfaceEventValue,
 } from "./sandboxBridge.ts";
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
 import { getLanguage, t } from "../../i18n/index.ts";
@@ -935,12 +938,7 @@ function renderNode(
       if (!node.id) {
         return;
       }
-      onEvent({
-        nodeId: node.id,
-        kind: type === "checkbox" ? "change" : "input",
-        value: input.value,
-        checked: input.checked,
-      });
+      onEvent(buildSandboxInputEvent(node.id, type, input.value, input.checked));
     };
     if (type === "range") {
       return createElement(Slider, props);
@@ -1361,7 +1359,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   let readyCleanup: (() => void) | null = null;
   let readyTimer = 0;
   let loadTimer = 0;
-  let chain: Promise<void> = Promise.resolve();
   const cellMode = input.mode === "cell";
   const cellTimeout = cellMode
     ? Math.min(
@@ -1932,9 +1929,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           }
           lastPointerMove = now;
         }
-        if (event.kind === "input" || event.kind === "change") {
-          values[event.nodeId] = event.checked ?? event.value ?? "";
-        }
+        recordModalSurfaceEventValue(values, event);
         if (event.kind === "click" && buttonIds.has(event.nodeId)) {
           settle({ action: event.nodeId, values: { ...values }, dismissed: false });
           return;
@@ -1960,6 +1955,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           "div",
           {
             className: "extension-surface-modal-body",
+            "data-redux-extension-scope": owner,
             style: {
               position: "relative",
               ...(surface.width === undefined
@@ -2209,11 +2205,26 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           args[0] as ExtensionText,
           typeof args[1] === "number" ? args[1] : undefined,
         );
+        const cancelId = typeof args[2] === "number" ? args[2] : undefined;
         const id = `progress:${nextId++}`;
+        const onAbort = () => {
+          progress.delete(id);
+          if (cancelId !== undefined) {
+            send({ type: "callback", id: cancelId, args: [] });
+          }
+        };
+        if (handle.signal.aborted) {
+          onAbort();
+        } else {
+          handle.signal.addEventListener("abort", onAbort, { once: true });
+        }
         progress.set(id, {
           update: (message, options) =>
             handle.update(message, options as Parameters<typeof handle.update>[1]),
-          close: handle.close,
+          close: () => {
+            handle.signal.removeEventListener("abort", onAbort);
+            handle.close();
+          },
         });
         return id;
       }
@@ -2835,21 +2846,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (message.type !== "rpc") {
       return;
     }
-    const id = Number(message.id);
-    try {
-      const result = await handleRpc(message);
-      respond(id, true, result);
-    } catch (error) {
-      if (loading) {
-        failLoad(error);
-      }
-      respond(
-        id,
-        false,
-        undefined,
-        error instanceof Error ? error : new Error(errorMessage(error)),
-      );
-    }
+    await handleSandboxRpcFrame(message, {
+      handleRpc: () => handleRpc(message),
+      respond,
+      toError: (error) => (error instanceof Error ? error : new Error(errorMessage(error))),
+    });
   };
 
   /** Creates the iframe, waits for its ready handshake, then loads the package. */
@@ -2947,33 +2948,32 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const channel = new MessageChannel();
       port = channel.port1;
       port.onmessage = (event) => {
-        chain = chain
-          .then(() => handleMessage(event.data as SandboxPayload))
-          .catch((error) => reportFailure(error, "sandbox.message"));
+        // Dispatch inbound frames concurrently so blocking host dialogs or
+        // re-entrant hook/service calls never starve nested RPCs or replies.
+        void handleMessage(event.data as SandboxPayload).catch((error) =>
+          reportFailure(error, "sandbox.message"),
+        );
       };
       port.start();
       element.contentWindow?.postMessage({ type: "redux-sandbox-init", token }, "*", [
         channel.port2,
       ]);
       if (cellMode) {
-        cellTimer = window.setTimeout(
-          () => {
-            const resolve = cellResolve;
-            cellResolve = null;
-            resolve?.({
-              ok: false,
-              logs: [...cellLogs],
-              error: {
-                name: "TimeoutError",
-                message: `Code cell execution timed out after ${cellTimeout} ms`,
-              },
-              durationMs: cellTimeout,
-              truncated: true,
-            });
-            dispose();
-          },
-          Math.min(CELL_MAX_TIMEOUT_MS, cellTimeout + HOST_CELL_FALLBACK_GRACE_MS),
-        );
+        cellTimer = window.setTimeout(() => {
+          const resolve = cellResolve;
+          cellResolve = null;
+          resolve?.({
+            ok: false,
+            logs: [...cellLogs],
+            error: {
+              name: "TimeoutError",
+              message: `Code cell execution timed out after ${cellTimeout} ms`,
+            },
+            durationMs: cellTimeout,
+            truncated: true,
+          });
+          dispose();
+        }, cellTimeout + HOST_CELL_FALLBACK_GRACE_MS);
       } else {
         loadTimer = window.setTimeout(() => {
           failLoad(new Error("Extension sandbox activation timed out"));

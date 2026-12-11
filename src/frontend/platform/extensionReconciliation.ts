@@ -102,10 +102,16 @@ export class ExtensionContentIndex {
     if (!state.existing) {
       return state.removed ? "skip" : "register";
     }
-    if (!state.userManaged || !state.skipExisting) {
+    if (!state.skipExisting) {
       return "skip";
     }
-    return this.needsReload(extensionId, identity, state.force === true) ? "reload" : "skip";
+    if (state.force === true) {
+      return "reload";
+    }
+    if (!state.userManaged) {
+      return "skip";
+    }
+    return this.needsReload(extensionId, identity, false) ? "reload" : "skip";
   }
 }
 

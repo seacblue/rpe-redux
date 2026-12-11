@@ -326,3 +326,78 @@ export function createSandboxValueHandleTable(nextId: () => number): SandboxValu
     },
   };
 }
+
+/** Input event payload emitted by a host-rendered sandbox form control. */
+export interface SandboxInputEventPayload {
+  readonly nodeId: string;
+  readonly kind: "input" | "change";
+  readonly value: string;
+  readonly checked?: boolean;
+}
+
+/**
+ * Build the UI event for an `<input>` element without leaking a spurious
+ * `checked: false` property on non-checkable controls.
+ */
+export function buildSandboxInputEvent(
+  nodeId: string,
+  type: string,
+  value: string,
+  checked: boolean,
+): SandboxInputEventPayload {
+  const isCheckable = type === "checkbox" || type === "radio";
+  return {
+    nodeId,
+    kind: isCheckable ? "change" : "input",
+    value,
+    ...(isCheckable ? { checked } : {}),
+  };
+}
+
+/**
+ * Record one input or change event into a modal surface's collected value map.
+ *
+ * Boolean `checked` values apply only when explicitly provided by checkable
+ * controls; text, number, slider, and select controls keep their string value.
+ */
+export function recordModalSurfaceEventValue(
+  values: Record<string, string | boolean>,
+  event: {
+    readonly nodeId: string;
+    readonly kind: string;
+    readonly value?: string;
+    readonly checked?: boolean;
+  },
+): void {
+  if (event.kind === "input" || event.kind === "change") {
+    values[event.nodeId] = typeof event.checked === "boolean" ? event.checked : (event.value ?? "");
+  }
+}
+
+/** Callbacks used to process one inbound sandbox `rpc` frame without aborting activation. */
+export interface SandboxRpcHandlers {
+  handleRpc(message: {
+    readonly id?: unknown;
+    readonly method?: string;
+  }): Promise<unknown> | unknown;
+  respond(id: number, ok: boolean, value?: unknown, error?: Error): void;
+  toError(error: unknown): Error;
+}
+
+/**
+ * Execute one inbound sandbox RPC frame and always return its settled result to
+ * the caller so package code can handle expected rejections with `try/catch`
+ * even during `activate()`.
+ */
+export async function handleSandboxRpcFrame(
+  message: { readonly id?: unknown; readonly method?: string },
+  handlers: SandboxRpcHandlers,
+): Promise<void> {
+  const id = Number(message.id);
+  try {
+    const result = await handlers.handleRpc(message);
+    handlers.respond(id, true, result);
+  } catch (error) {
+    handlers.respond(id, false, undefined, handlers.toError(error));
+  }
+}
