@@ -215,6 +215,19 @@ export function ScriptWorkbenchCanvas({
               position={dragGhostPosition}
             />
           )}
+          {draggingId && dropTarget && dragGhostPosition && (
+            <div
+              className={`redux-script-drag-intent ${dropTarget.pathPrefix.length > 0 ? "is-nested" : "is-same-level"}`}
+              data-script-drag-intent={dropTarget.pathPrefix.length > 0 ? "nested" : "same-level"}
+              style={{
+                left: dragGhostPosition.x,
+                top: dragGhostPosition.y,
+              }}
+              role="status"
+            >
+              <span className="redux-script-drag-intent-line" aria-hidden="true" />
+            </div>
+          )}
         </div>
       </div>
       {!readOnly && (

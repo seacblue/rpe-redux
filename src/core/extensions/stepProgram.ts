@@ -216,7 +216,20 @@ export function expressionOf(
       const numerator = Number(record.numerator);
       const denominator = record.denominator;
       if (denominator === "lineCount") {
-        throw new StepProgramRefused("beatOffset", "a line-count fraction has no program shape");
+        const fraction: Expression = {
+          kind: "binary",
+          operator: "divide",
+          left: literal("beat", [0, numerator, 1]),
+          right: lineCountExpression(),
+          range: SYNTHETIC_RANGE,
+        };
+        return {
+          kind: "binary",
+          operator: "add",
+          left: base,
+          right: fraction,
+          range: SYNTHETIC_RANGE,
+        };
       }
       const fraction: Expression = {
         kind: "binary",
@@ -238,6 +251,13 @@ export function expressionOf(
     default:
       throw new StepProgramRefused("expression", `unknown value shape ${JSON.stringify(kind)}`);
   }
+}
+
+/** Read the current chart line count, preserving the historical zero-line guard. */
+function lineCountExpression(): Expression {
+  return method(method(member(identifier("chart"), "lines"), "count", []), "max", [
+    literal("number", 1),
+  ]);
 }
 
 /** Render four colour channels as the normalized hex string the chart stores. */
@@ -587,6 +607,12 @@ function valueOf(expression: Expression): StepAssignmentValue {
         index: valueOf(expression.index),
       } as StepAssignmentValue;
     case "binary":
+      {
+        const beatOffset = beatOffsetValueOf(expression);
+        if (beatOffset !== undefined) {
+          return beatOffset;
+        }
+      }
       return {
         kind: "binary",
         operator: expression.operator,
@@ -616,6 +642,47 @@ function valueOf(expression: Expression): StepAssignmentValue {
         whenFalse: valueOf(expression.whenFalse),
       } as StepAssignmentValue;
   }
+}
+
+/** Recover the special Step value represented by a dynamic line-count fraction. */
+function beatOffsetValueOf(
+  expression: Extract<Expression, { kind: "binary" }>,
+): StepAssignmentValue | undefined {
+  if (expression.operator !== "add" || expression.right.kind !== "binary") {
+    return undefined;
+  }
+  const fraction = expression.right;
+  const offsetBeat = fraction.left.kind === "literal" ? fraction.left.value : undefined;
+  if (
+    fraction.operator !== "divide" ||
+    fraction.left.kind !== "literal" ||
+    fraction.left.literalKind !== "beat" ||
+    !Array.isArray(offsetBeat) ||
+    fraction.right.kind !== "method" ||
+    offsetBeat.length !== 3 ||
+    offsetBeat[0] !== 0 ||
+    offsetBeat[2] !== 1 ||
+    fraction.right.method !== "max" ||
+    fraction.right.args.length !== 1 ||
+    fraction.right.args[0]?.kind !== "literal" ||
+    fraction.right.args[0].literalKind !== "number" ||
+    fraction.right.args[0].value !== 1 ||
+    fraction.right.receiver.kind !== "method" ||
+    fraction.right.receiver.method !== "count" ||
+    fraction.right.receiver.args.length !== 0 ||
+    fraction.right.receiver.receiver.kind !== "member" ||
+    fraction.right.receiver.receiver.name !== "lines" ||
+    fraction.right.receiver.receiver.receiver.kind !== "identifier" ||
+    fraction.right.receiver.receiver.receiver.name !== "chart"
+  ) {
+    return undefined;
+  }
+  return {
+    kind: "beatOffset",
+    value: valueOf(expression.left),
+    numerator: offsetBeat[1],
+    denominator: "lineCount",
+  };
 }
 
 /** Recover the authored value for one literal, keeping beats and colours in their editor form. */

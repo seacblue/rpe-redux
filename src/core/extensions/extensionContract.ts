@@ -10,6 +10,7 @@ import type { ExtensionScriptStep } from "./steps.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
 import type { AssetAtlas, AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
+import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type {
   PublicHookHandler,
   PublicHookInvokeOptions,
@@ -55,6 +56,10 @@ export interface DeclarativeExtensionScript {
   id: string;
   label?: ExtensionText;
   description?: ExtensionText;
+  /** Optional host shortcut bindings for this recipe. */
+  defaultShortcuts?: readonly Shortcut[];
+  /** Scope in which the recipe shortcut may run; defaults to `editor`. */
+  shortcutScope?: ShortcutScope;
   parameters?: ExtensionParameterSchema;
   steps: readonly ExtensionScriptStep[];
 }
@@ -281,6 +286,8 @@ export interface ExtensionStatusSnapshot {
   source: ExtensionSource;
   /** Host-provided label for that origin, e.g. an imported file name. */
   sourceLabel: string | null;
+  /** True only when the host matched the package against the shipped built-in allowlist. */
+  verifiedBuiltin: boolean;
   /** Derived from the manifest shape, not from a declared field. */
   content: ExtensionContent;
   /** Computed by the host from the source and the fingerprint-bound consent. */

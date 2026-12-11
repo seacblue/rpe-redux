@@ -58,14 +58,16 @@ export type ActiveExpressionEditor = {
   readonly expressionPath: ExpressionPath;
 };
 
-/** Where a drop would land: one list and one index. */
-export type DropTarget = { readonly listKey: string; readonly index: number };
-
-/** A drop target with the list it resolves to. */
-export type NativeDropTarget = DropTarget & {
+/** Where a drop would land, including the semantic scope that owns the list. */
+export type DropTarget = {
+  readonly listKey: string;
+  readonly index: number;
   readonly pathPrefix: StepPath;
   readonly branch: StepPathPart["branch"];
 };
+
+/** A drop target resolved from the native pointer geometry. */
+export type NativeDropTarget = DropTarget;
 
 /** Everything one render decided about the graph. */
 export type BlockLayout = {
@@ -79,8 +81,9 @@ export type BlockLayout = {
   readonly collapsedBranchIds: ReadonlySet<string>;
   readonly draggingId: string | null;
   readonly dropTarget: DropTarget | null;
-  /** Height reserved at the active slot while the drag preview occupies it. */
+  /** Dimensions reserved at the active slot while the drag preview occupies it. */
   readonly dragPlaceholderHeight: number | null;
+  readonly dragPlaceholderWidth: number | null;
   readonly insertionTarget?: InsertionTarget;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;

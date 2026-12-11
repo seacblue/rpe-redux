@@ -78,6 +78,9 @@ import type {
   NativeDropTarget,
   StepPath,
 } from "./scriptEditorTypes.ts";
+// Developer comparison switch: set false to compare the compact line-only preview.
+const ENABLE_SCRIPT_DRAG_GHOST = true;
+
 const FLOW_ZOOM_WHEEL_SENSITIVITY = 0.001;
 const FLOW_ZOOM_RESPONSE = 0.018;
 const FLOW_ZOOM_MAX_FRAME_DELTA = 64;
@@ -1039,7 +1042,7 @@ export function ScriptBlockEditor({
       }
     }
     const target = getNativeDropTarget(event.clientX, event.clientY, gesture.sourcePath);
-    const nextTarget = target ? { listKey: target.listKey, index: target.index } : null;
+    const nextTarget = target;
     const previousTarget = dropTargetRef.current;
     if (
       previousTarget?.listKey === nextTarget?.listKey &&
@@ -1059,9 +1062,7 @@ export function ScriptBlockEditor({
     if (gesture.dragging) {
       const finalTarget = getNativeDropTarget(event.clientX, event.clientY, gesture.sourcePath);
       dropTargetRef.current = finalTarget;
-      setDropTarget(
-        finalTarget ? { listKey: finalTarget.listKey, index: finalTarget.index } : null,
-      );
+      setDropTarget(finalTarget);
       finishNativeDrag();
     } else {
       releasePointerCapture(gesture);
@@ -1126,6 +1127,7 @@ export function ScriptBlockEditor({
     draggingId,
     dropTarget,
     dragPlaceholderHeight: draggingId && dragGhostHeight !== null ? dragGhostHeight : null,
+    dragPlaceholderWidth: draggingId && dragGhostWidth !== null ? dragGhostWidth : null,
     idForStep,
     onBlockClick,
     onBlockPointerDown,
@@ -1437,9 +1439,9 @@ export function ScriptBlockEditor({
       variableTypes={editorScope?.variableTypes ?? new Map()}
       validObjectIds={validObjectIds}
       connectorPath={connectorPath}
-      dragGhostStep={dragGhostStep}
-      dragGhostWidth={dragGhostWidth}
-      dragGhostSource={dragGhostSource}
+      dragGhostStep={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostStep : null}
+      dragGhostWidth={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostWidth : null}
+      dragGhostSource={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostSource : null}
       dragGhostPosition={dragGhostPosition}
       editorPosition={editorPosition}
       editorDragging={editorDragging}

@@ -38,6 +38,7 @@ export function guessHitGrid(width: number, height: number): [number, number] {
 export function WorkbenchSlotView({
   definition,
   asset,
+  readOnly = false,
   dragActive,
   onOpenMenu,
   isMenuOpen,
@@ -49,6 +50,8 @@ export function WorkbenchSlotView({
 }: {
   definition: WorkbenchSlotDefinition;
   asset: PhiraWorkbenchAsset | undefined;
+  /** Prevent every asset mutation while keeping previews and playback usable. */
+  readOnly?: boolean;
   dragActive: boolean;
   onOpenMenu(event: ReactMouseEvent<HTMLButtonElement>): void;
   /** True while this slot's menu is open; a second click closes it. */
@@ -76,7 +79,9 @@ export function WorkbenchSlotView({
         event.preventDefault();
         event.stopPropagation();
         onDragLeave(event);
-        onDropTransfer(event.dataTransfer);
+        if (!readOnly) {
+          onDropTransfer(event.dataTransfer);
+        }
       }}
     >
       <div className="redux-skin-workbench-slot-heading">
@@ -107,6 +112,7 @@ export function WorkbenchSlotView({
             event.preventDefault();
           }
         }}
+        disabled={readOnly}
         onClick={onOpenMenu}
       >
         {asset ? (
@@ -126,6 +132,7 @@ export function WorkbenchSlotView({
               type="number"
               min={0}
               value={asset.atlas?.[0] ?? ""}
+              readOnly={readOnly}
               onChange={(event) => onAtlasChange(0, event.target.value)}
             />
           </label>
@@ -135,6 +142,7 @@ export function WorkbenchSlotView({
               type="number"
               min={0}
               value={asset.atlas?.[1] ?? ""}
+              readOnly={readOnly}
               onChange={(event) => onAtlasChange(1, event.target.value)}
             />
           </label>
@@ -148,6 +156,7 @@ export function WorkbenchSlotView({
               type="number"
               min={1}
               value={asset.grid?.[0] ?? 1}
+              readOnly={readOnly}
               onChange={(event) => onGridChange(0, event.target.value)}
             />
           </label>
@@ -157,6 +166,7 @@ export function WorkbenchSlotView({
               type="number"
               min={1}
               value={asset.grid?.[1] ?? 1}
+              readOnly={readOnly}
               onChange={(event) => onGridChange(1, event.target.value)}
             />
           </label>

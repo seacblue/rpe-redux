@@ -135,6 +135,46 @@ test("an expression the language cannot type is refused instead of approximated"
   assert.throws(() => programFromSteps(filteredChart), /chart filters/);
 });
 
+test("a line-count beat offset remains a declarative program", () => {
+  const original = [
+    {
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+      binding: "note",
+      steps: [
+        {
+          op: "assign",
+          target: {
+            kind: "member",
+            receiver: { kind: "identifier", name: "note" },
+            name: "endTime",
+          },
+          value: {
+            kind: "beatOffset",
+            value: {
+              kind: "member",
+              receiver: { kind: "identifier", name: "note" },
+              name: "startTime",
+            },
+            numerator: 1,
+            denominator: "lineCount",
+          },
+        },
+      ],
+    },
+  ];
+  const program = programFromSteps(original);
+  const compiled = compileProgram(
+    { name: "line-count-offset", source: program.source, statements: program.statements },
+    environment,
+  );
+  assert.equal(compiled.canExecute, true, JSON.stringify(compiled.diagnostics));
+  const projected = stepsFromProgram(program);
+  assert.notEqual(projected, undefined);
+  assert.equal(projected[0]?.steps[0]?.value?.kind, "beatOffset");
+  assert.deepEqual(programFromSteps(projected), program);
+});
+
 test("an object operation survives a step projection and comes back unchanged", () => {
   const original = programFromSteps([
     {

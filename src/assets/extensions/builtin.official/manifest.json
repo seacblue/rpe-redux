@@ -4,12 +4,13 @@
   "engines": { "rpe-redux": 1 },
   "kind": "data-only",
   "i18n": "i18n.json",
-  "capabilities": ["scripts", "chart.read", "selection.read", "chart.write"],
+  "capabilities": ["scripts", "chart.read", "selection.read", "chart.write", "shortcuts"],
   "scripts": [
     {
       "id": "mirror-y",
       "label": { "key": "script.MirrorY.label" },
       "description": { "key": "script.MirrorY.description" },
+      "defaultShortcuts": [{ "key": "A" }],
       "steps": [
         {
           "op": "forEach",

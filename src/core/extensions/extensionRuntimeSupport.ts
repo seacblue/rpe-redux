@@ -1052,7 +1052,7 @@ export function validateManifest(
 }
 
 /** Capability prefixes a data-only package may not declare. */
-const DATA_ONLY_FORBIDDEN_CAPABILITIES = ["ui", "panel", "sidebar", "shortcuts"];
+const DATA_ONLY_FORBIDDEN_CAPABILITIES = ["ui", "panel", "sidebar"];
 
 /**
  * Keep a script's default shortcuts only when the package declared `shortcuts`.
@@ -1094,7 +1094,8 @@ export function isDataOnlyManifest(manifest: TrustedExtensionManifest): boolean 
  * Validate a data-only package.
  *
  * Recipes need unique local ids and at least one step, and the package may not
- * declare UI, panel, sidebar, or shortcut capabilities.
+ * declare UI, panel, or sidebar capabilities. Shortcut metadata is still
+ * host-owned and may be declared when the package grants `shortcuts`.
  */
 export function validateDataOnlyManifest(
   manifest: TrustedExtensionManifest,
@@ -1150,12 +1151,20 @@ export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedE
     manifest,
     activate(context) {
       for (const script of manifest.scripts ?? []) {
+        const defaultShortcuts = grantScriptDefaultShortcuts(
+          manifest.id,
+          script.id,
+          script.defaultShortcuts,
+          new Set(manifest.capabilities ?? []),
+        );
         const dispose = context.scripts.register({
           id: script.id,
           label: context.i18n.text(script.label ?? { key: `script.${script.id}.label` }),
           description: context.i18n.text(
             script.description ?? { key: `script.${script.id}.description` },
           ),
+          ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
+          ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
           parameters: script.parameters,
           steps: script.steps,
         });

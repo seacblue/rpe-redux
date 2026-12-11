@@ -53,34 +53,24 @@ import { getLanguage } from "../../../../i18n/index.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { showToast } from "../../../../design/patterns/ToastHost.tsx";
 import { pickFiles } from "../../../platform/filePicker.ts";
-import {
-  ContextMenuPopup,
-  ContextMenuSubmenu,
-  createContextMenuState,
-  type ContextMenuSnapshot,
-} from "../../../overlays/contextMenu/ContextMenuPopup.tsx";
+import { createContextMenuState } from "../../../overlays/contextMenu/ContextMenuPopup.tsx";
 import { MODAL_PRIORITY } from "../../../overlays/modals/modalQueue.ts";
 import { requestConfirm, requestExitChoice } from "../../../overlays/modals/prompts.ts";
 import { HoldCutter } from "./HoldCutter.tsx";
 import { isPhiraPackageTransfer, readDroppedPhiraPackage } from "./phiraPackage.ts";
 import { guessHitGrid, guessHoldAtlas, WorkbenchSlotView } from "./SkinWorkbenchSlot.tsx";
 import {
-  SkinWorkbenchMenu,
-  SkinWorkbenchReuseMenu,
-  SkinWorkbenchReusePreview,
-} from "./SkinWorkbenchMenu.tsx";
-import {
   WORKBENCH_SECTIONS,
   WORKBENCH_SLOTS,
   type WorkbenchSlotDefinition,
 } from "./skinWorkbenchSlots.ts";
 import { useReusableSkins, type ReusableSkinEntry } from "./useReusableSkins.ts";
+import {
+  SkinWorkbenchContextMenu,
+  type WorkbenchMenuSnapshot,
+} from "./SkinWorkbenchContextMenu.tsx";
 /** Where the workbench was opened from. */
 export type SkinWorkbenchMode = "create" | "edit";
-
-interface WorkbenchMenuSnapshot extends ContextMenuSnapshot {
-  readonly slot: PhiraWorkbenchSlot;
-}
 /** The package identity the board edits: its folder id, kind, and writability. */
 interface WorkbenchTarget {
   readonly packageId: string;
@@ -99,12 +89,15 @@ export function SkinWorkbench({
   mode,
   skinId,
   open,
+  readOnly = false,
   onClose,
   onSaved,
 }: {
   mode: SkinWorkbenchMode;
   skinId?: string;
   open: boolean;
+  /** Keep the package inspectable while blocking every write entry point. */
+  readOnly?: boolean;
   onClose(): void;
   onSaved(id: string): void;
 }) {
@@ -194,26 +187,39 @@ export function SkinWorkbench({
     mode === "edit" && !skinId ? "The workbench needs a skin id" : loadError;
 
   /** Replace one slot. */
-  const setAsset = useCallback((slot: PhiraWorkbenchSlot, asset: PhiraWorkbenchAsset) => {
-    setDraft((current) => ({ ...current, [slot]: asset }));
-    setDirty(true);
-    setError(null);
-  }, []);
-
+  const setAsset = useCallback(
+    (slot: PhiraWorkbenchSlot, asset: PhiraWorkbenchAsset) => {
+      if (readOnly) {
+        return;
+      }
+      setDraft((current) => ({ ...current, [slot]: asset }));
+      setDirty(true);
+      setError(null);
+    },
+    [readOnly],
+  );
   /** Remove one slot and close any editor that belongs to it. */
-  const removeAsset = useCallback((slot: PhiraWorkbenchSlot) => {
-    setDraft((current) => {
-      const next = { ...current };
-      delete next[slot];
-      return next;
-    });
-    setDirty(true);
-    setCutSlot((current) => (current === slot ? null : current));
-  }, []);
-
+  const removeAsset = useCallback(
+    (slot: PhiraWorkbenchSlot) => {
+      if (readOnly) {
+        return;
+      }
+      setDraft((current) => {
+        const next = { ...current };
+        delete next[slot];
+        return next;
+      });
+      setDirty(true);
+      setCutSlot((current) => (current === slot ? null : current));
+    },
+    [readOnly],
+  );
   /** Validate one dropped or picked file and put it in its slot. */
   const acceptFile = useCallback(
     async (slot: PhiraWorkbenchSlot, kind: WorkbenchSlotDefinition["kind"], file: File) => {
+      if (readOnly) {
+        return;
+      }
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (!bytes.length) {
@@ -256,12 +262,14 @@ export function SkinWorkbench({
         setError(t("settings.skin.workbench.file.invalid", { message: String(cause) }));
       }
     },
-    [draft, setAsset, t],
+    [draft, readOnly, setAsset, t],
   );
-
   /** Open the host picker for one slot. */
   const pickForSlot = useCallback(
     async (definition: WorkbenchSlotDefinition) => {
+      if (readOnly) {
+        return;
+      }
       const picked = await pickFiles({
         accept: definition.kind === "sound" ? "audio/*" : "image/*",
         multiple: false,
@@ -271,13 +279,12 @@ export function SkinWorkbench({
         await acceptFile(definition.slot, definition.kind, file);
       }
     },
-    [acceptFile],
+    [acceptFile, readOnly],
   );
-
   /** Validate a dropped zip or folder, install it, and open it on the board. */
   const importDroppedPackage = useCallback(
     async (transfer: DataTransfer) => {
-      if (busy) {
+      if (readOnly || busy) {
         return;
       }
       let parsed: ParsedPhiraRespack;
@@ -315,12 +322,15 @@ export function SkinWorkbench({
         });
       }
     },
-    [applyPack, busy, t],
+    [applyPack, busy, readOnly, t],
   );
 
   /** Route a drop on one slot to a package import or that slot's asset. */
   const dropSlotTransfer = useCallback(
     (definition: WorkbenchSlotDefinition, transfer: DataTransfer) => {
+      if (readOnly) {
+        return;
+      }
       if (isPhiraPackageTransfer(transfer)) {
         void importDroppedPackage(transfer);
         return;
@@ -330,7 +340,7 @@ export function SkinWorkbench({
         void acceptFile(definition.slot, definition.kind, file);
       }
     },
-    [acceptFile, importDroppedPackage],
+    [acceptFile, importDroppedPackage, readOnly],
   );
 
   /** Route a drop outside the slots; only a package is meaningful there. */
@@ -339,17 +349,23 @@ export function SkinWorkbench({
       // Claim every drop so the webview never navigates to the dropped file;
       // only a package changes the board.
       event.preventDefault();
+      if (readOnly) {
+        return;
+      }
       if (!isPhiraPackageTransfer(event.dataTransfer)) {
         return;
       }
       void importDroppedPackage(event.dataTransfer);
     },
-    [importDroppedPackage],
+    [importDroppedPackage, readOnly],
   );
 
   /** Toggle the slot menu at the clicked tile; a second click closes it. */
   const openSlotMenu = useCallback(
     (event: ReactMouseEvent<HTMLButtonElement>, definition: WorkbenchSlotDefinition) => {
+      if (readOnly) {
+        return;
+      }
       if (menu.get()?.slot === definition.slot) {
         menu.set(null);
         return;
@@ -365,7 +381,7 @@ export function SkinWorkbench({
         actions: [],
       });
     },
-    [menu],
+    [menu, readOnly],
   );
 
   const nameValid = name.trim().length > 0 && name.trim().length <= 200;
@@ -373,7 +389,7 @@ export function SkinWorkbench({
 
   /** Build, overwrite the target identity, and select the saved package. */
   const save = useCallback(async (): Promise<boolean> => {
-    if (busy) {
+    if (readOnly || busy) {
       return false;
     }
     if (!nameValid) {
@@ -430,6 +446,7 @@ export function SkinWorkbench({
     nameValid,
     onSaved,
     target,
+    readOnly,
     t,
   ]);
 
@@ -445,7 +462,7 @@ export function SkinWorkbench({
 
   /** Confirm, then delete the writable copy the board was opened from. */
   const deleteSkin = useCallback(async () => {
-    if (busy || !target?.writable) {
+    if (readOnly || busy || !target?.writable) {
       return;
     }
     const displayName = name.trim();
@@ -478,7 +495,7 @@ export function SkinWorkbench({
     } finally {
       setBusy(false);
     }
-  }, [busy, name, t, target]);
+  }, [busy, name, readOnly, t, target]);
 
   /** Ask before closing from the modal, Escape, or the native window close. */
   const requestClose = useCallback((): Promise<boolean> => {
@@ -525,7 +542,7 @@ export function SkinWorkbench({
   /** Fill one reusable asset into the submenu's slot. */
   const reusePicked = useCallback(
     (entry: ReusableSkinEntry) => {
-      if (!reuseMenuSlot) {
+      if (readOnly || !reuseMenuSlot) {
         return;
       }
       setAsset(reuseMenuSlot, { ...entry.asset, source: entry.label });
@@ -539,7 +556,7 @@ export function SkinWorkbench({
       setReusePreview(null);
       menu.set(null);
     },
-    [menu, reuseMenuSlot, setAsset],
+    [menu, readOnly, reuseMenuSlot, setAsset],
   );
 
   /** Update one hit-effect grid axis while keeping the other. */
@@ -592,11 +609,15 @@ export function SkinWorkbench({
               key={definition.slot}
               definition={definition}
               asset={asset}
-              dragActive={dropSlot === definition.slot}
+              readOnly={readOnly}
+              dragActive={!readOnly && dropSlot === definition.slot}
               onOpenMenu={(event) => openSlotMenu(event, definition)}
               isMenuOpen={() => menu.get()?.slot === definition.slot}
               onDropTransfer={(transfer) => dropSlotTransfer(definition, transfer)}
               onDragOver={(event) => {
+                if (readOnly) {
+                  return;
+                }
                 if (event.dataTransfer.types.includes("Files")) {
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "copy";
@@ -604,6 +625,9 @@ export function SkinWorkbench({
                 }
               }}
               onDragLeave={(event) => {
+                if (readOnly) {
+                  return;
+                }
                 const related = event.relatedTarget;
                 if (!(related instanceof Node) || !event.currentTarget.contains(related)) {
                   setDropSlot((current) => (current === definition.slot ? null : current));
@@ -620,7 +644,7 @@ export function SkinWorkbench({
 
   const [notesSection, eventSection, judgelineSection, effectsSection, soundsSection] =
     WORKBENCH_SECTIONS;
-  const cutAsset = cutSlot ? draft[cutSlot] : undefined;
+  const cutAsset = !readOnly && cutSlot ? draft[cutSlot] : undefined;
   const reuseDefinition = reuseMenuSlot
     ? WORKBENCH_SLOTS.find((definition) => definition.slot === reuseMenuSlot)
     : undefined;
@@ -638,7 +662,7 @@ export function SkinWorkbench({
       className="redux-skin-workbench-dialog"
       actions={
         <>
-          {mode === "edit" && target && (
+          {!readOnly && mode === "edit" && target && (
             <Button
               variant="danger"
               disabled={busy || !target.writable}
@@ -647,9 +671,11 @@ export function SkinWorkbench({
               {t("settings.skin.workbench.delete")}
             </Button>
           )}
-          <Button variant="solid" disabled={busy || !ready} onClick={handleSave}>
-            {busy ? t("settings.skin.workbench.saving") : t("settings.skin.workbench.save")}
-          </Button>
+          {!readOnly && (
+            <Button variant="solid" disabled={busy || !ready} onClick={handleSave}>
+              {busy ? t("settings.skin.workbench.saving") : t("settings.skin.workbench.save")}
+            </Button>
+          )}
         </>
       }
     >
@@ -681,8 +707,12 @@ export function SkinWorkbench({
                   value={name}
                   maxLength={200}
                   textAlign="left"
+                  readOnly={readOnly}
                   placeholder={t("settings.skin.workbench.name.placeholder")}
                   onChange={(event) => {
+                    if (readOnly) {
+                      return;
+                    }
                     setName(event.target.value);
                     setDirty(true);
                   }}
@@ -700,7 +730,11 @@ export function SkinWorkbench({
                   value={author}
                   maxLength={200}
                   textAlign="left"
+                  readOnly={readOnly}
                   onChange={(event) => {
+                    if (readOnly) {
+                      return;
+                    }
                     setAuthor(event.target.value);
                     setDirty(true);
                   }}
@@ -721,6 +755,9 @@ export function SkinWorkbench({
               key={`${cutSlot}:${cutAsset.fileName}:${cutAsset.bytes.byteLength}`}
               asset={cutAsset}
               onApply={(atlas) => {
+                if (readOnly) {
+                  return;
+                }
                 setAsset(cutSlot, { ...cutAsset, atlas });
                 setCutSlot(null);
               }}
@@ -729,72 +766,35 @@ export function SkinWorkbench({
           )}
         </div>
       )}
-      <ContextMenuPopup
-        store={menu}
-        label={t("settings.skin.workbench.slotMenu")}
-        className="redux-skin-workbench-menu"
-        submenu={
-          reuseDefinition ? (
-            <ContextMenuSubmenu
-              label={t("settings.skin.workbench.reuse.label", {
-                name: t(reuseDefinition.label),
-              })}
-              loading={reusable.loading}
-              preview={
-                reusePreviewEntry ? (
-                  <SkinWorkbenchReusePreview
-                    entry={reusePreviewEntry}
-                    definition={reuseDefinition}
-                  />
-                ) : undefined
-              }
-              previewTop={reusePreview?.top ?? 0}
-              onClose={() => {
-                setReuseMenuSlot(null);
-                setReusePreview(null);
-              }}
-            >
-              <SkinWorkbenchReuseMenu
-                definition={reuseDefinition}
-                loading={reusable.loading}
-                failed={reusable.failed}
-                entries={reusable.entries}
-                activeId={reusePreview?.id ?? null}
-                onPreview={(entry, top) => setReusePreview({ id: entry.id, top })}
-                onPreviewEnd={() => setReusePreview(null)}
-                onPick={reusePicked}
-              />
-            </ContextMenuSubmenu>
-          ) : null
-        }
-      >
-        {(snapshot, close) => {
-          const definition = WORKBENCH_SLOTS.find((candidate) => candidate.slot === snapshot.slot);
-          if (!definition) {
-            return null;
-          }
-          return (
-            <SkinWorkbenchMenu
-              definition={definition}
-              asset={draft[snapshot.slot]}
-              reuseOpen={reuseMenuSlot === snapshot.slot}
-              onPick={() => void pickForSlot(definition)}
-              onCut={() => {
-                setReuseMenuSlot(null);
-                setReusePreview(null);
-                setCutSlot(snapshot.slot);
-              }}
-              onReuse={() => {
-                setCutSlot(null);
-                setReusePreview(null);
-                setReuseMenuSlot((current) => (current === snapshot.slot ? null : snapshot.slot));
-              }}
-              onRemove={() => removeAsset(snapshot.slot)}
-              close={close}
-            />
-          );
+      <SkinWorkbenchContextMenu
+        menu={menu}
+        draft={draft}
+        readOnly={readOnly}
+        reuseMenuSlot={reuseMenuSlot}
+        reusePreview={reusePreview}
+        reuseDefinition={reuseDefinition}
+        reusePreviewEntry={reusePreviewEntry}
+        reusable={reusable}
+        onCloseReuse={() => {
+          setReuseMenuSlot(null);
+          setReusePreview(null);
         }}
-      </ContextMenuPopup>
+        onPreview={(entry, top) => setReusePreview({ id: entry.id, top })}
+        onPreviewEnd={() => setReusePreview(null)}
+        onPickReuse={reusePicked}
+        onPickSlot={(definition) => void pickForSlot(definition)}
+        onCut={(slot) => {
+          setReuseMenuSlot(null);
+          setReusePreview(null);
+          setCutSlot(slot);
+        }}
+        onReuse={(slot) => {
+          setCutSlot(null);
+          setReusePreview(null);
+          setReuseMenuSlot((current) => (current === slot ? null : slot));
+        }}
+        onRemove={removeAsset}
+      />
     </Modal>
   );
 }
