@@ -295,6 +295,7 @@ export class ExtensionRuntime {
         recentErrors: Object.freeze([...record.failures.recent]),
         source: record.source,
         sourceLabel: record.sourceLabel,
+        verifiedBuiltin: record.verifiedBuiltin,
         content: contentOf(record.manifest),
         trustState: trustStateOf(record),
         consent: consentOf(record),

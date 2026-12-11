@@ -95,6 +95,117 @@ function canReloadPackage(extension: ExtensionStatusSnapshot): boolean {
   );
 }
 
+interface ExtensionCardProps {
+  extension: ExtensionStatusSnapshot;
+  /** Built-in packages remain inspectable but expose no mutating controls. */
+  readOnly?: boolean;
+  busy: boolean;
+  disclaimerAccepted: boolean;
+  dragging: boolean;
+  cardRef(node: HTMLElement | null): void;
+  onPointerDown(event: ReactPointerEvent<HTMLButtonElement>): void;
+  onMove(delta: number): void;
+  onReload(): void;
+  onRemove(): void;
+  onDisable(): void;
+  onEnable(): void;
+}
+
+/** Render one Extension row with a single read-only switch for all controls. */
+function ExtensionCard({
+  extension,
+  readOnly = false,
+  busy,
+  disclaimerAccepted,
+  dragging,
+  cardRef,
+  onPointerDown,
+  onMove,
+  onReload,
+  onRemove,
+  onDisable,
+  onEnable,
+}: ExtensionCardProps) {
+  const { t } = useTranslation();
+  const id = extension.manifest.id;
+  return (
+    <Card
+      as="article"
+      tone="raised"
+      className={`redux-extension-card${dragging ? " is-dragging" : ""}`}
+      data-extension-id={id}
+      data-read-only={readOnly ? "true" : "false"}
+      ref={cardRef}
+    >
+      <header className="redux-extension-card-heading">
+        {!readOnly && (
+          <Button
+            type="button"
+            variant="plain"
+            className="redux-extension-drag-handle"
+            aria-label={t("settings.extensions.reorderHandle", {
+              name: extensionName(extension),
+            })}
+            data-tip-title={t("common.action.reorder")}
+            disabled={busy}
+            onPointerDown={onPointerDown}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                onMove(-1);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                onMove(1);
+              }
+            }}
+          >
+            <span className="redux-extension-drag-grip" aria-hidden="true" />
+          </Button>
+        )}
+        <div className="redux-extension-card-copy">
+          <h3>{extensionName(extension)}</h3>
+          <p className="redux-extension-description">{extensionDescription(extension)}</p>
+          <p className="redux-setting-description">
+            {extension.content}, {sourceText(extension)}, {extension.manifest.version}
+          </p>
+        </div>
+        {!readOnly && (
+          <div className="redux-extension-actions">
+            {canReloadPackage(extension) && (
+              <Button variant="outlined" disabled={busy} onClick={onReload}>
+                {t("settings.extensions.action.reload")}
+              </Button>
+            )}
+            {extension.status !== "enabled" && (
+              <Button variant="danger" disabled={busy} onClick={onRemove}>
+                {t("settings.extensions.action.remove")}
+              </Button>
+            )}
+            {extension.status === "enabled" ? (
+              <Button variant="outlined" disabled={busy} onClick={onDisable}>
+                {t("settings.extensions.action.disable")}
+              </Button>
+            ) : (
+              <Button
+                variant="solid"
+                disabled={busy || extension.trustState === "blocked" || !disclaimerAccepted}
+                onClick={onEnable}
+              >
+                {t("settings.extensions.action.enable")}
+              </Button>
+            )}
+          </div>
+        )}
+      </header>
+      {extension.error && (
+        <InlineAlert className="modal-error">
+          {t("settings.extensions.error.detail", { value: extension.error })}
+        </InlineAlert>
+      )}
+    </Card>
+  );
+}
+
 /** The installed-extension list with per-row enable, remove, and reorder controls. */
 export function ExtensionListView() {
   const { t } = useTranslation();
@@ -114,6 +225,18 @@ export function ExtensionListView() {
   const order = draftOrder ?? sourceOrder;
   const byId = new Map(extensions.map((extension) => [extension.manifest.id, extension]));
   const orderedExtensions = order.flatMap((id) => byId.get(id) ?? []);
+  const isReadOnlyId = (id: string) => byId.get(id)?.verifiedBuiltin === true;
+  const mergeMovableOrder = (reference: readonly string[], movable: readonly string[]) => {
+    let movableIndex = 0;
+    return reference.map((id) => {
+      if (isReadOnlyId(id)) {
+        return id;
+      }
+      const next = movable[movableIndex];
+      movableIndex += 1;
+      return next ?? id;
+    });
+  };
 
   /** Commit a new order and clear the drag preview state. */
   const persistOrder = (ids: readonly string[]) => {
@@ -124,22 +247,29 @@ export function ExtensionListView() {
 
   /** Move one card by one position for keyboard reordering. */
   const moveWithKeyboard = (id: string, delta: number) => {
-    const from = order.indexOf(id);
-    const to = from + delta;
-    if (from < 0 || to < 0 || to >= order.length) {
+    if (isReadOnlyId(id)) {
       return;
     }
-    const next = order.slice();
-    next.splice(to, 0, next.splice(from, 1)[0]);
-    persistOrder(next);
+    const movable = order.filter((candidate) => !isReadOnlyId(candidate));
+    const from = movable.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= movable.length) {
+      return;
+    }
+    movable.splice(to, 0, movable.splice(from, 1)[0]);
+    persistOrder(mergeMovableOrder(order, movable));
   };
 
   /** Track a pointer drag and publish the order as the card crosses its neighbours. */
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+    if (isReadOnlyId(id)) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const current = order.slice();
-    const from = current.indexOf(id);
+    const movable = current.filter((candidate) => !isReadOnlyId(candidate));
+    const from = movable.indexOf(id);
     if (from < 0) {
       return;
     }
@@ -147,9 +277,9 @@ export function ExtensionListView() {
     setDraftOrder(current);
     /** Insert the dragged card before the first row it crosses. */
     const move = (moveEvent: PointerEvent) => {
-      let target = current.length;
-      for (let index = 0; index < current.length; index += 1) {
-        const card = cardRefs.current.get(current[index]);
+      let target = movable.length;
+      for (let index = 0; index < movable.length; index += 1) {
+        const card = cardRefs.current.get(movable[index]);
         if (!card) {
           continue;
         }
@@ -159,23 +289,24 @@ export function ExtensionListView() {
           break;
         }
       }
-      const currentIndex = current.indexOf(id);
+      const currentIndex = movable.indexOf(id);
       const insert = currentIndex < target ? target - 1 : target;
       if (currentIndex < 0 || insert === currentIndex) {
         return;
       }
-      current.splice(insert, 0, current.splice(currentIndex, 1)[0]);
+      movable.splice(insert, 0, movable.splice(currentIndex, 1)[0]);
       // Publish each reordered sequence during the drag so every surface reads
       // the same order immediately.
-      extensionRuntime.setOrder([...current]);
-      setDraftOrder([...current]);
+      const next = mergeMovableOrder(current, movable);
+      extensionRuntime.setOrder(next);
+      setDraftOrder(next);
     };
     /** Stop tracking the pointer and commit the final order. */
     const finish = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
-      persistOrder(current);
+      persistOrder(mergeMovableOrder(current, movable));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", finish);
@@ -187,6 +318,9 @@ export function ExtensionListView() {
     extension: ExtensionStatusSnapshot,
     operation: () => Promise<ExtensionOperationResult | void> | ExtensionOperationResult | void,
   ) => {
+    if (extension.verifiedBuiltin) {
+      return;
+    }
     setBusyId(extension.manifest.id);
     setError("");
     try {
@@ -215,102 +349,31 @@ export function ExtensionListView() {
         orderedExtensions.map((extension) => {
           const id = extension.manifest.id;
           return (
-            <Card
-              as="article"
-              tone="raised"
-              className={`redux-extension-card${draggingId === id ? " is-dragging" : ""}`}
+            <ExtensionCard
               key={id}
-              data-extension-id={id}
-              ref={(node) => {
+              extension={extension}
+              readOnly={extension.verifiedBuiltin}
+              busy={busyId === id}
+              disclaimerAccepted={disclaimerAccepted}
+              dragging={draggingId === id}
+              cardRef={(node) => {
                 if (node) {
                   cardRefs.current.set(id, node);
                 } else {
                   cardRefs.current.delete(id);
                 }
               }}
-            >
-              <header className="redux-extension-card-heading">
-                <Button
-                  type="button"
-                  variant="plain"
-                  className="redux-extension-drag-handle"
-                  aria-label={t("settings.extensions.reorderHandle", {
-                    name: extensionName(extension),
-                  })}
-                  data-tip-title={t("common.action.reorder")}
-                  disabled={extensions.length < 2}
-                  onPointerDown={(event) => beginDrag(event, id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      moveWithKeyboard(id, -1);
-                    } else if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      moveWithKeyboard(id, 1);
-                    }
-                  }}
-                >
-                  <span className="redux-extension-drag-grip" aria-hidden="true" />
-                </Button>
-                <div className="redux-extension-card-copy">
-                  <h3>{extensionName(extension)}</h3>
-                  <p className="redux-extension-description">{extensionDescription(extension)}</p>
-                  <p className="redux-setting-description">
-                    {extension.content}, {sourceText(extension)}, {extension.manifest.version}
-                  </p>
-                </div>
-                <div className="redux-extension-actions">
-                  {canReloadPackage(extension) && (
-                    <Button
-                      variant="outlined"
-                      disabled={busyId === id}
-                      onClick={() =>
-                        void run(extension, async () => {
-                          await reloadPackagedExtension(id);
-                        })
-                      }
-                    >
-                      {t("settings.extensions.action.reload")}
-                    </Button>
-                  )}
-                  {extension.status !== "enabled" && (
-                    <Button
-                      variant="danger"
-                      disabled={busyId === id}
-                      onClick={() => setPendingRemove(extension)}
-                    >
-                      {t("settings.extensions.action.remove")}
-                    </Button>
-                  )}
-                  {extension.status === "enabled" ? (
-                    <Button
-                      variant="outlined"
-                      disabled={busyId === id}
-                      onClick={() => void run(extension, () => extensionRuntime.disable(id))}
-                    >
-                      {t("settings.extensions.action.disable")}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="solid"
-                      disabled={
-                        busyId === id || extension.trustState === "blocked" || !disclaimerAccepted
-                      }
-                      onClick={() => {
-                        void run(extension, () => extensionRuntime.enableAsync(id, true));
-                      }}
-                    >
-                      {t("settings.extensions.action.enable")}
-                    </Button>
-                  )}
-                </div>
-              </header>
-              {extension.error && (
-                <InlineAlert className="modal-error">
-                  {t("settings.extensions.error.detail", { value: extension.error })}
-                </InlineAlert>
-              )}
-            </Card>
+              onPointerDown={(event) => beginDrag(event, id)}
+              onMove={(delta) => moveWithKeyboard(id, delta)}
+              onReload={() =>
+                void run(extension, async () => {
+                  await reloadPackagedExtension(id);
+                })
+              }
+              onRemove={() => setPendingRemove(extension)}
+              onDisable={() => void run(extension, () => extensionRuntime.disable(id))}
+              onEnable={() => void run(extension, () => extensionRuntime.enableAsync(id, true))}
+            />
           );
         })
       )}
@@ -335,7 +398,7 @@ export function ExtensionListView() {
         onConfirm={() => {
           const extension = pendingRemove;
           setPendingRemove(null);
-          if (extension) {
+          if (extension && !extension.verifiedBuiltin) {
             void run(extension, () =>
               extension.source === "installed"
                 ? removeInstalledExtension(extension.manifest.id)

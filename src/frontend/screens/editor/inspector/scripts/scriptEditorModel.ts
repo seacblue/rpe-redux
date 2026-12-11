@@ -719,7 +719,12 @@ export function chooseDropSlotGeometry(
         return false;
       }
       const horizontal = clientX >= slot.rect.left && clientX <= slot.rect.left + slot.rect.width;
-      const verticalPadding = slot.end ? 0 : Math.max(8, Math.min(20, slot.rect.height / 2));
+      let verticalPadding = 18;
+      if (slot.end) {
+        verticalPadding = 0;
+      } else if (slot.rect.height > 0) {
+        verticalPadding = Math.max(8, Math.min(20, slot.rect.height / 2));
+      }
       const vertical =
         clientY >= slot.rect.top - verticalPadding &&
         clientY <= slot.rect.top + slot.rect.height + verticalPadding;

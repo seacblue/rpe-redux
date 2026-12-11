@@ -465,8 +465,24 @@ export function ScriptDragGhost({
     host.replaceChildren();
     const clone = sourceElement.cloneNode(true) as HTMLElement;
     clone.classList.remove("is-dragging");
+    // Keep the clone on the source node's single-line geometry. The canvas
+    // transform already supplies the rendered scale; a second max-width rule
+    // here would reflow text and make a one-line source look like two rows.
     clone.style.width = "100%";
+    clone.style.maxWidth = "none";
     clone.style.boxSizing = "border-box";
+    clone.querySelectorAll<HTMLElement>(".redux-script-step-surface, .redux-script-flow-node").forEach(
+      (element) => {
+        element.style.maxWidth = "none";
+        element.style.width = "max-content";
+        element.style.whiteSpace = "nowrap";
+      },
+    );
+    clone.querySelectorAll<HTMLElement>(".redux-script-summary-group").forEach((element) => {
+      // Keep the original inline text layout so authored spaces remain visible.
+      element.style.display = "inline";
+      element.style.whiteSpace = "nowrap";
+    });
     clone.querySelectorAll<HTMLElement>("[data-script-step-id]").forEach((element) => {
       element.removeAttribute("data-script-step-id");
     });

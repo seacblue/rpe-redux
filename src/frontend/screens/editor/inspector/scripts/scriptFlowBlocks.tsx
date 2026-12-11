@@ -150,6 +150,7 @@ export function InsertionSlot({
   const isDragTarget =
     isDragging && layout.dropTarget?.listKey === targetKey && layout.dropTarget.index === index;
   const placeholderHeight = isDragTarget ? layout.dragPlaceholderHeight : null;
+  const placeholderWidth = isDragTarget ? layout.dragPlaceholderWidth : null;
   return (
     <div
       className={`redux-script-insertion-slot${isDragging ? " is-dragging" : ""}${isDragTarget ? " is-drag-target" : ""}`}
@@ -161,7 +162,16 @@ export function InsertionSlot({
       data-script-drop-empty={empty ? "true" : undefined}
       data-script-drop-end={end ? "true" : undefined}
       aria-hidden={!isDragging ? "true" : undefined}
-      style={placeholderHeight !== null ? { minHeight: `${placeholderHeight}px` } : undefined}
+      style={
+        placeholderHeight !== null || placeholderWidth !== null
+          ? {
+              height: placeholderHeight !== null ? `${placeholderHeight}px` : undefined,
+              width: placeholderWidth !== null ? `${placeholderWidth}px` : undefined,
+              minHeight: placeholderHeight !== null ? `${placeholderHeight}px` : undefined,
+              minWidth: placeholderWidth !== null ? `${placeholderWidth}px` : undefined,
+            }
+          : undefined
+      }
     >
       {end && isDragging && (
         <span className="redux-script-scope-end-marker">

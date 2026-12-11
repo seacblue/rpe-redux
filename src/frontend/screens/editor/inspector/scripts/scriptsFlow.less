@@ -5,6 +5,18 @@
  * and drag visuals. The editor card is deliberately kept separate.
  */
 
+.redux-script-insertion-slot {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.redux-script-insertion-slot.is-drag-target {
+  transition: width var(--design-dur-overlay) var(--design-ease-move),
+    height var(--design-dur-overlay) var(--design-ease-move);
+}
+
 .redux-script-block-list,
 .redux-script-step-list {
   display: grid;
@@ -511,4 +523,27 @@
 .redux-script-step-container.is-drag-flip-settling {
   transform: translate3d(0, 0, 0);
   transition: transform var(--design-dur-overlay) var(--design-ease-move);
+}
+
+// This intent layer floats over the compact tree; it never reserves layout space.
+.redux-script-drag-intent {
+  position: absolute;
+  z-index: var(--z-floating);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  transform: translateY(calc(var(--control-height) * -0.5));
+}
+
+.redux-script-drag-intent-line {
+  display: block;
+  width: var(--space-1);
+  height: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  box-shadow: 0 0 0 var(--space-1) var(--design-fill-hover);
+}
+
+.redux-script-drag-intent.is-nested .redux-script-drag-intent-line {
+  background: var(--warning);
 }
