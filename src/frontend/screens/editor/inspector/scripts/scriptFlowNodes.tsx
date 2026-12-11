@@ -471,13 +471,13 @@ export function ScriptDragGhost({
     clone.style.width = "100%";
     clone.style.maxWidth = "none";
     clone.style.boxSizing = "border-box";
-    clone.querySelectorAll<HTMLElement>(".redux-script-step-surface, .redux-script-flow-node").forEach(
-      (element) => {
+    clone
+      .querySelectorAll<HTMLElement>(".redux-script-step-surface, .redux-script-flow-node")
+      .forEach((element) => {
         element.style.maxWidth = "none";
         element.style.width = "max-content";
         element.style.whiteSpace = "nowrap";
-      },
-    );
+      });
     clone.querySelectorAll<HTMLElement>(".redux-script-summary-group").forEach((element) => {
       // Keep the original inline text layout so authored spaces remain visible.
       element.style.display = "inline";

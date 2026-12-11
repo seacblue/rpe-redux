@@ -1062,9 +1062,7 @@ export function ScriptBlockEditor({
     if (gesture.dragging) {
       const finalTarget = getNativeDropTarget(event.clientX, event.clientY, gesture.sourcePath);
       dropTargetRef.current = finalTarget;
-      setDropTarget(
-        finalTarget,
-      );
+      setDropTarget(finalTarget);
       finishNativeDrag();
     } else {
       releasePointerCapture(gesture);
