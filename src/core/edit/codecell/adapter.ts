@@ -35,10 +35,12 @@ export interface CodeCellHost {
 
 export interface CodeCellAdapterOptions {
   readonly state: () => CodeCellDocumentState;
+  /** Whether an editable or viewable chart document is currently open. */
+  readonly hasDocument?: () => boolean;
   /** Present only while the editor mount can run a code cell. */
   readonly code?: CodeCellHost;
   /** Present while the mounted editor can render chart frames. */
-  readonly frame?: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
+  readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
   /** Rechecks the user's code-execution consent for direct frame requests. */
   readonly enabled?: () => boolean;
 }
@@ -55,7 +57,7 @@ export interface CodeCellResponse<T> {
 }
 
 export interface CodeCellAdapter {
-  readonly handle: (request: unknown) => Promise<CodeCellResponse<unknown>>;
+  readonly handle: (request: unknown, signal?: AbortSignal) => Promise<CodeCellResponse<unknown>>;
 }
 
 /** Freeze the revision triple returned by the editor state seam. */
@@ -135,15 +137,18 @@ function codeCellRunOptions(value: unknown): CodeCellRunParams | null {
   };
 }
 
-/** Codes that the HTTP transport maps to a non-success status. */
+/**
+ * Codes that the HTTP transport elevates to a non-200 transport envelope.
+ * Script and execution outcomes (syntax, exception, capabilityDenied, timeout,
+ * cancelled, runtime) stay in the structured HTTP 200 `CodeCellResult` so top-
+ * level `logs` and timing remain intact.
+ */
 const CELL_RUN_TRANSPORT_CODES: Partial<Record<CodeCellErrorCode, string>> = Object.freeze({
   disabled: "disabled",
   invalid_request: "invalid_request",
   stale_read: "stale_read",
-  runtime: "runtime",
   busy: "busy",
-  timeout: "timeout",
-  cancelled: "cancelled",
+  too_large: "too_large",
 });
 
 /** Build a failed response with the current editor revisions. */
@@ -208,7 +213,10 @@ async function runCell(
 
 /** Build the HTTP-facing Code Cell adapter for one mounted editor. */
 export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCellAdapter {
-  const handle = async (request: unknown): Promise<CodeCellResponse<unknown>> => {
+  const handle = async (
+    request: unknown,
+    signal?: AbortSignal,
+  ): Promise<CodeCellResponse<unknown>> => {
     let current: CodeCellRevisions;
     try {
       current = revisionsFrom(options.state());
@@ -232,6 +240,9 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
       if (!options.frame) {
         return failure("unavailable", current, "Frame rendering is unavailable");
       }
@@ -246,13 +257,20 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
         );
       }
       try {
-        const frame = await options.frame(spec);
+        const frame = await options.frame(spec, signal);
         return Object.freeze({
           ok: true,
           value: Object.freeze(frame),
           revisions: current,
         });
       } catch (error) {
+        if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+          return failure(
+            "cancelled",
+            current,
+            error instanceof Error ? error.message : "Frame capture was cancelled",
+          );
+        }
         return failure("runtime", current, error instanceof Error ? error.message : String(error));
       }
     }
@@ -262,6 +280,9 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
         current,
         `Code Cell method is not available: ${request.method}`,
       );
+    }
+    if (options.hasDocument && !options.hasDocument()) {
+      return failure("unavailable", current, "No chart document is open");
     }
     const params = codeCellRunOptions(request.params);
     if (!params) {

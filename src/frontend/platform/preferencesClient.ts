@@ -1,11 +1,10 @@
 /**
- * Desktop preference writer.
+ * Desktop preference and internal library write authentication.
  *
- * The sidecar requires a per-process token for the durable document because the
- * settings section carries the Code Cell consent switch. The token is
- * read from `preferences-endpoint.json` through the native file bridge, never
- * from an HTTP response. Browser development keeps the tokenless path the local
- * development sidecar accepts from its Vite origin.
+ * The sidecar requires a per-process token for durable preference writes and
+ * destructive main-port mutations. The token is read from
+ * `preferences-endpoint.json` through the native file bridge, never from an
+ * HTTP response. Browser development reads the token injected by `scripts/dev.mjs`.
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -13,6 +12,7 @@ import {
   type LocalLibrary,
   type RequestOptions,
 } from "../../core/global/library/client.ts";
+import { setLibraryWriteCredentialProvider } from "../../core/global/library/http.ts";
 import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import type { PreferenceClient } from "../../core/state/preferences.ts";
@@ -25,12 +25,16 @@ interface PreferencesEndpoint {
   header?: unknown;
 }
 
-/** A token and the header that carries it. */
-interface WriteCredential {
-  origin: string;
-  header: string;
-  token: string;
+/** A token and the header that carries it for one local service origin. */
+export interface WriteCredential {
+  readonly origin: string;
+  readonly header: string;
+  readonly token: string;
 }
+
+let cachedCredential: WriteCredential | null = null;
+let loadingCredential: Promise<WriteCredential | null> | null = null;
+let loadingOrigin: string | null = null;
 
 /** Parse the private endpoint file and return its token. */
 function parseCredentialFile(text: string): string | null {
@@ -44,7 +48,7 @@ function parseCredentialFile(text: string): string | null {
     return null;
   }
   const token = (value as { token?: unknown }).token;
-  return typeof token === "string" && token.trim() ? token : null;
+  return typeof token === "string" && token.trim() ? token.trim() : null;
 }
 
 /** Read the write credential through the native file bridge, or the browser dev token. */
@@ -91,32 +95,64 @@ async function readCredential(origin: string): Promise<WriteCredential | null> {
 }
 
 /**
+ * Load and cache the per-process write credential for `origin`.
+ *
+ * Pass `forceRefresh = true` after an HTTP 401 to discard a cached token from a
+ * restarted sidecar and re-read `preferences-endpoint.json`.
+ */
+export async function loadWriteCredential(
+  origin: string,
+  forceRefresh = false,
+): Promise<WriteCredential | null> {
+  if (forceRefresh) {
+    if (cachedCredential?.origin === origin) {
+      cachedCredential = null;
+    }
+    if (loadingOrigin === origin) {
+      loadingCredential = null;
+      loadingOrigin = null;
+    }
+  } else if (cachedCredential?.origin === origin) {
+    return cachedCredential;
+  }
+  if (!loadingCredential || loadingOrigin !== origin) {
+    const request = readCredential(origin)
+      .then((next) => {
+        if (loadingCredential === request) {
+          cachedCredential = next;
+        }
+        return next;
+      })
+      .finally(() => {
+        if (loadingCredential === request) {
+          loadingCredential = null;
+          loadingOrigin = null;
+        }
+      });
+    loadingCredential = request;
+    loadingOrigin = origin;
+  }
+  return loadingCredential;
+}
+
+/**
+ * Register the shared write-credential loader with `LocalLibrary` transport so
+ * every mutating main-port request carries the internal token header.
+ */
+export function installDesktopLibraryAuth(): () => void {
+  return setLibraryWriteCredentialProvider(async (origin, options) => {
+    const credential = await loadWriteCredential(origin, options?.forceRefresh === true);
+    return credential ? { header: credential.header, token: credential.token } : null;
+  });
+}
+
+/**
  * Wrap one library client with the preference-write credential.
  *
  * The token is cached per origin and refreshed once when the service reports
  * that a restarted sidecar no longer recognizes it.
  */
 export function createDesktopPreferenceClient(library: LocalLibrary): PreferenceClient {
-  let credential: WriteCredential | null = null;
-  let loading: Promise<WriteCredential | null> | null = null;
-
-  const load = async (): Promise<WriteCredential | null> => {
-    if (credential?.origin === library.origin) {
-      return credential;
-    }
-    if (!loading) {
-      loading = readCredential(library.origin)
-        .then((next) => {
-          credential = next;
-          return next;
-        })
-        .finally(() => {
-          loading = null;
-        });
-    }
-    return loading;
-  };
-
   const write = (values: Record<string, unknown>, current: WriteCredential) => {
     const options: RequestOptions = {
       headers: { [current.header]: current.token },
@@ -127,7 +163,7 @@ export function createDesktopPreferenceClient(library: LocalLibrary): Preference
   return {
     preferences: () => library.preferences(),
     savePreferences: async (values) => {
-      const current = await load();
+      const current = await loadWriteCredential(library.origin, false);
       if (!current) {
         if (!isDesktop()) {
           return library.savePreferences(values);
@@ -140,8 +176,7 @@ export function createDesktopPreferenceClient(library: LocalLibrary): Preference
         if (!(error instanceof LocalLibraryError) || error.status !== 401) {
           throw error;
         }
-        credential = null;
-        const refreshed = await load();
+        const refreshed = await loadWriteCredential(library.origin, true);
         if (!refreshed) {
           throw error;
         }

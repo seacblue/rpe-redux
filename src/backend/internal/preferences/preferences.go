@@ -217,21 +217,22 @@ func validatePreferenceValue(name string, raw json.RawMessage, rule preferenceSe
 }
 
 // TokenValid compares a supplied write token without leaking timing. The token
-// may arrive in the dedicated header, as a query parameter, or as a bearer
-// credential.
+// may arrive only in the dedicated header or as a bearer credential; URL query
+// parameters are rejected.
 func TokenValid(r *http.Request) bool {
 	expected, err := Token()
 	if err != nil || expected == "" {
 		return false
 	}
+	if r.URL != nil && r.URL.Query().Has("token") {
+		return false
+	}
 	supplied := strings.TrimSpace(r.Header.Get(TokenHeader))
 	if supplied == "" {
-		supplied = strings.TrimSpace(r.URL.Query().Get("token"))
-	}
-	if supplied == "" {
 		const bearer = "Bearer "
-		if authorization := r.Header.Get("Authorization"); strings.HasPrefix(authorization, bearer) {
-			supplied = strings.TrimSpace(strings.TrimPrefix(authorization, bearer))
+		if authorization := strings.TrimSpace(r.Header.Get("Authorization")); len(authorization) > len(bearer) &&
+			strings.EqualFold(authorization[:len(bearer)], bearer) {
+			supplied = strings.TrimSpace(authorization[len(bearer):])
 		}
 	}
 	return subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) == 1

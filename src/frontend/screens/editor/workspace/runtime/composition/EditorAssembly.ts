@@ -441,8 +441,15 @@ export function createEditorAssembly(
   });
   scope.add(() => frameCapture.dispose());
   /** Renders one validated chart frame for the API and the HTTP bridge. */
-  const captureFrame = (request: Parameters<typeof frameCapture.capture>[0]) =>
-    frameCapture.capture(request);
+  const captureFrame = (
+    request: Parameters<typeof frameCapture.capture>[0],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.capture(request, signal);
+  };
 
   let timelineMarkerController: TimelineMarkers | null = null;
   /** Edits one event of the given type at the current beat by default. */

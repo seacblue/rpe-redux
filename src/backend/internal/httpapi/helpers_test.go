@@ -3,9 +3,11 @@
 package httpapi
 
 import (
+	"net/http"
 	"path/filepath"
 	"testing"
 
+	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
 
@@ -18,4 +20,20 @@ func testStore(t *testing.T) *store.Store {
 	}
 	t.Cleanup(func() { _ = data.Close() })
 	return data
+}
+
+// testInternalToken returns the process write credential for authorized HTTP tests.
+func testInternalToken(t *testing.T) string {
+	t.Helper()
+	token, err := preferences.Token()
+	if err != nil || token == "" {
+		t.Fatalf("preferences.Token(): %v", err)
+	}
+	return token
+}
+
+// attachInternalWriteToken sets the per-process write token header on request.
+func attachInternalWriteToken(t *testing.T, request *http.Request) {
+	t.Helper()
+	request.Header.Set(preferences.TokenHeader, testInternalToken(t))
 }
