@@ -1,0 +1,1357 @@
+// Embedded Model Context Protocol (MCP 2025-03-26) Streamable HTTP handler,
+// extensible tool registry, runtime endpoint discovery file helpers, and stdio
+// bridge using the Go standard library only.
+package codecell
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// MCPProtocolVersion is the MCP specification version negotiated by initialize.
+	MCPProtocolVersion = "2025-03-26"
+	// DefaultMCPURL is the fallback Streamable HTTP endpoint used by stdio mode.
+	DefaultMCPURL = "http://127.0.0.1:47822/mcp"
+	// RuntimeEndpointsFileName is the discovery record written beside redux.db.
+	RuntimeEndpointsFileName = "runtime-endpoints.json"
+
+	mcpSessionHeader = "Mcp-Session-Id"
+	mcpServerName    = "rpe-redux"
+
+	jsonRPCParseError       = -32700
+	jsonRPCInvalidRequest   = -32600
+	jsonRPCMethodNotFound   = -32601
+	jsonRPCInvalidParams    = -32602
+	jsonRPCInternalError    = -32603
+	jsonRPCServerError      = -32000
+	jsonRPCResourceNotFound = -32002
+)
+
+// RuntimeEndpoints describes the active sidecar's bound loopback endpoints.
+type RuntimeEndpoints struct {
+	Version    int    `json:"version"`
+	PID        int    `json:"pid"`
+	Port       int    `json:"port"`
+	APIPort    int    `json:"apiPort"`
+	AIPort     int    `json:"aiPort"`
+	CollabPort int    `json:"collabPort,omitempty"`
+	APIURL     string `json:"apiUrl"`
+	AIURL      string `json:"aiUrl"`
+	MCPURL     string `json:"mcpUrl"`
+	DB         string `json:"db,omitempty"`
+	StartedAt  string `json:"startedAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+// WriteRuntimeEndpoints atomically writes runtime-endpoints.json beside dbPath
+// with owner-only permissions and returns its absolute path.
+func WriteRuntimeEndpoints(dbPath string, ep RuntimeEndpoints) (string, error) {
+	absolute, err := filepath.Abs(dbPath)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(absolute)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if ep.Version <= 0 {
+		ep.Version = 1
+	}
+	payload, err := json.MarshalIndent(ep, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	payload = append(payload, '\n')
+
+	tmp, err := os.CreateTemp(dir, ".runtime-endpoints-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+
+	target := filepath.Join(dir, RuntimeEndpointsFileName)
+	if err := os.Rename(tmpPath, target); err != nil {
+		return "", err
+	}
+	cleanupTmp = false
+	_ = os.Chmod(target, 0o600)
+	return target, nil
+}
+
+// ReadRuntimeEndpoints loads and decodes one runtime-endpoints.json file.
+func ReadRuntimeEndpoints(path string) (RuntimeEndpoints, error) {
+	var ep RuntimeEndpoints
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ep, err
+	}
+	if err := json.Unmarshal(raw, &ep); err != nil {
+		return ep, err
+	}
+	return ep, nil
+}
+
+// RemoveRuntimeEndpointsIfOwned deletes path only when its recorded PID matches
+// pid so a shutting-down sidecar never erases a newer instance's discovery file.
+func RemoveRuntimeEndpointsIfOwned(path string, pid int) {
+	if strings.TrimSpace(path) == "" || pid <= 0 {
+		return
+	}
+	ep, err := ReadRuntimeEndpoints(path)
+	if err != nil || ep.PID != pid {
+		return
+	}
+	_ = os.Remove(path)
+}
+
+// MCPContent represents one content block in an MCP tools/call response.
+type MCPContent struct {
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
+}
+
+// MCPToolResult is the structured result returned by an MCP tool handler.
+type MCPToolResult struct {
+	Content           []MCPContent `json:"content"`
+	StructuredContent any          `json:"structuredContent,omitempty"`
+	IsError           bool         `json:"isError,omitempty"`
+}
+
+// MCPToolHandler executes one MCP tools/call invocation.
+type MCPToolHandler func(ctx context.Context, args map[string]any) (*MCPToolResult, error)
+
+// MCPTool declares one callable MCP tool and its handler.
+type MCPTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+	Handler     MCPToolHandler `json:"-"`
+}
+
+type mcpSession struct {
+	id        string
+	createdAt time.Time
+	inflight  map[string]context.CancelFunc
+}
+
+type jsonRPCRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type jsonRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+func (e *jsonRPCError) Error() string { return e.Message }
+
+type jsonRPCResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *jsonRPCError   `json:"error,omitempty"`
+}
+
+// RegisterMCPTool registers or replaces a tool on the server's MCP surface.
+// Tool list ordering stays deterministic in first-registration order.
+func (s *Server) RegisterMCPTool(tool MCPTool) {
+	name := strings.TrimSpace(tool.Name)
+	if name == "" || tool.Handler == nil {
+		return
+	}
+	tool.Name = name
+	if tool.InputSchema == nil {
+		tool.InputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
+	}
+	s.mcpMu.Lock()
+	if _, exists := s.mcpTools[name]; !exists {
+		s.mcpToolOrder = append(s.mcpToolOrder, name)
+	}
+	s.mcpTools[name] = tool
+	s.mcpMu.Unlock()
+}
+
+func (s *Server) registerDefaultMCPTools() {
+	s.RegisterMCPTool(MCPTool{
+		Name:        "codecell_status",
+		Description: "Return the local RPE Redux service status, ports, MCP URL, and connected editor instances.",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{},
+			"additionalProperties": false,
+		},
+		Handler: s.mcpToolStatus,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "codecell_instances",
+		Description: "List connected RPE Redux editor windows and the currently active instance ID.",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{},
+			"additionalProperties": false,
+		},
+		Handler: s.mcpToolInstances,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "codecell_guide",
+		Description: "Read the Code Cell guide: full markdown, section index ('index' or 'toc'), or a single ## section by slug.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"section": map[string]any{
+					"type":        "string",
+					"description": "Optional section slug, or 'index'/'toc' to list available sections.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+			"additionalProperties": false,
+		},
+		Handler: s.mcpToolGuide,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "codecell_run",
+		Description: "Execute a one-shot JavaScript Code Cell in a connected RPE Redux editor window.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"source"},
+			"properties": map[string]any{
+				"source": map[string]any{
+					"type":        "string",
+					"description": "Async JavaScript function body receiving redux, input, and console.",
+				},
+				"profile": map[string]any{
+					"type":        "string",
+					"enum":        []string{"read", "write"},
+					"description": "Execution profile (defaults to 'write').",
+				},
+				"args": map[string]any{
+					"description": "Optional JSON input passed as input inside the cell.",
+				},
+				"expected": map[string]any{
+					"type":        "object",
+					"description": "Optional revision guard (chartFingerprint, diskSnapshot, generation).",
+				},
+				"timeoutMs": map[string]any{
+					"type":        "number",
+					"description": "Execution timeout in milliseconds (1000-20000).",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolRun,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "preview_frame",
+		Description: "Render one chart preview frame at a given time or beat and return the encoded image and frame metadata.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"seconds": map[string]any{
+					"type":        "number",
+					"description": "Timestamp in seconds.",
+				},
+				"beat": map[string]any{
+					"description": "Beat triple [measure, numerator, denominator] or numeric beat.",
+				},
+				"width": map[string]any{
+					"type":        "integer",
+					"description": "Frame width in pixels.",
+				},
+				"height": map[string]any{
+					"type":        "integer",
+					"description": "Frame height in pixels.",
+				},
+				"format": map[string]any{
+					"type":        "string",
+					"enum":        []string{"png", "jpeg", "webp"},
+					"description": "Image format (defaults to 'png').",
+				},
+				"quality": map[string]any{
+					"type":        "number",
+					"description": "Encoding quality between 0 and 1 for jpeg/webp.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolPreviewFrame,
+	})
+}
+
+func (s *Server) mcpToolStatus(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
+	payload := s.statusPayload()
+	encoded, _ := json.Marshal(payload)
+	return &MCPToolResult{
+		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
+		StructuredContent: payload,
+	}, nil
+}
+
+func (s *Server) mcpToolInstances(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
+	payload := s.instancesPayload()
+	encoded, _ := json.Marshal(payload)
+	return &MCPToolResult{
+		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
+		StructuredContent: payload,
+	}, nil
+}
+
+func (s *Server) mcpToolGuide(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	instanceID, err := extractOptionalString(args, "instanceId")
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	sectionQuery, err := extractOptionalString(args, "section")
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	text, err := s.fetchGuide(ctx, instanceID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if sectionQuery == "" {
+		return &MCPToolResult{
+			Content: []MCPContent{{Type: "text", Text: text}},
+		}, nil
+	}
+	sections := ParseGuideSections(text)
+	if strings.EqualFold(sectionQuery, "index") || strings.EqualFold(sectionQuery, "toc") {
+		payload := map[string]any{"sections": sections}
+		encoded, _ := json.Marshal(payload)
+		return &MCPToolResult{
+			Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
+			StructuredContent: payload,
+		}, nil
+	}
+	section, found := findGuideSection(sections, sectionQuery)
+	if !found {
+		return mcpToolErrorResult("not_found", fmt.Sprintf("Unknown guide section %q", sectionQuery), map[string]any{
+			"sections": sections,
+		}), nil
+	}
+	return &MCPToolResult{
+		Content: []MCPContent{{Type: "text", Text: section.Content}},
+	}, nil
+}
+
+func (s *Server) mcpToolRun(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	if source, ok := params["source"].(string); !ok || strings.TrimSpace(source) == "" {
+		return mcpToolErrorResult("invalid_request", "source must be a non-empty string", nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": "cell.run", "params": params})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the Code Cell"), nil
+	}
+	value := response["value"]
+	encoded, _ := json.Marshal(value)
+	isErr := false
+	if resultMap, ok := value.(map[string]any); ok {
+		if cellOK, hasOK := resultMap["ok"].(bool); hasOK && !cellOK {
+			isErr = true
+		}
+	}
+	return &MCPToolResult{
+		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
+		StructuredContent: value,
+		IsError:           isErr,
+	}, nil
+}
+
+func (s *Server) mcpToolPreviewFrame(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": "cell.frame", "params": params})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the frame request"), nil
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		return mcpToolErrorResult("runtime", "The editor returned an invalid frame response", nil), nil
+	}
+	_, mimeType, err := decodeFrameImage(value)
+	if err != nil {
+		return mcpToolErrorResult("runtime", err.Error(), nil), nil
+	}
+	dataURL, _ := value["dataUrl"].(string)
+	comma := strings.IndexByte(dataURL, ',')
+	b64Data := strings.TrimSpace(dataURL[comma+1:])
+
+	metadata := make(map[string]any, len(value))
+	for k, v := range value {
+		if k == "dataUrl" {
+			continue
+		}
+		metadata[k] = v
+	}
+	metaJSON, _ := json.Marshal(metadata)
+	return &MCPToolResult{
+		Content: []MCPContent{
+			{Type: "image", Data: b64Data, MimeType: mimeType},
+			{Type: "text", Text: string(metaJSON)},
+		},
+		StructuredContent: metadata,
+	}, nil
+}
+
+func mcpToolErrorResult(code, message string, details any) *MCPToolResult {
+	errObj := map[string]any{"code": code, "message": message}
+	if details != nil {
+		errObj["details"] = details
+	}
+	payload := map[string]any{"ok": false, "error": errObj}
+	encoded, _ := json.Marshal(payload)
+	return &MCPToolResult{
+		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
+		StructuredContent: payload,
+		IsError:           true,
+	}
+}
+
+func mcpForwardErrorResult(err error) *MCPToolResult {
+	var fe *forwardError
+	if errors.As(err, &fe) {
+		return mcpToolErrorResult(fe.code, fe.message, nil)
+	}
+	return mcpToolErrorResult("unavailable", err.Error(), nil)
+}
+
+func mcpBridgeFailureResult(response map[string]any, fallbackMessage string) *MCPToolResult {
+	code := "failed"
+	message := fallbackMessage
+	var details any
+	if errorRecord, ok := response["error"].(map[string]any); ok {
+		if value, ok := errorRecord["code"].(string); ok && value != "" {
+			code = value
+		}
+		if value, ok := errorRecord["message"].(string); ok && value != "" {
+			message = value
+		}
+		details = errorRecord["details"]
+	}
+	return mcpToolErrorResult(code, message, details)
+}
+
+func extractOptionalString(args map[string]any, key string) (string, error) {
+	if args == nil {
+		return "", nil
+	}
+	raw, exists := args[key]
+	if !exists || raw == nil {
+		return "", nil
+	}
+	str, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string", key)
+	}
+	return strings.TrimSpace(str), nil
+}
+
+func cloneMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func newMCPSessionID() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buf[:])
+}
+
+func canonicalRPCID(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err != nil {
+		return string(trimmed)
+	}
+	switch typed := value.(type) {
+	case string:
+		return "s:" + typed
+	case json.Number:
+		return "n:" + typed.String()
+	default:
+		return string(trimmed)
+	}
+}
+
+func (s *Server) ensureMCPSession(sessionID string) *mcpSession {
+	if sessionID == "" {
+		return nil
+	}
+	s.mcpMu.Lock()
+	defer s.mcpMu.Unlock()
+	session := s.mcpSessions[sessionID]
+	if session == nil {
+		session = &mcpSession{
+			id:        sessionID,
+			createdAt: time.Now().UTC(),
+			inflight:  make(map[string]context.CancelFunc),
+		}
+		s.mcpSessions[sessionID] = session
+	}
+	return session
+}
+
+func (s *Server) deleteMCPSession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	s.mcpMu.Lock()
+	session := s.mcpSessions[sessionID]
+	delete(s.mcpSessions, sessionID)
+	var cancels []context.CancelFunc
+	if session != nil {
+		for key, cancel := range session.inflight {
+			cancels = append(cancels, cancel)
+			delete(s.mcpInflight, key)
+		}
+	}
+	s.mcpMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *Server) trackMCPInflight(sessionID string, reqID json.RawMessage, cancel context.CancelFunc) func() {
+	idKey := canonicalRPCID(reqID)
+	if idKey == "" {
+		return func() {}
+	}
+	fullKey := sessionID + "|" + idKey
+
+	s.mcpMu.Lock()
+	s.mcpInflight[fullKey] = cancel
+	if sessionID != "" {
+		session := s.mcpSessions[sessionID]
+		if session == nil {
+			session = &mcpSession{
+				id:        sessionID,
+				createdAt: time.Now().UTC(),
+				inflight:  make(map[string]context.CancelFunc),
+			}
+			s.mcpSessions[sessionID] = session
+		}
+		session.inflight[fullKey] = cancel
+	}
+	s.mcpMu.Unlock()
+
+	return func() {
+		s.mcpMu.Lock()
+		delete(s.mcpInflight, fullKey)
+		if sessionID != "" {
+			if session := s.mcpSessions[sessionID]; session != nil {
+				delete(session.inflight, fullKey)
+			}
+		}
+		s.mcpMu.Unlock()
+	}
+}
+
+func (s *Server) cancelMCPRequest(sessionID string, reqID json.RawMessage) {
+	idKey := canonicalRPCID(reqID)
+	if idKey == "" {
+		return
+	}
+	s.mcpMu.Lock()
+	var cancels []context.CancelFunc
+	if sessionID != "" {
+		if cancel := s.mcpInflight[sessionID+"|"+idKey]; cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	if len(cancels) == 0 {
+		suffix := "|" + idKey
+		for key, cancel := range s.mcpInflight {
+			if strings.HasSuffix(key, suffix) {
+				cancels = append(cancels, cancel)
+			}
+		}
+	}
+	s.mcpMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *Server) cancelAllMCPInflight() {
+	s.mcpMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(s.mcpInflight))
+	for key, cancel := range s.mcpInflight {
+		cancels = append(cancels, cancel)
+		delete(s.mcpInflight, key)
+	}
+	for _, session := range s.mcpSessions {
+		session.inflight = make(map[string]context.CancelFunc)
+	}
+	s.mcpMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopback bool) {
+	if !s.checkCellAccess(w, r, listenerLoopback) {
+		return
+	}
+	switch r.Method {
+	case http.MethodDelete:
+		sessionID := strings.TrimSpace(r.Header.Get(mcpSessionHeader))
+		s.deleteMCPSession(sessionID)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case http.MethodPost:
+		// Handled below.
+	default:
+		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
+		writeCellHTTPError(w, http.StatusMethodNotAllowed, "method_not_allowed",
+			"Method "+r.Method+" is not allowed", nil, nil)
+		return
+	}
+
+	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
+		mediaType, _, err := mime.ParseMediaType(contentType)
+		if err != nil || mediaType != "application/json" {
+			writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
+				"MCP requests require application/json", nil, nil)
+			return
+		}
+	}
+
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, cellMaxBody+1))
+	if err != nil {
+		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
+			"MCP request body could not be read", nil, nil)
+		return
+	}
+	if len(rawBody) > cellMaxBody {
+		writeCellHTTPError(w, http.StatusRequestEntityTooLarge, "too_large",
+			"MCP request body is too large", nil, nil)
+		return
+	}
+
+	trimmed := bytes.TrimSpace(rawBody)
+	if len(trimmed) == 0 {
+		writeMCPJSON(w, http.StatusBadRequest, "", jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage("null"),
+			Error:   &jsonRPCError{Code: jsonRPCParseError, Message: "Empty JSON-RPC payload"},
+		})
+		return
+	}
+
+	sessionID := strings.TrimSpace(r.Header.Get(mcpSessionHeader))
+
+	if trimmed[0] == '[' {
+		var batch []json.RawMessage
+		if err := json.Unmarshal(trimmed, &batch); err != nil {
+			writeMCPJSON(w, http.StatusBadRequest, sessionID, jsonRPCResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
+				Error:   &jsonRPCError{Code: jsonRPCParseError, Message: "Invalid JSON-RPC batch"},
+			})
+			return
+		}
+		if len(batch) == 0 {
+			writeMCPJSON(w, http.StatusBadRequest, sessionID, jsonRPCResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
+				Error:   &jsonRPCError{Code: jsonRPCInvalidRequest, Message: "JSON-RPC batch must not be empty"},
+			})
+			return
+		}
+		responses := make([]jsonRPCResponse, 0, len(batch))
+		for _, entry := range batch {
+			resp, newSession := s.dispatchMCPMessage(r.Context(), sessionID, entry)
+			if newSession != "" {
+				sessionID = newSession
+			}
+			if resp != nil {
+				responses = append(responses, *resp)
+			}
+		}
+		if len(responses) == 0 {
+			if sessionID != "" {
+				w.Header().Set(mcpSessionHeader, sessionID)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		writeMCPJSON(w, http.StatusOK, sessionID, responses)
+		return
+	}
+
+	resp, newSession := s.dispatchMCPMessage(r.Context(), sessionID, trimmed)
+	if newSession != "" {
+		sessionID = newSession
+	}
+	if resp == nil {
+		if sessionID != "" {
+			w.Header().Set(mcpSessionHeader, sessionID)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	writeMCPJSON(w, http.StatusOK, sessionID, resp)
+}
+
+func writeMCPJSON(w http.ResponseWriter, status int, sessionID string, payload any) {
+	if sessionID != "" {
+		w.Header().Set(mcpSessionHeader, sessionID)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw json.RawMessage) (*jsonRPCResponse, string) {
+	var req jsonRPCRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage("null"),
+			Error:   &jsonRPCError{Code: jsonRPCParseError, Message: "Failed to parse JSON-RPC message"},
+		}, ""
+	}
+	isNotification := len(bytes.TrimSpace(req.ID)) == 0
+	if req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Error:   &jsonRPCError{Code: jsonRPCInvalidRequest, Message: "Invalid JSON-RPC 2.0 request"},
+		}, ""
+	}
+
+	switch req.Method {
+	case "notifications/initialized":
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}, ""
+
+	case "notifications/cancelled":
+		var params struct {
+			RequestID json.RawMessage `json:"requestId"`
+			Reason    string          `json:"reason"`
+		}
+		if len(bytes.TrimSpace(req.Params)) > 0 {
+			_ = json.Unmarshal(req.Params, &params)
+		}
+		s.cancelMCPRequest(sessionID, params.RequestID)
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}, ""
+
+	case "initialize":
+		newSession := sessionID
+		if newSession == "" {
+			newSession = newMCPSessionID()
+		}
+		s.ensureMCPSession(newSession)
+		if isNotification {
+			return nil, newSession
+		}
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"protocolVersion": MCPProtocolVersion,
+				"capabilities": map[string]any{
+					"tools":     map[string]any{},
+					"resources": map[string]any{},
+				},
+				"serverInfo": map[string]any{
+					"name":    mcpServerName,
+					"version": Version,
+				},
+			},
+		}, newSession
+
+	case "ping":
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}, ""
+
+	case "resources/list":
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"resources": []map[string]any{
+					{
+						"uri":         "redux://status",
+						"name":        "status",
+						"title":       "RPE Redux Bridge Status",
+						"description": "Current sidecar endpoints and connected editor instances.",
+						"mimeType":    "application/json",
+					},
+					{
+						"uri":         "redux://instances",
+						"name":        "instances",
+						"title":       "Connected Editor Instances",
+						"description": "List of connected editor windows and the active instance.",
+						"mimeType":    "application/json",
+					},
+					{
+						"uri":         "redux://guide",
+						"name":        "guide",
+						"title":       "Code Cell Guide",
+						"description": "Full Code Cell runtime and API guide from the connected editor.",
+						"mimeType":    "text/markdown",
+					},
+					{
+						"uri":         "redux://guide/index",
+						"name":        "guide-index",
+						"title":       "Code Cell Guide Index",
+						"description": "Table of contents of Code Cell guide sections.",
+						"mimeType":    "application/json",
+					},
+				},
+			},
+		}, ""
+
+	case "resources/templates/list":
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]any{
+				"resourceTemplates": []map[string]any{
+					{
+						"uriTemplate": "redux://guide/{section}",
+						"name":        "guide-section",
+						"title":       "Code Cell Guide Section",
+						"description": "Read a single ## section of the Code Cell guide by slug.",
+						"mimeType":    "text/markdown",
+					},
+				},
+			},
+		}, ""
+
+	case "resources/read":
+		reqCtx, cancel := context.WithCancel(ctx)
+		cleanup := s.trackMCPInflight(sessionID, req.ID, cancel)
+		defer cleanup()
+		defer cancel()
+
+		result, rpcErr := s.handleMCPResourceRead(reqCtx, req.Params)
+		if isNotification {
+			return nil, ""
+		}
+		if rpcErr != nil {
+			return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}, ""
+		}
+		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: result}, ""
+
+	case "tools/list":
+		if isNotification {
+			return nil, ""
+		}
+		s.mcpMu.Lock()
+		tools := make([]MCPTool, 0, len(s.mcpToolOrder))
+		for _, name := range s.mcpToolOrder {
+			tools = append(tools, s.mcpTools[name])
+		}
+		s.mcpMu.Unlock()
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{"tools": tools},
+		}, ""
+
+	case "tools/call":
+		reqCtx, cancel := context.WithCancel(ctx)
+		cleanup := s.trackMCPInflight(sessionID, req.ID, cancel)
+		defer cleanup()
+		defer cancel()
+
+		result, rpcErr := s.handleMCPToolCall(reqCtx, req.Params)
+		if isNotification {
+			return nil, ""
+		}
+		if rpcErr != nil {
+			return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}, ""
+		}
+		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: result}, ""
+
+	default:
+		if isNotification {
+			return nil, ""
+		}
+		return &jsonRPCResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Error: &jsonRPCError{
+				Code:    jsonRPCMethodNotFound,
+				Message: fmt.Sprintf("Method %q not found", req.Method),
+			},
+		}, ""
+	}
+}
+
+func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMessage) (map[string]any, *jsonRPCError) {
+	var params struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(rawParams, &params); err != nil || strings.TrimSpace(params.URI) == "" {
+		return nil, &jsonRPCError{Code: jsonRPCInvalidParams, Message: "uri is required"}
+	}
+	uri := strings.TrimSpace(params.URI)
+	switch {
+	case uri == "redux://status":
+		encoded, _ := json.Marshal(s.statusPayload())
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "application/json",
+				"text":     string(encoded),
+			}},
+		}, nil
+
+	case uri == "redux://instances":
+		encoded, _ := json.Marshal(s.instancesPayload())
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "application/json",
+				"text":     string(encoded),
+			}},
+		}, nil
+
+	case uri == "redux://guide":
+		text, err := s.fetchGuide(ctx, "")
+		if err != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "text/markdown",
+				"text":     text,
+			}},
+		}, nil
+
+	case uri == "redux://guide/index" || uri == "redux://guide/toc":
+		text, err := s.fetchGuide(ctx, "")
+		if err != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		sections := ParseGuideSections(text)
+		encoded, _ := json.Marshal(map[string]any{"sections": sections})
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "application/json",
+				"text":     string(encoded),
+			}},
+		}, nil
+
+	case strings.HasPrefix(uri, "redux://guide/"):
+		rawSection := strings.TrimPrefix(uri, "redux://guide/")
+		if unescaped, err := url.PathUnescape(rawSection); err == nil {
+			rawSection = unescaped
+		}
+		text, err := s.fetchGuide(ctx, "")
+		if err != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		sections := ParseGuideSections(text)
+		section, found := findGuideSection(sections, rawSection)
+		if !found {
+			return nil, &jsonRPCError{
+				Code:    jsonRPCResourceNotFound,
+				Message: fmt.Sprintf("Guide section %q not found", rawSection),
+				Data:    map[string]any{"sections": sections},
+			}
+		}
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "text/markdown",
+				"text":     section.Content,
+			}},
+		}, nil
+
+	default:
+		return nil, &jsonRPCError{
+			Code:    jsonRPCResourceNotFound,
+			Message: fmt.Sprintf("Unknown resource URI %q", uri),
+		}
+	}
+}
+
+func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessage) (*MCPToolResult, *jsonRPCError) {
+	var params struct {
+		Name      string         `json:"name"`
+		Arguments map[string]any `json:"arguments"`
+	}
+	if err := json.Unmarshal(rawParams, &params); err != nil || strings.TrimSpace(params.Name) == "" {
+		return nil, &jsonRPCError{Code: jsonRPCInvalidParams, Message: "tool name is required"}
+	}
+	s.mcpMu.Lock()
+	tool, ok := s.mcpTools[strings.TrimSpace(params.Name)]
+	s.mcpMu.Unlock()
+	if !ok {
+		return nil, &jsonRPCError{
+			Code:    jsonRPCInvalidParams,
+			Message: fmt.Sprintf("Unknown tool %q", params.Name),
+		}
+	}
+	result, err := tool.Handler(ctx, params.Arguments)
+	if err != nil {
+		var rpcErr *jsonRPCError
+		if errors.As(err, &rpcErr) {
+			return nil, rpcErr
+		}
+		return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+	}
+	if result == nil {
+		result = &MCPToolResult{Content: []MCPContent{}}
+	}
+	return result, nil
+}
+
+// MCPStdioConfig configures the stdio-to-HTTP MCP bridge process mode.
+type MCPStdioConfig struct {
+	MCPURL        string
+	EndpointsFile string
+	DataDir       string
+	DefaultURL    string
+	HTTPClient    *http.Client
+}
+
+// resolveMCPTargetURL picks the target Streamable HTTP URL by precedence:
+// explicit MCPURL > REDUX_MCP_URL > discovery file > DefaultURL > DefaultMCPURL.
+func resolveMCPTargetURL(cfg MCPStdioConfig) string {
+	if explicit := strings.TrimSpace(cfg.MCPURL); explicit != "" {
+		return explicit
+	}
+	if envURL := strings.TrimSpace(os.Getenv("REDUX_MCP_URL")); envURL != "" {
+		return envURL
+	}
+	endpointsPath := strings.TrimSpace(cfg.EndpointsFile)
+	if endpointsPath == "" && strings.TrimSpace(cfg.DataDir) != "" {
+		endpointsPath = filepath.Join(strings.TrimSpace(cfg.DataDir), RuntimeEndpointsFileName)
+	}
+	if endpointsPath != "" {
+		if ep, err := ReadRuntimeEndpoints(endpointsPath); err == nil {
+			if urlStr := strings.TrimSpace(ep.MCPURL); urlStr != "" {
+				return urlStr
+			}
+			if ep.AIPort > 0 {
+				return fmt.Sprintf("http://127.0.0.1:%d/mcp", ep.AIPort)
+			}
+		}
+	}
+	if fallback := strings.TrimSpace(cfg.DefaultURL); fallback != "" {
+		return fallback
+	}
+	return DefaultMCPURL
+}
+
+// RunMCPStdio bridges newline-delimited JSON-RPC 2.0 frames on stdin/stdout to
+// the running sidecar's Streamable HTTP /mcp endpoint. Requests run concurrently
+// so notifications/cancelled can interrupt an in-flight call, and transport
+// disconnects re-read runtime-endpoints.json and retry once.
+func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdout io.Writer) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client := cfg.HTTPClient
+	if client == nil {
+		client = &http.Client{
+			Transport: &http.Transport{
+				DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+			},
+		}
+	}
+
+	var (
+		stateMu   sync.Mutex
+		writeMu   sync.Mutex
+		targetURL = resolveMCPTargetURL(cfg)
+		sessionID string
+		wg        sync.WaitGroup
+	)
+
+	writeLine := func(payload []byte) {
+		trimmed := bytes.TrimSpace(payload)
+		if len(trimmed) == 0 {
+			return
+		}
+		var compacted bytes.Buffer
+		if err := json.Compact(&compacted, trimmed); err != nil {
+			compacted.Write(bytes.ReplaceAll(trimmed, []byte("\n"), []byte(" ")))
+		}
+		compacted.WriteByte('\n')
+		writeMu.Lock()
+		_, _ = stdout.Write(compacted.Bytes())
+		writeMu.Unlock()
+	}
+
+	forwardLine := func(line []byte) {
+		stateMu.Lock()
+		urlNow := targetURL
+		sessNow := sessionID
+		stateMu.Unlock()
+
+		postOnce := func(endpoint, sess string) (*http.Response, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(line))
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			if sess != "" {
+				req.Header.Set(mcpSessionHeader, sess)
+			}
+			return client.Do(req)
+		}
+
+		resp, err := postOnce(urlNow, sessNow)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			refreshed := resolveMCPTargetURL(cfg)
+			retrySession := sessNow
+			if refreshed != urlNow {
+				retrySession = ""
+			}
+			stateMu.Lock()
+			targetURL = refreshed
+			if refreshed != urlNow {
+				sessionID = ""
+			}
+			stateMu.Unlock()
+			resp, err = postOnce(refreshed, retrySession)
+		}
+		if err != nil {
+			emitStdioUnreachableError(line, err, writeLine)
+			return
+		}
+		defer resp.Body.Close()
+
+		if returnedSession := strings.TrimSpace(resp.Header.Get(mcpSessionHeader)); returnedSession != "" {
+			stateMu.Lock()
+			sessionID = returnedSession
+			stateMu.Unlock()
+		}
+
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, cellMaxBody+1))
+		if readErr != nil {
+			emitStdioUnreachableError(line, readErr, writeLine)
+			return
+		}
+		if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent || len(bytes.TrimSpace(body)) == 0 {
+			return
+		}
+		if resp.StatusCode >= 400 && !looksLikeJSONRPC(body) {
+			emitStdioUnreachableError(line, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), writeLine)
+			return
+		}
+		writeLine(body)
+	}
+
+	reader := bufio.NewReader(stdin)
+	for {
+		line, err := reader.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			payload := append([]byte(nil), trimmed...)
+			if isInitializeLine(payload) {
+				forwardLine(payload)
+			} else {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					forwardLine(payload)
+				}()
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			wg.Wait()
+			return err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	wg.Wait()
+	return nil
+}
+
+func isInitializeLine(line []byte) bool {
+	if len(line) == 0 || line[0] != '{' {
+		return false
+	}
+	var probe struct {
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal(line, &probe); err != nil {
+		return false
+	}
+	return probe.Method == "initialize"
+}
+
+func looksLikeJSONRPC(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] == '[' {
+		var items []map[string]any
+		if err := json.Unmarshal(trimmed, &items); err != nil || len(items) == 0 {
+			return false
+		}
+		_, ok := items[0]["jsonrpc"]
+		return ok
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return false
+	}
+	_, ok := obj["jsonrpc"]
+	return ok
+}
+
+func emitStdioUnreachableError(line []byte, cause error, writeLine func([]byte)) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 {
+		return
+	}
+	message := fmt.Sprintf("RPE Redux MCP server is unreachable: %v", cause)
+	if trimmed[0] == '[' {
+		var batch []json.RawMessage
+		if err := json.Unmarshal(trimmed, &batch); err != nil {
+			return
+		}
+		responses := make([]jsonRPCResponse, 0, len(batch))
+		for _, item := range batch {
+			var probe struct {
+				ID json.RawMessage `json:"id,omitempty"`
+			}
+			if err := json.Unmarshal(item, &probe); err != nil || len(bytes.TrimSpace(probe.ID)) == 0 {
+				continue
+			}
+			responses = append(responses, jsonRPCResponse{
+				JSONRPC: "2.0",
+				ID:      probe.ID,
+				Error:   &jsonRPCError{Code: jsonRPCServerError, Message: message},
+			})
+		}
+		if len(responses) == 0 {
+			return
+		}
+		encoded, _ := json.Marshal(responses)
+		writeLine(encoded)
+		return
+	}
+	var probe struct {
+		ID json.RawMessage `json:"id,omitempty"`
+	}
+	if err := json.Unmarshal(trimmed, &probe); err != nil || len(bytes.TrimSpace(probe.ID)) == 0 {
+		return
+	}
+	encoded, _ := json.Marshal(jsonRPCResponse{
+		JSONRPC: "2.0",
+		ID:      probe.ID,
+		Error:   &jsonRPCError{Code: jsonRPCServerError, Message: message},
+	})
+	writeLine(encoded)
+}

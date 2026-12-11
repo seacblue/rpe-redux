@@ -117,6 +117,9 @@ func (a *API) handleGetSnapshot(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteSnapshot removes one node.
 func (a *API) handleDeleteSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.DeleteChartSnapshot(r.Context(), r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
 		return
@@ -126,6 +129,9 @@ func (a *API) handleDeleteSnapshot(w http.ResponseWriter, r *http.Request) {
 
 // handleRestoreSnapshot applies one node as the project chart.
 func (a *API) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	snapshot, err := a.store.RestoreChartSnapshot(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeStoreError(w, err)

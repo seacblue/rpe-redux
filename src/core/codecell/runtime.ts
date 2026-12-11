@@ -450,7 +450,7 @@ export class CodeCellRuntime {
         outcomeError ??
         (tooLarge
           ? {
-              code: "runtime" as const,
+              code: "too_large" as const,
               message: `Code cell result exceeds ${MAX_RESULT_BYTES} bytes`,
             }
           : undefined);
