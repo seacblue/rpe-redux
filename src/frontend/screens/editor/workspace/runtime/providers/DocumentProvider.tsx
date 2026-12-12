@@ -281,6 +281,38 @@ export function createDocumentRuntime(options: {
   /** Whether the open document has unsaved chart or asset changes. */
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
+  let documentCaptureController = new AbortController();
+  /** Aborts any in-flight frame or frame-data capture tied to the outgoing document. */
+  const abortDocumentCaptures = (): void => {
+    documentCaptureController.abort();
+    documentCaptureController = new AbortController();
+  };
+  /** Runs one capture callback with a signal aborted on caller cancel or document teardown. */
+  const runDocumentCapture = async <T,>(
+    run: (signal: AbortSignal) => Promise<T>,
+    callerSignal?: AbortSignal,
+  ): Promise<T> => {
+    const controller = new AbortController();
+    const documentSignal = documentCaptureController.signal;
+    const abort = () => controller.abort();
+    const createAbortError = () =>
+      Object.assign(new Error("Capture was cancelled"), { name: "AbortError" });
+    if (callerSignal?.aborted || documentSignal.aborted) {
+      throw createAbortError();
+    }
+    callerSignal?.addEventListener("abort", abort, { once: true });
+    documentSignal.addEventListener("abort", abort, { once: true });
+    try {
+      const value = await run(controller.signal);
+      if (controller.signal.aborted) {
+        throw createAbortError();
+      }
+      return value;
+    } finally {
+      callerSignal?.removeEventListener("abort", abort);
+      documentSignal.removeEventListener("abort", abort);
+    }
+  };
   const captureFrameData = options.resources.preview.captureFrameData;
   const codeCellAdapter = createCodeCellAdapter({
     state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
@@ -288,10 +320,18 @@ export function createDocumentRuntime(options: {
     code: {
       run: (request) => codeCellRuntime.run(request),
     },
-    frame: (request, signal) => options.resources.preview.captureFrame(request, signal),
+    frame: (request, signal) =>
+      runDocumentCapture(
+        (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
+        signal,
+      ),
     ...(captureFrameData
       ? {
-          frameData: (request, signal) => captureFrameData(request, signal),
+          frameData: (request, signal) =>
+            runDocumentCapture(
+              (combinedSignal) => captureFrameData(request, combinedSignal),
+              signal,
+            ),
         }
       : {}),
     enabled: codeExecutionEnabled,
@@ -358,6 +398,7 @@ export function createDocumentRuntime(options: {
   const replaceChart = createDocumentReplacer({
     releasePrevious: () => {
       codeCellRuntime.cancel();
+      abortDocumentCaptures();
       unbindCodeCellApi();
       publishCodeCellBridgeState(false);
       releaseDocument();
@@ -1010,6 +1051,7 @@ export function createDocumentRuntime(options: {
   const finishClose = (coordinatorAlreadyClosed = false) => {
     clearTimingDetectionPending();
     codeCellRuntime.cancel();
+    abortDocumentCaptures();
     unbindCodeCellApi();
     closingDocument = true;
     try {
@@ -1245,6 +1287,7 @@ export function createDocumentRuntime(options: {
   publishCodeCellBridgeState(options.hasDocument());
   options.scope.add(() => {
     codeCellRuntime.cancel();
+    abortDocumentCaptures();
     unbindCodeCellApi();
     publishCodeCellBridgeState(false);
   });

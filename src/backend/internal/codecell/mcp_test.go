@@ -288,8 +288,14 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	includeSchema, _ := props["include"].(map[string]any)
 	includeItems, _ := includeSchema["items"].(map[string]any)
 	includeEnum, _ := includeItems["enum"].([]any)
-	if len(includeEnum) != 4 {
-		t.Fatalf("preview_frame_data include enum = %#v, want 4 entries", includeEnum)
+	wantInclude := []string{"lines", "notes", "events", "timing"}
+	if len(includeEnum) != len(wantInclude) {
+		t.Fatalf("preview_frame_data include enum = %#v, want %v", includeEnum, wantInclude)
+	}
+	for i, want := range wantInclude {
+		if includeEnum[i] != want {
+			t.Fatalf("preview_frame_data include enum[%d] = %#v, want %q", i, includeEnum[i], want)
+		}
 	}
 
 	// 8. tools/call for built-in tools & custom tool.
@@ -360,6 +366,22 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	structured, _ := frameDataRPC.Result.StructuredContent.(map[string]any)
 	if structured["chartFingerprint"] != "chart-mcp" {
 		t.Fatalf("preview_frame_data structuredContent = %#v", frameDataRPC.Result.StructuredContent)
+	}
+
+	// 9c. preview_frame_data accepts omitted arguments and forwards an empty object.
+	_, emptyArgsBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"preview_frame_data"}}`)
+	var emptyArgsRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(emptyArgsBody, &emptyArgsRPC); err != nil {
+		t.Fatalf("decode omitted-args preview_frame_data: %v: %s", err, emptyArgsBody)
+	}
+	if emptyArgsRPC.Result.IsError {
+		t.Fatalf("omitted-args preview_frame_data failed: %#v", emptyArgsRPC.Result)
+	}
+	emptyStructured, _ := emptyArgsRPC.Result.StructuredContent.(map[string]any)
+	if emptyEcho, ok := emptyStructured["echoParams"].(map[string]any); !ok || len(emptyEcho) != 0 {
+		t.Fatalf("omitted-args echoParams = %#v, want empty object", emptyStructured["echoParams"])
 	}
 
 	// 10. DELETE /mcp returns 204 No Content.
@@ -666,6 +688,97 @@ func TestMCPStdioDiscoveryLargePayloadConcurrentCancelAndRetry(t *testing.T) {
 	RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
 	if _, err := os.Stat(endpointsPath); !os.IsNotExist(err) {
 		t.Fatalf("owner did not remove discovery file: %v", err)
+	}
+}
+
+func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.T) {
+	_, ts := startTestCellServer(t)
+	bridge := dialBridge(t, ts.URL, "stdio-big-win", true)
+
+	// 1. A 2.5 MiB frame-data payload expands to >5 MiB in the MCP JSON-RPC envelope
+	//    (text + structuredContent) and must round-trip cleanly without 4 MiB truncation.
+	largeBlob := strings.Repeat("A", 2_500_000)
+	go func() {
+		req := bridge.readJSON(t, 3*time.Second)
+		bridge.sendJSON(t, map[string]any{
+			"type": "response",
+			"id":   req["id"],
+			"response": map[string]any{
+				"ok": true,
+				"value": map[string]any{
+					"chartFingerprint": "fp-large",
+					"blob":             largeBlob,
+				},
+			},
+		})
+	}()
+
+	var largeOut bytes.Buffer
+	largeInput := strings.NewReader(
+		`{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":0,"toSeconds":30,"fps":60}}}` + "\n",
+	)
+	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
+		MCPURL: ts.URL + "/mcp",
+	}, largeInput, &largeOut); err != nil {
+		t.Fatalf("RunMCPStdio >4MiB failed: %v", err)
+	}
+	if largeOut.Len() <= cellMaxBody {
+		t.Fatalf("expected MCP response > %d bytes, got %d", cellMaxBody, largeOut.Len())
+	}
+	var largeResp struct {
+		ID     int           `json:"id"`
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(largeOut.Bytes()), &largeResp); err != nil {
+		t.Fatalf("RunMCPStdio >4MiB produced invalid JSON: %v", err)
+	}
+	if largeResp.ID != 101 || largeResp.Result.IsError {
+		t.Fatalf("unexpected large response: id=%d isError=%v", largeResp.ID, largeResp.Result.IsError)
+	}
+	var parsedVal map[string]any
+	if err := json.Unmarshal([]byte(largeResp.Result.Content[0].Text), &parsedVal); err != nil {
+		t.Fatalf("large response text is not valid JSON: %v", err)
+	}
+	if parsedVal["blob"] != largeBlob {
+		t.Fatalf("large response blob length = %d, want %d", len(stringField(parsedVal, "blob")), len(largeBlob))
+	}
+
+	// 2. A response exceeding MaxResponseBytes emits a valid JSON-RPC error instead of truncated JSON.
+	go func() {
+		req := bridge.readJSON(t, 3*time.Second)
+		bridge.sendJSON(t, map[string]any{
+			"type": "response",
+			"id":   req["id"],
+			"response": map[string]any{
+				"ok":    true,
+				"value": map[string]any{"blob": strings.Repeat("B", 4096)},
+			},
+		})
+	}()
+
+	var capOut bytes.Buffer
+	capInput := strings.NewReader(
+		`{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}` + "\n",
+	)
+	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
+		MCPURL:           ts.URL + "/mcp",
+		MaxResponseBytes: 512,
+	}, capInput, &capOut); err != nil {
+		t.Fatalf("RunMCPStdio cap test failed: %v", err)
+	}
+	var capResp struct {
+		JSONRPC string        `json:"jsonrpc"`
+		ID      int           `json:"id"`
+		Error   *jsonRPCError `json:"error"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(capOut.Bytes()), &capResp); err != nil {
+		t.Fatalf("oversized stdio response wrote invalid JSON: %v: %q", err, capOut.String())
+	}
+	if capResp.ID != 102 || capResp.Error == nil || capResp.Error.Code != jsonRPCServerError {
+		t.Fatalf("oversized stdio response = %#v, want -32000 error for id 102", capResp)
+	}
+	if !strings.Contains(capResp.Error.Message, "exceeded 512 bytes") {
+		t.Fatalf("oversized stdio error message = %q", capResp.Error.Message)
 	}
 }
 

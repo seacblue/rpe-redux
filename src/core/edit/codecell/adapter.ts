@@ -168,12 +168,43 @@ const FRAME_DATA_ERROR_CODES = new Set([
   "failed",
 ]);
 
+/** Whether a rejection represents an abort from any realm or structured object. */
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof Error && error.name === "AbortError") ||
+    (isRecord(error) && error.name === "AbortError")
+  );
+}
+
+/** Extract a human-readable message from an Error, structured error object, or primitive. */
+function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) {
+    return error.message || fallback || error.name;
+  }
+  if (isRecord(error) && typeof error.message === "string" && error.message.length > 0) {
+    return error.message;
+  }
+  return fallback ?? String(error);
+}
+
+/** Read the latest document revisions without throwing if the state seam tore down. */
+function safeRevisions(
+  options: CodeCellAdapterOptions,
+  fallback: CodeCellRevisions,
+): CodeCellRevisions {
+  try {
+    return revisionsFrom(options.state());
+  } catch {
+    return fallback;
+  }
+}
+
 /** Map a thrown frame-data error onto a Code Cell transport error code. */
 function frameDataErrorCode(error: unknown): string {
   if (isRecord(error) && typeof error.code === "string" && FRAME_DATA_ERROR_CODES.has(error.code)) {
     return error.code;
   }
-  if (error instanceof RangeError) {
+  if (error instanceof RangeError || (isRecord(error) && error.name === "RangeError")) {
     return "invalid_request";
   }
   return "runtime";
@@ -315,32 +346,38 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       if (request.params !== undefined && !isRecord(request.params)) {
         return failure("invalid_request", current, "Frame data request must be an object");
       }
+      if (signal?.aborted) {
+        return failure("cancelled", current, "Frame data request was cancelled");
+      }
       const params = request.params === undefined ? {} : request.params;
       try {
         const data = await options.frameData(params, signal);
+        const after = safeRevisions(options, current);
         if (signal?.aborted) {
-          return failure("cancelled", current, "Frame data request was cancelled");
+          return failure("cancelled", after, "Frame data request was cancelled");
+        }
+        if (options.hasDocument && !options.hasDocument()) {
+          return failure("unavailable", after, "No chart document is open");
+        }
+        if (!isRecord(data)) {
+          return failure("runtime", after, "Frame data sampler returned an invalid payload");
         }
         return Object.freeze({
           ok: true,
-          value: isRecord(data) ? Object.freeze({ ...data }) : data,
-          revisions: current,
+          value: Object.freeze({ ...data }),
+          revisions: after,
         });
       } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+        const after = safeRevisions(options, current);
+        if (signal?.aborted || isAbortError(error)) {
           return failure(
             "cancelled",
-            current,
-            error instanceof Error ? error.message : "Frame data request was cancelled",
+            after,
+            errorMessage(error, "Frame data request was cancelled"),
           );
         }
         const details = isRecord(error) && "details" in error ? error.details : undefined;
-        return failure(
-          frameDataErrorCode(error),
-          current,
-          error instanceof Error ? error.message : String(error),
-          details,
-        );
+        return failure(frameDataErrorCode(error), after, errorMessage(error), details);
       }
     }
     if (request.method !== "cell.run") {

@@ -515,6 +515,8 @@ test(
             }),
           );
         } else if (method === "cell.frameData") {
+          const reqParams = message.request?.params ?? {};
+          const largeBlob = reqParams.previewId === "large-stdio" ? "X".repeat(2_500_000) : null;
           bridge.send(
             JSON.stringify({
               type: "response",
@@ -523,7 +525,8 @@ test(
                 ok: true,
                 value: {
                   chartFingerprint: "fp-mcp",
-                  params: message.request?.params ?? {},
+                  params: reqParams,
+                  ...(largeBlob ? { blob: largeBlob } : {}),
                   frames: [
                     {
                       seconds: 2,
@@ -727,6 +730,23 @@ test(
       assert.equal(stdioFrameData.result.isError ?? false, false);
       const stdioParsedFrameData = JSON.parse(stdioFrameData.result.content[0].text);
       assert.equal(stdioParsedFrameData.chartFingerprint, "fp-mcp");
+
+      stdioProc.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 13,
+          method: "tools/call",
+          params: {
+            name: "preview_frame_data",
+            arguments: { previewId: "large-stdio", fromSeconds: 0, toSeconds: 30, fps: 60 },
+          },
+        })}\n`,
+      );
+      const stdioLargeFrameData = await nextLine();
+      assert.equal(stdioLargeFrameData.id, 13);
+      assert.equal(stdioLargeFrameData.result.isError ?? false, false);
+      const stdioLargeParsed = JSON.parse(stdioLargeFrameData.result.content[0].text);
+      assert.equal(stdioLargeParsed.blob.length, 2_500_000);
 
       stdioProc.stdin.end();
       await new Promise((resolve) => stdioProc.once("exit", resolve));

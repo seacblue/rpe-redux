@@ -33,8 +33,9 @@ const (
 	// RuntimeEndpointsFileName is the discovery record written beside redux.db.
 	RuntimeEndpointsFileName = "runtime-endpoints.json"
 
-	mcpSessionHeader = "Mcp-Session-Id"
-	mcpServerName    = "rpe-redux"
+	mcpSessionHeader    = "Mcp-Session-Id"
+	mcpServerName       = "rpe-redux"
+	mcpStdioMaxResponse = 64 << 20
 
 	jsonRPCParseError       = -32700
 	jsonRPCInvalidRequest   = -32600
@@ -1212,11 +1213,12 @@ func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessag
 
 // MCPStdioConfig configures the stdio-to-HTTP MCP bridge process mode.
 type MCPStdioConfig struct {
-	MCPURL        string
-	EndpointsFile string
-	DataDir       string
-	DefaultURL    string
-	HTTPClient    *http.Client
+	MCPURL           string
+	EndpointsFile    string
+	DataDir          string
+	DefaultURL       string
+	HTTPClient       *http.Client
+	MaxResponseBytes int64
 }
 
 // resolveMCPTargetURL picks the target Streamable HTTP URL by precedence:
@@ -1263,6 +1265,11 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 				DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			},
 		}
+	}
+
+	maxResponseBytes := cfg.MaxResponseBytes
+	if maxResponseBytes <= 0 {
+		maxResponseBytes = mcpStdioMaxResponse
 	}
 
 	var (
@@ -1337,9 +1344,13 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 			stateMu.Unlock()
 		}
 
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, cellMaxBody+1))
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		if readErr != nil {
 			emitStdioUnreachableError(line, readErr, writeLine)
+			return
+		}
+		if int64(len(body)) > maxResponseBytes {
+			emitStdioError(line, fmt.Sprintf("RPE Redux MCP response exceeded %d bytes", maxResponseBytes), writeLine)
 			return
 		}
 		if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent || len(bytes.TrimSpace(body)) == 0 {
@@ -1418,11 +1429,14 @@ func looksLikeJSONRPC(body []byte) bool {
 }
 
 func emitStdioUnreachableError(line []byte, cause error, writeLine func([]byte)) {
+	emitStdioError(line, fmt.Sprintf("RPE Redux MCP server is unreachable: %v", cause), writeLine)
+}
+
+func emitStdioError(line []byte, message string, writeLine func([]byte)) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
 		return
 	}
-	message := fmt.Sprintf("RPE Redux MCP server is unreachable: %v", cause)
 	if trimmed[0] == '[' {
 		var batch []json.RawMessage
 		if err := json.Unmarshal(trimmed, &batch); err != nil {

@@ -1120,7 +1120,22 @@ func TestSameInstanceReconnectReplacesOnlyMatchingWindow(t *testing.T) {
 
 func TestCellFrameDataForwardsPayloadRoutesInstanceCancelsAndMapsErrors(t *testing.T) {
 	srv, ts := startTestCellServer(t)
-	srv.requestTTL = 150 * time.Millisecond
+
+	// 0. Disallowed Origin -> 403 origin_denied.
+	badOriginReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/cell/frame-data", strings.NewReader(`{"seconds":1}`))
+	badOriginReq.Header.Set("Content-Type", "application/json")
+	badOriginReq.Header.Set("Origin", "https://evil.example")
+	badOriginResp, err := http.DefaultClient.Do(badOriginReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if badOriginResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bad origin status = %d, want 403", badOriginResp.StatusCode)
+	}
+	if code, _ := decodeCellErrorEnvelope(t, badOriginResp); code != "origin_denied" {
+		t.Fatalf("bad origin code = %q, want origin_denied", code)
+	}
+	badOriginResp.Body.Close()
 
 	// 1. Wrong method -> 405 JSON with Allow: POST.
 	getResp, err := http.Get(ts.URL + "/api/cell/frame-data")
@@ -1276,7 +1291,46 @@ func TestCellFrameDataForwardsPayloadRoutesInstanceCancelsAndMapsErrors(t *testi
 		t.Fatalf("forwarded params = %#v", params)
 	}
 
-	// 7. Unknown instanceId via header -> 404 unknown_instance.
+	// 7. Query and header instanceId route to win-a; unknown instanceId returns 404.
+	for _, route := range []struct {
+		name   string
+		url    string
+		header string
+	}{
+		{name: "query", url: ts.URL + "/api/cell/frame-data?instanceId=win-fd-a"},
+		{name: "header", url: ts.URL + "/api/cell/frame-data", header: "win-fd-a"},
+	} {
+		go func(name string) {
+			req := winA.readJSON(t, 2*time.Second)
+			winA.sendJSON(t, map[string]any{
+				"type": "response",
+				"id":   req["id"],
+				"response": map[string]any{
+					"ok":    true,
+					"value": map[string]any{"routedVia": name},
+				},
+			})
+		}(route.name)
+		routeReq, _ := http.NewRequest(http.MethodPost, route.url, strings.NewReader(`{"seconds":1}`))
+		routeReq.Header.Set("Content-Type", "application/json")
+		if route.header != "" {
+			routeReq.Header.Set(InstanceIDHeader, route.header)
+		}
+		routeResp, err := http.DefaultClient.Do(routeReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var routeBody map[string]any
+		if err := json.NewDecoder(routeResp.Body).Decode(&routeBody); err != nil {
+			t.Fatal(err)
+		}
+		routeResp.Body.Close()
+		valMap, _ := routeBody["value"].(map[string]any)
+		if routeResp.StatusCode != http.StatusOK || valMap["routedVia"] != route.name {
+			t.Fatalf("%s routing = %d %#v", route.name, routeResp.StatusCode, routeBody)
+		}
+	}
+
 	missReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/cell/frame-data", strings.NewReader(`{"seconds":1}`))
 	missReq.Header.Set("Content-Type", "application/json")
 	missReq.Header.Set(InstanceIDHeader, "no-such-win")
@@ -1355,6 +1409,37 @@ func TestCellFrameDataForwardsPayloadRoutesInstanceCancelsAndMapsErrors(t *testi
 		t.Fatalf("frame-data cancel frame = %#v, want cancel for id %v", cancelFrame, slowReq["id"])
 	}
 	<-cancelDone
+
+	// 10. Request TTL expiry returns 504 timeout and propagates cancel frame.
+	srv.mu.Lock()
+	srv.requestTTL = 80 * time.Millisecond
+	srv.mu.Unlock()
+	timeoutDone := make(chan *http.Response, 1)
+	go func() {
+		resp, err := http.Post(ts.URL+"/api/cell/frame-data", "application/json", strings.NewReader(`{"seconds":1}`))
+		if err != nil {
+			t.Errorf("timeout POST failed: %v", err)
+			timeoutDone <- nil
+			return
+		}
+		timeoutDone <- resp
+	}()
+	timedOutReq := winB.readJSON(t, 2*time.Second)
+	timeoutCancel := winB.readJSON(t, 2*time.Second)
+	if timeoutCancel["type"] != "cancel" || timeoutCancel["id"] != timedOutReq["id"] {
+		t.Fatalf("timeout cancel frame = %#v, want cancel for id %v", timeoutCancel, timedOutReq["id"])
+	}
+	timeoutResp := <-timeoutDone
+	if timeoutResp == nil {
+		t.Fatal("timeout response missing")
+	}
+	if timeoutResp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("timeout status = %d, want 504", timeoutResp.StatusCode)
+	}
+	if code, _ := decodeCellErrorEnvelope(t, timeoutResp); code != "timeout" {
+		t.Fatalf("timeout code = %q, want timeout", code)
+	}
+	timeoutResp.Body.Close()
 }
 
 func TestFrameDataDisabledOnWildcardMainListenerButActiveOnAILoopback(t *testing.T) {
