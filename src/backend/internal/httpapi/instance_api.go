@@ -104,6 +104,9 @@ func (a *API) handlePruneInstances(w http.ResponseWriter, _ *http.Request) {
 
 // handleAcquireDocument claims a document or returns the current owner.
 func (a *API) handleAcquireDocument(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var request documentKeyRequest
 	if err := decodeBody(r, &request); err != nil {
 		badJSON(w)

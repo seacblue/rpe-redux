@@ -229,13 +229,11 @@ test("bridge reconnects with bounded exponential backoff and resets delay after 
   }
 });
 
-test("cancel frames cancel active cell.run and abort active cell.frame without logging success", async () => {
+test("cancel frames abort only the matching in-flight request without disturbing concurrent cell.run calls", async () => {
   const sockets = [];
   const activityLog = new CodeCellActivityLog({ now: () => 100 });
-  let cancelCalls = 0;
-  let resolveCellRun = null;
-  let frameSignal = null;
-  let rejectFrame = null;
+  const signals = new Map();
+  const resolvers = new Map();
 
   const bridge = createCodeCellBridge({
     enabled: () => true,
@@ -247,26 +245,22 @@ test("cancel frames cancel active cell.run and abort active cell.frame without l
       sockets.push(socket);
       return socket;
     },
-    cancelCodeCell: () => {
-      cancelCalls += 1;
-      resolveCellRun?.({ ok: true, value: { ok: true, value: "stale-success" }, revisions: null });
-    },
     getApi: () => ({
       handle: (request, signal) => {
-        if (request.method === "cell.run") {
-          return new Promise((resolve) => {
-            resolveCellRun = resolve;
-          });
-        }
-        frameSignal = signal;
-        return new Promise((_resolve, reject) => {
-          rejectFrame = reject;
+        const key = `${request.method}:${request.params?.source ?? request.params?.seconds ?? ""}`;
+        signals.set(key, signal);
+        return new Promise((resolve, reject) => {
+          resolvers.set(key, resolve);
           signal?.addEventListener(
             "abort",
             () => {
-              const error = new Error("aborted");
-              error.name = "AbortError";
-              reject(error);
+              if (request.method === "cell.frame") {
+                const error = new Error("aborted");
+                error.name = "AbortError";
+                reject(error);
+                return;
+              }
+              resolve({ ok: true, value: { ok: true, value: "stale-success" }, revisions: null });
             },
             { once: true },
           );
@@ -283,21 +277,43 @@ test("cancel frames cancel active cell.run and abort active cell.frame without l
     const socket = sockets[0];
     socket.open();
 
+    // Two concurrent cell.run requests: cancelling req-run-b must NOT abort req-run-a.
     socket.receive({
       type: "request",
-      id: "req-run",
-      request: { method: "cell.run", params: { source: "while(true){}" } },
+      id: "req-run-a",
+      request: { method: "cell.run", params: { source: "run-a" } },
+    });
+    socket.receive({
+      type: "request",
+      id: "req-run-b",
+      request: { method: "cell.run", params: { source: "run-b" } },
     });
     await flushMicrotasks();
-    socket.receive({ type: "cancel", id: "req-run" });
+
+    socket.receive({ type: "cancel", id: "req-run-b" });
     await flushMicrotasks();
 
-    assert.equal(cancelCalls, 1);
-    assert.equal(activityLog.get()[0].status, "error");
-    assert.equal(activityLog.get()[0].response.error.code, "cancelled");
+    assert.equal(signals.get("cell.run:run-b")?.aborted, true);
+    assert.equal(signals.get("cell.run:run-a")?.aborted, false);
     assert.equal(
-      socket.sent.some((frame) => frame.type === "response" && frame.id === "req-run"),
+      socket.sent.some((frame) => frame.type === "response" && frame.id === "req-run-b"),
       false,
+    );
+
+    resolvers.get("cell.run:run-a")?.({
+      ok: true,
+      value: { ok: true, value: "a-complete" },
+      revisions: null,
+    });
+    await flushMicrotasks();
+    assert.equal(
+      socket.sent.some(
+        (frame) =>
+          frame.type === "response" &&
+          frame.id === "req-run-a" &&
+          frame.response?.value?.value === "a-complete",
+      ),
+      true,
     );
 
     socket.receive({
@@ -306,22 +322,22 @@ test("cancel frames cancel active cell.run and abort active cell.frame without l
       request: { method: "cell.frame", params: { seconds: 1 } },
     });
     await flushMicrotasks();
-    assert.equal(frameSignal?.aborted, false);
-    assert.equal(typeof rejectFrame, "function");
+    assert.equal(signals.get("cell.frame:1")?.aborted, false);
     socket.receive({ type: "cancel", id: "req-frame" });
     await flushMicrotasks();
 
-    assert.equal(frameSignal?.aborted, true);
+    assert.equal(signals.get("cell.frame:1")?.aborted, true);
     assert.equal(activityLog.get()[0].status, "error");
+    assert.equal(activityLog.get()[0].response.error.code, "cancelled");
   } finally {
     bridge.dispose();
   }
 });
 
-test("unexpected WebSocket close cancels in-flight cell.run and aborts in-flight cell.frame", async () => {
+test("unexpected WebSocket close aborts every in-flight cell.run and cell.frame on that socket", async () => {
   const sockets = [];
   const activityLog = new CodeCellActivityLog({ now: () => 200 });
-  let cancelCalls = 0;
+  let runSignal = null;
   let resolveRun = null;
   let frameSignal = null;
   let resolveFrame = null;
@@ -336,13 +352,10 @@ test("unexpected WebSocket close cancels in-flight cell.run and aborts in-flight
       sockets.push(socket);
       return socket;
     },
-    cancelCodeCell: () => {
-      cancelCalls += 1;
-      resolveRun?.({ ok: true, value: { ok: true, value: "after-disconnect" }, revisions: null });
-    },
     getApi: () => ({
       handle: (request, signal) => {
         if (request.method === "cell.run") {
+          runSignal = signal;
           return new Promise((resolve) => {
             resolveRun = resolve;
           });
@@ -378,10 +391,11 @@ test("unexpected WebSocket close cancels in-flight cell.run and aborts in-flight
     await flushMicrotasks();
 
     socket.close();
+    resolveRun?.({ ok: true, value: { ok: true, value: "after-disconnect" }, revisions: null });
     resolveFrame?.({ ok: true, value: { dataUrl: "data:image/png;base64,AAAA" }, revisions: null });
     await flushMicrotasks();
 
-    assert.equal(cancelCalls, 1);
+    assert.equal(runSignal?.aborted, true);
     assert.equal(frameSignal?.aborted, true);
     const entries = activityLog.get();
     assert.equal(entries.length, 2);

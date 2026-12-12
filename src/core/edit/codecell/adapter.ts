@@ -1,9 +1,9 @@
 /**
  * Adapts the mounted editor's code-cell runtime to the local HTTP bridge.
  *
- * The bridge accepts only the Code Cell methods (`cell.guide`, `cell.run`,
- * `cell.frame`, and `cell.frameData`). Chart reads, transaction writes, and
- * capability checks stay inside the sandbox facade owned by `core/codecell/`.
+ * The bridge accepts only the Code Cell methods (`cell.guide`, `cell.run`, and
+ * `cell.frame`). Chart reads, transaction writes, and capability checks stay
+ * inside the sandbox facade owned by `core/codecell/`.
  */
 import type { DocumentRevisions } from "../../contracts/revisions.ts";
 import { revisionConflicts } from "../../contracts/revisions.ts";
@@ -30,7 +30,7 @@ export interface CodeCellDocumentState {
 
 /** The mounted one-shot runner supplied by the active editor. */
 export interface CodeCellHost {
-  run(request: CodeCellRequest): Promise<CodeCellResult>;
+  run(request: CodeCellRequest, signal?: AbortSignal): Promise<CodeCellResult>;
 }
 
 export interface CodeCellAdapterOptions {
@@ -41,8 +41,6 @@ export interface CodeCellAdapterOptions {
   readonly code?: CodeCellHost;
   /** Present while the mounted editor can render chart frames. */
   readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
-  /** Present while the mounted editor can sample structured chart frame data. */
-  readonly frameData?: (request: unknown, signal?: AbortSignal) => Promise<unknown>;
   /** Rechecks the user's code-execution consent for direct frame requests. */
   readonly enabled?: () => boolean;
 }
@@ -153,21 +151,6 @@ const CELL_RUN_TRANSPORT_CODES: Partial<Record<CodeCellErrorCode, string>> = Obj
   too_large: "too_large",
 });
 
-/** Error codes preserved verbatim when a `cell.frameData` callback rejects. */
-const FRAME_DATA_ERROR_CODES = new Set([
-  "disabled",
-  "invalid_request",
-  "stale_read",
-  "busy",
-  "cancelled",
-  "too_large",
-  "unavailable",
-  "runtime",
-  "not_found",
-  "timeout",
-  "failed",
-]);
-
 /** Whether a rejection represents an abort from any realm or structured object. */
 function isAbortError(error: unknown): boolean {
   return (
@@ -199,17 +182,6 @@ function safeRevisions(
   }
 }
 
-/** Map a thrown frame-data error onto a Code Cell transport error code. */
-function frameDataErrorCode(error: unknown): string {
-  if (isRecord(error) && typeof error.code === "string" && FRAME_DATA_ERROR_CODES.has(error.code)) {
-    return error.code;
-  }
-  if (error instanceof RangeError || (isRecord(error) && error.name === "RangeError")) {
-    return "invalid_request";
-  }
-  return "runtime";
-}
-
 /** Build a failed response with the current editor revisions. */
 function failure(
   code: string,
@@ -228,14 +200,18 @@ function failure(
   });
 }
 
-/** Run one cell after checking its optimistic-concurrency pin. */
+/** Run one cell after checking its optimistic-concurrency pin and abort state. */
 async function runCell(
   options: CodeCellAdapterOptions,
   params: CodeCellRunParams,
   current: CodeCellRevisions,
+  signal?: AbortSignal,
 ): Promise<CodeCellResponse<CodeCellResult>> {
   if (!options.code) {
     return failure("disabled", current, "Code execution is unavailable");
+  }
+  if (signal?.aborted) {
+    return failure("cancelled", current, "Code cell was cancelled");
   }
   const conflicts = revisionConflicts(params.expected, current);
   if (conflicts.length) {
@@ -246,27 +222,32 @@ async function runCell(
     });
   }
   try {
-    const result = await options.code.run({
-      source: params.source,
-      profile: params.profile ?? "write",
-      ...(params.args !== undefined ? { args: params.args } : {}),
-      ...(params.expected !== undefined ? { expected: params.expected } : {}),
-      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-    });
-    const after = revisionsFrom(options.state());
+    const result = await options.code.run(
+      {
+        source: params.source,
+        profile: params.profile ?? "write",
+        ...(params.args !== undefined ? { args: params.args } : {}),
+        ...(params.expected !== undefined ? { expected: params.expected } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      },
+      signal,
+    );
+    const after = safeRevisions(options, current);
     if (result.error) {
       const code = CELL_RUN_TRANSPORT_CODES[result.error.code];
       if (code) {
         return failure(code, after, result.error.message, result);
       }
+    } else if (signal?.aborted) {
+      return failure("cancelled", after, "Code cell was cancelled");
     }
     return Object.freeze({ ok: true, value: result, revisions: after });
   } catch (error) {
-    return failure(
-      "failed",
-      revisionsFrom(options.state()),
-      error instanceof Error ? error.message : String(error),
-    );
+    const after = safeRevisions(options, current);
+    if (signal?.aborted || isAbortError(error)) {
+      return failure("cancelled", after, errorMessage(error, "Code cell was cancelled"));
+    }
+    return failure("failed", after, errorMessage(error));
   }
 }
 
@@ -317,67 +298,18 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       }
       try {
         const frame = await options.frame(spec, signal);
+        const after = safeRevisions(options, current);
         return Object.freeze({
           ok: true,
           value: Object.freeze(frame),
-          revisions: current,
-        });
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-          return failure(
-            "cancelled",
-            current,
-            error instanceof Error ? error.message : "Frame capture was cancelled",
-          );
-        }
-        return failure("runtime", current, error instanceof Error ? error.message : String(error));
-      }
-    }
-    if (request.method === "cell.frameData") {
-      if (options.enabled && !options.enabled()) {
-        return failure("disabled", current, "Code execution is unavailable");
-      }
-      if (options.hasDocument && !options.hasDocument()) {
-        return failure("unavailable", current, "No chart document is open");
-      }
-      if (!options.frameData) {
-        return failure("unavailable", current, "Frame data sampling is unavailable");
-      }
-      if (request.params !== undefined && !isRecord(request.params)) {
-        return failure("invalid_request", current, "Frame data request must be an object");
-      }
-      if (signal?.aborted) {
-        return failure("cancelled", current, "Frame data request was cancelled");
-      }
-      const params = request.params === undefined ? {} : request.params;
-      try {
-        const data = await options.frameData(params, signal);
-        const after = safeRevisions(options, current);
-        if (signal?.aborted) {
-          return failure("cancelled", after, "Frame data request was cancelled");
-        }
-        if (options.hasDocument && !options.hasDocument()) {
-          return failure("unavailable", after, "No chart document is open");
-        }
-        if (!isRecord(data)) {
-          return failure("runtime", after, "Frame data sampler returned an invalid payload");
-        }
-        return Object.freeze({
-          ok: true,
-          value: Object.freeze({ ...data }),
           revisions: after,
         });
       } catch (error) {
         const after = safeRevisions(options, current);
         if (signal?.aborted || isAbortError(error)) {
-          return failure(
-            "cancelled",
-            after,
-            errorMessage(error, "Frame data request was cancelled"),
-          );
+          return failure("cancelled", after, errorMessage(error, "Frame capture was cancelled"));
         }
-        const details = isRecord(error) && "details" in error ? error.details : undefined;
-        return failure(frameDataErrorCode(error), after, errorMessage(error), details);
+        return failure("runtime", after, errorMessage(error));
       }
     }
     if (request.method !== "cell.run") {
@@ -394,7 +326,7 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
     if (!params) {
       return failure("invalid_request", current, "cell.run parameters are invalid");
     }
-    return runCell(options, params, current);
+    return runCell(options, params, current, signal);
   };
 
   return Object.freeze({ handle });

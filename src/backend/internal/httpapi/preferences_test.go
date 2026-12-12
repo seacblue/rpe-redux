@@ -300,19 +300,25 @@ func TestDestructiveRoutesRequireInternalWriteToken(t *testing.T) {
 		body   string
 	}{
 		{http.MethodPost, "/api/shutdown", ""},
+		{http.MethodPost, "/api/projects", `{"name":"unauth","chart":{"META":{},"judgeLineList":[]}}`},
 		{http.MethodPatch, "/api/projects/" + project.ID, `{"name":"x"}`},
 		{http.MethodDelete, "/api/projects/" + project.ID, ""},
+		{http.MethodPost, "/api/projects/" + project.ID + "/duplicate", `{"name":"copy"}`},
 		{http.MethodPost, "/api/projects/" + project.ID + "/commit", `{"chart":{"META":{},"judgeLineList":[]}}`},
 		{http.MethodPost, "/api/projects/" + project.ID + "/commit/begin", `{}`},
 		{http.MethodPut, "/api/projects/" + project.ID + "/commit/missing/chart", `{}`},
 		{http.MethodPost, "/api/projects/" + project.ID + "/commit/missing/finish", ""},
 		{http.MethodPost, "/api/projects/" + project.ID + "/assets?name=a.bin", "abc"},
+		{http.MethodPost, "/api/projects/" + project.ID + "/revisions", `{"chart":{"META":{},"judgeLineList":[]},"label":"r2"}`},
 		{http.MethodDelete, "/api/revisions/" + rev.ID, ""},
+		{http.MethodPost, "/api/projects/" + project.ID + "/snapshots", `{"chart":{"META":{},"judgeLineList":[]}}`},
 		{http.MethodDelete, "/api/snapshots/" + snap.ID, ""},
 		{http.MethodPost, "/api/snapshots/" + snap.ID + "/restore", ""},
+		{http.MethodPost, "/api/occupancy/acquire", `{"documentKey":"doc","instanceId":"inst"}`},
 		{http.MethodPost, "/api/occupancy/clear-backend", `{"documentKey":"doc"}`},
 		{http.MethodPost, "/api/instances/clear", `{"id":"inst"}`},
 		{http.MethodPost, "/api/intake/classify", `{"paths":[]}`},
+		{http.MethodPost, "/api/maintenance/checkpoint", ""},
 	}
 
 	for _, route := range routes {
@@ -357,7 +363,7 @@ func TestDestructiveRoutesRequireInternalWriteToken(t *testing.T) {
 	backupServer := httptest.NewServer(NewBackupHandler(backupSvc))
 	defer backupServer.Close()
 
-	for _, path := range []string{"/restore", "/compact"} {
+	for _, path := range []string{"/snapshots", "/restore", "/compact"} {
 		req, err := http.NewRequest(http.MethodPost, backupServer.URL+path, strings.NewReader(`{}`))
 		if err != nil {
 			t.Fatal(err)

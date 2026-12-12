@@ -8,12 +8,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -184,22 +187,6 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 						},
 					},
 				})
-			case "cell.frameData":
-				params, _ := inner["params"].(map[string]any)
-				bridge.sendJSON(t, map[string]any{
-					"type": "response",
-					"id":   msg["id"],
-					"response": map[string]any{
-						"ok": true,
-						"value": map[string]any{
-							"chartFingerprint": "chart-mcp",
-							"echoParams":       params,
-							"frames": []any{
-								map[string]any{"seconds": 2.0, "lines": []any{}, "notes": []any{}},
-							},
-						},
-					},
-				})
 			}
 		}
 	}()
@@ -233,9 +220,13 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatal("redux://status did not observe bridge hello metadata")
 	}
 
-	// 6. resources/templates/list and resources/read across all URIs.
+	// 6. resources/list and resources/templates/list conform strictly to 2025-03-26 (no 2025-06-18 title).
+	_, resListBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":31,"method":"resources/list"}`)
+	if strings.Contains(string(resListBody), `"title"`) {
+		t.Fatalf("resources/list leaked 2025-06-18 title field: %s", resListBody)
+	}
 	_, tplBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}`)
-	if !strings.Contains(string(tplBody), "redux://guide/{section}") {
+	if !strings.Contains(string(tplBody), "redux://guide/{section}") || strings.Contains(string(tplBody), `"title"`) {
 		t.Fatalf("templates = %s", tplBody)
 	}
 	for _, uri := range []string{"redux://status", "redux://instances", "redux://guide", "redux://guide/index", "redux://guide/http-access"} {
@@ -250,9 +241,13 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatalf("missing guide section = %s, want -32002", missBody)
 	}
 
-	// 7. tools/list contains all 6 built-in tools + custom_echo, with preview_frame_data schema.
+	// 7. tools/list contains the 5 built-in tools + custom_echo (no preview_frame_data),
+	//    and every property defines an explicit type or anyOf JSON Schema.
 	_, listBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":6,"method":"tools/list"}`)
-	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "preview_frame_data", "custom_echo"} {
+	if strings.Contains(string(listBody), `"preview_frame_data"`) {
+		t.Fatalf("tools/list unexpectedly advertises preview_frame_data: %s", listBody)
+	}
+	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "custom_echo"} {
 		if !strings.Contains(string(listBody), `"`+toolName+`"`) {
 			t.Fatalf("tools/list missing %q: %s", toolName, listBody)
 		}
@@ -265,46 +260,37 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	if err := json.Unmarshal(listBody, &listRPC); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	var frameDataTool *MCPTool
-	for i := range listRPC.Result.Tools {
-		if listRPC.Result.Tools[i].Name == "preview_frame_data" {
-			frameDataTool = &listRPC.Result.Tools[i]
-			break
-		}
-	}
-	if frameDataTool == nil {
-		t.Fatal("preview_frame_data missing from parsed tools/list")
-	}
-	props, _ := frameDataTool.InputSchema["properties"].(map[string]any)
-	for _, argName := range []string{
-		"seconds", "beat", "fromSeconds", "toSeconds", "fromBeat", "toBeat",
-		"fps", "stepSeconds", "stepBeats", "maxFrames", "visibleOnly",
-		"lineIndices", "lineIds", "include", "previewId", "instanceId",
-	} {
-		if _, ok := props[argName]; !ok {
-			t.Fatalf("preview_frame_data schema missing property %q: %#v", argName, props)
-		}
-	}
-	includeSchema, _ := props["include"].(map[string]any)
-	includeItems, _ := includeSchema["items"].(map[string]any)
-	includeEnum, _ := includeItems["enum"].([]any)
-	wantInclude := []string{"lines", "notes", "events", "timing"}
-	if len(includeEnum) != len(wantInclude) {
-		t.Fatalf("preview_frame_data include enum = %#v, want %v", includeEnum, wantInclude)
-	}
-	for i, want := range wantInclude {
-		if includeEnum[i] != want {
-			t.Fatalf("preview_frame_data include enum[%d] = %#v, want %q", i, includeEnum[i], want)
+	for _, tool := range listRPC.Result.Tools {
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		for propName, rawProp := range props {
+			propSchema, _ := rawProp.(map[string]any)
+			_, hasType := propSchema["type"]
+			_, hasAnyOf := propSchema["anyOf"]
+			if !hasType && !hasAnyOf {
+				t.Fatalf("tool %q property %q lacks explicit type/anyOf: %#v", tool.Name, propName, propSchema)
+			}
 		}
 	}
 
-	// 8. tools/call for built-in tools & custom tool.
+	// 8. tools/call for built-in tools & custom tool (no 2025-06-18 structuredContent).
 	_, statusToolBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"codecell_status","arguments":{}}}`)
-	if !strings.Contains(string(statusToolBody), `"mcp-win"`) {
+	var statusToolRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(statusToolBody, &statusToolRPC); err != nil {
+		t.Fatalf("decode codecell_status: %v: %s", err, statusToolBody)
+	}
+	if len(statusToolRPC.Result.Content) != 1 || !strings.Contains(statusToolRPC.Result.Content[0].Text, `"mcp-win"`) || strings.Contains(string(statusToolBody), `"structuredContent"`) {
 		t.Fatalf("codecell_status = %s", statusToolBody)
 	}
 	_, instToolBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"codecell_instances","arguments":{}}}`)
-	if !strings.Contains(string(instToolBody), `"activeInstanceId"`) {
+	var instToolRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(instToolBody, &instToolRPC); err != nil {
+		t.Fatalf("decode codecell_instances: %v: %s", err, instToolBody)
+	}
+	if len(instToolRPC.Result.Content) != 1 || !strings.Contains(instToolRPC.Result.Content[0].Text, `"activeInstanceId"`) || strings.Contains(string(instToolBody), `"structuredContent"`) {
 		t.Fatalf("codecell_instances = %s", instToolBody)
 	}
 	_, guideToolBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"codecell_guide","arguments":{"section":"result-envelope"}}}`)
@@ -312,7 +298,7 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatalf("codecell_guide = %s", guideToolBody)
 	}
 	_, runToolBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"return 42;","instanceId":"mcp-win"}}}`)
-	if !strings.Contains(string(runToolBody), `return 42;`) {
+	if !strings.Contains(string(runToolBody), `return 42;`) || strings.Contains(string(runToolBody), `"structuredContent"`) {
 		t.Fatalf("codecell_run = %s", runToolBody)
 	}
 	_, customBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"custom_echo","arguments":{"msg":"hi"}}}`)
@@ -320,8 +306,11 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatalf("custom_echo = %s", customBody)
 	}
 
-	// 9. preview_frame returns image block + text metadata block without dataUrl.
+	// 9. preview_frame returns image block + text metadata block without dataUrl or structuredContent.
 	_, frameBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"preview_frame","arguments":{"seconds":2}}}`)
+	if strings.Contains(string(frameBody), `"structuredContent"`) {
+		t.Fatalf("preview_frame leaked structuredContent: %s", frameBody)
+	}
 	var frameRPC struct {
 		Result MCPToolResult `json:"result"`
 	}
@@ -336,52 +325,6 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	}
 	if frameRPC.Result.Content[1].Type != "text" || !strings.Contains(frameRPC.Result.Content[1].Text, `"chart-mcp"`) || strings.Contains(frameRPC.Result.Content[1].Text, "dataUrl") {
 		t.Fatalf("preview_frame text metadata block = %#v", frameRPC.Result.Content[1])
-	}
-
-	// 9b. preview_frame_data strips instanceId and returns structured JSON text content + structuredContent.
-	_, frameDataBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":1,"toSeconds":3,"fps":10,"visibleOnly":true,"lineIndices":[0,1],"include":["lines","notes","events","timing"],"previewId":"pv-1","instanceId":"mcp-win"}}}`)
-	var frameDataRPC struct {
-		Result MCPToolResult `json:"result"`
-	}
-	if err := json.Unmarshal(frameDataBody, &frameDataRPC); err != nil {
-		t.Fatalf("decode preview_frame_data: %v: %s", err, frameDataBody)
-	}
-	if frameDataRPC.Result.IsError || len(frameDataRPC.Result.Content) != 1 || frameDataRPC.Result.Content[0].Type != "text" {
-		t.Fatalf("preview_frame_data result = %#v", frameDataRPC.Result)
-	}
-	var parsedFrameData map[string]any
-	if err := json.Unmarshal([]byte(frameDataRPC.Result.Content[0].Text), &parsedFrameData); err != nil {
-		t.Fatalf("preview_frame_data text is not valid JSON: %v: %s", err, frameDataRPC.Result.Content[0].Text)
-	}
-	if parsedFrameData["chartFingerprint"] != "chart-mcp" {
-		t.Fatalf("preview_frame_data parsed = %#v", parsedFrameData)
-	}
-	echoParams, _ := parsedFrameData["echoParams"].(map[string]any)
-	if _, leaked := echoParams["instanceId"]; leaked {
-		t.Fatalf("preview_frame_data leaked instanceId into cell.frameData: %#v", echoParams)
-	}
-	if echoParams["previewId"] != "pv-1" || echoParams["fps"] != float64(10) {
-		t.Fatalf("preview_frame_data forwarded params = %#v", echoParams)
-	}
-	structured, _ := frameDataRPC.Result.StructuredContent.(map[string]any)
-	if structured["chartFingerprint"] != "chart-mcp" {
-		t.Fatalf("preview_frame_data structuredContent = %#v", frameDataRPC.Result.StructuredContent)
-	}
-
-	// 9c. preview_frame_data accepts omitted arguments and forwards an empty object.
-	_, emptyArgsBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"preview_frame_data"}}`)
-	var emptyArgsRPC struct {
-		Result MCPToolResult `json:"result"`
-	}
-	if err := json.Unmarshal(emptyArgsBody, &emptyArgsRPC); err != nil {
-		t.Fatalf("decode omitted-args preview_frame_data: %v: %s", err, emptyArgsBody)
-	}
-	if emptyArgsRPC.Result.IsError {
-		t.Fatalf("omitted-args preview_frame_data failed: %#v", emptyArgsRPC.Result)
-	}
-	emptyStructured, _ := emptyArgsRPC.Result.StructuredContent.(map[string]any)
-	if emptyEcho, ok := emptyStructured["echoParams"].(map[string]any); !ok || len(emptyEcho) != 0 {
-		t.Fatalf("omitted-args echoParams = %#v, want empty object", emptyStructured["echoParams"])
 	}
 
 	// 10. DELETE /mcp returns 204 No Content.
@@ -432,90 +375,125 @@ func TestMCPCancelledNotificationPropagatesCancelFrameToBridge(t *testing.T) {
 	}
 }
 
-func TestMCPPreviewFrameDataErrorsAndCancellation(t *testing.T) {
-	_, ts := startTestCellServer(t)
-	bridge := dialBridge(t, ts.URL, "mcp-fd-win", true)
+func TestMCPCancelIsSessionScopedAndSessionlessInflightKeysDoNotCollide(t *testing.T) {
+	srv, ts := startTestCellServer(t)
+	bridge := dialBridge(t, ts.URL, "mcp-iso-win", true)
 
-	initResp, _ := postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
-	sessionID := initResp.Header.Get(mcpSessionHeader)
-
-	// 1. Non-string instanceId returns isError=true invalid_request without touching bridge.
-	_, badInstBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1,"instanceId":123}}}`)
-	var badInstRPC struct {
-		Result MCPToolResult `json:"result"`
-	}
-	if err := json.Unmarshal(badInstBody, &badInstRPC); err != nil {
-		t.Fatal(err)
-	}
-	if !badInstRPC.Result.IsError || !strings.Contains(badInstRPC.Result.Content[0].Text, `"invalid_request"`) {
-		t.Fatalf("bad instanceId result = %#v", badInstRPC.Result)
+	initA, _ := postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	sessionA := initA.Header.Get(mcpSessionHeader)
+	initB, _ := postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	sessionB := initB.Header.Get(mcpSessionHeader)
+	if sessionA == "" || sessionB == "" || sessionA == sessionB {
+		t.Fatalf("expected distinct session IDs, got %q and %q", sessionA, sessionB)
 	}
 
-	// 2. Bridge error returns isError=true with error code preserved.
+	// Start request id=1 on session A.
+	callADone := make(chan []byte, 1)
 	go func() {
-		req := bridge.readJSON(t, 2*time.Second)
-		bridge.sendJSON(t, map[string]any{
-			"type": "response",
-			"id":   req["id"],
-			"response": map[string]any{
-				"ok":    false,
-				"error": map[string]any{"code": "unavailable", "message": "No chart document is open"},
-			},
-		})
+		_, body := postMCP(t, ts.URL, sessionA, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"a()"}}}`)
+		callADone <- body
 	}()
-	_, errBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}`)
-	var errRPC struct {
-		Result MCPToolResult `json:"result"`
-	}
-	if err := json.Unmarshal(errBody, &errRPC); err != nil {
-		t.Fatal(err)
-	}
-	if !errRPC.Result.IsError || !strings.Contains(errRPC.Result.Content[0].Text, `"unavailable"`) {
-		t.Fatalf("bridge error result = %#v", errRPC.Result)
+	reqA := bridge.readJSON(t, 2*time.Second)
+
+	// Session B cancelling id=1 and a sessionless cancel of id=1 must NOT cancel session A.
+	postMCP(t, ts.URL, sessionB, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`)
+	postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`)
+
+	select {
+	case body := <-callADone:
+		t.Fatalf("session A request was killed by another session's cancel: %s", body)
+	case <-time.After(120 * time.Millisecond):
 	}
 
-	// 3. Invalid nil value from bridge returns isError=true runtime.
-	go func() {
-		req := bridge.readJSON(t, 2*time.Second)
-		bridge.sendJSON(t, map[string]any{
-			"type":     "response",
-			"id":       req["id"],
-			"response": map[string]any{"ok": true, "value": nil},
-		})
-	}()
-	_, nilBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}`)
-	var nilRPC struct {
-		Result MCPToolResult `json:"result"`
-	}
-	if err := json.Unmarshal(nilBody, &nilRPC); err != nil {
-		t.Fatal(err)
-	}
-	if !nilRPC.Result.IsError || !strings.Contains(nilRPC.Result.Content[0].Text, `"runtime"`) {
-		t.Fatalf("nil value result = %#v", nilRPC.Result)
+	// Session A can still finish cleanly.
+	bridge.sendJSON(t, map[string]any{
+		"type":     "response",
+		"id":       reqA["id"],
+		"response": map[string]any{"ok": true, "value": map[string]any{"ok": true, "value": "a-survived"}},
+	})
+	bodyA := <-callADone
+	if !strings.Contains(string(bodyA), "a-survived") {
+		t.Fatalf("session A result = %s", bodyA)
 	}
 
-	// 4. notifications/cancelled aborts in-flight preview_frame_data and sends cancel frame to bridge.
-	callDone := make(chan []byte, 1)
-	go func() {
-		_, body := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":"fd-slow","method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":0,"toSeconds":30,"fps":60}}}`)
-		callDone <- body
-	}()
-	reqFrame := bridge.readJSON(t, 2*time.Second)
-	inner, _ := reqFrame["request"].(map[string]any)
-	if inner["method"] != "cell.frameData" {
-		t.Fatalf("forwarded method = %#v, want cell.frameData", inner["method"])
+	// Two concurrent sessionless calls sharing id=1 must receive unique inflight keys
+	// so neither overwrites nor prematurely removes the other's tracking entry.
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel1()
+	defer cancel2()
+	cleanup1 := srv.trackMCPInflight("", json.RawMessage("1"), cancel1)
+	cleanup2 := srv.trackMCPInflight("", json.RawMessage("1"), cancel2)
+
+	srv.mcpMu.Lock()
+	inflightCount := len(srv.mcpInflight)
+	srv.mcpMu.Unlock()
+	if inflightCount != 2 {
+		t.Fatalf("sessionless inflight count = %d, want 2", inflightCount)
 	}
-	cancelResp, _ := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"fd-slow"}}`)
-	if cancelResp.StatusCode != http.StatusAccepted {
-		t.Fatalf("cancel notification status = %d, want 202", cancelResp.StatusCode)
+
+	cleanup1()
+	srv.mcpMu.Lock()
+	afterFirst := len(srv.mcpInflight)
+	srv.mcpMu.Unlock()
+	if afterFirst != 1 {
+		t.Fatalf("inflight count after first cleanup = %d, want 1", afterFirst)
 	}
-	cancelFrame := bridge.readJSON(t, 2*time.Second)
-	if cancelFrame["type"] != "cancel" || cancelFrame["id"] != reqFrame["id"] {
-		t.Fatalf("cancel frame = %#v, want cancel for id %v", cancelFrame, reqFrame["id"])
+
+	// CloseAll cancels the remaining sessionless call cleanly.
+	srv.cancelAllMCPInflight()
+	if ctx1.Err() != nil {
+		t.Fatal("cleaned-up request 1 should not have been cancelled")
 	}
-	callBody := <-callDone
-	if !strings.Contains(string(callBody), `"error"`) {
-		t.Fatalf("cancelled preview_frame_data response = %s", callBody)
+	if ctx2.Err() == nil {
+		t.Fatal("remaining sessionless request 2 was not cancelled by cancelAllMCPInflight")
+	}
+	cleanup2()
+}
+
+func TestMCPSessionTTLEvictionMaxCapacityAndBatchLimit(t *testing.T) {
+	srv, ts := startTestCellServer(t)
+
+	current := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	srv.mcpMu.Lock()
+	srv.nowFunc = func() time.Time { return current }
+	srv.mcpSessionTTL = 10 * time.Second
+	srv.mcpMaxSessions = 3
+	srv.mcpMu.Unlock()
+
+	// Create 4 sessions -> capacity cap evicts the oldest so at most 3 remain.
+	var ids []string
+	for i := 0; i < 4; i++ {
+		current = current.Add(1 * time.Second)
+		resp, _ := postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+		ids = append(ids, resp.Header.Get(mcpSessionHeader))
+	}
+	srv.mcpMu.Lock()
+	count := len(srv.mcpSessions)
+	_, firstPresent := srv.mcpSessions[ids[0]]
+	srv.mcpMu.Unlock()
+	if count != 3 || firstPresent {
+		t.Fatalf("after capacity cap: count=%d firstPresent=%v, want 3 and false", count, firstPresent)
+	}
+
+	// Advance past TTL and send a request -> expired idle sessions are pruned.
+	current = current.Add(30 * time.Second)
+	postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	srv.mcpMu.Lock()
+	remaining := len(srv.mcpSessions)
+	srv.mcpMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expired sessions remaining = %d, want 0", remaining)
+	}
+
+	// Oversized JSON-RPC batch (> mcpMaxBatchSize) is rejected with 400 invalid_request.
+	items := make([]string, mcpMaxBatchSize+1)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping"}`, i+1)
+	}
+	batchResp, batchBody := postMCP(t, ts.URL, "", "["+strings.Join(items, ",")+"]")
+	if batchResp.StatusCode != http.StatusBadRequest || !strings.Contains(string(batchBody), `-32600`) {
+		t.Fatalf("oversized batch = %d %s, want 400 -32600", batchResp.StatusCode, batchBody)
 	}
 }
 
@@ -695,9 +673,8 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 	_, ts := startTestCellServer(t)
 	bridge := dialBridge(t, ts.URL, "stdio-big-win", true)
 
-	// 1. A 2.5 MiB frame-data payload expands to >5 MiB in the MCP JSON-RPC envelope
-	//    (text + structuredContent) and must round-trip cleanly without 4 MiB truncation.
-	largeBlob := strings.Repeat("A", 2_500_000)
+	// 1. A >4 MiB codecell_run response round-trips cleanly without 4 MiB truncation.
+	largeBlob := strings.Repeat("A", 4_500_000)
 	go func() {
 		req := bridge.readJSON(t, 3*time.Second)
 		bridge.sendJSON(t, map[string]any{
@@ -706,8 +683,9 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 			"response": map[string]any{
 				"ok": true,
 				"value": map[string]any{
-					"chartFingerprint": "fp-large",
-					"blob":             largeBlob,
+					"ok":    true,
+					"value": map[string]any{"blob": largeBlob},
+					"logs":  []any{},
 				},
 			},
 		})
@@ -715,7 +693,7 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 
 	var largeOut bytes.Buffer
 	largeInput := strings.NewReader(
-		`{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":0,"toSeconds":30,"fps":60}}}` + "\n",
+		`{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"return big;"}}}` + "\n",
 	)
 	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
 		MCPURL: ts.URL + "/mcp",
@@ -735,10 +713,11 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 	if largeResp.ID != 101 || largeResp.Result.IsError {
 		t.Fatalf("unexpected large response: id=%d isError=%v", largeResp.ID, largeResp.Result.IsError)
 	}
-	var parsedVal map[string]any
-	if err := json.Unmarshal([]byte(largeResp.Result.Content[0].Text), &parsedVal); err != nil {
+	var parsedEnvelope map[string]any
+	if err := json.Unmarshal([]byte(largeResp.Result.Content[0].Text), &parsedEnvelope); err != nil {
 		t.Fatalf("large response text is not valid JSON: %v", err)
 	}
+	parsedVal, _ := parsedEnvelope["value"].(map[string]any)
 	if parsedVal["blob"] != largeBlob {
 		t.Fatalf("large response blob length = %d, want %d", len(stringField(parsedVal, "blob")), len(largeBlob))
 	}
@@ -751,14 +730,14 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 			"id":   req["id"],
 			"response": map[string]any{
 				"ok":    true,
-				"value": map[string]any{"blob": strings.Repeat("B", 4096)},
+				"value": map[string]any{"ok": true, "value": map[string]any{"blob": strings.Repeat("B", 4096)}, "logs": []any{}},
 			},
 		})
 	}()
 
 	var capOut bytes.Buffer
 	capInput := strings.NewReader(
-		`{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}` + "\n",
+		`{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"return medium;"}}}` + "\n",
 	)
 	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
 		MCPURL:           ts.URL + "/mcp",
@@ -779,6 +758,113 @@ func TestMCPStdioHandlesResponsesAbove4MiBAndRejectsOversizedCleanly(t *testing.
 	}
 	if !strings.Contains(capResp.Error.Message, "exceeded 512 bytes") {
 		t.Fatalf("oversized stdio error message = %q", capResp.Error.Message)
+	}
+}
+
+func TestMCPStdioExitsOnContextCancelCapsLineAndConcurrencyAndDoesNotRetryNonIdempotentRun(t *testing.T) {
+	// 1. Context cancellation exits promptly even when stdin stays open and blocked.
+	stdinR, stdinW := io.Pipe()
+	defer stdinW.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- RunMCPStdio(ctx, MCPStdioConfig{MCPURL: "http://127.0.0.1:1/mcp"}, stdinR, io.Discard)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("RunMCPStdio cancel returned error: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("RunMCPStdio hung on blocked stdin after context cancellation")
+	}
+
+	// 2. Oversized stdin line returns -32600 without aborting subsequent valid requests.
+	_, ts := startTestCellServer(t)
+	var lineOut bytes.Buffer
+	lineInput := strings.NewReader(
+		strings.Repeat("x", 200) + "\n" +
+			`{"jsonrpc":"2.0","id":7,"method":"ping"}` + "\n",
+	)
+	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
+		MCPURL:       ts.URL + "/mcp",
+		MaxLineBytes: 128,
+	}, lineInput, &lineOut); err != nil {
+		t.Fatalf("RunMCPStdio MaxLineBytes error: %v", err)
+	}
+	outLines := strings.Split(strings.TrimSpace(lineOut.String()), "\n")
+	if len(outLines) != 2 {
+		t.Fatalf("expected 2 output lines, got %d: %q", len(outLines), lineOut.String())
+	}
+	if !strings.Contains(outLines[0], `-32600`) || !strings.Contains(outLines[0], "exceeded 128 bytes") {
+		t.Fatalf("oversized line output = %q", outLines[0])
+	}
+	if !strings.Contains(outLines[1], `"id":7`) || !strings.Contains(outLines[1], `"result":{}`) {
+		t.Fatalf("following ping output = %q", outLines[1])
+	}
+
+	// 3. Concurrency limit caps active in-flight HTTP calls while allowing notifications/cancelled through.
+	bridge := dialBridge(t, ts.URL, "stdio-cap-win", true)
+	capInR, capInW := io.Pipe()
+	capOutR, capOutW := io.Pipe()
+	capDone := make(chan error, 1)
+	go func() {
+		capDone <- RunMCPStdio(context.Background(), MCPStdioConfig{
+			MCPURL:        ts.URL + "/mcp",
+			MaxConcurrent: 1,
+		}, capInR, capOutW)
+		_ = capOutW.Close()
+	}()
+	capReader := bufio.NewReader(capOutR)
+	_, _ = io.WriteString(capInW, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n")
+	if _, err := capReader.ReadBytes('\n'); err != nil {
+		t.Fatal(err)
+	}
+	// Occupy the single worker slot with a slow call, then cancel it while queue is full.
+	_, _ = io.WriteString(capInW, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"slow()"}}}`+"\n")
+	slowReq := bridge.readJSON(t, 2*time.Second)
+	_, _ = io.WriteString(capInW, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}`+"\n")
+	cancelFrame := bridge.readJSON(t, 2*time.Second)
+	if cancelFrame["type"] != "cancel" || cancelFrame["id"] != slowReq["id"] {
+		t.Fatalf("expected cancel frame while worker pool full, got %#v", cancelFrame)
+	}
+	if _, err := capReader.ReadBytes('\n'); err != nil {
+		t.Fatal(err)
+	}
+	_ = capInW.Close()
+	if err := <-capDone; err != nil {
+		t.Fatalf("bounded concurrency stdio returned error: %v", err)
+	}
+
+	// 4. Mid-flight disconnect on a transmitted non-idempotent codecell_run must NOT retry.
+	var runAttempts int32
+	dropServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&runAttempts, 1)
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			http.Error(w, "no hijack", http.StatusInternalServerError)
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer dropServer.Close()
+
+	var noRetryOut bytes.Buffer
+	if err := RunMCPStdio(context.Background(), MCPStdioConfig{
+		MCPURL: dropServer.URL + "/mcp",
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":55,"method":"tools/call","params":{"name":"codecell_run","arguments":{"source":"mutate()"}}}`+"\n"), &noRetryOut); err != nil {
+		t.Fatalf("no-retry stdio error: %v", err)
+	}
+	if got := atomic.LoadInt32(&runAttempts); got != 1 {
+		t.Fatalf("transmitted codecell_run attempts = %d, want 1 (must not blindly retry)", got)
+	}
+	if !strings.Contains(noRetryOut.String(), `"id":55`) || !strings.Contains(noRetryOut.String(), `-32000`) {
+		t.Fatalf("no-retry output = %q", noRetryOut.String())
 	}
 }
 

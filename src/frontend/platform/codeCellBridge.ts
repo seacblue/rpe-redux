@@ -10,7 +10,6 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { codeExecutionEnabled } from "../../core/codecell/enabled.ts";
-import { codeCellRuntime } from "../../core/codecell/runtime.ts";
 import { codeCellActivity, type CodeCellActivityLog } from "../../core/edit/codecell/activity.ts";
 import { getCodeCellApi, type MountedCodeCellApi } from "../../core/edit/codecell/api.ts";
 import {
@@ -80,7 +79,6 @@ export interface CodeCellBridgeDeps {
   readonly createWebSocket?: (url: string, protocols: readonly string[]) => CodeCellBridgeSocket;
   readonly getApi?: () => MountedCodeCellApi | null;
   readonly getGuide?: () => string;
-  readonly cancelCodeCell?: () => void;
   readonly activityLog?: Pick<CodeCellActivityLog, "begin">;
   readonly initialState?: CodeCellBridgeStateUpdate;
   readonly isFocused?: () => boolean;
@@ -228,7 +226,6 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
     ((url: string, protocols: readonly string[]) => new WebSocket(url, [...protocols]));
   const getApi = deps.getApi ?? getCodeCellApi;
   const getGuide = deps.getGuide ?? getCodeCellGuide;
-  const cancelCodeCell = deps.cancelCodeCell ?? (() => codeCellRuntime.cancel());
   const activityLog = deps.activityLog ?? codeCellActivity;
   const initialRetryMs = Math.max(1, deps.initialRetryMs ?? INITIAL_RECONNECT_MS);
   const maxRetryMs = Math.max(initialRetryMs, deps.maxRetryMs ?? MAX_RECONNECT_MS);
@@ -323,19 +320,12 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
 
   /** Cancel every in-flight request that belongs to a closed socket. */
   const cancelSocketRequests = (target: CodeCellBridgeSocket): void => {
-    let cancelCell = false;
     for (const entry of inFlight.values()) {
       if (entry.socket !== target) {
         continue;
       }
       entry.disconnected = true;
       entry.abortController.abort();
-      if (entry.method === "cell.run") {
-        cancelCell = true;
-      }
-    }
-    if (cancelCell) {
-      cancelCodeCell();
     }
   };
 
@@ -370,14 +360,11 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
     }
     if (message.type === "cancel" && typeof message.id === "string") {
       const entry = inFlight.get(message.id);
-      if (!entry) {
+      if (!entry || entry.socket !== current) {
         return;
       }
       entry.cancelled = true;
       entry.abortController.abort();
-      if (entry.method === "cell.run") {
-        cancelCodeCell();
-      }
       return;
     }
     if (message.type !== "request" || typeof message.id !== "string") {
@@ -420,10 +407,11 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
         }
       }
     } catch (error) {
+      const aborted = entry.cancelled || (error instanceof Error && error.name === "AbortError");
       response = {
         ok: false,
         error: {
-          code: "failed",
+          code: aborted ? "cancelled" : "failed",
           message: error instanceof Error ? error.message : String(error),
         },
         revisions: null,

@@ -36,11 +36,13 @@ groups are:
   editor leases. `/api/health` includes `aiPort` alongside `collabPort` and `db`.
 - Loopback requests enforce a loopback `Host` header allowlist (`localhost`,
   `127.0.0.1`, `[::1]`) to block DNS rebinding.
-- Destructive and privileged write/delete routes on the main port (`DELETE`
-  projects/revisions/snapshots, `PATCH` projects, `commit` / streamed commit,
-  snapshot restore, backup restore/compact, occupancy force-clear, intake
-  classification, `POST /api/shutdown`, and `PUT /api/preferences`) require the
-  per-process internal token from `preferences-endpoint.json` via
+- Mutating and privileged routes on the main port (`POST`/`PATCH`/`DELETE`
+  projects, project duplication, `commit` / streamed commit, asset staging,
+  revision and snapshot creation/deletion/restore, library backup
+  snapshots/restore/compact, document occupancy acquire/clear, instance lock
+  clear, intake classification, `POST /api/maintenance/checkpoint`,
+  `POST /api/shutdown`, and `PUT /api/preferences`) require the per-process
+  internal write token from `preferences-endpoint.json` via
   `X-Redux-Preference-Token` or `Authorization: Bearer` (query-string tokens are
   rejected; local development origins remain allowed only when `--dev` is set).
 - `/api/intake/classify` for the bounded drop inspection that tells the frontend
@@ -87,15 +89,13 @@ the main port for backward compatibility) exposes:
   introspection.
 - `GET /api/cell/guide` (optional `?section=index|<slug>` and `?instanceId=...`)
   for full or section-scoped developer documentation.
-- `POST /api/cell/run`, `POST /api/cell/frame`, and `POST /api/cell/frame-data`
-  (optional `instanceId`) for one-shot sandbox execution, offscreen frame
-  capture, and structured chart frame-data sampling.
+- `POST /api/cell/run` and `POST /api/cell/frame` (optional `instanceId`) for
+  one-shot sandbox execution and offscreen preview frame capture.
 - `POST /mcp` (and `DELETE /mcp`) on the AI listener for the zero-dependency
   MCP `2025-03-26` Streamable HTTP server exposing `redux://status`,
   `redux://instances`, `redux://guide`, `redux://guide/index`,
   `redux://guide/{section}`, and built-in tools (`codecell_status`,
-  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`,
-  `preview_frame_data`).
+  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`).
 - `redux-service --mcp-stdio` for transparent stdio-to-HTTP MCP bridging using
   `runtime-endpoints.json` written atomically beside the database.
 

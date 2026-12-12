@@ -76,7 +76,10 @@ func EnsureEndpoint(dbPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(filepath.Dir(absolute), endpointFileName)
+	directory := filepath.Dir(absolute)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return "", err
+	}
 	payload, err := json.Marshal(Endpoint{
 		Version:     EndpointVersion,
 		Token:       token,
@@ -86,9 +89,34 @@ func EnsureEndpoint(dbPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, append(payload, '\n'), 0o600); err != nil {
+	payload = append(payload, '\n')
+	tmp, err := os.CreateTemp(directory, ".preferences-endpoint-*.tmp")
+	if err != nil {
 		return "", err
 	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	path := filepath.Join(directory, endpointFileName)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return "", err
+	}
+	cleanupTmp = false
 	// Enforce the mode when the file already existed with broader permissions.
 	_ = os.Chmod(path, 0o600)
 	return path, nil

@@ -170,8 +170,6 @@ type DocumentPreviewResources = Pick<
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
-  /** Samples structured chart frame data for the Code Cell frame-data route when attached. */
-  readonly captureFrameData?: (request: unknown, signal?: AbortSignal) => Promise<unknown>;
 };
 
 type DocumentTimelineResources = Pick<
@@ -282,7 +280,7 @@ export function createDocumentRuntime(options: {
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
   let documentCaptureController = new AbortController();
-  /** Aborts any in-flight frame or frame-data capture tied to the outgoing document. */
+  /** Aborts any in-flight frame capture tied to the outgoing document. */
   const abortDocumentCaptures = (): void => {
     documentCaptureController.abort();
     documentCaptureController = new AbortController();
@@ -313,27 +311,17 @@ export function createDocumentRuntime(options: {
       documentSignal.removeEventListener("abort", abort);
     }
   };
-  const captureFrameData = options.resources.preview.captureFrameData;
   const codeCellAdapter = createCodeCellAdapter({
     state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
     hasDocument: options.hasDocument,
     code: {
-      run: (request) => codeCellRuntime.run(request),
+      run: (request, signal) => codeCellRuntime.run(request, signal),
     },
     frame: (request, signal) =>
       runDocumentCapture(
         (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
         signal,
       ),
-    ...(captureFrameData
-      ? {
-          frameData: (request, signal) =>
-            runDocumentCapture(
-              (combinedSignal) => captureFrameData(request, combinedSignal),
-              signal,
-            ),
-        }
-      : {}),
     enabled: codeExecutionEnabled,
   });
   let disconnectCodeCellApi: (() => void) | null = null;

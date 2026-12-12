@@ -235,6 +235,14 @@ export class CodeCellRuntime {
     if (!run) {
       return;
     }
+    this.cancelRun(run);
+  }
+
+  /** Stop one specific run handle without affecting any other concurrent or later run. */
+  private cancelRun(run: { sandbox: ExtensionSandboxHost | null; cancelRequested: boolean }): void {
+    if (this.activeRun !== run) {
+      return;
+    }
     run.cancelRequested = true;
     try {
       run.sandbox?.dispose();
@@ -244,7 +252,7 @@ export class CodeCellRuntime {
   }
 
   /** Execute one cell; code and runtime failures resolve as a result object. */
-  async run(request: CodeCellRequest): Promise<CodeCellResult> {
+  async run(request: CodeCellRequest, signal?: AbortSignal): Promise<CodeCellResult> {
     const failure = (
       code: CodeCellErrorCode,
       message: string,
@@ -318,6 +326,15 @@ export class CodeCellRuntime {
         capabilities,
       );
     }
+    if (signal?.aborted) {
+      return failure(
+        "cancelled",
+        "Code cell was cancelled",
+        startRevisions,
+        startRevisions,
+        capabilities,
+      );
+    }
     if (this.active) {
       return failure(
         "busy",
@@ -361,21 +378,29 @@ export class CodeCellRuntime {
     let result: CodeCellResult;
     const startedAt = this.now();
     const runState = { sandbox: null as ExtensionSandboxHost | null, cancelRequested: false };
+    const onAbort = (): void => {
+      this.cancelRun(runState);
+    };
     this.active = true;
     this.activeRun = runState;
     try {
       this.publish();
+      if (signal?.aborted) {
+        this.cancelRun(runState);
+      } else {
+        signal?.addEventListener("abort", onAbort, { once: true });
+      }
       try {
         stopWatching = this.enabledWatcher(() => {
           if (!this.isEnabled()) {
-            this.cancel();
+            this.cancelRun(runState);
           }
         });
       } catch (error) {
         this.reportFailure(error, "cell.enabledWatch");
       }
       if (!this.isEnabled()) {
-        this.cancel();
+        this.cancelRun(runState);
       }
       const gated = gateExtensionApi(api, new Set(capabilities), manifest.id);
       restrictedApi = restrictCodeCellApi(gated, {
@@ -412,7 +437,7 @@ export class CodeCellRuntime {
         throw new Error("Code cell was cancelled");
       }
       if (!this.isEnabled()) {
-        this.cancel();
+        this.cancelRun(runState);
         throw new Error("Code execution is disabled");
       }
       const outcome = await (sandbox.runCell?.() ??
@@ -513,6 +538,7 @@ export class CodeCellRuntime {
         );
       }
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       try {
         stopWatching();
       } catch (error) {
