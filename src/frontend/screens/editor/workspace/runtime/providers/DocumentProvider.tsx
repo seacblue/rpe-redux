@@ -170,6 +170,8 @@ type DocumentPreviewResources = Pick<
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
+  /** Samples structured chart frame data for the Code Cell frame-data route when attached. */
+  readonly captureFrameData?: (request: unknown, signal?: AbortSignal) => Promise<unknown>;
 };
 
 type DocumentTimelineResources = Pick<
@@ -279,6 +281,7 @@ export function createDocumentRuntime(options: {
   /** Whether the open document has unsaved chart or asset changes. */
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
+  const captureFrameData = options.resources.preview.captureFrameData;
   const codeCellAdapter = createCodeCellAdapter({
     state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
     hasDocument: options.hasDocument,
@@ -286,6 +289,11 @@ export function createDocumentRuntime(options: {
       run: (request) => codeCellRuntime.run(request),
     },
     frame: (request, signal) => options.resources.preview.captureFrame(request, signal),
+    ...(captureFrameData
+      ? {
+          frameData: (request, signal) => captureFrameData(request, signal),
+        }
+      : {}),
     enabled: codeExecutionEnabled,
   });
   let disconnectCodeCellApi: (() => void) | null = null;

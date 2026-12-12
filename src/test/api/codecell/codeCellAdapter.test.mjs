@@ -222,3 +222,193 @@ test("cell.frame forwards the AbortSignal and reports aborts as cancelled", asyn
   assert.equal(response.ok, false);
   assert.equal(response.error.code, "cancelled");
 });
+
+test("cell.frameData forwards params and AbortSignal and freezes object values", async () => {
+  const controller = new AbortController();
+  let seenParams = null;
+  let seenSignal = null;
+  const adapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    enabled: () => true,
+    frameData: async (params, signal) => {
+      seenParams = params;
+      seenSignal = signal;
+      return {
+        chartFingerprint: "chart-1",
+        frames: [{ seconds: 1.5, lines: [], notes: [] }],
+      };
+    },
+  });
+
+  const payload = { fromSeconds: 1, toSeconds: 2, fps: 10, include: ["lines", "notes"] };
+  const response = await adapter.handle(
+    { method: "cell.frameData", params: payload },
+    controller.signal,
+  );
+  assert.equal(response.ok, true);
+  assert.deepEqual(seenParams, payload);
+  assert.equal(seenSignal, controller.signal);
+  assert.deepEqual(response.value, {
+    chartFingerprint: "chart-1",
+    frames: [{ seconds: 1.5, lines: [], notes: [] }],
+  });
+  assert.deepEqual(response.revisions, revisions);
+  assert.equal(Object.isFrozen(response.value), true);
+});
+
+test("cell.frameData enforces consent, hasDocument, callback availability, and object params", async () => {
+  let calls = 0;
+  const callback = async (params) => {
+    calls += 1;
+    return { echo: params };
+  };
+
+  const disabledAdapter = createCodeCellAdapter({
+    state,
+    enabled: () => false,
+    hasDocument: () => true,
+    frameData: callback,
+  });
+  const disabledRes = await disabledAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(disabledRes.ok, false);
+  assert.equal(disabledRes.error.code, "disabled");
+  assert.equal(calls, 0);
+
+  const noDocAdapter = createCodeCellAdapter({
+    state,
+    enabled: () => true,
+    hasDocument: () => false,
+    frameData: callback,
+  });
+  const noDocRes = await noDocAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(noDocRes.ok, false);
+  assert.equal(noDocRes.error.code, "unavailable");
+  assert.equal(noDocRes.error.message, "No chart document is open");
+  assert.equal(calls, 0);
+
+  const unattachedAdapter = createCodeCellAdapter({
+    state,
+    enabled: () => true,
+    hasDocument: () => true,
+  });
+  const unattachedRes = await unattachedAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(unattachedRes.ok, false);
+  assert.equal(unattachedRes.error.code, "unavailable");
+  assert.equal(unattachedRes.error.message, "Frame data sampling is unavailable");
+
+  const validAdapter = createCodeCellAdapter({
+    state,
+    enabled: () => true,
+    hasDocument: () => true,
+    frameData: callback,
+  });
+  for (const invalidParams of [null, "bad", 123, []]) {
+    const badRes = await validAdapter.handle({
+      method: "cell.frameData",
+      params: invalidParams,
+    });
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.error.code, "invalid_request");
+  }
+  assert.equal(calls, 0);
+
+  const defaultParamsRes = await validAdapter.handle({ method: "cell.frameData" });
+  assert.equal(defaultParamsRes.ok, true);
+  assert.deepEqual(defaultParamsRes.value, { echo: {} });
+  assert.equal(calls, 1);
+});
+
+test("cell.frameData maps AbortError, RangeError, typed error codes, and runtime failures", async () => {
+  const controller = new AbortController();
+  const abortAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async (_params, signal) => {
+      assert.equal(signal, controller.signal);
+      const error = new Error("Frame data aborted");
+      error.name = "AbortError";
+      throw error;
+    },
+  });
+  controller.abort();
+  const abortRes = await abortAdapter.handle(
+    { method: "cell.frameData", params: { seconds: 1 } },
+    controller.signal,
+  );
+  assert.equal(abortRes.ok, false);
+  assert.equal(abortRes.error.code, "cancelled");
+
+  const rangeAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      throw new RangeError("maxFrames must be positive");
+    },
+  });
+  const rangeRes = await rangeAdapter.handle({
+    method: "cell.frameData",
+    params: { maxFrames: 0 },
+  });
+  assert.equal(rangeRes.ok, false);
+  assert.equal(rangeRes.error.code, "invalid_request");
+  assert.match(rangeRes.error.message, /maxFrames/);
+
+  const typedAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      const error = new Error("Preview session not found");
+      error.code = "not_found";
+      error.details = { previewId: "pv-missing" };
+      throw error;
+    },
+  });
+  const typedRes = await typedAdapter.handle({
+    method: "cell.frameData",
+    params: { previewId: "pv-missing" },
+  });
+  assert.equal(typedRes.ok, false);
+  assert.equal(typedRes.error.code, "not_found");
+  assert.deepEqual(typedRes.error.details, { previewId: "pv-missing" });
+
+  const runtimeAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      throw new Error("unexpected sampling failure");
+    },
+  });
+  const runtimeRes = await runtimeAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(runtimeRes.ok, false);
+  assert.equal(runtimeRes.error.code, "runtime");
+  assert.match(runtimeRes.error.message, /unexpected sampling failure/);
+
+  const lateAbortController = new AbortController();
+  const lateAbortAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      lateAbortController.abort();
+      return { stale: true };
+    },
+  });
+  const lateAbortRes = await lateAbortAdapter.handle(
+    { method: "cell.frameData", params: { seconds: 1 } },
+    lateAbortController.signal,
+  );
+  assert.equal(lateAbortRes.ok, false);
+  assert.equal(lateAbortRes.error.code, "cancelled");
+});
