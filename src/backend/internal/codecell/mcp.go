@@ -363,8 +363,7 @@ func (s *Server) registerDefaultMCPTools() {
 					"description": "Fixed sampling step in seconds for range queries.",
 				},
 				"stepBeats": map[string]any{
-					"type":        "number",
-					"description": "Fixed sampling step in beats for range queries.",
+					"description": "Fixed sampling step in beats as a beat triple [measure, numerator, denominator] or positive number.",
 				},
 				"maxFrames": map[string]any{
 					"type":        "integer",
