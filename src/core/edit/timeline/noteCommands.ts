@@ -7,8 +7,10 @@
  */
 import { t } from "../../../i18n/index.ts";
 import { countScoringNotes, createNote } from "../../global/chart/chart.ts";
+import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import type { JudgeLineNote } from "../../global/chart/chart.ts";
+import { macroNoteMatcher, type MacroNotePatch } from "../session/macroPayload.ts";
 import {
   beatValue,
   fromNumber,
@@ -189,6 +191,13 @@ export function deleteNotesAtTarget(
     (count, index) => count + (line.notes?.[index]?.type === 2 ? 0 : 1),
     0,
   );
+  const removedIds = indices
+    .map((index) => line.notes?.[index]?.id)
+    .filter((id): id is ChartObjectId => isChartObjectId(id));
+  const removedTargets = indices.flatMap((index) => {
+    const candidate = line.notes?.[index];
+    return candidate ? [macroNoteMatcher(candidate, index)] : [];
+  });
   session.selection.clear();
   session.commitChart(
     t("editor.session.deleteNotes"),
@@ -205,7 +214,15 @@ export function deleteNotesAtTarget(
       ],
     },
     beforeSelection,
-    {},
+    {
+      affectedObjectIds: removedIds,
+      macro: {
+        kind: "notes.delete",
+        lineIndex: target.lineIndex,
+        targets: removedTargets,
+        scope: "explicit",
+      },
+    },
     { normalized: true },
   );
   return { status: "committed", value: indices.length };
@@ -253,6 +270,19 @@ export function updateNotesAtTarget(
     const after = notes[index];
     return delta + (after?.type === 2 ? 0 : 1) - (before?.type === 2 ? 0 : 1);
   }, 0);
+  const updatedIds = indices
+    .map((index) => line.notes?.[index]?.id)
+    .filter((id): id is ChartObjectId => isChartObjectId(id));
+  const updatedTargets = indices.flatMap((index) => {
+    const candidate = line.notes?.[index];
+    return candidate ? [macroNoteMatcher(candidate, index)] : [];
+  });
+  const macroPatch: MacroNotePatch = {
+    ...(payload.nextType !== undefined ? { type: payload.nextType } : {}),
+    ...(payload.positionX !== undefined ? { positionX: payload.positionX } : {}),
+    ...(payload.startBeat !== undefined ? { startTime: toBeat(payload.startBeat) } : {}),
+    ...(payload.endBeat !== undefined ? { endTime: toBeat(payload.endBeat) } : {}),
+  };
   session.commitChart(
     t("editor.session.updateNotes"),
     {
@@ -264,7 +294,20 @@ export function updateNotesAtTarget(
       ],
     },
     beforeSelection,
-    {},
+    {
+      affectedObjectIds: updatedIds,
+      ...(Object.keys(macroPatch).length > 0
+        ? {
+            macro: {
+              kind: "notes.update",
+              lineIndex: target.lineIndex,
+              patch: macroPatch,
+              targets: updatedTargets,
+              scope: "explicit",
+            },
+          }
+        : {}),
+    },
     { normalized: true },
   );
   return { status: "committed", value: indices.length };

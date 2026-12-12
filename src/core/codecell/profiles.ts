@@ -18,6 +18,12 @@ export interface CodeCellProfileDefinition {
   readonly capabilities: readonly ExtensionCapability[];
 }
 
+/** Options controlling optional high-risk capability grants for one cell profile. */
+export interface CodeCellCapabilityOptions {
+  /** Include `assets.write` on the `write` profile only when the user enables it. */
+  readonly allowAssetMutation?: boolean;
+}
+
 /** The read handles granted to the `read` profile. */
 const READ_CAPABILITIES: readonly ExtensionCapability[] = Object.freeze([
   "document.read",
@@ -25,13 +31,19 @@ const READ_CAPABILITIES: readonly ExtensionCapability[] = Object.freeze([
   "selection.read",
   "hitTest.read",
   "preview.read",
+  "playback.read",
 ]);
 
-/** The `write` profile keeps reads and adds atomic chart transactions. */
+/** The default `write` profile keeps reads and adds atomic chart transactions without asset mutation. */
 const WRITE_CAPABILITIES: readonly ExtensionCapability[] = Object.freeze([
   ...READ_CAPABILITIES,
   "chart.write",
   "library.read",
+]);
+
+/** The `write` profile with library asset mutation explicitly enabled by the user. */
+const WRITE_ASSET_CAPABILITIES: readonly ExtensionCapability[] = Object.freeze([
+  ...WRITE_CAPABILITIES,
   "assets.write",
 ]);
 
@@ -47,7 +59,13 @@ export function isCodeCellProfile(value: unknown): value is CodeCellProfile {
   return value === "read" || value === "write";
 }
 
-/** The exact capabilities granted to one profile. */
-export function codeCellCapabilities(profile: CodeCellProfile): readonly ExtensionCapability[] {
-  return CODE_CELL_PROFILES[profile].capabilities;
+/** The exact capabilities granted to one profile under the active high-risk switches. */
+export function codeCellCapabilities(
+  profile: CodeCellProfile,
+  options: CodeCellCapabilityOptions = {},
+): readonly ExtensionCapability[] {
+  if (profile === "read") {
+    return READ_CAPABILITIES;
+  }
+  return options.allowAssetMutation === true ? WRITE_ASSET_CAPABILITIES : WRITE_CAPABILITIES;
 }

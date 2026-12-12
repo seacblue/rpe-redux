@@ -2,7 +2,7 @@
 
 The Go sidecar provides the desktop app with a loopback-first HTTP API backed by
 SQLite. It owns the chart library, immutable revisions, content-addressed assets,
-and durable preferences. The native Tauri host handles file import and export;
+declarative workbench scripts, and durable preferences. The native Tauri host handles file import and export;
 a normal save commits the chart and its changed asset blobs here. The service
 entry point is `src/backend/cmd/redux-service/`; domain packages live under
 `src/backend/internal/`, and the HTTP route table is
@@ -33,7 +33,19 @@ use JSON, and failures use `{ "error": { "code", "message" } }`. The main route
 groups are:
 
 - `/api/health`, `/api/instances/*`, and `/api/occupancy/*` for service and
-  editor leases.
+  editor leases. `/api/health` includes `aiPort` alongside `collabPort` and `db`.
+- Loopback requests enforce a loopback `Host` header allowlist (`localhost`,
+  `127.0.0.1`, `[::1]`) to block DNS rebinding.
+- Mutating and privileged routes on the main port (`POST`/`PATCH`/`DELETE`
+  projects, project duplication, `commit` / streamed commit, asset staging,
+  revision and snapshot creation/deletion/restore, library backup
+  snapshots/restore/compact, `PUT`/`DELETE /api/workbench-scripts/{id}`,
+  `POST /api/workbench-scripts/import`, document occupancy acquire/clear,
+  instance lock clear, intake classification, `POST /api/maintenance/checkpoint`,
+  `POST /api/shutdown`, and `PUT /api/preferences`) require the per-process
+  internal write token from `preferences-endpoint.json` via
+  `X-Redux-Preference-Token` or `Authorization: Bearer` (query-string tokens are
+  rejected; local development origins remain allowed only when `--dev` is set).
 - `/api/intake/classify` for the bounded drop inspection that tells the frontend
   whether a local path is an RPE/PEC/official chart, an Extension package, or a
   Phira note-skin package.
@@ -51,6 +63,22 @@ groups are:
   the database (`GET /api/preferences/endpoint` reports the path and header
   name), accepts only the known section catalog, and validates each section's
   JSON shape before replacing the document.
+- `/api/workbench-scripts` for SQLite-backed declarative workbench scripts
+  stored in the `workbench_scripts` table (schema v8): `GET /api/workbench-scripts`
+  (optional `?scope=global|project&projectId=...&limit=...&offset=...`),
+  `GET /api/workbench-scripts/{id}`, `PUT /api/workbench-scripts/{id}` (with
+  optimistic `expectedVersion` locking; `expectedVersion > 0` on a missing row
+  returns `409 version_conflict`), `DELETE /api/workbench-scripts/{id}`, and
+  `POST /api/workbench-scripts/import` (bounded transactional idempotent
+  migration skipping rows when `existingVersion >= incomingVersion`). Each
+  script stores `steps`, `parameters` (JSON array or `ExtensionParameterSchema`
+  object), `triggers` (JSON array), and `origin` (`"user"` or `"ai"`), subject
+  to per-field, per-script, batch, and total-row limits; deleting a project
+  cascades its `scope="project"` scripts. Non-mutating `GET` routes follow the
+  same loopback, Host allowlist, and CORS read policy as `/api/projects` and
+  `/api/preferences`; mutating routes require the internal write token and
+  asynchronously broadcast `workbench_scripts.changed` with bounded per-socket
+  timeouts to connected editor bridges.
 - `/api/maintenance/checkpoint` for a WAL checkpoint before native backup.
 
 Request bodies are capped at 64 MiB; a single staged asset is capped at 256 MiB.
@@ -69,15 +97,43 @@ an ephemeral port, `--collab-host 0.0.0.0` to expose rooms on a LAN, or
 `ws://`; terminate TLS at a reverse proxy outside the process. The developer-only
 standalone Node server remains available for LAN and direct-TLS tests.
 
-## Code Cells
+## Code Cells and Embedded MCP
 
-`GET /api/cell/guide` and `POST /api/cell/run` are the only AI-facing routes.
-The listener and peer must both be loopback, and browser origins are rejected.
-The private editor WebSocket is `/api/cell/bridge`; its per-process token is
-stored in `codecell-endpoint.json` beside the database and discovered through
-`GET /api/cell/endpoint`. The sidecar forwards requests to the mounted editor,
-which owns chart state and commits. Code execution is enabled separately in
-Settings, and the HTTP surface has no direct apply route.
+The AI loopback surface (`127.0.0.1:47822`, with `/api/cell/*` also mounted on
+the main port for backward compatibility) exposes:
+
+- `GET /api/cell/status` and `GET /api/cell/instances` for service/window
+  introspection.
+- `GET /api/cell/guide` (optional `?section=index|<slug>` and `?instanceId=...`)
+  for full or section-scoped developer documentation.
+- `POST /api/cell/run`, `POST /api/cell/frame`, and `POST /api/cell/frame-data`
+  (optional `instanceId`) for one-shot sandbox execution, offscreen preview
+  frame capture, and headless structured chart frame-data sampling.
+- `POST /mcp` (and `DELETE /mcp`) on the AI listener for the zero-dependency
+  MCP `2025-03-26` Streamable HTTP server exposing `redux://status`,
+  `redux://instances`, `redux://guide`, `redux://guide/index`,
+  `redux://guide/{section}`, and built-in tools (`codecell_status`,
+  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`,
+  `preview_frame_data`, `workbench_scripts_list`, `workbench_script_get`,
+  `workbench_script_compile`, `workbench_script_save`,
+  `workbench_script_preview`).
+- `redux-service --mcp-stdio` for transparent stdio-to-HTTP MCP bridging using
+  `runtime-endpoints.json` written atomically beside the database.
+
+The private multi-window editor WebSocket is `/api/cell/bridge`; its per-process
+token is stored in `codecell-endpoint.json` beside the database, discovered
+through `GET /api/cell/endpoint`, and sent via header or
+`Sec-WebSocket-Protocol` (never in the URL query string). Each window registers
+its own `instanceId`, reports focus/document state, responds to ping/pong
+heartbeats, and receives `{ "type": "cancel", "id": ... }` frames when a client
+cancels or times out. Code execution is enabled separately in Settings:
+offline and forwarded `workbench_scripts_list`, `workbench_script_get`,
+`workbench_script_compile`, and `workbench_script_preview` requests require
+`code-execution-enabled` to be `true` and `code-cell-access-mode` not `"off"`
+(allowing both `"read"` and `"write"`), while `workbench_script_save`
+additionally requires `code-cell-access-mode` to be `"write"`,
+`code-cell-allow-script-write` to be `true`, and the bridge to return both
+`authorized: true` and `canExecute: true` before persisting (`origin: "ai"`).
 
 ## Build and run
 

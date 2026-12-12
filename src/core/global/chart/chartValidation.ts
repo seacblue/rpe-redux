@@ -237,7 +237,7 @@ function assertNewLineNegativeBeats(
 }
 
 /** Whether one event endpoint follows the track's value type. */
-function validEventValue(entry: LineEventValue, type: string): boolean {
+export function validEventValue(entry: LineEventValue, type: string): boolean {
   if (type === "textEvents") {
     return typeof entry === "string";
   }
@@ -402,6 +402,31 @@ export function assertJudgeLineFields(line: JudgeLine, lineIndex: number): void 
   }
   if (line.bpmfactor !== undefined && (!Number.isFinite(line.bpmfactor) || line.bpmfactor <= 0)) {
     throw new Error(t("model.chart.bpmFactorPositive", { path }));
+  }
+  if (
+    line.zOrder !== undefined &&
+    (typeof line.zOrder !== "number" || !Number.isFinite(line.zOrder))
+  ) {
+    throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.zOrder` }));
+  }
+  if (
+    line.isCover !== undefined &&
+    (typeof line.isCover !== "number" || !Number.isFinite(line.isCover))
+  ) {
+    throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.isCover` }));
+  }
+  if (line.anchor !== undefined) {
+    if (!Array.isArray(line.anchor) || line.anchor.length !== 2) {
+      throw new Error(t("model.validation.mustBeArray", { target: `${path}.anchor` }));
+    }
+    if (
+      typeof line.anchor[0] !== "number" ||
+      !Number.isFinite(line.anchor[0]) ||
+      typeof line.anchor[1] !== "number" ||
+      !Number.isFinite(line.anchor[1])
+    ) {
+      throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.anchor` }));
+    }
   }
   if (line.notes != null && !Array.isArray(line.notes)) {
     throw new Error(t("model.validation.mustBeArray", { target: `${path}.notes` }));

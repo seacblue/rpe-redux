@@ -18,8 +18,10 @@ export type ExtensionMethodRisk = "read" | "write" | "sensitive";
 
 /** One externally callable Extension API method. */
 export interface ExtensionMethodEntry {
-  /** Capability that grants the handle (and thus the method). */
+  /** Primary capability that grants the method in catalog and consent views. */
   readonly capability: ExtensionCapability;
+  /** Complete list of capabilities checked by the host gate when invoking the method. */
+  readonly requiredCapabilities: readonly ExtensionCapability[];
   /** Facade handle name, or an empty string for a `context.*` method. */
   readonly handle: string;
   /** Method name on the handle; nested namespaces use dot-separated paths. */
@@ -102,12 +104,13 @@ type FacadeMethodPath<H extends FacadeHandle> = H extends keyof ReduxApi
   ? FunctionMethod<ReduxApi[H]> | NamespaceMethodPath<ReduxApi[H]>
   : never;
 
-/** One seed tuple: method path, capability, risk, and host-state effect. */
+/** One seed tuple: method path, capability, risk, host-state effect, and optional full capability set. */
 type MethodSeed = readonly [
   method: string,
   capability: ExtensionCapability,
   risk: ExtensionMethodRisk,
   writesHostState: boolean,
+  requiredCapabilities?: readonly ExtensionCapability[],
 ];
 
 /** The handle table is checked against the public facade types at compile time. */
@@ -117,6 +120,7 @@ type HandleSeedTable = {
     capability: ExtensionCapability,
     risk: ExtensionMethodRisk,
     writesHostState: boolean,
+    requiredCapabilities?: readonly ExtensionCapability[],
   ])[];
 };
 
@@ -135,6 +139,7 @@ const HANDLE_METHODS = {
     ["range", "chart.read", "read", false],
     ["read", "chart.read", "read", false],
     ["readAll", "chart.read", "read", false],
+    ["lineSummaries", "chart.read", "read", false],
     ["resources", "chart.read", "read", false],
     ["lines", "chart.read", "read", false],
     ["lineGroups", "chart.read", "read", false],
@@ -156,6 +161,7 @@ const HANDLE_METHODS = {
     ["history", "chart.write", "read", false],
     ["undo", "chart.write", "write", true],
     ["redo", "chart.write", "write", true],
+    ["undoSelf", "chart.write", "write", true],
   ],
   selection: [
     ["availability", "selection.read", "read", false],
@@ -182,7 +188,8 @@ const HANDLE_METHODS = {
   ],
   recipe: [
     ["availability", "chart.read", "read", false],
-    ["plan", "chart.write", "write", false],
+    ["plan", "chart.write", "write", false, ["chart.read", "selection.read", "chart.write"]],
+    ["previewFrame", "preview.read", "read", false, ["chart.read", "preview.read"]],
     ["apply", "chart.write", "write", true],
     ["cancel", "chart.write", "write", false],
   ],
@@ -381,16 +388,20 @@ const CONTEXT_METHODS = [
 
 /** Build registry entries for one handle from compact seed tuples. */
 function toEntries(handle: string, seeds: readonly MethodSeed[]): ExtensionMethodEntry[] {
-  return seeds.map(([method, capability, risk, writesHostState]) =>
-    Object.freeze({
+  return seeds.map(([method, capability, risk, writesHostState, requiredCapabilities]) => {
+    const required = requiredCapabilities?.length
+      ? Object.freeze(Array.from(new Set(requiredCapabilities)))
+      : Object.freeze([capability]);
+    return Object.freeze({
       capability,
+      requiredCapabilities: required,
       handle,
       method,
       risk,
       since: REGISTRY_SINCE,
       writesHostState,
-    }),
-  );
+    });
+  });
 }
 
 const HANDLE_ENTRIES = (Object.keys(HANDLE_METHODS) as FacadeHandle[]).flatMap((handle) =>
@@ -404,6 +415,43 @@ export const EXTENSION_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
   ...HANDLE_ENTRIES,
   ...CONTEXT_ENTRIES,
 ]);
+
+/**
+ * Extra host-inspection entries reachable only from CodeCell runs.
+ *
+ * These stay outside `EXTENSION_METHODS` and `lookupMethod` so installed
+ * Extension packages keep their narrower surface, while CodeCell mode resolves
+ * them through `lookupCellMethod` without bypassing registration checks.
+ */
+const CODE_CELL_EXTRA_SEEDS: readonly (readonly [
+  handle: string,
+  method: string,
+  capability: ExtensionCapability,
+  risk: ExtensionMethodRisk,
+  writesHostState: boolean,
+])[] = [
+  ["", "capabilities", "document.read", "read", false],
+  ["chart", "snapshot", "chart.read", "read", false],
+  ["chart", "metadata", "chart.read", "read", false],
+  ["preview", "frame", "preview.read", "read", false],
+  ["preview", "frameData", "preview.read", "read", false],
+  ["hitTest", "geometry", "preview.read", "read", false],
+];
+
+/** CodeCell-only method registrations that supplement `EXTENSION_METHODS`. */
+export const CODE_CELL_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
+  CODE_CELL_EXTRA_SEEDS.map(([handle, method, capability, risk, writesHostState]) =>
+    Object.freeze({
+      capability,
+      requiredCapabilities: Object.freeze([capability]),
+      handle,
+      method,
+      risk,
+      since: REGISTRY_SINCE,
+      writesHostState,
+    }),
+  ),
+);
 
 /** Method names that would create a universal entry point or escape the sandbox. */
 const FORBIDDEN_PATH =
@@ -421,6 +469,15 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
     if (!isExtensionCapability(entry.capability) || entry.capability === "host.patch") {
       throw new Error(`Extension method has an ungrantable capability: ${key}`);
     }
+    if (
+      !entry.requiredCapabilities.length ||
+      !entry.requiredCapabilities.includes(entry.capability) ||
+      entry.requiredCapabilities.some(
+        (capability) => !isExtensionCapability(capability) || capability === "host.patch",
+      )
+    ) {
+      throw new Error(`Extension method has invalid requiredCapabilities: ${key}`);
+    }
     if (FORBIDDEN_PATH.test(key)) {
       throw new Error(`Extension method name is forbidden: ${key}`);
     }
@@ -434,10 +491,16 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
 }
 
 assertRegistryInvariants(EXTENSION_METHODS);
+assertRegistryInvariants([...EXTENSION_METHODS, ...CODE_CELL_METHODS]);
 
 const METHOD_INDEX: ReadonlyMap<string, ExtensionMethodEntry> = new Map(
   EXTENSION_METHODS.map((entry) => [methodKey(entry.handle, entry.method), entry]),
 );
+
+const CELL_METHOD_INDEX: ReadonlyMap<string, ExtensionMethodEntry> = new Map([
+  ...METHOD_INDEX,
+  ...CODE_CELL_METHODS.map((entry) => [methodKey(entry.handle, entry.method), entry] as const),
+]);
 
 /**
  * Build the stable lookup key for one method.
@@ -452,6 +515,17 @@ export function methodKey(handle: string, method: string): string {
 /** Look up one registered method, or undefined when the host forgot to register it. */
 export function lookupMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
   return METHOD_INDEX.get(methodKey(handle, method));
+}
+
+/**
+ * Look up one method registered for CodeCell execution.
+ *
+ * Includes every package method plus the CodeCell inspection entries
+ * (`capabilities`, `chart.snapshot`, `chart.metadata`, `preview.frame`,
+ * `preview.frameData`, and `hitTest.geometry`).
+ */
+export function lookupCellMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
+  return CELL_METHOD_INDEX.get(methodKey(handle, method));
 }
 
 /** Every method granted by one capability, in registry order. */

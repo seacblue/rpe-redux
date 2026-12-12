@@ -12,6 +12,8 @@ import type {
   ExtensionScriptStep,
   StepScopeBinding,
 } from "../../../../../core/extensions/steps.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
+import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
 import type { ScriptNodeCategory } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import type { ExpressionPath as ExpressionPathModel } from "./scriptExpressionEditorModel.ts";
 import type { InsertionTarget } from "./scriptEditorModel.ts";
@@ -58,16 +60,43 @@ export type ActiveExpressionEditor = {
   readonly expressionPath: ExpressionPath;
 };
 
-/** Where a drop would land, including the semantic scope that owns the list. */
+/** Semantic entity target candidates grouped by entity family for CRUD editors. */
+export type EntityTargetCandidatesByEntity = {
+  readonly line: readonly EntityTargetCandidate[];
+  readonly note: readonly EntityTargetCandidate[];
+  readonly event: readonly EntityTargetCandidate[];
+};
+
+/** Step validation result carrying localized compiler diagnostics for the editor card. */
+export type StepValidationFeedback = {
+  readonly valid: boolean;
+  readonly diagnostics: readonly FormattedScriptDiagnostic[];
+  readonly reason?: string;
+};
+
+/** Stable step-ID anchor for resolving drops against the pre-drag tree without index drift. */
+export type DropAnchor = {
+  readonly listOwnerId: string | null;
+  readonly branch: StepPathPart["branch"];
+  readonly anchorStepId: string | null;
+  readonly position: "before" | "after" | "start" | "end";
+  readonly fallbackIndex?: number;
+};
+
+/** Where a drop would land: one list, one index, and optional stable anchor metadata. */
 export type DropTarget = {
   readonly listKey: string;
   readonly index: number;
+  readonly pathPrefix?: StepPath;
+  readonly branch?: StepPathPart["branch"];
+  readonly anchor?: DropAnchor;
+};
+
+/** A drop target with the list it resolves to. */
+export type NativeDropTarget = DropTarget & {
   readonly pathPrefix: StepPath;
   readonly branch: StepPathPart["branch"];
 };
-
-/** A drop target resolved from the native pointer geometry. */
-export type NativeDropTarget = DropTarget;
 
 /** Everything one render decided about the graph. */
 export type BlockLayout = {
@@ -75,15 +104,18 @@ export type BlockLayout = {
   readonly scopeTargetInvalidIds: ReadonlySet<string>;
   readonly scopeExpressionInvalidIds: ReadonlySet<string>;
   readonly expressionTypeInvalidIds: ReadonlySet<string>;
+  readonly diagnosticsByStepId?: ReadonlyMap<string, readonly FormattedScriptDiagnostic[]>;
   readonly activeExpressionEditor: ActiveExpressionEditor | null;
   readonly selectedIds: ReadonlySet<string>;
   readonly collapsedScopeIds: ReadonlySet<string>;
   readonly collapsedBranchIds: ReadonlySet<string>;
   readonly draggingId: string | null;
+  readonly draggingIds?: ReadonlySet<string>;
   readonly dropTarget: DropTarget | null;
   /** Dimensions reserved at the active slot while the drag preview occupies it. */
   readonly dragPlaceholderHeight: number | null;
-  readonly dragPlaceholderWidth: number | null;
+  /** Width reserved at the active slot while the drag preview occupies it. */
+  readonly dragPlaceholderWidth?: number | null;
   readonly insertionTarget?: InsertionTarget;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;

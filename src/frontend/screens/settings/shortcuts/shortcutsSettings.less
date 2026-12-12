@@ -249,3 +249,36 @@
   margin: 0;
   color: var(--danger);
 }
+
+// Standalone compact presentation used outside the settings table (such as the
+// top-right header of a script edit page): keep add/reset controls discoverable
+// without requiring a `.redux-shortcut-row` hover wrapper.
+.redux-shortcut-binding-control.is-compact {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+
+.redux-shortcut-binding-control.is-compact .redux-shortcut-add {
+  opacity: 0.7;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.redux-shortcut-binding-control.is-compact .redux-shortcut-add:hover,
+.redux-shortcut-binding-control.is-compact .redux-shortcut-add:focus-visible,
+.redux-shortcut-binding-control.is-compact .redux-shortcut-reset:hover,
+.redux-shortcut-binding-control.is-compact .redux-shortcut-reset:focus-visible {
+  opacity: 1;
+}
+
+.redux-shortcut-binding-control.is-compact .redux-shortcut-chip {
+  min-height: var(--control-height-compact);
+  margin-inline-end: 0;
+  padding: 2px var(--space-1-5);
+}
+
+.redux-shortcut-binding-control.is-compact .redux-shortcut-empty-trigger {
+  gap: var(--space-1);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+}

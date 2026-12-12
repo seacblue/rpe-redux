@@ -43,6 +43,7 @@ test("chart range reports authored content bounds in beats and seconds", () => {
     endBeat: 4,
     startSeconds: 0,
     endSeconds: 2,
+    audioDuration: null,
   });
 });
 

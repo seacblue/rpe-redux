@@ -166,6 +166,8 @@ export type ClientMessage =
       readonly lockIds?: readonly string[];
       /** The original room transaction this batch compensates. */
       readonly undoOf?: string;
+      /** Originating subsystem marker (for example `"code-cell"`) preserved for peers. */
+      readonly originKind?: string;
     }
   | { readonly type: "presence"; readonly presence: MemberPresence }
   | {
@@ -213,6 +215,8 @@ export interface EncryptedTransaction {
   /** The encrypted plaintext was gzipped before encryption. */
   readonly changesEncoding?: "gzip";
   readonly undoOf?: string;
+  /** Originating subsystem marker carried on the committed transaction. */
+  readonly originKind?: string;
   readonly fingerprint: string;
 }
 
@@ -224,6 +228,8 @@ export interface UnsentChange {
   readonly affectedObjectIds: readonly string[];
   readonly undoOf?: string;
   readonly lockIds?: readonly string[];
+  /** Originating subsystem marker retained across retries. */
+  readonly originKind?: string;
   /** Server or transport explanation shown beside the retry action. */
   readonly message: string;
   readonly code: string;
@@ -305,6 +311,8 @@ export type ServerMessage =
       /** Set when `changes` is a base64 gzip JSON payload. */
       readonly changesEncoding?: "gzip";
       readonly undoOf?: string;
+      /** Originating subsystem marker echoed from the submitting client. */
+      readonly originKind?: string;
       readonly fingerprint: string;
     }
   | {

@@ -8,6 +8,7 @@
  */
 import { EXTENDED_TYPES } from "../global/chart/chart.ts";
 import type { ChartObjectId } from "../global/chart/identity.ts";
+import { codeCellAllowLineDeletion } from "../codecell/enabled.ts";
 import type { EditingFeature } from "../settings/editingFeatureKeys.ts";
 import { aiEditingFeatureStates } from "../settings/editingAiAccess.ts";
 import { isRecord } from "../utils/guards.ts";
@@ -17,6 +18,37 @@ import { findEvent } from "./transaction/locations.ts";
 /** The part of a chart this policy reads: event ownership and layer. */
 export interface AiPolicyChart {
   readonly judgeLineList?: readonly unknown[];
+}
+
+/** Optional high-risk gate overrides used by `CodeCellRuntime` and tests. */
+export interface AiTransactionPolicyOptions {
+  /** Pre-captured per-feature AI permission map (used by isolated worker runs). */
+  readonly allowedFeatures?: Readonly<Record<EditingFeature, boolean>>;
+  /** Overrides `codeCellAllowLineDeletion()` for this policy evaluation. */
+  readonly allowLineDeletion?: boolean;
+  /**
+   * Whether `transaction.workspaceShaders` mutations are permitted. Defaults to
+   * `false` because AI code cells never hold the `"workspace.shader"` grant.
+   */
+  readonly allowWorkspaceShaders?: boolean;
+}
+
+/** Structured-cloneable AI policy snapshot that can travel into isolated script workers. */
+export interface AiTransactionPolicySnapshot {
+  readonly allowedFeatures: Readonly<Record<EditingFeature, boolean>>;
+  readonly allowLineDeletion: boolean;
+  readonly allowWorkspaceShaders: boolean;
+}
+
+/** Capture the current host AI editing policy settings as a plain cloneable snapshot. */
+export function captureAiTransactionPolicySnapshot(
+  options: AiTransactionPolicyOptions = {},
+): AiTransactionPolicySnapshot {
+  return Object.freeze({
+    allowedFeatures: Object.freeze({ ...(options.allowedFeatures ?? aiEditingFeatureStates()) }),
+    allowLineDeletion: options.allowLineDeletion ?? codeCellAllowLineDeletion(),
+    allowWorkspaceShaders: options.allowWorkspaceShaders ?? false,
+  });
 }
 
 /** Chart fields gated by the note property switches. */
@@ -40,7 +72,25 @@ const EVENT_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.fr
   easingRight: "easingRange",
   bezier: "bezier",
   bezierPoints: "bezier",
+  font: "extendedEvents",
 });
+
+/** Sub-event tracks carried on a noise block area. */
+const BLOCK_AREA_EVENT_TRACKS = Object.freeze([
+  "moveXEvents",
+  "moveYEvents",
+  "rotateEvents",
+  "scaleXEvents",
+  "scaleYEvents",
+] as const);
+
+/** Sub-operations accepted under `transaction.workspaceShaders`. */
+const WORKSPACE_SHADER_OPERATIONS = Object.freeze([
+  "register",
+  "enable",
+  "disable",
+  "unregister",
+] as const);
 
 /** Judge-line fields gated by the line property switches. */
 const LINE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
@@ -155,6 +205,99 @@ function policyUnavailable(path?: string): TransactionIssue {
   });
 }
 
+/** Check event-shaped payload fields plus nested shader `vars` event tracks. */
+function checkShaderPayload(
+  payload: unknown,
+  path: string,
+  allowed: Readonly<Record<EditingFeature, boolean>>,
+  issues: TransactionIssue[],
+): void {
+  if (!isRecord(payload)) {
+    return;
+  }
+  checkFields(payload, EVENT_FIELD_FEATURES, path, allowed, issues);
+  if (!isRecord(payload.vars)) {
+    return;
+  }
+  for (const [varName, value] of Object.entries(payload.vars)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    for (const [index, entry] of value.entries()) {
+      checkFields(
+        entry,
+        EVENT_FIELD_FEATURES,
+        `${path}.vars.${varName}[${index}]`,
+        allowed,
+        issues,
+      );
+    }
+  }
+}
+
+/** Check sub-event tracks embedded inside one noise block area insert or patch. */
+function checkBlockAreaPayload(
+  payload: unknown,
+  path: string,
+  allowed: Readonly<Record<EditingFeature, boolean>>,
+  issues: TransactionIssue[],
+): void {
+  if (!isRecord(payload)) {
+    return;
+  }
+  for (const track of BLOCK_AREA_EVENT_TRACKS) {
+    const list = payload[track];
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    for (const [index, entry] of list.entries()) {
+      checkFields(entry, EVENT_FIELD_FEATURES, `${path}.${track}[${index}]`, allowed, issues);
+    }
+  }
+}
+
+/** Check a root collection gated behind `extendedEvents`, plus optional payload rules. */
+function checkRootExtendedCollection(
+  raw: unknown,
+  collectionPath: string,
+  insertField: string,
+  allowed: Readonly<Record<EditingFeature, boolean>>,
+  issues: TransactionIssue[],
+  checkPayload?: (
+    payload: unknown,
+    path: string,
+    states: Readonly<Record<EditingFeature, boolean>>,
+    out: TransactionIssue[],
+  ) => void,
+): void {
+  if (!isRecord(raw)) {
+    return;
+  }
+  for (const [index, entry] of operations(raw.insert).entries()) {
+    const path = `${collectionPath}.insert[${index}]`;
+    if (!allowed.extendedEvents) {
+      issues.push(restricted(path));
+    }
+    if (checkPayload && isRecord(entry)) {
+      checkPayload(entry[insertField], `${path}.${insertField}`, allowed, issues);
+    }
+  }
+  for (const [index, entry] of operations(raw.update).entries()) {
+    const path = `${collectionPath}.update[${index}]`;
+    if (!allowed.extendedEvents) {
+      issues.push(restricted(path));
+    }
+    if (checkPayload && isRecord(entry)) {
+      checkPayload(entry.patch, `${path}.patch`, allowed, issues);
+    }
+  }
+  for (const index of operations(raw.delete).keys()) {
+    if (!allowed.extendedEvents) {
+      issues.push(restricted(`${collectionPath}.delete[${index}]`));
+    }
+  }
+}
+
 /**
  * Collect every AI permission issue in one transaction request.
  *
@@ -166,14 +309,20 @@ function policyUnavailable(path?: string): TransactionIssue {
 export function aiTransactionIssues(
   request: unknown,
   chart: AiPolicyChart | null | undefined,
+  options: AiTransactionPolicyOptions = {},
 ): readonly TransactionIssue[] {
   if (!isRecord(request)) {
     return Object.freeze([]);
   }
-  const allowed = aiEditingFeatureStates();
+  const allowed = options.allowedFeatures ?? aiEditingFeatureStates();
+  const allowLineDeletion = options.allowLineDeletion ?? codeCellAllowLineDeletion();
+  const allowWorkspaceShaders = options.allowWorkspaceShaders ?? false;
   const issues: TransactionIssue[] = [];
 
   if (isRecord(request.lines)) {
+    if (operations(request.lines.delete).length > 0 && !allowLineDeletion) {
+      issues.push(restricted("lines.delete"));
+    }
     for (const [index, entry] of operations(request.lines.insert).entries()) {
       if (isRecord(entry)) {
         checkFields(
@@ -221,6 +370,17 @@ export function aiTransactionIssues(
         );
       }
     }
+    for (const [index, entry] of operations(request.notes.move).entries()) {
+      if (isRecord(entry)) {
+        checkFields(
+          entry.patch,
+          NOTE_FIELD_FEATURES,
+          `notes.move[${index}].patch`,
+          allowed,
+          issues,
+        );
+      }
+    }
   }
 
   if (isRecord(request.events)) {
@@ -240,8 +400,59 @@ export function aiTransactionIssues(
       checkExistingEvent(chart, entry.id, `${path}.id`, allowed, issues);
       checkFields(entry.patch, EVENT_FIELD_FEATURES, `${path}.patch`, allowed, issues);
     }
+    for (const [index, entry] of operations(request.events.move).entries()) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      const path = `events.move[${index}]`;
+      checkExistingEvent(chart, entry.id, `${path}.id`, allowed, issues);
+      checkInsertedEvent(entry, path, allowed, issues);
+      checkFields(entry.patch, EVENT_FIELD_FEATURES, `${path}.patch`, allowed, issues);
+    }
     for (const [index, id] of operations(request.events.delete).entries()) {
       checkExistingEvent(chart, id, `events.delete[${index}]`, allowed, issues);
+    }
+  }
+
+  for (const [index, entry] of operations(request.curveNotes).entries()) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    checkFields(entry, NOTE_FIELD_FEATURES, `curveNotes[${index}]`, allowed, issues);
+    checkFields(entry.note, NOTE_FIELD_FEATURES, `curveNotes[${index}].note`, allowed, issues);
+  }
+
+  checkRootExtendedCollection(
+    request.shaderEvents,
+    "shaderEvents",
+    "event",
+    allowed,
+    issues,
+    checkShaderPayload,
+  );
+  checkRootExtendedCollection(
+    request.effects,
+    "effects",
+    "effect",
+    allowed,
+    issues,
+    checkShaderPayload,
+  );
+  checkRootExtendedCollection(
+    request.blockAreas,
+    "blockAreas",
+    "area",
+    allowed,
+    issues,
+    checkBlockAreaPayload,
+  );
+  checkRootExtendedCollection(request.markers, "markers", "marker", allowed, issues);
+
+  if (!allowWorkspaceShaders && isRecord(request.workspaceShaders)) {
+    for (const op of WORKSPACE_SHADER_OPERATIONS) {
+      if (operations(request.workspaceShaders[op]).length > 0) {
+        issues.push(restricted(`workspaceShaders.${op}`));
+      }
     }
   }
 

@@ -38,7 +38,18 @@ export interface EntityIdType {
 }
 
 /** The compiler's context and schema namespaces. Entity records are not values. */
-export type ObjectName = "selection" | "chart" | "lines" | "notes" | "events" | "metadata";
+export type ObjectName =
+  | "selection"
+  | "chart"
+  | "lines"
+  | "notes"
+  | "events"
+  | "metadata"
+  | "bpm"
+  | "controlPoint"
+  | "marker"
+  | "shaderEffect"
+  | "trigger";
 
 /** One object type: a chart context, a chart object, or a chart record. */
 export interface ObjectType {

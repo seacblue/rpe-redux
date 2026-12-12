@@ -135,3 +135,66 @@ test("a chart revision change rebuilds and disposes the old renderer", async () 
     fixture.capture.dispose();
   }
 });
+
+test("an aborted signal rejects before queueing and interrupts renderer preparation", async () => {
+  let prepareSignal = null;
+  let disposedCount = 0;
+  let createCount = 0;
+  const capture = new PreviewFrameCapture({
+    preview: fakePreview(),
+    skin: fakeSkin(),
+    images: { generation: 0 },
+    chart: () => chart(),
+    tempo: () => ({
+      seconds: (beat) => (Array.isArray(beat) ? beat[0] + beat[1] / beat[2] : beat) * 0.5,
+      beat: (seconds) => seconds * 2,
+    }),
+    duration: () => 120,
+    createRenderer: () => {
+      createCount += 1;
+      return {
+        prepare(signal) {
+          prepareSignal = signal;
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => {
+                const error = new Error("aborted prepare");
+                error.name = "AbortError";
+                reject(error);
+              },
+              { once: true },
+            );
+          });
+        },
+        frameDataUrl: () => "data:image/png;base64,AAAA",
+        dispose() {
+          disposedCount += 1;
+        },
+      };
+    },
+  });
+  try {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      capture.capture(normalizePreviewFrameRequest({ seconds: 1 }), preAborted.signal),
+      { name: "AbortError" },
+    );
+    assert.equal(createCount, 0);
+
+    const activeController = new AbortController();
+    const pending = capture.capture(
+      normalizePreviewFrameRequest({ seconds: 1 }),
+      activeController.signal,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(prepareSignal?.aborted, false);
+    activeController.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.equal(prepareSignal?.aborted, true);
+    assert.equal(disposedCount, 1);
+  } finally {
+    capture.dispose();
+  }
+});

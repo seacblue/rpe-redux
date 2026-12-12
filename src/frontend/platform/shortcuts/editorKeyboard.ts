@@ -17,18 +17,17 @@ import type { Shortcut } from "../../../core/shortcuts/types.ts";
 import { matches, released, shortcutKey } from "../../../core/shortcuts/keyMatching.ts";
 import {
   clearShortcutKeys,
+  heldShortcutKeys,
   pressShortcutKey,
   releaseShortcutKey,
 } from "../../../core/shortcuts/inputKeys.ts";
-import {
-  advancePrefixSequence,
-  createPrefixSequenceState,
-  type PrefixSequenceModifier,
-  type PrefixSequenceState,
-  type PrefixSequenceSubmission,
-  type PrefixSequenceTokenReader,
+import type {
+  PrefixSequenceModifier,
+  PrefixSequenceSubmission,
+  PrefixSequenceTokenReader,
 } from "../../../core/shortcuts/prefixSequence.ts";
 import { normalizeShortcutKey } from "../../../core/shortcuts/keys.ts";
+import { createEditorScriptGestureBridge } from "../extensionShortcutBridge.ts";
 import { isWindowBlur, releaseShortcutFocus } from "./focus.ts";
 import {
   fixedCancelAction,
@@ -118,7 +117,8 @@ function configuredPrefix(id: string): PrefixSequenceModifier | null {
 
 /** Registers the one keyboard dispatcher and its pointer/wheel canvas routing. */
 export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDependencies): void {
-  let prefixSequenceState: PrefixSequenceState = createPrefixSequenceState();
+  const gestureBridge = createEditorScriptGestureBridge();
+  deps.scope.add(() => gestureBridge.cancel());
   const keyboardDeps: EditorKeyboardActionDependencies = {
     ...deps,
     timeline: {
@@ -203,7 +203,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         // The recorder and urgent dialogs own their input; a key they capture
         // must not leak into the next chord the editor sees.
         clearShortcutKeys();
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
         return;
       }
       trackInputDown(event);
@@ -212,8 +212,20 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         context.modal === "none" &&
         (claimKey(event, context) || deps.claimDraftShortcut?.(event))
       ) {
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
         event.preventDefault();
+        return;
+      }
+      if (
+        context.documentOpen &&
+        !context.atHome &&
+        context.modal === "none" &&
+        !context.textEntry &&
+        context.surface === null &&
+        gestureBridge.handleEscape(event)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
         return;
       }
 
@@ -284,36 +296,36 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         scope !== "app" &&
         scope !== "instrument"
       ) {
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
         event.preventDefault();
         return;
       }
       const shortcutId = editorAction ?? registered?.id ?? "";
       if (shortcutId) {
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
       } else if (
         context.documentOpen &&
+        !context.atHome &&
         context.modal === "none" &&
         !context.textEntry &&
         context.surface === null
       ) {
-        const prefix = configuredPrefix(deps.prefixSequenceShortcut.id);
-        if (prefix) {
-          const transition = advancePrefixSequence(
-            prefixSequenceState,
-            { type: "keydown", event },
-            prefix,
-            deps.prefixSequenceShortcut.tokenOf,
-          );
-          prefixSequenceState = transition.state;
-          if (transition.handled) {
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
+        const gesture = gestureBridge.handleKeyDown(
+          event,
+          {
+            prefix: configuredPrefix(deps.prefixSequenceShortcut.id),
+            tokenOf: deps.prefixSequenceShortcut.tokenOf,
+            submit: deps.prefixSequenceShortcut.submit,
+          },
+          heldShortcutKeys(),
+        );
+        if (gesture.handled) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
         }
       } else {
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
       }
       if (shortcutId) {
         window.dispatchEvent(new Event(SHORTCUT_DISPATCHED_EVENT));
@@ -400,28 +412,23 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       const context = readShortcutContext(event.target);
       if (
         context.capturing ||
-        context.modal === "urgent" ||
         context.modal !== "none" ||
+        context.atHome ||
+        !context.documentOpen ||
         context.textEntry ||
         context.surface !== null
       ) {
-        prefixSequenceState = createPrefixSequenceState();
+        gestureBridge.cancel();
         return;
       }
-      const prefix = configuredPrefix(deps.prefixSequenceShortcut.id);
-      if (!prefix) {
-        prefixSequenceState = createPrefixSequenceState();
-        return;
-      }
-      const transition = advancePrefixSequence(
-        prefixSequenceState,
-        { type: "keyup", event },
-        prefix,
-        deps.prefixSequenceShortcut.tokenOf,
-      );
-      prefixSequenceState = transition.state;
-      if (transition.submission && transition.submission.kind !== "empty") {
-        deps.prefixSequenceShortcut.submit(transition.submission);
+      const gesture = gestureBridge.handleKeyUp(event, {
+        prefix: configuredPrefix(deps.prefixSequenceShortcut.id),
+        tokenOf: deps.prefixSequenceShortcut.tokenOf,
+        submit: deps.prefixSequenceShortcut.submit,
+      });
+      if (gesture.handled) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     },
     true,
@@ -438,7 +445,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       clearShortcutKeys();
       releaseHeldShortcuts();
       deferredZ = null;
-      prefixSequenceState = createPrefixSequenceState();
+      gestureBridge.cancel();
     },
     true,
   );
@@ -449,6 +456,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       if (document.visibilityState === "hidden") {
         deferredZ = null;
         clearShortcutKeys();
+        gestureBridge.cancel();
       }
     },
     true,
@@ -461,6 +469,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
     "pointerdown",
     (event) => {
       deferredZ = null;
+      gestureBridge.cancelSequencesOnly();
       const context = readShortcutContext(event.target);
       if (context.capturing || context.modal === "urgent") {
         clearShortcutKeys();
@@ -472,6 +481,17 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
   );
   deps.scope.listen(window, "pointerup", (event) => trackInputUp(event), true);
   deps.scope.listen(window, "pointercancel", (event) => trackInputUp(event), true);
+  // Wheel chords (Ctrl+Wheel line switch, Alt+Wheel scrub, Ctrl+Shift+Wheel multi-line)
+  // cancel any in-flight hold-modifier digit sequence so releasing the modifier later
+  // never submits stale digits.
+  deps.scope.listen(
+    window,
+    "wheel",
+    () => {
+      gestureBridge.cancelSequencesOnly();
+    },
+    { capture: true, passive: true },
+  );
   registerCanvasShortcutBindings({
     scope: deps.scope,
     batchControlsActive: deps.batchControlsActive,

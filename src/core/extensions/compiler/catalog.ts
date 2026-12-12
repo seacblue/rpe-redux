@@ -17,6 +17,7 @@ import {
   NUMBER,
   objectType,
   STRING,
+  unknown,
   type Type,
 } from "./types.ts";
 
@@ -69,17 +70,70 @@ export const CHART_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("lines", arrayOf(entityId("line"))),
   readOnly("notes", arrayOf(entityId("note"))),
   readOnly("events", arrayOf(entityId("event"))),
+  readOnly("bpmList", arrayOf(objectType("bpm"))),
+  readOnly("lineGroups", arrayOf(STRING)),
+  readOnly("markers", arrayOf(objectType("marker"))),
+  readOnly("effects", arrayOf(objectType("shaderEffect"))),
+  readOnly("shaderEvents", arrayOf(objectType("shaderEffect"))),
+  readOnly("division", NUMBER),
+]);
+
+/** Fields of one tempo-map BPM entry. */
+export const BPM_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("startTime", BEAT),
+  readOnly("bpm", NUMBER),
+]);
+
+/** Fields of one judge-line note-control curve point. */
+export const CONTROL_POINT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("x", NUMBER),
+  readOnly("alpha", NUMBER),
+  readOnly("pos", NUMBER),
+  readOnly("size", NUMBER),
+  readOnly("skew", NUMBER),
+  readOnly("y", NUMBER),
+  readOnly("easing", NUMBER),
+]);
+
+/** Fields of one timeline marker entry on the chart root. */
+export const MARKER_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("id", STRING),
+  readOnly("beat", NUMBER),
+  readOnly("name", STRING),
+  readOnly("color", STRING),
+]);
+
+/** Fields of one root shader event or effect entry. */
+export const SHADER_EFFECT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("id", STRING),
+  readOnly("shader", STRING),
+  readOnly("line", NUMBER),
+  readOnly("startTime", BEAT),
+  readOnly("endTime", BEAT),
+  readOnly("global", BOOLEAN),
+  readOnly("order", NUMBER),
+]);
+
+/** Read-only properties of the host-provided `trigger` invocation context. */
+export const TRIGGER_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("kind", STRING),
+  readOnly("text", STRING),
+  readOnly("number", NUMBER),
+  readOnly("tokens", arrayOf(STRING)),
+  readOnly("key", STRING),
+  readOnly("phase", STRING),
 ]);
 
 /**
  * Fields of a note.
  *
- * Every note field is readable. Writing accepts the field's own primitive type plus
- * a numeric source, because the host coerces numeric writes into the field's
- * representation; the write type here is the declared field type, not `value`.
+ * Every note field is readable. Writing `lineId` or `lineIndex` emits a
+ * UUID-preserving move operation onto the target judge line.
  */
 export const NOTE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("id", entityId("note")),
+  writable("lineId", entityId("line"), entityId("line"), [STRING, NUMBER]),
+  writable("lineIndex", NUMBER, NUMBER),
   writable("positionX", NUMBER, NUMBER),
   writable("above", NUMBER, NUMBER),
   writable("type", NUMBER, NUMBER),
@@ -94,24 +148,31 @@ export const NOTE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   writable("endTime", BEAT, BEAT, [NUMBER]),
 ]);
 
-/** Fields of an event. */
+/** Fields of an event. Ownership fields emit UUID-preserving move operations on write. */
 export const EVENT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("id", entityId("event")),
-  writable("start", BEAT, BEAT, [NUMBER]),
-  writable("end", BEAT, BEAT, [NUMBER]),
+  writable("lineId", entityId("line"), entityId("line"), [STRING, NUMBER]),
+  writable("lineIndex", NUMBER, NUMBER),
+  writable("eventType", STRING, STRING),
+  writable("layer", NUMBER, NUMBER, [STRING]),
+  writable("start", NUMBER, NUMBER, [STRING, COLOR, arrayOf(NUMBER)]),
+  writable("end", NUMBER, NUMBER, [STRING, COLOR, arrayOf(NUMBER)]),
   writable("startTime", BEAT, BEAT, [NUMBER]),
   writable("endTime", BEAT, BEAT, [NUMBER]),
   writable("easingType", NUMBER, NUMBER),
   writable("easingLeft", NUMBER, NUMBER),
   writable("easingRight", NUMBER, NUMBER),
-  writable("bezier", STRING, STRING),
-  writable("bezierPoints", STRING, STRING),
+  writable("bezier", NUMBER, NUMBER, [BOOLEAN]),
+  writable("bezierPoints", arrayOf(NUMBER), arrayOf(NUMBER)),
   writable("linkgroup", NUMBER, NUMBER),
 ]);
 
-/** Fields of a judge line that are safe single-value script write targets. */
+/** Fields of a judge line that are safe script read/write targets. */
 export const LINE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("id", entityId("line")),
+  readOnly("index", NUMBER),
+  readOnly("notes", arrayOf(entityId("note"))),
+  readOnly("events", arrayOf(entityId("event"))),
   readOnly("name", STRING),
   readOnly("bpmFactor", NUMBER),
   readOnly("width", NUMBER),
@@ -123,13 +184,42 @@ export const LINE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   writable("Group", NUMBER, NUMBER, [STRING]),
   writable("Texture", STRING, STRING),
   writable("bpmfactor", NUMBER, NUMBER),
-  writable("father", NUMBER, NUMBER, [STRING]),
+  writable("parentId", entityId("line"), entityId("line"), [STRING, NUMBER]),
+  writable("father", NUMBER, NUMBER, [STRING, entityId("line")]),
   writable("rotateWithFather", BOOLEAN, BOOLEAN),
   writable("isCover", NUMBER, NUMBER),
   writable("zOrder", NUMBER, NUMBER),
   writable("isGif", BOOLEAN, BOOLEAN),
   writable("attachUI", STRING, STRING),
   writable("anchor", arrayOf(NUMBER), arrayOf(NUMBER)),
+  writable(
+    "alphaControl",
+    arrayOf(objectType("controlPoint")),
+    arrayOf(objectType("controlPoint")),
+    [arrayOf(NUMBER), arrayOf(arrayOf(NUMBER)), STRING],
+  ),
+  writable("posControl", arrayOf(objectType("controlPoint")), arrayOf(objectType("controlPoint")), [
+    arrayOf(NUMBER),
+    arrayOf(arrayOf(NUMBER)),
+    STRING,
+  ]),
+  writable(
+    "sizeControl",
+    arrayOf(objectType("controlPoint")),
+    arrayOf(objectType("controlPoint")),
+    [arrayOf(NUMBER), arrayOf(arrayOf(NUMBER)), STRING],
+  ),
+  writable(
+    "skewControl",
+    arrayOf(objectType("controlPoint")),
+    arrayOf(objectType("controlPoint")),
+    [arrayOf(NUMBER), arrayOf(arrayOf(NUMBER)), STRING],
+  ),
+  writable("yControl", arrayOf(objectType("controlPoint")), arrayOf(objectType("controlPoint")), [
+    arrayOf(NUMBER),
+    arrayOf(arrayOf(NUMBER)),
+    STRING,
+  ]),
 ]);
 
 /**
@@ -163,6 +253,11 @@ export const OBJECT_PROPERTIES: ReadonlyMap<string, readonly PropertyEntry[]> = 
   ["events", EVENT_PROPERTIES],
   ["lines", LINE_PROPERTIES],
   ["metadata", METADATA_PROPERTIES],
+  ["bpm", BPM_PROPERTIES],
+  ["controlPoint", CONTROL_POINT_PROPERTIES],
+  ["marker", MARKER_PROPERTIES],
+  ["shaderEffect", SHADER_EFFECT_PROPERTIES],
+  ["trigger", TRIGGER_PROPERTIES],
 ]);
 
 /** Object names whose properties are closed; a missing name is an error. */
@@ -173,6 +268,11 @@ export const CLOSED_OBJECT_NAMES: ReadonlySet<string> = new Set([
   "events",
   "lines",
   "metadata",
+  "bpm",
+  "controlPoint",
+  "marker",
+  "shaderEffect",
+  "trigger",
 ]);
 
 const overload = (params: readonly Type[], returns: Type): MethodOverload =>
@@ -225,6 +325,68 @@ export const METHOD_TABLE: ReadonlyMap<
   ["concat", new Map([["string", Object.freeze([overload([STRING], STRING)])]])],
   ["clamp", new Map([["number", Object.freeze([overload([NUMBER, NUMBER], NUMBER)])]])],
   ["lerp", new Map([["number", Object.freeze([overload([NUMBER, NUMBER], NUMBER)])]])],
+  ["sin", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["cos", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["tan", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["abs", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["floor", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["ceil", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["round", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["sqrt", new Map([["number", Object.freeze([overload([], NUMBER)])]])],
+  ["pow", new Map([["number", Object.freeze([overload([NUMBER], NUMBER)])]])],
+  ["mod", new Map([["number", Object.freeze([overload([NUMBER], NUMBER)])]])],
+  [
+    "random",
+    new Map([
+      [
+        "number",
+        Object.freeze([
+          overload([], NUMBER),
+          overload([NUMBER], NUMBER),
+          overload([NUMBER, NUMBER], NUMBER),
+        ]),
+      ],
+      [
+        "string",
+        Object.freeze([
+          overload([], NUMBER),
+          overload([NUMBER], NUMBER),
+          overload([NUMBER, NUMBER], NUMBER),
+        ]),
+      ],
+      [
+        "chart",
+        Object.freeze([
+          overload([STRING], NUMBER),
+          overload([NUMBER], NUMBER),
+          overload([STRING, NUMBER, NUMBER], NUMBER),
+          overload([NUMBER, NUMBER, NUMBER], NUMBER),
+        ]),
+      ],
+    ]),
+  ],
+  [
+    "filter",
+    new Map([
+      [
+        "array",
+        Object.freeze([
+          overload(
+            [STRING, unknown("filter comparison value")],
+            arrayOf(unknown("filtered element")),
+          ),
+          overload(
+            [STRING, STRING, unknown("filter comparison value")],
+            arrayOf(unknown("filtered element")),
+          ),
+        ]),
+      ],
+    ]),
+  ],
+  [
+    "map",
+    new Map([["array", Object.freeze([overload([STRING], arrayOf(unknown("mapped element")))])]]),
+  ],
   ["toUpperCase", new Map([["string", Object.freeze([overload([], STRING)])]])],
   ["toLowerCase", new Map([["string", Object.freeze([overload([], STRING)])]])],
   ["trim", new Map([["string", Object.freeze([overload([], STRING)])]])],
@@ -248,6 +410,11 @@ export type ReceiverKey =
   | "notes"
   | "events"
   | "metadata"
+  | "bpm"
+  | "controlPoint"
+  | "marker"
+  | "shaderEffect"
+  | "trigger"
   | "array"
   | "string"
   | "number"
@@ -259,6 +426,9 @@ export type ReceiverKey =
 export function receiverKeyOf(type: Type): ReceiverKey | undefined {
   if (type.kind === "object") {
     return type.name;
+  }
+  if (type.kind === "entityId") {
+    return type.entity === "line" ? "lines" : type.entity === "note" ? "notes" : "events";
   }
   if (type.kind === "array") {
     return "array";
@@ -277,7 +447,12 @@ export function methodOverloads(
 }
 
 /** Well-known constant names looked up before lexical scopes. */
-export const CONSTANT_NAMES: ReadonlySet<string> = new Set(["selection", "chart", "metadata"]);
+export const CONSTANT_NAMES: ReadonlySet<string> = new Set([
+  "selection",
+  "chart",
+  "metadata",
+  "trigger",
+]);
 
 /** Return the type of a built-in constant name. */
 export function constantType(name: string): Type | undefined {
@@ -289,6 +464,9 @@ export function constantType(name: string): Type | undefined {
   }
   if (name === "metadata") {
     return objectType("metadata");
+  }
+  if (name === "trigger") {
+    return objectType("trigger");
   }
   return undefined;
 }

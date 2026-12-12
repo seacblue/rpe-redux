@@ -21,7 +21,7 @@ Extension 在独立的 iframe 沙箱中运行，用于添加快捷键、工具�
 - [信任](#信任)
 - [预览几何](#预览几何)
 - [按时间命中测试](#按时间命中测试)
-- [布局锚点](#布局锚点)
+- [宿主与 Code Cell 专用接口](#宿主与-code-cell-专用接口)
 - [SDK](#sdk)
 
 ## 包结构
@@ -93,30 +93,31 @@ Capability 控制谱面读写、工具栏/面板/侧栏 UI、舞台或窗口叠�
 | 区域 | Capabilities |
 | --- | --- |
 | 脚本 | `scripts` |
-| 谱面 | `chart.read`, `chart.write` |
+| 谱面 | `chart.read`, `chart.write`, `chart.persistence`, `chart.note-fields` |
+| 工作区 Shader | `workspace.shader` |
 | 选择 | `selection.read`, `selection.write` |
 | 文档 | `document.read`, `document.write` |
-| 谱面库 | `library.read`, `library.write`, `assets.write` |
+| 谱面库与资源 | `library.read`, `library.write`, `assets.read`, `assets.write` |
 | 播放 | `playback.read`, `playback.control` |
-| UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
+| UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.guide`, `ui.contextMenu` |
 | 宿主服务 | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
 | 按时间命中测试 | `hitTest.read` |
-| 预览几何与布局 | `preview.read` |
+| 预览几何 | `preview.read` |
 | 宿主专用 gate | `host.patch`（已弃用；不授予任何能力） |
 
-词汇表共 34 项，其中 33 项可授予。`capabilityCatalog.ts` 的 consent 目录覆盖全部 34 项；`CAPABILITY_CONSENT_ROWS` 不包含 `host.patch`，因为它不会进入安装对话框。`hitTest.read` 只授予按时间的 `queryAt`；几何拾取、预览几何和布局仍属于 `preview.read`。
+词汇表共 38 项，其中 37 项可授予（`host.patch` 为已弃用兼容名，不授予任何句柄）。`capabilityCatalog.ts` 的 consent 目录覆盖全部 38 项；`CAPABILITY_CONSENT_ROWS` 列出全部 37 项可授予能力，不包含 `host.patch`，因为它不会进入安装对话框。`hitTest.read` 只授予按时间的 `queryAt`；实时预览快照和几何拾取属于 `preview.read`。
 
 Capability 检查作用在 iframe 与宿主之间的每次桥接调用上。iframe 使用不透明源，其文档策略禁止网络、Worker、子框架和顶层导航，因此无法访问宿主 DOM、Tauri IPC 或 `window.redux`。受限的 `values` 只能写入本包声明过的值（以及同时持有 `shortcuts` capability 时的快捷键绑定）。工具栏只暴露本包注册的动作；没有可按 id 调用的宿主命令分发器。
 
 ### 能力与载荷规则
 
-- `values.byId.snapshot()` 与 `subscribeAll()` 按 owner 过滤：只返回/通知本包声明的值。按 id 的 `get`/`subscribe` 仍可读已知值，但写入宿主值或其他包的值会以 `capabilityDenied` 拒绝。枚举注册表不能用来发现宿主或同级的私有状态。
-- `events` 只保证事件事实。可订阅的事件名来自固定 allowlist： `extension:callback-error`、`document:opened`、`document:created`、 `document:restored`、`document:saved`、`document:closed`、 `selection:after-paste`。其他名称会在注册订阅前以稳定错误码 `eventNotAllowed` 拒绝；新增宿主事件必须显式加入 `EXTENSION_EVENT_NAMES` 并同步文档，否则不会暴露给包。`document:*` 载荷在未声明 `chart.read` 时携带 `chart: null`。`selection:after-paste` 在未声明 `selection.read` 时省略 request 和选择引用，未声明 `chart.read` 时省略谱面指纹。
-- `ui.contextMenu` 与 `ui.toolbar` 的 action runner 收到投影后的 `ContextMenuTarget`：`noteIds` 和事件 `refs` 需要 `selection.read`； `beat`、`chartSeconds` 和 notes target 的 `lineIndex` 需要 `chart.read`。两者都没有时仍保留 `surface`，动作可以继续运行。
-- `ui.toolbar.bindings(action)` 与 `shortcutText(action)` 只回答本包拥有的 id。宿主 id 还需要 `shortcuts.read`；其他包的 `extension.<owner>.*` id 永远不可读。
+- `values.byId` 暴露 `has`、`ownerOf`、`get`、`set`、`update` 和 `subscribe`，不向扩展包提供批量枚举宿主或同级值的接口。按 id 的 `get`/`subscribe` 仍可读已知值，但写入宿主值或其他包的值会以 `capabilityDenied` 拒绝。
+- `events` 只保证事件事实。可订阅的事件名来自固定 allowlist：`extension:callback-error`、`document:opened`、`document:created`、`document:restored`、`document:saved`、`document:closed`、`chart:changed`、`selection:after-paste`。其他名称会在注册订阅前以稳定错误码 `eventNotAllowed` 拒绝；新增宿主事件必须显式加入 `EXTENSION_EVENT_NAMES` 并同步文档，否则不会暴露给包。`document:*` 载荷在未声明 `chart.read` 时携带 `chart: null`。`selection:after-paste` 在未声明 `selection.read` 时省略 request 和选择引用，未声明 `chart.read` 时省略谱面指纹。
+- `ui.contextMenu` 与 `ui.toolbar` 的 action runner 收到投影后的 `ContextMenuTarget`：`noteIds` 和事件 `refs` 需要 `selection.read`；`beat`、`chartSeconds` 和 notes target 的 `lineIndex` 需要 `chart.read`。两者都没有时仍保留 `surface`，动作可以继续运行。
+- 扩展包表面的 `api.toolbar` 暴露 `register`、`unregister`、`get`、`subscribe` 和 `entry`（均按 owner 隔离）；宿主快捷键绑定查询属于宿主内部门面，不暴露给扩展沙箱。
 - 脚本的 `defaultShortcuts` 需要 `shortcuts` capability。未声明时绑定会被忽略，宿主写入 warning，而不是静默注册全局快捷键。
 - `host.patch` 是保留给已安装 manifest 的弃用宿主 gate 名；宿主在物化 manifest 时会移除它，因此它不暴露 handle，也不授予任何功能。
-- `shortcuts.read` 是增量能力，只供工具栏快捷键 helper 使用；它本身不会授予 `api.shortcuts`。
+- `shortcuts.read` 作为增量只读能力保留；它本身不会授予 `api.shortcuts`，当前扩展包沙箱门面也不额外暴露方法。
 
 这些规则只收紧载荷和枚举面；现有注册、菜单行、工具栏动作与 UI 渲染行为保持不变。宿主在 `src/core/extensions/extensionApi.ts` 维护按 owner 的能力使用账本 `extensionCapabilityUsage()`，仅供测试和审计使用，不属于包 API。
 
@@ -132,7 +133,7 @@ Capability 检查作用在 iframe 与宿主之间的每次桥接调用上。ifra
 
 包可见的 `values.define` 只接受 `{ id, initial }`，值始终写入 `values` 偏好区； `persist`、`storageKey` 和 `legacyStorageKey` 会被忽略。因此包不能选择偏好区、采纳宿主值，也不能迁移或删除宿主持久偏好键；包配置请使用 `context.storage` 或设置行。
 
-`values.byId` 和 `values.getHandle` 既接受 owner 限定 id，也接受本地 id。本地 id 在对应值已注册时解析为 `extension.<owner>.<id>`，否则保留原 id：读取已发布的宿主值仍然可用，但写入宿主或其他包的值仍返回 `capabilityDenied`。`byId.snapshot` 和 `byId.subscribeAll` 保持 owner 过滤。
+`values.byId` 既接受 owner 限定 id，也接受本地 id（提供 `has`、`ownerOf`、`get`、`set`、`update` 和 `subscribe`）。本地 id 在对应值已注册时解析为 `extension.<owner>.<id>`，否则保留原 id：读取已发布的宿主值仍然可用，但写入宿主或其他包的值仍返回 `capabilityDenied`。
 
 ## 工具栏条目
 
@@ -140,7 +141,7 @@ Capability 检查作用在 iframe 与宿主之间的每次桥接调用上。ifra
 
 ## 脚本与上下文
 
-代码包通过入口里的 `context.scripts.register` 注册任意数量的脚本。脚本收到声明过的异步 handle 上下文：`api.chart`、`api.document`、`api.selection`、 `api.playback`、`api.settings`、`api.preview`、 `api.layout` 以及 Extension UI helper。所有桥接调用都返回 Promise。包级 `events` 订阅和公开 `hooks` 位于 context 上；沙箱不提供宿主 DOM `listeners`。上下文不会暴露编辑器 session、timeline、canvas 或 React state。
+代码包通过入口里的 `context.scripts.register` 注册任意数量的脚本。脚本收到声明过的异步 handle 上下文：`api.chart`、`api.document`、`api.selection`、`api.playback`、`api.settings`、`api.preview` 以及 Extension UI helper（`layout` 属于宿主专用检查面，不暴露给扩展包）。所有桥接调用都返回 Promise。包级 `events` 订阅和公开 `hooks` 位于 context 上；沙箱不提供宿主 DOM `listeners`。上下文不会暴露编辑器 session、timeline、canvas 或 React state。
 
 拥有 `scripts` capability 的 Extension 也可以调用 `context.expressions.register`。它可以按声明式值类型注册带命名空间的谱面字段、集合方法和内联变量；方法与内联变量会收到受限的求值上下文，也可以返回 Promise。持久化引用保存 owner 和注册 id，因此不同 Extension 可以使用相同的显示名称。卸载 owner 时只移除运行时注册，AST 引用仍然保留；受影响的脚本会显示为无效，并在 owner 重新加载前禁止应用或执行。
 
@@ -172,7 +173,7 @@ const off = context.services.onDataChange("example.summary", (next) => {
 
 首个快照的 epoch 为 `0`，每次更新都会加一。提供者被替换、禁用、卸载或重载时，epoch 会继续推进，订阅者在新的兼容提供者出现前收到 `null`。消费者应在计算开始时记录 epoch；如果结果返回时 epoch 已变化，就丢弃旧结果并重新计算。值会经过 JSON 克隆，并遵守消息桥的深度、节点数和字节上限。
 
-`document.save` 一律走宿主保存流程。capability gate 会丢弃扩展传入的 `path`，包不能在自己选择的目录创建或覆盖文件；宿主会保存到库或它自己的当前/原生目标。P0 不提供扩展“导出到指定路径”的操作；开发、自动化和 smoke 通过 `window.redux` 或内部 document API 时仍可显式指定目标。
+`document.save` 一律走宿主保存流程。capability gate 会丢弃扩展传入的 `path`，包不能在自己选择的目录创建或覆盖文件；宿主会保存到库或它自己的当前/原生目标。当前不提供扩展“导出到指定路径”的操作；开发、自动化和 smoke 通过 `window.redux` 或内部 document API 时仍可显式指定目标。
 
 创建事件时，`startValue` 和 `endValue` 分别指定起止数值，`startTime` 和 `endTime` 指定起止时间。数值轨使用数字，颜色轨使用 `#RRGGBB`。位移、不透明度和颜色事件可用 `startFromTrack: true` 在事件开始时间采样目标轨道。使用 `endValueIsOffset: true` 可把数值偏移量加到起始值上。表达式支持数字列表、从 0 开始的索引和列表的 `count()`。工作台公式支持 `min(a, b)`、`max(a, b)`、`clamp(value, lower, upper)` 和 `lerp(from, to, amount)`。
 
@@ -195,20 +196,27 @@ const off = context.services.onDataChange("example.summary", (next) => {
 | `assign` | 用宿主求值的表达式，通过事务内核写入公开音符或事件字段。 |
 | `define` / `set` | 定义或更新声明式变量。 |
 | `for` / `while` | 执行带宿主上限的数值循环或条件循环。 |
-| `create` | 用填好的记录添加一个音符或事件，并把宿主分配的 id 绑定为具名句柄。需要 `chart.write`；字段读取谱面时另需 `chart.read`。 |
-| `update` | 按 id 句柄修改一个音符或事件。需要 `chart.write`；句柄或字段读取谱面时另需 `chart.read`。 |
-| `delete` | 按 id 句柄删除一个音符或事件。需要 `chart.write`。 |
+| `create` | 用填好的记录添加一条判定线、一个音符或事件，并把宿主分配的 id 绑定为具名句柄。需要 `chart.write`；字段读取谱面时另需 `chart.read`。 |
+| `update` | 按 id 句柄修改判定线、音符或事件；修改归属字段（`lineId`、`lineIndex`、`eventType`、`layer`）时自动转为保留原 UUID 的移动。需要 `chart.write`；句柄或字段读取谱面时另需 `chart.read`。 |
+| `delete` | 按 id 句柄删除判定线、音符或事件。需要 `chart.write`。 |
+| `move` | 在跨判定线、跨事件层或跨轨道之间移动音符或事件，严格保留原对象 UUID。需要 `chart.write`。 |
+| `clone` | 克隆一个或多个音符或事件，支持目标位置与字段覆写，并可用 `as` 绑定新 id。需要 `chart.read` 与 `chart.write`。 |
+| `setSelection` | 设置、追加、移除或清空计划中的活动选区（`lines`、`notes` 或 `events`）。 |
+| `switchLine` | 按索引、id 或名称切换计划中的当前判定线。 |
+| `setBpm` | 新增、更新或删除 `chart.BPMList` 中的 BPM 条目。需要 `chart.write`。 |
+| `lineGroup` | 创建判定线分组或将判定线分配到指定分组。需要 `chart.write`。 |
+| `marker` | 新增、更新或删除时间轴标记。需要 `chart.write`。 |
+| `shaderEvent` / `effect` | 新增、更新或删除谱面级 Shader 事件或特效条目。需要 `chart.write`。 |
 
-步骤值可以是字面量、校验过的参数引用（`{ "parameter": "name" }` 或 `{ "expression": "..." }`）、数组或记录。没有任意代码步骤。
+步骤值可以是字面量、校验过的参数引用（`{ "parameter": "name" }` 或 `{ "expression": "..." }`）、可移植语义目标（`binding`、`param`、`selection`、`lineByIndex` 或 `lineByName`）、数组或记录。没有任意代码步骤。声明式脚本会编译为类型化 IR，并通过 Worker 异步执行（调用宿主 `expressionRegistry` 回调时回退到协作分片执行），同时强制执行表达式深度、字符串长度、循环迭代和语句预算上限，以及 `AbortSignal` 与超时取消。
 
 一次运行本身就是一批、一次事务和一次选择变更，所以脚本不能分别要求它们。要求这些能力的步骤会在脚本注册时按名字被拒绝，而不是被近似执行；需要这类工作流时，请用 `run(context)` 脚本里的公开 `api.transaction` 请求。
 
-对象用 id 寻址，id 就是句柄：读取音符、事件或判定线上的 `id` 就得到它，`create` 绑定它刚拿到的 id。`create` 的记录必须写出所属判定线（`lineId`），事件还必须写出轨道（`eventType`，可选 `layer`）；同时要填满宿主必需的字段——音符是 `type`、`startTime`、`endTime` 和 `positionX`，事件是 `startTime` 和 `endTime`。`update` 可以填任何可修改字段，但不能填寻址字段。不属于该族的字段名会被报出，而不是静默写入。
+对象用 id 或语义目标寻址，id 就是句柄：读取音符、事件或判定线上的 `id` 就得到它，`create` 绑定它刚拿到的 id。`create` 的记录必须写出所属判定线（`lineId`），事件还必须写出轨道（`eventType`，可选 `layer` 为 `0..3` 或 `"extended"`）；同时要填满宿主必需的字段——音符是 `type`、`startTime`、`endTime` 和 `positionX`，事件是 `startTime` 和 `endTime`。不属于该族的字段名会被报出，而不是静默写入。脚本还可以声明可选的 `triggers` 元数据，并从只读 `trigger` 上下文读取触发信息（`kind`、`text`、`number`、`tokens`、`key`、`phase`）。
 
-谱面 metadata 是带类型的记录，不是步骤：读 `metadata.composer`，给 `metadata.composer` 赋值就是通过同一个事务写入。判定线对脚本只读。文档之外的 metadata 键会被报出，拼错的键不会变成新的谱面属性。
+谱面 metadata 是带类型的记录，不是步骤：读 `metadata.composer`，给 `metadata.composer` 赋值就是通过同一个事务写入。判定线可写字段包含名称、分组、父线关系（`parentId`/`father`）、`zOrder`、`isCover`、`anchor` 及 5 条控制曲线（`alphaControl`、`posControl`、`sizeControl`、`skewControl`、`yControl`，支持点对象数组、`[x, value]`/`[x, value, easing]` 嵌套元组或扁平 `[x, value, easing, ...]` 三元组）。文档之外的 metadata 键会被报出，拼错的键不会变成新的谱面属性。
 
-字段表达式必须显式写出来源：`forEach` 通过 `binding` 把稳定选择数组中的当前判定线、音符或事件暴露给循环体；字段读取和写入都引用这个变量。不会保存数组下标。协议没有隐式的 `self` 对象；编辑器会把循环体显示在节点下方并缩进，执行时仍然是有限的 Step 程序。
-`batch` 必须为选中的每个对象写入结果：谱面存不下的目标会让整次运行失败。多选编辑面板是宽松的一侧——它会应用能应用的对象，并在通知里说明剩下的数量。
+字段表达式必须显式写出来源：`forEach` 通过 `binding` 把稳定选择数组中的当前判定线、音符或事件暴露给循环体；字段读取和写入都引用这个变量。不会保存数组下标。协议没有隐式的 `self` 对象；编辑器会把循环体显示在节点下方并缩进，执行时仍然是有限的 Step 程序。 `batch` 必须为选中的每个对象写入结果：谱面存不下的目标会让整次运行失败。多选编辑面板是宽松的一侧——它会应用能应用的对象，并在通知里说明剩下的数量。
 
 ## 叠加层与声明式面板
 
@@ -372,7 +380,7 @@ const dispose = context.ui.registerDesignPanel({
 
 谱面写入是一个原子 `transaction` 请求，需要 `chart.write`。先用 `api.chart` 或 `api.selection` 读取，再组装请求并调用 `api.transaction.preview` 或 `api.transaction.apply`。不要直接修改读取快照；用快照里的 id 和值组装事务。
 
-`api.chart.range()` 返回谱面已写入内容的边界：`startBeat`、`endBeat`、`startSeconds` 和 `endSeconds`。它统计音符、普通事件轨和 Shader 事件，不等于引用音频文件的时长；需要在末尾放置对象时，应在 `endBeat` 上明确增加拍数余量。
+`api.chart.range()` 返回谱面已写入内容的边界：`startBeat`、`endBeat`、`startSeconds` 和 `endSeconds`，以及可选的 `audioDuration`（已加载音频时长，单位秒，或 `null`）。扩展包读取谱面应使用 `api.chart.read`/`readAll`（支持 `lineId`、`lineIndex`、`fromBeat`、`toBeat`、`eventType`、`layer`、`noteType` 过滤）与 `api.chart.lineSummaries()`；整谱快照 `chart.snapshot()` 与 `chart.metadata()` 为宿主 / Code Cell 专用接口，不暴露在普通扩展包门面上。
 
 `api.chart.beats` 提供约分拍三元组的精确加减法，不会先转换成浮点数。`add` 和 `subtract` 组合两个拍三元组，`addFraction` 向一个拍三元组增加分子/分母表示的分数。每个方法返回 `ApiResult`，并随 `chart.read` capability 提供。
 
@@ -386,7 +394,7 @@ if (end.ok) {
 `api.chart.lineGroups()` 只返回扁平的判定线 folder：`{ index, name, lineIndices }`，不会物化完整谱面快照。脚本应该优先用返回的 folder 名传给 `lineGroups.assign`，这样 folder 索引变化后仍然容易读懂、也更不容易切错。
 
 ```js
-const lines = await api.chart.lines();
+const lines = await api.chart.readAll("lines");
 if (lines.ok && lines.value.length > 0) {
   const result = await api.transaction.apply({
     label: "添加 Tap",
@@ -405,9 +413,9 @@ if (lines.ok && lines.value.length > 0) {
 }
 ```
 
-请求可以更新谱面 `metadata`、通过 `timing.bpmList` 替换速度表、插入或更新判定线、创建命名的判定线 folder、把判定线切换到 folder，以及按 id 插入、更新或删除音符和事件。音符和事件时间是约分后的拍三元组，不是秒。`lineGroups.create` 会追加 folder，`lineGroups.assign` 接受 folder 名或索引，并可使用 `lineIndices` 或 `lineIds`；两者可以放在同一个事务里。folder 名会自动去首尾空格并去掉逗号、括号，保证它能继续作为选线输入。
+请求可携带 `expectedGeneration`，更新谱面 `metadata`、通过 `timing.bpmList` 替换速度表、插入/更新/删除判定线（`lines.delete` 至少保留一条线）、创建命名的判定线 folder 并分配判定线、按 id 插入/更新/移动（`notes.move` 与 `events.move`，在跨线、跨层与跨轨时保留原对象 UUID）/删除音符和事件（基础层为 `0..3`，扩展轨为 `"extended"`），以及写入高阶谱面集合（`shaderEvents`、`effects`、`blockAreas`、`markers`、`curveNotes`、`workspaceShaders`）。音符和事件时间是约分后的拍三元组，不是秒。`lineGroups.create` 会追加 folder，`lineGroups.assign` 接受 folder 名或索引，并可使用 `lineIndices` 或 `lineIds`；两者可以放在同一个事务里。folder 名会自动去首尾空格并去掉逗号、括号，保证它能继续作为选线输入。
 
-`preview(request)` 先做 dry-run 校验，只有状态为 `previewed` 时才返回 preview id；把 id 传给 `apply(previewId)`，或用 `cancel(previewId)` 丢弃。`apply` 的状态是 `committed`、`unchanged`、`rejected`、`conflict` 或 `unavailable`，`value` 里包含 issues、受影响对象 id 和撤销历史。分页 `chart.read` 用旧游标时返回 `stale_read`；请求带有旧 `expectedGeneration` 时也会以 issue code `stale_read` 拒绝；提交前谱面变化时 `apply` 返回 `conflict`。这时应重新读取并重建请求，不要盲目重试。
+`preview(request)` 先做 dry-run 校验并返回结构化 `diff` 摘要（`TransactionDiffSummary`），状态为 `previewed` 与 `unchanged` 时都会返回非空 `previewId`（`rejected` 与 `unavailable` 返回 `null`）；把 id 传给 `apply(previewId)`，或用 `cancel(previewId)` 丢弃。对于脱离谱面的 recipe 计划，`api.recipe.plan(request)` 会连同 `diff` 一并返回按对象族划分的 `delta` 统计和代表拍位 `sampleBeats`，并可通过 `api.recipe.previewFrame(planId, frameRequest)`（需要 `chart.read` 与 `preview.read`）在不暴露原始谱面对象的前提下离屏渲染预览帧；计划在提交成功或原谱面指纹过期时自动释放。`apply` 的状态是 `committed`、`unchanged`、`rejected`、`conflict` 或 `unavailable`，`value` 里包含 issues、受影响对象 id 和撤销历史。分页 `chart.read` 用旧游标时返回 `stale_read`；请求带有旧 `expectedGeneration` 时也会以 issue code `stale_read` 拒绝；提交前谱面变化时 `apply` 返回 `conflict`。这时应重新读取并重建请求，不要盲目重试。
 
 公开的[谱面操作](../docs-sdk/zh/place-note.md)指南包含完整插件、选中音符更新、事件和结果处理。
 
@@ -505,7 +513,7 @@ iframe 沙箱是运行时边界；启用确认仍是本地信任决定，因为�
 
 ## 预览几何
 
-上下文包含 `api.preview`，用于读取实时预览上一帧中可见的音符、长按和判定线。`frame(request)` 按谱面秒数或拍数在离屏预览中渲染指定帧，返回编码后的 data URL；它不会跳转播放位置，也不会修改实时预览。每条边默认 960×540、允许 16–1920 像素，总面积上限为 1,000,000 像素，支持 `png`、`jpeg` 和 `webp`。
+在扩展包门面上，`api.preview` 暴露 `availability()`、`snapshot()` 和 `subscribe(listener)`，用于读取实时预览上一帧中可见的音符、长按和判定线。扩展包若需预览脱离谱面的 recipe 计划，应使用 `api.recipe.previewFrame(planId, request)`。离屏截帧（`preview.frame(request)`）、无头结构化帧数据采样（`preview.frameData(request)`）和拾取碰撞几何（`hitTest.geometry()`）属于**宿主 / Code Cell 专用接口**，不对普通扩展包暴露（Code Cell 截帧说明见 [`sdk/llm-guide.md`](../sdk/llm-guide.md)）；宿主内部的脱离谱面渲染方法（`frameForChart`）不会暴露给扩展或 Code Cell 门面。截帧不会跳转播放位置或修改实时预览，每条边默认 960×540、允许 16–1920 像素，总面积上限为 1,000,000 像素，支持 `png`、`jpeg` 和 `webp`。
 
 ```js
 const result = await api.preview.snapshot();
@@ -522,13 +530,13 @@ const stop = await api.preview.subscribe((snapshot) => {
 });
 ```
 
-每个对象都有稳定 id 和两个坐标系：`client` 相对于应用窗口，`surface` 相对于预览画布左上角。`bounds` 是画布在窗口中的矩形，`viewport` 是画布内实际绘制的预览画面，`rotation` 是顺时针角度。订阅会跟随每个绘制帧，且不会额外触发一次渲染；`snapshot()` 只读取当前帧一次。需要拾取用的碰撞几何时使用 `await api.hitTest.geometry()`。
+每个对象都有稳定 id 和两个坐标系：`client` 相对于应用窗口，`surface` 相对于预览画布左上角。`bounds` 是画布在窗口中的矩形，`viewport` 是画布内实际绘制的预览画面，`rotation` 是顺时针角度。订阅会跟随每个绘制帧，且不会额外触发一次渲染；`snapshot()` 只读取当前帧一次。
 
 `subscribe` 只在预览绘制时报告帧。自主动画的消费者（例如桌宠）应通过 `timers` capability 运行自己的时钟，并在两次绘制之间复用最近的快照，这样暂停播放不会让消费者停住。
 
 ## 按时间命中测试
 
-`api.hitTest.queryAt(request)` 是按时间查询对象的接口，不是几何拾取。它按明确的谱面时间读取当前有效的谱面对象。请求必须在 `time.seconds` 和 `time.beat` 中恰好指定一个；返回值包含同一 chart revision 下的 `chartFingerprint`、`generation`、`totalHits`、`truncated`、稳定的 `ordering` 和 `hits`。`limit` 限制返回数量（默认 100，最大 1000），`eventTypes` 过滤事件轨道但不改变顺序。preview 请求可以省略 `lineIndex`，或使用稳定的 `lineId` 查询所有或指定判定线；但只要查询包含 event，就必须显式提供 `eventLayer`，只查询 note/判定线时可以省略。timeline 请求必须提供 `lineIndex` 或 `lineId`、`eventLayer` 和 `coordinateSpace: "chart-time"`。每个结果都会返回 `lineId`；note 会返回 `noteType`，event 会返回数值 layer 或 extended 轨道的 `"extended"`、当前 `eventValue`、起止值和 easing 参数。存在时也包含合成的 `noiseActiveEvents`。结果按判定线索引、note、判定线、事件轨道顺序和事件索引排序。查询返回脱离宿主状态的对象引用和拍数区间，不会选中对象、改变焦点、跳转播放、滚动时间轴、改变 viewport 或写入编辑历史。
+`api.hitTest.queryAt(request)` 是按时间查询对象的接口，不是几何拾取。它按明确的谱面时间读取当前有效的谱面对象。请求必须在 `time.seconds` 和 `time.beat` 中恰好指定一个；返回值包含同一 chart revision 下的 `chartFingerprint`、`generation`、`totalHits`、`truncated`、稳定的 `ordering` 和 `hits`。`limit` 限制返回数量（默认 100，最大 1000），`eventTypes` 过滤事件轨道但不改变顺序。preview 请求可以省略 `lineIndex`，或使用稳定的 `lineId` 查询所有或指定判定线；即使查询包含 `"event"`，也可以省略 `eventLayer` 以一次查询全部基础层（`0..3`）与 `"extended"` 扩展层。timeline 请求使用 `lineIndex` 或 `lineId`、可选的 `eventLayer` 和 `coordinateSpace: "chart-time"`。每个结果都会返回 `lineId`；note 会返回 `noteType`，event 会返回数值 layer（`0..3`）或 extended 轨道的 `"extended"`、当前 `eventValue`、起止值和 easing 参数。存在时也包含合成的 `noiseActiveEvents`。结果按判定线索引、note、判定线、事件轨道顺序和事件索引排序。查询返回脱离宿主状态的对象引用和拍数区间，不会选中对象、改变焦点、跳转播放、滚动时间轴、改变 viewport 或写入编辑历史。
 
 ```js
 const result = await api.hitTest.queryAt({
@@ -547,20 +555,13 @@ if (result.ok) {
 
 现有的 `api.hitTest.pick()` 仍然是按屏幕坐标进行几何拾取的接口：调用方已有 preview 或 timeline 上的几何点时使用它；调用方只有谱面时间、且必须避免影响人类编辑界面时使用 `queryAt()`。`coordinateSpace: "chart-time"` 表示 timeline 查询使用谱面时间引用，并不是 CSS 或 canvas 坐标系。
 
-## 布局锚点
+## 宿主与 Code Cell 专用接口
 
-`api.layout.anchors()` 返回当前可见的宿主区域（`workspace`、`toolbar`、 `inspector`、`sidebar`）和可见表单控件。每项包含 id、kind、宿主标签和窗口坐标矩形。输入值、文本内容和 DOM 节点不会暴露。列表按需采样；请从消费者自己的动画循环里调用，而不是在启动时只读一次。
+以下检查接口属于宿主或 Code Cell 运行时，不在普通扩展包的 `context.api` 门面上暴露：
 
-```js
-const layout = await api.layout.anchors();
-if (layout.ok) {
-  for (const anchor of layout.value) {
-    if (anchor.kind === "control") {
-      console.log(anchor.label, anchor.client);
-    }
-  }
-}
-```
+- `chart.snapshot()` 与 `chart.metadata()` — 仅限宿主 / Code Cell 使用；扩展包通过 `api.chart.read`/`readAll`、`api.chart.lineGroups()`、`api.chart.lineSummaries()` 与 `api.chart.range()` 读取谱面数据。
+- `preview.frame()` 与 `hitTest.geometry()` — 仅限宿主 / Code Cell 使用；扩展包通过 `api.preview.snapshot()`/`subscribe()` 与 `api.hitTest.pick()`/`queryAt()` 检查实时预览和命中结果。
+- `layout`（宿主区域锚点）— 仅限宿主内部使用，不通过 `context.api` 向扩展包暴露。
 
 ## SDK
 

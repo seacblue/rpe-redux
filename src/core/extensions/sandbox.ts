@@ -8,6 +8,7 @@
  */
 import type { ReduxApi } from "../api/index.ts";
 import type { ApiResult } from "../api/contract.ts";
+import type { LibraryProjectHandle } from "../api/library.ts";
 import type { SettingsApi } from "../api/settings.ts";
 import type { ExtensionThemeTokens } from "../api/theme.ts";
 import type {
@@ -33,6 +34,7 @@ import type {
 } from "./serviceRegistry.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
+import type { ScriptTriggerContext, ScriptTriggerDefinition } from "./scriptTriggers.ts";
 import type { ExpressionRegistration } from "./expressionRegistry.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
 import type {
@@ -76,9 +78,13 @@ type AsyncChartApi<T> = Omit<AsyncApi<T>, "read" | "readAll"> & {
 /** Host-only handles that never cross the package bridge. */
 type HostOnlyHandle = "settings" | "workspace" | "extensions";
 
+/** Code cells may sample the live chart frame, never an arbitrary detached chart. */
+type CodeCellPreviewApi = Omit<ReduxApi["preview"], "frameForChart">;
+
 /** The full host handles a sandbox can see, including host-tool-only operations. */
-type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme"> & {
+type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> & {
   readonly settings: SettingsApi;
+  readonly preview: CodeCellPreviewApi;
   /**
    * Token reads become promises like every other bridged call. The subscription
    * returns no disposer: its lifetime is the activation.
@@ -123,9 +129,9 @@ type PackageValuesApi = Omit<ReduxApi["values"], "getHandle" | "byId"> & {
 /** Only the redacted snapshot is published to packages. */
 type PackageDiagnosticsApi = Omit<ReduxApi["diagnostics"], "trace">;
 
-/** Geometry and renderer frames remain host inspection surfaces. */
+/** Geometry, offscreen frame renders, and structured frame-data remain host/CodeCell surfaces. */
 type PackageHitTestApi = Omit<ReduxApi["hitTest"], "geometry">;
-type PackagePreviewApi = Omit<ReduxApi["preview"], "frame">;
+type PackagePreviewApi = Omit<ReduxApi["preview"], "frame" | "frameData" | "frameForChart">;
 
 /** Host navigation stays host-owned; packages may register tutorials only. */
 type PackageHelpApi = Omit<ReduxApi["help"], "openChangelog" | "openGuide">;
@@ -158,11 +164,62 @@ export type SandboxReduxApi = AsyncApi<Omit<SandboxHostApi, "chart">> & {
   readonly chart: AsyncChartApi<PackageChartApi>;
 };
 
-/** Code cells keep the full host inspection surface plus the explicit grant list. */
-export type SandboxCodeCellApi = AsyncApi<
-  Omit<FullSandboxHostApi, "chart"> & { capabilities(): readonly ExtensionCapability[] }
-> & {
-  readonly chart: AsyncChartApi<FullSandboxHostApi["chart"]>;
+/** Project-scoped library operations reachable inside a code cell. */
+export type SandboxCodeCellLibraryProjectHandle = AsyncApi<
+  Pick<
+    LibraryProjectHandle,
+    | "id"
+    | "get"
+    | "assets"
+    | "asset"
+    | "addAsset"
+    | "removeAsset"
+    | "revisions"
+    | "revisionsAll"
+    | "revision"
+  >
+>;
+
+/**
+ * Current-project library operations exposed on `redux.library.current`.
+ *
+ * `library.current` is a static bridge namespace rather than a materialized
+ * project handle, so it omits the synchronous `id` field (read the id via
+ * `library.current.get()` or `document.state()`).
+ */
+export type SandboxCodeCellLibraryCurrentHandle = Omit<SandboxCodeCellLibraryProjectHandle, "id">;
+
+/** Library handle exposed to a code cell; project lifecycle writes stay withheld. */
+export interface SandboxCodeCellLibraryApi {
+  readonly availability: AsyncApi<ReduxApi["library"]["availability"]>;
+  readonly list: AsyncApi<ReduxApi["library"]["list"]>;
+  readonly current: SandboxCodeCellLibraryCurrentHandle;
+  scope(id: string): Promise<SandboxCodeCellLibraryProjectHandle>;
+}
+
+/** Narrow read-only document handle for code cells without naming the DOM global. */
+type CodeCellDocumentFacade = Readonly<
+  Record<"document", AsyncApi<Pick<ReduxApi["document"], "availability" | "state">>>
+>;
+
+/**
+ * The asynchronous `redux` facade actually callable inside a code cell.
+ *
+ * Host UI registries, persistence/shader/noteField/values/settings handles,
+ * document lifecycle writes, selection writes, playback transport controls, and
+ * raw `transaction.undo`/`redo` stay withheld from one-shot cells.
+ */
+export type SandboxCodeCellApi = CodeCellDocumentFacade & {
+  readonly version: ReduxApi["version"];
+  capabilities(): Promise<readonly ExtensionCapability[]>;
+  readonly chart: AsyncChartApi<ReduxApi["chart"]>;
+  readonly selection: AsyncApi<Pick<ReduxApi["selection"], "availability" | "state" | "subscribe">>;
+  readonly hitTest: AsyncApi<ReduxApi["hitTest"]>;
+  readonly preview: AsyncApi<Omit<ReduxApi["preview"], "frameForChart">>;
+  readonly playback: AsyncApi<Pick<ReduxApi["playback"], "availability" | "state" | "subscribe">>;
+  readonly transaction: AsyncApi<Omit<ReduxApi["transaction"], "undo" | "redo">>;
+  readonly recipe: AsyncApi<ReduxApi["recipe"]>;
+  readonly library: SandboxCodeCellLibraryApi;
 };
 
 /** A CSS declaration set. Custom properties are allowed. */
@@ -500,6 +557,7 @@ export interface SandboxScriptContext {
   readonly params: Readonly<Record<string, unknown>>;
   readonly ui: SandboxUiContext;
   readonly assets: SandboxAssets;
+  readonly trigger?: ScriptTriggerContext;
 }
 
 /** A script contribution declared inside the sandbox. */
@@ -511,6 +569,8 @@ export interface SandboxScriptDefinition {
   readonly defaultShortcuts?: readonly Shortcut[];
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
+  /** Optional declarative gesture triggers; omitted by legacy scripts. */
+  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
   readonly steps?: readonly ExtensionScriptStep[];
@@ -578,6 +638,7 @@ export interface SandboxCellLog {
 
 /** One cell failure as reported by the iframe. */
 export interface SandboxCellError {
+  readonly code?: string;
   readonly name?: string;
   readonly message: string;
   readonly stack?: string;
@@ -620,6 +681,8 @@ export interface ExtensionSandboxFactoryInput {
   input?: unknown;
   /** Cell mode only: execution budget in milliseconds. */
   timeoutMs?: number;
+  /** Cell mode only: observes each console log entry as soon as the worker streams it. */
+  onCellLog?(entry: SandboxCellLog): void;
 }
 
 /** Frontend-owned factory that creates the iframe and bridge for one run. */

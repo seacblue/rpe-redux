@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"rperedux/server/internal/codecell"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/preferences"
 )
@@ -69,12 +70,16 @@ func originInSet(raw string, allowed map[string]bool) (string, bool) {
 	return normalized, allowed[normalized]
 }
 
-// withCORS enforces the origin allowlist before dispatch, answers preflight only
-// for an allowed origin, and requires the application client header on every
-// mutating request.
+// withCORS enforces loopback Host validation, the origin allowlist before
+// dispatch, preflight handling for allowed origins, and the application client
+// header on every mutating request.
 func withCORS(next http.Handler, allowed map[string]bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if codecell.LoopbackRequest(r) && !codecell.LoopbackHostAllowed(r.Host) {
+			writeError(w, http.StatusForbidden, "host_denied", "host header is not allowed")
+			return
+		}
 		origin, allowedOrigin := originInSet(r.Header.Get("Origin"), allowed)
 		if r.Header.Get("Origin") != "" && !allowedOrigin {
 			writeError(w, http.StatusForbidden, "origin_denied", "origin is not allowed")

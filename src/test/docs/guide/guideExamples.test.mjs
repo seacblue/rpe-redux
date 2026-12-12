@@ -42,40 +42,7 @@ const PRELUDE = `import type {
   ExtensionCapability,
 } from "@rpe-redux/extension-sdk";
 
-type CellApi = {
-  readonly version: string;
-  capabilities(): Promise<readonly ExtensionCapability[]>;
-  readonly document: Pick<CodeCellApi["document"], "availability" | "state">;
-  readonly chart: Pick<
-    CodeCellApi["chart"],
-    | "availability"
-    | "state"
-    | "read"
-    | "readAll"
-    | "snapshot"
-    | "metadata"
-    | "resources"
-    | "lines"
-    | "line"
-    | "parentId"
-    | "notes"
-    | "note"
-    | "events"
-    | "event"
-  >;
-  readonly selection: Pick<CodeCellApi["selection"], "availability" | "state" | "subscribe">;
-  readonly preview: Pick<CodeCellApi["preview"], "availability" | "snapshot" | "frame">;
-  readonly transaction: Pick<
-    CodeCellApi["transaction"],
-    "availability" | "preview" | "apply" | "cancel" | "history"
-  >;
-  readonly library: Pick<
-    CodeCellApi["library"],
-    "availability" | "list" | "create" | "createRaw" | "scope" | "current"
-  >;
-};
-
-declare const redux: CellApi;
+declare const redux: CodeCellApi;
 declare const input: any;
 declare const request: ChartTransactionRequest;
 `;

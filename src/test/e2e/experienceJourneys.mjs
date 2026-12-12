@@ -20,6 +20,8 @@ const KEYS = {
   event: { key: "r", code: "KeyR", keyCode: 82 },
   arrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
   delete: { key: "Delete", code: "Delete", keyCode: 46 },
+  backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+  selectAll: { key: "a", code: "KeyA", keyCode: 65, modifiers: 2 },
 };
 
 /** Resolve a page expression to its rounded viewport rectangle, or null. */
@@ -513,166 +515,160 @@ async function clickWorkbenchControl(runner, selector, check, message) {
   runner.assert(Boolean(await clickSelector(runner, selector, check)), message);
 }
 
-/** Verify the script library, connected editor, formula, preview, and undo by pointer. */
+/** Verify narrow script list, auto-expanded secondary page, clean create summary, FX formula, preview, drag, and undo. */
 export async function experienceScriptWorkbench(runner) {
   await createBlankChart(runner);
+  const evalCheck = (expr) => runner.evaluate(expr);
+  const card = '[data-editor-card="true"]';
+  const closeBtn = `${card} .redux-script-editor-card-footer button:not(.redux-button-solid)`;
+  const stepCountExpr =
+    "document.querySelectorAll('.redux-script-flow-canvas-surface [data-script-step-id]').length";
+  const expandCheck =
+    "Boolean(document.querySelector('[data-mode-phase=expanded]') && document.querySelector('[data-script-workbench-view=\"editor\"]'))";
+  await clickWorkbenchControl(
+    runner,
+    "#script-workbench-pane",
+    "Boolean(document.querySelector('[data-script-workbench-view=\"list\"] [data-library-create=script]'))",
+    "script library did not open in narrow list mode",
+  );
   runner.assert(
-    Boolean(
-      await clickSelector(
-        runner,
-        "#script-workbench-pane",
-        "Boolean(document.querySelector('[data-library-create=script]'))",
-      ),
-    ),
-    "script library did not open",
+    !(await evalCheck("Boolean(document.querySelector('.redux-script-flow-scroll'))")),
+    "narrow script sidebar must not mount the flow canvas",
   );
   await createWorkbenchScript(runner, "folder", "Workbench test folder");
-  await createWorkbenchScript(runner, "script", "Workbench movement");
-  const palette = ".redux-script-action-library";
+  await createWorkbenchScript(runner, "script", "Workbench note shift");
+  await runner.waitFor("auto-expanded script secondary page", () => evalCheck(expandCheck));
   runner.assert(
-    Boolean(
-      await clickSelector(
-        runner,
-        ".inspector-status-expand",
-        "Boolean(document.querySelector('[data-mode-phase=expanded]'))",
-      ),
+    await evalCheck(
+      "Boolean(document.querySelector('[data-script-shortcut-slot=\"true\"]') && document.querySelector('[data-script-trigger-slot=\"true\"]') && document.querySelector('[data-script-quick-run=\"true\"]') && document.querySelector('.redux-script-canvas-controls .redux-script-canvas-zoom-readout'))",
     ),
-    "workbench did not expand",
+    "secondary page did not render header shortcut/trigger/quick-run and viewport zoom controls",
   );
+  await clickWorkbenchControl(
+    runner,
+    '[data-script-action="create-note"]',
+    `Boolean(document.querySelector('${card}'))`,
+    "create-note action did not insert a step",
+  );
+  await clickWorkbenchControl(runner, closeBtn, `!document.querySelector('${card}')`, "close card");
   runner.assert(
-    Boolean(
-      await clickSelector(
-        runner,
-        '[data-script-action="move"]',
-        "Boolean(document.querySelector('.redux-script-connector-layer path'))",
-      ),
+    await evalCheck(
+      "/Create note as newNote(?![a-z0-9])|创建 音符 记为 newNote(?![a-z0-9])/u.test(document.querySelector('.redux-script-flow-canvas-surface')?.textContent ?? '')",
     ),
-    "movement draft did not open a connected card",
-  );
-  const card = "[data-editor-card]";
-  runner.assert(
-    await runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 1"),
-    "more than one card is open",
+    "create-note summary did not render a clean newNote binding",
   );
   await clickWorkbenchControl(
     runner,
-    '[data-script-fx="y"]',
-    "Boolean(document.querySelector('[data-script-formula]')) && document.querySelectorAll('.reduxScriptExpressionFxWindow').length === 1",
-    "the Y expression controls did not open exactly one secondary window",
-  );
-  await clickWorkbenchControl(
-    runner,
-    "[data-script-formula]",
-    "Boolean(document.querySelector('.curve-equation-input'))",
-    "the formula input did not open",
-  );
-  await runner.command("Input.dispatchKeyEvent", {
-    type: "keyDown",
-    key: "a",
-    code: "KeyA",
-    modifiers: 2,
-    windowsVirtualKeyCode: 65,
-  });
-  await runner.command("Input.dispatchKeyEvent", {
-    type: "keyUp",
-    key: "a",
-    code: "KeyA",
-    modifiers: 2,
-    windowsVirtualKeyCode: 65,
-  });
-  await runner.command("Input.insertText", { text: "clamp(40 * 2 + 20, 0, 100)" });
-  await clickWorkbenchControl(
-    runner,
-    `${card} .redux-script-action-form .redux-button-solid`,
-    "!document.querySelector('.curve-equation-input')",
-    "the formula was not accepted",
-  );
-  await clickWorkbenchControl(
-    runner,
-    "[data-editor-card] .redux-script-action-form > button",
-    "Boolean(document.querySelector('[data-script-fx=y]'))",
-    "the card did not return to the movement parameters",
-  );
-  await clickWorkbenchControl(
-    runner,
-    "[data-script-preview-action]",
-    "Boolean(document.querySelector('.redux-script-action-preview'))",
-    "the action preview did not appear",
-  );
-  runner.assert(
-    await runner.evaluate(
-      "Boolean(document.querySelector('.redux-script-action-preview output')?.textContent.includes('Y 100.00'))",
-    ),
-    "the preview did not show the formula's computed movement",
-  );
-  await runner.screenshot("experience-script-editor-action-preview");
-  await clickWorkbenchControl(
-    runner,
-    "[data-script-apply-action]",
-    `!document.querySelector('[data-editor-card]') && Boolean(document.querySelector('${palette} [data-script-action="move"]'))`,
-    "the drafted movement was not applied",
-  );
-  await clickSelector(
-    runner,
-    ".inspector-status-expand",
-    "!document.querySelector('[data-mode-phase=expanded]')",
-  );
-  await runner.waitFor("compact card inside the flow", () =>
-    runner.evaluate(`(() => {
-    const viewport = document.querySelector('.redux-script-flow-scroll')?.getBoundingClientRect();
-    const card = document.querySelector('[data-editor-card]')?.getBoundingClientRect();
-    return Boolean(viewport && card && card.left >= viewport.left - 1 && card.right <= viewport.right + 1);
-  })()`),
+    '[data-script-action="update-note"]',
+    `document.querySelectorAll('${card}').length === 1 && document.querySelectorAll('${card} .redux-script-assignment-editor').length === 1`,
+    "update-note did not open one assignment editor card",
   );
 
-  await clickSelector(
+  // Open the Plan-A FX popup, verify Backspace stays in the textarea, and enter a valid formula.
+  await clickWorkbenchControl(
     runner,
-    ".inspector-status-expand",
-    "Boolean(document.querySelector('[data-mode-phase=expanded]'))",
+    `${card} .reduxScriptExpressionFxButton`,
+    "document.querySelectorAll('.reduxScriptExpressionFxWindow').length === 1 && Boolean(document.querySelector('.reduxScriptExpressionFxWindow textarea'))",
+    "clicking fx did not open one equation popup with a textarea",
   );
-  const paletteBounds = await boundsOfExpression(
-    runner,
-    `document.querySelector('${palette} [data-script-action="forEach"]')`,
-  );
-  const dropBounds = await boundsOfExpression(
-    runner,
-    "document.querySelector('[data-script-drop-slot]')",
-  );
-  runner.assert(Boolean(paletteBounds && dropBounds), "palette action or drop slot is missing");
-  await runner.command("Input.dispatchMouseEvent", {
-    type: "mousePressed",
-    x: paletteBounds.centerX,
-    y: paletteBounds.centerY,
-    button: "left",
-    buttons: 1,
-    clickCount: 1,
-  });
-  await runner.command("Input.dispatchMouseEvent", {
-    type: "mouseMoved",
-    x: dropBounds.centerX,
-    y: dropBounds.centerY,
-    button: "left",
-    buttons: 1,
-  });
+  const stepCountBeforeKey = await evalCheck(stepCountExpr);
+  await pressKey(runner, KEYS.selectAll);
+  await pressKey(runner, KEYS.backspace);
   runner.assert(
-    await runner.evaluate(
-      "Boolean(document.querySelector('[data-script-drag-ghost]')) && Boolean(document.querySelector('[data-script-drop-slot].is-drag-target'))",
+    (await evalCheck(stepCountExpr)) === stepCountBeforeKey,
+    "Backspace inside the FX popup leaked to the canvas and deleted a step",
+  );
+  await runner.command("Input.insertText", { text: "clamp(40 * 2 + 20, 0, 100)" });
+  await runner.waitFor("valid formula syntax in FX popup", () =>
+    evalCheck(
+      "!document.querySelector('.reduxScriptExpressionFxWindow .redux-script-expression-error')",
     ),
-    "dragging from the palette did not show a ghost and active insertion slot",
+  );
+  await runner.screenshot("experience-script-editor-fx-formula");
+  await clickWorkbenchControl(
+    runner,
+    `${card} .redux-script-editor-card-footer .redux-button-solid`,
+    `!document.querySelector('${card}')`,
+    "the edited formula step was not applied",
+  );
+  runner.assert(
+    await evalCheck(
+      "document.querySelector('.redux-script-diagnostics-toggle .redux-script-status-pill')?.getAttribute('data-has-issues') === 'false'",
+    ),
+    "applied formula script reported unexpected diagnostics",
+  );
+  await clickWorkbenchControl(
+    runner,
+    '[data-script-preview-plan="true"]',
+    "Boolean(document.querySelector('.redux-script-workbench-insights [role=\"status\"]'))",
+    "detached plan preview did not render a status summary",
+  );
+  await runner.screenshot("experience-script-editor-plan-preview");
+  await clickWorkbenchControl(
+    runner,
+    '[data-script-back="true"]',
+    "!document.querySelector('[data-mode-phase=expanded]') && Boolean(document.querySelector('[data-script-workbench-view=\"list\"]')) && !document.querySelector('.redux-script-flow-scroll')",
+    "Back to scripts did not return to the narrow script list",
+  );
+  await clickWorkbenchControl(
+    runner,
+    '.redux-script-package-row[role="treeitem"]',
+    expandCheck,
+    "clicking a script row did not auto-expand back to the secondary page",
+  );
+  const stepsBeforeDrop = await evalCheck(stepCountExpr);
+  const forEachSel = '.redux-script-action-library [data-script-action="forEach"]';
+  await evalCheck(`document.querySelector('${forEachSel}')?.scrollIntoView({ block: "center" })`);
+  const paletteBounds = await boundsOf(runner, forEachSel);
+  const stepBounds = await boundsOf(
+    runner,
+    ".redux-script-flow-canvas-surface .redux-script-step-surface",
+  );
+  runner.assert(Boolean(paletteBounds && stepBounds), "palette action or flow step is missing");
+  const from = { x: paletteBounds.centerX, y: paletteBounds.centerY };
+  const initialTo = { x: stepBounds.centerX, y: stepBounds.y + stepBounds.height + 10 };
+  const mid = {
+    x: Math.round((from.x + initialTo.x) / 2),
+    y: Math.round((from.y + initialTo.y) / 2),
+  };
+  const mouse = (type, pt, buttons, clickCount) =>
+    runner.command("Input.dispatchMouseEvent", {
+      type,
+      ...pt,
+      button: "left",
+      buttons,
+      clickCount,
+    });
+  await mouse("mousePressed", from, 1, 1);
+  await mouse("mouseMoved", mid, 1, 0);
+  const dropBounds = await boundsOf(
+    runner,
+    ".redux-script-flow-canvas-surface [data-script-drop-slot].is-dragging",
+  );
+  const to = dropBounds ? { x: dropBounds.centerX, y: dropBounds.centerY } : initialTo;
+  await mouse("mouseMoved", to, 1, 0);
+  await runner.waitFor(
+    "palette drag ghost and slot",
+    () =>
+      evalCheck(
+        "Boolean(document.querySelector('[data-script-drag-ghost]') && document.querySelector('[data-script-drop-slot].is-drag-target'))",
+      ),
+    Date.now() + 4000,
   );
   await runner.screenshot("experience-script-editor-palette-drag-ghost");
-  await runner.command("Input.dispatchMouseEvent", {
-    type: "mouseReleased",
-    x: dropBounds.centerX,
-    y: dropBounds.centerY,
-    button: "left",
-    buttons: 0,
-    clickCount: 1,
-  });
-  await runner.waitFor("palette step inserted", () =>
-    runner.evaluate("document.querySelectorAll('[data-editor-card]').length === 2"),
+  await mouse("mouseReleased", to, 0, 1);
+  await runner.waitFor("palette step inserted into flow", () =>
+    evalCheck(`${stepCountExpr} > ${stepsBeforeDrop}`),
   );
   await runner.screenshot("experience-script-editor-palette-drop");
+  if (await evalCheck(`Boolean(document.querySelector('${card}'))`)) {
+    await clickWorkbenchControl(runner, closeBtn, `!document.querySelector('${card}')`, "close");
+  }
+  await clickSelector(runner, ".redux-script-flow-scroll");
+  await pressKey(runner, KEYS.undo);
+  await runner.waitFor("script-local undo restores step count", () =>
+    evalCheck(`${stepCountExpr} === ${stepsBeforeDrop}`),
+  );
 }
 
 /**

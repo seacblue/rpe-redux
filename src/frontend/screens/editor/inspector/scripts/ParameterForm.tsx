@@ -1,19 +1,13 @@
 ﻿/** Script parameter dialog and its global host: schema, remembered values, and pending requests. */
-import { createElement, useEffect, useRef, useState, type FormEvent } from "react";
-import { connectScriptParameterHost } from "../../../../../core/extensions/scriptUi.ts";
-import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
+/* eslint-disable max-lines -- parameter form controls, validation, memory persistence, and modal host live together. */
+import { createElement, useState, type FormEvent } from "react";
 import { getSelectionSession } from "../../../../../core/edit/selection/api.ts";
+import { lineSelectionGroups } from "../../../../../core/edit/state/lineSelectionInput.ts";
 import {
-  formatBeat,
-  normalizeBeat,
-  parseBeat,
-  type Beat,
-} from "../../../../../core/global/chart/timing/beat.ts";
-import {
-  allocateScriptJudgeLine,
-  releaseScriptJudgeLines,
-  type ScriptJudgeLineAllocation,
-} from "./judgeLineAllocation.ts";
+  resolveExtensionText,
+  type ExtensionText,
+  type ExtensionTranslations,
+} from "../../../../../core/extensions/i18n.ts";
 import {
   defaultValues,
   expressionLegend,
@@ -27,32 +21,46 @@ import {
   parseJudgeLineList,
   validateParameterValues,
   type ExtensionJudgeLineMode,
+  type ExtensionNumberParameter,
   type ExtensionParameter,
   type ExtensionParameterInput,
   type ExtensionParameterIssue,
   type ExtensionParameterSchema,
+  type ParameterValidationContext,
+  type ParameterValidationResult,
 } from "../../../../../core/extensions/parameters.ts";
-import { lineSelectionGroups } from "../../../../../core/edit/state/lineSelectionInput.ts";
+import { connectScriptParameterHost } from "../../../../../core/extensions/scriptUi.ts";
+import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
 import {
-  resolveExtensionText,
-  type ExtensionText,
-  type ExtensionTranslations,
-} from "../../../../../core/extensions/i18n.ts";
+  formatBeat,
+  normalizeBeat,
+  parseBeat,
+  type Beat,
+} from "../../../../../core/global/chart/timing/beat.ts";
 import { PREFERENCE_SECTIONS } from "../../../../../core/state/preferences.ts";
 import { defineValue, values } from "../../../../../core/state/values.ts";
-import { tRaw } from "../../../../../i18n/index.ts";
-import { useTranslation } from "../../../../../i18n/react.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
-import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { SchemaControl } from "../../../../../design/components/field/SchemaControl.tsx";
-import { BeatField } from "../beat/BeatField.tsx";
+import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
+import { Input } from "../../../../../design/components/input/Input.tsx";
+import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
+import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
+import { tRaw } from "../../../../../i18n/index.ts";
+import { useTranslation } from "../../../../../i18n/react.ts";
 import {
   dismissModal,
   presentModal,
   type ModalOptions,
 } from "../../../../overlays/modals/modalQueue.ts";
+import { BeatField } from "../beat/BeatField.tsx";
+import {
+  commitPendingScriptJudgeLines,
+  planScriptJudgeLineAllocation,
+  type PendingJudgeLineAllocation,
+} from "./judgeLineAllocation.ts";
+
 export interface ParameterFormProps {
   readonly owner: string;
   readonly scriptId: string;
@@ -62,6 +70,7 @@ export interface ParameterFormProps {
   onSubmit(values: Readonly<Record<string, ExtensionParameterInput>>): void;
   onCancel(): void;
 }
+
 export interface ParameterFormRequest {
   readonly owner: string;
   readonly scriptId: string;
@@ -70,14 +79,19 @@ export interface ParameterFormRequest {
   readonly initialValues?: Readonly<Record<string, unknown>>;
   readonly title: string;
 }
+
 const MEMORY_ID_PREFIX = "extension-parameter-memory:";
+const HEX_COLOR_8 = /^#[0-9a-f]{8}$/iu;
 let nextRequestId = 0;
+
 function memoryKey(owner: string, scriptId: string): string {
   return `${owner}:${scriptId}`;
 }
+
 function memoryValueId(owner: string, scriptId: string): string {
   return `${MEMORY_ID_PREFIX}${memoryKey(owner, scriptId)}`;
 }
+
 function isParameterRecord(value: unknown): value is Record<string, ExtensionParameterInput> {
   return (
     value !== null &&
@@ -86,6 +100,7 @@ function isParameterRecord(value: unknown): value is Record<string, ExtensionPar
     Object.values(value).every(isExtensionParameterInput)
   );
 }
+
 /** Defines the persistent value cell on first use and returns its id. */
 function ensureMemoryValue(owner: string, scriptId: string): string {
   const id = memoryValueId(owner, scriptId);
@@ -108,6 +123,7 @@ function ensureMemoryValue(owner: string, scriptId: string): string {
   }
   return id;
 }
+
 function parseMemory(raw: string): Record<string, ExtensionParameterInput> | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -116,6 +132,7 @@ function parseMemory(raw: string): Record<string, ExtensionParameterInput> | nul
     return null;
   }
 }
+
 /**
  * A beat parameter's stored text as the field's three parts.
  *
@@ -133,20 +150,115 @@ function beatOf(value: unknown): Beat {
     return [0, 0, 1];
   }
 }
-/** Returns remembered values that still satisfy the current schema. */
+
+/** Validate values while also accepting 8-digit `#RRGGBBAA` alpha colors. */
+function validateFormParameterValues(
+  schema: ExtensionParameterSchema,
+  raw: Readonly<Record<string, unknown>>,
+  context: ParameterValidationContext = {},
+): ParameterValidationResult {
+  const normalizedRaw: Record<string, unknown> = { ...raw };
+  const alphaColors = new Map<string, string>();
+  for (const key of parameterKeys(schema)) {
+    const parameter = schema.parameters[key];
+    const value = normalizedRaw[key];
+    if (parameter.kind === "color" && typeof value === "string" && HEX_COLOR_8.test(value)) {
+      alphaColors.set(key, value);
+      normalizedRaw[key] = value.slice(0, 7);
+    }
+  }
+  const result = validateParameterValues(schema, normalizedRaw, context);
+  if (!result.ok || alphaColors.size === 0) {
+    return result;
+  }
+  const merged: Record<string, ExtensionParameterInput> = { ...result.values };
+  for (const [key, fullHex] of alphaColors) {
+    merged[key] = fullHex;
+  }
+  return { ok: true, values: Object.freeze(merged) };
+}
+
+/** Drop out-of-range judge-line indices when reading remembered values on a smaller chart. */
+function sanitizeRememberedForChart(
+  schema: ExtensionParameterSchema,
+  parsed: Readonly<Record<string, ExtensionParameterInput>>,
+  lineCount: number | undefined,
+): Record<string, ExtensionParameterInput> {
+  const cleaned: Record<string, ExtensionParameterInput> = {};
+  for (const key of parameterKeys(schema)) {
+    if (!Object.hasOwn(parsed, key)) {
+      continue;
+    }
+    const parameter = schema.parameters[key];
+    const value = parsed[key];
+    if (parameter.kind !== "judgeLine" || lineCount === undefined) {
+      cleaned[key] = value;
+      continue;
+    }
+    const need = judgeLineCount(parameter) ?? 1;
+    const mode = judgeLineValueMode(value);
+    if (mode === "global") {
+      if (lineCount >= need) {
+        cleaned[key] = value;
+      }
+      continue;
+    }
+    const inBounds = judgeLineValueLines(value).filter((index) => index >= 0 && index < lineCount);
+    if (mode === "range") {
+      if (inBounds.length >= need) {
+        cleaned[key] = { mode: "range", lines: Object.freeze(inBounds) };
+      }
+      continue;
+    }
+    const fixedCount = judgeLineCount(parameter);
+    if (judgeLineIsMultiple(parameter)) {
+      if (inBounds.length > 0 && (fixedCount === undefined || inBounds.length === fixedCount)) {
+        cleaned[key] = Object.freeze(inBounds);
+      }
+    } else if (inBounds.length > 0) {
+      cleaned[key] = inBounds[0];
+    }
+  }
+  return cleaned;
+}
+
+/** Returns remembered values that still satisfy the current schema and chart line bounds. */
 export function readRememberedParameterValues(
   owner: string,
   scriptId: string,
   schema: ExtensionParameterSchema,
+  lineCount?: number,
 ): Readonly<Record<string, ExtensionParameterInput>> | null {
   const id = ensureMemoryValue(owner, scriptId);
   const parsed = parseMemory(values.byId.get<string>(id));
   if (!parsed) {
     return null;
   }
-  const result = validateParameterValues(schema, parsed);
-  return result.ok ? Object.freeze({ ...result.values }) : null;
+  const effectiveLineCount = lineCount ?? getSelectionSession()?.chart.judgeLineList?.length;
+  const cleaned = sanitizeRememberedForChart(schema, parsed, effectiveLineCount);
+  const full = validateFormParameterValues(schema, cleaned, { lineCount: effectiveLineCount });
+  if (full.ok) {
+    return Object.freeze({ ...full.values });
+  }
+  // If a judge-line index was dropped because the active chart has fewer lines,
+  // retain the other valid remembered fields instead of discarding everything.
+  const kept: Record<string, ExtensionParameterInput> = {};
+  for (const key of parameterKeys(schema)) {
+    if (!Object.hasOwn(cleaned, key)) {
+      continue;
+    }
+    const single = validateFormParameterValues(
+      { parameters: { [key]: schema.parameters[key] } },
+      { [key]: cleaned[key] },
+      { lineCount: effectiveLineCount },
+    );
+    if (single.ok && Object.hasOwn(single.values, key)) {
+      kept[key] = single.values[key];
+    }
+  }
+  return Object.keys(kept).length > 0 ? Object.freeze(kept) : null;
 }
+
 /** Returns remembered values, falling back to schema defaults. */
 export function rememberedOrDefaultParameterValues(
   owner: string,
@@ -155,6 +267,7 @@ export function rememberedOrDefaultParameterValues(
 ): Readonly<Record<string, ExtensionParameterInput>> {
   return readRememberedParameterValues(owner, scriptId, schema) ?? defaultValues(schema);
 }
+
 function rememberParameterValues(
   owner: string,
   scriptId: string,
@@ -189,7 +302,7 @@ function parameterKeys(schema: ExtensionParameterSchema): string[] {
   return keys;
 }
 
-/** Initial form values: supplied value, schema default, or empty by kind. */
+/** Initial form values: supplied value, schema default, or aligned initial value by kind. */
 function seedValues(
   schema: ExtensionParameterSchema,
   initialValues: Readonly<Record<string, unknown>> | undefined,
@@ -204,11 +317,64 @@ function seedValues(
       valuesToEdit[key] = defaults[key];
     } else if (parameter.kind === "boolean") {
       valuesToEdit[key] = false;
+    } else if (parameter.kind === "beat") {
+      valuesToEdit[key] = "0:0/1";
+    } else if (parameter.kind === "color") {
+      valuesToEdit[key] = "#000000";
     } else {
       valuesToEdit[key] = "";
     }
   }
   return valuesToEdit;
+}
+
+/** Build initial raw text drafts for all numeric parameters so invalid text is never swallowed. */
+function seedNumberDrafts(
+  schema: ExtensionParameterSchema,
+  valuesToEdit: Readonly<Record<string, unknown>>,
+): Record<string, string> {
+  const drafts: Record<string, string> = {};
+  for (const key of parameterKeys(schema)) {
+    const parameter = schema.parameters[key];
+    if (parameter.kind === "number") {
+      const value = valuesToEdit[key];
+      drafts[key] = typeof value === "number" ? String(value) : String(value ?? "");
+    }
+  }
+  return drafts;
+}
+
+/** Validate one numeric parameter's raw text draft and return a localized error when invalid. */
+function numberDraftError(
+  parameter: ExtensionNumberParameter,
+  rawText: string,
+  t: ReturnType<typeof useTranslation>["t"],
+): string | null {
+  const trimmed = rawText.trim();
+  if (trimmed === "") {
+    return t("workspace.scripts.parameters.numberInvalid");
+  }
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric)) {
+    return t("workspace.scripts.parameters.numberInvalid");
+  }
+  if (
+    parameter.min !== undefined &&
+    parameter.max !== undefined &&
+    (numeric < parameter.min || numeric > parameter.max)
+  ) {
+    return t("workspace.scripts.parameters.numberOutOfRange", {
+      min: parameter.min,
+      max: parameter.max,
+    });
+  }
+  if (parameter.min !== undefined && numeric < parameter.min) {
+    return t("workspace.scripts.parameters.numberMinError", { min: parameter.min });
+  }
+  if (parameter.max !== undefined && numeric > parameter.max) {
+    return t("workspace.scripts.parameters.numberMaxError", { max: parameter.max });
+  }
+  return null;
 }
 
 function textFor(
@@ -219,6 +385,7 @@ function textFor(
 ): string {
   return resolveExtensionText(owner, translations, value ?? fallback);
 }
+
 function issueText(
   owner: string,
   translations: ExtensionTranslations | undefined,
@@ -277,16 +444,27 @@ function judgeLineDrafts(
   return drafts;
 }
 
-/** Apply mode and text drafts to validation values; malformed lists become empty. */
-function draftedValues(
+/** Apply mode and text drafts to validation values and track multi-line syntax errors. */
+function applyDrafts(
   schema: ExtensionParameterSchema,
   valuesToEdit: Readonly<Record<string, unknown>>,
+  numberDrafts: Readonly<Record<string, string>>,
   drafts: Readonly<Record<string, JudgeLineDraft>>,
   judgeLineGroups: readonly { name: string; indices: readonly number[] }[],
-): Record<string, unknown> {
+): {
+  readonly values: Record<string, unknown>;
+  readonly judgeLineSyntaxErrors: ReadonlySet<string>;
+} {
   const result: Record<string, unknown> = { ...valuesToEdit };
+  const judgeLineSyntaxErrors = new Set<string>();
   for (const key of parameterKeys(schema)) {
     const parameter = schema.parameters[key];
+    if (parameter.kind === "number" && Object.hasOwn(numberDrafts, key)) {
+      const raw = numberDrafts[key].trim();
+      const parsed = Number(raw);
+      result[key] = raw !== "" && Number.isFinite(parsed) ? parsed : numberDrafts[key];
+      continue;
+    }
     const draft = drafts[key];
     if (parameter.kind !== "judgeLine" || !draft) {
       continue;
@@ -295,14 +473,51 @@ function draftedValues(
       result[key] = { mode: "global" };
       continue;
     }
-    const lines = parseJudgeLineList(draft.text, judgeLineGroups) ?? [];
+    const usesTextList = draft.mode === "range" || judgeLineIsMultiple(parameter);
+    if (!usesTextList) {
+      continue;
+    }
+    const trimmed = draft.text.trim();
+    const parsedLines = parseJudgeLineList(draft.text, judgeLineGroups);
+    if (trimmed !== "" && parsedLines === null) {
+      judgeLineSyntaxErrors.add(key);
+    }
+    const lines = parsedLines ?? [];
     if (draft.mode === "range") {
       result[key] = { mode: "range", lines };
-    } else if (judgeLineIsMultiple(parameter)) {
+    } else {
       result[key] = lines;
     }
   }
-  return result;
+  return { values: result, judgeLineSyntaxErrors };
+}
+
+/** Remap staged virtual judge-line indices to committed chart indices after submit. */
+function remapSubmittedJudgeLines(
+  schema: ExtensionParameterSchema,
+  submitted: Readonly<Record<string, ExtensionParameterInput>>,
+  remapped: ReadonlyMap<number, number>,
+): Readonly<Record<string, ExtensionParameterInput>> {
+  if (remapped.size === 0) {
+    return submitted;
+  }
+  const mapIndex = (index: number): number => remapped.get(index) ?? index;
+  const next: Record<string, ExtensionParameterInput> = { ...submitted };
+  for (const key of parameterKeys(schema)) {
+    const parameter = schema.parameters[key];
+    if (parameter.kind !== "judgeLine") {
+      continue;
+    }
+    const value = next[key];
+    if (typeof value === "number") {
+      next[key] = mapIndex(value);
+    } else if (Array.isArray(value)) {
+      next[key] = Object.freeze(value.map(mapIndex));
+    } else if (value && typeof value === "object" && "mode" in value && value.mode === "range") {
+      next[key] = Object.freeze({ mode: "range", lines: Object.freeze(value.lines.map(mapIndex)) });
+    }
+  }
+  return Object.freeze(next);
 }
 
 /** Renders the control for one parameter kind. */
@@ -311,6 +526,8 @@ function ParameterControl({
   translations,
   parameter,
   value,
+  numberDraft,
+  hasError,
   id,
   describedBy,
   lineOptions,
@@ -320,12 +537,15 @@ function ParameterControl({
   onAllocateLine,
   onJudgeLineModeChange,
   onJudgeLineTextChange,
+  onNumberTextChange,
   onChange,
 }: {
   owner: string;
   translations?: ExtensionTranslations;
   parameter: ExtensionParameter;
   value: unknown;
+  numberDraft?: string;
+  hasError: boolean;
   id: string;
   describedBy?: string;
   lineOptions: readonly JudgeLineOption[];
@@ -335,25 +555,61 @@ function ParameterControl({
   onAllocateLine(): void;
   onJudgeLineModeChange(mode: ExtensionJudgeLineMode): void;
   onJudgeLineTextChange(text: string): void;
+  onNumberTextChange(text: string): void;
   onChange(value: unknown): void;
 }) {
   switch (parameter.kind) {
-    case "number":
+    case "number": {
+      const unitText = parameter.unit
+        ? resolveExtensionText(owner, translations, parameter.unit)
+        : undefined;
+      const shownText =
+        numberDraft ?? (typeof value === "number" ? String(value) : String(value ?? ""));
+      const parsed = Number(shownText.trim());
+      if (parameter.min !== undefined && parameter.max !== undefined) {
+        const sliderValue = Number.isFinite(parsed)
+          ? Math.max(parameter.min, Math.min(parameter.max, parsed))
+          : parameter.min;
+        return (
+          <span className="redux-parameter-range-control">
+            <SliderField
+              id={`${id}-slider`}
+              min={parameter.min}
+              max={parameter.max}
+              step={parameter.step}
+              value={sliderValue}
+              unit={unitText}
+              aria-describedby={describedBy}
+              onChange={(event) => onNumberTextChange(event.currentTarget.value)}
+            />
+            <Input
+              id={id}
+              type="text"
+              inputMode="decimal"
+              className="redux-parameter-range-input"
+              value={shownText}
+              aria-invalid={hasError}
+              aria-describedby={describedBy}
+              onChange={(event) => onNumberTextChange(event.currentTarget.value)}
+            />
+          </span>
+        );
+      }
       return (
-        <SchemaControl
-          id={id}
-          kind={parameter.min !== undefined && parameter.max !== undefined ? "range" : "number"}
-          value={typeof value === "number" ? value : String(value ?? "")}
-          min={parameter.min}
-          max={parameter.max}
-          step={parameter.step}
-          unit={
-            parameter.unit ? resolveExtensionText(owner, translations, parameter.unit) : undefined
-          }
-          onChange={(next) => onChange(next)}
-          describedBy={describedBy}
-        />
+        <span className="redux-setting-range">
+          <Input
+            id={id}
+            type="text"
+            inputMode="decimal"
+            value={shownText}
+            aria-invalid={hasError}
+            aria-describedby={describedBy}
+            onChange={(event) => onNumberTextChange(event.currentTarget.value)}
+          />
+          {unitText && <output className="redux-setting-value">{unitText}</output>}
+        </span>
       );
+    }
     case "boolean":
       return (
         <SchemaControl
@@ -432,7 +688,7 @@ function ParameterControl({
           value={selected ? String(index) : ""}
           emptyOption={tRaw(
             value === "" || value === undefined
-              ? "extensions.parameters.required"
+              ? "workspace.scripts.parameters.judgeLine.emptyOption"
               : "extensions.parameters.judgeLine.invalid",
           )}
           options={lineOptions.map((option) => ({
@@ -442,7 +698,10 @@ function ParameterControl({
               name: `${option.group ? `${option.group} / ` : ""}${option.name || tRaw("model.line.untitled")}`,
             }),
           }))}
-          onChange={(next) => onChange(Number(next))}
+          onChange={(next) => {
+            const raw = String(next).trim();
+            onChange(raw === "" ? "" : Number(raw));
+          }}
           describedBy={describedBy}
           trailing={allocate}
         />
@@ -477,12 +736,12 @@ function ParameterControl({
     }
     case "color":
       return (
-        <SchemaControl
+        <ColorField
           id={id}
-          kind="color"
           value={typeof value === "string" ? value : "#000000"}
-          onChange={(next) => onChange(next)}
+          allowAlpha
           describedBy={describedBy}
+          onChange={(next) => onChange(next)}
         />
       );
     case "beat":
@@ -548,12 +807,13 @@ export function ParameterForm({
   const { t } = useTranslation();
   const [initial] = useState(() => seedValues(schema, initialValues));
   const [valuesToEdit, setValuesToEdit] = useState<Record<string, unknown>>(initial);
+  const [numberDrafts, setNumberDrafts] = useState<Record<string, string>>(() =>
+    seedNumberDrafts(schema, initial),
+  );
   const [lineDrafts, setLineDrafts] = useState<Record<string, JudgeLineDraft>>(() =>
     judgeLineDrafts(schema, initial),
   );
-  const [, setLineRevision] = useState(0);
-  const createdLines = useRef<ScriptJudgeLineAllocation[]>([]);
-  const submitted = useRef(false);
+  const [pendingLines, setPendingLines] = useState<readonly PendingJudgeLineAllocation[]>([]);
   const session = getSelectionSession();
   const judgeLineGroups = lineSelectionGroups(session?.chart).map((group) => ({
     name: group.name,
@@ -562,34 +822,58 @@ export function ParameterForm({
   const judgeLineSuggestions = judgeLineGroups
     .map((group) => group.name.trim())
     .filter((name) => name.length > 0);
-  const lineOptions = (session?.chart.judgeLineList ?? []).map((line, index) => ({
-    index,
-    name: line.Name ?? "",
-    group: judgeLineGroups.find((group) => group.indices.includes(index))?.name.trim() ?? "",
-  }));
-  const currentValues = draftedValues(schema, valuesToEdit, lineDrafts, judgeLineGroups);
-  const validation = validateParameterValues(schema, currentValues, {
+  const baseLines = session?.chart.judgeLineList ?? [];
+  const lineOptions: readonly JudgeLineOption[] = [
+    ...baseLines.map((line, index) => ({
+      index,
+      name: line.Name ?? "",
+      group: judgeLineGroups.find((group) => group.indices.includes(index))?.name.trim() ?? "",
+    })),
+    ...pendingLines.map((pending) => ({
+      index: pending.index,
+      name: pending.name,
+      group: "",
+    })),
+  ];
+  const { values: currentValues, judgeLineSyntaxErrors } = applyDrafts(
+    schema,
+    valuesToEdit,
+    numberDrafts,
+    lineDrafts,
+    judgeLineGroups,
+  );
+  const validation = validateFormParameterValues(schema, currentValues, {
     lineCount: lineOptions.length,
     judgeLineGroups,
   });
-  const issues = new Map(validation.ok ? [] : validation.issues.map((entry) => [entry.key, entry]));
-  const canSubmit = validation.ok;
-  const canAllocateLine = Boolean(session?.editable);
-
-  useEffect(
-    () => () => {
-      if (submitted.current) {
-        return;
-      }
-      const allocations = createdLines.current;
-      createdLines.current = [];
-      releaseScriptJudgeLines(allocations);
-    },
-    [],
+  const schemaIssues = new Map(
+    validation.ok ? [] : validation.issues.map((entry) => [entry.key, entry]),
   );
+  const localErrors = new Map<string, string>();
+  for (const key of parameterKeys(schema)) {
+    const parameter = schema.parameters[key];
+    if (parameter.kind === "number") {
+      const err = numberDraftError(parameter, numberDrafts[key] ?? "", t);
+      if (err) {
+        localErrors.set(key, err);
+      }
+    } else if (parameter.kind === "judgeLine" && judgeLineSyntaxErrors.has(key)) {
+      localErrors.set(key, t("workspace.scripts.parameters.judgeLine.syntaxError"));
+    }
+  }
+  const canSubmit = validation.ok && localErrors.size === 0;
+  const canAllocateLine = Boolean(session?.editable);
 
   const update = (key: string, value: unknown) => {
     setValuesToEdit((current) => ({ ...current, [key]: value }));
+  };
+  const updateNumberDraft = (key: string, text: string) => {
+    setNumberDrafts((current) => ({ ...current, [key]: text }));
+    const trimmed = text.trim();
+    const numeric = Number(trimmed);
+    if (trimmed !== "" && Number.isFinite(numeric)) {
+      update(key, numeric);
+    }
   };
   const updateLineDraft = (key: string, draft: JudgeLineDraft) => {
     setLineDrafts((current) => ({ ...current, [key]: draft }));
@@ -618,18 +902,19 @@ export function ParameterForm({
     updateLineDraft(key, { ...draft, text });
   };
   const allocateLine = (key: string) => {
-    const assignedElsewhere = parameterKeys(schema)
-      .filter((other) => other !== key && schema.parameters[other].kind === "judgeLine")
+    const assignedIndices = parameterKeys(schema)
+      .filter((other) => schema.parameters[other].kind === "judgeLine")
       .flatMap((other) => judgeLineValueLines(currentValues[other]));
-    const allocation = allocateScriptJudgeLine({
-      exclude: assignedElsewhere,
+    const allocation = planScriptJudgeLineAllocation({
+      exclude: assignedIndices,
+      pending: pendingLines,
       name: t("workspace.scripts.parameters.judgeLine.createdName"),
     });
     if (!allocation) {
       return;
     }
-    if (allocation.created && !createdLines.current.some((entry) => entry.id === allocation.id)) {
-      createdLines.current = [...createdLines.current, allocation];
+    if (allocation.created && !pendingLines.some((entry) => entry.id === allocation.id)) {
+      setPendingLines((current) => [...current, allocation]);
     }
     const parameter = schema.parameters[key];
     const draft = lineDrafts[key];
@@ -649,16 +934,29 @@ export function ParameterForm({
     } else {
       update(key, allocation.index);
     }
-    setLineRevision((revision) => revision + 1);
+  };
+  const resetDefaults = () => {
+    forgetRememberedParameterValues(owner, scriptId);
+    const nextSeed = seedValues(schema, undefined);
+    setPendingLines([]);
+    setValuesToEdit(nextSeed);
+    setNumberDrafts(seedNumberDrafts(schema, nextSeed));
+    setLineDrafts(judgeLineDrafts(schema, nextSeed));
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit) {
+    if (!canSubmit || !validation.ok) {
       return;
     }
-    submitted.current = true;
-    rememberParameterValues(owner, scriptId, validation.values);
-    onSubmit(validation.values);
+    const referencedIndices = new Set<number>(
+      parameterKeys(schema)
+        .filter((key) => schema.parameters[key].kind === "judgeLine")
+        .flatMap((key) => judgeLineValueLines(validation.values[key])),
+    );
+    const remapped = commitPendingScriptJudgeLines(pendingLines, referencedIndices);
+    const finalValues = remapSubmittedJudgeLines(schema, validation.values, remapped);
+    rememberParameterValues(owner, scriptId, finalValues);
+    onSubmit(finalValues);
   };
 
   return (
@@ -667,8 +965,8 @@ export function ParameterForm({
         {parameterKeys(schema).map((key) => {
           const parameter = schema.parameters[key];
           const id = fieldId(owner, scriptId, key);
-          const issue = issues.get(key);
-          const error = issueText(owner, translations, issue);
+          const error =
+            localErrors.get(key) ?? issueText(owner, translations, schemaIssues.get(key));
           const label = textFor(owner, translations, parameter.label, key);
           return (
             <FieldRow
@@ -700,6 +998,8 @@ export function ParameterForm({
                   translations={translations}
                   parameter={parameter}
                   value={currentValues[key]}
+                  numberDraft={parameter.kind === "number" ? numberDrafts[key] : undefined}
+                  hasError={Boolean(error)}
                   id={id}
                   describedBy={describedBy}
                   lineOptions={lineOptions}
@@ -709,6 +1009,7 @@ export function ParameterForm({
                   onAllocateLine={() => allocateLine(key)}
                   onJudgeLineModeChange={(mode) => changeLineMode(key, mode)}
                   onJudgeLineTextChange={(text) => changeLineText(key, text)}
+                  onNumberTextChange={(text) => updateNumberDraft(key, text)}
                   onChange={(value) => update(key, value)}
                 />
               )}
@@ -717,6 +1018,9 @@ export function ParameterForm({
         })}
       </fieldset>
       <footer className="redux-parameter-actions">
+        <Button variant="plain" type="button" onClick={resetDefaults}>
+          {t("workspace.scripts.parameters.resetDefaults")}
+        </Button>
         <span className="redux-parameter-actions-spacer" />
         <Button variant="outlined" type="button" onClick={onCancel}>
           {t("common.action.cancel")}
@@ -737,7 +1041,7 @@ const pendingRequests = new Map<
 /** Removes and dismisses one pending request, then resolves it. */
 function finishRequest(
   id: string,
-  values: Readonly<Record<string, ExtensionParameterInput>> | null,
+  valuesToResolve: Readonly<Record<string, ExtensionParameterInput>> | null,
 ): void {
   const resolve = pendingRequests.get(id);
   if (!resolve) {
@@ -745,7 +1049,7 @@ function finishRequest(
   }
   pendingRequests.delete(id);
   dismissModal(id);
-  resolve(values);
+  resolve(valuesToResolve);
 }
 
 /** Opens the parameter modal and resolves with its values or null on cancel. */
@@ -761,8 +1065,8 @@ export function requestParameterValues(
       schema: options.schema,
       translations: options.translations,
       initialValues: options.initialValues,
-      onSubmit: (values: Readonly<Record<string, ExtensionParameterInput>>) =>
-        finishRequest(id, values),
+      onSubmit: (submitted: Readonly<Record<string, ExtensionParameterInput>>) =>
+        finishRequest(id, submitted),
       onCancel: () => finishRequest(id, null),
     });
     const modal: ModalOptions = {
@@ -782,11 +1086,13 @@ export function installParameterFormHost(): () => void {
       // modal, so pressing the script's single action never skips the overlay.
       const remembered = readRememberedParameterValues(owner, scriptId, schema);
       const key = `${owner}:${scriptId}`;
-      const label = scriptRegistry.list().find((script) => script.id === key)?.label;
+      const script = scriptRegistry.list().find((entry) => entry.id === key);
+      const label = script?.label;
       return requestParameterValues({
         owner,
         scriptId,
         schema,
+        translations: script?.manifest.translations,
         initialValues: remembered ?? initial,
         title: tRaw("workspace.scripts.parameters.title", {
           script: label === undefined ? key : tRaw(label),

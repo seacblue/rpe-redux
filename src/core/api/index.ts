@@ -41,6 +41,7 @@ import { help as helpApi } from "./help.ts";
 import { persistence as persistenceApi } from "./persistence.ts";
 import { shader as shaderApi } from "./shader.ts";
 import { noteFieldApi as noteFieldsApi } from "./noteFields.ts";
+import { scripts as scriptsApi } from "./scripts.ts";
 import { BUILD_APP_VERSION } from "../platform/buildInfo.ts";
 import { guardDevFacade } from "../dev/apiGuard.ts";
 
@@ -68,6 +69,7 @@ export const help = helpApi;
 export const persistence = persistenceApi;
 export const shader = shaderApi;
 export const noteFields = noteFieldsApi;
+export const scripts = scriptsApi;
 
 /** The complete host facade shared by every public handle. */
 export const redux = Object.freeze({
@@ -99,6 +101,7 @@ export const redux = Object.freeze({
   persistence,
   shader,
   noteFields,
+  scripts,
 });
 
 /** The complete public facade type; feature contracts stay with their handles. */

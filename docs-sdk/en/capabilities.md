@@ -15,7 +15,7 @@ Request the smallest set of capabilities that covers the package. The bridge che
 ## Minimal example
 
 ```js
-const available = await context.api.availability();
+const available = await context.api.chart.availability();
 if (available.status !== "available") {
   context.ui.notice("The editor is not ready", { level: "warning" });
 }
@@ -28,6 +28,8 @@ Separate read and write features in the package. Explain sensitive permissions i
 Package media requires `assets.read`; `assets.write` is separate and only applies to library assets. Interactive overlays require `ui.overlay`, and modal surfaces require `ui.dialog`.
 
 ## Permissions and limits
+
+The capability vocabulary has 38 names in total: 37 grantable capabilities plus the retired, non-grantable `host.patch` compatibility name.
 
 {{CAPABILITY_TABLE}}
 

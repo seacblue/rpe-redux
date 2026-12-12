@@ -4,12 +4,12 @@
 
 ## 用途
 
-| 数据                         | 使用接口                                      | 用户可见        |
-| ---------------------------- | --------------------------------------------- | --------------- |
-| 用户可配置项                 | `api.settings.registerSetting` + `api.values` | 是，设置页有行  |
-| 包私有草稿、缓存、版本标记   | `context.storage`                             | 否              |
-| 当前会话的活状态             | `api.values.define`                           | 否              |
-| 大文件、图片、音频、项目资产 | library / package 资产                        | 是（P3 待开放） |
+| 数据 | 使用接口 | 用户可见 |
+| --- | --- | --- |
+| 用户可配置项 | `api.settings.registerSetting` + `api.values` | 是，设置页有行 |
+| 包私有草稿、缓存、版本标记 | `context.storage` | 否 |
+| 当前会话的活状态 | `api.values.define` | 否 |
+| 大文件、图片、音频、项目资产 | library / package 资产 | 是（随项目或扩展包管理） |
 
 `context.storage` 是 owner 作用域的字符串键值存储，写入偏好文档的 `values` 段；每个 key 最终存成 `extension:<扩展 id>:<key>`。JSON 便利方法在同一存储上提供结构化读写。
 
@@ -174,25 +174,26 @@ function migrate(stored) {
 ### values.define 的边界
 
 ```js
-const handle = context.api.values.define({
+const handle = await context.api.values.define({
   id: "session-draft",
   initial: { query: "" },
 });
 ```
 
+- `values.define` 是异步方法，需要 `await`，返回一个桥接句柄。
 - 包表面只接受 `{ id, initial }`。
 - `persist`、`storageKey`、`legacyStorageKey` 会被忽略；包值总是落在 `values` 偏好段。
 - `validate`、`merge`、`equals` 不能跨异步桥，定义保持纯数据。
 - 包只能写自己声明的值；宿主值和其他包的值只读。
-- `byId.snapshot()` 和 `subscribeAll()` 只返回本包的值。
+- `values.byId` 暴露 `has`、`ownerOf`、`get`、`set`、`update` 和 `subscribe`，不向扩展包暴露批量枚举注册表的方法。
 
-### 大文件与资产（P3 待开放）
+### 大文件与资产
 
-图片、音频、完整谱面和二进制文件使用 library/package 资产，不放 `context.storage`：
+图片、音频、完整谱面和二进制文件使用 library 或扩展包资产，不放 `context.storage`：
 
 - `api.library.current.addAsset` / `removeAsset` 需要 `assets.write`（敏感）。
-- 指定项目时先用 `api.library.scope(id)` 取得项目句柄；项目读取、更新和修订需要对应能力。
-- 扩展包内大文件随包分发；通用 package 资源读取仍在 P3 计划中。
+- 指定项目时先用 `await api.library.scope(id)` 取得桥接项目句柄；项目读取、更新和修订需要对应能力。
+- 随扩展包分发的媒体文件在 `manifest.json` 的 `assets` 字段声明，声明 `assets.read` 能力后通过 `context.assets`（`names`、`read`、`url`、`info`）读取。
 
 ## 权限与上限
 

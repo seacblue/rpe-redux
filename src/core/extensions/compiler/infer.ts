@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- expression type inference keeps every expression form and overload rule in one pass. */
 /**
  * Expression analysis: bind every expression to a type and report what cannot be.
  *
@@ -12,6 +13,7 @@
  */
 
 import type { BinaryOperator, Expression, NodePath, UnaryOperator } from "./ast.ts";
+import { isUnsafePropertyKey, MAX_EXPRESSION_DEPTH } from "./astGuards.ts";
 import { CONSTANT_NAMES, constantType, methodOverloads, receiverKeyOf } from "./catalog.ts";
 import type { Diagnostic } from "./diagnostics.ts";
 import { diagnostic } from "./diagnostics.ts";
@@ -20,8 +22,10 @@ import { isBound, lookup, unavailableIn } from "./scopes.ts";
 import type { MemberSource } from "./symbols.ts";
 import { resolveMember, resolveMemberWrite } from "./symbols.ts";
 import {
+  arrayOf,
   BEAT,
   BOOLEAN,
+  COLOR,
   describeType,
   entityId,
   ERROR_TYPE,
@@ -83,7 +87,7 @@ export function inferExpression(
   const report = (item: Diagnostic): void => {
     diagnostics.push(item);
   };
-  const type = infer(context, expression, path, report);
+  const type = infer(context, expression, path, report, 0);
   return { type, diagnostics };
 }
 
@@ -93,9 +97,18 @@ function infer(
   expression: Expression,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth = 0,
 ): Type {
+  if (depth > MAX_EXPRESSION_DEPTH) {
+    report(
+      diagnostic("syntax.unknownNode", expression.range, path, {
+        detail: `Expression nesting exceeds maximum depth of ${MAX_EXPRESSION_DEPTH}`,
+      }),
+    );
+    return ERROR_TYPE;
+  }
   context.expressionScopes?.set(expression, context.scope);
-  const type = inferNode(context, expression, path, report);
+  const type = inferNode(context, expression, path, report, depth);
   context.expressionTypes?.set(expression, type);
   return type;
 }
@@ -106,6 +119,7 @@ function inferNode(
   expression: Expression,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
   const blocked = unavailableIn(context.scope);
   if (blocked) {
@@ -119,41 +133,184 @@ function inferNode(
   }
   switch (expression.kind) {
     case "literal":
-      return literalType(expression);
+      return literalType(expression, path, report);
+    case "target":
+      return targetType(context, expression, path, report);
     case "parameter":
       return parameterType(context, expression, path, report);
     case "identifier":
       return identifierType(context, expression, path, report);
     case "member":
-      return memberType(context, expression, path, report);
+      return memberType(context, expression, path, report, depth);
     case "index":
-      return indexType(context, expression, path, report);
+      return indexType(context, expression, path, report, depth);
     case "binary":
-      return binaryType(context, expression, path, report);
+      return binaryType(context, expression, path, report, depth);
     case "unary":
-      return unaryType(context, expression, path, report);
+      return unaryType(context, expression, path, report, depth);
     case "method":
-      return methodType(context, expression, path, report);
+      return methodType(context, expression, path, report, depth);
     case "conditional":
-      return conditionalType(context, expression, path, report);
+      return conditionalType(context, expression, path, report, depth);
   }
 }
 
 /** The type of a literal; a beat literal is the beat triple. */
-function literalType(expression: Extract<Expression, { kind: "literal" }>): Type {
+function literalType(
+  expression: Extract<Expression, { kind: "literal" }>,
+  path: NodePath,
+  report: (item: Diagnostic) => void,
+): Type {
   switch (expression.literalKind) {
     case "number":
+      if (typeof expression.value !== "number" || !Number.isFinite(expression.value)) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "number",
+            actual: String(expression.value),
+          }),
+        );
+        return ERROR_TYPE;
+      }
       return NUMBER;
     case "string":
       return STRING;
     case "boolean":
       return BOOLEAN;
     case "beat":
+      if (
+        !Array.isArray(expression.value) ||
+        expression.value.length !== 3 ||
+        !expression.value.every((entry) => typeof entry === "number" && Number.isFinite(entry)) ||
+        !Number.isInteger(expression.value[2]) ||
+        expression.value[2] <= 0
+      ) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "beat",
+            actual: JSON.stringify(expression.value),
+          }),
+        );
+        return ERROR_TYPE;
+      }
       return BEAT;
     case "numberList":
-      return { kind: "array", element: NUMBER };
+      if (
+        !Array.isArray(expression.value) ||
+        expression.value.some((entry) => typeof entry !== "number" || !Number.isFinite(entry))
+      ) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "array<number>",
+            actual: "array<invalid>",
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return arrayOf(NUMBER);
     case "entityId":
-      return expression.entity ? entityId(expression.entity) : ERROR_TYPE;
+      if (!expression.entity) {
+        report(
+          diagnostic("type.expectedObject", expression.range, path, {
+            actual: "entityId",
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return entityId(expression.entity);
+  }
+}
+
+/** Infer and validate a portable semantic target reference. */
+function targetType(
+  context: InferenceContext,
+  expression: Extract<Expression, { kind: "target" }>,
+  path: NodePath,
+  report: (item: Diagnostic) => void,
+): Type {
+  const expected = entityId(expression.entity);
+  const ref = expression.target;
+  switch (ref.mode) {
+    case "binding": {
+      const found = lookup(context.scope, ref.name);
+      if (!found) {
+        report(
+          diagnostic("name.unknown", expression.range, path, { name: ref.name, kind: "value" }),
+        );
+        return ERROR_TYPE;
+      }
+      if (found.binding.type.kind !== "unknown" && !sameType(found.binding.type, expected)) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: describeType(expected),
+            actual: describeType(found.binding.type),
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return expected;
+    }
+    case "param": {
+      const declared = context.parameters.get(ref.name);
+      if (!declared) {
+        report(
+          diagnostic("name.unknown", expression.range, path, {
+            name: ref.name,
+            kind: "parameter",
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      if (declared.kind === "entityId" && declared.entity !== expression.entity) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: describeType(expected),
+            actual: describeType(declared),
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      if (
+        declared.kind !== "unknown" &&
+        declared.kind !== "entityId" &&
+        !(
+          expression.entity === "line" &&
+          (sameType(declared, NUMBER) || sameType(declared, STRING))
+        )
+      ) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: describeType(expected),
+            actual: describeType(declared),
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return expected;
+    }
+    case "selection":
+      if (ref.entity !== expression.entity) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: describeType(expected),
+            actual: `${ref.entity}Id`,
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return expected;
+    case "lineByIndex":
+    case "lineByName":
+      if (expression.entity !== "line") {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: describeType(expected),
+            actual: "lineId",
+          }),
+        );
+        return ERROR_TYPE;
+      }
+      return entityId("line");
   }
 }
 
@@ -222,8 +379,9 @@ function memberReceiverType(
   receiver: Expression,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
-  return infer(context, receiver, expressionPath(path, "receiver"), report);
+  return infer(context, receiver, expressionPath(path, "receiver"), report, depth + 1);
 }
 
 /** Read one member of the receiver; chart arrays arrive here like any other property. */
@@ -232,17 +390,28 @@ function memberType(
   expression: Extract<Expression, { kind: "member" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
-  const receiverType = memberReceiverType(context, expression.receiver, path, report);
+  if (isUnsafePropertyKey(expression.name)) {
+    report(
+      diagnostic("property.unknown", expression.range, path, {
+        object: "object",
+        name: expression.name,
+      }),
+    );
+    return ERROR_TYPE;
+  }
+  const receiverType = memberReceiverType(context, expression.receiver, path, report, depth);
   if (receiverType.kind === "error") {
     return ERROR_TYPE;
   }
   if (receiverType.kind === "unknown") {
     return unknown(`the member ${expression.name} of a dynamic receiver cannot be checked`);
   }
-  // `selection.notes` yields an array; reading a field off that member address
-  // means reading the field of a note, so the property is looked up on `notes`.
-  const owner = receiverType.kind === "array" ? receiverType.element : receiverType;
+  // `selection.notes` yields an array; reading a field off that array projects
+  // the field across its elements, returning an array of that field's type.
+  const isArrayProjection = receiverType.kind === "array";
+  const owner = isArrayProjection ? receiverType.element : receiverType;
   const schemaOwner = owner.kind === "entityId" ? entityObjectName(owner) : owner;
   if (schemaOwner.kind !== "object") {
     report(
@@ -254,7 +423,11 @@ function memberType(
     return ERROR_TYPE;
   }
   const resolution = resolveMember(context.members, schemaOwner.name, expression.name);
-  return readResolution(schemaOwner.name, expression, path, resolution, report);
+  const memberResult = readResolution(schemaOwner.name, expression, path, resolution, report);
+  if (memberResult.kind === "error") {
+    return ERROR_TYPE;
+  }
+  return isArrayProjection ? arrayOf(memberResult) : memberResult;
 }
 
 /** Map an opaque entity id back to the schema namespace used for its fields. */
@@ -292,14 +465,22 @@ function indexType(
   expression: Extract<Expression, { kind: "index" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
   const receiverType = infer(
     context,
     expression.receiver,
     expressionPath(path, "receiver"),
     report,
+    depth + 1,
   );
-  const indexTypeValue = infer(context, expression.index, expressionPath(path, "index"), report);
+  const indexTypeValue = infer(
+    context,
+    expression.index,
+    expressionPath(path, "index"),
+    report,
+    depth + 1,
+  );
   if (receiverType.kind === "error" || indexTypeValue.kind === "error") {
     return ERROR_TYPE;
   }
@@ -358,11 +539,18 @@ function fitsContract(contract: BinaryContract, operand: Type): boolean {
 
 /** Return whether a type can take part in numeric arithmetic. */
 function isNumericOperand(type: Type): boolean {
+  return type.kind === "unknown" || sameType(type, NUMBER) || sameType(type, BEAT);
+}
+
+/** Return whether a type can be stringified in string concatenation with `+`. */
+function isStringConcatOperand(type: Type): boolean {
   return (
     type.kind === "unknown" ||
+    sameType(type, STRING) ||
     sameType(type, NUMBER) ||
+    sameType(type, BOOLEAN) ||
     sameType(type, BEAT) ||
-    sameType(type, BOOLEAN)
+    sameType(type, COLOR)
   );
 }
 
@@ -382,11 +570,25 @@ function binaryType(
   expression: Extract<Expression, { kind: "binary" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
-  const left = infer(context, expression.left, expressionPath(path, "left"), report);
-  const right = infer(context, expression.right, expressionPath(path, "right"), report);
+  const left = infer(context, expression.left, expressionPath(path, "left"), report, depth + 1);
+  const right = infer(context, expression.right, expressionPath(path, "right"), report, depth + 1);
   if (left.kind === "error" || right.kind === "error") {
     return ERROR_TYPE;
+  }
+  if (expression.operator === "add" && (sameType(left, STRING) || sameType(right, STRING))) {
+    if (!isStringConcatOperand(left) || !isStringConcatOperand(right)) {
+      report(
+        diagnostic("binary.invalidOperands", expression.range, path, {
+          operator: expression.operator,
+          left: describeType(left),
+          right: describeType(right),
+        }),
+      );
+      return ERROR_TYPE;
+    }
+    return STRING;
   }
   const contract = BINARY_CONTRACTS[expression.operator];
   if (!fitsContract(contract, left) || !fitsContract(contract, right)) {
@@ -399,14 +601,6 @@ function binaryType(
     );
     return ERROR_TYPE;
   }
-  if (expression.operator === "add") {
-    if (sameType(left, STRING) || sameType(right, STRING)) {
-      return left.kind === "unknown" || right.kind === "unknown"
-        ? unknown("string concatenation result")
-        : STRING;
-    }
-    return beatAwareResult(left, right);
-  }
   if (
     contract.family === "boolean" ||
     contract.family === "equality" ||
@@ -414,12 +608,21 @@ function binaryType(
   ) {
     return BOOLEAN;
   }
-  return beatAwareResult(left, right);
+  return beatAwareResult(expression.operator, left, right);
 }
 
-/** Beat arithmetic keeps the beat type; mixing a beat with a number stays numeric. */
-function beatAwareResult(left: Type, right: Type): Type {
+/**
+ * Beat arithmetic keeps exact beat typing for same-unit operations and additive
+ * or modular beat offsets, while scaling a beat by a number stays numeric.
+ */
+function beatAwareResult(operator: BinaryOperator, left: Type, right: Type): Type {
   if (sameType(left, BEAT) && sameType(right, BEAT)) {
+    return BEAT;
+  }
+  if (
+    (operator === "add" || operator === "subtract" || operator === "modulo") &&
+    (sameType(left, BEAT) || sameType(right, BEAT))
+  ) {
     return BEAT;
   }
   return NUMBER;
@@ -431,8 +634,15 @@ function unaryType(
   expression: Extract<Expression, { kind: "unary" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
-  const operand = infer(context, expression.operand, expressionPath(path, "operand"), report);
+  const operand = infer(
+    context,
+    expression.operand,
+    expressionPath(path, "operand"),
+    report,
+    depth + 1,
+  );
   if (operand.kind === "error") {
     return ERROR_TYPE;
   }
@@ -461,15 +671,17 @@ function methodType(
   expression: Extract<Expression, { kind: "method" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
   const receiverType = infer(
     context,
     expression.receiver,
     expressionPath(path, "receiver"),
     report,
+    depth + 1,
   );
   const argumentTypes = expression.args.map((argument, index) =>
-    infer(context, argument, expressionPath(path, `arg${index}`), report),
+    infer(context, argument, expressionPath(path, `arg${index}`), report, depth + 1),
   );
   if (receiverType.kind === "error" || argumentTypes.some((type) => type.kind === "error")) {
     return ERROR_TYPE;
@@ -522,7 +734,79 @@ function methodType(
     );
     return ERROR_TYPE;
   }
+  if (receiverType.kind === "array") {
+    if (expression.method === "filter") {
+      return receiverType;
+    }
+    if (expression.method === "map") {
+      const [fieldArg] = expression.args;
+      if (fieldArg?.kind === "literal" && fieldArg.literalKind === "string") {
+        const elementType = resolveArrayFieldType(
+          context,
+          receiverType.element,
+          String(fieldArg.value),
+          fieldArg.range,
+          expressionPath(path, "arg0"),
+          report,
+        );
+        return elementType.kind === "error" ? ERROR_TYPE : arrayOf(elementType);
+      }
+      return selected.returns;
+    }
+    if (expression.method === "min" || expression.method === "max" || expression.method === "sum") {
+      if (expression.args.length === 0 && sameType(receiverType.element, BEAT)) {
+        return BEAT;
+      }
+      const [fieldArg] = expression.args;
+      if (fieldArg?.kind === "literal" && fieldArg.literalKind === "string") {
+        const elementType = resolveArrayFieldType(
+          context,
+          receiverType.element,
+          String(fieldArg.value),
+          fieldArg.range,
+          expressionPath(path, "arg0"),
+          report,
+        );
+        if (elementType.kind === "error") {
+          return ERROR_TYPE;
+        }
+        return sameType(elementType, BEAT) ? BEAT : NUMBER;
+      }
+    }
+  }
   return selected.returns;
+}
+
+/** Resolve one named field on an array's element schema for `map` and aggregations. */
+function resolveArrayFieldType(
+  context: InferenceContext,
+  element: Type,
+  fieldName: string,
+  range: Expression["range"],
+  path: NodePath,
+  report: (item: Diagnostic) => void,
+): Type {
+  if (element.kind === "unknown") {
+    return unknown(`field ${fieldName} on dynamic array element`);
+  }
+  const schemaOwner = element.kind === "entityId" ? entityObjectName(element) : element;
+  if (schemaOwner.kind !== "object") {
+    return NUMBER;
+  }
+  const resolution = resolveMember(context.members, schemaOwner.name, fieldName);
+  if (resolution.status === "missing") {
+    report(
+      diagnostic("property.unknown", range, path, {
+        object: schemaOwner.name,
+        name: fieldName,
+      }),
+    );
+    return ERROR_TYPE;
+  }
+  if (resolution.status === "open") {
+    return unknown(`${schemaOwner.name}.${fieldName} is an open record field`);
+  }
+  return resolution.type;
 }
 
 /** The method's overloads: an Extension declaration when present, else the catalog. */
@@ -546,7 +830,7 @@ function methodDeclarations(
 
 /** Return whether one argument type may be passed for a declared parameter. */
 function acceptsParameter(expected: Type, actual: Type): boolean {
-  if (actual.kind === "unknown") {
+  if (expected.kind === "unknown" || actual.kind === "unknown") {
     return true;
   }
   return sameType(expected, actual);
@@ -558,10 +842,29 @@ function conditionalType(
   expression: Extract<Expression, { kind: "conditional" }>,
   path: NodePath,
   report: (item: Diagnostic) => void,
+  depth: number,
 ): Type {
-  const condition = infer(context, expression.condition, expressionPath(path, "condition"), report);
-  const whenTrue = infer(context, expression.whenTrue, expressionPath(path, "whenTrue"), report);
-  const whenFalse = infer(context, expression.whenFalse, expressionPath(path, "whenFalse"), report);
+  const condition = infer(
+    context,
+    expression.condition,
+    expressionPath(path, "condition"),
+    report,
+    depth + 1,
+  );
+  const whenTrue = infer(
+    context,
+    expression.whenTrue,
+    expressionPath(path, "whenTrue"),
+    report,
+    depth + 1,
+  );
+  const whenFalse = infer(
+    context,
+    expression.whenFalse,
+    expressionPath(path, "whenFalse"),
+    report,
+    depth + 1,
+  );
   if (condition.kind === "error" || whenTrue.kind === "error" || whenFalse.kind === "error") {
     return ERROR_TYPE;
   }
@@ -590,6 +893,8 @@ export type TargetResolution =
       readonly diagnostics: readonly Diagnostic[];
       /** Set when the target is a variable binding rather than a chart member. */
       readonly binding: Binding | undefined;
+      /** True when writing a member across a chart array (broadcast or elementwise). */
+      readonly receiverIsArray?: boolean;
     }
   | { readonly status: "invalid"; readonly diagnostics: readonly Diagnostic[] };
 
@@ -634,6 +939,7 @@ type ResolvedTarget =
       readonly writeType: Type;
       readonly accepts: readonly Type[];
       readonly binding: Binding | undefined;
+      readonly receiverIsArray?: boolean;
     }
   | { readonly status: "invalid" };
 
@@ -666,9 +972,34 @@ function resolveTarget(
       );
       return { status: "invalid" };
     }
+    if (indexValue.kind !== "unknown" && !sameType(indexValue, NUMBER)) {
+      report(
+        diagnostic("index.invalidArgument", target.index.range, expressionPath(path, "index"), {
+          actual: describeType(indexValue),
+        }),
+      );
+      return { status: "invalid" };
+    }
+    if (receiverType.element.kind === "entityId") {
+      report(
+        diagnostic("target.notWritable", target.range, path, {
+          reason: "chart entity collections cannot be replaced by index",
+        }),
+      );
+      return { status: "invalid" };
+    }
     return { status: "writable", writeType: receiverType.element, accepts: [], binding: undefined };
   }
 
+  if (isUnsafePropertyKey(target.name)) {
+    report(
+      diagnostic("property.unknown", target.range, path, {
+        object: "object",
+        name: target.name,
+      }),
+    );
+    return { status: "invalid" };
+  }
   const receiverType = infer(context, target.receiver, expressionPath(path, "receiver"), report);
   if (receiverType.kind === "error") {
     return { status: "invalid" };
@@ -681,7 +1012,8 @@ function resolveTarget(
     );
     return { status: "invalid" };
   }
-  const rawOwner = receiverType.kind === "array" ? receiverType.element : receiverType;
+  const receiverIsArray = receiverType.kind === "array";
+  const rawOwner = receiverIsArray ? receiverType.element : receiverType;
   const owner = rawOwner.kind === "entityId" ? entityObjectName(rawOwner) : rawOwner;
   if (owner.kind !== "object") {
     report(
@@ -720,12 +1052,14 @@ function resolveTarget(
     );
     return { status: "invalid" };
   }
-  const isConstant = owner.name === "selection" || owner.name === "chart";
+  const isConstant =
+    owner.name === "selection" || owner.name === "chart" || owner.name === "trigger";
   return {
     status: "writable",
     writeType: write.writeType,
     accepts: write.accepts,
     binding: isConstant ? undefined : bindingOfReceiver(context, target.receiver),
+    receiverIsArray,
   };
 }
 

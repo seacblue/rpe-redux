@@ -51,20 +51,47 @@ export function isDialogSurface(target: ShortcutTarget | null | undefined): bool
 /**
  * Whether focus sits on a surface that owns the keyboard outright.
  *
- * Dialogs and ARIA dialogs pause the workspace and editor scopes. Listboxes do
- * the same while they are pickers: an open list owns arrow and Space selection.
- * A listbox that marks itself as inline is part of its page instead, so a focused
- * row cannot swallow transport keys such as Space.
+ * Dialogs, ARIA dialogs, and comboboxes pause the workspace and editor scopes.
+ * Listboxes do the same while they are pickers: an open list owns arrow and
+ * Space selection. A listbox that marks itself as inline is part of its page
+ * instead, so a focused row cannot swallow transport keys such as Space.
+ * Inside an Extension surface, interactive form controls also block global
+ * shortcuts without bypassing the picker listbox and combobox guards.
  */
 export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefined): boolean {
-  if (target?.closest?.('dialog[open],[role="dialog"]')) {
+  if (target?.closest?.('dialog[open],[role="dialog"],[data-redux-local-shortcuts]')) {
     return true;
   }
-  return Boolean(target?.closest?.('[role="listbox"]:not([data-inline-shortcut-surface])'));
+  if (target?.closest?.('[role="listbox"]:not([data-inline-shortcut-surface])')) {
+    return true;
+  }
+  if (target?.closest?.('[role="combobox"]')) {
+    return true;
+  }
+  if (target?.closest?.("[data-redux-extension-scope]")) {
+    return Boolean(target.closest('input,select,textarea,button,[contenteditable="true"]'));
+  }
+  return false;
+}
+
+/**
+ * Whether focus sits directly inside a `[data-redux-local-shortcuts]` workbench
+ * surface without an overlaying dialog, menu, or picker listbox.
+ */
+export function isLocalShortcutSurface(target: ShortcutTarget | null | undefined): boolean {
+  if (!target?.closest?.("[data-redux-local-shortcuts]")) {
+    return false;
+  }
+  return !target.closest(
+    'dialog[open],[role="dialog"],[role="menu"],[role="menubar"],[role="listbox"]:not([data-inline-shortcut-surface])',
+  );
 }
 
 /** Drops focus from buttons and selects so a shortcut does not re-trigger them. */
 export function releaseShortcutFocus(target: ShortcutTarget | null | undefined): void {
+  if (target?.closest?.("[data-redux-extension-scope],[data-redux-local-shortcuts]")) {
+    return;
+  }
   if (!isTypingText(target) && target?.closest?.("input,select,button")) {
     target.blur?.();
   }

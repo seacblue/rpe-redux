@@ -1,8 +1,8 @@
 /*
- * Script action palette and source preview presentation.
+ * Script action palette, source preview, and step-editor diagnostic helpers.
  *
- * These styles are kept apart from the flow graph so palette changes cannot
- * change node geometry or editor-card layout.
+ * These styles are kept apart from the flow graph so palette and form updates
+ * cannot perturb node geometry or canvas transform rules.
  */
 
 .redux-script-flow-actions {
@@ -10,7 +10,7 @@
   inset-block-end: var(--space-3);
   inset-inline-start: 0;
   inset-inline-end: var(--space-3);
-  z-index: var(--z-floating);
+  z-index: var(--z-content-overlay);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -73,6 +73,33 @@
   background: var(--surface-raised);
 }
 
+.redux-script-action-search {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+
+.redux-script-action-search .redux-search-field {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+}
+
+.redux-script-action-target {
+  display: grid;
+  flex: none;
+  gap: var(--space-1);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-script-action-empty {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
 .redux-script-node-palette {
   display: grid;
   width: min(18rem, calc(100vw - var(--space-6)));
@@ -109,6 +136,50 @@
 .redux-script-node-palette-item:hover,
 .redux-script-node-palette-item:focus-visible {
   background: var(--surface-hover);
+}
+
+.redux-script-schema-value-slot {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.redux-script-schema-value-slot > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-script-schema-add-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.redux-script-editor-diagnostics {
+  flex: none;
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.redux-script-editor-diagnostics-list {
+  display: grid;
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  gap: var(--space-1);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-notice-editor {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-notice-key-hint {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
 }
 
 .redux-script-workbench-preview,

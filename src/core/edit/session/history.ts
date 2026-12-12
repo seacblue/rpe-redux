@@ -8,15 +8,26 @@
  * canonical chart fingerprint, so replacing the document with equal content
  * does not mark it dirty.
  */
-import { normalizeChartObjectIds, type Chart, type JudgeLine } from "../../global/chart/chart.ts";
+import {
+  assertChart,
+  countScoringNotes,
+  normalizeChartObjectIds,
+  type Chart,
+  type JudgeLine,
+} from "../../global/chart/chart.ts";
+import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
+import { applyChartChanges, diffCharts } from "../../collaboration/changes.ts";
 import type { ChartDocument } from "../../global/chart/streaming/chartDocument.ts";
 import type { ChartHeader } from "../../global/chart/streaming/chartStreamTypes.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
+import { retainedChangeBytes } from "./historyBytes.ts";
+export { retainedChangeBytes } from "./historyBytes.ts";
 import { invalidateChartLocations } from "../transaction/locations.ts";
 import { createValue } from "../../state/values.ts";
-import { sameSelection, type SelectionState } from "./selectionHistory.ts";
+import { remapSelection, sameSelection, type SelectionState } from "./selectionHistory.ts";
 import type { EditorShortcutDefinition } from "../shortcuts/declarations.ts";
+import { freezeMacroPayload, type MacroActionPayload } from "./macroPayload.ts";
 
 export interface EditorHistorySnapshot {
   canUndo: boolean;
@@ -60,10 +71,22 @@ export interface HistoryEntryOrigin {
   readonly kind: string;
   readonly clientId?: string;
   readonly requestId?: string;
+  /** Owning code-cell run id shared across serial transactions from the same cell. */
+  readonly cellId?: string;
   /** The room transaction this entry compensates, when it is a collaborative undo. */
   readonly undoOf?: string;
   /** The local history marker set after this transaction was compensated in the room. */
   readonly compensated?: boolean;
+  /** True when applied from a remote collaboration peer even when preserving a non-human kind. */
+  readonly remote?: boolean;
+}
+
+/** Reversible non-chart side effect coupled to one history command (e.g. workspace shaders). */
+export interface HistorySideEffect {
+  /** Revert the side effect when this command is undone or the session closes. */
+  undo(): void;
+  /** Reapply the side effect when this command is redone. */
+  redo(): void;
 }
 
 /** Metadata shared by history producers, including transaction-based edits. */
@@ -72,6 +95,7 @@ export interface HistoryEntryMetadata {
   issues?: readonly HistoryEntryIssue[];
   recipe?: HistoryEntryRecipe;
   origin?: HistoryEntryOrigin;
+  macro?: MacroActionPayload;
 }
 
 /** A beat interval a history surface can reveal after undo or redo. */
@@ -98,6 +122,18 @@ export interface HistoryRecordOptions {
    * update only these summaries when the line count and tempo map are stable.
    */
   changedLineIndexes?: readonly number[];
+  /**
+   * Preserve and rebase non-conflicting entries on the redo stack instead of
+   * clearing them unconditionally. Used for AI writes and single-player AI
+   * rollbacks so unrelated user redo work is not discarded.
+   */
+  preserveRedo?: boolean;
+  /** Reversible non-chart side effect applied alongside this entry. */
+  sideEffect?: HistorySideEffect;
+  /** Allow recording an entry whose chart snapshot is unchanged when `sideEffect` is set. */
+  allowUnchangedChart?: boolean;
+  /** History entry id compensated by a single-player selective undo so undo/redo restores its flag. */
+  compensatedEntryId?: number;
 }
 
 /** One undoable document change, with the bytes it is estimated to retain. */
@@ -114,6 +150,7 @@ export interface HistoryCommand {
   issues: readonly HistoryEntryIssue[];
   origin?: HistoryEntryOrigin;
   recipe?: HistoryEntryRecipe;
+  macro?: MacroActionPayload;
   beforeSelection?: SelectionState;
   afterSelection?: SelectionState;
   /** The edited beat span, when an owner supplied or the session derived one. */
@@ -123,6 +160,10 @@ export interface HistoryCommand {
   afterLines?: readonly JudgeLine[];
   beforeHeader?: ChartHeader;
   afterHeader?: ChartHeader;
+  /** Reversible non-chart side effect owned by this command. */
+  sideEffect?: HistorySideEffect;
+  /** Original AI entry id whose `compensated` marker follows this solo compensation command. */
+  compensatedEntryId?: number;
 }
 
 /** A read-only history row for surfaces that render the undo and redo stacks. */
@@ -134,6 +175,7 @@ export interface HistoryEntrySummary {
   readonly discarded: boolean;
   /** Safe actor and compensation metadata; chart snapshots stay private. */
   readonly origin?: HistoryEntryOrigin;
+  readonly macro?: MacroActionPayload;
 }
 
 /** Metadata needed by history surfaces without exposing retained chart snapshots. */
@@ -142,6 +184,7 @@ export interface HistoryEntryDetail extends HistoryEntrySummary {
   readonly issues: readonly HistoryEntryIssue[];
   readonly origin?: HistoryEntryOrigin;
   readonly recipe?: HistoryEntryRecipe;
+  readonly macro?: MacroActionPayload;
 }
 
 /** The immutable read model for both history stacks and trimmed entries. */
@@ -245,6 +288,7 @@ export class History {
         affectedCount: command.affectedObjectIds.length,
         discarded,
         ...(command.origin ? { origin: Object.freeze({ ...command.origin }) } : {}),
+        ...(command.macro ? { macro: command.macro } : {}),
       });
     return Object.freeze({
       undo: Object.freeze(this.undoStack.map((command) => summarize(command))),
@@ -273,12 +317,45 @@ export class History {
     metadata: HistoryEntryMetadata = {},
     options: HistoryRecordOptions = {},
   ): boolean {
-    if (next === this.document) {
+    const allowSideEffectOnly = Boolean(options.allowUnchangedChart && options.sideEffect);
+    if (next === this.document && !allowSideEffectOnly) {
       return false;
     }
+    const shouldPreserveRedo =
+      options.preserveRedo === true ||
+      (options.preserveRedo !== false &&
+        metadata.origin?.kind === CODE_CELL_HISTORY_ORIGIN &&
+        metadata.origin?.remote !== true &&
+        !metadata.origin?.clientId);
     this.pendingInitialFingerprint = false;
     if (this.chartDocument?.fingerprintReady === false) {
       this.savedFingerprint = null;
+    }
+    if (next === this.document && allowSideEffectOnly) {
+      const fp = options.beforeFingerprint ?? this.fingerprint();
+      const command: HistoryCommand = {
+        id: this.nextId,
+        at: Date.now(),
+        label,
+        before: this.document,
+        after: this.document,
+        bytes: 64,
+        beforeFingerprint: fp,
+        afterFingerprint: fp,
+        affectedObjectIds: Object.freeze([...(metadata.affectedObjectIds ?? [])]),
+        issues: Object.freeze([...(metadata.issues ?? [])]),
+        origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
+        recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+        macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
+        ...(options.beatRange ? { beatRange: Object.freeze({ ...options.beatRange }) } : {}),
+        ...(options.sideEffect ? { sideEffect: options.sideEffect } : {}),
+        ...(options.compensatedEntryId !== undefined
+          ? { compensatedEntryId: options.compensatedEntryId }
+          : {}),
+        ...selectionState,
+      };
+      this.pushCommand(command, this.document, shouldPreserveRedo);
+      return true;
     }
     if (this.chartDocument) {
       const beforeLines = [...(this.document.judgeLineList ?? [])];
@@ -312,14 +389,19 @@ export class History {
         issues: Object.freeze([...(metadata.issues ?? [])]),
         origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
         recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+        macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
         beforeLines,
         afterLines,
         beforeHeader,
         afterHeader: this.chartDocument.header,
         ...(options.beatRange ? { beatRange: Object.freeze({ ...options.beatRange }) } : {}),
+        ...(options.sideEffect ? { sideEffect: options.sideEffect } : {}),
+        ...(options.compensatedEntryId !== undefined
+          ? { compensatedEntryId: options.compensatedEntryId }
+          : {}),
         ...selectionState,
       };
-      this.pushCommand(command, this.chartDocument.chart);
+      this.pushCommand(command, this.chartDocument.chart, shouldPreserveRedo);
       return true;
     }
     // Every committed chart is a persistence boundary; normalize ids here so
@@ -349,25 +431,76 @@ export class History {
       issues: Object.freeze([...(metadata.issues ?? [])]),
       origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
       recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+      macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
       ...(options.beatRange ? { beatRange: Object.freeze({ ...options.beatRange }) } : {}),
+      ...(options.sideEffect ? { sideEffect: options.sideEffect } : {}),
+      ...(options.compensatedEntryId !== undefined
+        ? { compensatedEntryId: options.compensatedEntryId }
+        : {}),
       ...selectionState,
     };
-    this.pushCommand(command);
+    this.pushCommand(command, command.after, shouldPreserveRedo);
     return true;
   }
 
+  /** Set or clear the `compensated` marker on a retained undo entry. */
+  setEntryCompensated(id: number, compensated: boolean, notify = true): boolean {
+    const command = this.undoStack.find((candidate) => candidate.id === id);
+    if (!command || !command.origin || Boolean(command.origin.compensated) === compensated) {
+      return false;
+    }
+    if (compensated) {
+      command.origin = { ...command.origin, compensated: true };
+    } else {
+      const { compensated: _removed, ...rest } = command.origin;
+      command.origin = rest;
+    }
+    if (notify) {
+      this.notify();
+    }
+    return true;
+  }
+
+  /** Mark a retained undo entry as compensated and refresh observable history views. */
+  markEntryCompensated(id: number): boolean {
+    return this.setEntryCompensated(id, true, true);
+  }
+
+  /** Revert all active non-chart side effects in reverse commit order when closing a document. */
+  revertSideEffects(): void {
+    for (let index = this.undoStack.length - 1; index >= 0; index -= 1) {
+      const sideEffect = this.undoStack[index].sideEffect;
+      if (sideEffect) {
+        try {
+          sideEffect.undo();
+        } catch (error) {
+          console.error("History side-effect revert failed", error);
+        }
+      }
+    }
+  }
+
   /**
-   * Push one command, discard redo, trim, and publish the committed document.
+   * Push one command, discard or rebase redo, trim, and publish the committed document.
    *
    * A paged session passes its live facade so history keeps the document object
    * that owns the line slots, while the command retains detached snapshots for
    * selective undo.
    */
-  private pushCommand(command: HistoryCommand, liveDocument: Chart = command.after): void {
-    // A new entry makes the redo branch unreachable. Drop its accounting
-    // before trimming so it cannot evict valid undo entries.
-    this.retainedBytes -= this.redoStack.reduce((sum, entry) => sum + entry.bytes, 0);
-    this.redoStack = [];
+  private pushCommand(
+    command: HistoryCommand,
+    liveDocument: Chart = command.after,
+    preserveRedo = false,
+  ): void {
+    // A normal human edit discards the redo branch; non-conflicting AI writes
+    // and AI rollbacks rebase compatible redo entries onto the new chart.
+    const previousRedo = this.redoStack;
+    this.retainedBytes -= previousRedo.reduce((sum, entry) => sum + entry.bytes, 0);
+    this.redoStack =
+      preserveRedo && previousRedo.length > 0 && !this.chartDocument
+        ? rebaseRedoStack(previousRedo, command.after)
+        : [];
+    this.retainedBytes += this.redoStack.reduce((sum, entry) => sum + entry.bytes, 0);
     this.nextId += 1;
     this.undoStack.push(command);
     this.retainedBytes += command.bytes;
@@ -452,7 +585,11 @@ export class History {
     } else {
       this.document = command.before;
     }
-    if (command.before !== command.after) {
+    command.sideEffect?.undo();
+    if (command.compensatedEntryId !== undefined) {
+      this.setEntryCompensated(command.compensatedEntryId, false, false);
+    }
+    if (command.before !== command.after || command.sideEffect) {
       this.contentRevision += 1;
     }
     invalidateChartLocations(this.document);
@@ -474,7 +611,11 @@ export class History {
     } else {
       this.document = command.after;
     }
-    if (command.before !== command.after) {
+    command.sideEffect?.redo();
+    if (command.compensatedEntryId !== undefined) {
+      this.setEntryCompensated(command.compensatedEntryId, true, false);
+    }
+    if (command.before !== command.after || command.sideEffect) {
       this.contentRevision += 1;
     }
     invalidateChartLocations(this.document);
@@ -543,101 +684,79 @@ function detail(command: HistoryCommand, discarded: boolean): HistoryEntryDetail
     issues: Object.freeze([...command.issues]),
     ...(command.origin ? { origin: structuredClone(command.origin) } : {}),
     ...(command.recipe ? { recipe: structuredClone(command.recipe) } : {}),
+    ...(command.macro ? { macro: command.macro } : {}),
   });
 }
 
-/** Estimates bytes retained by one change, sharing unchanged subtrees. */
-export function retainedChangeBytes(before: unknown, after: unknown): number {
-  if (before === after) {
-    return 0;
-  }
-  if (!before || typeof before !== "object") {
-    return estimateRetained(before) + estimateRetained(after);
-  }
-  if (!after || typeof after !== "object") {
-    return estimateRetained(before) + estimateRetained(after);
-  }
-  if (Array.isArray(before) && Array.isArray(after)) {
-    // Find the untouched prefix and suffix by reference. A note inserted at the
-    // front of a large array shifts every later element.
-    const shared = Math.min(before.length, after.length);
-    let prefix = 0;
-    while (prefix < shared && before[prefix] === after[prefix]) {
-      prefix += 1;
-    }
-    let suffix = 0;
-    while (
-      suffix < shared - prefix &&
-      before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
-    ) {
-      suffix += 1;
-    }
-    let bytes = Math.max(before.length, after.length) * 8;
-    if (before.length === after.length) {
-      for (let index = prefix; index < before.length - suffix; index++) {
-        bytes += retainedChangeBytes(before[index], after[index]);
-      }
-      return bytes;
-    }
-    for (let index = prefix; index < before.length - suffix; index++) {
-      bytes += estimateRetained(before[index]);
-    }
-    for (let index = prefix; index < after.length - suffix; index++) {
-      bytes += estimateRetained(after[index]);
-    }
-    return bytes;
-  }
-  let bytes = 64;
-  const previous = before as Record<string, unknown>;
-  const next = after as Record<string, unknown>;
-  for (const key in previous) {
-    if (!Object.hasOwn(previous, key)) {
+const DERIVED_NOTE_COUNT_PATH = /^\/judgeLineList\/[^/]+\/numOfNotes$/u;
+
+/**
+ * Rebase compatible redo entries onto a newly committed chart, stopping at the
+ * first entry that conflicts with the intervening edit.
+ */
+function rebaseRedoStack(stack: readonly HistoryCommand[], baseChart: Chart): HistoryCommand[] {
+  let cursor = baseChart;
+  const rebasedFromTop: HistoryCommand[] = [];
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    const entry = stack[index];
+    if (entry.before === entry.after) {
+      const fp = chartFingerprint(cursor);
+      rebasedFromTop.push({
+        ...entry,
+        before: cursor,
+        after: cursor,
+        beforeFingerprint: fp,
+        afterFingerprint: fp,
+        ...(entry.beforeSelection
+          ? { beforeSelection: remapSelection(entry.before, cursor, entry.beforeSelection) }
+          : {}),
+        ...(entry.afterSelection
+          ? { afterSelection: remapSelection(entry.after, cursor, entry.afterSelection) }
+          : {}),
+      });
       continue;
     }
-    if (Object.hasOwn(next, key)) {
-      if (previous[key] === next[key]) {
-        continue;
-      }
-      bytes += retainedChangeBytes(previous[key], next[key]);
-    } else {
-      bytes += estimateRetained(previous[key]);
+    const changes = diffCharts(entry.before, entry.after).filter(
+      (change) => !DERIVED_NOTE_COUNT_PATH.test(change.path),
+    );
+    if (!changes.length) {
+      break;
     }
-  }
-  for (const key in next) {
-    if (!Object.hasOwn(next, key) || Object.hasOwn(previous, key)) {
-      continue;
+    const applied = applyChartChanges(cursor, changes);
+    if (applied.conflicts.length > 0) {
+      break;
     }
-    bytes += estimateRetained(next[key]);
-  }
-  return bytes;
-}
-
-const retainedByteCache = new WeakMap<object, number>();
-
-/** Rough retained size of a value, caching object results and breaking cycles. */
-function estimateRetained(value: unknown, seen: WeakSet<object> = new WeakSet()): number {
-  if (typeof value === "string") {
-    return value.length * 2 + 24;
-  }
-  if (!value || typeof value !== "object") {
-    return 16;
-  }
-  const cached = retainedByteCache.get(value);
-  if (cached !== undefined) {
-    return cached;
-  }
-  if (seen.has(value)) {
-    return 0;
-  }
-  seen.add(value);
-  let bytes = Array.isArray(value) ? value.length * 8 : 64;
-  for (const key in value) {
-    if (Object.hasOwn(value, key)) {
-      bytes += estimateRetained((value as Record<string, unknown>)[key], seen);
+    const merged = applied.chart as Chart;
+    const candidate: Chart = {
+      ...merged,
+      judgeLineList: merged.judgeLineList?.map((line) => {
+        const count = countScoringNotes(line.notes ?? []);
+        return line.numOfNotes === count ? line : { ...line, numOfNotes: count };
+      }),
+    };
+    try {
+      assertChart(candidate);
+    } catch {
+      break;
     }
+    const nextChart = normalizeChartObjectIds(candidate, undefined, cursor);
+    rebasedFromTop.push({
+      ...entry,
+      before: cursor,
+      after: nextChart,
+      bytes: retainedChangeBytes(cursor, nextChart),
+      beforeFingerprint: chartFingerprint(cursor),
+      afterFingerprint: chartFingerprint(nextChart),
+      ...(entry.beforeSelection
+        ? { beforeSelection: remapSelection(entry.before, cursor, entry.beforeSelection) }
+        : {}),
+      ...(entry.afterSelection
+        ? { afterSelection: remapSelection(entry.after, nextChart, entry.afterSelection) }
+        : {}),
+    });
+    cursor = nextChart;
   }
-  retainedByteCache.set(value, bytes);
-  return bytes;
+  return rebasedFromTop.reverse();
 }
 
 // ------------------------------------------------------------------ shortcuts

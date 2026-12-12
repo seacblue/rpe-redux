@@ -29,6 +29,8 @@ import {
   reloadPackagedExtension,
   removePackagedExtension,
 } from "../../../platform/extensionLoader.ts";
+import { getExtensionReview } from "../../../platform/extensionReview.ts";
+import { resolveExtensionCardControls } from "./extensionCardControls.ts";
 import { installFailureMessage } from "./ExtensionInstallError.tsx";
 import { useSetting } from "../useSetting.ts";
 
@@ -61,6 +63,8 @@ export function operationErrorMessage(
       return translate("settings.extensions.error.invalidCapabilities");
     case "invalidCollaboration":
       return translate("settings.extensions.error.invalidCollaboration");
+    case "builtinProtected":
+      return translate("settings.extensions.error.builtinProtected");
     default:
       return result.reason || translate("settings.extensions.error.unknown");
   }
@@ -102,6 +106,7 @@ interface ExtensionCardProps {
   busy: boolean;
   disclaimerAccepted: boolean;
   dragging: boolean;
+  reviewOpen: boolean;
   cardRef(node: HTMLElement | null): void;
   onPointerDown(event: ReactPointerEvent<HTMLButtonElement>): void;
   onMove(delta: number): void;
@@ -109,6 +114,8 @@ interface ExtensionCardProps {
   onRemove(): void;
   onDisable(): void;
   onEnable(): void;
+  onToggleReview(): void;
+  onCloseReview(): void;
 }
 
 /** Render one Extension row with a single read-only switch for all controls. */
@@ -118,6 +125,7 @@ function ExtensionCard({
   busy,
   disclaimerAccepted,
   dragging,
+  reviewOpen,
   cardRef,
   onPointerDown,
   onMove,
@@ -125,9 +133,21 @@ function ExtensionCard({
   onRemove,
   onDisable,
   onEnable,
+  onToggleReview,
+  onCloseReview,
 }: ExtensionCardProps) {
   const { t } = useTranslation();
   const id = extension.manifest.id;
+  const review = reviewOpen ? getExtensionReview(id) : undefined;
+  const controls = resolveExtensionCardControls({
+    extension,
+    readOnly,
+    busy,
+    disclaimerAccepted,
+    reviewOpen,
+    review,
+  });
+  const { needsStaleReview, enableRequiresDisclaimer } = controls;
   return (
     <Card
       as="article"
@@ -181,17 +201,33 @@ function ExtensionCard({
                 {t("settings.extensions.action.remove")}
               </Button>
             )}
-            {extension.status === "enabled" ? (
-              <Button variant="outlined" disabled={busy} onClick={onDisable}>
+            {controls.mode === "disable" ? (
+              <Button variant="outlined" disabled={controls.actionDisabled} onClick={onDisable}>
                 {t("settings.extensions.action.disable")}
+              </Button>
+            ) : controls.mode === "review" ? (
+              <Button
+                variant="outlined"
+                disabled={controls.actionDisabled}
+                data-tip-title={
+                  enableRequiresDisclaimer ? t("settings.extensions.risk") : undefined
+                }
+                onClick={onToggleReview}
+              >
+                {t("settings.extensions.action.reviewChanges")}
               </Button>
             ) : (
               <Button
                 variant="solid"
-                disabled={busy || extension.trustState === "blocked" || !disclaimerAccepted}
+                disabled={controls.actionDisabled}
+                data-tip-title={
+                  enableRequiresDisclaimer ? t("settings.extensions.risk") : undefined
+                }
                 onClick={onEnable}
               >
-                {t("settings.extensions.action.enable")}
+                {controls.mode === "retry"
+                  ? t("settings.extensions.action.retry")
+                  : t("settings.extensions.action.enable")}
               </Button>
             )}
           </div>
@@ -201,6 +237,62 @@ function ExtensionCard({
         <InlineAlert className="modal-error">
           {t("settings.extensions.error.detail", { value: extension.error })}
         </InlineAlert>
+      )}
+      {needsStaleReview && reviewOpen && (
+        <div className="redux-extension-review">
+          <p className="redux-setting-description">{t("settings.extensions.error.consentStale")}</p>
+          {extension.manifest.capabilities && extension.manifest.capabilities.length > 0 && (
+            <>
+              <h3>{t("settings.extensions.consent.title")}</h3>
+              <ul className="redux-extension-review-capabilities">
+                {extension.manifest.capabilities.map((capability) => (
+                  <li key={capability}>
+                    <code>{capability}</code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {review && review.files.length > 0 && (
+            <>
+              <h3>{t("settings.extensions.install.files", { count: review.files.length })}</h3>
+              <div className="redux-extension-review-files">
+                {review.files.map((file) => (
+                  <details className="redux-extension-review-file" key={file.path}>
+                    <summary>
+                      {file.path} ({file.bytes} B, {file.hash.slice(0, 12)})
+                    </summary>
+                    <pre className="redux-extension-review-source">{file.text}</pre>
+                  </details>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="redux-extension-actions">
+            <Button variant="outlined" onClick={onCloseReview}>
+              {t("common.action.cancel")}
+            </Button>
+            <Button
+              variant="solid"
+              disabled={controls.acceptReviewDisabled}
+              onClick={() => {
+                if (!controls.canAcceptReview || controls.acceptReviewDisabled) {
+                  return;
+                }
+                onCloseReview();
+                onEnable();
+              }}
+            >
+              {t("settings.extensions.action.acceptAndEnable")}
+            </Button>
+          </div>
+        </div>
+      )}
+      {extension.recentErrors.length > 0 && (
+        <details className="redux-extension-review">
+          <summary>{t("settings.extensions.error.recentFailures")}</summary>
+          <pre className="redux-extension-review-log">{extension.recentErrors.join("\n")}</pre>
+        </details>
       )}
     </Card>
   );
@@ -215,6 +307,7 @@ export function ExtensionListView() {
     () => extensionRuntime.list(),
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reviewOpenId, setReviewOpenId] = useState<string | null>(null);
   const [pendingRemove, setPendingRemove] = useState<ExtensionStatusSnapshot | null>(null);
   const [error, setError] = useState("");
   const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
@@ -356,6 +449,7 @@ export function ExtensionListView() {
               busy={busyId === id}
               disclaimerAccepted={disclaimerAccepted}
               dragging={draggingId === id}
+              reviewOpen={reviewOpenId === id}
               cardRef={(node) => {
                 if (node) {
                   cardRefs.current.set(id, node);
@@ -373,6 +467,8 @@ export function ExtensionListView() {
               onRemove={() => setPendingRemove(extension)}
               onDisable={() => void run(extension, () => extensionRuntime.disable(id))}
               onEnable={() => void run(extension, () => extensionRuntime.enableAsync(id, true))}
+              onToggleReview={() => setReviewOpenId((current) => (current === id ? null : id))}
+              onCloseReview={() => setReviewOpenId(null)}
             />
           );
         })

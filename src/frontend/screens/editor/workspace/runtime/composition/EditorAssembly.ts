@@ -27,6 +27,7 @@ import { disposeProperties } from "../../../inspector/notes/noteInspector.ts";
 import { requestActionChoice, requestExitChoice } from "../../../../../overlays/modals/prompts.ts";
 import { MODAL_PRIORITY } from "../../../../../overlays/modals/modalQueue.ts";
 import { registerEditorShortcuts } from "../../../../../../core/edit/shortcuts/shortcutCatalog.ts";
+import { installWorkbenchLocalBindings } from "../../../inspector/scripts/workbenchLocalBindings.ts";
 import { shortcutRegistry } from "../../../../../../core/shortcuts/registry.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
@@ -91,6 +92,12 @@ import {
 } from "../../../../../../core/edit/state/publishedValues.ts";
 import { connectHitTestApi } from "../../../../../../core/edit/hitTest/api.ts";
 import { connectPreviewApi } from "../../../../../../core/edit/preview/api.ts";
+import {
+  evaluatePreviewFrameData,
+  type PreviewFrameDataResult,
+  type PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
+import { createMemorySceneAdapter } from "../../../../../../core/global/chart/runtime/sceneAdapter.ts";
 import { connectLayoutApi } from "../../../../../../core/edit/layout/api.ts";
 import {
   IMPORT_AND_OPEN_CHART_EVENT,
@@ -162,11 +169,22 @@ function decodeLineJumpTokens(
 }
 
 registerEditorShortcuts();
+installWorkbenchLocalBindings();
+
+/** Optional host hooks injected into one mounted editor assembly. */
+export interface EditorAssemblyOptions {
+  /** Overrides structured chart frame-data sampling when supplied by a host or test. */
+  readonly captureFrameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
+}
 
 /** Builds the editor's services, bindings, and providers for one mounted session. */
 export function createEditorAssembly(
   surfaces: EditorSurfaces,
   session: EditorSessionRuntime,
+  options: EditorAssemblyOptions = {},
 ): { runtime: EditorRuntime } {
   resetBootSettled();
   // Profiles written by an older RPE hotkey import kept only the keyboard half
@@ -436,13 +454,51 @@ export function createEditorAssembly(
     skin,
     images,
     chart: () => session.current.chart,
+    session: () => session.current,
     tempo: tempo.get,
     duration: () => audio.duration,
   });
   scope.add(() => frameCapture.dispose());
   /** Renders one validated chart frame for the API and the HTTP bridge. */
-  const captureFrame = (request: Parameters<typeof frameCapture.capture>[0]) =>
-    frameCapture.capture(request);
+  const captureFrame = (
+    request: Parameters<typeof frameCapture.capture>[0],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.capture(request, signal);
+  };
+  /** Renders one validated frame from a detached preview chart without touching the live chart. */
+  const captureFrameForChart = (
+    chart: Parameters<typeof frameCapture.captureForChart>[0],
+    request: Parameters<typeof frameCapture.captureForChart>[1],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.captureForChart(chart, request, signal);
+  };
+  const frameDataScene = createMemorySceneAdapter();
+  scope.add(() => frameDataScene.clear());
+  const customFrameDataSampler = options.captureFrameData;
+  /** Samples structured chart frame data headlessly for the preview API and Code Cell bridge. */
+  const captureFrameData = async (request: PreviewFrameDataSpec, signal?: AbortSignal) => {
+    if (!hasDocument()) {
+      throw Object.assign(new Error("No chart document is open"), { code: "unavailable" });
+    }
+    if (customFrameDataSampler) {
+      return customFrameDataSampler(request, signal);
+    }
+    return evaluatePreviewFrameData(request, {
+      chart: session.current.chart,
+      session: session.current,
+      tempo: tempo.get(),
+      scene: frameDataScene,
+      signal,
+    });
+  };
 
   let timelineMarkerController: TimelineMarkers | null = null;
   /** Edits one event of the given type at the current beat by default. */
@@ -496,6 +552,13 @@ export function createEditorAssembly(
       createPreviewApiHost({
         preview: realtimePreview,
         captureFrame,
+        captureFrameData,
+        captureFrameForChart: (chart, request) => {
+          if (!hasDocument()) {
+            return Promise.reject(new Error("No open document"));
+          }
+          return frameCapture.captureChart(chart, request);
+        },
       }),
     ),
   );
@@ -1136,6 +1199,9 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
+        captureFrameForChart,
+        captureFrameData,
+        clearFrameDataScene: () => frameDataScene.clear(),
       },
       timeline: {
         audioAnalysis: timelineRuntime.audioAnalysis,
@@ -1466,7 +1532,12 @@ export function createEditorAssembly(
     images,
     metrics: playbackMetrics,
   });
-  disposeSelection = bindEditorSelection(() => session.current, timeline, selectionClipboard);
+  disposeSelection = bindEditorSelection(
+    () => session.current,
+    timeline,
+    selectionClipboard,
+    session.subscribe,
+  );
   /**
    * Apply the address that was present before the first render.
    *

@@ -180,5 +180,10 @@ function receiverKeyMatches(declared: Type, receiverKey: string): boolean {
   if (declared.kind === "object" || declared.kind === "primitive") {
     return declared.name === receiverKey;
   }
+  if (declared.kind === "entityId") {
+    const mapped =
+      declared.entity === "line" ? "lines" : declared.entity === "note" ? "notes" : "events";
+    return mapped === receiverKey;
+  }
   return declared.kind === "array" && receiverKey === "array";
 }

@@ -180,12 +180,6 @@ export function forEachSummary(
     <SummaryGroup>
       <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
       {summarySpace}
-      <span className="redux-script-token-binding" data-expression-anchor="binding" translate="no">
-        {step.binding}
-      </span>
-      {summarySpace}
-      <span>{tRaw("workspace.scripts.studio.forEachInCollection")}</span>
-      {summarySpace}
       <span
         className={sourceInvalid ? "is-scope-invalid" : undefined}
         data-expression-anchor="source"
@@ -198,6 +192,12 @@ export function forEachSummary(
         }
       >
         {sourceLabel}
+      </span>
+      {summarySpace}
+      <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
+      {summarySpace}
+      <span className="redux-script-token-binding" data-expression-anchor="binding" translate="no">
+        {step.binding}
       </span>
     </SummaryGroup>
   );
@@ -269,7 +269,20 @@ export function nodeSummary(
       <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.if")}</span>
         {summarySpace}
-        <span className="redux-script-summary-muted">{conditionSummary(step.condition, tRaw)}</span>
+        {step.when !== undefined ? (
+          <code className="redux-script-code-label" translate="no">
+            <ExpressionPreview
+              value={step.when}
+              variable="note"
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            />
+          </code>
+        ) : (
+          <span className="redux-script-summary-muted">
+            {conditionSummary(step.condition, tRaw)}
+          </span>
+        )}
       </SummaryGroup>
     );
   }
@@ -347,6 +360,17 @@ export function nodeSummary(
             memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
+          {step.step !== undefined ? (
+            <>
+              {", += "}
+              <ExpressionPreview
+                value={step.step}
+                variable="note"
+                memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+                propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+              />
+            </>
+          ) : null}
         </code>
       </SummaryGroup>
     );
@@ -364,36 +388,100 @@ export function nodeSummary(
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
         </code>
+        {step.maxIterations !== undefined ? (
+          <>
+            {summarySpace}
+            <span className="redux-script-summary-muted" translate="no">
+              (≤ {step.maxIterations})
+            </span>
+          </>
+        ) : null}
       </SummaryGroup>
     );
   }
   if (step.op === "create" || step.op === "update" || step.op === "delete") {
+    const entityVariable =
+      step.object === "lines" ? "line" : step.object === "events" ? "event" : "note";
     if (step.op === "create") {
+      const bindingLabel = step.binding.trim();
       return (
-        <span className="redux-script-create-summary">
-          <span>{tRaw("workspace.scripts.studio.action.create")}</span>
-          <span>{tRaw(`workspace.scripts.studio.entity.${step.object}`)}</span>
-          <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>{" "}
-          <code className="redux-script-token-binding" translate="no">
-            {step.binding}
-          </code>
-        </span>
+        <SummaryGroup>
+          <span className="redux-script-create-summary">
+            <span>{tRaw("workspace.scripts.studio.action.create")}</span>
+            {summarySpace}
+            <span>{tRaw(`workspace.scripts.studio.entity.${step.object}`)}</span>
+            {summarySpace}
+            <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
+            {summarySpace}
+            <code
+              className={bindingLabel ? "redux-script-token-binding" : "redux-script-summary-muted"}
+              data-expression-anchor="binding"
+              translate="no"
+            >
+              {bindingLabel || "?"}
+            </code>
+          </span>
+        </SummaryGroup>
       );
     }
+    if (step.op === "delete") {
+      return (
+        <SummaryGroup>
+          <span>{tRaw("workspace.scripts.studio.action.delete")}</span>
+          {summarySpace}
+          <code className="redux-script-code-label">
+            {tRaw(`workspace.scripts.studio.entity.${step.object}`)}
+          </code>
+          {summarySpace}
+          <code className="redux-script-code-label" translate="no">
+            <ExpressionPreview
+              value={step.id}
+              variable={entityVariable}
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            />
+          </code>
+        </SummaryGroup>
+      );
+    }
+    const visibleFields = step.fields.slice(0, 2);
+    const extraFieldCount = step.fields.length - visibleFields.length;
     return (
       <SummaryGroup>
-        <span>{tRaw(`workspace.scripts.studio.action.${step.op}`)}</span>
+        <span>{tRaw("workspace.scripts.studio.action.update")}</span>
         {summarySpace}
         <code className="redux-script-code-label">
           {tRaw(`workspace.scripts.studio.entity.${step.object}`)}
         </code>
         {summarySpace}
-        {step.op === "update" && step.fields.length > 0 ? (
+        <code className="redux-script-code-label" translate="no">
+          <ExpressionPreview
+            value={step.id}
+            variable={entityVariable}
+            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          />
+        </code>
+        {visibleFields.length > 0 ? (
           <>
+            {summarySpace}
             <span>{tRaw("workspace.scripts.studio.crud.fieldSuffix")}</span>
             {summarySpace}
-            <code className="redux-script-code-label">
-              {step.fields.map((entry) => entry.field).join(", ")}
+            <code className="redux-script-code-label" translate="no">
+              {visibleFields.map((entry, idx) => (
+                <span key={`${entry.field}-${idx}`}>
+                  {idx > 0 ? ", " : ""}
+                  <span className="redux-script-token-field">{entry.field}</span>
+                  {" = "}
+                  <ExpressionPreview
+                    value={entry.value}
+                    variable={entityVariable}
+                    memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+                    propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+                  />
+                </span>
+              ))}
+              {extraFieldCount > 0 ? ` (+${extraFieldCount})` : ""}
             </code>
           </>
         ) : null}
@@ -445,14 +533,16 @@ export function ScriptDragGhost({
   height,
   position,
   sourceElement,
+  dragCount = 1,
 }: {
   step: ExtensionScriptStep;
   width: number;
   height: number;
   position: DragGhostPosition | null;
   sourceElement: HTMLElement | null;
+  dragCount?: number;
 }) {
-  const { tRaw } = useTranslation();
+  const { t, tRaw } = useTranslation();
   const cloneHost = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const host = cloneHost.current;
@@ -501,12 +591,18 @@ export function ScriptDragGhost({
       aria-hidden="true"
       style={{
         width: `${width}px`,
-        height: `${height}px`,
+        minHeight: `${height}px`,
         transform: position ? `translate3d(${position.x}px, ${position.y}px, 0)` : undefined,
       }}
-      ref={cloneHost}
     >
-      {!sourceElement && <StepVisual step={step} tRaw={tRaw} />}
+      <div className="redux-script-drag-ghost-content" ref={cloneHost}>
+        {!sourceElement && <StepVisual step={step} tRaw={tRaw} />}
+      </div>
+      {dragCount > 1 && (
+        <span className="redux-script-drag-multi-badge">
+          {t("workspace.scripts.studio.drag.multiBadge" as never, { count: dragCount })}
+        </span>
+      )}
     </div>
   );
 }

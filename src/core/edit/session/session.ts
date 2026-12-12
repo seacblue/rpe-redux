@@ -23,7 +23,17 @@ import {
   normalizeChartObjectIds,
   EVENT_TRACKS,
 } from "../../global/chart/chart.ts";
-import { createChartObjectId } from "../../global/chart/identity.ts";
+import {
+  createChartObjectId,
+  isChartObjectId,
+  type ChartObjectId,
+} from "../../global/chart/identity.ts";
+import {
+  combineMacroPayloads,
+  macroNoteMatcher,
+  snapshotMacroNote,
+  type MacroActionPayload,
+} from "./macroPayload.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
 import {
   selectionBeatRange,
@@ -147,6 +157,49 @@ function addPlacementStats(current: PlacementStats, delta: PlacementStats): Plac
 
 /** Which object kind the inspector and the keyboard act on. */
 export type EditorFocus = "notes" | "events";
+
+/** Whether a same-line chart edit touched any line that currently holds selected notes or events. */
+function selectionAffectedBySameLineEdit(
+  source: Chart,
+  target: Chart,
+  state: SelectionState,
+): boolean {
+  const selectedLines = new Set<number>();
+  if (state.selection.length > 0 || state.eventSelection.length > 0) {
+    selectedLines.add(state.lineIndex);
+  }
+  for (const [lineIndex, indices] of state.multiLineSelection) {
+    if (indices.length > 0) {
+      selectedLines.add(lineIndex);
+    }
+  }
+  for (const [lineIndex, keys] of state.multiEventSelection) {
+    if (keys.length > 0) {
+      selectedLines.add(lineIndex);
+    }
+  }
+  if (!selectedLines.size) {
+    return false;
+  }
+  for (const lineIndex of selectedLines) {
+    const previous = source.judgeLineList?.[lineIndex];
+    const next = target.judgeLineList?.[lineIndex];
+    if (!previous || !next) {
+      return true;
+    }
+    if (previous === next) {
+      continue;
+    }
+    if (
+      previous.notes !== next.notes ||
+      previous.eventLayers !== next.eventLayers ||
+      previous.extended !== next.extended
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Builds a request id for a local entry committed while a room is active. */
 function collaborationRequestId(): string {
@@ -297,8 +350,13 @@ export interface RecentEdit {
   label: string;
 }
 
+/** Process-unique monotonic counter for distinguishing mounted editor sessions. */
+let nextSessionSequence = 1;
+
 /** Mutable editing state for one open chart, including history and selections. */
 export class EditorSession extends EventTarget {
+  /** Stable per-instance identity used to bind AI activity records and previews to one open chart. */
+  readonly sessionId = `session-${nextSessionSequence++}`;
   history: History;
   lineIndex: number;
   selection: Set<number>;
@@ -890,10 +948,16 @@ export class EditorSession extends EventTarget {
   commitRemoteChart(
     label: string,
     chart: Chart,
-    origin: Pick<HistoryEntryOrigin, "clientId" | "requestId" | "undoOf"> = {},
+    origin: Pick<HistoryEntryOrigin, "clientId" | "requestId" | "undoOf"> & {
+      readonly kind?: string;
+    } = {},
   ): boolean {
     const metadata: HistoryEntryMetadata = {
-      origin: { kind: "collaboration-remote", ...origin },
+      origin: {
+        ...origin,
+        kind: origin.kind || "collaboration-remote",
+        remote: true,
+      },
     };
     const operation = (): boolean => {
       const beforeSelection = this.selectionState();
@@ -1007,9 +1071,15 @@ export class EditorSession extends EventTarget {
     const currentSelection = this.selectionState();
     const lineCountChanged =
       (this.chart.judgeLineList?.length ?? 0) !== (before.chart.judgeLineList?.length ?? 0);
-    const remappedSelection = lineCountChanged
-      ? remapSelection(this.chart, before.chart, currentSelection)
-      : null;
+    const sameLineNeedsRemap =
+      !lineCountChanged &&
+      !options.afterSelection &&
+      sameSelection(currentSelection, before.beforeSelection) &&
+      selectionAffectedBySameLineEdit(this.chart, before.chart, currentSelection);
+    const remappedSelection =
+      lineCountChanged || sameLineNeedsRemap
+        ? remapSelection(this.chart, before.chart, currentSelection)
+        : null;
     const afterSelection = options.afterSelection ?? remappedSelection ?? currentSelection;
     // A transaction has already checked its revisions before entering this
     // boundary. Extension hooks may replace the chart, so only reuse those
@@ -1044,6 +1114,7 @@ export class EditorSession extends EventTarget {
       before.metadata,
       {
         ...historyOptions,
+        preserveRedo: this.collaborationActive || remote ? false : historyOptions.preserveRedo,
         ...(beforeHook ? {} : { changedLineIndexes }),
         normalized: options.normalized && !beforeHook,
         skipValidation: options.skipValidation,
@@ -1156,11 +1227,21 @@ export class EditorSession extends EventTarget {
     } else {
       this.selection = new Set(selected);
     }
+    const insertedIds = inserted
+      .map((note) => note.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id));
     this.commitChart(
       label,
       { ...this.chart, judgeLineList: lines },
       beforeSelection,
-      {},
+      {
+        affectedObjectIds: insertedIds,
+        macro: {
+          kind: "notes.create",
+          lineIndex,
+          notes: inserted.map((note) => snapshotMacroNote(note)),
+        },
+      },
       {
         normalized: true,
         placement: { notes: inserted.length, events: 0 },
@@ -1221,11 +1302,31 @@ export class EditorSession extends EventTarget {
     if (this.multiLineActive && this.multiLineMode === "notes") {
       this.multiLineSelection = new Map();
     }
+    const deletedIds = entries
+      .map((entry) => entry.note.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id));
+    const deletePayloads: MacroActionPayload[] = [...selectedByLine.entries()].map(
+      ([lineIndex, selected]) => ({
+        kind: "notes.delete",
+        lineIndex,
+        targets: [...selected]
+          .sort((left, right) => left - right)
+          .flatMap((index) => {
+            const note = this.chart.judgeLineList?.[lineIndex]?.notes?.[index];
+            return note ? [macroNoteMatcher(note, index)] : [];
+          }),
+        scope: "selection",
+      }),
+    );
+    const deleteMacro = combineMacroPayloads(deletePayloads);
     this.commitChart(
       t("editor.session.deleteNotes"),
       { ...this.chart, judgeLineList: lines },
       beforeSelection,
-      {},
+      {
+        affectedObjectIds: deletedIds,
+        ...(deleteMacro ? { macro: deleteMacro } : {}),
+      },
       { normalized: true },
     );
   }
@@ -1294,6 +1395,7 @@ export class EditorSession extends EventTarget {
   /** Appends a new default judge line and makes it active. */
   addLine(): void {
     const beforeSelection = this.selectionState();
+    const createdLine = createLine();
     this.lineIndex = this.chart.judgeLineList?.length ?? 0;
     this.selection.clear();
     this.eventSelection.clear();
@@ -1301,9 +1403,13 @@ export class EditorSession extends EventTarget {
       t("editor.session.addLine"),
       {
         ...this.chart,
-        judgeLineList: [...(this.chart.judgeLineList ?? []), createLine()],
+        judgeLineList: [...(this.chart.judgeLineList ?? []), createdLine],
       },
       beforeSelection,
+      {
+        ...(isChartObjectId(createdLine.id) ? { affectedObjectIds: [createdLine.id] } : {}),
+        macro: { kind: "lines.create", name: createdLine.Name ?? "Untitled" },
+      },
     );
   }
 
@@ -1340,7 +1446,7 @@ export class EditorSession extends EventTarget {
     if (
       direction === "undo" &&
       this.collaborationActive &&
-      command.origin?.kind === "collaboration-remote"
+      (command.origin?.kind === "collaboration-remote" || command.origin?.remote === true)
     ) {
       return false;
     }
@@ -1376,6 +1482,11 @@ export class EditorSession extends EventTarget {
       reason: direction,
     });
     return true;
+  }
+
+  /** Revert active transaction side effects (such as workspace shaders) before closing this document. */
+  revertSideEffects(): void {
+    this.history.revertSideEffects();
   }
 
   /** Moves through history to make the selected entry's after-state current. */
