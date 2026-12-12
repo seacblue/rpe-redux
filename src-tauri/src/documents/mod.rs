@@ -1323,7 +1323,10 @@ mod tests {
                 super::external_candidate(r"C:relative\song.ogg").unwrap_err(),
                 "unsafe_resource_path"
             );
-            assert!(super::external_candidate("C:/charts/song.ogg").is_ok());
+            assert_eq!(
+                super::external_candidate("C:/charts/song.ogg").unwrap(),
+                std::path::PathBuf::from("C:/charts/song.ogg")
+            );
         }
         #[cfg(not(windows))]
         {
@@ -1333,7 +1336,7 @@ mod tests {
             );
             assert_eq!(
                 super::external_candidate("/charts/song.ogg").unwrap(),
-                PathBuf::from("/charts/song.ogg")
+                std::path::PathBuf::from("/charts/song.ogg")
             );
         }
     }
