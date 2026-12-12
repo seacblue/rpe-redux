@@ -328,25 +328,62 @@ test("cell.frameData enforces consent, hasDocument, callback availability, and o
   assert.equal(calls, 1);
 });
 
-test("cell.frameData maps AbortError, RangeError, typed error codes, and runtime failures", async () => {
+test("cell.frameData maps pre-abort, in-flight AbortError, RangeError, structured errors, invalid payloads, and mid-flight close", async () => {
+  const preAborted = new AbortController();
+  preAborted.abort();
+  let preAbortCalls = 0;
+  const preAbortAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      preAbortCalls += 1;
+      return { never: true };
+    },
+  });
+  const preAbortRes = await preAbortAdapter.handle(
+    { method: "cell.frameData", params: { seconds: 1 } },
+    preAborted.signal,
+  );
+  assert.equal(preAbortRes.ok, false);
+  assert.equal(preAbortRes.error.code, "cancelled");
+  assert.equal(preAbortCalls, 0);
+
   const controller = new AbortController();
+  let seenSignal = null;
   const abortAdapter = createCodeCellAdapter({
     state,
     hasDocument: () => true,
     frameData: async (_params, signal) => {
-      assert.equal(signal, controller.signal);
+      seenSignal = signal;
+      controller.abort();
       const error = new Error("Frame data aborted");
       error.name = "AbortError";
       throw error;
     },
   });
-  controller.abort();
   const abortRes = await abortAdapter.handle(
     { method: "cell.frameData", params: { seconds: 1 } },
     controller.signal,
   );
+  assert.equal(seenSignal, controller.signal);
   assert.equal(abortRes.ok, false);
   assert.equal(abortRes.error.code, "cancelled");
+  assert.equal(abortRes.error.message, "Frame data aborted");
+
+  const structuredAbortAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      throw { name: "AbortError", message: "Document replaced" };
+    },
+  });
+  const structuredAbortRes = await structuredAbortAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(structuredAbortRes.ok, false);
+  assert.equal(structuredAbortRes.error.code, "cancelled");
+  assert.equal(structuredAbortRes.error.message, "Document replaced");
 
   const rangeAdapter = createCodeCellAdapter({
     state,
@@ -362,6 +399,21 @@ test("cell.frameData maps AbortError, RangeError, typed error codes, and runtime
   assert.equal(rangeRes.ok, false);
   assert.equal(rangeRes.error.code, "invalid_request");
   assert.match(rangeRes.error.message, /maxFrames/);
+
+  const crossRealmRangeAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      throw { name: "RangeError", message: "stepBeats must be positive" };
+    },
+  });
+  const crossRealmRangeRes = await crossRealmRangeAdapter.handle({
+    method: "cell.frameData",
+    params: { stepBeats: 0 },
+  });
+  assert.equal(crossRealmRangeRes.ok, false);
+  assert.equal(crossRealmRangeRes.error.code, "invalid_request");
+  assert.equal(crossRealmRangeRes.error.message, "stepBeats must be positive");
 
   const typedAdapter = createCodeCellAdapter({
     state,
@@ -381,6 +433,26 @@ test("cell.frameData maps AbortError, RangeError, typed error codes, and runtime
   assert.equal(typedRes.error.code, "not_found");
   assert.deepEqual(typedRes.error.details, { previewId: "pv-missing" });
 
+  const plainObjectErrorAdapter = createCodeCellAdapter({
+    state,
+    hasDocument: () => true,
+    frameData: async () => {
+      throw {
+        code: "invalid_request",
+        message: "seconds and beat are mutually exclusive",
+        details: { field: "beat" },
+      };
+    },
+  });
+  const plainObjectErrorRes = await plainObjectErrorAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1, beat: 2 },
+  });
+  assert.equal(plainObjectErrorRes.ok, false);
+  assert.equal(plainObjectErrorRes.error.code, "invalid_request");
+  assert.equal(plainObjectErrorRes.error.message, "seconds and beat are mutually exclusive");
+  assert.deepEqual(plainObjectErrorRes.error.details, { field: "beat" });
+
   const runtimeAdapter = createCodeCellAdapter({
     state,
     hasDocument: () => true,
@@ -395,6 +467,43 @@ test("cell.frameData maps AbortError, RangeError, typed error codes, and runtime
   assert.equal(runtimeRes.ok, false);
   assert.equal(runtimeRes.error.code, "runtime");
   assert.match(runtimeRes.error.message, /unexpected sampling failure/);
+
+  for (const invalidPayload of [null, undefined, "raw", 42, [1, 2]]) {
+    const invalidPayloadAdapter = createCodeCellAdapter({
+      state,
+      hasDocument: () => true,
+      frameData: async () => invalidPayload,
+    });
+    const invalidPayloadRes = await invalidPayloadAdapter.handle({
+      method: "cell.frameData",
+      params: { seconds: 1 },
+    });
+    assert.equal(invalidPayloadRes.ok, false);
+    assert.equal(invalidPayloadRes.error.code, "runtime");
+    assert.match(invalidPayloadRes.error.message, /invalid payload/);
+  }
+
+  let docOpen = true;
+  let generation = 1;
+  const midFlightCloseAdapter = createCodeCellAdapter({
+    state: () => ({
+      revisions: { chartFingerprint: "chart-1", diskSnapshot: "disk-1", generation },
+    }),
+    hasDocument: () => docOpen,
+    frameData: async () => {
+      docOpen = false;
+      generation = 2;
+      return { chartFingerprint: "chart-1", frames: [] };
+    },
+  });
+  const midFlightCloseRes = await midFlightCloseAdapter.handle({
+    method: "cell.frameData",
+    params: { seconds: 1 },
+  });
+  assert.equal(midFlightCloseRes.ok, false);
+  assert.equal(midFlightCloseRes.error.code, "unavailable");
+  assert.equal(midFlightCloseRes.error.message, "No chart document is open");
+  assert.equal(midFlightCloseRes.revisions.generation, 2);
 
   const lateAbortController = new AbortController();
   const lateAbortAdapter = createCodeCellAdapter({

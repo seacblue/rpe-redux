@@ -462,7 +462,7 @@ export function createEditorAssembly(
   const captureFrameData = frameDataSampler
     ? (request: unknown, signal?: AbortSignal) => {
         if (!hasDocument()) {
-          throw new Error("No chart document is open");
+          throw Object.assign(new Error("No chart document is open"), { code: "unavailable" });
         }
         return frameDataSampler(request, signal);
       }
