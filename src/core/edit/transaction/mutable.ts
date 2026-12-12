@@ -228,15 +228,13 @@ export function mutableEventTrack(
   return events;
 }
 
-/** Ensures a mutable event list exists for a track and layer. */
-export function ensureEventList(
-  line: JudgeLine,
-  lineIndex: number,
+/** Validates one event track and layer pair, returning its layer index (`0..3` or `-1`) or null. */
+export function resolveEventLayerIndex(
   eventType: string,
   layer: number | "extended" | undefined,
   path: string,
   state: MutableTransactionState,
-): JudgeLineEvent[] | null {
+): number | null {
   if (!isEventTrack(eventType)) {
     state.issues.push(issue("event.type.unsupported", `${path}.eventType`));
     return null;
@@ -252,20 +250,35 @@ export function ensureEventList(
       state.issues.push(issue("event.layer.invalid", `${path}.layer`));
       return null;
     }
-    const layerIndex = typeof layer === "number" ? layer : 0;
-    return mutableEventTrack(
-      state,
-      line,
-      lineIndex,
-      layerIndex,
-      eventType,
-    ) as unknown as JudgeLineEvent[];
+    return typeof layer === "number" ? layer : 0;
   }
   if (layer !== undefined && layer !== "extended") {
     state.issues.push(issue("event.layer.extendedRequired", `${path}.layer`));
     return null;
   }
-  return mutableEventTrack(state, line, lineIndex, -1, eventType) as unknown as JudgeLineEvent[];
+  return -1;
+}
+
+/** Ensures a mutable event list exists for a track and layer. */
+export function ensureEventList(
+  line: JudgeLine,
+  lineIndex: number,
+  eventType: string,
+  layer: number | "extended" | undefined,
+  path: string,
+  state: MutableTransactionState,
+): JudgeLineEvent[] | null {
+  const layerIndex = resolveEventLayerIndex(eventType, layer, path, state);
+  if (layerIndex === null) {
+    return null;
+  }
+  return mutableEventTrack(
+    state,
+    line,
+    lineIndex,
+    layerIndex,
+    eventType,
+  ) as unknown as JudgeLineEvent[];
 }
 
 /** Returns the private event list for a located event, copying line containers on demand. */

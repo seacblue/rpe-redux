@@ -21,8 +21,8 @@ export interface StoredRecipePlan {
   readonly diff?: TransactionDiffSummary;
 }
 
-const MAX_PLANS = 16;
-const PLAN_TTL_MS = 5 * 60_000;
+const MAX_PLANS = 32;
+const PLAN_TTL_MS = 15 * 60_000;
 const plans = new Map<string, StoredRecipePlan>();
 let sequence = 0;
 
@@ -53,30 +53,58 @@ export function storeRecipePlan(
     readonly diff?: TransactionDiffSummary;
   } = {},
 ): string {
-  prunePlans();
+  const now = Date.now();
   sequence += 1;
-  const id = `recipe-plan-${Date.now().toString(36)}-${sequence.toString(36)}`;
+  const id = `recipe-plan-${now.toString(36)}-${sequence.toString(36)}`;
   plans.set(id, {
     id,
     owner,
     label,
     params: Object.freeze({ ...params }),
     plan,
-    createdAt: Date.now(),
+    createdAt: now,
     ...(options.origin ? { origin: Object.freeze({ ...options.origin }) } : {}),
     ...(options.diff ? { diff: options.diff } : {}),
   });
+  prunePlans(now);
   return id;
 }
 
-/** Remove and return one plan only when its owner matches. */
-export function takeRecipePlan(owner: string, id: string): StoredRecipePlan | undefined {
+/**
+ * Read one plan without removing it when its owner matches.
+ *
+ * Returns `undefined` when the plan is missing, belongs to another owner, or
+ * has expired past the retention TTL (deleting the expired entry).
+ */
+export function peekRecipePlan(owner: string, id: string): StoredRecipePlan | undefined {
+  const entry = plans.get(id);
+  if (!entry || entry.owner !== owner) {
+    return undefined;
+  }
+  if (Date.now() - entry.createdAt > PLAN_TTL_MS) {
+    plans.delete(id);
+    return undefined;
+  }
+  return entry;
+}
+
+/**
+ * Remove and return one plan when its owner matches and it has not expired.
+ *
+ * Used to release a retained plan once a commit completes.
+ */
+export function consumeRecipePlan(owner: string, id: string): StoredRecipePlan | undefined {
   const entry = plans.get(id);
   if (!entry || entry.owner !== owner) {
     return undefined;
   }
   plans.delete(id);
   return Date.now() - entry.createdAt > PLAN_TTL_MS ? undefined : entry;
+}
+
+/** Remove and return one plan only when its owner matches. */
+export function takeRecipePlan(owner: string, id: string): StoredRecipePlan | undefined {
+  return consumeRecipePlan(owner, id);
 }
 
 /** Remove one plan only when its owner matches. */

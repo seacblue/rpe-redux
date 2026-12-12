@@ -93,7 +93,7 @@ export function diagnostic(
   });
 }
 
-/** Compare diagnostics by source position, then by code, so output is stable. */
+/** Compare diagnostics by source position, code, then node path so output is stable. */
 export function compareDiagnostics(left: Diagnostic, right: Diagnostic): number {
   if (left.range.start !== right.range.start) {
     return left.range.start - right.range.start;
@@ -101,7 +101,12 @@ export function compareDiagnostics(left: Diagnostic, right: Diagnostic): number 
   if (left.range.end !== right.range.end) {
     return left.range.end - right.range.end;
   }
-  return left.code < right.code ? -1 : left.code > right.code ? 1 : 0;
+  if (left.code !== right.code) {
+    return left.code < right.code ? -1 : 1;
+  }
+  const leftNode = left.node.join("/");
+  const rightNode = right.node.join("/");
+  return leftNode < rightNode ? -1 : leftNode > rightNode ? 1 : 0;
 }
 
 /** Sort diagnostics into a stable order and drop exact duplicates. */

@@ -39,8 +39,16 @@ export interface Binding {
 
 /** One lexical frame. */
 export interface Scope {
-  /** The node that opened this frame: a body path, or `<exists>` for the root. */
+  /** The node that opened this frame: a body path, or `[]` for the root. */
   readonly node: NodePath;
+  /**
+   * Stable identity shared by every binding snapshot inside the same lexical block.
+   *
+   * `declare` and `assignBinding` return new immutable `Scope` records while
+   * keeping `frameKey` unchanged so lowering allocates one runtime frame per block
+   * instead of one per declaration.
+   */
+  readonly frameKey: object;
   readonly parent: Scope | undefined;
   /** The depth of this scope; the root is zero. */
   readonly depth: number;
@@ -72,6 +80,7 @@ export function createRootScope(parameters: ReadonlyMap<string, Type>): Scope {
   }
   return Object.freeze({
     node: Object.freeze([]),
+    frameKey: Object.freeze({}),
     parent: undefined,
     depth: 0,
     unavailable: undefined,
@@ -125,6 +134,7 @@ export function openScope(scope: Scope, node: NodePath): Scope {
   }
   return Object.freeze({
     node: Object.freeze([...node]),
+    frameKey: Object.freeze({}),
     parent: scope,
     depth: scope.depth + 1,
     unavailable: undefined,

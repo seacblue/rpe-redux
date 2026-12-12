@@ -77,9 +77,13 @@ type AsyncChartApi<T> = Omit<AsyncApi<T>, "read" | "readAll"> & {
 /** Host-only handles that never cross the package bridge. */
 type HostOnlyHandle = "settings" | "workspace" | "extensions";
 
+/** Code cells may sample the live chart frame, never an arbitrary detached chart. */
+type CodeCellPreviewApi = Omit<ReduxApi["preview"], "frameForChart">;
+
 /** The full host handles a sandbox can see, including host-tool-only operations. */
-type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme"> & {
+type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> & {
   readonly settings: SettingsApi;
+  readonly preview: CodeCellPreviewApi;
   /**
    * Token reads become promises like every other bridged call. The subscription
    * returns no disposer: its lifetime is the activation.
@@ -126,7 +130,7 @@ type PackageDiagnosticsApi = Omit<ReduxApi["diagnostics"], "trace">;
 
 /** Geometry, offscreen frame renders, and structured frame-data remain host/CodeCell surfaces. */
 type PackageHitTestApi = Omit<ReduxApi["hitTest"], "geometry">;
-type PackagePreviewApi = Omit<ReduxApi["preview"], "frame" | "frameData">;
+type PackagePreviewApi = Omit<ReduxApi["preview"], "frame" | "frameData" | "frameForChart">;
 
 /** Host navigation stays host-owned; packages may register tutorials only. */
 type PackageHelpApi = Omit<ReduxApi["help"], "openChangelog" | "openGuide">;
@@ -210,7 +214,7 @@ export type SandboxCodeCellApi = CodeCellDocumentFacade & {
   readonly chart: AsyncChartApi<ReduxApi["chart"]>;
   readonly selection: AsyncApi<Pick<ReduxApi["selection"], "availability" | "state" | "subscribe">>;
   readonly hitTest: AsyncApi<ReduxApi["hitTest"]>;
-  readonly preview: AsyncApi<ReduxApi["preview"]>;
+  readonly preview: AsyncApi<Omit<ReduxApi["preview"], "frameForChart">>;
   readonly playback: AsyncApi<Pick<ReduxApi["playback"], "availability" | "state" | "subscribe">>;
   readonly transaction: AsyncApi<Omit<ReduxApi["transaction"], "undo" | "redo">>;
   readonly recipe: AsyncApi<ReduxApi["recipe"]>;

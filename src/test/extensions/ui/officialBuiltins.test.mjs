@@ -31,7 +31,7 @@ test("all official scripts are declarative block programs", () => {
   }
   assert.doesNotMatch(JSON.stringify(manifest), /\bself\b|Number\(|\?\?/u);
   const assignments = JSON.stringify(manifest).match(/"op":"assign"/gu) ?? [];
-  assert.equal(assignments.length, 14);
+  assert.equal(assignments.length, 21);
   assert.doesNotMatch(JSON.stringify(manifest), /"op":"assign","kind"/u);
 });
 
@@ -51,6 +51,8 @@ test("MirrorY is represented by exact selection iterator blocks", () => {
   });
   assert.equal(mirror?.steps[1]?.op, "forEach");
   assert.equal(mirror?.steps[1]?.binding, "event");
+  assert.equal(mirror?.steps[1]?.source?.kind, "method");
+  assert.equal(mirror?.steps[1]?.source?.method, "filter");
   assert.equal(mirror?.steps[1]?.steps.length, 2);
 });
 

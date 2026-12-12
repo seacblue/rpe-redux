@@ -540,6 +540,12 @@ export function createEditorAssembly(
         preview: realtimePreview,
         captureFrame,
         captureFrameData,
+        captureFrameForChart: (chart, request) => {
+          if (!hasDocument()) {
+            return Promise.reject(new Error("No open document"));
+          }
+          return frameCapture.captureChart(chart, request);
+        },
       }),
     ),
   );

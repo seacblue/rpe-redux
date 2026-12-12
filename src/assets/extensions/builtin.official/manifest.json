@@ -38,7 +38,12 @@
         },
         {
           "op": "forEach",
-          "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "events" },
+          "source": {
+            "kind": "method",
+            "method": "filter",
+            "receiver": { "kind": "member", "receiver": { "kind": "selection" }, "name": "events" },
+            "args": ["eventType", "moveXEvents"]
+          },
           "binding": "event",
           "steps": [
             {
@@ -85,6 +90,49 @@
       "description": { "key": "script.MirrorMid.description" },
       "steps": [
         {
+          "op": "define",
+          "name": "minX",
+          "value": {
+            "kind": "method",
+            "method": "min",
+            "receiver": {
+              "kind": "member",
+              "receiver": { "kind": "selection" },
+              "name": "notes"
+            },
+            "field": "positionX"
+          }
+        },
+        {
+          "op": "define",
+          "name": "maxX",
+          "value": {
+            "kind": "method",
+            "method": "max",
+            "receiver": {
+              "kind": "member",
+              "receiver": { "kind": "selection" },
+              "name": "notes"
+            },
+            "field": "positionX"
+          }
+        },
+        {
+          "op": "define",
+          "name": "midX",
+          "value": {
+            "kind": "binary",
+            "operator": "divide",
+            "left": {
+              "kind": "binary",
+              "operator": "add",
+              "left": { "kind": "identifier", "name": "minX" },
+              "right": { "kind": "identifier", "name": "maxX" }
+            },
+            "right": 2
+          }
+        },
+        {
           "op": "forEach",
           "source": { "kind": "member", "receiver": { "kind": "selection" }, "name": "notes" },
           "binding": "note",
@@ -103,35 +151,7 @@
                   "kind": "binary",
                   "operator": "multiply",
                   "left": 2,
-                  "right": {
-                    "kind": "binary",
-                    "operator": "divide",
-                    "left": {
-                      "kind": "binary",
-                      "operator": "add",
-                      "left": {
-                        "kind": "method",
-                        "method": "min",
-                        "receiver": {
-                          "kind": "member",
-                          "receiver": { "kind": "selection" },
-                          "name": "notes"
-                        },
-                        "field": "positionX"
-                      },
-                      "right": {
-                        "kind": "method",
-                        "method": "max",
-                        "receiver": {
-                          "kind": "member",
-                          "receiver": { "kind": "selection" },
-                          "name": "notes"
-                        },
-                        "field": "positionX"
-                      }
-                    },
-                    "right": 2
-                  }
+                  "right": { "kind": "identifier", "name": "midX" }
                 },
                 "right": {
                   "kind": "member",
@@ -330,9 +350,49 @@
               "target": {
                 "kind": "member",
                 "receiver": { "kind": "identifier", "name": "note" },
+                "name": "above"
+              },
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "above"
+                  },
+                  "right": 0
+                },
+                "whenTrue": 2,
+                "whenFalse": {
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "above"
+                }
+              }
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 1
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "endTime"
+              },
+              "value": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "startTime"
+              }
             }
           ]
         }
@@ -353,9 +413,49 @@
               "target": {
                 "kind": "member",
                 "receiver": { "kind": "identifier", "name": "note" },
+                "name": "above"
+              },
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "above"
+                  },
+                  "right": 0
+                },
+                "whenTrue": 2,
+                "whenFalse": {
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "above"
+                }
+              }
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 3
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "endTime"
+              },
+              "value": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "startTime"
+              }
             }
           ]
         }
@@ -376,9 +476,49 @@
               "target": {
                 "kind": "member",
                 "receiver": { "kind": "identifier", "name": "note" },
+                "name": "above"
+              },
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "above"
+                  },
+                  "right": 0
+                },
+                "whenTrue": 2,
+                "whenFalse": {
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "above"
+                }
+              }
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
                 "name": "type"
               },
               "value": 4
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "endTime"
+              },
+              "value": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "startTime"
+              }
             }
           ]
         }
@@ -399,9 +539,27 @@
               "target": {
                 "kind": "member",
                 "receiver": { "kind": "identifier", "name": "note" },
-                "name": "type"
+                "name": "above"
               },
-              "value": 2
+              "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "above"
+                  },
+                  "right": 2
+                },
+                "whenTrue": 0,
+                "whenFalse": {
+                  "kind": "member",
+                  "receiver": { "kind": "identifier", "name": "note" },
+                  "name": "above"
+                }
+              }
             },
             {
               "op": "assign",
@@ -411,15 +569,42 @@
                 "name": "endTime"
               },
               "value": {
-                "kind": "beatOffset",
-                "value": {
+                "kind": "conditional",
+                "condition": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "type"
+                  },
+                  "right": 2
+                },
+                "whenTrue": {
                   "kind": "member",
                   "receiver": { "kind": "identifier", "name": "note" },
-                  "name": "startTime"
+                  "name": "endTime"
                 },
-                "numerator": 1,
-                "denominator": "lineCount"
+                "whenFalse": {
+                  "kind": "beatOffset",
+                  "value": {
+                    "kind": "member",
+                    "receiver": { "kind": "identifier", "name": "note" },
+                    "name": "startTime"
+                  },
+                  "numerator": 1,
+                  "denominator": "division"
+                }
               }
+            },
+            {
+              "op": "assign",
+              "target": {
+                "kind": "member",
+                "receiver": { "kind": "identifier", "name": "note" },
+                "name": "type"
+              },
+              "value": 2
             }
           ]
         }

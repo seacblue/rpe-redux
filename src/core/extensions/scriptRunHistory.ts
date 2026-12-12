@@ -10,9 +10,19 @@ import { PREFERENCE_SECTIONS } from "../state/preferences.ts";
 
 const LIMIT = 100;
 const MAX_TEXT_LENGTH = 4096;
+const MAX_ID_LENGTH = 256;
+const MAX_CHART_NAME_LENGTH = 256;
+const MAX_ERROR_LENGTH = 1024;
 
 /** How a script run finished. */
 export type ScriptRunStatus = "committed" | "unchanged" | "failed";
+
+/** Summary chart object counts captured when a script run finished. */
+export interface ScriptRunCounts {
+  readonly lines: number;
+  readonly notes: number;
+  readonly events: number;
+}
 
 /** One stored run, kept free of localized labels. */
 export interface ScriptRunEntry {
@@ -22,6 +32,12 @@ export interface ScriptRunEntry {
   readonly params: Readonly<Record<string, JsonValue>>;
   readonly affectedCount: number;
   readonly status: ScriptRunStatus;
+  readonly chartId?: string;
+  readonly chartName?: string;
+  readonly error?: string;
+  readonly diagnosticCode?: string;
+  readonly durationMs?: number;
+  readonly counts?: ScriptRunCounts;
 }
 
 type JsonValue =
@@ -89,6 +105,76 @@ function isStatus(value: unknown): value is ScriptRunStatus {
   return value === "committed" || value === "unchanged" || value === "failed";
 }
 
+/** Trim and cap an optional text field, dropping blank or non-string values. */
+function sanitizeOptionalText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return trimmed.slice(0, maxLength);
+}
+
+/** Parse one non-negative integer count, returning undefined when malformed. */
+function nonNegativeCount(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
+  return Math.floor(value);
+}
+
+/** Validate and freeze optional summary counts, dropping incomplete payloads. */
+function sanitizeCounts(value: unknown): ScriptRunCounts | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const lines = nonNegativeCount(record.lines);
+  const notes = nonNegativeCount(record.notes);
+  const events = nonNegativeCount(record.events);
+  if (lines === undefined || notes === undefined || events === undefined) {
+    return undefined;
+  }
+  return Object.freeze({ lines, notes, events });
+}
+
+/** Validate and clean optional run metadata fields while omitting absent ones. */
+function sanitizeOptionalFields(source: {
+  readonly chartId?: unknown;
+  readonly chartName?: unknown;
+  readonly error?: unknown;
+  readonly diagnosticCode?: unknown;
+  readonly durationMs?: unknown;
+  readonly counts?: unknown;
+}): Partial<
+  Pick<
+    ScriptRunEntry,
+    "chartId" | "chartName" | "error" | "diagnosticCode" | "durationMs" | "counts"
+  >
+> {
+  const chartId = sanitizeOptionalText(source.chartId, MAX_ID_LENGTH);
+  const chartName = sanitizeOptionalText(source.chartName, MAX_CHART_NAME_LENGTH);
+  const error = sanitizeOptionalText(source.error, MAX_ERROR_LENGTH);
+  const diagnosticCode = sanitizeOptionalText(source.diagnosticCode, MAX_ID_LENGTH);
+  const durationMs =
+    typeof source.durationMs === "number" &&
+    Number.isFinite(source.durationMs) &&
+    source.durationMs >= 0
+      ? source.durationMs
+      : undefined;
+  const counts = sanitizeCounts(source.counts);
+  return {
+    ...(chartId !== undefined ? { chartId } : {}),
+    ...(chartName !== undefined ? { chartName } : {}),
+    ...(error !== undefined ? { error } : {}),
+    ...(diagnosticCode !== undefined ? { diagnosticCode } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(counts !== undefined ? { counts } : {}),
+  };
+}
+
 /** Parse stored JSON, dropping malformed entries and keeping the newest limit. */
 function decode(stored: string): readonly ScriptRunEntry[] {
   try {
@@ -127,6 +213,7 @@ function decode(stored: string): readonly ScriptRunEntry[] {
               params,
               affectedCount: Math.floor(entry.affectedCount),
               status: entry.status,
+              ...sanitizeOptionalFields(entry),
             }),
           ];
         })
@@ -155,6 +242,15 @@ export function scriptRunEntries(): readonly ScriptRunEntry[] {
   return current();
 }
 
+/** Return newest-first run records scoped to one chart id. */
+export function scriptRunEntriesForChart(chartId: string): readonly ScriptRunEntry[] {
+  const target = chartId.trim();
+  if (!target) {
+    return Object.freeze([]);
+  }
+  return Object.freeze(current().filter((entry) => entry.chartId === target));
+}
+
 /** Return unique owner/script ids, newest use first, for panel ranking. */
 export function recentScriptIds(): readonly string[] {
   const ids: string[] = [];
@@ -177,6 +273,12 @@ export function appendScriptRun(entry: {
   readonly params: Readonly<Record<string, unknown>>;
   readonly affectedCount: number;
   readonly status: ScriptRunStatus;
+  readonly chartId?: string;
+  readonly chartName?: string;
+  readonly error?: string;
+  readonly diagnosticCode?: string;
+  readonly durationMs?: number;
+  readonly counts?: ScriptRunCounts;
 }): boolean {
   try {
     const next: ScriptRunEntry = Object.freeze({
@@ -186,6 +288,7 @@ export function appendScriptRun(entry: {
       params: sanitizeParams(entry.params),
       affectedCount: Math.max(0, Math.floor(entry.affectedCount)),
       status: entry.status,
+      ...sanitizeOptionalFields(entry),
     });
     history.set(JSON.stringify([next, ...current()].slice(0, LIMIT)));
     return true;

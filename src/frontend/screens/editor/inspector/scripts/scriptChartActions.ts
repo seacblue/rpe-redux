@@ -1,10 +1,12 @@
 /** Maps semantic workbench actions onto existing declarative event-creation steps. */
+import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type {
   CreateObjectStep,
   ExtensionScriptStep,
   StepAssignmentValue,
 } from "../../../../../core/extensions/steps.ts";
+import { isChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import {
   beatFromFraction,
   type Beat,
@@ -21,6 +23,8 @@ export interface ChartActionDraft {
   readonly kind: ChartActionKind;
   readonly relative: boolean;
   readonly lineId: string;
+  /** Portable semantic target for the judge line, preferred over transient runtime UUIDs. */
+  readonly lineTarget?: SemanticTargetRef;
   readonly start: number;
   readonly duration: number;
   readonly easing: number;
@@ -96,6 +100,59 @@ function stripLegacyChartAction(step: ExtensionScriptStep): ExtensionScriptStep 
   return step;
 }
 
+/** Extract a human/editor line identifier and optional semantic ref from a stored `lineId` expression. */
+function extractLineTarget(value: StepAssignmentValue | undefined): {
+  readonly lineId: string;
+  readonly lineTarget?: SemanticTargetRef;
+} {
+  if (typeof value === "string") {
+    return { lineId: value };
+  }
+  if (value && typeof value === "object" && !Array.isArray(value) && "kind" in value) {
+    const expr = value as Record<string, unknown>;
+    if (expr.kind === "entityId") {
+      return { lineId: String(expr.value ?? "") };
+    }
+    if (expr.kind === "target" && expr.target && typeof expr.target === "object") {
+      const ref = expr.target as SemanticTargetRef;
+      if (ref.mode === "lineByIndex") {
+        return { lineId: String(ref.index), lineTarget: ref };
+      }
+      if (ref.mode === "lineByName" || ref.mode === "binding" || ref.mode === "param") {
+        return { lineId: ref.name, lineTarget: ref };
+      }
+      return { lineId: `selection:${ref.entity}:${ref.index ?? 0}`, lineTarget: ref };
+    }
+    if ((expr.kind === "identifier" || expr.kind === "variable") && typeof expr.name === "string") {
+      return { lineId: expr.name, lineTarget: { mode: "binding", name: expr.name } };
+    }
+  }
+  return { lineId: "" };
+}
+
+/** Build the `lineId` field expression, preferring portable semantic targets over raw UUID literals. */
+function lineTargetExpression(draft: ChartActionDraft): StepAssignmentValue {
+  if (draft.lineTarget) {
+    return { kind: "target", entity: "line", target: draft.lineTarget };
+  }
+  const trimmed = draft.lineId.trim();
+  if (/^\d+$/u.test(trimmed)) {
+    return {
+      kind: "target",
+      entity: "line",
+      target: { mode: "lineByIndex", index: Number.parseInt(trimmed, 10) },
+    };
+  }
+  if (trimmed && !isChartObjectId(trimmed)) {
+    return {
+      kind: "target",
+      entity: "line",
+      target: { mode: "lineByName", name: trimmed },
+    };
+  }
+  return { kind: "entityId", entity: "lines", value: draft.lineId };
+}
+
 /** Read one action from its declarative steps, recovering the authored offsets. */
 export function chartActionDraft(
   step: ChartActionStep,
@@ -123,12 +180,14 @@ export function chartActionDraft(
       : (value ?? 0);
   };
   const start = seconds(field(first, "startTime"), defaultStart);
+  const target = extractLineTarget(field(first, "lineId"));
   return {
     kind,
     relative,
     start,
     duration: Number((seconds(field(first, "endTime"), start + 0.4) - start).toFixed(6)),
-    lineId: String(field(first, "lineId") ?? ""),
+    lineId: target.lineId,
+    ...(target.lineTarget ? { lineTarget: target.lineTarget } : {}),
     easing: Number(field(first, "easingType") ?? 1),
     x: offset(first),
     y: offset(second),
@@ -145,7 +204,7 @@ export function chartActionStep(draft: ChartActionDraft, tempo: TempoMap): Chart
     fields: [
       {
         field: "lineId",
-        value: { kind: "entityId", entity: "lines", value: draft.lineId },
+        value: lineTargetExpression(draft),
       },
       { field: "eventType", value: eventType },
       { field: "startTime", value: chartActionBeatAt(tempo, draft.start) },

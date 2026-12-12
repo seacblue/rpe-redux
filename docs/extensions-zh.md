@@ -196,17 +196,25 @@ const off = context.services.onDataChange("example.summary", (next) => {
 | `assign` | 用宿主求值的表达式，通过事务内核写入公开音符或事件字段。 |
 | `define` / `set` | 定义或更新声明式变量。 |
 | `for` / `while` | 执行带宿主上限的数值循环或条件循环。 |
-| `create` | 用填好的记录添加一个音符或事件，并把宿主分配的 id 绑定为具名句柄。需要 `chart.write`；字段读取谱面时另需 `chart.read`。 |
-| `update` | 按 id 句柄修改一个音符或事件。需要 `chart.write`；句柄或字段读取谱面时另需 `chart.read`。 |
-| `delete` | 按 id 句柄删除一个音符或事件。需要 `chart.write`。 |
+| `create` | 用填好的记录添加一条判定线、一个音符或事件，并把宿主分配的 id 绑定为具名句柄。需要 `chart.write`；字段读取谱面时另需 `chart.read`。 |
+| `update` | 按 id 句柄修改判定线、音符或事件；修改归属字段（`lineId`、`lineIndex`、`eventType`、`layer`）时自动转为保留原 UUID 的移动。需要 `chart.write`；句柄或字段读取谱面时另需 `chart.read`。 |
+| `delete` | 按 id 句柄删除判定线、音符或事件。需要 `chart.write`。 |
+| `move` | 在跨判定线、跨事件层或跨轨道之间移动音符或事件，严格保留原对象 UUID。需要 `chart.write`。 |
+| `clone` | 克隆一个或多个音符或事件，支持目标位置与字段覆写，并可用 `as` 绑定新 id。需要 `chart.read` 与 `chart.write`。 |
+| `setSelection` | 设置、追加、移除或清空计划中的活动选区（`lines`、`notes` 或 `events`）。 |
+| `switchLine` | 按索引、id 或名称切换计划中的当前判定线。 |
+| `setBpm` | 新增、更新或删除 `chart.BPMList` 中的 BPM 条目。需要 `chart.write`。 |
+| `lineGroup` | 创建判定线分组或将判定线分配到指定分组。需要 `chart.write`。 |
+| `marker` | 新增、更新或删除时间轴标记。需要 `chart.write`。 |
+| `shaderEvent` / `effect` | 新增、更新或删除谱面级 Shader 事件或特效条目。需要 `chart.write`。 |
 
-步骤值可以是字面量、校验过的参数引用（`{ "parameter": "name" }` 或 `{ "expression": "..." }`）、数组或记录。没有任意代码步骤。
+步骤值可以是字面量、校验过的参数引用（`{ "parameter": "name" }` 或 `{ "expression": "..." }`）、可移植语义目标（`binding`、`param`、`selection`、`lineByIndex` 或 `lineByName`）、数组或记录。没有任意代码步骤。声明式脚本会编译为类型化 IR，并通过 Worker 异步执行（调用宿主 `expressionRegistry` 回调时回退到协作分片执行），同时强制执行表达式深度、字符串长度、循环迭代和语句预算上限，以及 `AbortSignal` 与超时取消。
 
 一次运行本身就是一批、一次事务和一次选择变更，所以脚本不能分别要求它们。要求这些能力的步骤会在脚本注册时按名字被拒绝，而不是被近似执行；需要这类工作流时，请用 `run(context)` 脚本里的公开 `api.transaction` 请求。
 
-对象用 id 寻址，id 就是句柄：读取音符、事件或判定线上的 `id` 就得到它，`create` 绑定它刚拿到的 id。`create` 的记录必须写出所属判定线（`lineId`），事件还必须写出轨道（`eventType`，可选 `layer`）；同时要填满宿主必需的字段——音符是 `type`、`startTime`、`endTime` 和 `positionX`，事件是 `startTime` 和 `endTime`。`update` 可以填任何可修改字段，但不能填寻址字段。不属于该族的字段名会被报出，而不是静默写入。
+对象用 id 或语义目标寻址，id 就是句柄：读取音符、事件或判定线上的 `id` 就得到它，`create` 绑定它刚拿到的 id。`create` 的记录必须写出所属判定线（`lineId`），事件还必须写出轨道（`eventType`，可选 `layer` 为 `0..3` 或 `"extended"`）；同时要填满宿主必需的字段——音符是 `type`、`startTime`、`endTime` 和 `positionX`，事件是 `startTime` 和 `endTime`。不属于该族的字段名会被报出，而不是静默写入。脚本还可以声明可选的 `triggers` 元数据，并从只读 `trigger` 上下文读取触发信息（`kind`、`text`、`number`、`tokens`、`key`、`phase`）。
 
-谱面 metadata 是带类型的记录，不是步骤：读 `metadata.composer`，给 `metadata.composer` 赋值就是通过同一个事务写入。判定线对脚本只读。文档之外的 metadata 键会被报出，拼错的键不会变成新的谱面属性。
+谱面 metadata 是带类型的记录，不是步骤：读 `metadata.composer`，给 `metadata.composer` 赋值就是通过同一个事务写入。判定线可写字段包含名称、分组、父线关系（`parentId`/`father`）、`zOrder`、`isCover`、`anchor` 及 5 条控制曲线（`alphaControl`、`posControl`、`sizeControl`、`skewControl`、`yControl`，支持点对象数组、`[x, value]`/`[x, value, easing]` 嵌套元组或扁平 `[x, value, easing, ...]` 三元组）。文档之外的 metadata 键会被报出，拼错的键不会变成新的谱面属性。
 
 字段表达式必须显式写出来源：`forEach` 通过 `binding` 把稳定选择数组中的当前判定线、音符或事件暴露给循环体；字段读取和写入都引用这个变量。不会保存数组下标。协议没有隐式的 `self` 对象；编辑器会把循环体显示在节点下方并缩进，执行时仍然是有限的 Step 程序。 `batch` 必须为选中的每个对象写入结果：谱面存不下的目标会让整次运行失败。多选编辑面板是宽松的一侧——它会应用能应用的对象，并在通知里说明剩下的数量。
 
@@ -405,9 +413,9 @@ if (lines.ok && lines.value.length > 0) {
 }
 ```
 
-请求可携带 `expectedGeneration`，更新谱面 `metadata`、通过 `timing.bpmList` 替换速度表、插入/更新/删除判定线（`lines.delete` 至少保留一条线）、创建命名的判定线 folder 并分配判定线、按 id 插入/更新/删除音符和事件（基础层为 `0..3`，扩展轨为 `"extended"`），以及写入高阶谱面集合（`shaderEvents`、`effects`、`blockAreas`、`markers`、`curveNotes`、`workspaceShaders`）。音符和事件时间是约分后的拍三元组，不是秒。`lineGroups.create` 会追加 folder，`lineGroups.assign` 接受 folder 名或索引，并可使用 `lineIndices` 或 `lineIds`；两者可以放在同一个事务里。folder 名会自动去首尾空格并去掉逗号、括号，保证它能继续作为选线输入。
+请求可携带 `expectedGeneration`，更新谱面 `metadata`、通过 `timing.bpmList` 替换速度表、插入/更新/删除判定线（`lines.delete` 至少保留一条线）、创建命名的判定线 folder 并分配判定线、按 id 插入/更新/移动（`notes.move` 与 `events.move`，在跨线、跨层与跨轨时保留原对象 UUID）/删除音符和事件（基础层为 `0..3`，扩展轨为 `"extended"`），以及写入高阶谱面集合（`shaderEvents`、`effects`、`blockAreas`、`markers`、`curveNotes`、`workspaceShaders`）。音符和事件时间是约分后的拍三元组，不是秒。`lineGroups.create` 会追加 folder，`lineGroups.assign` 接受 folder 名或索引，并可使用 `lineIndices` 或 `lineIds`；两者可以放在同一个事务里。folder 名会自动去首尾空格并去掉逗号、括号，保证它能继续作为选线输入。
 
-`preview(request)` 先做 dry-run 校验并返回结构化 `diff` 摘要（`TransactionDiffSummary`），状态为 `previewed` 与 `unchanged` 时都会返回非空 `previewId`（`rejected` 与 `unavailable` 返回 `null`）；把 id 传给 `apply(previewId)`，或用 `cancel(previewId)` 丢弃。`apply` 的状态是 `committed`、`unchanged`、`rejected`、`conflict` 或 `unavailable`，`value` 里包含 issues、受影响对象 id 和撤销历史。分页 `chart.read` 用旧游标时返回 `stale_read`；请求带有旧 `expectedGeneration` 时也会以 issue code `stale_read` 拒绝；提交前谱面变化时 `apply` 返回 `conflict`。这时应重新读取并重建请求，不要盲目重试。
+`preview(request)` 先做 dry-run 校验并返回结构化 `diff` 摘要（`TransactionDiffSummary`），状态为 `previewed` 与 `unchanged` 时都会返回非空 `previewId`（`rejected` 与 `unavailable` 返回 `null`）；把 id 传给 `apply(previewId)`，或用 `cancel(previewId)` 丢弃。对于脱离谱面的 recipe 计划，`api.recipe.plan(request)` 会连同 `diff` 一并返回按对象族划分的 `delta` 统计和代表拍位 `sampleBeats`，并可通过 `api.recipe.previewFrame(planId, frameRequest)`（需要 `chart.read` 与 `preview.read`）在不暴露原始谱面对象的前提下离屏渲染预览帧；计划在提交成功或原谱面指纹过期时自动释放。`apply` 的状态是 `committed`、`unchanged`、`rejected`、`conflict` 或 `unavailable`，`value` 里包含 issues、受影响对象 id 和撤销历史。分页 `chart.read` 用旧游标时返回 `stale_read`；请求带有旧 `expectedGeneration` 时也会以 issue code `stale_read` 拒绝；提交前谱面变化时 `apply` 返回 `conflict`。这时应重新读取并重建请求，不要盲目重试。
 
 公开的[谱面操作](../docs-sdk/zh/place-note.md)指南包含完整插件、选中音符更新、事件和结果处理。
 
@@ -505,7 +513,7 @@ iframe 沙箱是运行时边界；启用确认仍是本地信任决定，因为�
 
 ## 预览几何
 
-在扩展包门面上，`api.preview` 暴露 `availability()`、`snapshot()` 和 `subscribe(listener)`，用于读取实时预览上一帧中可见的音符、长按和判定线。离屏截帧（`preview.frame(request)`）和拾取碰撞几何（`hitTest.geometry()`）属于**宿主 / Code Cell 专用接口**，不对普通扩展包暴露（Code Cell 截帧说明见 [`sdk/llm-guide.md`](../sdk/llm-guide.md)）。
+在扩展包门面上，`api.preview` 暴露 `availability()`、`snapshot()` 和 `subscribe(listener)`，用于读取实时预览上一帧中可见的音符、长按和判定线。扩展包若需预览脱离谱面的 recipe 计划，应使用 `api.recipe.previewFrame(planId, request)`。离屏截帧（`preview.frame(request)`）、无头结构化帧数据采样（`preview.frameData(request)`）和拾取碰撞几何（`hitTest.geometry()`）属于**宿主 / Code Cell 专用接口**，不对普通扩展包暴露（Code Cell 截帧说明见 [`sdk/llm-guide.md`](../sdk/llm-guide.md)）；宿主内部的脱离谱面渲染方法（`frameForChart`）不会暴露给扩展或 Code Cell 门面。截帧不会跳转播放位置或修改实时预览，每条边默认 960×540、允许 16–1920 像素，总面积上限为 1,000,000 像素，支持 `png`、`jpeg` 和 `webp`。
 
 ```js
 const result = await api.preview.snapshot();

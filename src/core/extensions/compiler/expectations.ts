@@ -9,16 +9,7 @@
  */
 
 import type { StatementOp } from "./ast.ts";
-import {
-  arrayOf,
-  BOOLEAN,
-  describeType,
-  NUMBER,
-  sameType,
-  STRING,
-  unknown,
-  type Type,
-} from "./types.ts";
+import { arrayOf, BOOLEAN, describeType, NUMBER, sameType, unknown, type Type } from "./types.ts";
 
 /** One slot a statement requires an expression to fill. */
 export type SlotName =
@@ -105,7 +96,7 @@ function demandFor(slot: SlotName): Type | undefined {
       return NUMBER;
     case "update.id":
     case "delete.id":
-      return STRING;
+      return undefined;
     default:
       return undefined;
   }

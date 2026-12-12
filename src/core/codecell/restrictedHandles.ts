@@ -9,6 +9,7 @@
 import type { ReduxApi } from "../api/index.ts";
 import type { ApiResult } from "../api/contract.ts";
 import type { LibraryProjectHandle } from "../api/library.ts";
+import type { PreviewFrameImage, PreviewFrameRequest } from "../api/preview.ts";
 import type { RecipeApplyResult, RecipePlanRequest, RecipePlanSummary } from "../api/recipe.ts";
 import { withTransactionOrigin } from "../edit/transaction/apply.ts";
 import type { HistoryEntryOrigin } from "../edit/session/history.ts";
@@ -159,6 +160,33 @@ export function createRestrictedRecipeView(deps: RestrictedRecipeDeps): ReduxApi
         });
       }
       return result;
+    },
+    async previewFrame(
+      planId: string,
+      request: PreviewFrameRequest,
+    ): Promise<ApiResult<PreviewFrameImage>> {
+      const stored = recipePlans.get(planId);
+      if (!stored) {
+        const unknown = unknownRecipePlan();
+        return {
+          ok: false,
+          error: {
+            code: "invalid_request",
+            message: unknown.message ?? "Unknown recipe plan",
+          },
+        };
+      }
+      const consent = consentIssues();
+      if (consent.length) {
+        return {
+          ok: false,
+          error: {
+            code: "rejected",
+            message: consent[0].message ?? "Code execution is disabled",
+          },
+        };
+      }
+      return base.previewFrame(planId, request);
     },
     apply(planId: string): ApiResult<RecipeApplyResult> {
       const stored = recipePlans.get(planId);

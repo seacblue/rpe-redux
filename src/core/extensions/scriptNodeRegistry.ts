@@ -3,12 +3,28 @@ import { memberExpression } from "./scriptBlocks.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type {
   AssignStep,
+  CloneStep,
   CreateObjectStep,
   ExtensionScriptStep,
   IfStep,
+  LineGroupStep,
+  MarkerStep,
+  MoveStep,
   NoticeStep,
+  SelectStep,
+  SetBpmStep,
+  ShaderEffectStep,
   StepSchemaField,
+  SwitchLineStep,
 } from "./steps.ts";
+
+export {
+  BUILTIN_SCRIPT_TEMPLATES,
+  SPLIT_LINE_SCRIPT_TEMPLATE,
+  createForkableScriptTemplate,
+  getBuiltinScriptTemplate,
+  type BuiltinScriptTemplate,
+} from "./scriptTemplates.ts";
 
 /** Palette groups exposed by the product-owned script editor. */
 export type ScriptNodeCategory = "selection" | "notes" | "events" | "control";
@@ -184,6 +200,143 @@ function metadataAssignment(): AssignStep {
   };
 }
 
+/** Move selected notes to a target judge line while preserving their original UUIDs. */
+function moveNotes(): ExtensionScriptStep {
+  const move: MoveStep = {
+    op: "move",
+    object: "notes",
+    id: { kind: "identifier", name: "note" },
+    lineIndex: 0,
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+    binding: "note",
+    steps: [move],
+  };
+}
+
+/** Move selected events to a target judge line, layer, or track preserving their UUIDs. */
+function moveEvents(): ExtensionScriptStep {
+  const move: MoveStep = {
+    op: "move",
+    object: "events",
+    id: { kind: "identifier", name: "event" },
+    lineIndex: 0,
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "events" },
+    binding: "event",
+    steps: [move],
+  };
+}
+
+/** Clone selected notes onto a target judge line with a fresh UUID. */
+function cloneNotes(): ExtensionScriptStep {
+  const clone: CloneStep = {
+    op: "clone",
+    object: "notes",
+    id: { kind: "identifier", name: "note" },
+    lineIndex: 0,
+    as: generatedCreateBinding("notes"),
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+    binding: "note",
+    steps: [clone],
+  };
+}
+
+/** Clone selected events onto a target judge line, layer, or track with a fresh UUID. */
+function cloneEvents(): ExtensionScriptStep {
+  const clone: CloneStep = {
+    op: "clone",
+    object: "events",
+    id: { kind: "identifier", name: "event" },
+    lineIndex: 0,
+    as: generatedCreateBinding("events"),
+  };
+  return {
+    op: "forEach",
+    source: { kind: "member", receiver: { kind: "selection" }, name: "events" },
+    binding: "event",
+    steps: [clone],
+  };
+}
+
+/** Replace active editor selection with a chart/selection entity array. */
+function selectObjects(): SelectStep {
+  return {
+    op: "setSelection",
+    mode: "set",
+    target: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
+  };
+}
+
+/** Switch the active editor judge line by index or id on commit. */
+function switchLine(): SwitchLineStep {
+  return {
+    op: "switchLine",
+    target: 0,
+  };
+}
+
+/** Upsert a BPM point on `chart.BPMList`. */
+function setBpm(): SetBpmStep {
+  return {
+    op: "setBpm",
+    action: "set",
+    startTime: [0, 0, 1],
+    bpm: 120,
+  };
+}
+
+/** Create a line group and assign the currently selected judge lines to it. */
+function lineGroup(): LineGroupStep {
+  return {
+    op: "lineGroup",
+    action: "createAndAssign",
+    group: "Group 1",
+    lines: { kind: "member", receiver: { kind: "selection" }, name: "lines" },
+  };
+}
+
+/** Create one timeline marker at beat zero. */
+function marker(): MarkerStep {
+  return {
+    op: "marker",
+    action: "create",
+    beat: [0, 0, 1],
+    name: "Section",
+  };
+}
+
+/** Create one root shader event entry. */
+function shaderEvent(): ShaderEffectStep {
+  return {
+    op: "shaderEvent",
+    action: "create",
+    shader: "chromatic",
+    line: 0,
+    startTime: [0, 0, 1],
+    endTime: [4, 0, 1],
+  };
+}
+
+/** Create one root chart effect entry. */
+function effect(): ShaderEffectStep {
+  return {
+    op: "effect",
+    action: "create",
+    shader: "glitch",
+    line: 0,
+    startTime: [0, 0, 1],
+    endTime: [4, 0, 1],
+  };
+}
+
 /** Every node that can currently be created from the visual editor palette. */
 export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.freeze([
   {
@@ -308,6 +461,83 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
       steps: [],
     }),
   },
+  {
+    id: "move-note",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.moveNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: moveNotes,
+  },
+  {
+    id: "move-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.moveEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: moveEvents,
+  },
+  {
+    id: "clone-note",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.cloneNote",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: cloneNotes,
+  },
+  {
+    id: "clone-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.cloneEvent",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: cloneEvents,
+  },
+  {
+    id: "select-objects",
+    category: "selection",
+    labelKey: "workspace.scripts.studio.node.selectObjects",
+    capabilities: ["chart.read", "selection.write"],
+    create: selectObjects,
+  },
+  {
+    id: "switch-line",
+    category: "selection",
+    labelKey: "workspace.scripts.studio.node.switchLine",
+    capabilities: ["chart.read", "selection.write"],
+    create: switchLine,
+  },
+  {
+    id: "set-bpm",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.setBpm",
+    capabilities: ["chart.read", "chart.write"],
+    create: setBpm,
+  },
+  {
+    id: "line-group",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.lineGroup",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: lineGroup,
+  },
+  {
+    id: "marker",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.marker",
+    capabilities: ["chart.read", "chart.write"],
+    create: marker,
+  },
+  {
+    id: "shader-event",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.shaderEvent",
+    capabilities: ["chart.read", "chart.write"],
+    create: shaderEvent,
+  },
+  {
+    id: "effect",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.effect",
+    capabilities: ["chart.read", "chart.write"],
+    create: effect,
+  },
 ]);
 
 /** Inventory of the public chart-script seam, including intentionally deferred host APIs. */
@@ -317,7 +547,11 @@ export const SCRIPT_API_MAPPING: readonly ScriptApiMapping[] = Object.freeze([
   { path: "chart.metadata", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.resources", status: "deferred", capabilities: ["chart.read"] },
   { path: "chart.lines", status: "supported", capabilities: ["chart.read"] },
-  { path: "chart.lineGroups", status: "deferred", capabilities: ["chart.read"] },
+  { path: "chart.lineGroups", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.bpmList", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.markers", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.effects", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.shaderEvents", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.line", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.parentId", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.notes", status: "supported", capabilities: ["chart.read"] },
