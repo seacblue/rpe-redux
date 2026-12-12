@@ -366,6 +366,10 @@ export default {
   "workspace.scripts.studio.library.confirmDelete": "Delete “{name}” from the script library?",
   "workspace.scripts.studio.library.storageFailed":
     "Could not save the script library on this device.",
+  "workspace.scripts.studio.library.storageDegraded":
+    "Persistent browser storage is unavailable; workbench scripts are kept in memory for this session.",
+  "workspace.scripts.studio.library.run": "Run script",
+  "workspace.scripts.studio.library.runFailed": "Script run failed: {reason}",
   "workspace.scripts.studio.insert.choose": "Select insertion point",
   "workspace.scripts.studio.action.defineList": "Define a number list",
   "workspace.scripts.studio.action.backParameters": "Back to parameters",

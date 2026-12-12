@@ -22,6 +22,8 @@ export interface AiPolicyChart {
 
 /** Optional high-risk gate overrides used by `CodeCellRuntime` and tests. */
 export interface AiTransactionPolicyOptions {
+  /** Pre-captured per-feature AI permission map (used by isolated worker runs). */
+  readonly allowedFeatures?: Readonly<Record<EditingFeature, boolean>>;
   /** Overrides `codeCellAllowLineDeletion()` for this policy evaluation. */
   readonly allowLineDeletion?: boolean;
   /**
@@ -29,6 +31,24 @@ export interface AiTransactionPolicyOptions {
    * `false` because AI code cells never hold the `"workspace.shader"` grant.
    */
   readonly allowWorkspaceShaders?: boolean;
+}
+
+/** Structured-cloneable AI policy snapshot that can travel into isolated script workers. */
+export interface AiTransactionPolicySnapshot {
+  readonly allowedFeatures: Readonly<Record<EditingFeature, boolean>>;
+  readonly allowLineDeletion: boolean;
+  readonly allowWorkspaceShaders: boolean;
+}
+
+/** Capture the current host AI editing policy settings as a plain cloneable snapshot. */
+export function captureAiTransactionPolicySnapshot(
+  options: AiTransactionPolicyOptions = {},
+): AiTransactionPolicySnapshot {
+  return Object.freeze({
+    allowedFeatures: Object.freeze({ ...(options.allowedFeatures ?? aiEditingFeatureStates()) }),
+    allowLineDeletion: options.allowLineDeletion ?? codeCellAllowLineDeletion(),
+    allowWorkspaceShaders: options.allowWorkspaceShaders ?? false,
+  });
 }
 
 /** Chart fields gated by the note property switches. */
@@ -294,7 +314,7 @@ export function aiTransactionIssues(
   if (!isRecord(request)) {
     return Object.freeze([]);
   }
-  const allowed = aiEditingFeatureStates();
+  const allowed = options.allowedFeatures ?? aiEditingFeatureStates();
   const allowLineDeletion = options.allowLineDeletion ?? codeCellAllowLineDeletion();
   const allowWorkspaceShaders = options.allowWorkspaceShaders ?? false;
   const issues: TransactionIssue[] = [];

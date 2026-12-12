@@ -21,8 +21,8 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
+  align-items: stretch;
+  gap: var(--space-2);
 }
 
 .macro-recorder-status {
@@ -46,7 +46,8 @@
 .macro-recorder-status small,
 .macro-recorder-step-copy small,
 .macro-recorder-detail-heading small,
-.macro-recorder-detail-hint {
+.macro-recorder-detail-hint,
+.macro-recorder-payload-block small {
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   line-height: var(--line-body);
@@ -82,6 +83,25 @@
 
 .macro-recorder-actions > .redux-button {
   min-width: 0;
+}
+
+.macro-recorder-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.macro-recorder-option-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.macro-recorder-feedback {
+  width: 100%;
 }
 
 .macro-recorder-step-list {
@@ -130,8 +150,41 @@
 
 .macro-recorder-step-copy {
   display: grid;
+  flex: 1 1 auto;
   min-width: 0;
   gap: var(--space-1);
+}
+
+.macro-recorder-step-title-row,
+.macro-recorder-detail-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.macro-recorder-badge {
+  flex: 0 0 auto;
+  padding: var(--space-1) var(--space-1-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.macro-recorder-badge.is-replayable {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge-divider));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.macro-recorder-badge.is-audit {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--edge-divider));
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
 }
 
 .macro-recorder-detail-heading {
@@ -171,6 +224,28 @@
   color: var(--foreground);
   font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.macro-recorder-payload-block {
+  display: grid;
+  min-height: 0;
+  gap: var(--space-1);
+}
+
+.macro-recorder-payload {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .macro-recorder-detail-hint {

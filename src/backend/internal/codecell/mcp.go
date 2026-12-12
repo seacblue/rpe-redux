@@ -421,6 +421,7 @@ func (s *Server) registerDefaultMCPTools() {
 		},
 		Handler: s.mcpToolPreviewFrameData,
 	})
+	s.registerWorkbenchMCPTools()
 }
 
 func (s *Server) mcpToolStatus(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
@@ -1649,7 +1650,15 @@ func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 		return true
 	}
 	switch strings.TrimSpace(params.Name) {
-	case "codecell_status", "codecell_instances", "codecell_guide", "preview_frame", "preview_frame_data":
+	case "codecell_status",
+		"codecell_instances",
+		"codecell_guide",
+		"preview_frame",
+		"preview_frame_data",
+		"workbench_scripts_list",
+		"workbench_script_get",
+		"workbench_script_compile",
+		"workbench_script_preview":
 		return false
 	default:
 		return true

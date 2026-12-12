@@ -8,7 +8,9 @@
 
 import { t } from "../../../i18n/index.ts";
 import { assertChart, countScoringNotes } from "../../global/chart/chart.ts";
+import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
+import { macroNoteMatcher, type MacroActionPayload } from "../session/macroPayload.ts";
 import {
   addBeats,
   compareBeats,
@@ -377,6 +379,33 @@ export function nudgeSelection(
   const step = direction === "ArrowDown" ? -1 : 1;
   const beatStep = (item: { startTime: number[] }): Beat =>
     subtractBeats(nudgeBeat(item.startTime, step, division), item.startTime);
+  const noteAffectedIds = snapshot.notes
+    .map((entry) => entry.note.id)
+    .filter((id): id is ChartObjectId => isChartObjectId(id));
+  const eventAffectedIds = snapshot.events
+    .map((entry) => entry.event.id)
+    .filter((id): id is ChartObjectId => isChartObjectId(id));
+  const uniformNoteDelta =
+    snapshot.notes.length > 0 && snapshot.events.length === 0
+      ? horizontal
+        ? ([0, 0, 1] as const)
+        : beatStep(snapshot.notes[0].note)
+      : null;
+  const macro: MacroActionPayload | undefined =
+    uniformNoteDelta &&
+    snapshot.notes.every((entry) => entry.lineIndex === snapshot.notes[0].lineIndex) &&
+    snapshot.notes.every(
+      (entry) => horizontal || compareBeats(beatStep(entry.note), uniformNoteDelta) === 0,
+    )
+      ? {
+          kind: "notes.move",
+          lineIndex: snapshot.notes[0].lineIndex,
+          deltaBeat: uniformNoteDelta,
+          deltaX,
+          targets: snapshot.notes.map((entry) => macroNoteMatcher(entry.note, entry.index)),
+          scope: "selection",
+        }
+      : undefined;
   return commitSelectionEdit(
     session,
     editCapturedSelection(snapshot, {
@@ -387,5 +416,9 @@ export function nudgeSelection(
       event: (item) => (horizontal ? item : shiftedTime(item, beatStep(item))),
     }),
     t("editor.commands.batchEdit.nudgeLabel"),
+    {
+      affectedObjectIds: [...noteAffectedIds, ...eventAffectedIds],
+      ...(macro ? { macro } : {}),
+    },
   );
 }
