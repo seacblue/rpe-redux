@@ -382,6 +382,178 @@ test("preview compositor sends game UI to the top overlay canvas", () => {
   assert.deepEqual(submitted, [overlayCanvas]);
 });
 
+test("preview overlay sizes a detached canvas from frame dimensions instead of collapsing to 1x1", () => {
+  const originalDpr = globalThis.devicePixelRatio;
+  globalThis.devicePixelRatio = 1.25;
+  const drawn = [];
+  const context = {
+    font: "",
+    fillStyle: "",
+    textAlign: "",
+    textBaseline: "",
+    globalAlpha: 1,
+    setTransform() {},
+    clearRect() {},
+    save() {},
+    restore() {},
+    beginPath() {},
+    rect() {},
+    clip() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    measureText: () => ({ width: 20 }),
+    fillRect(...args) {
+      drawn.push(args);
+    },
+    fillText() {},
+  };
+  const detachedCanvas = {
+    width: 960,
+    height: 540,
+    clientWidth: 0,
+    clientHeight: 0,
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+    getContext: () => context,
+  };
+  const device = new PreviewOverlayRenderDevice();
+  try {
+    device.renderCanvas(
+      {
+        chart: { META: {}, judgeLineList: [] },
+        guides: [],
+        showGameUI: true,
+        completionTimes: [],
+        duration: 100,
+        skin: null,
+        lineNumbers: false,
+        lineArrows: false,
+      },
+      {
+        chart: { META: {}, judgeLineList: [] },
+        states: [],
+        seconds: 1,
+        selectedLine: -1,
+        width: 768,
+        height: 432,
+        scale: 0.48,
+        centerX: 384,
+        centerY: 216,
+        viewport: previewViewport(768, 432, 16 / 9),
+        shaderEffects: [],
+      },
+      detachedCanvas,
+    );
+  } finally {
+    globalThis.devicePixelRatio = originalDpr;
+  }
+
+  assert.equal(detachedCanvas.width, 960);
+  assert.equal(detachedCanvas.height, 540);
+  assert.ok(drawn.length > 0);
+});
+
+test("preview compositor folds game UI into global shaders and keeps guides separate", () => {
+  const overlayCanvas = {};
+  const originalRenderCanvas = PreviewOverlayRenderDevice.prototype.renderCanvas;
+  const overlayCalls = [];
+  const visibilityWrites = [];
+  const shaderPackets = [];
+  PreviewOverlayRenderDevice.prototype.renderCanvas = function (_surface, _frame, canvas, options) {
+    overlayCalls.push({ canvas, options });
+    return { durationMs: 0 };
+  };
+  try {
+    const baseSurface = {
+      canvas: {},
+      shaderCanvas: {},
+      shaderMaskCanvas: null,
+      shaderNoteFieldMaskCanvas: null,
+      overlayCanvas,
+      showGameUI: true,
+      applyShaders: true,
+      forceOpaque: true,
+      opacity: 1,
+      sharedNoteBatch: false,
+      noteBatch: {},
+      shaderRuntime: { source: () => "void main() {}" },
+      shaderCompositeDevice: {
+        globalOverlayComposited: true,
+        render(packet) {
+          shaderPackets.push(packet);
+          return true;
+        },
+      },
+      display: {
+        kind: "dedicated",
+        setShaderVisible() {},
+        setShaderOpacity() {},
+        setPrimaryOpacity() {},
+        setNoteBatchOpacity() {},
+        setOverlayOpacity() {},
+        setOverlayVisible(visible) {
+          visibilityWrites.push(visible);
+        },
+      },
+    };
+    const frame = {
+      context: { restore() {} },
+      seconds: 2.573,
+      width: 768,
+      height: 432,
+      shaderSourceRevision: 1,
+      shaderEffects: [
+        { shader: "shaders/tokonagi_background.glsl", global: false },
+        { shader: "shaders/tokonagi.glsl", global: true },
+      ],
+      viewport: previewViewport(768, 432, 16 / 9),
+    };
+
+    // Offscreen / guide-free path: HUD enters the global shader, top overlay stays hidden.
+    drawComposite({ ...baseSurface, lineNumbers: false, lineArrows: false }, frame);
+    assert.equal(shaderPackets[0]?.globalOverlayCanvas, overlayCanvas);
+    assert.deepEqual(overlayCalls, [
+      { canvas: overlayCanvas, options: { drawGameUI: true, drawGuides: false } },
+    ]);
+    assert.deepEqual(visibilityWrites, [false]);
+
+    // Editor path with guides enabled: HUD enters global shader, only guides redraw on top.
+    overlayCalls.length = 0;
+    visibilityWrites.length = 0;
+    drawComposite({ ...baseSurface, lineNumbers: true, lineArrows: false }, frame);
+    assert.deepEqual(overlayCalls, [
+      { canvas: overlayCanvas, options: { drawGameUI: true, drawGuides: false } },
+      { canvas: overlayCanvas, options: { drawGameUI: false, drawGuides: true } },
+    ]);
+    assert.deepEqual(visibilityWrites, [true]);
+
+    // Fallback when global pass did not compile yet: overlay redraws complete HUD + guides.
+    overlayCalls.length = 0;
+    visibilityWrites.length = 0;
+    drawComposite(
+      {
+        ...baseSurface,
+        lineNumbers: false,
+        lineArrows: false,
+        shaderCompositeDevice: {
+          globalOverlayComposited: false,
+          render() {
+            return true;
+          },
+        },
+      },
+      frame,
+    );
+    assert.deepEqual(overlayCalls, [
+      { canvas: overlayCanvas, options: { drawGameUI: true, drawGuides: false } },
+      { canvas: overlayCanvas, options: undefined },
+    ]);
+    assert.deepEqual(visibilityWrites, [true]);
+  } finally {
+    PreviewOverlayRenderDevice.prototype.renderCanvas = originalRenderCanvas;
+  }
+});
+
 test("free camera keeps the viewport clip while the white frame follows the camera", () => {
   const styleValues = new Map();
   const primary = {

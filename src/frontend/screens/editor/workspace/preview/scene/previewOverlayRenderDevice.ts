@@ -28,6 +28,8 @@ export interface PreviewOverlayRenderPacket {
   readonly target: CanvasRenderingContext2D;
   /** Whether this submission owns the game UI layer as well as guides. */
   readonly drawGameUI?: boolean;
+  /** Whether this submission paints judge-line guides (numbers and arrows). */
+  readonly drawGuides?: boolean;
   readonly clip?: {
     readonly left: number;
     readonly top: number;
@@ -77,7 +79,15 @@ export class PreviewOverlayRenderDevice {
       target.rect(packet.clip.left, packet.clip.top, packet.clip.width, packet.clip.height);
       target.clip();
     }
-    let guideStats: GuideDrawStats;
+    let guideStats: GuideDrawStats = {
+      durationMs: 0,
+      groupCount: 0,
+      visibleGroupCount: 0,
+      textCacheHits: 0,
+      textCacheMisses: 0,
+      drawCalls: 0,
+      renderPath: "canvas_fallback",
+    };
     if (surface.showGameUI && packet.drawGameUI !== false) {
       const { chart, states, seconds, selectedLine, centerX, centerY, scale, viewport } = frame;
       drawGameUi(
@@ -97,15 +107,8 @@ export class PreviewOverlayRenderDevice {
         surface.duration ?? 600,
         surface.gameUiCornerCompression,
       );
-      guideStats = this.drawGuideLayer(
-        surface,
-        target,
-        frame,
-        frame.scale,
-        selectedLine,
-        packet.clip,
-      );
-    } else {
+    }
+    if (packet.drawGuides !== false) {
       guideStats = this.drawGuideLayer(
         surface,
         target,
@@ -124,7 +127,18 @@ export class PreviewOverlayRenderDevice {
     surface: PreviewOverlaySurface,
     frame: PreviewFrame,
     canvas: HTMLCanvasElement,
+    options?: { readonly drawGameUI?: boolean; readonly drawGuides?: boolean },
   ): GuideDrawStats {
-    return this.render({ surface, frame, target: prepareCanvas(canvas).context });
+    const measurement =
+      frame.width > 0 && frame.height > 0
+        ? { width: frame.width, height: frame.height }
+        : undefined;
+    return this.render({
+      surface,
+      frame,
+      target: prepareCanvas(canvas, true, measurement).context,
+      drawGameUI: options?.drawGameUI,
+      drawGuides: options?.drawGuides,
+    });
   }
 }
