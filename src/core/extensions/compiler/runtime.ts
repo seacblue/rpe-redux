@@ -1697,10 +1697,21 @@ class Machine {
       }
       const vars: Record<string, unknown> = {};
       for (const entry of statement.vars) {
-        if (isUnsafePropertyKey(entry.field)) {
-          throw new RuntimeRefusal(`Unsafe shader variable name "${entry.field}" is not allowed`);
+        const field = entry.field;
+        if (
+          field === "__proto__" ||
+          field === "constructor" ||
+          field === "prototype" ||
+          isUnsafePropertyKey(field)
+        ) {
+          throw new RuntimeRefusal(`Unsafe shader variable name "${field}" is not allowed`);
         }
-        vars[entry.field] = structuredClone(this.value(entry.value));
+        Object.defineProperty(vars, field, {
+          value: structuredClone(this.value(entry.value)),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       }
       return vars;
     };
@@ -1868,7 +1879,12 @@ class Machine {
 
   /** Write a judge-line patch key, adapting `parentId`, UUID-valued `father`, and control curves. */
   private applyLinePatchField(patch: Record<string, unknown>, key: string, value: unknown): void {
-    if (isUnsafePropertyKey(key)) {
+    if (
+      key === "__proto__" ||
+      key === "constructor" ||
+      key === "prototype" ||
+      isUnsafePropertyKey(key)
+    ) {
       throw new RuntimeRefusal(`Unsafe judge line field "${key}" is not allowed`);
     }
     if (key === "parentId") {
@@ -1943,7 +1959,12 @@ class Machine {
       patch[key] = this.coerceControlCurve(key, value);
       return;
     }
-    patch[key] = value;
+    Object.defineProperty(patch, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
 
   /**
@@ -3267,10 +3288,20 @@ class Machine {
     }
     if (isRecord(receiver)) {
       const key = String(index);
-      if (isUnsafePropertyKey(key)) {
+      if (
+        key === "__proto__" ||
+        key === "constructor" ||
+        key === "prototype" ||
+        isUnsafePropertyKey(key)
+      ) {
         throw new RuntimeRefusal(`Unsafe property key "${key}" is not allowed`);
       }
-      receiver[key] = value;
+      Object.defineProperty(receiver, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
       return;
     }
     throw new RuntimeRefusal("Assignment index did not address an array element or record field");
