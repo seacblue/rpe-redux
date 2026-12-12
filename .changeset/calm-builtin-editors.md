@@ -18,6 +18,6 @@
 
 - Added read-only states for built-in skins and Extensions, preventing built-in content from being renamed, edited, or deleted.
 
-**Fixed**
+**Fixes**
 
 - Fixed issues in the Steps script editor, compiler, and built-in script shortcut registration.
