@@ -27,6 +27,7 @@ import { disposeProperties } from "../../../inspector/notes/noteInspector.ts";
 import { requestActionChoice, requestExitChoice } from "../../../../../overlays/modals/prompts.ts";
 import { MODAL_PRIORITY } from "../../../../../overlays/modals/modalQueue.ts";
 import { registerEditorShortcuts } from "../../../../../../core/edit/shortcuts/shortcutCatalog.ts";
+import { installWorkbenchLocalBindings } from "../../../inspector/scripts/workbenchLocalBindings.ts";
 import { shortcutRegistry } from "../../../../../../core/shortcuts/registry.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
@@ -168,6 +169,7 @@ function decodeLineJumpTokens(
 }
 
 registerEditorShortcuts();
+installWorkbenchLocalBindings();
 
 /** Optional host hooks injected into one mounted editor assembly. */
 export interface EditorAssemblyOptions {

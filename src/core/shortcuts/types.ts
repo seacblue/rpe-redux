@@ -31,6 +31,11 @@ export interface ShortcutContext {
   readonly developerMode: boolean;
   readonly textEntry: boolean;
   readonly surface: "menu" | "dialog" | "text" | null;
+  /**
+   * True when focus sits inside a `[data-redux-local-shortcuts]` workbench
+   * surface with no overlaying dialog, menu, listbox, or popup.
+   */
+  readonly localShortcuts?: boolean;
 }
 
 /**

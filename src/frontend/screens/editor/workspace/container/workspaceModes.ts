@@ -33,8 +33,12 @@ export interface WorkspaceModeState {
   returnPane: string;
 }
 
+/** Guard invoked before leaving an active workspace mode; return false to intercept and prompt. */
+export type WorkspaceModeLeaveGuard = (proceed: () => void) => boolean;
+
 const modes = new Contributions<WorkspaceModeDefinition>();
 const listeners = new Set<() => void>();
+const leaveGuards = new Map<string, WorkspaceModeLeaveGuard>();
 let state: WorkspaceModeState = Object.freeze({ id: "", returnPane: "" });
 
 /** Notifies every subscriber; the only notification path for mode state. */
@@ -109,6 +113,34 @@ export function closeWorkspaceMode(): string {
 /** Switches to the timeline when the mode is active. */
 export function returnToTimelineMode(): void {
   closeWorkspaceMode();
+}
+
+/** Register an unsaved-work leave guard for one workspace mode and return its disposer. */
+export function registerWorkspaceModeLeaveGuard(
+  modeId: string,
+  guard: WorkspaceModeLeaveGuard,
+): () => void {
+  leaveGuards.set(modeId, guard);
+  return () => {
+    if (leaveGuards.get(modeId) === guard) {
+      leaveGuards.delete(modeId);
+    }
+  };
+}
+
+/**
+ * Ask the active mode's leave guard whether `proceed` may run immediately.
+ *
+ * Returns true when no guard blocks leaving; returns false when the guard
+ * intercepts the transition (for example to show an unsaved-changes dialog and
+ * invoke `proceed` only after confirmation).
+ */
+export function requestWorkspaceModeLeave(modeId: string, proceed: () => void): boolean {
+  const guard = leaveGuards.get(modeId);
+  if (!guard) {
+    return true;
+  }
+  return guard(proceed);
 }
 
 /** Reads the registered modes. */

@@ -19,7 +19,9 @@ import {
 } from "../../../core/edit/codecell/workbenchScriptInterop.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../core/state/preferences.ts";
 import { scriptSelectionKey } from "../../../core/extensions/scriptProjection.ts";
+import { scriptTriggerRegistry } from "../../../core/extensions/scriptTriggers.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
+import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 import { setLibraryWriteCredentialProvider } from "../../../core/global/library/http.ts";
 import {
   createIndexedDbWorkbenchScriptStorage,
@@ -42,17 +44,18 @@ import {
 import { exportMacroToWorkbenchScript } from "../../../core/edit/session/macroWorkbenchBridge.ts";
 import { nudgeSelection } from "../../../core/edit/selection/edits.ts";
 import {
+  flushWorkbenchScriptWritesForTests,
   getScriptLibraryStorageStatus,
   hydrateWorkbenchScriptLibrary,
   installMacroWorkbenchBridge,
   readScriptLibrary,
   resetScriptLibraryForTests,
-  runRegisteredScriptWithWorkbenchDraft,
-  runWorkbenchLocalScript,
   WORKBENCH_LOCAL_OWNER,
-  workbenchLocalScriptKey,
+  workbenchLocalSelectionKey,
   writeScriptLibrary,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptLibrary.ts";
+import { subscribeScriptWorkbenchNavigation } from "../../../frontend/screens/editor/inspector/scripts/scriptWorkbenchNavigation.ts";
+import { installTsxLoader } from "../ui/tsxDomTestHarness.mjs";
 import {
   createEditableSession,
   createFakeIndexedDb,
@@ -60,6 +63,12 @@ import {
   setSelectedNotesXSteps,
   shiftSelectedNotesSteps,
 } from "./workbenchTestHelpers.mjs";
+
+installTsxLoader();
+const { runDeclarativeStepsScript, runRegisteredScript } =
+  await import("../../../frontend/screens/editor/inspector/scripts/scriptWorkbenchRunner.ts");
+const { syncWorkbenchLocalBindings, workbenchLocalShortcutId } =
+  await import("../../../frontend/screens/editor/inspector/scripts/workbenchLocalBindings.ts");
 
 /** Spin up an authenticated loopback HTTP server matching the `/api/workbench-scripts` contract. */
 async function startMockWorkbenchServer(validToken) {
@@ -273,33 +282,90 @@ test("IndexedDB fallback persists in web mode and degrades explicitly to memory 
   assert.equal((await degraded.list()).length, 1);
 });
 
-test("workbench local scripts register into scriptRegistry and execute on the real chart", async () => {
+test("workbench local scripts bind once through workbenchLocalBindings (no scriptRegistry mirror) and execute via scriptWorkbenchRunner", async () => {
   const { session, dispose } = createEditableSession();
   const storage = createMemoryWorkbenchScriptStorage("test");
   const kv = memoryKeyValueStorage();
   try {
+    const paramSchema = {
+      parameters: {
+        offset: { kind: "number", label: "Offset", default: 120 },
+      },
+    };
+    const triggers = [
+      {
+        kind: "key",
+        key: "K",
+        modifiers: ["ALT"],
+        phase: "down",
+      },
+    ];
     await storage.save({
       id: "local-shift",
       name: "Move Right 120",
       steps: shiftSelectedNotesSteps(120),
+      parameters: paramSchema,
+      triggers,
     });
     await hydrateWorkbenchScriptLibrary({ storage, localStorage: kv });
+    syncWorkbenchLocalBindings();
 
-    const registryKey = workbenchLocalScriptKey("local-shift");
-    const registered = scriptRegistry.list().find((item) => item.id === registryKey);
-    assert.ok(registered, "workbench local script must be registered in scriptRegistry");
-    assert.equal(registered.owner, WORKBENCH_LOCAL_OWNER);
+    // No duplicate registration in scriptRegistry; single shortcut + trigger under workbench-local.
+    assert.equal(
+      scriptRegistry.list().some((item) => item.owner === WORKBENCH_LOCAL_OWNER),
+      false,
+      "workbench local scripts must not be mirrored into scriptRegistry",
+    );
+    const shortcutId = workbenchLocalShortcutId("local-shift");
+    const matchingShortcuts = shortcutRegistry
+      .shortcuts()
+      .filter((definition) => definition.id === shortcutId);
+    assert.equal(matchingShortcuts.length, 1);
+    const selectionKey = workbenchLocalSelectionKey("local-shift");
+    assert.equal(
+      scriptTriggerRegistry.listByScript(selectionKey).length,
+      1,
+      "persisted trigger must hydrate and bind through workbenchLocalBindings",
+    );
 
     const local = readScriptLibrary().scripts.find((item) => item.id === "local-shift");
     assert.ok(local);
-    const result = await runWorkbenchLocalScript(local, undefined, { interactive: false });
+    assert.deepEqual(local.parameters, paramSchema);
+    assert.equal(readScriptLibrary().triggers?.[selectionKey]?.length, 1);
+
+    const result = await runDeclarativeStepsScript({
+      owner: WORKBENCH_LOCAL_OWNER,
+      scriptId: local.id,
+      label: local.name,
+      steps: local.steps,
+      parameters: local.parameters,
+      origin: local.origin,
+      interactive: false,
+    });
     assert.equal(result.ok, true);
     assert.deepEqual(
       session.chart.judgeLineList[0].notes.map((note) => note.positionX),
       [170, 90],
     );
     assert.equal(getScriptLibraryStorageStatus().mode, "memory");
+
+    // Verify parameters object and trigger changes round-trip back through writeScriptLibrary -> storage.
+    writeScriptLibrary({
+      ...readScriptLibrary(),
+      triggers: {
+        ...readScriptLibrary().triggers,
+        [selectionKey]: [{ kind: "key", key: "M", modifiers: ["ALT"], phase: "up" }],
+      },
+    });
+    await flushWorkbenchScriptWritesForTests();
+    const persisted = await storage.get("local-shift");
+    assert.deepEqual(persisted?.parameters, paramSchema);
+    assert.deepEqual(persisted?.triggers, [
+      { kind: "key", key: "M", modifiers: ["ALT"], phase: "up", enabled: true },
+    ]);
   } finally {
+    resetScriptLibraryForTests();
+    syncWorkbenchLocalBindings();
     dispose();
   }
 });
@@ -339,7 +405,10 @@ test("running a registered script with a workbench draft executes the draft via 
       metadata: {},
     });
 
-    const outcome = await runRegisteredScriptWithWorkbenchDraft(registered, undefined, {
+    const outcome = await runRegisteredScript({
+      script: registered,
+      title: "Set X",
+      programOverrideSteps: readScriptLibrary().drafts[draftKey],
       interactive: false,
     });
     assert.equal(outcome.ok, true);
@@ -619,12 +688,14 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
   }
 });
 
-test("recorded macro converts to declarative steps, exports into workbench library, and runs from scriptRegistry", async () => {
+test("recorded macro converts to declarative steps, exports into workbench library, navigates via scriptWorkbenchNavigation, and runs via scriptWorkbenchRunner", async () => {
   const { session, dispose } = createEditableSession();
   const storage = createMemoryWorkbenchScriptStorage("test");
   const kv = memoryKeyValueStorage();
   const openedIds = [];
+  const navigatedKeys = [];
   const disposeMacroBridge = installMacroWorkbenchBridge((id) => openedIds.push(id));
+  const disposeNav = subscribeScriptWorkbenchNavigation((key) => navigatedKeys.push(key));
 
   try {
     await hydrateWorkbenchScriptLibrary({ storage, localStorage: kv });
@@ -656,15 +727,27 @@ test("recorded macro converts to declarative steps, exports into workbench libra
     assert.equal(exported.ok, true);
     assert.ok(exported.scriptId);
     assert.deepEqual(openedIds, [exported.scriptId]);
+    assert.deepEqual(navigatedKeys, [workbenchLocalSelectionKey(exported.scriptId)]);
 
-    // Persisted script is now registered in scriptRegistry and executable directly.
+    // Persisted script lives in storage without mirroring into scriptRegistry and executes via scriptWorkbenchRunner.
     const saved = await storage.get(exported.scriptId);
     assert.equal(saved?.name, "Macro Nudge Right");
-    const registryKey = workbenchLocalScriptKey(exported.scriptId);
-    assert.ok(scriptRegistry.list().some((entry) => entry.id === registryKey));
+    assert.equal(
+      scriptRegistry.list().some((entry) => entry.owner === WORKBENCH_LOCAL_OWNER),
+      false,
+    );
+    const localScript = readScriptLibrary().scripts.find((item) => item.id === exported.scriptId);
+    assert.ok(localScript);
 
     const beforeRunX = session.chart.judgeLineList[0].notes.map((n) => n.positionX);
-    const runResult = await scriptRegistry.run(registryKey, undefined, { interactive: false });
+    const runResult = await runDeclarativeStepsScript({
+      owner: WORKBENCH_LOCAL_OWNER,
+      scriptId: localScript.id,
+      label: localScript.name,
+      steps: localScript.steps,
+      origin: localScript.origin,
+      interactive: false,
+    });
     assert.equal(runResult.ok, true);
     assert.deepEqual(
       session.chart.judgeLineList[0].notes.map((n) => n.positionX),
@@ -672,6 +755,7 @@ test("recorded macro converts to declarative steps, exports into workbench libra
     );
   } finally {
     clearMacroRecording();
+    disposeNav();
     disposeMacroBridge();
     dispose();
   }

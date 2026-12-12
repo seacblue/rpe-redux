@@ -362,6 +362,17 @@ export type {
   ExpressionValueType,
 } from "../extensions/expressionRegistry.ts";
 export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
+export type {
+  ScriptKeyTrigger,
+  ScriptKeyTriggerContext,
+  ScriptKeyTriggerPhase,
+  ScriptModifierSequenceInputKind,
+  ScriptModifierSequenceTrigger,
+  ScriptModifierSequenceTriggerContext,
+  ScriptTriggerContext,
+  ScriptTriggerDefinition,
+  ScriptTriggerModifier,
+} from "../extensions/scriptTriggers.ts";
 export type { ScriptUiCapability, ScriptUiRequest } from "../extensions/scriptUi.ts";
 export type {
   ExtensionDesignCatalog,

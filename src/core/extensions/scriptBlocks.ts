@@ -175,7 +175,26 @@ export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
     return `${padding}${target} = ${expressionToSource(step.value)};`;
   }
   if (step.op === "if") {
-    return `if (${step.condition.source}.${step.condition.kind}.${step.condition.test}) { ... }`;
+    const conditionText =
+      step.when !== undefined
+        ? expressionToSource(step.when)
+        : `${step.condition.source}.${step.condition.kind}.${step.condition.test}`;
+    return `${padding}if (${conditionText}) { ... }`;
+  }
+  if (step.op === "create") {
+    const fields = step.fields
+      .map((entry) => `${entry.field}: ${expressionToSource(entry.value)}`)
+      .join(", ");
+    return `${padding}let ${step.binding} = create ${step.object}({ ${fields} });`;
+  }
+  if (step.op === "update") {
+    const fields = step.fields
+      .map((entry) => `${entry.field}: ${expressionToSource(entry.value)}`)
+      .join(", ");
+    return `${padding}update ${step.object}(${expressionToSource(step.id)}, { ${fields} });`;
+  }
+  if (step.op === "delete") {
+    return `${padding}delete ${step.object}(${expressionToSource(step.id)});`;
   }
   if (step.op === "repeat") {
     return `for (${String(step.count)} times) { ... }`;
@@ -225,7 +244,8 @@ export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
   if (step.op === "shaderEvent" || step.op === "effect") {
     return `${padding}${step.op}.${step.action}(...);`;
   }
-  return `${step.op}(...)`;
+  const fallback = step as { readonly op: string };
+  return `${fallback.op}(...)`;
 }
 
 /** Return true when a program can be represented by the editable block language. */
