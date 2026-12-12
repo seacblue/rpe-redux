@@ -81,6 +81,7 @@ import { connectCodeCellApi } from "../../../../../../core/edit/codecell/api.ts"
 import { createCodeCellAdapter } from "../../../../../../core/edit/codecell/adapter.ts";
 import { codeCellRuntime } from "../../../../../../core/codecell/runtime.ts";
 import { codeExecutionEnabled } from "../../../../../../core/codecell/enabled.ts";
+import { notifyCodeCellBridgeState } from "../../../../../platform/codeCellBridge.ts";
 import type {
   PreviewFrameImage,
   PreviewFrameSpec,
@@ -165,7 +166,10 @@ type DocumentPreviewResources = Pick<
   "audio" | "hitSounds" | "images" | "lineInfoScene" | "realtimePreview"
 > & {
   /** Renders one detached chart frame for the Code Cell frame route. */
-  readonly captureFrame: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
+  readonly captureFrame: (
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameImage>;
 };
 
 type DocumentTimelineResources = Pick<
@@ -275,6 +279,71 @@ export function createDocumentRuntime(options: {
   /** Whether the open document has unsaved chart or asset changes. */
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
+  let documentCaptureController = new AbortController();
+  /** Aborts any in-flight frame capture tied to the outgoing document. */
+  const abortDocumentCaptures = (): void => {
+    documentCaptureController.abort();
+    documentCaptureController = new AbortController();
+  };
+  /** Runs one capture callback with a signal aborted on caller cancel or document teardown. */
+  const runDocumentCapture = async <T,>(
+    run: (signal: AbortSignal) => Promise<T>,
+    callerSignal?: AbortSignal,
+  ): Promise<T> => {
+    const controller = new AbortController();
+    const documentSignal = documentCaptureController.signal;
+    const abort = () => controller.abort();
+    const createAbortError = () =>
+      Object.assign(new Error("Capture was cancelled"), { name: "AbortError" });
+    if (callerSignal?.aborted || documentSignal.aborted) {
+      throw createAbortError();
+    }
+    callerSignal?.addEventListener("abort", abort, { once: true });
+    documentSignal.addEventListener("abort", abort, { once: true });
+    try {
+      const value = await run(controller.signal);
+      if (controller.signal.aborted) {
+        throw createAbortError();
+      }
+      return value;
+    } finally {
+      callerSignal?.removeEventListener("abort", abort);
+      documentSignal.removeEventListener("abort", abort);
+    }
+  };
+  const codeCellAdapter = createCodeCellAdapter({
+    state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
+    hasDocument: options.hasDocument,
+    code: {
+      run: (request, signal) => codeCellRuntime.run(request, signal),
+    },
+    frame: (request, signal) =>
+      runDocumentCapture(
+        (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
+        signal,
+      ),
+    enabled: codeExecutionEnabled,
+  });
+  let disconnectCodeCellApi: (() => void) | null = null;
+  let closingDocument = false;
+  /** Report the current open-document status to the multi-window Code Cell bridge. */
+  const publishCodeCellBridgeState = (hasDocument: boolean): void => {
+    notifyCodeCellBridgeState({
+      hasDocument,
+      chartName: hasDocument ? getChartName() : "",
+      projectId: hasDocument ? (options.document.libraryProject?.id ?? null) : null,
+      codeEnabled: codeExecutionEnabled(),
+    });
+  };
+  /** Bind the mounted Code Cell adapter while a real chart document is open. */
+  const bindCodeCellApi = (): void => {
+    disconnectCodeCellApi ??= connectCodeCellApi(codeCellAdapter);
+  };
+  /** Release the mounted Code Cell adapter on document close or replacement teardown. */
+  const unbindCodeCellApi = (): void => {
+    disconnectCodeCellApi?.();
+    disconnectCodeCellApi = null;
+  };
   /**
    * Point the document at a library project, or clear it.
    *
@@ -284,27 +353,44 @@ export function createDocumentRuntime(options: {
   const assignLibraryProject = (project: LibraryProjectRef | null): void => {
     options.document.libraryProject = project;
     editorProjectId.set(project?.id ?? "");
+    if (options.hasDocument() && !closingDocument) {
+      publishCodeCellBridgeState(true);
+    }
   };
   const mediaState: { current?: ReturnType<typeof createMetadataMedia> } = {};
+  const releaseDocument = createDocumentRelease({
+    lineSwitcher: timeline.lineSwitcher,
+    lineInfoScene: preview.lineInfoScene,
+    assetLibrary: inspector.assetLibrary,
+    trajectory: inspector.trajectoryPanel,
+    playback: playback.playback,
+    audio: preview.audio,
+    preview: preview.realtimePreview,
+    clearAnalysis: () => timeline.audioAnalysis.setBuffer(null),
+    clearSpectrum: timeline.scrubberSpectrumLoader.clear,
+    hitSounds: preview.hitSounds,
+    images: preview.images,
+    disposeChartDocument: () => getSession().chartDocument?.dispose?.(),
+    clearLibraryProject: () => {
+      assignLibraryProject(null);
+    },
+    discardLocalStats: localStats.discard,
+  });
+  const presentDocument = createDocumentPresentation({
+    timeline: timeline.timeline,
+    setProgressDuration: (seconds) => setProgressDuration(options.ui.progress, seconds),
+    renderSession: options.renderSession,
+    setHasDocument: options.setHasDocument,
+    setHome: options.setHome,
+  });
   const replaceChart = createDocumentReplacer({
-    releasePrevious: createDocumentRelease({
-      lineSwitcher: timeline.lineSwitcher,
-      lineInfoScene: preview.lineInfoScene,
-      assetLibrary: inspector.assetLibrary,
-      trajectory: inspector.trajectoryPanel,
-      playback: playback.playback,
-      audio: preview.audio,
-      preview: preview.realtimePreview,
-      clearAnalysis: () => timeline.audioAnalysis.setBuffer(null),
-      clearSpectrum: timeline.scrubberSpectrumLoader.clear,
-      hitSounds: preview.hitSounds,
-      images: preview.images,
-      disposeChartDocument: () => getSession().chartDocument?.dispose?.(),
-      clearLibraryProject: () => {
-        assignLibraryProject(null);
-      },
-      discardLocalStats: localStats.discard,
-    }),
+    releasePrevious: () => {
+      codeCellRuntime.cancel();
+      abortDocumentCaptures();
+      unbindCodeCellApi();
+      publishCodeCellBridgeState(false);
+      releaseDocument();
+    },
     install: createSessionInstaller({
       session: {
         current: getSession,
@@ -357,13 +443,13 @@ export function createDocumentRuntime(options: {
       images: preview.images,
       applySettings: options.applySessionSettings ?? (() => {}),
     }),
-    synchronize: createDocumentPresentation({
-      timeline: timeline.timeline,
-      setProgressDuration: (seconds) => setProgressDuration(options.ui.progress, seconds),
-      renderSession: options.renderSession,
-      setHasDocument: options.setHasDocument,
-      setHome: options.setHome,
-    }),
+    synchronize: (name) => {
+      presentDocument(name);
+      if (!closingDocument) {
+        bindCodeCellApi();
+        publishCodeCellBridgeState(true);
+      }
+    },
   });
   /**
    * Adopt a chart supplied by another authority, such as a room snapshot.
@@ -590,6 +676,9 @@ export function createDocumentRuntime(options: {
     setChartName: (name) => {
       options.document.chartName = name;
       preview.realtimePreview.setShaderChartName(name);
+      if (options.hasDocument()) {
+        publishCodeCellBridgeState(true);
+      }
     },
     renderSession: options.renderSession,
     onSaved: (_snapshot, result, generation) => {
@@ -914,6 +1003,13 @@ export function createDocumentRuntime(options: {
         options.resetSelectionView();
         options.setHasDocument(hadDocument);
         options.setHome(wasAtHome);
+        if (hadDocument) {
+          bindCodeCellApi();
+          publishCodeCellBridgeState(true);
+        } else {
+          unbindCodeCellApi();
+          publishCodeCellBridgeState(false);
+        }
         options.renderSession();
       }
       throw error;
@@ -942,13 +1038,22 @@ export function createDocumentRuntime(options: {
   /** Installs the blank placeholder and publishes the closed-document state. */
   const finishClose = (coordinatorAlreadyClosed = false) => {
     clearTimingDetectionPending();
-    installBlankChart();
+    codeCellRuntime.cancel();
+    abortDocumentCaptures();
+    unbindCodeCellApi();
+    closingDocument = true;
+    try {
+      installBlankChart();
+    } finally {
+      closingDocument = false;
+    }
     if (!coordinatorAlreadyClosed) {
       documentCoordinator.closeDocument();
     }
     options.setHasDocument(false);
     preview.hitSounds.setProject(null, new Map(), "");
     options.setHome(true);
+    publishCodeCellBridgeState(false);
     extensionRegistry.emitEvent("document:closed", {
       name: "",
       path: null,
@@ -1164,18 +1269,16 @@ export function createDocumentRuntime(options: {
       revision: () => ({ generation: documentCoordinator.snapshot().revisions.generation }),
     }),
   );
-  options.scope.add(
-    connectCodeCellApi(
-      createCodeCellAdapter({
-        state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
-        code: {
-          run: (request) => codeCellRuntime.run(request),
-        },
-        frame: (request) => options.resources.preview.captureFrame(request),
-        enabled: codeExecutionEnabled,
-      }),
-    ),
-  );
+  if (options.hasDocument()) {
+    bindCodeCellApi();
+  }
+  publishCodeCellBridgeState(options.hasDocument());
+  options.scope.add(() => {
+    codeCellRuntime.cancel();
+    abortDocumentCaptures();
+    unbindCodeCellApi();
+    publishCodeCellBridgeState(false);
+  });
   options.scope.add(
     codeCellRuntime.connectRevisions(() =>
       toDocumentRevisions(documentCoordinator.snapshot().revisions),

@@ -6,9 +6,10 @@
  * The prompt editor grows with its content instead of exposing a manual resize
  * handle.
  */
-import { useLayoutEffect, useRef, useState } from "react";
-import { aiServiceOrigin } from "../../../core/global/library/client.ts";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isDesktop } from "../../../core/platform/environment.ts";
+import { browserDevPorts, getRuntimePorts } from "../../../core/platform/runtimePorts.ts";
+import { subscribeRuntimePorts } from "../../platform/desktop/runtimePorts.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { Textarea } from "../../../design/components/input/Textarea.tsx";
 import { Button } from "../../../design/components/button/Button.tsx";
@@ -25,7 +26,8 @@ export function CodeCellAccessControl() {
   const [promptDraft, setPromptDraft] = useState("");
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const caretRef = useRef<number | null>(null);
-  const origin = aiServiceOrigin();
+  const activePorts = useSyncExternalStore(subscribeRuntimePorts, getRuntimePorts, getRuntimePorts);
+  const origin = `http://127.0.0.1:${activePorts.aiPort}`;
   const guideEndpoint = `${origin}/api/cell/guide`;
   const runEndpoint = `${origin}/api/cell/run`;
 
@@ -69,7 +71,7 @@ export function CodeCellAccessControl() {
     return () => observer.disconnect();
   }, [promptDraft, promptOpen]);
 
-  if (!isDesktop()) {
+  if (!isDesktop() && !browserDevPorts()) {
     return <p className="redux-field-description">{t("settings.codeCell.desktopOnly")}</p>;
   }
 

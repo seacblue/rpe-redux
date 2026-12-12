@@ -80,3 +80,30 @@ func TestDevelopmentOriginsRequireTheDevFlag(t *testing.T) {
 		t.Fatalf("development origins = %#v", dev.Origins)
 	}
 }
+
+func TestMCPFlagsAndEnvironmentFallbacks(t *testing.T) {
+	t.Setenv("REDUX_MCP_STDIO", "1")
+	t.Setenv("REDUX_MCP_URL", "http://127.0.0.1:49999/mcp")
+	t.Setenv("REDUX_ENDPOINTS_FILE", "/tmp/env-endpoints.json")
+
+	fromEnv, err := Resolve([]string{"--db", filepath.Join(t.TempDir(), "redux.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fromEnv.MCPStdio || fromEnv.MCPURL != "http://127.0.0.1:49999/mcp" || fromEnv.EndpointsFile != "/tmp/env-endpoints.json" {
+		t.Fatalf("env MCP config = %+v", fromEnv)
+	}
+
+	fromFlags, err := Resolve([]string{
+		"--db", filepath.Join(t.TempDir(), "redux.db"),
+		"--mcp-stdio",
+		"--mcp-url", "http://127.0.0.1:48888/mcp",
+		"--endpoints-file", "/tmp/flag-endpoints.json",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fromFlags.MCPStdio || fromFlags.MCPURL != "http://127.0.0.1:48888/mcp" || fromFlags.EndpointsFile != "/tmp/flag-endpoints.json" {
+		t.Fatalf("flag MCP config = %+v", fromFlags)
+	}
+}

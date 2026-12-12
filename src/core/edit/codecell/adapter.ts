@@ -1,9 +1,9 @@
 /**
  * Adapts the mounted editor's code-cell runtime to the local HTTP bridge.
  *
- * The bridge accepts only the two Code Cell methods. Chart reads, transaction
- * writes, and capability checks stay inside the sandbox facade owned by
- * `core/codecell/`.
+ * The bridge accepts only the Code Cell methods (`cell.guide`, `cell.run`, and
+ * `cell.frame`). Chart reads, transaction writes, and capability checks stay
+ * inside the sandbox facade owned by `core/codecell/`.
  */
 import type { DocumentRevisions } from "../../contracts/revisions.ts";
 import { revisionConflicts } from "../../contracts/revisions.ts";
@@ -30,15 +30,17 @@ export interface CodeCellDocumentState {
 
 /** The mounted one-shot runner supplied by the active editor. */
 export interface CodeCellHost {
-  run(request: CodeCellRequest): Promise<CodeCellResult>;
+  run(request: CodeCellRequest, signal?: AbortSignal): Promise<CodeCellResult>;
 }
 
 export interface CodeCellAdapterOptions {
   readonly state: () => CodeCellDocumentState;
+  /** Whether an editable or viewable chart document is currently open. */
+  readonly hasDocument?: () => boolean;
   /** Present only while the editor mount can run a code cell. */
   readonly code?: CodeCellHost;
   /** Present while the mounted editor can render chart frames. */
-  readonly frame?: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
+  readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
   /** Rechecks the user's code-execution consent for direct frame requests. */
   readonly enabled?: () => boolean;
 }
@@ -55,7 +57,7 @@ export interface CodeCellResponse<T> {
 }
 
 export interface CodeCellAdapter {
-  readonly handle: (request: unknown) => Promise<CodeCellResponse<unknown>>;
+  readonly handle: (request: unknown, signal?: AbortSignal) => Promise<CodeCellResponse<unknown>>;
 }
 
 /** Freeze the revision triple returned by the editor state seam. */
@@ -135,16 +137,50 @@ function codeCellRunOptions(value: unknown): CodeCellRunParams | null {
   };
 }
 
-/** Codes that the HTTP transport maps to a non-success status. */
+/**
+ * Codes that the HTTP transport elevates to a non-200 transport envelope.
+ * Script and execution outcomes (syntax, exception, capabilityDenied, timeout,
+ * cancelled, runtime) stay in the structured HTTP 200 `CodeCellResult` so top-
+ * level `logs` and timing remain intact.
+ */
 const CELL_RUN_TRANSPORT_CODES: Partial<Record<CodeCellErrorCode, string>> = Object.freeze({
   disabled: "disabled",
   invalid_request: "invalid_request",
   stale_read: "stale_read",
-  runtime: "runtime",
   busy: "busy",
-  timeout: "timeout",
-  cancelled: "cancelled",
+  too_large: "too_large",
 });
+
+/** Whether a rejection represents an abort from any realm or structured object. */
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof Error && error.name === "AbortError") ||
+    (isRecord(error) && error.name === "AbortError")
+  );
+}
+
+/** Extract a human-readable message from an Error, structured error object, or primitive. */
+function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) {
+    return error.message || fallback || error.name;
+  }
+  if (isRecord(error) && typeof error.message === "string" && error.message.length > 0) {
+    return error.message;
+  }
+  return fallback ?? String(error);
+}
+
+/** Read the latest document revisions without throwing if the state seam tore down. */
+function safeRevisions(
+  options: CodeCellAdapterOptions,
+  fallback: CodeCellRevisions,
+): CodeCellRevisions {
+  try {
+    return revisionsFrom(options.state());
+  } catch {
+    return fallback;
+  }
+}
 
 /** Build a failed response with the current editor revisions. */
 function failure(
@@ -164,14 +200,18 @@ function failure(
   });
 }
 
-/** Run one cell after checking its optimistic-concurrency pin. */
+/** Run one cell after checking its optimistic-concurrency pin and abort state. */
 async function runCell(
   options: CodeCellAdapterOptions,
   params: CodeCellRunParams,
   current: CodeCellRevisions,
+  signal?: AbortSignal,
 ): Promise<CodeCellResponse<CodeCellResult>> {
   if (!options.code) {
     return failure("disabled", current, "Code execution is unavailable");
+  }
+  if (signal?.aborted) {
+    return failure("cancelled", current, "Code cell was cancelled");
   }
   const conflicts = revisionConflicts(params.expected, current);
   if (conflicts.length) {
@@ -182,33 +222,41 @@ async function runCell(
     });
   }
   try {
-    const result = await options.code.run({
-      source: params.source,
-      profile: params.profile ?? "write",
-      ...(params.args !== undefined ? { args: params.args } : {}),
-      ...(params.expected !== undefined ? { expected: params.expected } : {}),
-      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-    });
-    const after = revisionsFrom(options.state());
+    const result = await options.code.run(
+      {
+        source: params.source,
+        profile: params.profile ?? "write",
+        ...(params.args !== undefined ? { args: params.args } : {}),
+        ...(params.expected !== undefined ? { expected: params.expected } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      },
+      signal,
+    );
+    const after = safeRevisions(options, current);
     if (result.error) {
       const code = CELL_RUN_TRANSPORT_CODES[result.error.code];
       if (code) {
         return failure(code, after, result.error.message, result);
       }
+    } else if (signal?.aborted) {
+      return failure("cancelled", after, "Code cell was cancelled");
     }
     return Object.freeze({ ok: true, value: result, revisions: after });
   } catch (error) {
-    return failure(
-      "failed",
-      revisionsFrom(options.state()),
-      error instanceof Error ? error.message : String(error),
-    );
+    const after = safeRevisions(options, current);
+    if (signal?.aborted || isAbortError(error)) {
+      return failure("cancelled", after, errorMessage(error, "Code cell was cancelled"));
+    }
+    return failure("failed", after, errorMessage(error));
   }
 }
 
 /** Build the HTTP-facing Code Cell adapter for one mounted editor. */
 export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCellAdapter {
-  const handle = async (request: unknown): Promise<CodeCellResponse<unknown>> => {
+  const handle = async (
+    request: unknown,
+    signal?: AbortSignal,
+  ): Promise<CodeCellResponse<unknown>> => {
     let current: CodeCellRevisions;
     try {
       current = revisionsFrom(options.state());
@@ -232,6 +280,9 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
       if (!options.frame) {
         return failure("unavailable", current, "Frame rendering is unavailable");
       }
@@ -246,14 +297,19 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
         );
       }
       try {
-        const frame = await options.frame(spec);
+        const frame = await options.frame(spec, signal);
+        const after = safeRevisions(options, current);
         return Object.freeze({
           ok: true,
           value: Object.freeze(frame),
-          revisions: current,
+          revisions: after,
         });
       } catch (error) {
-        return failure("runtime", current, error instanceof Error ? error.message : String(error));
+        const after = safeRevisions(options, current);
+        if (signal?.aborted || isAbortError(error)) {
+          return failure("cancelled", after, errorMessage(error, "Frame capture was cancelled"));
+        }
+        return failure("runtime", after, errorMessage(error));
       }
     }
     if (request.method !== "cell.run") {
@@ -263,11 +319,14 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
         `Code Cell method is not available: ${request.method}`,
       );
     }
+    if (options.hasDocument && !options.hasDocument()) {
+      return failure("unavailable", current, "No chart document is open");
+    }
     const params = codeCellRunOptions(request.params);
     if (!params) {
       return failure("invalid_request", current, "cell.run parameters are invalid");
     }
-    return runCell(options, params, current);
+    return runCell(options, params, current, signal);
   };
 
   return Object.freeze({ handle });

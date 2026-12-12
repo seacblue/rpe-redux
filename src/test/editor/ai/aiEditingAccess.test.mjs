@@ -84,6 +84,21 @@ test("the guide drops line and block passages for restricted features", () => {
   assert.equal(filtered, ["intro", "| size | ... |", "tail"].join("\n"));
 });
 
+test("mismatched closing block markers cannot prematurely unhide a restricted block", () => {
+  const guide = [
+    "before",
+    "<!-- ai-block:noteSpeed -->",
+    "hidden-1",
+    "<!-- /ai-block:noteSize -->",
+    "still-hidden-2",
+    "<!-- /ai-block:noteSpeed -->",
+    "after",
+  ].join("\n");
+  const states = allEnabled();
+  states.noteSpeed = false;
+  assert.equal(filterAiGuide(guide, states), ["before", "after"].join("\n"));
+});
+
 test("the transaction policy blocks gated note, line, and event writes", () => {
   withSettings(
     {

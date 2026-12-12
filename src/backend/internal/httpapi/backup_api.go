@@ -13,6 +13,7 @@ import (
 
 // NewBackupHandler returns the /api/library/backups subtree.
 func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) http.Handler {
+	origins := originSet(extraOrigins)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		status, err := service.Status(r.Context())
@@ -23,6 +24,10 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 		writeJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("POST /snapshots", func(w http.ResponseWriter, r *http.Request) {
+		if !internalWriteAllowedForOrigins(r, origins) {
+			writeError(w, http.StatusUnauthorized, "token_required", "an internal write token is required")
+			return
+		}
 		var request struct {
 			Reason string `json:"reason"`
 		}
@@ -50,6 +55,10 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 		writeJSON(w, http.StatusOK, map[string]any{"commits": history})
 	})
 	mux.HandleFunc("POST /restore", func(w http.ResponseWriter, r *http.Request) {
+		if !internalWriteAllowedForOrigins(r, origins) {
+			writeError(w, http.StatusUnauthorized, "token_required", "an internal write token is required")
+			return
+		}
 		var request struct {
 			CommitID string `json:"commitId"`
 		}
@@ -88,6 +97,10 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 		writeJSON(w, http.StatusOK, report)
 	})
 	mux.HandleFunc("POST /compact", func(w http.ResponseWriter, r *http.Request) {
+		if !internalWriteAllowedForOrigins(r, origins) {
+			writeError(w, http.StatusUnauthorized, "token_required", "an internal write token is required")
+			return
+		}
 		var request struct {
 			Keep int `json:"keep"`
 		}
@@ -102,5 +115,5 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 		}
 		writeJSON(w, http.StatusOK, report)
 	})
-	return withCORS(methodGuard(mux), originSet(extraOrigins))
+	return withCORS(methodGuard(mux), origins)
 }
