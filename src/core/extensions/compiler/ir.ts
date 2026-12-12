@@ -20,19 +20,45 @@
 
 import type {
   BinaryOperator,
+  BpmAction,
+  LineGroupAction,
+  MarkerAction,
   MutableObjectName,
   NodePath,
+  SelectionMutationMode,
+  SemanticTargetRef,
+  ShaderEffectAction,
   StatementOp,
   UnaryOperator,
 } from "./ast.ts";
 import type { Diagnostic } from "./diagnostics.ts";
 import type { StepState } from "./flow.ts";
 import type { AddressSlot } from "./schema.ts";
-import type { ChartObjectName, ObjectName, Type } from "./types.ts";
+import type { ChartObjectName, EntityName, ObjectName, Type } from "./types.ts";
 
 /** How one member read resolves at run time. */
 export type MemberTarget =
   | { readonly kind: "chartArray"; readonly object: ChartObjectName }
+  | { readonly kind: "lineChildren"; readonly object: "notes" | "events" }
+  | { readonly kind: "bpmList" }
+  | { readonly kind: "chartLineGroups" }
+  | { readonly kind: "chartMarkers" }
+  | { readonly kind: "chartEffects"; readonly source: "effects" | "shaderEvents" }
+  | { readonly kind: "chartDivision" }
+  | { readonly kind: "bpmField"; readonly hostKey: "startTime" | "bpm" }
+  | {
+      readonly kind: "controlPointField";
+      readonly hostKey: "x" | "alpha" | "pos" | "size" | "skew" | "y" | "easing";
+    }
+  | { readonly kind: "markerField"; readonly hostKey: "id" | "beat" | "name" | "color" }
+  | {
+      readonly kind: "shaderEffectField";
+      readonly hostKey: "id" | "shader" | "line" | "startTime" | "endTime" | "global" | "order";
+    }
+  | {
+      readonly kind: "triggerField";
+      readonly hostKey: "kind" | "text" | "number" | "tokens" | "key" | "phase";
+    }
   | {
       readonly kind: "objectField";
       readonly object: ChartObjectName;
@@ -53,12 +79,19 @@ export type IrExpression =
       readonly type: Type;
       readonly value: number | string | boolean | readonly number[];
     }
+  | {
+      readonly kind: "target";
+      readonly type: Type;
+      readonly entity: EntityName;
+      readonly target: SemanticTargetRef;
+      readonly frame?: number;
+    }
   | { readonly kind: "parameter"; readonly type: Type; readonly name: string }
   | { readonly kind: "binding"; readonly type: Type; readonly name: string; readonly frame: number }
   | {
       readonly kind: "constant";
       readonly type: Type;
-      readonly name: "selection" | "chart" | "metadata";
+      readonly name: "selection" | "chart" | "metadata" | "trigger";
     }
   | {
       readonly kind: "member";
@@ -238,6 +271,7 @@ export type IrStatement =
       readonly blockedBy: NodePath | undefined;
       readonly diagnostics: readonly Diagnostic[];
       readonly condition: IrExpression;
+      readonly maxIterations?: number;
       readonly body: IrBody;
     }
   | {
@@ -270,6 +304,106 @@ export type IrStatement =
       readonly diagnostics: readonly Diagnostic[];
       readonly object: MutableObjectName;
       readonly id: IrExpression;
+    }
+  | {
+      readonly op: "move";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly object: "notes" | "events";
+      readonly id: IrExpression;
+      readonly lineId?: IrExpression;
+      readonly lineIndex?: IrExpression;
+      readonly eventType?: IrExpression;
+      readonly layer?: IrExpression;
+      readonly fields: readonly IrField[];
+    }
+  | {
+      readonly op: "clone";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly object: "notes" | "events";
+      readonly id: IrExpression;
+      readonly lineId?: IrExpression;
+      readonly lineIndex?: IrExpression;
+      readonly eventType?: IrExpression;
+      readonly layer?: IrExpression;
+      readonly fields: readonly IrField[];
+      readonly as?: string;
+      readonly frame?: number;
+    }
+  | {
+      readonly op: "setSelection";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly mode: SelectionMutationMode;
+      readonly target?: IrExpression;
+      readonly object?: MutableObjectName;
+    }
+  | {
+      readonly op: "switchLine";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly target: IrExpression;
+    }
+  | {
+      readonly op: "setBpm";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly action: BpmAction;
+      readonly startTime: IrExpression;
+      readonly bpm?: IrExpression;
+    }
+  | {
+      readonly op: "lineGroup";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly action: LineGroupAction;
+      readonly group: IrExpression;
+      readonly lines?: IrExpression;
+    }
+  | {
+      readonly op: "marker";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly action: MarkerAction;
+      readonly id?: IrExpression;
+      readonly beat?: IrExpression;
+      readonly name?: IrExpression;
+      readonly color?: IrExpression;
+      readonly as?: string;
+      readonly frame?: number;
+    }
+  | {
+      readonly op: "shaderEvent" | "effect";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly action: ShaderEffectAction;
+      readonly id?: IrExpression;
+      readonly shader?: IrExpression;
+      readonly line?: IrExpression;
+      readonly startTime?: IrExpression;
+      readonly endTime?: IrExpression;
+      readonly global?: IrExpression;
+      readonly order?: IrExpression;
+      readonly vars: readonly IrField[];
+      readonly as?: string;
+      readonly frame?: number;
     };
 
 /** One compiled program. */

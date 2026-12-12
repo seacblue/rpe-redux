@@ -379,25 +379,25 @@ export function inheritValueContentFingerprint(source: object, target: object): 
   }
 }
 
-/** Mark a copied array seed dirty before its contents are changed. */
+/** Mark a copied array seed dirty; once an open dirty range exists, keep it open. */
 export function markValueContentFingerprintDirty(value: object, changedIndex?: number): void {
   if (!Array.isArray(value)) {
     return;
   }
   const seed = arraySeedCache.get(value);
   if (seed) {
-    seed.clean = false;
-    const index =
-      typeof changedIndex === "number" && changedIndex >= 0 && Number.isInteger(changedIndex)
-        ? changedIndex
-        : undefined;
-    if (index !== undefined) {
-      seed.dirtyFrom = seed.dirtyFrom === undefined ? index : Math.min(seed.dirtyFrom, index);
-      seed.dirtyTo = seed.dirtyTo === undefined ? index : Math.max(seed.dirtyTo, index);
+    if (
+      Number.isInteger(changedIndex) &&
+      (changedIndex as number) >= 0 &&
+      (seed.clean || seed.dirtyFrom !== undefined)
+    ) {
+      const idx = changedIndex as number;
+      seed.dirtyFrom = seed.dirtyFrom === undefined ? idx : Math.min(seed.dirtyFrom, idx);
+      seed.dirtyTo = seed.dirtyTo === undefined ? idx : Math.max(seed.dirtyTo, idx);
     } else {
-      seed.dirtyFrom = undefined;
-      seed.dirtyTo = undefined;
+      seed.dirtyFrom = seed.dirtyTo = undefined;
     }
+    seed.clean = false;
   }
   lineCache.delete(value);
 }

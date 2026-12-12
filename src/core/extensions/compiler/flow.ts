@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- statement flow analysis keeps every statement handler and scope rule in one pass. */
 /**
  * Statement flow analysis: walk every statement once, inferring in the right
  * scope and reporting each slot's obligation.
@@ -14,6 +15,7 @@
  */
 
 import type { Expression, FieldEntry, MutableObjectName, NodePath, Statement } from "./ast.ts";
+import { MAX_STATEMENT_DEPTH } from "./astGuards.ts";
 import type { Diagnostic } from "./diagnostics.ts";
 import { diagnostic } from "./diagnostics.ts";
 import type { SlotName } from "./expectations.ts";
@@ -24,7 +26,19 @@ import type { SchemaField } from "./schema.ts";
 import { createField, requiredCreateFields, updateField } from "./schema.ts";
 import type { Scope } from "./scopes.ts";
 import { assignBinding, declare, isBound, lookup, openScope, unavailableIn } from "./scopes.ts";
-import { describeType, entityId, ERROR_TYPE, NUMBER, sameType, type Type } from "./types.ts";
+import {
+  arrayOf,
+  BEAT,
+  BOOLEAN,
+  COLOR,
+  describeType,
+  entityId,
+  ERROR_TYPE,
+  NUMBER,
+  sameType,
+  STRING,
+  type Type,
+} from "./types.ts";
 
 /** Whether one statement compiled, cannot be type-checked, or cannot run at all. */
 export type StepState = "valid" | "invalid" | "unavailable";
@@ -70,8 +84,30 @@ export function analyzeStatements(
 ): StatementAnalysis[] {
   let current = scope;
   const analyses: StatementAnalysis[] = [];
+  const depth = Math.floor(basePath.length / 2);
   for (const [index, statement] of statements.entries()) {
     const path = Object.freeze([...basePath, index]);
+    if (depth > MAX_STATEMENT_DEPTH) {
+      analyses.push(
+        Object.freeze({
+          path,
+          op: statement.op,
+          state: "invalid",
+          entry: current,
+          exit: current,
+          diagnostics: Object.freeze([
+            diagnostic("syntax.unknownNode", statement.range, path, {
+              detail: "depthExceeded",
+            }),
+          ]),
+          blockedBy: undefined,
+          types: EMPTY_TYPES,
+          writeType: undefined,
+          children: EMPTY_CHILDREN,
+        }),
+      );
+      continue;
+    }
     const outcome = analyzeStatement({ ...context, scope: current }, statement, path);
     analyses.push(outcome.analysis);
     current = outcome.exit;
@@ -117,6 +153,23 @@ function analyzeStatement(
       return analyzeUpdate(context, statement, path);
     case "delete":
       return analyzeDelete(context, statement, path);
+    case "move":
+      return analyzeMove(context, statement, path);
+    case "clone":
+      return analyzeClone(context, statement, path);
+    case "setSelection":
+      return analyzeSelect(context, statement, path);
+    case "switchLine":
+      return analyzeSwitchLine(context, statement, path);
+    case "setBpm":
+      return analyzeSetBpm(context, statement, path);
+    case "lineGroup":
+      return analyzeLineGroup(context, statement, path);
+    case "marker":
+      return analyzeMarker(context, statement, path);
+    case "shaderEvent":
+    case "effect":
+      return analyzeShaderEffect(context, statement, path);
   }
 }
 
@@ -238,7 +291,12 @@ function analyzeAssign(
     );
   }
   if (resolve.status === "writable" && value.type.kind !== "error") {
-    if (!satisfiesWrite(resolve.writeType, resolve.accepts, value.type)) {
+    const acceptsValue =
+      satisfiesWrite(resolve.writeType, resolve.accepts, value.type) ||
+      (resolve.receiverIsArray === true &&
+        value.type.kind === "array" &&
+        satisfiesWrite(resolve.writeType, resolve.accepts, value.type.element));
+    if (!acceptsValue) {
       diagnostics.push(
         diagnostic("type.mismatch", statement.value.range, expressionPath(path, "value"), {
           slot: "assign.value",
@@ -323,7 +381,10 @@ function analyzeSet(
       exit,
     };
   }
-  if (!sameType(existing.binding.type, value.type)) {
+  const compatibleSet =
+    sameType(existing.binding.type, value.type) ||
+    (sameType(existing.binding.type, BEAT) && sameType(value.type, NUMBER));
+  if (!compatibleSet) {
     diagnostics.push(
       diagnostic("type.mismatch", statement.range, path, {
         expected: describeType(existing.binding.type),
@@ -377,6 +438,11 @@ function analyzeIf(
     if (statement.otherwise) {
       children.set("otherwise", analyzeBody(context, statement.otherwise, path, "otherwise"));
     }
+  } else {
+    children.set("then", blockedBody(context, statement.then, path, "then"));
+    if (statement.otherwise) {
+      children.set("otherwise", blockedBody(context, statement.otherwise, path, "otherwise"));
+    }
   }
   return {
     analysis: analysis(context.scope, path, statement.op, {
@@ -419,8 +485,8 @@ function analyzeForEach(
     const opened = openScope(context.scope, bodyPath);
     const bound = declare(opened, statement.binding, source.type.element, "binding", path);
     children.set("body", analyzeStatements(context, statement.body, bound, bodyPath));
-  } else if (source.type.kind !== "error") {
-    children.set("body", blockedBody(context, statement.body, path));
+  } else {
+    children.set("body", blockedBody(context, statement.body, path, "body"));
   }
   return {
     analysis: analysis(context.scope, path, statement.op, {
@@ -433,21 +499,47 @@ function analyzeForEach(
   };
 }
 
-/** Record every statement of a body that cannot run as unavailable. */
+/** Record every statement and nested body that cannot run as unavailable while preserving tree paths. */
 function blockedBody(
   context: InferenceContext,
   body: readonly Statement[],
   ownerPath: NodePath,
+  role: BodyRole = "body",
+  blockedBy: NodePath = ownerPath,
 ): readonly StatementAnalysis[] {
-  const bodyPath: NodePath = Object.freeze([...ownerPath, "body"]);
-  return body.map((statement, index) =>
-    unavailableAnalysis(
-      statement.op,
-      context.scope,
-      Object.freeze([...bodyPath, index]),
-      ownerPath,
-    ),
-  );
+  const bodyPath: NodePath = Object.freeze([...ownerPath, role]);
+  return body.map((statement, index) => {
+    const statementPath = Object.freeze([...bodyPath, index]);
+    const nested = new Map<BodyRole, readonly StatementAnalysis[]>();
+    if (statement.op === "if") {
+      nested.set("then", blockedBody(context, statement.then, statementPath, "then", blockedBy));
+      if (statement.otherwise) {
+        nested.set(
+          "otherwise",
+          blockedBody(context, statement.otherwise, statementPath, "otherwise", blockedBy),
+        );
+      }
+    } else if (
+      statement.op === "forEach" ||
+      statement.op === "repeat" ||
+      statement.op === "for" ||
+      statement.op === "while"
+    ) {
+      nested.set("body", blockedBody(context, statement.body, statementPath, "body", blockedBy));
+    }
+    return Object.freeze({
+      path: statementPath,
+      op: statement.op,
+      state: "unavailable" as const,
+      entry: context.scope,
+      exit: context.scope,
+      diagnostics: Object.freeze([]),
+      blockedBy,
+      types: EMPTY_TYPES,
+      writeType: undefined,
+      children: nested.size === 0 ? EMPTY_CHILDREN : nested,
+    });
+  });
 }
 
 /** `repeat count`: a numeric count, bounded by the runtime. */
@@ -536,6 +628,8 @@ function analyzeWhile(
   const children = new Map<BodyRole, readonly StatementAnalysis[]>();
   if (condition.type.kind !== "error") {
     children.set("body", analyzeBody(context, statement.body, path, "body"));
+  } else {
+    children.set("body", blockedBody(context, statement.body, path, "body"));
   }
   return {
     analysis: analysis(context.scope, path, statement.op, {
@@ -713,9 +807,14 @@ function analyzeUpdate(
     "update.field",
   );
   const diagnostics = [
-    ...(statement.fields.length === 1
+    ...(statement.fields.length >= 1
       ? []
-      : [diagnostic("schema.duplicateField", statement.range, path, { field: "update" })]),
+      : [
+          diagnostic("schema.missingField", statement.range, path, {
+            object: statement.object,
+            name: "fields",
+          }),
+        ]),
     ...id.diagnostics,
     ...checkEntityId(id, statement.id, idPath, statement.object),
     ...fields.diagnostics,
@@ -729,6 +828,59 @@ function analyzeUpdate(
     }),
     exit: context.scope,
   };
+}
+
+/** Check that an id expression is an entityId (or optionally an array of entityIds) of `object`. */
+function checkEntityIdOrArray(
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+  object: MutableObjectName,
+): Diagnostic[] {
+  if (typed.type.kind === "error" || typed.type.kind === "unknown") {
+    return [];
+  }
+  const expected = object === "lines" ? "line" : object === "notes" ? "note" : "event";
+  if (typed.type.kind === "entityId" && typed.type.entity === expected) {
+    return [];
+  }
+  if (
+    typed.type.kind === "array" &&
+    (typed.type.element.kind === "unknown" ||
+      (typed.type.element.kind === "entityId" && typed.type.element.entity === expected))
+  ) {
+    return [];
+  }
+  return [
+    diagnostic("type.mismatch", expression.range, path, {
+      expected: `${expected}Id`,
+      actual: describeType(typed.type),
+    }),
+  ];
+}
+
+/** Check an optional expression against one primary type plus accepted alternatives. */
+function checkTypedSlot(
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+  primary: Type,
+  accepts: readonly Type[],
+  slot: string,
+): Diagnostic[] {
+  if (typed.type.kind === "error") {
+    return [];
+  }
+  if (satisfiesWrite(primary, accepts, typed.type)) {
+    return [];
+  }
+  return [
+    diagnostic("type.mismatch", expression.range, path, {
+      slot,
+      expected: describeType(primary),
+      actual: describeType(typed.type),
+    }),
+  ];
 }
 
 /** `delete object id`: the id is a handle and nothing else is required. */
@@ -751,5 +903,663 @@ function analyzeDelete(
       types,
     }),
     exit: context.scope,
+  };
+}
+
+/** Shared target & optional-field analysis for `move` and `clone`. */
+function analyzeMoveOrCloneSlots(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "move" | "clone" }>,
+  path: NodePath,
+  requireDestination: boolean,
+): {
+  readonly diagnostics: Diagnostic[];
+  readonly types: Map<string, Type>;
+  readonly idType: Type;
+} {
+  const idPath = expressionPath(path, "id");
+  const id = inferExpression(context, statement.id, idPath);
+  const diagnostics: Diagnostic[] = [
+    ...id.diagnostics,
+    ...checkEntityIdOrArray(id, statement.id, idPath, statement.object),
+  ];
+  const types = new Map<string, Type>([["id", id.type]]);
+  const hasDestination =
+    statement.lineId !== undefined ||
+    statement.lineIndex !== undefined ||
+    (statement.object === "events" &&
+      (statement.eventType !== undefined || statement.layer !== undefined));
+  if (requireDestination && !hasDestination) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: statement.object,
+        name: "lineId",
+      }),
+    );
+  }
+  if (statement.lineId !== undefined) {
+    const slotPath = expressionPath(path, "lineId");
+    const inferred = inferExpression(context, statement.lineId, slotPath);
+    types.set("lineId", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.lineId,
+        slotPath,
+        entityId("line"),
+        [STRING, NUMBER],
+        `${statement.op}.lineId`,
+      ),
+    );
+  }
+  if (statement.lineIndex !== undefined) {
+    const slotPath = expressionPath(path, "lineIndex");
+    const inferred = inferExpression(context, statement.lineIndex, slotPath);
+    types.set("lineIndex", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.lineIndex,
+        slotPath,
+        NUMBER,
+        [],
+        `${statement.op}.lineIndex`,
+      ),
+    );
+  }
+  if (statement.eventType !== undefined) {
+    const slotPath = expressionPath(path, "eventType");
+    const inferred = inferExpression(context, statement.eventType, slotPath);
+    types.set("eventType", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.eventType,
+        slotPath,
+        STRING,
+        [],
+        `${statement.op}.eventType`,
+      ),
+    );
+  }
+  if (statement.layer !== undefined) {
+    const slotPath = expressionPath(path, "layer");
+    const inferred = inferExpression(context, statement.layer, slotPath);
+    types.set("layer", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.layer,
+        slotPath,
+        NUMBER,
+        [STRING],
+        `${statement.op}.layer`,
+      ),
+    );
+  }
+  if (statement.fields && statement.fields.length > 0) {
+    const fields = analyzeFields(
+      context,
+      statement.object,
+      statement.fields,
+      path,
+      updateField,
+      "update.field",
+    );
+    diagnostics.push(...fields.diagnostics);
+    for (const [key, value] of fields.types) {
+      types.set(key, value);
+    }
+  }
+  return { diagnostics, types, idType: id.type };
+}
+
+/** `move`: move one or more notes/events to another line, layer, or track preserving UUIDs. */
+function analyzeMove(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "move" }>,
+  path: NodePath,
+): StatementOutcome {
+  const { diagnostics, types } = analyzeMoveOrCloneSlots(context, statement, path, true);
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `clone`: copy one or more notes/events with optional destination/field overrides and binding. */
+function analyzeClone(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "clone" }>,
+  path: NodePath,
+): StatementOutcome {
+  const { diagnostics, types, idType } = analyzeMoveOrCloneSlots(context, statement, path, false);
+  if (statement.as !== undefined) {
+    if (!statement.as.trim()) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.object,
+          name: "as",
+        }),
+      );
+    } else if (isBound(context.scope, statement.as)) {
+      diagnostics.push(diagnostic("name.duplicate", statement.range, path, { name: statement.as }));
+    }
+  }
+  if (diagnostics.length > 0 || statement.as === undefined) {
+    return {
+      analysis: analysis(context.scope, path, statement.op, {
+        exit: context.scope,
+        diagnostics,
+        types,
+      }),
+      exit: context.scope,
+    };
+  }
+  const entity = statement.object === "notes" ? "note" : "event";
+  const boundType = idType.kind === "array" ? arrayOf(entityId(entity)) : entityId(entity);
+  const exit = declare(context.scope, statement.as, boundType, "variable", path);
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
+  };
+}
+
+/** `setSelection`: set, add, remove, or clear the active editor selection on commit. */
+function analyzeSelect(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "setSelection" }>,
+  path: NodePath,
+): StatementOutcome {
+  const diagnostics: Diagnostic[] = [];
+  const types = new Map<string, Type>();
+  if (statement.mode !== "clear" && statement.target === undefined) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: "selection",
+        name: "target",
+      }),
+    );
+  }
+  if (statement.target !== undefined) {
+    const targetPath = expressionPath(path, "target");
+    const inferred = inferExpression(context, statement.target, targetPath);
+    types.set("target", inferred.type);
+    diagnostics.push(...inferred.diagnostics);
+    if (inferred.type.kind !== "error" && inferred.type.kind !== "unknown") {
+      if (statement.object === "lines") {
+        const isLineTarget =
+          (inferred.type.kind === "entityId" && inferred.type.entity === "line") ||
+          (inferred.type.kind === "primitive" && inferred.type.name === "number") ||
+          (inferred.type.kind === "array" &&
+            (inferred.type.element.kind === "unknown" ||
+              (inferred.type.element.kind === "entityId" &&
+                inferred.type.element.entity === "line") ||
+              (inferred.type.element.kind === "primitive" &&
+                inferred.type.element.name === "number")));
+        if (!isLineTarget) {
+          diagnostics.push(
+            diagnostic("type.mismatch", statement.target.range, targetPath, {
+              slot: "select.target",
+              expected: "lineId, number, or array<lineId | number>",
+              actual: describeType(inferred.type),
+            }),
+          );
+        }
+      } else if (statement.object !== undefined) {
+        diagnostics.push(
+          ...checkEntityIdOrArray(inferred, statement.target, targetPath, statement.object),
+        );
+      } else {
+        const isValidEntity =
+          inferred.type.kind === "entityId" ||
+          (inferred.type.kind === "array" &&
+            (inferred.type.element.kind === "entityId" ||
+              inferred.type.element.kind === "unknown"));
+        if (!isValidEntity) {
+          diagnostics.push(
+            diagnostic("type.mismatch", statement.target.range, targetPath, {
+              slot: "select.target",
+              expected: "entityId or array<entityId>",
+              actual: describeType(inferred.type),
+            }),
+          );
+        }
+      }
+    }
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `switchLine`: switch active judge line by id, index, or name on commit. */
+function analyzeSwitchLine(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "switchLine" }>,
+  path: NodePath,
+): StatementOutcome {
+  const targetPath = expressionPath(path, "target");
+  const target = inferExpression(context, statement.target, targetPath);
+  const diagnostics = [
+    ...target.diagnostics,
+    ...checkTypedSlot(
+      target,
+      statement.target,
+      targetPath,
+      entityId("line"),
+      [NUMBER, STRING],
+      "switchLine.target",
+    ),
+  ];
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types: new Map([["target", target.type]]),
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `setBpm`: add, update, upsert, or remove a BPM entry in `chart.BPMList`. */
+function analyzeSetBpm(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "setBpm" }>,
+  path: NodePath,
+): StatementOutcome {
+  const action = statement.action ?? "set";
+  const startPath = expressionPath(path, "startTime");
+  const startTime = inferExpression(context, statement.startTime, startPath);
+  const diagnostics = [
+    ...startTime.diagnostics,
+    ...checkTypedSlot(
+      startTime,
+      statement.startTime,
+      startPath,
+      BEAT,
+      [NUMBER],
+      "setBpm.startTime",
+    ),
+  ];
+  const types = new Map<string, Type>([["startTime", startTime.type]]);
+  if (action !== "remove" && statement.bpm === undefined) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: "timing",
+        name: "bpm",
+      }),
+    );
+  }
+  if (statement.bpm !== undefined) {
+    const bpmPath = expressionPath(path, "bpm");
+    const bpm = inferExpression(context, statement.bpm, bpmPath);
+    types.set("bpm", bpm.type);
+    diagnostics.push(
+      ...bpm.diagnostics,
+      ...checkTypedSlot(bpm, statement.bpm, bpmPath, NUMBER, [], "setBpm.bpm"),
+    );
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `lineGroup`: create a line group and/or assign lines to a group. */
+function analyzeLineGroup(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "lineGroup" }>,
+  path: NodePath,
+): StatementOutcome {
+  const groupPath = expressionPath(path, "group");
+  const group = inferExpression(context, statement.group, groupPath);
+  const diagnostics = [
+    ...group.diagnostics,
+    ...checkTypedSlot(
+      group,
+      statement.group,
+      groupPath,
+      STRING,
+      statement.action === "assign" ? [NUMBER] : [],
+      "lineGroup.group",
+    ),
+  ];
+  const types = new Map<string, Type>([["group", group.type]]);
+  if (statement.action !== "create" && statement.lines === undefined) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: "lineGroups",
+        name: "lines",
+      }),
+    );
+  }
+  if (statement.lines !== undefined) {
+    const linesPath = expressionPath(path, "lines");
+    const lines = inferExpression(context, statement.lines, linesPath);
+    types.set("lines", lines.type);
+    diagnostics.push(
+      ...lines.diagnostics,
+      ...checkTypedSlot(
+        lines,
+        statement.lines,
+        linesPath,
+        arrayOf(entityId("line")),
+        [entityId("line"), NUMBER, arrayOf(NUMBER)],
+        "lineGroup.lines",
+      ),
+    );
+  }
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types,
+    }),
+    exit: context.scope,
+  };
+}
+
+/** `marker`: create, update, or delete timeline markers on the chart root. */
+function analyzeMarker(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "marker" }>,
+  path: NodePath,
+): StatementOutcome {
+  const diagnostics: Diagnostic[] = [];
+  const types = new Map<string, Type>();
+  if (statement.action === "create") {
+    if (statement.beat === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "marker",
+          name: "beat",
+        }),
+      );
+    }
+    if (statement.name === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "marker",
+          name: "name",
+        }),
+      );
+    }
+  } else {
+    if (statement.id === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "marker",
+          name: "id",
+        }),
+      );
+    }
+    if (
+      statement.action === "update" &&
+      statement.beat === undefined &&
+      statement.name === undefined &&
+      statement.color === undefined
+    ) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "marker",
+          name: "fields",
+        }),
+      );
+    }
+  }
+  if (statement.id !== undefined) {
+    const slotPath = expressionPath(path, "id");
+    const inferred = inferExpression(context, statement.id, slotPath);
+    types.set("id", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.id, slotPath, STRING, [], "marker.id"),
+    );
+  }
+  if (statement.beat !== undefined) {
+    const slotPath = expressionPath(path, "beat");
+    const inferred = inferExpression(context, statement.beat, slotPath);
+    types.set("beat", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.beat, slotPath, BEAT, [NUMBER], "marker.beat"),
+    );
+  }
+  if (statement.name !== undefined) {
+    const slotPath = expressionPath(path, "name");
+    const inferred = inferExpression(context, statement.name, slotPath);
+    types.set("name", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.name, slotPath, STRING, [], "marker.name"),
+    );
+  }
+  if (statement.color !== undefined) {
+    const slotPath = expressionPath(path, "color");
+    const inferred = inferExpression(context, statement.color, slotPath);
+    types.set("color", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.color, slotPath, COLOR, [STRING], "marker.color"),
+    );
+  }
+  if (statement.action === "create" && statement.as !== undefined) {
+    if (!statement.as.trim()) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "marker",
+          name: "as",
+        }),
+      );
+    } else if (isBound(context.scope, statement.as)) {
+      diagnostics.push(diagnostic("name.duplicate", statement.range, path, { name: statement.as }));
+    }
+  }
+  const exit =
+    diagnostics.length === 0 && statement.action === "create" && statement.as !== undefined
+      ? declare(context.scope, statement.as, STRING, "variable", path)
+      : context.scope;
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
+  };
+}
+
+/** `shaderEvent` / `effect`: create, update, or delete root shader effects. */
+function analyzeShaderEffect(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "shaderEvent" | "effect" }>,
+  path: NodePath,
+): StatementOutcome {
+  const diagnostics: Diagnostic[] = [];
+  const types = new Map<string, Type>();
+  if (statement.action === "create") {
+    if (statement.shader === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "shader",
+        }),
+      );
+    }
+    if (statement.startTime === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "startTime",
+        }),
+      );
+    }
+    if (statement.endTime === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "endTime",
+        }),
+      );
+    }
+  } else {
+    if (statement.id === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "id",
+        }),
+      );
+    }
+    if (
+      statement.action === "update" &&
+      statement.shader === undefined &&
+      statement.line === undefined &&
+      statement.startTime === undefined &&
+      statement.endTime === undefined &&
+      statement.global === undefined &&
+      statement.order === undefined &&
+      (!statement.vars || statement.vars.length === 0)
+    ) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "fields",
+        }),
+      );
+    }
+  }
+  if (statement.id !== undefined) {
+    const slotPath = expressionPath(path, "id");
+    const inferred = inferExpression(context, statement.id, slotPath);
+    types.set("id", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.id, slotPath, STRING, [], `${statement.op}.id`),
+    );
+  }
+  if (statement.shader !== undefined) {
+    const slotPath = expressionPath(path, "shader");
+    const inferred = inferExpression(context, statement.shader, slotPath);
+    types.set("shader", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.shader, slotPath, STRING, [], `${statement.op}.shader`),
+    );
+  }
+  if (statement.line !== undefined) {
+    const slotPath = expressionPath(path, "line");
+    const inferred = inferExpression(context, statement.line, slotPath);
+    types.set("line", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.line,
+        slotPath,
+        entityId("line"),
+        [NUMBER, STRING],
+        `${statement.op}.line`,
+      ),
+    );
+  }
+  if (statement.startTime !== undefined) {
+    const slotPath = expressionPath(path, "startTime");
+    const inferred = inferExpression(context, statement.startTime, slotPath);
+    types.set("startTime", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.startTime,
+        slotPath,
+        BEAT,
+        [NUMBER],
+        `${statement.op}.startTime`,
+      ),
+    );
+  }
+  if (statement.endTime !== undefined) {
+    const slotPath = expressionPath(path, "endTime");
+    const inferred = inferExpression(context, statement.endTime, slotPath);
+    types.set("endTime", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.endTime,
+        slotPath,
+        BEAT,
+        [NUMBER],
+        `${statement.op}.endTime`,
+      ),
+    );
+  }
+  if (statement.global !== undefined) {
+    const slotPath = expressionPath(path, "global");
+    const inferred = inferExpression(context, statement.global, slotPath);
+    types.set("global", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.global,
+        slotPath,
+        BOOLEAN,
+        [],
+        `${statement.op}.global`,
+      ),
+    );
+  }
+  if (statement.order !== undefined) {
+    const slotPath = expressionPath(path, "order");
+    const inferred = inferExpression(context, statement.order, slotPath);
+    types.set("order", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.order, slotPath, NUMBER, [], `${statement.op}.order`),
+    );
+  }
+  if (statement.vars) {
+    for (const [index, entry] of statement.vars.entries()) {
+      const valuePath: NodePath = Object.freeze([...path, "vars", index, "value"]);
+      const inferred = inferExpression(context, entry.value, valuePath);
+      types.set(`var${index}`, inferred.type);
+      diagnostics.push(...inferred.diagnostics);
+    }
+  }
+  if (statement.action === "create" && statement.as !== undefined) {
+    if (!statement.as.trim()) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: statement.op,
+          name: "as",
+        }),
+      );
+    } else if (isBound(context.scope, statement.as)) {
+      diagnostics.push(diagnostic("name.duplicate", statement.range, path, { name: statement.as }));
+    }
+  }
+  const exit =
+    diagnostics.length === 0 && statement.action === "create" && statement.as !== undefined
+      ? declare(context.scope, statement.as, STRING, "variable", path)
+      : context.scope;
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
   };
 }

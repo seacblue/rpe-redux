@@ -6,6 +6,7 @@
  * an extra render. Every throttle window ends with the latest frame, and all
  * returned values are deeply frozen plain data.
  */
+import type { Chart } from "../global/chart/chart.ts";
 import { getPreviewApi, onPreviewApiChange } from "../edit/preview/api.ts";
 import type {
   PreviewApiHost,
@@ -364,6 +365,49 @@ export const preview = Object.freeze({
       return result;
     }
     return { ok: true, value: frozenPreviewFrameDataResult(result.value) };
+  },
+
+  /**
+   * Render one frame of a caller-supplied detached chart into an encoded image.
+   *
+   * Select the frame with exactly one of `seconds` or `beat`. The renderer
+   * samples the supplied chart offscreen using its own tempo map and never
+   * changes the live preview, active document, or playback position.
+   */
+  async frameForChart(
+    chart: Chart,
+    request: PreviewFrameRequest,
+  ): Promise<ApiResult<PreviewFrameImage>> {
+    const api = getPreviewApi();
+    if (!api) {
+      return unavailable();
+    }
+    const render = api.frameForChart;
+    if (typeof render !== "function") {
+      return unavailableResult("Detached chart preview rendering is unavailable");
+    }
+    if (
+      !chart ||
+      typeof chart !== "object" ||
+      Array.isArray(chart) ||
+      !Array.isArray(chart.BPMList) ||
+      !Array.isArray(chart.judgeLineList) ||
+      (chart.META !== undefined &&
+        (chart.META === null || typeof chart.META !== "object" || Array.isArray(chart.META)))
+    ) {
+      return errorResult(new RangeError("Detached chart must be a valid chart object"));
+    }
+    let spec;
+    try {
+      spec = normalizePreviewFrameRequest(request);
+    } catch (error) {
+      return errorResult(error);
+    }
+    const result = await apiCallAsync(() => render.call(api, chart, spec));
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, value: frozenPreviewFrameImage(result.value) };
   },
 
   /**

@@ -590,8 +590,9 @@ export function restrictCodeCellApi(
       }
       return previews.has(request.previewId.trim());
     };
-    previewView = Object.freeze({
-      ...base,
+    const view: Omit<ReduxApi["preview"], "frameForChart"> = Object.freeze({
+      availability: () => base.availability(),
+      snapshot: () => base.snapshot(),
       frame(request) {
         if (!ownsPreviewId(request)) {
           return unknownPreviewError();
@@ -604,7 +605,9 @@ export function restrictCodeCellApi(
         }
         return base.frameData(request);
       },
+      subscribe: (listener, subscribeOptions) => base.subscribe(listener, subscribeOptions),
     });
+    previewView = view as unknown as ReduxApi["preview"];
     return previewView;
   };
 

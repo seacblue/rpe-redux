@@ -483,16 +483,30 @@ function transactionView(api: ReduxApi, granted: Granted, owner?: string): Redux
   });
 }
 
-/** Preview handle that binds the calling owner onto frame and frameData requests for previewId isolation. */
-function previewView(api: ReduxApi, owner?: string): ReduxApi["preview"] {
-  if (owner === undefined) {
-    return api.preview;
-  }
+/**
+ * Preview handle excluding host-internal detached chart rendering and binding
+ * the calling owner onto `frame` and `frameData` for `previewId` isolation.
+ */
+function previewView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["preview"] {
+  const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
+    wrapMethod(granted, "preview.read", action, method, owner);
+  const frameMethod =
+    owner === undefined
+      ? api.preview.frame
+      : (request: Parameters<ReduxApi["preview"]["frame"]>[0]) =>
+          api.preview.frame(withPreviewRequestOwner(request, owner));
+  const frameDataMethod =
+    owner === undefined
+      ? api.preview.frameData
+      : (request: Parameters<ReduxApi["preview"]["frameData"]>[0]) =>
+          api.preview.frameData(withPreviewRequestOwner(request, owner));
   return Object.freeze({
-    ...api.preview,
-    frame: (request) => api.preview.frame(withPreviewRequestOwner(request, owner)),
-    frameData: (request) => api.preview.frameData(withPreviewRequestOwner(request, owner)),
-  });
+    availability: read("preview.availability", api.preview.availability),
+    snapshot: read("preview.snapshot", api.preview.snapshot),
+    frame: read("preview.frame", frameMethod),
+    frameData: read("preview.frameData", frameDataMethod),
+    subscribe: read("preview.subscribe", api.preview.subscribe),
+  }) as ReduxApi["preview"];
 }
 
 /** Recipe planning keeps its own read/write/selection checks and owner. */
@@ -522,6 +536,11 @@ function recipeView(granted: Granted, owner?: string): ReduxApi["recipe"] {
         check("workspace.shader", "recipe.workspaceShaders");
       }
       return recipe.plan(request);
+    },
+    previewFrame(planId: string, request: Parameters<ReduxApi["recipe"]["previewFrame"]>[1]) {
+      check("chart.read", "recipe.previewFrame");
+      check("preview.read", "recipe.previewFrame");
+      return recipe.previewFrame(planId, request);
     },
     apply(planId: string) {
       check("chart.write", "recipe.apply");
@@ -1235,7 +1254,7 @@ export function gateExtensionApi(
   allow("shortcuts", "shortcuts", shortcutsView(api, owner, ownedShortcuts));
   allow("diagnostics", "diagnostics", api.diagnostics);
   allow("hitTest", ["hitTest.read", "preview.read"], hitTestView(api, granted, owner));
-  allow("preview", "preview.read", previewView(api, owner));
+  allow("preview", "preview.read", previewView(api, granted, owner));
   allow("theme", "styles", themeView(api, granted, owner, options));
   allow("help", "ui.guide", owner ? createHelpApi(owner) : api.help);
   allow("persistence", "chart.persistence", owner ? createPersistenceApi(owner) : api.persistence);
