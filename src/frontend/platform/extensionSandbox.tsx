@@ -40,11 +40,14 @@ import {
 import {
   buildSandboxInputEvent,
   cloneForSandbox,
+  createSandboxMessageDispatcher,
   createSandboxValueHandleTable,
   decodeBridgeArgs,
   encodeBridgeResult,
   handleSandboxRpcFrame,
   recordModalSurfaceEventValue,
+  registerSandboxProgressHandle,
+  type SandboxProgressEntry,
 } from "./sandboxBridge.ts";
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
 import { getLanguage, t } from "../../i18n/index.ts";
@@ -1345,10 +1348,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const modalSurfaces = new Map<string, () => void>();
   /** Per-surface update budgets; a burst coalesces into its newest tail frame. */
   const uiUpdateBudget = new SandboxUiUpdateBudget<SandboxUiNode>(owner);
-  const progress = new Map<
-    string,
-    { update(message: string, options?: unknown): void; close(): void }
-  >();
+  const progress = new Map<string, SandboxProgressEntry>();
   let iframe: HTMLIFrameElement | null = null;
   let port: MessagePort | null = null;
   let disposed = false;
@@ -1477,6 +1477,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     disposers.clear();
     try {
+      if (port) {
+        port.onmessage = null;
+      }
       port?.close();
     } catch {
       // The port may already be closed by the iframe teardown.
@@ -2207,26 +2210,21 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         );
         const cancelId = typeof args[2] === "number" ? args[2] : undefined;
         const id = `progress:${nextId++}`;
-        const onAbort = () => {
-          progress.delete(id);
-          if (cancelId !== undefined) {
-            send({ type: "callback", id: cancelId, args: [] });
-          }
-        };
-        if (handle.signal.aborted) {
-          onAbort();
-        } else {
-          handle.signal.addEventListener("abort", onAbort, { once: true });
-        }
-        progress.set(id, {
-          update: (message, options) =>
-            handle.update(message, options as Parameters<typeof handle.update>[1]),
-          close: () => {
-            handle.signal.removeEventListener("abort", onAbort);
-            handle.close();
+        return registerSandboxProgressHandle(
+          progress,
+          id,
+          {
+            signal: handle.signal,
+            update: (message, options) =>
+              handle.update(message, options as Parameters<typeof handle.update>[1]),
+            close: () => handle.close(),
           },
-        });
-        return id;
+          cancelId === undefined
+            ? undefined
+            : () => {
+                send({ type: "callback", id: cancelId, args: [] });
+              },
+        );
       }
       case "ui.progress.update": {
         const handle = progress.get(String(args[0]));
@@ -2719,7 +2717,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
 
   /** Routes one inbound port message by type. */
   const handleMessage = async (message: SandboxPayload): Promise<void> => {
-    if (!message || typeof message !== "object") {
+    if (disposed || !message || typeof message !== "object") {
       return;
     }
     if (message.type === "failure") {
@@ -2947,12 +2945,27 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       window.clearTimeout(readyTimer);
       const channel = new MessageChannel();
       port = channel.port1;
+      const inboundDispatcher = createSandboxMessageDispatcher<SandboxPayload>({
+        isDisposed: () => disposed,
+        handleMessage,
+        rejectBackpressure: (message, limit) => {
+          const error = new Error(`Extension sandbox concurrent request limit exceeded: ${limit}`);
+          if (message.type === "rpc") {
+            respond(Number(message.id), false, undefined, error);
+          } else {
+            reportFailure(error, "sandbox.backpressure");
+          }
+        },
+        reportFailure,
+      });
       port.onmessage = (event) => {
-        // Dispatch inbound frames concurrently so blocking host dialogs or
-        // re-entrant hook/service calls never starve nested RPCs or replies.
-        void handleMessage(event.data as SandboxPayload).catch((error) =>
-          reportFailure(error, "sandbox.message"),
-        );
+        if (disposed) {
+          return;
+        }
+        // Dispatch inbound frames concurrently under a fixed request cap so
+        // blocking host dialogs or re-entrant calls never starve nested RPCs
+        // or replies while preventing unbounded inbound concurrency.
+        inboundDispatcher.receive(event.data as SandboxPayload);
       };
       port.start();
       element.contentWindow?.postMessage({ type: "redux-sandbox-init", token }, "*", [

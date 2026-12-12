@@ -7,10 +7,13 @@ import {
   ExtensionContentIndex,
   clearExtensionRemoved,
   clearStaleExtensionRemoved,
+  createRefreshQueue,
   isExtensionRemoved,
   markExtensionRemoved,
   packageContentIdentity,
+  planPortablePackageRead,
   readExtensionRemovals,
+  resolvePortablePackageAfterTrust,
 } from "../../../frontend/platform/extensionReconciliation.ts";
 
 const manifest = {
@@ -206,4 +209,164 @@ test("removal marks preserve unrelated preference sections", () => {
       { id: "a", identity: "hash", removedAt: readExtensionRemovals(store)[0].removedAt },
     ],
   });
+});
+
+test("desktop portable discovery recovers verified built-ins with stale removal marks", () => {
+  const builtinId = "builtin.official";
+  const identity = packageContentIdentity({ ...manifest, id: builtinId }, translations);
+
+  for (const markedIdentity of [identity, ANY_PACKAGE_CONTENT]) {
+    const store = new PreferenceStore();
+    const index = new ExtensionContentIndex();
+    markExtensionRemoved(store, builtinId, markedIdentity, 100);
+
+    const readPlan = planPortablePackageRead(index, store, {
+      id: builtinId,
+      identity,
+      existing: undefined,
+      skipExisting: false,
+      force: false,
+      canVerifyBuiltin: true,
+    });
+    assert.deepEqual(readPlan, { kind: "read", action: "register" });
+
+    const decision = resolvePortablePackageAfterTrust(store, {
+      id: builtinId,
+      identity,
+      existing: false,
+      action: readPlan.action,
+      verifiedBuiltin: true,
+    });
+    assert.deepEqual(decision, { kind: "register" });
+    assert.equal(isExtensionRemoved(store, builtinId, identity), false);
+    assert.equal(readExtensionRemovals(store).length, 0);
+  }
+
+  // An already-loaded verified built-in never unloads on a stale removal mark.
+  const loadedStore = new PreferenceStore();
+  const loadedIndex = new ExtensionContentIndex();
+  loadedIndex.remember(builtinId, identity);
+  markExtensionRemoved(loadedStore, builtinId, identity, 200);
+  assert.deepEqual(
+    planPortablePackageRead(loadedIndex, loadedStore, {
+      id: builtinId,
+      identity,
+      existing: { source: "resource", verifiedBuiltin: true },
+      skipExisting: true,
+      force: false,
+      canVerifyBuiltin: true,
+    }),
+    { kind: "clear-removed-and-skip" },
+  );
+
+  // Unverified packages claiming a built-in id are still rejected, and removed
+  // third-party packages are still skipped or unloaded.
+  const spoofStore = new PreferenceStore();
+  markExtensionRemoved(spoofStore, builtinId, identity, 300);
+  assert.deepEqual(
+    resolvePortablePackageAfterTrust(spoofStore, {
+      id: builtinId,
+      identity,
+      existing: false,
+      action: "register",
+      verifiedBuiltin: false,
+    }),
+    { kind: "reject-unverified-builtin" },
+  );
+  assert.equal(isExtensionRemoved(spoofStore, builtinId, identity), true);
+
+  const thirdPartyStore = new PreferenceStore();
+  const thirdPartyIndex = new ExtensionContentIndex();
+  markExtensionRemoved(thirdPartyStore, manifest.id, identity, 400);
+  assert.deepEqual(
+    planPortablePackageRead(thirdPartyIndex, thirdPartyStore, {
+      id: manifest.id,
+      identity,
+      existing: undefined,
+      skipExisting: true,
+      force: false,
+      canVerifyBuiltin: false,
+    }),
+    { kind: "skip" },
+  );
+  thirdPartyIndex.remember(manifest.id, identity);
+  assert.deepEqual(
+    planPortablePackageRead(thirdPartyIndex, thirdPartyStore, {
+      id: manifest.id,
+      identity,
+      existing: { source: "portable", verifiedBuiltin: false },
+      skipExisting: true,
+      force: false,
+      canVerifyBuiltin: false,
+    }),
+    { kind: "unload-removed" },
+  );
+  assert.deepEqual(
+    resolvePortablePackageAfterTrust(thirdPartyStore, {
+      id: manifest.id,
+      identity,
+      existing: true,
+      action: "reload",
+      verifiedBuiltin: false,
+    }),
+    { kind: "unload-removed" },
+  );
+});
+
+test("refresh queue keeps forced reload callers waiting until their follow-up pass finishes", async () => {
+  const runs = [];
+  const gates = [];
+  const queue = createRefreshQueue(
+    (forceIds) =>
+      new Promise((resolve) => {
+        runs.push([...forceIds]);
+        gates.push(resolve);
+      }),
+  );
+
+  // Background poll starts p1, then explicit reloads queue behind it while p1 is active.
+  const poll1 = queue.schedule();
+  await Promise.resolve();
+  assert.deepEqual(runs, [[]]);
+
+  let reloadASettled = false;
+  let reloadBSettled = false;
+  const reloadA = queue.schedule(["ext-a"]).then(() => {
+    reloadASettled = true;
+  });
+  const reloadB = queue.schedule(["ext-b"]).then(() => {
+    reloadBSettled = true;
+  });
+  const poll2 = queue.schedule();
+
+  // Finish p1: poll callers resolve and p2 launches with the queued force ids,
+  // but reloadA and reloadB must remain pending until p2 completes.
+  gates[0]();
+  await Promise.all([poll1, poll2]);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.deepEqual(runs, [[], ["ext-a", "ext-b"]]);
+  assert.equal(reloadASettled, false);
+  assert.equal(reloadBSettled, false);
+
+  // A third forced reload arriving during p2 must wait for p3, not resolve with p2.
+  let reloadCSettled = false;
+  const reloadC = queue.schedule(["ext-c"]).then(() => {
+    reloadCSettled = true;
+  });
+
+  gates[1]();
+  await Promise.all([reloadA, reloadB]);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.equal(reloadASettled, true);
+  assert.equal(reloadBSettled, true);
+  assert.deepEqual(runs, [[], ["ext-a", "ext-b"], ["ext-c"]]);
+  assert.equal(reloadCSettled, false);
+
+  gates[2]();
+  await reloadC;
+  assert.equal(reloadCSettled, true);
 });

@@ -30,6 +30,7 @@ import {
   removePackagedExtension,
 } from "../../../platform/extensionLoader.ts";
 import { getExtensionReview } from "../../../platform/extensionReview.ts";
+import { resolveExtensionCardControls } from "./extensionCardControls.ts";
 import { installFailureMessage } from "./ExtensionInstallError.tsx";
 import { useSetting } from "../useSetting.ts";
 
@@ -137,10 +138,16 @@ function ExtensionCard({
 }: ExtensionCardProps) {
   const { t } = useTranslation();
   const id = extension.manifest.id;
-  const needsStaleReview = !readOnly && extension.consent === "stale";
-  const isFailed = extension.status === "failed";
   const review = reviewOpen ? getExtensionReview(id) : undefined;
-  const enableRequiresDisclaimer = !readOnly && !disclaimerAccepted;
+  const controls = resolveExtensionCardControls({
+    extension,
+    readOnly,
+    busy,
+    disclaimerAccepted,
+    reviewOpen,
+    review,
+  });
+  const { needsStaleReview, enableRequiresDisclaimer } = controls;
   return (
     <Card
       as="article"
@@ -194,14 +201,14 @@ function ExtensionCard({
                 {t("settings.extensions.action.remove")}
               </Button>
             )}
-            {extension.status === "enabled" ? (
-              <Button variant="outlined" disabled={busy} onClick={onDisable}>
+            {controls.mode === "disable" ? (
+              <Button variant="outlined" disabled={controls.actionDisabled} onClick={onDisable}>
                 {t("settings.extensions.action.disable")}
               </Button>
-            ) : needsStaleReview ? (
+            ) : controls.mode === "review" ? (
               <Button
                 variant="outlined"
-                disabled={busy || enableRequiresDisclaimer}
+                disabled={controls.actionDisabled}
                 data-tip-title={
                   enableRequiresDisclaimer ? t("settings.extensions.risk") : undefined
                 }
@@ -212,13 +219,13 @@ function ExtensionCard({
             ) : (
               <Button
                 variant="solid"
-                disabled={busy || enableRequiresDisclaimer}
+                disabled={controls.actionDisabled}
                 data-tip-title={
                   enableRequiresDisclaimer ? t("settings.extensions.risk") : undefined
                 }
                 onClick={onEnable}
               >
-                {isFailed
+                {controls.mode === "retry"
                   ? t("settings.extensions.action.retry")
                   : t("settings.extensions.action.enable")}
               </Button>
@@ -267,8 +274,11 @@ function ExtensionCard({
             </Button>
             <Button
               variant="solid"
-              disabled={busy || enableRequiresDisclaimer}
+              disabled={controls.acceptReviewDisabled}
               onClick={() => {
+                if (!controls.canAcceptReview || controls.acceptReviewDisabled) {
+                  return;
+                }
                 onCloseReview();
                 onEnable();
               }}

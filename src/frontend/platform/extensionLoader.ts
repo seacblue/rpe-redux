@@ -62,9 +62,12 @@ import {
   ExtensionContentIndex,
   clearExtensionRemoved,
   clearStaleExtensionRemoved,
+  createRefreshQueue,
   isExtensionRemoved,
   markExtensionRemoved,
   packageContentIdentity,
+  planPortablePackageRead,
+  resolvePortablePackageAfterTrust,
 } from "./extensionReconciliation.ts";
 import { listWebExtensionPackages, type StoredWebExtensionFile } from "./webExtensionStore.ts";
 
@@ -704,6 +707,16 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
   }
 }
 
+/** Unload one package whose removal won a race with an in-flight discovery pass. */
+function unloadRemovedPortablePackage(extensionId: string): void {
+  extensionRuntime.suspendDependents(extensionId, `Dependency ${extensionId} was removed`);
+  const unloaded = extensionRuntime.unload(extensionId);
+  if (unloaded.ok) {
+    clearExtensionReview(extensionId);
+    extensionContent.forget(extensionId);
+  }
+}
+
 /**
  * Registers packages found in the host's writable roots, reloading changed ones
  * on refresh. `enableDefaults` is false during a safe-mode metadata pass.
@@ -723,51 +736,34 @@ async function loadPortableExtensions(
       const existing = extensionRuntime
         .list()
         .find((entry) => entry.manifest.id === packaged.manifest.id);
-      const removed = isExtensionRemoved(preferences, packaged.manifest.id, identity);
-      if (existing && removed) {
-        // A removal that raced an in-flight poll must still win.
-        extensionRuntime.suspendDependents(
-          packaged.manifest.id,
-          `Dependency ${packaged.manifest.id} was removed`,
-        );
-        const unloaded = extensionRuntime.unload(packaged.manifest.id);
-        if (unloaded.ok) {
-          clearExtensionReview(packaged.manifest.id);
-          extensionContent.forget(packaged.manifest.id);
-        }
-        continue;
-      }
-      const action = extensionContent.reconcile(packaged.manifest.id, identity, {
-        existing: existing !== undefined,
-        userManaged: existing?.source === "portable" || existing?.source === "installed",
+      const source = extensionSource(packaged.source);
+      const expected = trust.get(packaged.manifest.id);
+      const canVerifyBuiltin =
+        (source === "bundled" || source === "resource" || source === "source") &&
+        expected !== undefined;
+      const readPlan = planPortablePackageRead(extensionContent, preferences, {
+        id: packaged.manifest.id,
+        identity,
+        existing,
         skipExisting,
         force: forceIds.includes(packaged.manifest.id),
-        removed,
+        canVerifyBuiltin,
       });
-      if (action === "skip") {
+      if (readPlan.kind === "clear-removed-and-skip") {
+        clearExtensionRemoved(preferences, packaged.manifest.id);
         continue;
       }
-      if (action === "reload") {
-        // A dependency replacement must not leave enabled dependents running
-        // against an unloaded package. They keep their persisted enabled flag
-        // and return through restorePersisted once the dependency is back.
-        extensionRuntime.suspendDependents(packaged.manifest.id);
-        const unloaded = extensionRuntime.unload(packaged.manifest.id);
-        if (!unloaded.ok) {
-          console.error("[redux.extensions] unable to reload packaged Extension", unloaded);
-          continue;
-        }
-        clearExtensionReview(packaged.manifest.id);
-        extensionContent.forget(packaged.manifest.id);
-      } else {
-        // Registration clears a marker left by older bytes; a marker for these
-        // bytes was handled above and the package stays hidden.
-        clearStaleExtensionRemoved(preferences, packaged.manifest.id, identity);
+      if (readPlan.kind === "unload-removed") {
+        // A removal that raced an in-flight poll must still win for non-builtins.
+        unloadRemovedPortablePackage(packaged.manifest.id);
+        continue;
+      }
+      if (readPlan.kind === "skip") {
+        continue;
       }
       const manifestRaw = JSON.stringify(packaged.manifest);
       const translationRaw =
         packaged.i18n === undefined ? undefined : JSON.stringify(packaged.i18n);
-      const source = extensionSource(packaged.source);
       const manifest = withPackageTranslations(packaged.manifest, packaged.i18n);
       const entryBytes =
         packaged.entry === undefined
@@ -780,26 +776,46 @@ async function loadPortableExtensions(
             ? new Uint8Array(entryBytes)
             : new Uint8Array(entryBytes);
       const entryText = entryData === undefined ? undefined : new TextDecoder().decode(entryData);
-      const expected = trust.get(manifest.id);
       const verifiedBuiltin =
-        (source === "bundled" || source === "resource" || source === "source") &&
+        canVerifyBuiltin &&
         matchesBuiltinTrust(
           expected,
           manifest.version,
           await builtinTrustFingerprint(packaged.manifest, packaged.i18n, entryText, assetsDigest),
         );
-      if (manifest.id.startsWith("builtin.") && !verifiedBuiltin) {
+      const decision = resolvePortablePackageAfterTrust(preferences, {
+        id: manifest.id,
+        identity,
+        existing: existing !== undefined,
+        action: readPlan.action,
+        verifiedBuiltin,
+      });
+      if (decision.kind === "reject-unverified-builtin") {
         // A writable source/portable root must never impersonate a built-in id.
         console.warn(
           `[redux.extensions] ignored unverified package claiming a built-in id: ${manifest.id}`,
         );
         continue;
       }
-      if (verifiedBuiltin) {
-        clearExtensionRemoved(preferences, manifest.id);
-      } else if (isExtensionRemoved(preferences, manifest.id, identity)) {
-        // The user removed this package while its entry was being read.
+      if (decision.kind === "unload-removed") {
+        unloadRemovedPortablePackage(manifest.id);
         continue;
+      }
+      if (decision.kind === "skip") {
+        continue;
+      }
+      if (decision.kind === "reload") {
+        // A dependency replacement must not leave enabled dependents running
+        // against an unloaded package. They keep their persisted enabled flag
+        // and return through restorePersisted once the dependency is back.
+        extensionRuntime.suspendDependents(manifest.id);
+        const unloaded = extensionRuntime.unload(manifest.id);
+        if (!unloaded.ok) {
+          console.error("[redux.extensions] unable to reload packaged Extension", unloaded);
+          continue;
+        }
+        clearExtensionReview(manifest.id);
+        extensionContent.forget(manifest.id);
       }
       const fingerprint = await extensionFingerprint(
         manifestRaw,
@@ -1307,34 +1323,11 @@ export async function exitExtensionSafeMode(): Promise<void> {
   }
 }
 
-let refreshPromise: Promise<void> | null = null;
-const pendingForceIds = new Set<string>();
-
-/**
- * Re-scans the host Extension roots without a page reload.
- *
- * New folders are registered disabled, a missing package is unloaded (its
- * persisted state is kept), and changed manifest/i18n bytes drop the old record
- * so consent is re-evaluated. An explicit removal marker keeps the same bytes
- * hidden until the manifest changes or the package is installed again. Force ids
- * arriving during an active pass are queued for an immediate follow-up pass so
- * explicit reloads are never dropped.
- */
-export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
+const packagedRefreshQueue = createRefreshQueue(async (batchForceIds) => {
   if (startupState.safeMode || startupPassActive || !startupComplete) {
-    return Promise.resolve();
+    return;
   }
-  for (const id of forceIds) {
-    pendingForceIds.add(id);
-  }
-  if (refreshPromise) {
-    return refreshPromise.then(() =>
-      pendingForceIds.size > 0 ? refreshPackagedExtensions() : undefined,
-    );
-  }
-  const batchForceIds = [...pendingForceIds];
-  pendingForceIds.clear();
-  refreshPromise = (async () => {
+  try {
     if (!isTauri()) {
       await loadWebExtensions(true, batchForceIds);
       await extensionRuntime.restorePersisted();
@@ -1359,16 +1352,26 @@ export function refreshPackagedExtensions(forceIds: readonly string[] = []): Pro
     }
     await loadPortableExtensions(true, batchForceIds);
     await extensionRuntime.restorePersisted();
-  })()
-    .catch((error) => {
-      console.error("Unable to refresh packaged Extensions", error);
-    })
-    .finally(() => {
-      refreshPromise = null;
-    });
-  return refreshPromise.then(() =>
-    pendingForceIds.size > 0 ? refreshPackagedExtensions() : undefined,
-  );
+  } catch (error) {
+    console.error("Unable to refresh packaged Extensions", error);
+  }
+});
+
+/**
+ * Re-scans the host Extension roots without a page reload.
+ *
+ * New folders are registered disabled, a missing package is unloaded (its
+ * persisted state is kept), and changed manifest/i18n bytes drop the old record
+ * so consent is re-evaluated. An explicit removal marker keeps the same bytes
+ * hidden until the manifest changes or the package is installed again. Force ids
+ * arriving during an active pass are batched into an immediate follow-up pass so
+ * callers resolve only once the pass carrying their forced reloads completes.
+ */
+export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
+  if (startupState.safeMode || startupPassActive || !startupComplete) {
+    return Promise.resolve();
+  }
+  return packagedRefreshQueue.schedule(forceIds);
 }
 
 /**

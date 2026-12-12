@@ -401,3 +401,134 @@ export async function handleSandboxRpcFrame(
     handlers.respond(id, false, undefined, handlers.toError(error));
   }
 }
+
+/** Host-side entry tracked for one live `ui.progress` handle. */
+export interface SandboxProgressEntry {
+  update(message: string, options?: unknown): void;
+  close(): void;
+}
+
+/** Minimal progress handle shape needed to track cancellation without leaks. */
+export interface SandboxProgressHandle {
+  readonly signal: AbortSignal;
+  update(message: string, options?: unknown): void;
+  close(): void;
+}
+
+/**
+ * Register a `ui.progress` handle in the sandbox map and wire its abort signal.
+ *
+ * When the handle is already aborted on creation, notify cancellation
+ * immediately without inserting a stale entry into `progress`.
+ */
+export function registerSandboxProgressHandle(
+  progress: Map<string, SandboxProgressEntry>,
+  id: string,
+  handle: SandboxProgressHandle,
+  onCancel?: () => void,
+): string {
+  if (handle.signal.aborted) {
+    onCancel?.();
+    return id;
+  }
+  const onAbort = () => {
+    progress.delete(id);
+    onCancel?.();
+  };
+  progress.set(id, {
+    update: (message, options) => handle.update(message, options),
+    close: () => {
+      handle.signal.removeEventListener("abort", onAbort);
+      handle.close();
+    },
+  });
+  handle.signal.addEventListener("abort", onAbort, { once: true });
+  return id;
+}
+
+/** Maximum number of concurrent inbound `rpc` or `notify` frames per sandbox. */
+export const SANDBOX_MAX_CONCURRENT_REQUESTS = 64;
+
+/** Minimal envelope inspected by the sandbox inbound frame dispatcher. */
+export interface SandboxInboundEnvelope {
+  readonly id?: unknown;
+  readonly type?: string;
+  readonly method?: string;
+}
+
+/** Hooks driving bounded concurrent inbound dispatch for one sandbox port. */
+export interface SandboxMessageDispatcherOptions<TMessage extends SandboxInboundEnvelope> {
+  /** Upper bound on simultaneously in-flight `rpc` and `notify` frames. */
+  readonly maxConcurrentRequests?: number;
+  /** Returns true once the sandbox has been disposed. */
+  isDisposed(): boolean;
+  /** Runs the message handler for one accepted frame. */
+  handleMessage(message: TMessage): Promise<void> | void;
+  /** Rejects an inbound `rpc` or `notify` frame when the concurrency limit is full. */
+  rejectBackpressure(message: TMessage, limit: number): void;
+  /** Reports an unexpected handler error while the sandbox is still live. */
+  reportFailure(error: unknown, action: string): void;
+}
+
+/** Bounded inbound frame dispatcher for a sandbox `MessagePort`. */
+export interface SandboxMessageDispatcher<TMessage extends SandboxInboundEnvelope> {
+  /** Accept one port frame, enforcing disposal and inbound request backpressure. */
+  receive(message: TMessage): void;
+  /** Current number of active inbound `rpc`/`notify` frames. */
+  inFlight(): number;
+}
+
+/**
+ * Create a bounded concurrent dispatcher for inbound sandbox port frames.
+ *
+ * Reply and control frames (`loaded`, `*-result`, `cell-*`, `failure`,
+ * `dispose-handle`) bypass the request cap so nested host-to-sandbox callbacks
+ * can settle while blocking host dialogs are open. Inbound `rpc` and `notify`
+ * frames share a fixed concurrency ceiling and fail fast once full.
+ */
+export function createSandboxMessageDispatcher<TMessage extends SandboxInboundEnvelope>(
+  options: SandboxMessageDispatcherOptions<TMessage>,
+): SandboxMessageDispatcher<TMessage> {
+  const limit = Math.max(1, options.maxConcurrentRequests ?? SANDBOX_MAX_CONCURRENT_REQUESTS);
+  let activeRequests = 0;
+
+  return {
+    receive(message) {
+      if (options.isDisposed()) {
+        return;
+      }
+      const isInboundRequest =
+        message !== null &&
+        typeof message === "object" &&
+        (message.type === "rpc" || message.type === "notify");
+      if (isInboundRequest) {
+        if (activeRequests >= limit) {
+          options.rejectBackpressure(message, limit);
+          return;
+        }
+        activeRequests += 1;
+        void Promise.resolve()
+          .then(() => (options.isDisposed() ? undefined : options.handleMessage(message)))
+          .catch((error) => {
+            if (!options.isDisposed()) {
+              options.reportFailure(error, "sandbox.message");
+            }
+          })
+          .finally(() => {
+            activeRequests -= 1;
+          });
+        return;
+      }
+      void Promise.resolve()
+        .then(() => (options.isDisposed() ? undefined : options.handleMessage(message)))
+        .catch((error) => {
+          if (!options.isDisposed()) {
+            options.reportFailure(error, "sandbox.message");
+          }
+        });
+    },
+    inFlight() {
+      return activeRequests;
+    },
+  };
+}

@@ -770,12 +770,23 @@ export class ExtensionRuntime {
     }
     if (record.failures.count >= FAILURE_LIMIT && record.status === "enabled") {
       record.error = `Extension failure budget exceeded: ${action}`;
-      this.persistState(record, false);
-      queueMicrotask(() => {
-        if (this.records.get(id) === record && record.status === "enabled") {
-          this.forceDisable(record, record.error ?? "Extension failure budget exceeded");
-        }
-      });
+      if (record.verifiedBuiltin) {
+        console.error(
+          "[redux.extensions] verified built-in exceeded failure budget; keeping enabled",
+          {
+            id: record.manifest.id,
+            action,
+            failures: record.failures.count,
+          },
+        );
+      } else {
+        this.persistState(record, false);
+        queueMicrotask(() => {
+          if (this.records.get(id) === record && record.status === "enabled") {
+            this.forceDisable(record, record.error ?? "Extension failure budget exceeded");
+          }
+        });
+      }
     }
     this.publish();
   }
@@ -808,8 +819,13 @@ export class ExtensionRuntime {
     this.recordFailure(record.manifest.id, error, action);
   }
 
-  /** Stop a failing record, its dependents, and persist the failure reason. */
+  /** Stop a failing non-builtin record, its non-builtin dependents, and persist the failure reason. */
   private forceDisable(record: ExtensionRecord, reason: string): void {
+    if (record.verifiedBuiltin) {
+      record.error = reason;
+      this.publish();
+      return;
+    }
     const dependents = this.teardownOrder(this.dependentsOf(record.manifest.id));
     try {
       if (record.scope) {
@@ -823,7 +839,7 @@ export class ExtensionRuntime {
     record.error = reason;
     this.persistState(record, false);
     for (const dependent of dependents) {
-      if (dependent.status !== "enabled") {
+      if (dependent.verifiedBuiltin || dependent.status !== "enabled") {
         continue;
       }
       let dependentReason = `Dependency ${record.manifest.id} was stopped: ${reason}`;
