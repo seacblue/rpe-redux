@@ -5,6 +5,7 @@
 import type { ReduxApi } from "../api/index.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
 import type { ExtensionScriptDefinition, ScriptUiContext } from "./scripts.ts";
+import type { ScriptTriggerDefinition } from "./scriptTriggers.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
@@ -50,30 +51,8 @@ export interface ExtensionProvenance {
   author?: string;
 }
 
-/** Trigger sources that can invoke a declarative or extension script. */
-export type ScriptTriggerKind = "manual" | "shortcut" | "command" | "key" | "event" | "hook";
-
-/** Lifecycle phase reported on key/input triggers. */
-export type ScriptTriggerPhase = "down" | "up" | "repeat" | "submit" | "invoke";
-
-/** Optional trigger declaration attached to a script definition. */
-export interface ScriptTriggerDefinition {
-  readonly id?: string;
-  readonly kind: ScriptTriggerKind;
-  /** Optional shortcut or key binding pattern (e.g. `"Ctrl+Shift+S"` or `"KeyM"`). */
-  readonly key?: string;
-  /** Optional command, event, or hook identifier. */
-  readonly command?: string;
-  /** Optional trigger phase filter. */
-  readonly phase?: ScriptTriggerPhase;
-  /** Optional shortcut scope for keyboard/shortcut triggers. */
-  readonly scope?: ShortcutScope;
-  /** Whether this trigger is active; defaults to true. */
-  readonly enabled?: boolean;
-}
-
-/** Read-only runtime context describing how one script invocation was triggered. */
-export interface ScriptTriggerContext {
+/** Read-only normalized trigger fields exposed inside the declarative script compiler runtime. */
+export interface ScriptTriggerRuntimeContext {
   readonly kind: string;
   readonly text: string;
   readonly number: number;
@@ -92,7 +71,7 @@ export interface DeclarativeExtensionScript {
   defaultShortcuts?: readonly Shortcut[];
   /** Scope in which the recipe shortcut may run; defaults to `editor`. */
   shortcutScope?: ShortcutScope;
-  /** Optional trigger declarations for keyboard, command, or event invocation. */
+  /** Optional declarative gesture triggers; omitted by legacy scripts. */
   triggers?: readonly ScriptTriggerDefinition[];
   parameters?: ExtensionParameterSchema;
   steps: readonly ExtensionScriptStep[];

@@ -1025,7 +1025,7 @@ test("scriptRegistry preserves optional triggers and remains 100% backward compa
         {
           id: "triggered-split",
           label: "Triggered Split",
-          triggers: [{ id: "cmd", kind: "command", command: "split", phase: "submit" }],
+          triggers: [{ kind: "modifier-sequence", modifier: "CTRL", inputKind: "digits" }],
           steps: [
             {
               op: "forEach",
@@ -1055,7 +1055,8 @@ test("scriptRegistry preserves optional triggers and remains 100% backward compa
     assert.equal(legacyEntry.triggers, undefined);
     assert.ok(triggerEntry);
     assert.equal(triggerEntry.triggers?.length, 1);
-    assert.equal(triggerEntry.triggers?.[0].command, "split");
+    assert.equal(triggerEntry.triggers?.[0].kind, "modifier-sequence");
+    assert.equal(triggerEntry.triggers?.[0].modifier, "CTRL");
 
     // Run legacy script without trigger options
     session.selection = new Set([0]);

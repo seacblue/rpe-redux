@@ -28,6 +28,7 @@ import {
   registerExtensionCapabilities,
 } from "../../core/extensions/extensionApi.ts";
 import { grantScriptDefaultShortcuts } from "../../core/extensions/extensionRuntimeSupport.ts";
+import { normalizeScriptTriggers } from "../../core/extensions/scriptTriggers.ts";
 import { projectExtensionEventPayload } from "../../core/extensions/capabilityGate.ts";
 import {
   requireExtensionCapability,
@@ -1494,7 +1495,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   };
 
   /** Asks the sandbox to run one registered script and awaits its result. */
-  const runScript = async (runId: number, params: unknown): Promise<void> => {
+  const runScript = async (runId: number, params: unknown, trigger?: unknown): Promise<void> => {
     const requestId = nextId++;
     const result = await new Promise<{ ok?: boolean; error?: string }>((resolve, reject) => {
       pending.set(requestId, { resolve: resolve as (value: unknown) => void, reject });
@@ -1503,6 +1504,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         runId,
         requestId,
         params: cloneForSandbox(params),
+        ...(trigger === undefined ? {} : { trigger: cloneForSandbox(trigger) }),
       });
     });
     if (!result || result.ok !== true) {
@@ -2372,6 +2374,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           description?: unknown;
           icon?: unknown;
           defaultShortcuts?: unknown;
+          triggers?: unknown;
           parameters?: unknown;
           steps?: unknown;
           runId?: unknown;
@@ -2388,6 +2391,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           defaultShortcuts,
           granted,
         );
+        const triggers = normalizeScriptTriggers(metadata.triggers);
         const definition: ExtensionScriptDefinition = {
           id: metadata.id,
           label: metadata.label as string,
@@ -2396,6 +2400,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
             : { description: metadata.description as string }),
           ...(typeof metadata.icon === "string" ? { icon: metadata.icon } : {}),
           ...(allowedShortcuts ? { defaultShortcuts: allowedShortcuts } : {}),
+          ...(triggers.length > 0 ? { triggers } : {}),
           ...(metadata.parameters
             ? { parameters: metadata.parameters as ExtensionParameterSchema }
             : {}),
@@ -2405,7 +2410,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           ...(typeof metadata.runId === "number"
             ? {
                 run: async (scriptContext) => {
-                  await runScript(metadata.runId as number, scriptContext.params);
+                  await runScript(
+                    metadata.runId as number,
+                    scriptContext.params,
+                    scriptContext.trigger,
+                  );
                 },
               }
             : {}),

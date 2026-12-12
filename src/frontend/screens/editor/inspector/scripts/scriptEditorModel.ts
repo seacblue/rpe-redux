@@ -1,10 +1,12 @@
 /** Pure AST list operations shared by the script editor and its regression tests. */
 /* eslint-disable max-lines -- placement and connector routing share one canvas geometry contract. */
 export {
+  deduplicateStepBindings,
   insertStepAtTarget,
   insertionTargetAfter,
   insertionTargetsForStep,
 } from "./scriptStepTreeModel.ts";
+import type { DropAnchor } from "./scriptEditorTypes.ts";
 
 /** A location inside one of the public control-flow child lists. */
 export type ScriptStepPathPart = {
@@ -22,11 +24,14 @@ export type InsertionTarget = {
   readonly index: number;
 };
 
-/** Return whether a pointer started inside the visible surface of this step. */
+/** Return whether a pointer started inside the visible draggable surface of this step. */
 export function isStepSurfacePointerTarget(
   target: Pick<Element, "closest"> | null,
   currentTarget: Element,
 ): boolean {
+  if (target?.closest("[data-script-non-draggable='true']")) {
+    return false;
+  }
   const surface = target?.closest(".redux-script-step-surface");
   return surface?.closest("[data-script-step-id]") === currentTarget;
 }
@@ -143,50 +148,82 @@ function routedLaneControl(
   }
   return { x: point.x + (terminal ? -offset : offset), y: point.y };
 }
-/** Return the shortest smooth endpoints: source exits right, target uses any edge. */
+/** Return the outward unit normal vector for one rectangle edge. */
+function sideNormal(side: ConnectorSide): ConnectorPoint {
+  switch (side) {
+    case "right":
+      return { x: 1, y: 0 };
+    case "left":
+      return { x: -1, y: 0 };
+    case "bottom":
+      return { x: 0, y: 1 };
+    case "top":
+      return { x: 0, y: -1 };
+  }
+}
+
+/** Return true when two connector sides are directly opposing faces. */
+function areOppositeSides(first: ConnectorSide, second: ConnectorSide): boolean {
+  return (
+    (first === "right" && second === "left") ||
+    (first === "left" && second === "right") ||
+    (first === "bottom" && second === "top") ||
+    (first === "top" && second === "bottom")
+  );
+}
+
+/** Return the shortest non-folding endpoints across all four sides of source and target. */
 export function connectorEndpoints(
   source: ClientRectLike,
   target: ClientRectLike,
   obstacles: readonly ClientRectLike[] = [],
 ): ConnectorEndpointSelection {
-  // The step is the stable source of this relationship. Always leave its
-  // right midpoint; obstacles are handled by the routed path below instead
-  // of changing the source edge and making the connector jump across the step.
-  const sourceSide: ConnectorSide = "right";
-  const targetSides: readonly ConnectorSide[] = ["left", "right", "bottom", "top"];
-  const candidates = targetSides.map((targetSide) => ({
-    start: attachmentPoint(source, sourceSide),
-    end: attachmentPoint(target, targetSide),
-    startSide: sourceSide,
-    endSide: targetSide,
-  }));
-  const chosen = candidates.reduce((best, candidate) => {
-    const candidateLength = connectorCurvesLength([
-      connectorControlPoints(
-        candidate.start,
-        candidate.end,
-        CONNECTOR_HANDLE_MAX,
-        candidate.startSide,
-        candidate.endSide,
-      ),
-    ]);
-    const bestLength = connectorCurvesLength([
-      connectorControlPoints(
-        best.start,
-        best.end,
-        CONNECTOR_HANDLE_MAX,
-        best.startSide,
-        best.endSide,
-      ),
-    ]);
-    if (Math.abs(candidateLength - bestLength) > 0.5) {
-      return candidateLength < bestLength ? candidate : best;
+  void obstacles;
+  const sourceSides: readonly ConnectorSide[] = ["right", "left", "bottom", "top"];
+  const targetSides: readonly ConnectorSide[] = ["left", "right", "top", "bottom"];
+  let bestCandidate: ConnectorEndpointSelection | null = null;
+  let bestPenalty = Number.POSITIVE_INFINITY;
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (let sourceIndex = 0; sourceIndex < sourceSides.length; sourceIndex += 1) {
+    const startSide = sourceSides[sourceIndex];
+    const start = attachmentPoint(source, startSide);
+    const startNormal = sideNormal(startSide);
+    for (let targetIndex = 0; targetIndex < targetSides.length; targetIndex += 1) {
+      const endSide = targetSides[targetIndex];
+      const end = attachmentPoint(target, endSide);
+      const endNormal = sideNormal(endSide);
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const startDot = dx * startNormal.x + dy * startNormal.y;
+      const endDot = -dx * endNormal.x - dy * endNormal.y;
+      const penalty = (startDot < -4 ? 1 : 0) + (endDot < -4 ? 1 : 0);
+      const opposingBonus =
+        penalty === 0 && areOppositeSides(startSide, endSide) && startDot >= 0 && endDot >= 0
+          ? 24
+          : 0;
+      const score = Math.hypot(dx, dy) - opposingBonus;
+      const rank = sourceIndex * targetSides.length + targetIndex;
+      const better =
+        penalty < bestPenalty ||
+        (penalty === bestPenalty &&
+          (Math.abs(score - bestScore) > 0.5 ? score < bestScore : rank < bestRank));
+      if (better) {
+        bestCandidate = { start, end, startSide, endSide };
+        bestPenalty = penalty;
+        bestScore = score;
+        bestRank = rank;
+      }
     }
-    return targetSides.indexOf(candidate.endSide) < targetSides.indexOf(best.endSide)
-      ? candidate
-      : best;
-  });
-  return chosen;
+  }
+  return (
+    bestCandidate ?? {
+      start: attachmentPoint(source, "right"),
+      end: attachmentPoint(target, "left"),
+      startSide: "right",
+      endSide: "left",
+    }
+  );
 }
 
 /** Rebuild endpoint coordinates while preserving a previously chosen topology. */
@@ -224,6 +261,21 @@ function connectorControlPoints(
       ? controlBeforePoint(end, endSide, endOffset)
       : { x: end.x - startDirection * endOffset, y: end.y };
     return [start, { x: start.x + startDirection * startOffset, y: start.y }, endControl, end];
+  }
+  if (startSide === "top" || startSide === "bottom") {
+    const startDirection = startSide === "bottom" ? 1 : -1;
+    const startOffset = Math.max(
+      CONNECTOR_HANDLE_MIN,
+      Math.min(Math.abs(end.y - start.y) * 0.5, bend),
+    );
+    const endOffset = Math.max(
+      CONNECTOR_HANDLE_MIN,
+      Math.min(Math.hypot(end.x - start.x, end.y - start.y) * 0.5, bend),
+    );
+    const endControl = endSide
+      ? controlBeforePoint(end, endSide, endOffset)
+      : { x: end.x, y: end.y - startDirection * endOffset };
+    return [start, { x: start.x, y: start.y + startDirection * startOffset }, endControl, end];
   }
   if (Math.abs(end.y - start.y) > Math.abs(end.x - start.x)) {
     const controlOffset = Math.max(
@@ -694,6 +746,8 @@ export type DropSlotGeometry = {
   readonly empty: boolean;
   /** True when this slot is the explicit end boundary of a traversal body. */
   readonly end?: boolean;
+  /** Stable step-ID anchor used to resolve drops without preview index drift. */
+  readonly anchor?: DropAnchor;
 };
 
 function pathContains(outer: ScriptStepPath, inner: ScriptStepPath): boolean {
@@ -705,26 +759,39 @@ function pathContains(outer: ScriptStepPath, inner: ScriptStepPath): boolean {
   );
 }
 
-/** Pick the stable insertion slot under a pointer, including empty bodies. */
+/** Pick the stable insertion slot under a pointer, including empty and end loop bodies. */
 export function chooseDropSlotGeometry(
   slots: readonly DropSlotGeometry[],
   clientX: number,
   clientY: number,
   sourcePath: ScriptStepPath,
+  excludedOwnerIds?: ReadonlySet<string>,
 ): DropSlotGeometry | null {
   const sourceListDepth = Math.max(0, sourcePath.length - 1);
+  const horizontalLeftTolerance = 12;
+  const horizontalRightTolerance = 48;
   const candidates = slots
     .filter((slot) => {
       if (pathContains(sourcePath, slot.pathPrefix)) {
         return false;
       }
-      const horizontal = clientX >= slot.rect.left && clientX <= slot.rect.left + slot.rect.width;
-      let verticalPadding = 18;
-      if (slot.end) {
-        verticalPadding = 0;
-      } else if (slot.rect.height > 0) {
-        verticalPadding = Math.max(8, Math.min(20, slot.rect.height / 2));
+      if (
+        excludedOwnerIds &&
+        slot.anchor?.listOwnerId !== undefined &&
+        slot.anchor.listOwnerId !== null &&
+        excludedOwnerIds.has(slot.anchor.listOwnerId)
+      ) {
+        return false;
       }
+      const horizontal =
+        clientX >= slot.rect.left - horizontalLeftTolerance &&
+        clientX <= slot.rect.left + slot.rect.width + horizontalRightTolerance;
+      const verticalPadding =
+        slot.empty || slot.rect.height === 0
+          ? 18
+          : slot.end
+            ? Math.max(4, Math.min(8, slot.rect.height / 4))
+            : Math.max(8, Math.min(20, slot.rect.height / 2));
       const vertical =
         clientY >= slot.rect.top - verticalPadding &&
         clientY <= slot.rect.top + slot.rect.height + verticalPadding;
@@ -788,11 +855,51 @@ export type CanvasTransform = CanvasPoint & {
   readonly scale: number;
 };
 
-/** Shared minimum scale that keeps the flow and its embedded cards readable. */
-export const SCRIPT_FLOW_SCALE_MIN = 0.65;
+/** Shared minimum scale that lets large scripts fit on screen while staying navigable. */
+export const SCRIPT_FLOW_SCALE_MIN = 0.35;
 
 /** Shared maximum scale for cursor-anchored flow zoom. */
 export const SCRIPT_FLOW_SCALE_MAX = 1.8;
+
+/** Clamp canvas pan so the flow graph cannot be dragged completely outside the viewport. */
+export function clampCanvasPan(
+  transform: CanvasTransform,
+  viewport: { readonly width: number; readonly height: number },
+  contentWorld?: ClientRectLike | null,
+): CanvasTransform {
+  const safeScale = Math.min(
+    SCRIPT_FLOW_SCALE_MAX,
+    Math.max(
+      SCRIPT_FLOW_SCALE_MIN,
+      Number.isFinite(transform.scale) && transform.scale > 0 ? transform.scale : 1,
+    ),
+  );
+  const safeX = Number.isFinite(transform.x) ? transform.x : 0;
+  const safeY = Number.isFinite(transform.y) ? transform.y : 0;
+  if (viewport.width <= 0 || viewport.height <= 0) {
+    return { x: safeX, y: safeY, scale: safeScale };
+  }
+  if (!contentWorld || contentWorld.width <= 0 || contentWorld.height <= 0) {
+    return {
+      scale: safeScale,
+      x: Math.min(viewport.width, Math.max(-viewport.width, safeX)),
+      y: Math.min(viewport.height, Math.max(-viewport.height, safeY)),
+    };
+  }
+  const marginX = Math.min(80, Math.max(24, viewport.width * 0.2));
+  const marginY = Math.min(80, Math.max(24, viewport.height * 0.2));
+  const contentLeft = Number.isFinite(contentWorld.left) ? contentWorld.left : 0;
+  const contentTop = Number.isFinite(contentWorld.top) ? contentWorld.top : 0;
+  const minX = marginX - (contentLeft + contentWorld.width) * safeScale;
+  const maxX = viewport.width - marginX - contentLeft * safeScale;
+  const minY = marginY - (contentTop + contentWorld.height) * safeScale;
+  const maxY = viewport.height - marginY - contentTop * safeScale;
+  return {
+    scale: safeScale,
+    x: minX > maxX ? (minX + maxX) / 2 : Math.min(maxX, Math.max(minX, safeX)),
+    y: minY > maxY ? (minY + maxY) / 2 : Math.min(maxY, Math.max(minY, safeY)),
+  };
+}
 
 /** Normalize a wheel delta to pixels so mouse and trackpad events share one response. */
 export function normalizeCanvasWheelDelta(
@@ -941,13 +1048,25 @@ export function positionEditorOnCanvas(
   const preferredLeft = surface.left + preferred.x * safeScale;
   const preferredTop = surface.top + preferred.y * safeScale;
   type PlacementCandidate = ClientRectLike & { readonly sideRank: number };
+  // Limit obstacle-derived candidates to the nearest twelve obstacles so large
+  // scripts stay O(N) instead of generating O(N^2) candidate intersections.
+  const nearbyCandidateObstacles =
+    obstacleRects.length <= 12
+      ? obstacleRects
+      : [...obstacleRects]
+          .sort(
+            (a, b) =>
+              Math.hypot(a.left - node.left, a.top - node.top) -
+              Math.hypot(b.left - node.left, b.top - node.top),
+          )
+          .slice(0, 12);
   const candidates = [
     { left: preferredLeft, top: preferredTop, sideRank: 0 },
     { left: nodeRight + gap, top: node.top, sideRank: 0 },
     { left: node.left - cardWidthPx - gap, top: node.top, sideRank: 1 },
     { left: node.left, top: nodeBottom + gap, sideRank: 2 },
     { left: node.left, top: node.top - cardHeightPx - gap, sideRank: 3 },
-    ...obstacleRects.flatMap((obstacle) => [
+    ...nearbyCandidateObstacles.flatMap((obstacle) => [
       { left: obstacle.left + obstacle.width + gap, top: obstacle.top, sideRank: 0 },
       { left: obstacle.left - cardWidthPx - gap, top: obstacle.top, sideRank: 1 },
       { left: obstacle.left, top: obstacle.top + obstacle.height + gap, sideRank: 2 },
@@ -994,9 +1113,6 @@ export function positionEditorOnCanvas(
       (total, obstacle) => total + overlapArea(candidate, expandedByClearance(obstacle)),
       0,
     );
-    // Only steps in the card's clearance corridor participate in connector
-    // scoring. Candidates on the preferred side can still win when a route can
-    // be drawn around a nearby step.
     const nearbyConnectorObstacles = obstacleRects.filter((obstacle) =>
       intersects(candidate, expandedByClearance(obstacle)),
     );
@@ -1004,9 +1120,6 @@ export function positionEditorOnCanvas(
       node,
       ...nearbyConnectorObstacles,
     ]);
-    // Actual card overlap is a hard boundary. Side preference comes next so a
-    // valid right-hand lane is not sent below the graph merely because its
-    // clearance corridor is close to another step.
     return {
       cardOverlap,
       sideRank: candidate.sideRank,
@@ -1015,9 +1128,12 @@ export function positionEditorOnCanvas(
       preferredDistance: preferredDistance(candidate),
     };
   };
-  const chosen = candidates.reduce((best, candidate) => {
+  let chosen = candidates[0];
+  let bestMetrics = candidateScore(chosen);
+  for (let index = 1; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
     const candidateMetrics = candidateScore(candidate);
-    const bestMetrics = candidateScore(best);
+    let candidateWins = false;
     for (const key of [
       "cardOverlap",
       "sideRank",
@@ -1026,17 +1142,139 @@ export function positionEditorOnCanvas(
       "preferredDistance",
     ] as const) {
       if (candidateMetrics[key] !== bestMetrics[key]) {
-        return candidateMetrics[key] < bestMetrics[key] ? candidate : best;
+        candidateWins = candidateMetrics[key] < bestMetrics[key];
+        break;
       }
     }
-    return best;
-  });
+    if (candidateWins) {
+      chosen = candidate;
+      bestMetrics = candidateMetrics;
+    }
+  }
   const point = clientRectToCanvasPoint(
     { left: chosen.left, top: chosen.top, width: 0, height: 0 },
     surface,
     safeScale,
   );
   return { ...point, detached: false };
+}
+
+/** Clamp a screen-space editor card position inside the canvas viewport bounds. */
+export function clampEditorViewportPosition(
+  position: EmbeddedEditorPosition,
+  viewport: { readonly width: number; readonly height: number },
+  cardWidth: number,
+  cardHeight: number,
+  margin = 8,
+): EmbeddedEditorPosition {
+  const safeMargin = Math.max(0, margin);
+  const clampedWidth = Math.min(
+    Math.max(1, cardWidth),
+    Math.max(1, viewport.width - safeMargin * 2),
+  );
+  const clampedHeight = Math.min(
+    Math.max(1, cardHeight),
+    Math.max(1, viewport.height - safeMargin * 2),
+  );
+  const maxX = Math.max(safeMargin, viewport.width - clampedWidth - safeMargin);
+  const maxY = Math.max(safeMargin, viewport.height - clampedHeight - safeMargin);
+  return {
+    x: Math.min(maxX, Math.max(safeMargin, Number.isFinite(position.x) ? position.x : safeMargin)),
+    y: Math.min(maxY, Math.max(safeMargin, Number.isFinite(position.y) ? position.y : safeMargin)),
+    detached: position.detached,
+  };
+}
+
+/** Place the unscaled step editor card in viewport screen space without clipping its footer. */
+export function positionEditorInViewport(
+  nodeRect: ClientRectLike,
+  viewportRect: ClientRectLike,
+  cardWidth: number,
+  cardHeight: number,
+  obstacleRects: readonly ClientRectLike[] = [],
+  margin = 8,
+): EmbeddedEditorPosition {
+  const safeMargin = Math.max(0, margin);
+  const effectiveWidth = Math.min(
+    Math.max(1, cardWidth),
+    Math.max(1, viewportRect.width - safeMargin * 2),
+  );
+  const effectiveHeight = Math.min(
+    Math.max(1, cardHeight),
+    Math.max(1, viewportRect.height - safeMargin * 2),
+  );
+  const gap = SCRIPT_FLOATING_WINDOW_GAP;
+  const nodeRel: ClientRectLike = {
+    left: nodeRect.left - viewportRect.left,
+    top: nodeRect.top - viewportRect.top,
+    width: nodeRect.width,
+    height: nodeRect.height,
+  };
+  const obstaclesRel: readonly ClientRectLike[] = obstacleRects.map((rect) => ({
+    left: rect.left - viewportRect.left,
+    top: rect.top - viewportRect.top,
+    width: rect.width,
+    height: rect.height,
+  }));
+  const clampPoint = (x: number, y: number) =>
+    clampEditorViewportPosition(
+      { x, y, detached: false },
+      { width: viewportRect.width, height: viewportRect.height },
+      effectiveWidth,
+      effectiveHeight,
+      safeMargin,
+    );
+  const rawCandidates = [
+    { ...clampPoint(nodeRel.left + nodeRel.width + gap, nodeRel.top), sideRank: 0 },
+    { ...clampPoint(nodeRel.left - effectiveWidth - gap, nodeRel.top), sideRank: 1 },
+    { ...clampPoint(nodeRel.left, nodeRel.top + nodeRel.height + gap), sideRank: 2 },
+    { ...clampPoint(nodeRel.left, nodeRel.top - effectiveHeight - gap), sideRank: 3 },
+  ];
+  const overlapArea = (candidate: ClientRectLike, obstacle: ClientRectLike): number => {
+    const width =
+      Math.min(candidate.left + candidate.width, obstacle.left + obstacle.width) -
+      Math.max(candidate.left, obstacle.left);
+    const height =
+      Math.min(candidate.top + candidate.height, obstacle.top + obstacle.height) -
+      Math.max(candidate.top, obstacle.top);
+    return width > 0 && height > 0 ? width * height : 0;
+  };
+  let best = rawCandidates[0];
+  let bestNodeOverlap = Number.POSITIVE_INFINITY;
+  let bestObstacleOverlap = Number.POSITIVE_INFINITY;
+  let bestSideRank = Number.POSITIVE_INFINITY;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of rawCandidates) {
+    const rect: ClientRectLike = {
+      left: candidate.x,
+      top: candidate.y,
+      width: effectiveWidth,
+      height: effectiveHeight,
+    };
+    const nodeOverlap = overlapArea(rect, nodeRel);
+    const obstacleOverlap = obstaclesRel.reduce(
+      (sum, obstacle) => sum + overlapArea(rect, obstacle),
+      0,
+    );
+    const distance =
+      Math.abs(rect.left + rect.width / 2 - (nodeRel.left + nodeRel.width / 2)) +
+      Math.abs(rect.top + rect.height / 2 - (nodeRel.top + nodeRel.height / 2));
+    const better =
+      nodeOverlap < bestNodeOverlap ||
+      (nodeOverlap === bestNodeOverlap &&
+        (obstacleOverlap < bestObstacleOverlap ||
+          (obstacleOverlap === bestObstacleOverlap &&
+            (candidate.sideRank < bestSideRank ||
+              (candidate.sideRank === bestSideRank && distance < bestDistance)))));
+    if (better) {
+      best = candidate;
+      bestNodeOverlap = nodeOverlap;
+      bestObstacleOverlap = obstacleOverlap;
+      bestSideRank = candidate.sideRank;
+      bestDistance = distance;
+    }
+  }
+  return { x: best.x, y: best.y, detached: false };
 }
 
 /** Build the ordinary connector with the same cubic geometry used by routed paths. */
@@ -1083,20 +1321,15 @@ export function editorConnectorPathWithRoute(
   endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
   preferredRoute?: ConnectorRoute,
 ): { readonly path: string; readonly route: ConnectorRoute } {
-  // Keep the embedded-editor connector deliberately simple: one smooth cubic
-  // is predictable while the card moves and avoids per-frame obstacle routing.
   const directRoute: ConnectorRoute = { kind: "direct" };
   const directCurves: readonly ConnectorCurve[] = [
     connectorControlPoints(start, end, bend, endpointSides?.startSide, endpointSides?.endSide),
   ];
-  if (mode === "direct" || mode === "avoid-obstacles") {
+  if (mode === "direct" || obstacles.length === 0) {
     return { path: connectorCurvesPath(directCurves), route: directRoute };
   }
 
-  const routeObstacles = mode === "direct" ? [] : obstacles;
-  if (mode === "direct") {
-    return { path: connectorCurvesPath(directCurves), route: directRoute };
-  }
+  const routeObstacles = obstacles;
   const routeIsClear = (route: ConnectorRoute): boolean => {
     if (route.kind === "direct") {
       return !connectorCurvesHitObstacles(
@@ -1304,15 +1537,18 @@ export function editorConnectorPathWithRoute(
   };
 }
 
-/** Build a compact rounded connector that routes around visible Step rectangles. */
+/** Build a compact rounded connector honoring chosen endpoint sides and optional obstacles. */
 export function editorConnectorPath(
   start: CanvasPoint,
   end: CanvasPoint,
   bend = CONNECTOR_HANDLE_MAX,
-  _obstacles: readonly CanvasRect[] = [],
-  _mode: ConnectorPathMode = "direct",
-  _endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
+  obstacles: readonly CanvasRect[] = [],
+  mode: ConnectorPathMode = "direct",
+  endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
 ): string {
+  if (endpointSides || (mode === "avoid-obstacles" && obstacles.length > 0)) {
+    return editorConnectorPathWithRoute(start, end, bend, obstacles, mode, endpointSides).path;
+  }
   const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
   return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
 }

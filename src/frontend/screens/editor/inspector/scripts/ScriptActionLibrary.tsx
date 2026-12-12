@@ -1,9 +1,15 @@
-/** Lists the actions available at the current insertion point. */
-import type { PointerEvent as ReactPointerEvent } from "react";
+/**
+ * Lists the actions available at the current insertion point, with search
+ * filtering and optional branch/body insertion-target selection.
+ */
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
+import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import type { InsertionTarget } from "./scriptEditorModel.ts";
 
 const OBJECT_CREATE_ACTIONS = new Set(["create-event", "create-note", "create-line"]);
 const OBJECT_UPDATE_ACTIONS = new Set([
@@ -11,6 +17,7 @@ const OBJECT_UPDATE_ACTIONS = new Set([
   "update-event",
   "update-line",
   "edit-metadata",
+  "assign-field",
 ]);
 const OBJECT_DELETE_ACTIONS = new Set(["delete-notes", "delete-events", "delete-lines"]);
 const OBJECT_ACTIONS = new Set([
@@ -38,7 +45,7 @@ function actionGroup(id: string): (typeof ACTION_GROUPS)[number] {
   if (OBJECT_DELETE_ACTIONS.has(id)) {
     return "objects-delete";
   }
-  if (["if", "repeat", "forEach", "while-loop"].includes(id)) {
+  if (["if", "repeat", "forEach", "for-loop", "while-loop"].includes(id)) {
     return "flow";
   }
   if (["define-variable", "set-variable"].includes(id)) {
@@ -47,17 +54,46 @@ function actionGroup(id: string): (typeof ACTION_GROUPS)[number] {
   return "control";
 }
 
-/** Lists and inserts API-backed script nodes and the existing control building blocks. */
+/** Build a stable select-option key for one insertion target. */
+function insertionTargetKey(target: InsertionTarget): string {
+  return `${target.listOwner ?? "root"}:${target.branch}:${target.index}`;
+}
+
+/** Resolve the localized label for one insertion target branch. */
+function insertionTargetLabel(
+  target: InsertionTarget,
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  if (target.branch === "then") {
+    return t("workspace.scripts.studio.thenBranch");
+  }
+  if (target.branch === "else") {
+    return t("workspace.scripts.studio.elseBranch");
+  }
+  if (target.branch === "steps") {
+    return t("workspace.scripts.studio.body");
+  }
+  return t("workspace.scripts.studio.insert.after");
+}
+
+/** Lists and inserts API-backed script nodes and control building blocks. */
 export function ScriptActionLibrary({
   busy,
+  targets,
+  selectedTarget,
+  onTargetChange,
   choose,
   startDrag,
 }: {
   busy: boolean;
+  targets?: readonly InsertionTarget[];
+  selectedTarget?: InsertionTarget;
+  onTargetChange?: (target: InsertionTarget) => void;
   choose(step: ExtensionScriptStep): void;
   startDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t, tRaw } = useTranslation();
+  const [query, setQuery] = useState("");
   const entries = [
     {
       id: "define-list",
@@ -77,7 +113,12 @@ export function ScriptActionLibrary({
         if (step.op === "if") {
           return { ...step, then: [], else: [] };
         }
-        if (step.op === "repeat" || step.op === "forEach" || step.op === "for") {
+        if (
+          step.op === "repeat" ||
+          step.op === "forEach" ||
+          step.op === "for" ||
+          step.op === "while"
+        ) {
           if (OBJECT_ACTIONS.has(item.id)) {
             return step;
           }
@@ -87,14 +128,65 @@ export function ScriptActionLibrary({
       },
     })),
   ];
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const visibleEntries = normalizedQuery
+    ? entries.filter((item) => {
+        const label = tRaw(item.labelKey).toLocaleLowerCase();
+        return (
+          label.includes(normalizedQuery) || item.id.toLocaleLowerCase().includes(normalizedQuery)
+        );
+      })
+    : entries;
+  const activeTargetValue =
+    selectedTarget !== undefined
+      ? insertionTargetKey(selectedTarget)
+      : targets?.[0]
+        ? insertionTargetKey(targets[0])
+        : "";
+
   return (
     <section
       className="redux-script-action-library"
       aria-label={t("workspace.scripts.studio.library.actions")}
     >
+      <div className="redux-script-action-search">
+        <SearchField
+          value={query}
+          onChange={setQuery}
+          label={t("workspace.scripts.studio.library.searchActions")}
+          placeholder={t("workspace.scripts.studio.library.searchActions")}
+        />
+      </div>
+      {targets && targets.length > 1 && onTargetChange && (
+        <label className="redux-script-action-target">
+          <span>{t("workspace.scripts.studio.insertTarget")}</span>
+          <Select
+            value={activeTargetValue}
+            disabled={busy}
+            aria-label={t("workspace.scripts.studio.insert.choose")}
+            onChange={(event) => {
+              const next = targets.find(
+                (target) => insertionTargetKey(target) === event.currentTarget.value,
+              );
+              if (next) {
+                onTargetChange(next);
+              }
+            }}
+          >
+            {targets.map((target) => {
+              const key = insertionTargetKey(target);
+              return (
+                <option key={key} value={key}>
+                  {insertionTargetLabel(target, t)}
+                </option>
+              );
+            })}
+          </Select>
+        </label>
+      )}
       <div className="redux-script-library-scroll">
         {ACTION_GROUPS.map((group) => {
-          const items = entries.filter((item) => item.group === group);
+          const items = visibleEntries.filter((item) => item.group === group);
           return (
             items.length > 0 && (
               <section
@@ -125,7 +217,11 @@ export function ScriptActionLibrary({
             )
           );
         })}
-        {entries.length === 0 && <p>{t("workspace.scripts.studio.library.noActions")}</p>}
+        {visibleEntries.length === 0 && (
+          <p className="redux-script-action-empty">
+            {t("workspace.scripts.studio.library.noActions")}
+          </p>
+        )}
       </div>
     </section>
   );

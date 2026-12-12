@@ -2,7 +2,8 @@
  * Legacy runnable script and parameter-form presentation.
  *
  * The script workbench is the primary editor surface; these rules remain
- * isolated because they serve the older runnable-script panel.
+ * isolated because they serve the older runnable-script panel and parameter
+ * dialog controls.
  */
 
 .redux-script-list {
@@ -25,6 +26,23 @@
   display: grid;
   min-width: 0;
   gap: var(--space-3);
+}
+
+.redux-parameter-range-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-parameter-range-control > .redux-setting-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-parameter-range-input {
+  flex: none;
+  width: 5.5rem;
 }
 
 .redux-parameter-line-control {
@@ -54,6 +72,11 @@
 
 .redux-parameter-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.redux-parameter-actions-spacer {
+  flex: 1 1 auto;
 }

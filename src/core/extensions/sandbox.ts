@@ -34,6 +34,7 @@ import type {
 } from "./serviceRegistry.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
+import type { ScriptTriggerContext, ScriptTriggerDefinition } from "./scriptTriggers.ts";
 import type { ExpressionRegistration } from "./expressionRegistry.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
 import type {
@@ -556,6 +557,7 @@ export interface SandboxScriptContext {
   readonly params: Readonly<Record<string, unknown>>;
   readonly ui: SandboxUiContext;
   readonly assets: SandboxAssets;
+  readonly trigger?: ScriptTriggerContext;
 }
 
 /** A script contribution declared inside the sandbox. */
@@ -567,6 +569,8 @@ export interface SandboxScriptDefinition {
   readonly defaultShortcuts?: readonly Shortcut[];
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
+  /** Optional declarative gesture triggers; omitted by legacy scripts. */
+  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
   readonly steps?: readonly ExtensionScriptStep[];

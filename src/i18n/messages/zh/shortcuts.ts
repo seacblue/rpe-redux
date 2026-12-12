@@ -143,4 +143,6 @@ export default {
   "shortcuts.editor.clipboardJumpStart": "跳转到剪贴板起点",
   "shortcuts.editor.clipboardJumpEnd": "跳转到剪贴板终点",
   "shortcuts.editor.clearClipboard": "清空剪贴板",
+  "shortcuts.workspace.quickRunActiveScript": "快速运行正在编辑的脚本",
+  "shortcuts.bindShortcut": "绑定快捷键",
 } as const;

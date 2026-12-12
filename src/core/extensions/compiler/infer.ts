@@ -163,14 +163,50 @@ function literalType(
 ): Type {
   switch (expression.literalKind) {
     case "number":
+      if (typeof expression.value !== "number" || !Number.isFinite(expression.value)) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "number",
+            actual: String(expression.value),
+          }),
+        );
+        return ERROR_TYPE;
+      }
       return NUMBER;
     case "string":
       return STRING;
     case "boolean":
       return BOOLEAN;
     case "beat":
+      if (
+        !Array.isArray(expression.value) ||
+        expression.value.length !== 3 ||
+        !expression.value.every((entry) => typeof entry === "number" && Number.isFinite(entry)) ||
+        !Number.isInteger(expression.value[2]) ||
+        expression.value[2] <= 0
+      ) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "beat",
+            actual: JSON.stringify(expression.value),
+          }),
+        );
+        return ERROR_TYPE;
+      }
       return BEAT;
     case "numberList":
+      if (
+        !Array.isArray(expression.value) ||
+        expression.value.some((entry) => typeof entry !== "number" || !Number.isFinite(entry))
+      ) {
+        report(
+          diagnostic("type.mismatch", expression.range, path, {
+            expected: "array<number>",
+            actual: "array<invalid>",
+          }),
+        );
+        return ERROR_TYPE;
+      }
       return arrayOf(NUMBER);
     case "entityId":
       if (!expression.entity) {

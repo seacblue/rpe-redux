@@ -65,7 +65,8 @@ import { isRecord } from "../../utils/guards.ts";
 export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
 import { expressionRegistry } from "../expressionRegistry.ts";
-import type { ScriptTriggerContext } from "../extensionContract.ts";
+import type { ScriptTriggerRuntimeContext } from "../extensionContract.ts";
+import type { ScriptTriggerContext } from "../scriptTriggers.ts";
 import type { ExtensionText } from "../i18n.ts";
 import type { ParamValue } from "../scriptUi.ts";
 import { deterministicRandom, evaluateFormulaMath, isFormulaMath } from "../formulaMath.ts";
@@ -211,7 +212,7 @@ export interface RunProgramOptions {
   /** Execution strategy for async runners (`auto` prefers Worker isolation). */
   readonly executionMode?: "auto" | "worker" | "chunked";
   /** Optional trigger metadata describing how the script was invoked. */
-  readonly trigger?: Partial<ScriptTriggerContext>;
+  readonly trigger?: Partial<ScriptTriggerRuntimeContext> | ScriptTriggerContext;
   /** Called once for each notice, in order, after a commit or an unchanged plan. */
   readonly onNotice?: (message: ExtensionText) => void;
   /** Optional AI policy snapshot enforced inside sync, chunked, and worker runs. */
@@ -254,14 +255,14 @@ export interface ChartExecutionSnapshot {
   readonly limits: RuntimeLimits;
   readonly captureIntermediate: boolean;
   readonly seed: string;
-  readonly trigger: ScriptTriggerContext;
+  readonly trigger: ScriptTriggerRuntimeContext;
   readonly aiPolicy?: AiTransactionPolicySnapshot;
 }
 
 /** Normalize optional trigger input into a frozen read-only runtime trigger context. */
 export function normalizeScriptTriggerContext(
-  input?: Partial<ScriptTriggerContext>,
-): ScriptTriggerContext {
+  input?: Partial<ScriptTriggerRuntimeContext> | ScriptTriggerContext,
+): ScriptTriggerRuntimeContext {
   const kind = typeof input?.kind === "string" && input.kind.trim() ? input.kind.trim() : "manual";
   const text = typeof input?.text === "string" ? input.text : "";
   const tokens = Array.isArray(input?.tokens)
@@ -721,7 +722,7 @@ interface MachineState {
   readonly division: number;
   readonly readOnly: boolean;
   readonly seed: string;
-  readonly trigger: ScriptTriggerContext;
+  readonly trigger: ScriptTriggerRuntimeContext;
   selectionChanged: boolean;
   activeLineChanged: boolean;
   readonly frames: Map<string, unknown>[];

@@ -1,76 +1,137 @@
 /*
  * Script workbench layout.
  *
- * This module owns the inspector split, canvas viewport, and connector layer.
- * It contains no node styling or editor-form rules.
+ * This module owns the narrow script-list frame, the full-workspace secondary
+ * edit page shell (header, left action palette, central canvas stage), canvas
+ * viewport geometry, and the connector layer.
  */
 
-.redux-script-inspector-split,
-.redux-script-inspector-split > .inspector-page-split-top,
-.redux-script-inspector-split > .inspector-page-split-bottom,
-.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
-.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content,
-.redux-script-inspector-split .redux-script-workbench,
-.redux-script-inspector-split .redux-script-workbench-details,
-.redux-script-inspector-split .redux-script-workbench-preview,
-.redux-script-inspector-split .redux-script-workbench-editor-shell,
-.redux-script-inspector-split .redux-script-workbench-canvas-area,
-.redux-script-inspector-split .redux-script-workbench-canvas {
+.redux-script-workbench,
+.redux-script-workbench-browser,
+.redux-script-workbench-browser-list,
+.redux-script-workbench-browser-empty,
+.redux-script-secondary-page,
+.redux-script-secondary-body,
+.redux-script-secondary-palette,
+.redux-script-secondary-stage,
+.redux-script-workbench-details,
+.redux-script-workbench-preview,
+.redux-script-workbench-editor-shell,
+.redux-script-workbench-canvas-area,
+.redux-script-workbench-canvas {
   min-width: 0;
   min-height: 0;
 }
 
-/* The split owns the viewport rectangle; its children own their scrollable
- * regions. Keeping overflow off the faces prevents a second scrollbar from
- * changing the measured right edge during the surface morph. */
-.redux-script-inspector-split > .inspector-page-split-top,
-.redux-script-inspector-split > .inspector-page-split-bottom,
-.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
-.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content {
-  box-sizing: border-box;
+.redux-script-workbench {
+  width: 100%;
+  height: 100%;
   overflow: hidden;
 }
 
-.redux-script-inspector-split > .inspector-page-split-top > .inspector-page-content,
-.redux-script-inspector-split > .inspector-page-split-bottom > .inspector-page-content {
-  display: flex;
+.redux-script-workbench.is-compact-list > .redux-script-library-list {
   width: 100%;
   height: 100%;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-}
-
-/* The expanded inspector page adds a detail-column inset after editor styles
- * load. The workbench is an edge-to-edge canvas, so its two faces opt out of
- * that document-page inset explicitly. */
-.inspector[data-mode-surface="true"]
-  .redux-script-inspector-split
-  > .inspector-page-split-top
-  > .inspector-page-content,
-.inspector[data-mode-surface="true"]
-  .redux-script-inspector-split
-  > .inspector-page-split-bottom
-  > .inspector-page-content {
-  margin: 0;
-  padding: 0;
-}
-
-.redux-script-inspector-split .redux-script-workbench-list {
-  width: 100%;
   flex: 1 1 0;
+  box-sizing: border-box;
   overflow: hidden;
   padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
 }
 
-.redux-script-inspector-split .redux-script-workbench-detail-list {
+.redux-script-workbench-browser {
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
   overflow: hidden;
-  padding-inline-end: 0;
 }
 
-.redux-script-workbench-detail-list .redux-script-library-detail-heading {
-  position: static;
+.redux-script-workbench-browser-list {
+  display: flex;
+  flex: 0 0 clamp(17rem, 26%, 22rem);
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
+  border-inline-end: 1px solid var(--edge-divider);
+}
+
+.redux-script-workbench-browser-empty {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.redux-script-secondary-page {
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.redux-script-secondary-page:focus {
+  outline: none;
+}
+
+.redux-script-secondary-header {
+  position: relative;
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-height: calc(var(--control-height) + var(--space-3));
+  padding: var(--space-2) var(--space-4);
+  border-block-end: 1px solid var(--edge-divider);
+  background: var(--surface-raised);
+}
+
+.redux-script-secondary-header-main {
+  display: flex;
+  flex: 1 1 14rem;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.redux-script-secondary-header-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.redux-script-secondary-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.redux-script-secondary-palette {
+  display: flex;
+  flex: 0 0 clamp(15.5rem, 22%, 20rem);
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: var(--space-3);
+  border-inline-end: 1px solid var(--edge-divider);
+  background: color-mix(in srgb, var(--surface-sunken) 42%, transparent);
+}
+
+.redux-script-secondary-stage {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .redux-script-workbench-items.line-tree {
@@ -78,27 +139,22 @@
   max-height: none;
 }
 
-.redux-script-inspector-split .redux-script-workbench {
-  height: 100%;
-  overflow: hidden;
-}
-
-.redux-script-inspector-split .redux-script-workbench-details,
-.redux-script-inspector-split .redux-script-workbench-preview,
-.redux-script-inspector-split .redux-script-workbench-editor-shell,
-.redux-script-inspector-split .redux-script-workbench-canvas-area,
-.redux-script-inspector-split .redux-script-workbench-canvas {
+.redux-script-secondary-stage .redux-script-workbench-details,
+.redux-script-secondary-stage .redux-script-workbench-preview,
+.redux-script-secondary-stage .redux-script-workbench-editor-shell,
+.redux-script-secondary-stage .redux-script-workbench-canvas-area,
+.redux-script-secondary-stage .redux-script-workbench-canvas {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   overflow: hidden;
 }
 
-.redux-script-inspector-split .redux-script-workbench-canvas {
+.redux-script-secondary-stage .redux-script-workbench-canvas {
   position: relative;
 }
 
-.redux-script-inspector-split .redux-script-workbench-canvas > .redux-script-native-editor {
+.redux-script-secondary-stage .redux-script-workbench-canvas > .redux-script-native-editor {
   position: absolute;
   inset: 0;
 }
@@ -110,6 +166,10 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.redux-script-native-editor:focus {
+  outline: none;
 }
 
 .redux-script-flow-scroll {
@@ -126,6 +186,88 @@
 
 .redux-script-flow-scroll:active {
   cursor: grabbing;
+}
+
+.redux-script-flow-scroll.is-drag-over-outside {
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warning) 65%, transparent);
+}
+
+.redux-script-flow-editor-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-floating);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.redux-script-flow-editor-layer > .redux-script-editor-card {
+  max-width: calc(100% - var(--space-4));
+  max-height: calc(100% - var(--space-4));
+}
+
+.redux-script-drag-outside-hint {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: 50%;
+  z-index: var(--z-content-overlay);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--warning);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.redux-script-readonly-banner {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-2);
+  z-index: var(--z-content-overlay);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  line-height: var(--line-label);
+  pointer-events: none;
+}
+
+.redux-script-canvas-controls {
+  position: absolute;
+  inset-block-end: var(--space-3);
+  inset-inline-start: var(--space-3);
+  z-index: var(--z-content-overlay);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  box-shadow: var(--shadow-overlay-tooltip);
+}
+
+.redux-script-canvas-controls .redux-icon-button {
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+  border-radius: var(--radius-control);
+}
+
+.redux-script-canvas-zoom-readout {
+  min-width: 3.5rem;
+  height: var(--control-height-compact);
+  padding-inline: var(--space-1-5);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .redux-script-flow-canvas-surface {

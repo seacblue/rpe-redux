@@ -35,7 +35,7 @@ const disposePanel = registerInspectorPanel({
 const disposeWorkbenchPanel = registerInspectorPanel({
   id: "script-workbench",
   component: ScriptStudioPanel,
-  layout: "split",
+  layout: "custom",
   label: "workspace.scripts.studio.title",
   icon: "layout",
   editsChart: true,

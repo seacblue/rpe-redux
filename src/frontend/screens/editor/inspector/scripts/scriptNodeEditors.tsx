@@ -9,45 +9,91 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
 import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
-
+import { RUNTIME_LIMITS } from "../../../../../core/extensions/compiler/runtime.ts";
 import type {
   AssignStep,
   ExtensionScriptStep,
-  StepAssignmentValue,
   StepAssignableExpression,
+  StepAssignmentValue,
+  StepCondition,
   StepValueType,
 } from "../../../../../core/extensions/steps.ts";
+import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import type { ExpressionExpectedType } from "./scriptFormula.ts";
+import { AssignmentTargetEditor } from "./AssignmentTargetEditor.tsx";
 import {
   ExpressionEditor as ExpressionComposer,
   ExpressionEditorOwnerContext,
 } from "./ExpressionEditor.tsx";
-import { hasEmptyExpression } from "./scriptExpressionEditorModel.ts";
-import { type EmbeddedEditorPosition } from "./scriptEditorModel.ts";
-
-import type { BindingInfo, ExpressionPath } from "./scriptEditorTypes.ts";
+import { NumberListEditor } from "./NumberListEditor.tsx";
+import type { EmbeddedEditorPosition } from "./scriptEditorModel.ts";
 import {
-  isRecord,
+  assignmentFieldObject,
   assignmentTarget,
   assignmentVariable,
-  assignmentFieldObject,
   hasInvalidFieldReference,
+  isRecord,
 } from "./scriptEditorOperations.tsx";
-import { AssignmentTargetEditor } from "./AssignmentTargetEditor.tsx";
+import type {
+  BindingInfo,
+  EntityTargetCandidatesByEntity,
+  ExpressionPath,
+  StepValidationFeedback,
+  Variable,
+} from "./scriptEditorTypes.ts";
+import { hasEmptyExpression } from "./scriptExpressionEditorModel.ts";
 import { colorHex } from "./scriptFlowNodes.tsx";
 import { ConditionEditor, NoticeEditor } from "./scriptNodeEditorFields.tsx";
+import { ChartPrimitiveStepEditor, isChartPrimitiveStep } from "./scriptChartPrimitiveEditors.tsx";
 import { isObjectOperation, ObjectOperationEditor } from "./scriptObjectOperationEditor.tsx";
+
+/** Derive the active object family from enclosing loop bindings instead of hardcoding `note`. */
+function scopeVariable(bindings: readonly BindingInfo[]): Variable {
+  const latest = bindings.at(-1)?.object;
+  if (latest === "lines") {
+    return "line";
+  }
+  if (latest === "events") {
+    return "event";
+  }
+  return "note";
+}
+
+/** Convert a count-based `StepCondition` into an equivalent boolean expression when switching to `when`. */
+function conditionToExpression(condition: StepCondition): StepAssignmentValue {
+  return {
+    kind: "binary",
+    operator: condition.operator ?? "greater",
+    left: {
+      kind: "method",
+      method: "count",
+      receiver: {
+        kind: "member",
+        receiver: { kind: condition.source },
+        name: condition.kind,
+      },
+      args: [],
+    },
+    right: condition.value ?? 0,
+  };
+}
 
 /** Resolve a business-facing editor title for chart mutation steps. */
 function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
@@ -103,6 +149,49 @@ function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
   } as const;
   return titleByOperation[step.op];
 }
+
+/** Infer the expected value type for one property assignment target. */
+function expectedTypeForAssignTarget(step: AssignStep): ExpressionExpectedType {
+  const target = assignmentTarget(step);
+  if (target?.kind !== "member") {
+    return "any";
+  }
+  const field = target.name;
+  if (field === "startTime" || field === "endTime") {
+    return "beat";
+  }
+  if (field === "color") {
+    return "color";
+  }
+  if (field === "rotateWithFather" || field === "isGif") {
+    return "boolean";
+  }
+  if (field === "anchor" || field === "bezierPoints") {
+    return "array";
+  }
+  if (
+    field === "Name" ||
+    field === "Texture" ||
+    field === "attachUI" ||
+    field === "name" ||
+    field === "composer" ||
+    field === "charter" ||
+    field === "illustration" ||
+    field === "level" ||
+    field === "song" ||
+    field === "background" ||
+    field === "id" ||
+    field === "ReduxVersion"
+  ) {
+    return "string";
+  }
+  if (field === "start" || field === "end") {
+    return "any";
+  }
+  return "number";
+}
+
+/** Edit one property assignment step, including Plan-A `fx` switching for color targets. */
 export function AssignmentEditor({
   step,
   readOnly,
@@ -110,6 +199,10 @@ export function AssignmentEditor({
   variables = [],
   variableTypes = new Map(),
   validObjectIds,
+  parameterNames = [],
+  targetCandidates = [],
+  diagnostics = [],
+  onSlotValidityChange,
   onExpressionFocus,
   onChange,
 }: {
@@ -119,19 +212,27 @@ export function AssignmentEditor({
   variables?: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
   validObjectIds?: ReadonlySet<ChartObjectId>;
+  parameterNames?: readonly string[];
+  targetCandidates?: readonly EntityTargetCandidate[];
+  diagnostics?: readonly FormattedScriptDiagnostic[];
+  onSlotValidityChange?: (slotKey: string, valid: boolean, error?: string | null) => void;
   onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: AssignStep): void;
 }) {
   const { t } = useTranslation();
+  const [colorFx, setColorFx] = useState(false);
   const target = assignmentTarget(step);
   const variable = assignmentVariable(step);
   const targetDraft = (target ?? { kind: "empty" }) as unknown as StepAssignmentValue;
   const isColorTarget = target?.kind === "member" && target.name === "color";
+  const staticColor = colorHex(step.value);
+  const colorInFxMode = isColorTarget && (colorFx || staticColor === null);
+  const valueExpectedType = expectedTypeForAssignTarget(step);
   return (
     <div className="redux-script-assignment-editor">
       <div className="redux-script-form-field">
         <span className="redux-script-form-label">
-          {t("workspace.scripts.studio.assign.target" as never)}
+          {t("workspace.scripts.studio.assign.target")}
         </span>
         {target.kind === "member" ? (
           <AssignmentTargetEditor
@@ -149,9 +250,13 @@ export function AssignmentEditor({
             variables={variables}
             variableTypes={variableTypes}
             validObjectIds={validObjectIds}
+            parameterNames={parameterNames}
+            targetCandidates={targetCandidates}
+            diagnostics={diagnostics}
             readOnly={readOnly}
             allowRemove
             expressionPath={["target"]}
+            onValidityChange={(valid, error) => onSlotValidityChange?.("target", valid, error)}
             onChange={(value) =>
               onChange({ ...step, target: value as unknown as StepAssignableExpression })
             }
@@ -161,28 +266,85 @@ export function AssignmentEditor({
       </div>
       <div className="redux-script-form-field">
         <span className="redux-script-form-label">
-          {t("workspace.scripts.studio.assign.value" as never)}
+          {t("workspace.scripts.studio.assign.value")}
         </span>
         {isColorTarget ? (
-          <ColorField
-            value={colorHex(step.value) ?? "#FFFFFF"}
-            disabled={readOnly}
-            allowAlpha
-            tipDescription={t("workspace.scripts.studio.expression.color" as never)}
-            onChange={(value) => onChange({ ...step, value: value.toUpperCase() })}
-          />
+          <div className="redux-script-schema-value-slot">
+            {colorInFxMode ? (
+              <ExpressionComposer
+                value={step.value}
+                variable={variable}
+                mode="value"
+                expectedType="color"
+                bindings={bindings}
+                variables={variables}
+                variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                targetCandidates={targetCandidates}
+                diagnostics={diagnostics}
+                readOnly={readOnly}
+                compact
+                advanced
+                onValidityChange={(valid, error) => onSlotValidityChange?.("value", valid, error)}
+                onChange={(value) => onChange({ ...step, value })}
+                expressionPath={["value"]}
+                onFocus={onExpressionFocus}
+              />
+            ) : (
+              <ColorField
+                value={staticColor ?? "#FFFFFF"}
+                disabled={readOnly}
+                allowAlpha
+                tipDescription={t("workspace.scripts.studio.expression.color")}
+                onChange={(value) => onChange({ ...step, value: value.toUpperCase() })}
+              />
+            )}
+            <Button
+              type="button"
+              size="sm"
+              density="compact"
+              variant="plain"
+              disabled={readOnly}
+              className={`reduxScriptExpressionFxButton${colorInFxMode ? " active" : ""}`}
+              aria-pressed={colorInFxMode}
+              aria-label={t(
+                colorInFxMode
+                  ? "workspace.scripts.studio.expression.switchToForm"
+                  : "workspace.scripts.studio.expression.switchToFormula",
+              )}
+              onClick={() => {
+                if (colorInFxMode) {
+                  setColorFx(false);
+                  onSlotValidityChange?.("value", true, null);
+                  if (staticColor === null) {
+                    onChange({ ...step, value: "#FFFFFF" });
+                  }
+                } else {
+                  setColorFx(true);
+                }
+              }}
+            >
+              <Icon name="fx" size={14} />
+            </Button>
+          </div>
         ) : (
           <ExpressionComposer
             value={step.value}
             variable={variable}
             mode="value"
+            expectedType={valueExpectedType}
             bindings={bindings}
             variables={variables}
             variableTypes={variableTypes}
             validObjectIds={validObjectIds}
+            parameterNames={parameterNames}
+            targetCandidates={targetCandidates}
+            diagnostics={diagnostics}
             readOnly={readOnly}
             compact
             advanced
+            onValidityChange={(valid, error) => onSlotValidityChange?.("value", valid, error)}
             onChange={(value) => onChange({ ...step, value })}
             expressionPath={["value"]}
             onFocus={onExpressionFocus}
@@ -192,216 +354,584 @@ export function AssignmentEditor({
     </div>
   );
 }
-/** Edit a named variable declaration or update without exposing JavaScript. */
+
+/** Edit a named variable declaration or update with Plan-A expression and list support. */
 export function VariableEditor({
   step,
+  readOnly = false,
   bindings,
   variables,
   variableTypes = new Map(),
+  validObjectIds,
+  parameterNames = [],
+  targetCandidates = [],
+  diagnostics = [],
+  onSlotValidityChange,
   onExpressionFocus,
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "define" | "set" }>;
+  readOnly?: boolean;
   bindings: readonly BindingInfo[];
   variables: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
+  validObjectIds?: ReadonlySet<ChartObjectId>;
+  parameterNames?: readonly string[];
+  targetCandidates?: readonly EntityTargetCandidate[];
+  diagnostics?: readonly FormattedScriptDiagnostic[];
+  onSlotValidityChange?: (slotKey: string, valid: boolean, error?: string | null) => void;
   onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: Extract<ExtensionScriptStep, { op: "define" | "set" }>): void;
 }) {
   const { t } = useTranslation();
+  const [listFx, setListFx] = useState(false);
+  const variable = scopeVariable(bindings);
+  const isNumberList =
+    isRecord(step.value) &&
+    step.value.kind === "numberList" &&
+    Array.isArray(step.value.items) &&
+    step.value.items.every((item) => typeof item === "number");
+  const showNumberList = isNumberList && !listFx;
   return (
     <div className="redux-script-node-field-group">
       <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.variable.name" as never)}</span>
+        <span>{t("workspace.scripts.studio.variable.name")}</span>
         <Input
           value={step.name}
+          disabled={readOnly}
           translate="no"
           spellCheck={false}
           onChange={(event) => onChange({ ...step, name: event.currentTarget.value })}
         />
       </label>
-      <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.editor.value" as never)}</span>
-        <ExpressionComposer
-          value={step.value}
-          variable="note"
-          bindings={bindings}
-          variables={variables}
-          variableTypes={variableTypes}
-          readOnly={false}
-          allowRemove
-          onChange={(value) => onChange({ ...step, value })}
-          expressionPath={["value"]}
-          onFocus={onExpressionFocus}
-        />
-      </label>
+      <div className="redux-script-form-field">
+        <span className="redux-script-form-label">
+          {t("workspace.scripts.studio.editor.value")}
+        </span>
+        <div className="redux-script-schema-value-slot">
+          {showNumberList ? (
+            <NumberListEditor
+              items={(step.value as { readonly items: readonly number[] }).items}
+              readOnly={readOnly}
+              onChange={(items) => onChange({ ...step, value: { kind: "numberList", items } })}
+            />
+          ) : (
+            <ExpressionComposer
+              value={step.value}
+              variable={variable}
+              expectedType={isNumberList ? "array" : "any"}
+              bindings={bindings}
+              variables={variables}
+              variableTypes={variableTypes}
+              validObjectIds={validObjectIds}
+              parameterNames={parameterNames}
+              targetCandidates={targetCandidates}
+              diagnostics={diagnostics}
+              readOnly={readOnly}
+              compact
+              advanced
+              onValidityChange={(valid, error) => onSlotValidityChange?.("value", valid, error)}
+              onChange={(value) => onChange({ ...step, value })}
+              expressionPath={["value"]}
+              onFocus={onExpressionFocus}
+            />
+          )}
+          {isNumberList && (
+            <Button
+              type="button"
+              size="sm"
+              density="compact"
+              variant="plain"
+              disabled={readOnly}
+              className={`reduxScriptExpressionFxButton${listFx ? " active" : ""}`}
+              aria-pressed={listFx}
+              aria-label={t(
+                listFx
+                  ? "workspace.scripts.studio.expression.switchToForm"
+                  : "workspace.scripts.studio.expression.switchToFormula",
+              )}
+              onClick={() => setListFx((open) => !open)}
+            >
+              <Icon name="fx" size={14} />
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
+
 /** Edit the bounds and body-independent settings of a numeric for loop. */
 export function ForEditor({
   step,
+  readOnly = false,
   bindings,
   variables,
   variableTypes = new Map(),
+  validObjectIds,
+  parameterNames = [],
+  diagnostics = [],
+  onSlotValidityChange,
   onExpressionFocus,
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "for" }>;
+  readOnly?: boolean;
   bindings: readonly BindingInfo[];
   variables: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
+  validObjectIds?: ReadonlySet<ChartObjectId>;
+  parameterNames?: readonly string[];
+  diagnostics?: readonly FormattedScriptDiagnostic[];
+  onSlotValidityChange?: (slotKey: string, valid: boolean, error?: string | null) => void;
   onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: Extract<ExtensionScriptStep, { op: "for" }>): void;
 }) {
   const { t } = useTranslation();
+  const variable = scopeVariable(bindings);
   const update = (key: "from" | "to" | "step", value: StepAssignmentValue) =>
     onChange({ ...step, [key]: value });
   return (
     <div className="redux-script-node-field-group">
       <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.for.variable" as never)}</span>
+        <span>{t("workspace.scripts.studio.for.variable")}</span>
         <Input
           value={step.variable}
+          disabled={readOnly}
           translate="no"
           spellCheck={false}
           onChange={(event) => onChange({ ...step, variable: event.currentTarget.value })}
         />
       </label>
-      <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.for.from" as never)}</span>
+      <div className="redux-script-form-field">
+        <span className="redux-script-form-label">{t("workspace.scripts.studio.for.from")}</span>
         <ExpressionComposer
           value={step.from}
-          variable="note"
+          variable={variable}
+          expectedType="number"
           bindings={bindings}
           variables={variables}
           variableTypes={variableTypes}
-          readOnly={false}
-          allowRemove
+          validObjectIds={validObjectIds}
+          parameterNames={parameterNames}
+          diagnostics={diagnostics}
+          readOnly={readOnly}
+          compact
+          advanced
+          onValidityChange={(valid, error) => onSlotValidityChange?.("from", valid, error)}
           onChange={(value) => update("from", value)}
           expressionPath={["from"]}
           onFocus={onExpressionFocus}
         />
-      </label>
-      <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.for.to" as never)}</span>
+      </div>
+      <div className="redux-script-form-field">
+        <span className="redux-script-form-label">{t("workspace.scripts.studio.for.to")}</span>
         <ExpressionComposer
           value={step.to}
-          variable="note"
+          variable={variable}
+          expectedType="number"
           bindings={bindings}
           variables={variables}
           variableTypes={variableTypes}
-          readOnly={false}
-          allowRemove
+          validObjectIds={validObjectIds}
+          parameterNames={parameterNames}
+          diagnostics={diagnostics}
+          readOnly={readOnly}
+          compact
+          advanced
+          onValidityChange={(valid, error) => onSlotValidityChange?.("to", valid, error)}
           onChange={(value) => update("to", value)}
           expressionPath={["to"]}
           onFocus={onExpressionFocus}
         />
-      </label>
-      <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.for.step" as never)}</span>
+      </div>
+      <div className="redux-script-form-field">
+        <span className="redux-script-form-label">{t("workspace.scripts.studio.for.step")}</span>
         <ExpressionComposer
           value={step.step ?? 1}
-          variable="note"
+          variable={variable}
+          expectedType="number"
           bindings={bindings}
           variables={variables}
           variableTypes={variableTypes}
-          readOnly={false}
-          allowRemove
+          validObjectIds={validObjectIds}
+          parameterNames={parameterNames}
+          diagnostics={diagnostics}
+          readOnly={readOnly}
+          compact
+          advanced
+          onValidityChange={(valid, error) => onSlotValidityChange?.("step", valid, error)}
           onChange={(value) => update("step", value)}
           expressionPath={["step"]}
           onFocus={onExpressionFocus}
         />
-      </label>
+      </div>
     </div>
   );
 }
+
 /** Edit the condition and finite safety limit of a while loop. */
 export function WhileEditor({
   step,
+  readOnly = false,
   bindings,
   variables,
   variableTypes = new Map(),
+  validObjectIds,
+  parameterNames = [],
+  diagnostics = [],
+  onSlotValidityChange,
   onExpressionFocus,
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "while" }>;
+  readOnly?: boolean;
   bindings: readonly BindingInfo[];
   variables: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
+  validObjectIds?: ReadonlySet<ChartObjectId>;
+  parameterNames?: readonly string[];
+  diagnostics?: readonly FormattedScriptDiagnostic[];
+  onSlotValidityChange?: (slotKey: string, valid: boolean, error?: string | null) => void;
   onExpressionFocus?: (path: ExpressionPath) => void;
   onChange(step: Extract<ExtensionScriptStep, { op: "while" }>): void;
 }) {
   const { t } = useTranslation();
+  const variable = scopeVariable(bindings);
+  const maxLimit = RUNTIME_LIMITS.loopIterations;
+  const currentLimit = step.maxIterations ?? 256;
+  const [limitDraft, setLimitDraft] = useState<{
+    readonly base: number;
+    readonly text: string;
+  } | null>(null);
+  const shownLimit =
+    limitDraft && limitDraft.base === currentLimit ? limitDraft.text : String(currentLimit);
+  const parsedLimit = Number(shownLimit.trim());
+  const limitInvalid =
+    shownLimit.trim() === "" ||
+    !Number.isInteger(parsedLimit) ||
+    parsedLimit < 1 ||
+    parsedLimit > maxLimit;
+
   return (
     <div className="redux-script-node-field-group">
-      <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.while.condition" as never)}</span>
+      <div className="redux-script-form-field">
+        <span className="redux-script-form-label">
+          {t("workspace.scripts.studio.while.condition")}
+        </span>
         <ExpressionComposer
           value={step.condition}
-          variable="note"
+          variable={variable}
+          mode="predicate"
+          expectedType="boolean"
           bindings={bindings}
           variables={variables}
           variableTypes={variableTypes}
-          readOnly={false}
-          allowRemove
+          validObjectIds={validObjectIds}
+          parameterNames={parameterNames}
+          diagnostics={diagnostics}
+          readOnly={readOnly}
+          compact
+          advanced
+          onValidityChange={(valid, error) => onSlotValidityChange?.("condition", valid, error)}
           onChange={(condition) => onChange({ ...step, condition })}
           expressionPath={["condition"]}
           onFocus={onExpressionFocus}
         />
-      </label>
+      </div>
       <label className="redux-script-node-field">
-        <span>{t("workspace.scripts.studio.while.limit" as never)}</span>
-        <input
+        <span>{t("workspace.scripts.studio.while.limit")}</span>
+        <Input
           type="number"
           min={1}
-          max={64}
-          value={step.maxIterations ?? 64}
-          onChange={(event) =>
-            onChange({
-              ...step,
-              maxIterations: Math.max(1, Math.min(64, Number(event.currentTarget.value) || 1)),
-            })
-          }
+          max={maxLimit}
+          value={shownLimit}
+          disabled={readOnly}
+          aria-invalid={limitInvalid}
+          onChange={(event) => {
+            const text = event.currentTarget.value;
+            const parsed = Number(text.trim());
+            if (
+              text.trim() !== "" &&
+              Number.isInteger(parsed) &&
+              parsed >= 1 &&
+              parsed <= maxLimit
+            ) {
+              setLimitDraft({ base: parsed, text });
+              onChange({ ...step, maxIterations: parsed });
+            } else {
+              setLimitDraft({ base: currentLimit, text });
+            }
+          }}
+          onBlur={() => {
+            if (!limitInvalid) {
+              setLimitDraft(null);
+            }
+          }}
         />
       </label>
     </div>
   );
 }
-const commonCollections = (["selection", "chart"] as const).flatMap((scope) =>
+
+/** Edit a repeat loop's numeric or expression count up to the runtime repeat budget. */
+function RepeatEditor({
+  step,
+  readOnly,
+  bindings,
+  variables,
+  variableTypes,
+  validObjectIds,
+  parameterNames = [],
+  diagnostics = [],
+  onSlotValidityChange,
+  onExpressionFocus,
+  onChange,
+}: {
+  step: Extract<ExtensionScriptStep, { op: "repeat" }>;
+  readOnly: boolean;
+  bindings: readonly BindingInfo[];
+  variables: readonly string[];
+  variableTypes: ReadonlyMap<string, StepValueType>;
+  validObjectIds?: ReadonlySet<ChartObjectId>;
+  parameterNames?: readonly string[];
+  diagnostics?: readonly FormattedScriptDiagnostic[];
+  onSlotValidityChange?: (slotKey: string, valid: boolean, error?: string | null) => void;
+  onExpressionFocus?: (path: ExpressionPath) => void;
+  onChange(step: Extract<ExtensionScriptStep, { op: "repeat" }>): void;
+}) {
+  const { t } = useTranslation();
+  const [fxMode, setFxMode] = useState(false);
+  const maxCount = RUNTIME_LIMITS.repeatCount;
+  const numericCount = typeof step.count === "number" ? step.count : null;
+  const inFxMode = fxMode || numericCount === null;
+  const [countDraft, setCountDraft] = useState<{
+    readonly base: number;
+    readonly text: string;
+  } | null>(null);
+  const shownCount =
+    numericCount !== null
+      ? countDraft && countDraft.base === numericCount
+        ? countDraft.text
+        : String(numericCount)
+      : "1";
+  const parsedCount = Number(shownCount.trim());
+  const countInvalid =
+    !inFxMode &&
+    (shownCount.trim() === "" ||
+      !Number.isInteger(parsedCount) ||
+      parsedCount < 0 ||
+      parsedCount > maxCount);
+
+  return (
+    <div className="redux-script-form-field">
+      <span className="redux-script-form-label">{t("workspace.scripts.studio.repeatCount")}</span>
+      <div className="redux-script-schema-value-slot">
+        {inFxMode ? (
+          <ExpressionComposer
+            value={step.count as StepAssignmentValue}
+            variable={scopeVariable(bindings)}
+            expectedType="number"
+            bindings={bindings}
+            variables={variables}
+            variableTypes={variableTypes}
+            validObjectIds={validObjectIds}
+            parameterNames={parameterNames}
+            diagnostics={diagnostics}
+            readOnly={readOnly}
+            compact
+            advanced
+            expressionPath={["count"]}
+            onValidityChange={(valid, error) => onSlotValidityChange?.("count", valid, error)}
+            onFocus={onExpressionFocus}
+            onChange={(count) => onChange({ ...step, count: count as typeof step.count })}
+          />
+        ) : (
+          <Input
+            type="number"
+            min={0}
+            max={maxCount}
+            value={shownCount}
+            disabled={readOnly}
+            aria-label={t("workspace.scripts.studio.repeatCount")}
+            aria-invalid={countInvalid}
+            onChange={(event) => {
+              const text = event.currentTarget.value;
+              const parsed = Number(text.trim());
+              if (
+                text.trim() !== "" &&
+                Number.isInteger(parsed) &&
+                parsed >= 0 &&
+                parsed <= maxCount
+              ) {
+                setCountDraft({ base: parsed, text });
+                onChange({ ...step, count: parsed });
+              } else {
+                setCountDraft({ base: numericCount ?? 0, text });
+              }
+            }}
+            onBlur={() => {
+              if (!countInvalid) {
+                setCountDraft(null);
+              }
+            }}
+          />
+        )}
+        <Button
+          type="button"
+          size="sm"
+          density="compact"
+          variant="plain"
+          disabled={readOnly}
+          className={`reduxScriptExpressionFxButton${inFxMode ? " active" : ""}`}
+          aria-pressed={inFxMode}
+          aria-label={t(
+            inFxMode
+              ? "workspace.scripts.studio.expression.switchToForm"
+              : "workspace.scripts.studio.expression.switchToFormula",
+          )}
+          onClick={() => {
+            if (inFxMode) {
+              setFxMode(false);
+              if (numericCount === null) {
+                onChange({ ...step, count: 1 });
+              }
+            } else {
+              setFxMode(true);
+            }
+          }}
+        >
+          <Icon name="fx" size={14} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface ForEachPresetOption {
+  readonly key: string;
+  readonly label: string;
+  readonly source: StepAssignmentValue;
+}
+
+const COMMON_COLLECTIONS = (["selection", "chart"] as const).flatMap((scope) =>
   (["lines", "notes", "events"] as const).map((entity) => ({
     scope,
     entity,
     key: `${scope}.${entity}`,
   })),
 );
-/** Match plain context members without collapsing filtered or extension-backed expressions. */
-function commonCollectionKey(source: StepAssignmentValue): string {
-  if (!isRecord(source) || source.kind !== "member" || source.extension !== undefined) {
+
+/** Build quick collection options covering common scopes, array variables, and bound line children. */
+function buildForEachPresets(
+  bindings: readonly BindingInfo[],
+  variables: readonly string[],
+  variableTypes: ReadonlyMap<string, StepValueType>,
+  t: ReturnType<typeof useTranslation>["t"],
+): readonly ForEachPresetOption[] {
+  const options: ForEachPresetOption[] = COMMON_COLLECTIONS.map(({ key, scope, entity }) => ({
+    key,
+    label: `${t(`workspace.scripts.studio.condition.source.${scope}`)} · ${t(`workspace.scripts.studio.entity.${entity}`)}`,
+    source: {
+      kind: "member",
+      receiver: { kind: scope },
+      name: entity,
+    },
+  }));
+  const seenLineNames = new Set<string>();
+  for (const name of variables) {
+    const type = variableTypes.get(name);
+    if (type?.kind === "array") {
+      options.push({
+        key: `var:${name}`,
+        label: name,
+        source: { kind: "identifier", name },
+      });
+    } else if (type?.kind === "object" && type.name === "lines") {
+      seenLineNames.add(name);
+    }
+  }
+  for (const binding of bindings) {
+    if (binding.object === "lines") {
+      seenLineNames.add(binding.name);
+    }
+  }
+  for (const lineName of seenLineNames) {
+    options.push({
+      key: `member:${lineName}.notes`,
+      label: `${lineName}.notes`,
+      source: {
+        kind: "member",
+        receiver: { kind: "identifier", name: lineName },
+        name: "notes",
+      },
+    });
+    options.push({
+      key: `member:${lineName}.events`,
+      label: `${lineName}.events`,
+      source: {
+        kind: "member",
+        receiver: { kind: "identifier", name: lineName },
+        name: "events",
+      },
+    });
+  }
+  return options;
+}
+
+/** Match an authored `forEach` source back to one of the quick preset keys, if any. */
+function matchForEachPresetKey(
+  source: StepAssignmentValue,
+  presets: readonly ForEachPresetOption[],
+): string {
+  if (!isRecord(source)) {
     return "";
   }
-  const receiver = source.receiver;
-  if (!isRecord(receiver)) {
-    return "";
+  if (source.kind === "identifier" || source.kind === "variable") {
+    const key = `var:${String(source.name ?? "")}`;
+    return presets.some((entry) => entry.key === key) ? key : "";
   }
-  return (
-    commonCollections.find(
+  if (source.kind === "member" && source.extension === undefined && isRecord(source.receiver)) {
+    const receiver = source.receiver;
+    const common = COMMON_COLLECTIONS.find(
       ({ scope, entity }) =>
         source.name === entity &&
         (receiver.kind === "identifier"
           ? receiver.name === scope
           : receiver.kind === scope && Object.keys(receiver).length === 1),
-    )?.key ?? ""
-  );
+    );
+    if (common) {
+      return common.key;
+    }
+    if (
+      (receiver.kind === "identifier" ||
+        receiver.kind === "variable" ||
+        receiver.kind === "binding") &&
+      (source.name === "notes" || source.name === "events")
+    ) {
+      const key = `member:${String(receiver.name ?? "")}.${source.name}`;
+      return presets.some((entry) => entry.key === key) ? key : "";
+    }
+  }
+  return "";
 }
+
 /** Render and edit the selected step's canvas card. */
 export function StepEditorSurface({
   step,
   isNew,
+  readOnly = false,
   bindings = [],
   variables = [],
   variableTypes = new Map(),
   targetCandidates = [],
+  targetCandidatesByEntity,
+  parameterNames = [],
+  stepDiagnostics = [],
+  validateStepDetails,
+  activeExpressionPart: unusedActiveExpressionPart,
+  onDirtyChange,
+  viewportBounds,
   validObjectIds,
   position,
   positionReady,
@@ -419,6 +949,7 @@ export function StepEditorSurface({
 }: {
   step: ExtensionScriptStep;
   isNew: boolean;
+  readOnly?: boolean;
   bindings?: readonly BindingInfo[];
   variables?: readonly string[];
   variableTypes?: ReadonlyMap<string, StepValueType>;
@@ -428,6 +959,13 @@ export function StepEditorSurface({
   isDragging: boolean;
   isClosing?: boolean;
   targetCandidates?: readonly EntityTargetCandidate[];
+  targetCandidatesByEntity?: EntityTargetCandidatesByEntity;
+  parameterNames?: readonly string[];
+  stepDiagnostics?: readonly FormattedScriptDiagnostic[];
+  validateStepDetails?: (step: ExtensionScriptStep) => StepValidationFeedback;
+  activeExpressionPart?: ExpressionPath;
+  onDirtyChange?: (dirty: boolean) => void;
+  viewportBounds?: { readonly width: number; readonly height: number };
   canvasScale: number;
   onPositionChange(position: EmbeddedEditorPosition): void;
   onDraggingChange(dragging: boolean): void;
@@ -438,14 +976,78 @@ export function StepEditorSurface({
   validateStep?(step: ExtensionScriptStep): boolean;
   connected?: boolean;
 }) {
-  const { t } = useTranslation();
-  const [draft, setDraft] = useState(() =>
-    step.op === "if" && step.when !== undefined ? { ...step, when: undefined } : step,
-  );
+  void unusedActiveExpressionPart;
+  const { t, tRaw } = useTranslation();
+  const [draft, setDraft] = useState<ExtensionScriptStep>(step);
   const [activeSurface, setActiveSurface] = useState<"primary" | "secondary">("primary");
   const [isEntered, setIsEntered] = useState(false);
+  const [hasInvalidFormula, setHasInvalidFormula] = useState(false);
+  const [slotFormulaErrors, setSlotFormulaErrors] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const handleSlotValidityChange = useCallback(
+    (slotKey: string, valid: boolean, error?: string | null) => {
+      setSlotFormulaErrors((previous) => {
+        const current = previous.get(slotKey);
+        if (valid) {
+          if (current === undefined) {
+            return previous;
+          }
+          const next = new Map(previous);
+          next.delete(slotKey);
+          return next;
+        }
+        const message = error?.trim() || "";
+        if (current === message) {
+          return previous;
+        }
+        const next = new Map(previous);
+        next.set(slotKey, message);
+        return next;
+      });
+    },
+    [],
+  );
+  const cardRef = useRef<HTMLElement>(null);
   const expressionCloseHandlers = useRef(new Set<() => void>());
   const activeExpressionClose = useRef<(() => void) | null>(null);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  const forEachPresets = useMemo(
+    () => buildForEachPresets(bindings, variables, variableTypes, t),
+    [bindings, variables, variableTypes, t],
+  );
+  const initialForEachMode: "preset" | "expression" =
+    step.op === "forEach" && matchForEachPresetKey(step.source, forEachPresets) === ""
+      ? "expression"
+      : "preset";
+  const [forEachMode, setForEachMode] = useState<"preset" | "expression">(initialForEachMode);
+
+  const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(step), [draft, step]);
+
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    onDirtyChangeRef.current?.(isDirty);
+  }, [isDirty]);
+
+  useEffect(
+    () => () => {
+      onDirtyChangeRef.current?.(false);
+    },
+    [],
+  );
+
+  const syncInvalidFormulaState = useCallback(() => {
+    const invalid = cardRef.current?.querySelector("[aria-invalid='true']") !== null;
+    setHasInvalidFormula(invalid);
+  }, []);
+
+  useEffect(() => {
+    syncInvalidFormulaState();
+  }, [draft, forEachMode, syncInvalidFormulaState]);
+
   const registerExpressionClose = useCallback((close: () => void) => {
     expressionCloseHandlers.current.add(close);
     return () => {
@@ -480,7 +1082,8 @@ export function StepEditorSurface({
     scale: number;
     frame: number | null;
   } | null>(null);
-  const loopCollection = draft.op === "forEach" ? commonCollectionKey(draft.source) : "";
+  const loopCollection =
+    draft.op === "forEach" ? matchForEachPresetKey(draft.source, forEachPresets) : "";
   useEffect(() => {
     if (!positionReady) {
       return;
@@ -496,6 +1099,20 @@ export function StepEditorSurface({
       close();
     }
   }, [isClosing]);
+  const clampDraggedPosition = (
+    x: number,
+    y: number,
+  ): { readonly x: number; readonly y: number } => {
+    if (!viewportBounds) {
+      return { x, y };
+    }
+    const maxX = Math.max(8, viewportBounds.width - 120);
+    const maxY = Math.max(8, viewportBounds.height - 64);
+    return {
+      x: Math.max(8, Math.min(maxX, x)),
+      y: Math.max(8, Math.min(maxY, y)),
+    };
+  };
   const beginPanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || target.closest("button, input, select, textarea, a")) {
@@ -505,7 +1122,9 @@ export function StepEditorSurface({
     const renderedScale =
       surface && surface.offsetWidth > 0
         ? surface.getBoundingClientRect().width / surface.offsetWidth
-        : canvasScale;
+        : viewportBounds
+          ? 1
+          : canvasScale;
     const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
     const panel = event.currentTarget.closest<HTMLElement>("[data-editor-card='true']");
     const surfaceRect = surface?.getBoundingClientRect();
@@ -544,6 +1163,9 @@ export function StepEditorSurface({
     }
     gesture.currentX = gesture.originX + dx / gesture.scale;
     gesture.currentY = gesture.originY + dy / gesture.scale;
+    const clamped = clampDraggedPosition(gesture.currentX, gesture.currentY);
+    gesture.currentX = clamped.x;
+    gesture.currentY = clamped.y;
     if (gesture.frame === null) {
       gesture.frame = window.requestAnimationFrame(() => {
         const current = panelGesture.current;
@@ -569,9 +1191,10 @@ export function StepEditorSurface({
       gesture.frame = null;
     }
     if (gesture.dragging) {
+      const clamped = clampDraggedPosition(gesture.currentX, gesture.currentY);
       onPositionChange({
-        x: gesture.currentX,
-        y: gesture.currentY,
+        x: clamped.x,
+        y: clamped.y,
         detached: true,
       });
     }
@@ -589,14 +1212,92 @@ export function StepEditorSurface({
     }
     panelGesture.current = null;
   };
+
+  const handleCardKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeEditor();
+      return;
+    }
+    const lowerKey = event.key.toLowerCase();
+    if (
+      event.key === "Backspace" ||
+      event.key === "Delete" ||
+      ((event.ctrlKey || event.metaKey) && (lowerKey === "z" || lowerKey === "y"))
+    ) {
+      event.stopPropagation();
+    }
+  };
+
   const invalidReference = hasInvalidFieldReference(draft, validObjectIds);
+  const validationDetails = validateStepDetails?.(draft);
   // The compiler projection is authoritative for the draft.
-  const draftCompilerInvalid = validateStep !== undefined && !validateStep(draft);
+  const draftCompilerInvalid =
+    validationDetails !== undefined
+      ? !validationDetails.valid
+      : validateStep !== undefined && !validateStep(draft);
   const draftScopeInvalid = false;
   const draftHasEmptyExpression = hasEmptyExpression(draft);
-  const headerTitle = t(editorTitleKey(draft, isNew) as never);
+  const blockingMessages = useMemo(() => {
+    const messages: string[] = [];
+    const seen = new Set<string>();
+    const push = (text: string | undefined) => {
+      const trimmed = text?.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        messages.push(trimmed);
+      }
+    };
+    const activeDiagnostics = validationDetails?.diagnostics ?? (isDirty ? [] : stepDiagnostics);
+    for (const diagnostic of activeDiagnostics) {
+      push(diagnostic.message);
+    }
+    for (const errorMessage of slotFormulaErrors.values()) {
+      push(errorMessage || t("workspace.scripts.studio.expression.formulaSyntaxError"));
+    }
+    if (hasInvalidFormula && slotFormulaErrors.size === 0) {
+      push(t("workspace.scripts.studio.expression.formulaSyntaxError"));
+    }
+    if (draftHasEmptyExpression) {
+      push(t("workspace.scripts.studio.expression.emptySlot"));
+    }
+    if (invalidReference) {
+      push(t("workspace.scripts.studio.expression.invalidObjectId"));
+    }
+    if (draftCompilerInvalid && messages.length === 0) {
+      push(validationDetails?.reason ?? t("workspace.scripts.studio.expression.invalidValue"));
+    }
+    return messages;
+  }, [
+    draftCompilerInvalid,
+    draftHasEmptyExpression,
+    hasInvalidFormula,
+    invalidReference,
+    isDirty,
+    slotFormulaErrors,
+    stepDiagnostics,
+    t,
+    validationDetails,
+  ]);
+  const applyDisabled =
+    readOnly ||
+    invalidReference ||
+    draftScopeInvalid ||
+    draftCompilerInvalid ||
+    draftHasEmptyExpression ||
+    hasInvalidFormula ||
+    slotFormulaErrors.size > 0;
+  const activeStepDiagnostics = validationDetails?.diagnostics ?? (isDirty ? [] : stepDiagnostics);
+  const headerTitle = tRaw(editorTitleKey(draft, isNew));
+  const ifMode: "count" | "expression" =
+    draft.op === "if" && draft.when !== undefined ? "expression" : "count";
+
   return (
     <section
+      ref={cardRef}
+      role="dialog"
+      aria-modal="false"
       className={`redux-script-floating-window redux-script-editor-card${connected ? " is-connected" : ""}${activeSurface === "primary" ? " is-active-surface" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}${isClosing ? " is-closing" : ""}`}
       data-editor-card="true"
       data-control-popup-boundary="escape"
@@ -605,7 +1306,7 @@ export function StepEditorSurface({
         left: position.x,
         top: position.y,
       }}
-      aria-label={t("workspace.scripts.studio.editor.ariaLabel" as never)}
+      aria-label={t("workspace.scripts.studio.editor.ariaLabel")}
       onPointerDown={(event) => {
         setActiveSurface("primary");
         event.stopPropagation();
@@ -614,19 +1315,15 @@ export function StepEditorSurface({
       onPointerMove={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}
       onPointerCancel={cancelPanelDrag}
+      onInputCapture={() => window.requestAnimationFrame(syncInvalidFormulaState)}
+      onChangeCapture={() => window.requestAnimationFrame(syncInvalidFormulaState)}
       onAnimationEnd={(event) => {
         if (event.animationName === "redux-script-floating-window-exit") {
           onCloseAnimationEnd?.();
         }
       }}
       onWheelCapture={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          event.stopPropagation();
-          closeEditor();
-        }
-      }}
+      onKeyDown={handleCardKeyDown}
     >
       <ExpressionEditorOwnerContext.Provider
         value={{
@@ -648,7 +1345,7 @@ export function StepEditorSurface({
             icon="close"
             size="small"
             variant="plain"
-            label={t("workspace.scripts.studio.editor.cancel" as never)}
+            label={t("workspace.scripts.studio.editor.cancel")}
             onClick={closeEditor}
           />
         </div>
@@ -661,102 +1358,207 @@ export function StepEditorSurface({
                 variables={variables}
                 variableTypes={variableTypes}
                 validObjectIds={validObjectIds}
-                readOnly={false}
+                parameterNames={parameterNames}
+                targetCandidates={targetCandidates}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
+                readOnly={readOnly}
                 onChange={setDraft}
                 onExpressionFocus={onExpressionFocus}
               />
             )}
-            {draft.op === "notice" && <NoticeEditor step={draft} onChange={setDraft} />}
+            {draft.op === "notice" && (
+              <NoticeEditor step={draft} readOnly={readOnly} onChange={setDraft} />
+            )}
             {draft.op === "if" && (
               <div className="redux-script-action-form">
-                <ConditionEditor
-                  condition={draft.condition}
-                  readOnly={false}
-                  onChange={(condition) => setDraft({ ...draft, condition, when: undefined })}
+                <Segmented
+                  ariaLabel={t("workspace.scripts.studio.conditionTest")}
+                  value={ifMode}
+                  disabled={readOnly}
+                  options={[
+                    {
+                      value: "count",
+                      label: t("workspace.scripts.studio.editor.conditionMode.count"),
+                    },
+                    {
+                      value: "expression",
+                      label: t("workspace.scripts.studio.editor.conditionMode.expression"),
+                    },
+                  ]}
+                  onChange={(mode) => {
+                    if (mode === "expression") {
+                      setDraft({
+                        ...draft,
+                        when: draft.when ?? conditionToExpression(draft.condition),
+                      });
+                    } else {
+                      handleSlotValidityChange("when", true, null);
+                      setDraft({ ...draft, when: undefined });
+                    }
+                  }}
                 />
+                {ifMode === "expression" ? (
+                  <div className="redux-script-form-field">
+                    <span className="redux-script-form-label">
+                      {t("workspace.scripts.studio.conditionTest")}
+                    </span>
+                    <ExpressionComposer
+                      value={draft.when ?? true}
+                      variable={scopeVariable(bindings)}
+                      mode="predicate"
+                      expectedType="boolean"
+                      bindings={bindings}
+                      variables={variables}
+                      variableTypes={variableTypes}
+                      validObjectIds={validObjectIds}
+                      parameterNames={parameterNames}
+                      targetCandidates={targetCandidates}
+                      diagnostics={activeStepDiagnostics}
+                      readOnly={readOnly}
+                      compact
+                      advanced
+                      expressionPath={["when"]}
+                      onValidityChange={(valid, error) =>
+                        handleSlotValidityChange("when", valid, error)
+                      }
+                      onFocus={onExpressionFocus}
+                      onChange={(when) => setDraft({ ...draft, when })}
+                    />
+                  </div>
+                ) : (
+                  <ConditionEditor
+                    condition={draft.condition}
+                    readOnly={readOnly}
+                    onChange={(condition) => setDraft({ ...draft, condition, when: undefined })}
+                  />
+                )}
               </div>
             )}
             {draft.op === "repeat" && (
-              <label className="redux-script-node-field">
-                <span>{t("workspace.scripts.studio.repeatCount" as never)}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={64}
-                  value={typeof draft.count === "number" ? draft.count : 1}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      count: Math.max(0, Math.min(64, Number(event.currentTarget.value) || 0)),
-                    })
-                  }
-                />
-              </label>
+              <RepeatEditor
+                step={draft}
+                readOnly={readOnly}
+                bindings={bindings}
+                variables={variables}
+                variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
+                onExpressionFocus={onExpressionFocus}
+                onChange={setDraft}
+              />
             )}
             {draft.op === "forEach" && (
               <div className="redux-script-for-each-editor">
                 <label className="redux-script-form-field redux-script-for-each-binding-editor">
                   <span className="redux-script-form-label">
-                    {t("workspace.scripts.studio.forEachBinding" as never)}
+                    {t("workspace.scripts.studio.forEachBinding")}
                   </span>
                   <Input
                     className="redux-script-for-each-binding-input"
                     value={draft.binding}
+                    disabled={readOnly}
                     translate="no"
                     spellCheck={false}
                     inputMode="text"
                     data-expression-role="binding"
                     data-expression-value-type="string"
-                    aria-label={t("workspace.scripts.studio.forEachBinding" as never)}
+                    aria-label={t("workspace.scripts.studio.forEachBinding")}
                     onChange={(event) => setDraft({ ...draft, binding: event.currentTarget.value })}
                   />
                 </label>
+                <Segmented
+                  ariaLabel={t("workspace.scripts.studio.forEachCollection")}
+                  value={forEachMode}
+                  disabled={readOnly}
+                  options={[
+                    {
+                      value: "preset",
+                      label: t("workspace.scripts.studio.editor.forEachSourceMode.preset"),
+                    },
+                    {
+                      value: "expression",
+                      label: t("workspace.scripts.studio.editor.forEachSourceMode.expression"),
+                    },
+                  ]}
+                  onChange={(mode) => {
+                    if (mode === "preset") {
+                      handleSlotValidityChange("source", true, null);
+                    }
+                    setForEachMode(mode);
+                  }}
+                />
                 <div className="redux-script-form-field redux-script-for-each-source">
                   <span className="redux-script-form-label">
-                    {t("workspace.scripts.studio.forEachInCollection" as never)}
+                    {t("workspace.scripts.studio.forEachInCollection")}
                   </span>
-                  <div className="redux-script-for-each-source-controls">
-                    <Select
-                      value={loopCollection}
-                      aria-label={t("workspace.scripts.studio.forEachInCollection")}
-                      onChange={(event) => {
-                        const option = commonCollections.find(
-                          ({ key }) => key === event.currentTarget.value,
-                        );
-                        if (option) {
-                          setDraft({
-                            ...draft,
-                            source: {
-                              kind: "member",
-                              receiver: { kind: option.scope },
-                              name: option.entity,
-                            },
-                          });
-                        }
-                      }}
-                    >
-                      {loopCollection === "" && (
-                        <option value="">
-                          {t("workspace.scripts.studio.expression.customCollection")}
-                        </option>
-                      )}
-                      {commonCollections.map(({ key, scope, entity }) => (
-                        <option key={key} value={key}>
-                          {t(`workspace.scripts.studio.condition.source.${scope}`)} ·{" "}
-                          {t(`workspace.scripts.studio.entity.${entity}`)}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
+                  {forEachMode === "expression" ? (
+                    <ExpressionComposer
+                      value={draft.source}
+                      variable={scopeVariable(bindings)}
+                      expectedType="array"
+                      bindings={bindings}
+                      variables={variables}
+                      variableTypes={variableTypes}
+                      validObjectIds={validObjectIds}
+                      parameterNames={parameterNames}
+                      targetCandidates={targetCandidates}
+                      diagnostics={activeStepDiagnostics}
+                      readOnly={readOnly}
+                      compact
+                      advanced
+                      expressionPath={["source"]}
+                      onValidityChange={(valid, error) =>
+                        handleSlotValidityChange("source", valid, error)
+                      }
+                      onFocus={onExpressionFocus}
+                      onChange={(source) => setDraft({ ...draft, source })}
+                    />
+                  ) : (
+                    <div className="redux-script-for-each-source-controls">
+                      <Select
+                        value={loopCollection}
+                        disabled={readOnly}
+                        aria-label={t("workspace.scripts.studio.forEachInCollection")}
+                        onChange={(event) => {
+                          const option = forEachPresets.find(
+                            ({ key }) => key === event.currentTarget.value,
+                          );
+                          if (option) {
+                            setDraft({ ...draft, source: option.source });
+                          }
+                        }}
+                      >
+                        {loopCollection === "" && (
+                          <option value="">
+                            {t("workspace.scripts.studio.expression.customCollection")}
+                          </option>
+                        )}
+                        {forEachPresets.map(({ key, label }) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
             {(draft.op === "define" || draft.op === "set") && (
               <VariableEditor
                 step={draft}
+                readOnly={readOnly}
                 bindings={bindings}
                 variables={variables}
                 variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                targetCandidates={targetCandidates}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
                 onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}
               />
@@ -764,9 +1566,14 @@ export function StepEditorSurface({
             {draft.op === "for" && (
               <ForEditor
                 step={draft}
+                readOnly={readOnly}
                 bindings={bindings}
                 variables={variables}
                 variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
                 onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}
               />
@@ -774,9 +1581,14 @@ export function StepEditorSurface({
             {draft.op === "while" && (
               <WhileEditor
                 step={draft}
+                readOnly={readOnly}
                 bindings={bindings}
                 variables={variables}
                 variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
                 onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}
               />
@@ -785,33 +1597,70 @@ export function StepEditorSurface({
               <ObjectOperationEditor
                 step={draft}
                 targetCandidates={targetCandidates}
-                readOnly={false}
+                targetCandidatesByEntity={targetCandidatesByEntity}
+                bindings={bindings}
+                variables={variables}
+                variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
+                readOnly={readOnly}
+                onExpressionFocus={onExpressionFocus}
+                onChange={setDraft}
+              />
+            )}
+            {isChartPrimitiveStep(draft) && (
+              <ChartPrimitiveStepEditor
+                step={draft}
+                targetCandidates={targetCandidates}
+                targetCandidatesByEntity={targetCandidatesByEntity}
+                bindings={bindings}
+                variables={variables}
+                variableTypes={variableTypes}
+                validObjectIds={validObjectIds}
+                parameterNames={parameterNames}
+                diagnostics={activeStepDiagnostics}
+                onSlotValidityChange={handleSlotValidityChange}
+                readOnly={readOnly}
+                onExpressionFocus={onExpressionFocus}
                 onChange={setDraft}
               />
             )}
           </div>
         </div>
+        {blockingMessages.length > 0 && (
+          <div className="redux-script-editor-diagnostics">
+            <InlineAlert
+              tone="danger"
+              title={t("workspace.scripts.studio.editor.applyBlockedTitle")}
+            >
+              <ul className="redux-script-editor-diagnostics-list">
+                {blockingMessages.map((message, index) => (
+                  <li key={`${index}-${message}`}>{message}</li>
+                ))}
+              </ul>
+            </InlineAlert>
+          </div>
+        )}
         <div className="redux-script-editor-card-footer">
           <Button variant="outlined" size="md" onClick={closeEditor}>
-            {t("workspace.scripts.studio.editor.cancel" as never)}
+            {t("workspace.scripts.studio.editor.cancel")}
           </Button>
-          <Button
-            variant="solid"
-            size="md"
-            disabled={
-              invalidReference ||
-              draftScopeInvalid ||
-              draftCompilerInvalid ||
-              draftHasEmptyExpression
-            }
-            onClick={() => onApply(draft)}
-          >
-            {t(
-              (isNew
-                ? "workspace.scripts.studio.editor.add"
-                : "workspace.scripts.studio.editor.apply") as never,
-            )}
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="solid"
+              size="md"
+              disabled={applyDisabled}
+              onClick={() => onApply(draft)}
+            >
+              {t(
+                isNew
+                  ? "workspace.scripts.studio.editor.add"
+                  : "workspace.scripts.studio.editor.apply",
+              )}
+            </Button>
+          )}
         </div>
       </ExpressionEditorOwnerContext.Provider>
     </section>
