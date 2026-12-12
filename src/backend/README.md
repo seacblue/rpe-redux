@@ -87,13 +87,15 @@ the main port for backward compatibility) exposes:
   introspection.
 - `GET /api/cell/guide` (optional `?section=index|<slug>` and `?instanceId=...`)
   for full or section-scoped developer documentation.
-- `POST /api/cell/run` and `POST /api/cell/frame` (optional `instanceId`) for
-  one-shot sandbox execution and offscreen frame capture.
+- `POST /api/cell/run`, `POST /api/cell/frame`, and `POST /api/cell/frame-data`
+  (optional `instanceId`) for one-shot sandbox execution, offscreen frame
+  capture, and structured chart frame-data sampling.
 - `POST /mcp` (and `DELETE /mcp`) on the AI listener for the zero-dependency
   MCP `2025-03-26` Streamable HTTP server exposing `redux://status`,
   `redux://instances`, `redux://guide`, `redux://guide/index`,
   `redux://guide/{section}`, and built-in tools (`codecell_status`,
-  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`).
+  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`,
+  `preview_frame_data`).
 - `redux-service --mcp-stdio` for transparent stdio-to-HTTP MCP bridging using
   `runtime-endpoints.json` written atomically beside the database.
 

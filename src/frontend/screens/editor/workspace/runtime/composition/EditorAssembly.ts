@@ -163,10 +163,17 @@ function decodeLineJumpTokens(
 
 registerEditorShortcuts();
 
+/** Optional host hooks injected into one mounted editor assembly. */
+export interface EditorAssemblyOptions {
+  /** Samples structured chart frame data for the Code Cell bridge when attached. */
+  readonly captureFrameData?: (request: unknown, signal?: AbortSignal) => Promise<unknown>;
+}
+
 /** Builds the editor's services, bindings, and providers for one mounted session. */
 export function createEditorAssembly(
   surfaces: EditorSurfaces,
   session: EditorSessionRuntime,
+  options: EditorAssemblyOptions = {},
 ): { runtime: EditorRuntime } {
   resetBootSettled();
   // Profiles written by an older RPE hotkey import kept only the keyboard half
@@ -450,6 +457,16 @@ export function createEditorAssembly(
     }
     return frameCapture.capture(request, signal);
   };
+  const frameDataSampler = options.captureFrameData;
+  /** Samples structured chart frame data for the HTTP bridge when an engine is attached. */
+  const captureFrameData = frameDataSampler
+    ? (request: unknown, signal?: AbortSignal) => {
+        if (!hasDocument()) {
+          throw new Error("No chart document is open");
+        }
+        return frameDataSampler(request, signal);
+      }
+    : undefined;
 
   let timelineMarkerController: TimelineMarkers | null = null;
   /** Edits one event of the given type at the current beat by default. */
@@ -1143,6 +1160,7 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
+        ...(captureFrameData ? { captureFrameData } : {}),
       },
       timeline: {
         audioAnalysis: timelineRuntime.audioAnalysis,

@@ -357,6 +357,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		s.handleCellRun(w, r, listenerLoopback)
 	case "/api/cell/frame":
 		s.handleCellFrame(w, r, listenerLoopback)
+	case "/api/cell/frame-data":
+		s.handleCellFrameData(w, r, listenerLoopback)
 	case "/mcp":
 		s.handleMCP(w, r, listenerLoopback)
 	default:
@@ -1048,6 +1050,80 @@ func (s *Server) handleCellFrame(w http.ResponseWriter, r *http.Request, listene
 	writeFrameMetadata(w, value)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+// handleCellFrameData samples structured chart frame data over the authenticated
+// editor bridge and returns the JSON payload with unified error envelopes.
+func (s *Server) handleCellFrameData(w http.ResponseWriter, r *http.Request, listenerLoopback bool) {
+	if !s.checkCellAccess(w, r, listenerLoopback) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeCellHTTPError(w, http.StatusMethodNotAllowed, "method_not_allowed",
+			"Method "+r.Method+" is not allowed", nil, nil)
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "" && mediaType != "application/json") {
+		writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
+			"Code Cell frame-data requests require JSON", nil, nil)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, cellMaxBody+1))
+	if err != nil {
+		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
+			"Code Cell frame-data request could not be read", nil, nil)
+		return
+	}
+	if len(body) > cellMaxBody {
+		writeCellHTTPError(w, http.StatusRequestEntityTooLarge, "too_large",
+			"Code Cell frame-data request is too large", nil, nil)
+		return
+	}
+	var params map[string]any
+	if err := json.Unmarshal(body, &params); err != nil || params == nil {
+		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
+			"Code Cell frame-data request must be a JSON object", nil, nil)
+		return
+	}
+	instanceID, err := resolveRequestInstanceID(r, params)
+	if err != nil {
+		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil, nil)
+		return
+	}
+	response, err := s.forward(r.Context(), instanceID, map[string]any{"method": "cell.frameData", "params": params})
+	if err != nil {
+		writeForwardError(w, err)
+		return
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		code := "failed"
+		message := "The editor rejected the frame-data request"
+		var details any
+		if errorRecord, ok := response["error"].(map[string]any); ok {
+			if value, ok := errorRecord["code"].(string); ok && value != "" {
+				code = value
+			}
+			if value, ok := errorRecord["message"].(string); ok && value != "" {
+				message = value
+			}
+			details = errorRecord["details"]
+		}
+		writeCellHTTPError(w, cellHTTPStatus(code), code, message, details, response["revisions"])
+		return
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		writeCellHTTPError(w, http.StatusBadGateway, "runtime",
+			"The editor returned an invalid frame-data response", nil, nil)
+		return
+	}
+	payload := map[string]any{"ok": true, "value": value}
+	if revisions := response["revisions"]; revisions != nil {
+		payload["revisions"] = revisions
+	}
+	writeCellJSON(w, http.StatusOK, payload)
 }
 
 func decodeFrameImage(value map[string]any) ([]byte, string, error) {

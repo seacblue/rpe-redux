@@ -34,8 +34,13 @@ test(
     let cancelCount = 0;
     let releaseSlowRun = null;
     let resolveCancelled = null;
+    let frameDataStarted = false;
+    let resolveFrameDataAborted = null;
     const cancelledPromise = new Promise((resolve) => {
       resolveCancelled = resolve;
+    });
+    const frameDataAbortedPromise = new Promise((resolve) => {
+      resolveFrameDataAborted = resolve;
     });
 
     const revisions = Object.freeze({
@@ -113,6 +118,29 @@ test(
         byteLength: SAMPLE_PNG_BYTES.length,
         chartFingerprint: "fp-live",
       }),
+      frameData: async (req, signal) => {
+        if (req && typeof req === "object" && req.previewId === "slow-cancel") {
+          frameDataStarted = true;
+          await new Promise((_resolve, reject) => {
+            const onAbort = () => {
+              resolveFrameDataAborted?.();
+              const error = new Error("frameData aborted");
+              error.name = "AbortError";
+              reject(error);
+            };
+            if (signal?.aborted) {
+              onAbort();
+              return;
+            }
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+        }
+        return {
+          chartFingerprint: "fp-live",
+          query: req,
+          frames: [{ seconds: 1, lines: [{ index: 0 }], notes: [] }],
+        };
+      },
     });
 
     const bridge = createCodeCellBridge({
@@ -190,7 +218,61 @@ test(
       });
       assert.equal(frameClosed.status, 503);
       assert.equal((await frameClosed.json()).error.code, "unavailable");
+
+      const frameDataClosed = await fetch(`${aiBase}/api/cell/frame-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds: 1 }),
+      });
+      assert.equal(frameDataClosed.status, 503);
+      assert.equal((await frameDataClosed.json()).error.code, "unavailable");
       hasDoc = true;
+
+      // Structured frame-data route succeeds over HTTP and MCP, and MCP cancel aborts its AbortSignal.
+      const frameDataOk = await fetch(`${aiBase}/api/cell/frame-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds: 1, include: ["lines", "notes"] }),
+      });
+      assert.equal(frameDataOk.status, 200);
+      const frameDataJson = await frameDataOk.json();
+      assert.equal(frameDataJson.ok, true);
+      assert.equal(frameDataJson.value.chartFingerprint, "fp-live");
+      assert.deepEqual(frameDataJson.value.query, { seconds: 1, include: ["lines", "notes"] });
+
+      const slowFrameDataCall = fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "cancel-fd-1",
+          method: "tools/call",
+          params: { name: "preview_frame_data", arguments: { previewId: "slow-cancel" } },
+        }),
+      });
+      for (let attempt = 0; attempt < 40 && !frameDataStarted; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.equal(frameDataStarted, true, "slow-cancel frameData did not reach adapter");
+      const cancelFdNotif = await fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: "cancel-fd-1", reason: "user_stop" },
+        }),
+      });
+      assert.equal(cancelFdNotif.status, 202);
+      await Promise.all([
+        slowFrameDataCall,
+        Promise.race([
+          frameDataAbortedPromise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("frameData AbortSignal was not aborted")), 2_000),
+          ),
+        ]),
+      ]);
 
       // MCP notifications/cancelled propagates all the way into createCodeCellBridge.cancelCodeCell().
       const slowCall = fetch(`${aiBase}/mcp`, {

@@ -184,6 +184,22 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 						},
 					},
 				})
+			case "cell.frameData":
+				params, _ := inner["params"].(map[string]any)
+				bridge.sendJSON(t, map[string]any{
+					"type": "response",
+					"id":   msg["id"],
+					"response": map[string]any{
+						"ok": true,
+						"value": map[string]any{
+							"chartFingerprint": "chart-mcp",
+							"echoParams":       params,
+							"frames": []any{
+								map[string]any{"seconds": 2.0, "lines": []any{}, "notes": []any{}},
+							},
+						},
+					},
+				})
 			}
 		}
 	}()
@@ -234,12 +250,46 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatalf("missing guide section = %s, want -32002", missBody)
 	}
 
-	// 7. tools/list contains all 5 built-in tools + custom_echo.
+	// 7. tools/list contains all 6 built-in tools + custom_echo, with preview_frame_data schema.
 	_, listBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":6,"method":"tools/list"}`)
-	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "custom_echo"} {
+	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "preview_frame_data", "custom_echo"} {
 		if !strings.Contains(string(listBody), `"`+toolName+`"`) {
 			t.Fatalf("tools/list missing %q: %s", toolName, listBody)
 		}
+	}
+	var listRPC struct {
+		Result struct {
+			Tools []MCPTool `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(listBody, &listRPC); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	var frameDataTool *MCPTool
+	for i := range listRPC.Result.Tools {
+		if listRPC.Result.Tools[i].Name == "preview_frame_data" {
+			frameDataTool = &listRPC.Result.Tools[i]
+			break
+		}
+	}
+	if frameDataTool == nil {
+		t.Fatal("preview_frame_data missing from parsed tools/list")
+	}
+	props, _ := frameDataTool.InputSchema["properties"].(map[string]any)
+	for _, argName := range []string{
+		"seconds", "beat", "fromSeconds", "toSeconds", "fromBeat", "toBeat",
+		"fps", "stepSeconds", "stepBeats", "maxFrames", "visibleOnly",
+		"lineIndices", "lineIds", "include", "previewId", "instanceId",
+	} {
+		if _, ok := props[argName]; !ok {
+			t.Fatalf("preview_frame_data schema missing property %q: %#v", argName, props)
+		}
+	}
+	includeSchema, _ := props["include"].(map[string]any)
+	includeItems, _ := includeSchema["items"].(map[string]any)
+	includeEnum, _ := includeItems["enum"].([]any)
+	if len(includeEnum) != 4 {
+		t.Fatalf("preview_frame_data include enum = %#v, want 4 entries", includeEnum)
 	}
 
 	// 8. tools/call for built-in tools & custom tool.
@@ -280,6 +330,36 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	}
 	if frameRPC.Result.Content[1].Type != "text" || !strings.Contains(frameRPC.Result.Content[1].Text, `"chart-mcp"`) || strings.Contains(frameRPC.Result.Content[1].Text, "dataUrl") {
 		t.Fatalf("preview_frame text metadata block = %#v", frameRPC.Result.Content[1])
+	}
+
+	// 9b. preview_frame_data strips instanceId and returns structured JSON text content + structuredContent.
+	_, frameDataBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":1,"toSeconds":3,"fps":10,"visibleOnly":true,"lineIndices":[0,1],"include":["lines","notes","events","timing"],"previewId":"pv-1","instanceId":"mcp-win"}}}`)
+	var frameDataRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(frameDataBody, &frameDataRPC); err != nil {
+		t.Fatalf("decode preview_frame_data: %v: %s", err, frameDataBody)
+	}
+	if frameDataRPC.Result.IsError || len(frameDataRPC.Result.Content) != 1 || frameDataRPC.Result.Content[0].Type != "text" {
+		t.Fatalf("preview_frame_data result = %#v", frameDataRPC.Result)
+	}
+	var parsedFrameData map[string]any
+	if err := json.Unmarshal([]byte(frameDataRPC.Result.Content[0].Text), &parsedFrameData); err != nil {
+		t.Fatalf("preview_frame_data text is not valid JSON: %v: %s", err, frameDataRPC.Result.Content[0].Text)
+	}
+	if parsedFrameData["chartFingerprint"] != "chart-mcp" {
+		t.Fatalf("preview_frame_data parsed = %#v", parsedFrameData)
+	}
+	echoParams, _ := parsedFrameData["echoParams"].(map[string]any)
+	if _, leaked := echoParams["instanceId"]; leaked {
+		t.Fatalf("preview_frame_data leaked instanceId into cell.frameData: %#v", echoParams)
+	}
+	if echoParams["previewId"] != "pv-1" || echoParams["fps"] != float64(10) {
+		t.Fatalf("preview_frame_data forwarded params = %#v", echoParams)
+	}
+	structured, _ := frameDataRPC.Result.StructuredContent.(map[string]any)
+	if structured["chartFingerprint"] != "chart-mcp" {
+		t.Fatalf("preview_frame_data structuredContent = %#v", frameDataRPC.Result.StructuredContent)
 	}
 
 	// 10. DELETE /mcp returns 204 No Content.
@@ -327,6 +407,93 @@ func TestMCPCancelledNotificationPropagatesCancelFrameToBridge(t *testing.T) {
 	callBody := <-callDone
 	if !strings.Contains(string(callBody), `"error"`) {
 		t.Fatalf("cancelled tool call response = %s, want JSON-RPC error", callBody)
+	}
+}
+
+func TestMCPPreviewFrameDataErrorsAndCancellation(t *testing.T) {
+	_, ts := startTestCellServer(t)
+	bridge := dialBridge(t, ts.URL, "mcp-fd-win", true)
+
+	initResp, _ := postMCP(t, ts.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	sessionID := initResp.Header.Get(mcpSessionHeader)
+
+	// 1. Non-string instanceId returns isError=true invalid_request without touching bridge.
+	_, badInstBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1,"instanceId":123}}}`)
+	var badInstRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(badInstBody, &badInstRPC); err != nil {
+		t.Fatal(err)
+	}
+	if !badInstRPC.Result.IsError || !strings.Contains(badInstRPC.Result.Content[0].Text, `"invalid_request"`) {
+		t.Fatalf("bad instanceId result = %#v", badInstRPC.Result)
+	}
+
+	// 2. Bridge error returns isError=true with error code preserved.
+	go func() {
+		req := bridge.readJSON(t, 2*time.Second)
+		bridge.sendJSON(t, map[string]any{
+			"type": "response",
+			"id":   req["id"],
+			"response": map[string]any{
+				"ok":    false,
+				"error": map[string]any{"code": "unavailable", "message": "No chart document is open"},
+			},
+		})
+	}()
+	_, errBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}`)
+	var errRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(errBody, &errRPC); err != nil {
+		t.Fatal(err)
+	}
+	if !errRPC.Result.IsError || !strings.Contains(errRPC.Result.Content[0].Text, `"unavailable"`) {
+		t.Fatalf("bridge error result = %#v", errRPC.Result)
+	}
+
+	// 3. Invalid nil value from bridge returns isError=true runtime.
+	go func() {
+		req := bridge.readJSON(t, 2*time.Second)
+		bridge.sendJSON(t, map[string]any{
+			"type":     "response",
+			"id":       req["id"],
+			"response": map[string]any{"ok": true, "value": nil},
+		})
+	}()
+	_, nilBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"preview_frame_data","arguments":{"seconds":1}}}`)
+	var nilRPC struct {
+		Result MCPToolResult `json:"result"`
+	}
+	if err := json.Unmarshal(nilBody, &nilRPC); err != nil {
+		t.Fatal(err)
+	}
+	if !nilRPC.Result.IsError || !strings.Contains(nilRPC.Result.Content[0].Text, `"runtime"`) {
+		t.Fatalf("nil value result = %#v", nilRPC.Result)
+	}
+
+	// 4. notifications/cancelled aborts in-flight preview_frame_data and sends cancel frame to bridge.
+	callDone := make(chan []byte, 1)
+	go func() {
+		_, body := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":"fd-slow","method":"tools/call","params":{"name":"preview_frame_data","arguments":{"fromSeconds":0,"toSeconds":30,"fps":60}}}`)
+		callDone <- body
+	}()
+	reqFrame := bridge.readJSON(t, 2*time.Second)
+	inner, _ := reqFrame["request"].(map[string]any)
+	if inner["method"] != "cell.frameData" {
+		t.Fatalf("forwarded method = %#v, want cell.frameData", inner["method"])
+	}
+	cancelResp, _ := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"fd-slow"}}`)
+	if cancelResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("cancel notification status = %d, want 202", cancelResp.StatusCode)
+	}
+	cancelFrame := bridge.readJSON(t, 2*time.Second)
+	if cancelFrame["type"] != "cancel" || cancelFrame["id"] != reqFrame["id"] {
+		t.Fatalf("cancel frame = %#v, want cancel for id %v", cancelFrame, reqFrame["id"])
+	}
+	callBody := <-callDone
+	if !strings.Contains(string(callBody), `"error"`) {
+		t.Fatalf("cancelled preview_frame_data response = %s", callBody)
 	}
 }
 
