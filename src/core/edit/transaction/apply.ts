@@ -236,7 +236,8 @@ function reportApplyTiming(stage: string, durationMs: number): void {
  * recount of its final notes.
  */
 function adjustNoteCount(line: JudgeLine, delta: number): void {
-  if (!delta) {
+  const target: unknown = line;
+  if (!delta || !line || target === Object.prototype || target === Array.prototype) {
     return;
   }
   line.numOfNotes =
@@ -496,14 +497,20 @@ function findLine(
   }
   let byIndex: LocatedLine | null = null;
   if (hasIndex) {
-    if (!Number.isInteger(target.lineIndex) || (target.lineIndex ?? -1) < 0) {
+    const rawIndex = target.lineIndex;
+    if (typeof rawIndex !== "number" || !Number.isInteger(rawIndex) || rawIndex < 0) {
       state.issues.push(issue("line.index.invalid", `${path}.lineIndex`));
     } else {
-      const line = chart.judgeLineList?.[target.lineIndex];
+      const lines = chart.judgeLineList;
+      const safeIndex = Math.trunc(rawIndex);
+      const line =
+        Array.isArray(lines) && safeIndex >= 0 && safeIndex < lines.length
+          ? lines.at(safeIndex)
+          : undefined;
       if (!line) {
         state.issues.push(issue("line.index.notFound", `${path}.lineIndex`));
       } else {
-        byIndex = { line, index: target.lineIndex };
+        byIndex = { line, index: safeIndex };
       }
     }
   }
@@ -866,12 +873,23 @@ function updateNotes(
     addAffected(state, targetLine.line.id);
   }
   for (const [sourceLineIndex, removed] of movedOutByLine) {
-    const sourceLineRef = state.chart.judgeLineList?.[sourceLineIndex];
+    const lines = state.chart.judgeLineList;
+    if (
+      !Array.isArray(lines) ||
+      typeof sourceLineIndex !== "number" ||
+      !Number.isInteger(sourceLineIndex) ||
+      sourceLineIndex < 0 ||
+      sourceLineIndex >= lines.length
+    ) {
+      continue;
+    }
+    const safeSourceIndex = Math.trunc(sourceLineIndex);
+    const sourceLineRef = lines.at(safeSourceIndex);
     if (!sourceLineRef) {
       continue;
     }
-    const sourceLine = mutableLine(state, { line: sourceLineRef, index: sourceLineIndex });
-    const sourceNotes = mutableNotes(state, sourceLine, sourceLineIndex);
+    const sourceLine = mutableLine(state, { line: sourceLineRef, index: safeSourceIndex });
+    const sourceNotes = mutableNotes(state, sourceLine, safeSourceIndex);
     inheritObjectIdView(removed.notes, sourceNotes);
     removeValueContentFingerprint(sourceNotes, sourceNotes, removed.indices);
     let removedWeight = 0;
@@ -883,22 +901,33 @@ function updateNotes(
     }
     sourceLine.notes = sourceNotes;
     markChartObjectCollectionNormalized(sourceNotes);
-    noteLineSpliced(state.chart, sourceLineIndex, removed.indices, removed.ids);
-    adjustNoteTrackingAfterSplice(state, sourceLineIndex, removed.indices);
+    noteLineSpliced(state.chart, safeSourceIndex, removed.indices, removed.ids);
+    adjustNoteTrackingAfterSplice(state, safeSourceIndex, removed.indices);
     adjustNoteCount(sourceLine, -removedWeight);
   }
   for (const [targetLineIndex, incoming] of movedInByLine) {
-    const targetLineRef = state.chart.judgeLineList?.[targetLineIndex];
+    const lines = state.chart.judgeLineList;
+    if (
+      !Array.isArray(lines) ||
+      typeof targetLineIndex !== "number" ||
+      !Number.isInteger(targetLineIndex) ||
+      targetLineIndex < 0 ||
+      targetLineIndex >= lines.length
+    ) {
+      continue;
+    }
+    const safeTargetIndex = Math.trunc(targetLineIndex);
+    const targetLineRef = lines.at(safeTargetIndex);
     if (!targetLineRef) {
       continue;
     }
     const previousNotes = targetLineRef.notes;
-    const targetLine = mutableLine(state, { line: targetLineRef, index: targetLineIndex });
-    const targetNotes = mutableNotes(state, targetLine, targetLineIndex);
+    const targetLine = mutableLine(state, { line: targetLineRef, index: safeTargetIndex });
+    const targetNotes = mutableNotes(state, targetLine, safeTargetIndex);
     if (previousNotes && previousNotes !== targetNotes) {
       inheritObjectIdView(previousNotes, targetNotes);
     }
-    const targetWasSpliced = movedOutByLine.has(targetLineIndex);
+    const targetWasSpliced = movedOutByLine.has(safeTargetIndex);
     for (const entry of incoming) {
       const nextIndex = targetNotes.length;
       markChartObjectIdNormalized(entry.note);
@@ -907,11 +936,11 @@ function updateNotes(
       appendObjectIdView(targetNotes, entry.id);
       (state.changedNotes ??= new Set()).add({
         note: entry.note,
-        lineIndex: targetLineIndex,
+        lineIndex: safeTargetIndex,
         noteIndex: nextIndex,
       });
-      markNoteChange(state, targetLineIndex, nextIndex, "structure", true);
-      registerNoteInIndex(state.chart, targetLineIndex, entry.id, nextIndex);
+      markNoteChange(state, safeTargetIndex, nextIndex, "structure", true);
+      registerNoteInIndex(state.chart, safeTargetIndex, entry.id, nextIndex);
       adjustNoteCount(targetLine, noteScoringWeight(entry.note));
     }
   }
@@ -955,11 +984,22 @@ function updateNotes(
     addAffected(state, located.line.id);
   }
   for (const [lineIndex, deleted] of deletedByLine) {
-    const line = state.chart.judgeLineList?.[lineIndex];
+    const lines = state.chart.judgeLineList;
+    if (
+      !Array.isArray(lines) ||
+      typeof lineIndex !== "number" ||
+      !Number.isInteger(lineIndex) ||
+      lineIndex < 0 ||
+      lineIndex >= lines.length
+    ) {
+      continue;
+    }
+    const safeLineIndex = Math.trunc(lineIndex);
+    const line = lines.at(safeLineIndex);
     if (!line) {
       continue;
     }
-    const sourceNotes = mutableNotes(state, line, lineIndex);
+    const sourceNotes = mutableNotes(state, line, safeLineIndex);
     inheritObjectIdView(deleted.notes, sourceNotes);
     removeValueContentFingerprint(sourceNotes, sourceNotes, deleted.indices);
     let removedWeight = 0;
@@ -971,8 +1011,8 @@ function updateNotes(
     }
     line.notes = sourceNotes;
     markChartObjectCollectionNormalized(sourceNotes);
-    noteLineSpliced(state.chart, lineIndex, deleted.indices, deleted.ids);
-    adjustNoteTrackingAfterSplice(state, lineIndex, deleted.indices);
+    noteLineSpliced(state.chart, safeLineIndex, deleted.indices, deleted.ids);
+    adjustNoteTrackingAfterSplice(state, safeLineIndex, deleted.indices);
     adjustNoteCount(line, -removedWeight);
   }
 }
@@ -1674,7 +1714,12 @@ function assignLineGroups(
         );
         continue;
       }
-      const line = state.chart.judgeLineList?.[value];
+      const lines = state.chart.judgeLineList;
+      const safeIndex = Math.trunc(value);
+      const line =
+        Array.isArray(lines) && safeIndex >= 0 && safeIndex < lines.length
+          ? lines.at(safeIndex)
+          : undefined;
       if (!line) {
         state.issues.push(
           issue(
@@ -1684,7 +1729,7 @@ function assignLineGroups(
         );
         continue;
       }
-      targets.push({ line, index: value });
+      targets.push({ line, index: safeIndex });
     }
     for (const target of targets) {
       const id = target.line.id;

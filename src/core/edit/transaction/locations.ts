@@ -526,7 +526,17 @@ export function noteLineSpliced(
   removedIds: readonly ChartObjectId[],
 ): void {
   const lineList = chart.judgeLineList;
-  const line = lineList?.[lineIndex];
+  if (
+    !Array.isArray(lineList) ||
+    typeof lineIndex !== "number" ||
+    !Number.isInteger(lineIndex) ||
+    lineIndex < 0 ||
+    lineIndex >= lineList.length
+  ) {
+    return;
+  }
+  const safeLineIndex = Math.trunc(lineIndex);
+  const line = lineList.at(safeLineIndex);
   if (!line) {
     return;
   }
@@ -534,17 +544,17 @@ export function noteLineSpliced(
   refreshObjectIdView(notes, removedIndices);
   const index = locationIndexes.get(chart);
   const active = index && index.lineList === lineList ? index : null;
-  if (!active) {
+  if (!active || safeLineIndex >= active.lineNotes.length) {
     return;
   }
-  const lookup = active.lineNotes[lineIndex];
+  const lookup = active.lineNotes.at(safeLineIndex);
   if (lookup && lookup.lineId === line.id) {
     lookup.notes = notes;
   }
   for (const id of removedIds) {
     active.noteById.delete(id);
   }
-  active.noteShifts.add(lineIndex);
+  active.noteShifts.add(safeLineIndex);
 }
 
 /**
@@ -758,11 +768,21 @@ export function locateLine(chart: Chart, id: ChartObjectId): LocatedLine | null 
 export function setLineNotesRef(chart: Chart, lineIndex: number, notes: JudgeLineNote[]): void {
   const index = locationIndexes.get(chart);
   const active = index && indexIsCurrent(index, chart) ? index : null;
-  if (!active) {
+  const lines = chart.judgeLineList;
+  if (
+    !active ||
+    !Array.isArray(lines) ||
+    typeof lineIndex !== "number" ||
+    !Number.isInteger(lineIndex) ||
+    lineIndex < 0 ||
+    lineIndex >= lines.length ||
+    lineIndex >= active.lineNotes.length
+  ) {
     return;
   }
-  const line = chart.judgeLineList?.[lineIndex];
-  const lookup = active.lineNotes[lineIndex];
+  const safeLineIndex = Math.trunc(lineIndex);
+  const line = lines.at(safeLineIndex);
+  const lookup = active.lineNotes.at(safeLineIndex);
   if (!line || !lookup || lookup.lineId !== line.id) {
     return;
   }
@@ -781,16 +801,26 @@ export function registerNoteInIndex(
 ): void {
   const index = locationIndexes.get(chart);
   const active = index && indexIsCurrent(index, chart) ? index : null;
-  if (!active) {
+  const lines = chart.judgeLineList;
+  if (
+    !active ||
+    !Array.isArray(lines) ||
+    typeof lineIndex !== "number" ||
+    !Number.isInteger(lineIndex) ||
+    lineIndex < 0 ||
+    lineIndex >= lines.length ||
+    lineIndex >= active.lineNotes.length
+  ) {
     return;
   }
-  const line = chart.judgeLineList?.[lineIndex];
-  const lookup = active.lineNotes[lineIndex];
+  const safeLineIndex = Math.trunc(lineIndex);
+  const line = lines.at(safeLineIndex);
+  const lookup = active.lineNotes.at(safeLineIndex);
   if (!line || !lookup || lookup.lineId !== line.id || lookup.notes !== line.notes) {
     return;
   }
   if (!active.noteById.has(id)) {
-    active.noteById.set(id, { lineIndex, noteIndex });
+    active.noteById.set(id, { lineIndex: safeLineIndex, noteIndex });
   }
 }
 

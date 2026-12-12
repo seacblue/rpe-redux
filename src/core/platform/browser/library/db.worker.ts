@@ -2932,71 +2932,98 @@ function bytesParam(params: Record<string, unknown>, key: string): Uint8Array {
   throw new DbError("invalid_request", `${key} must be bytes`);
 }
 
-type Handler = (
+/** Dispatches one validated browser-library worker RPC via static switch instead of dynamic lookup. */
+async function dispatchRequest(
+  method: string,
   params: Record<string, unknown>,
-) => Record<string, unknown> | Uint8Array | Promise<Record<string, unknown>>;
-
-const handlers = new Map<string, Handler>([
-  ["init", () => init()],
-  ["list", list],
-  ["get", get],
-  ["create", create],
-  ["update", update],
-  ["remove", remove],
-  ["duplicate", duplicate],
-  ["assets", assets],
-  ["stageAsset", stageAsset],
-  ["asset", asset],
-  ["packageList", packageList],
-  ["packageRead", packageRead],
-  ["packageInstall", packageInstall],
-  ["packageRemove", packageRemove],
-  ["commit", commit],
-  ["revisions", revisions],
-  ["createRevision", createRevision],
-  ["revision", revision],
-  ["removeRevision", removeRevision],
-  ["snapshots", snapshots],
-  ["createSnapshot", createSnapshot],
-  ["snapshot", snapshot],
-  ["removeSnapshot", removeSnapshot],
-  ["restoreSnapshot", restoreSnapshot],
-  ["preferences", preferences],
-  ["savePreferences", savePreferences],
-  ["checkpoint", checkpoint],
-  ["stats", stats],
-  ["export", exportDb],
-  ["import", importDb],
-  ["backupStatus", () => backupStatus()],
-  [
-    "backupSnapshot",
-    async (params) => ({
-      ...(await backupSnapshot(typeof params.reason === "string" ? params.reason : "manual")),
-    }),
-  ],
-  [
-    "backupHistory",
-    async (params) => ({
-      commits: await backupHistory(typeof params.limit === "number" ? params.limit : 50),
-    }),
-  ],
-  [
-    "backupRestore",
-    async (params) => ({
-      ...(await backupRestore(typeof params.commitId === "string" ? params.commitId : "")),
-    }),
-  ],
-  ["backupRestoreLatest", async () => ({ ...(await backupRestoreLatest()) })],
-  [
-    "backupVerify",
-    (params) => backupVerify(typeof params.commitId === "string" ? params.commitId : ""),
-  ],
-  [
-    "backupCompact",
-    (params) =>
-      backupCompact(typeof params.keep === "number" ? params.keep : BACKUP_POLICY.keepCommits),
-  ],
-]);
+): Promise<Record<string, unknown> | Uint8Array> {
+  switch (method) {
+    case "init":
+      return init();
+    case "list":
+      return list(params);
+    case "get":
+      return get(params);
+    case "create":
+      return create(params);
+    case "update":
+      return update(params);
+    case "remove":
+      return remove(params);
+    case "duplicate":
+      return duplicate(params);
+    case "assets":
+      return assets(params);
+    case "stageAsset":
+      return stageAsset(params);
+    case "asset":
+      return asset(params);
+    case "packageList":
+      return packageList(params);
+    case "packageRead":
+      return packageRead(params);
+    case "packageInstall":
+      return packageInstall(params);
+    case "packageRemove":
+      return packageRemove(params);
+    case "commit":
+      return commit(params);
+    case "revisions":
+      return revisions(params);
+    case "createRevision":
+      return createRevision(params);
+    case "revision":
+      return revision(params);
+    case "removeRevision":
+      return removeRevision(params);
+    case "snapshots":
+      return snapshots(params);
+    case "createSnapshot":
+      return createSnapshot(params);
+    case "snapshot":
+      return snapshot(params);
+    case "removeSnapshot":
+      return removeSnapshot(params);
+    case "restoreSnapshot":
+      return restoreSnapshot(params);
+    case "preferences":
+      return preferences();
+    case "savePreferences":
+      return savePreferences(params);
+    case "checkpoint":
+      return checkpoint();
+    case "stats":
+      return stats();
+    case "export":
+      return exportDb();
+    case "import":
+      return importDb(params);
+    case "backupStatus":
+      return backupStatus();
+    case "backupSnapshot":
+      return {
+        ...(await backupSnapshot(typeof params.reason === "string" ? params.reason : "manual")),
+      };
+    case "backupHistory":
+      return {
+        commits: await backupHistory(typeof params.limit === "number" ? params.limit : 50),
+      };
+    case "backupRestore":
+      return {
+        ...(await backupRestore(typeof params.commitId === "string" ? params.commitId : "")),
+      };
+    case "backupRestoreLatest":
+      return { ...(await backupRestoreLatest()) };
+    case "backupVerify":
+      return backupVerify(typeof params.commitId === "string" ? params.commitId : "");
+    case "backupCompact":
+      return backupCompact(
+        typeof params.keep === "number" ? params.keep : BACKUP_POLICY.keepCommits,
+      );
+    default:
+      throw new DbError("unsupported", `unknown method: ${method}`);
+  }
+}
 
 const MUTATING_METHODS = new Set([
   "create",
@@ -3018,21 +3045,19 @@ const MUTATING_METHODS = new Set([
 scope.onmessage = async (event: MessageEvent<Request>) => {
   const request = event.data;
   try {
-    const handler = handlers.get(request.method);
-    if (!handler) {
-      throw new DbError("unsupported", `unknown method: ${request.method}`);
-    }
-    const result = await runExclusive(() => handler(request.params ?? {}));
-    if (MUTATING_METHODS.has(request.method)) {
+    const method = typeof request?.method === "string" ? request.method : "";
+    const params = request?.params ?? {};
+    const result = await runExclusive(() => dispatchRequest(method, params));
+    if (MUTATING_METHODS.has(method)) {
       notifyBackup();
     }
-    if (request.method === "asset") {
+    if (method === "asset") {
       const bytes = result as Uint8Array;
       const buffer = new Uint8Array(bytes).buffer as ArrayBuffer;
       scope.postMessage({ id: request.id, ok: true, bytes: buffer }, [buffer]);
       return;
     }
-    if (request.method === "export") {
+    if (method === "export") {
       const bytes = result as Uint8Array;
       const buffer = new Uint8Array(bytes).buffer as ArrayBuffer;
       scope.postMessage(
