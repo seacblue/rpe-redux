@@ -22,6 +22,11 @@ import {
 } from "../../../core/edit/state/publishedValues.ts";
 import "../../../core/settings/features/index.ts";
 import { previewAspectRatio } from "../editor/workspace/preview/scene/viewport.ts";
+import {
+  getEditorRegionSnapshot,
+  previewVisibleForRegions,
+} from "../editor/workspace/runtime/commands/viewControls.ts";
+import { curvePreviewMode } from "../editor/curveEvents/mode.ts";
 
 /** Host services and callbacks the editor bindings apply settings to. */
 export interface EditorSettingsBindings {
@@ -90,6 +95,7 @@ export function applyEditorSettings({
   }
   Object.assign(audioAnalysis, config.analysis);
   const {
+    visible: previewVisible,
     defaultLineColor,
     defaultParticleColor,
     selectedLineColor,
@@ -97,6 +103,10 @@ export function applyEditorSettings({
     ...previewSettings
   } = config.preview;
   Object.assign(realtimePreview, previewSettings);
+  // Keep the preview visible as the workspace fallback when both authoring
+  // regions are hidden, even while its own switch is turned off.
+  realtimePreview.visible =
+    previewVisible || previewVisibleForRegions(getEditorRegionSnapshot()) || curvePreviewMode.get();
   realtimePreview.aspectRatio = previewAspectRatio(config.view.ratio);
   // Preview.draw caches an identical frame request for performance. Settings
   // such as line numbers and opacity change the frame without changing that

@@ -91,7 +91,18 @@ export function drawComposite(
   }
   context.restore();
   let shaderRendered = false;
+  let globalGameUiComposited = false;
   if (shaderEffects.length) {
+    let globalOverlayCanvas: HTMLCanvasElement | null = null;
+    if (globalShader && gameUiOverlay && surface.overlayCanvas) {
+      // Paint only the game HUD into `overlayCanvas` so global shader passes
+      // composite it above notes without distorting editor line-number guides.
+      overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas, {
+        drawGameUI: true,
+        drawGuides: false,
+      });
+      globalOverlayCanvas = surface.overlayCanvas;
+    }
     shaderRendered = surface.shaderCompositeDevice.render({
       sourceCanvas: surface.canvas,
       targetCanvas: surface.shaderCanvas,
@@ -108,7 +119,12 @@ export function drawComposite(
       frameSize: { width: frame.width, height: frame.height },
       maskCanvas: surface.shaderMaskCanvas,
       noteFieldMaskCanvas: surface.shaderNoteFieldMaskCanvas,
+      globalOverlayCanvas,
     });
+    globalGameUiComposited =
+      shaderRendered &&
+      Boolean(globalOverlayCanvas) &&
+      Boolean(surface.shaderCompositeDevice.globalOverlayComposited);
     if (surface.shaderCanvas) {
       surface.display.setShaderVisible(shaderRendered);
     }
@@ -148,7 +164,17 @@ export function drawComposite(
       clip: viewport,
     });
   }
-  if (gameUiOverlay && surface.overlayCanvas) {
+  if (globalGameUiComposited && surface.overlayCanvas) {
+    if (surface.lineNumbers || surface.lineArrows) {
+      guideStats = overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas, {
+        drawGameUI: false,
+        drawGuides: true,
+      });
+      surface.display.setOverlayVisible(true);
+    } else {
+      surface.display.setOverlayVisible(false);
+    }
+  } else if (gameUiOverlay && surface.overlayCanvas) {
     guideStats = overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas);
     surface.display.setOverlayVisible(true);
   } else if (shaderRendered && !globalShader && surface.overlayCanvas) {
