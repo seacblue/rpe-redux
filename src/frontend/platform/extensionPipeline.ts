@@ -69,7 +69,9 @@ async function install(): Promise<void> {
       void invoke("extension_watchdog_heartbeat", {
         active:
           document.visibilityState === "visible" &&
-          extensionRuntimeModule.extensionRuntime.list().length > 0,
+          extensionRuntimeModule.extensionRuntime
+            .list()
+            .some((entry) => entry.status === "enabled" && !entry.verifiedBuiltin),
       }).catch(() => undefined);
     }, 5000);
     window.addEventListener("beforeunload", () => globalThis.clearInterval(heartbeat), {

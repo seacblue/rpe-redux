@@ -108,6 +108,8 @@ test("the guard rebuilds a frozen facade", () => {
     chart: Object.freeze({ notes: () => ({ ok: true, value: [] }) }),
   });
   const guarded = guardDevFacade(frozen);
+  assert.equal(Object.isFrozen(guarded), true);
+  assert.equal(Object.isFrozen(guarded.chart), true);
   assert.equal(guarded.version, "1.0.0");
   assert.equal(typeof guarded.chart.notes, "function");
 });

@@ -167,6 +167,8 @@ export default {
   "settings.extensions.error.dependencyCycle": "扩展依赖关系存在循环：{value}。",
   "settings.extensions.error.conflictEnabled": "这个扩展与已启用的扩展冲突：{value}。",
   "settings.extensions.error.dependentEnabled": "已启用的扩展依赖这个扩展：{value}。",
+  "settings.extensions.error.builtinProtected": "内置扩展为只读且默认保持启用。",
+  "settings.extensions.error.recentFailures": "最近失败记录",
   "settings.extensions.installed.title": "扩展",
   "settings.extensions.install.github": "从 Github 安装",
   "settings.extensions.install.extensionsDisabledHint":
@@ -265,9 +267,18 @@ export default {
   "settings.extensions.safeMode.interrupted": "上次扩展启动没有完成，已关闭所有扩展",
   "settings.extensions.safeMode.unknown": "已关闭所有扩展代码",
   "settings.extensions.action.enable": "启用",
+  "settings.extensions.action.retry": "重试启用",
+  "settings.extensions.action.reviewChanges": "审查变更",
+  "settings.extensions.action.acceptAndEnable": "确认并启用",
+  "settings.extensions.action.exitSafeMode": "退出安全模式并重新载入",
   "settings.extensions.action.disable": "停用",
   "settings.extensions.action.reload": "重新载入",
   "settings.extensions.action.remove": "移除",
+  "settings.extensions.dialog.confirmTitle": "{name}（扩展）",
+  "settings.extensions.recovery.disabledCount":
+    "紧急恢复已停用 {count} 个第三方扩展；内置工具保持可用。",
+  "settings.extensions.recovery.noneActive":
+    "紧急恢复已检查运行中的扩展；当前没有启用中的第三方扩展。",
   "settings.extensions.remove.title": "移除扩展？",
   "settings.extensions.remove.description":
     "确定要从已加载的扩展中移除 {name} 吗？扩展包文件仍保留在磁盘上；如果 manifest 发生变化或重新安装，它会再次出现。",

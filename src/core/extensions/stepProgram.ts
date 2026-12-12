@@ -195,11 +195,15 @@ export function expressionOf(
     case "method": {
       const receiver = expressionOf(record.receiver as StepAssignmentValue, resolveText);
       const name = String(record.method);
-      const args = Array.isArray(record.args)
+      const explicitArgs = Array.isArray(record.args)
         ? (record.args as readonly StepAssignmentValue[]).map((arg) =>
             expressionOf(arg, resolveText),
           )
         : [];
+      const args =
+        explicitArgs.length === 0 && typeof record.field === "string" && record.field.trim()
+          ? [literal("string", record.field)]
+          : explicitArgs;
       // Collection aggregation names the member it reads through an explicit argument.
       return method(receiver, name, args);
     }
@@ -606,12 +610,10 @@ function valueOf(expression: Expression): StepAssignmentValue {
         receiver: valueOf(expression.receiver),
         index: valueOf(expression.index),
       } as StepAssignmentValue;
-    case "binary":
-      {
-        const beatOffset = beatOffsetValueOf(expression);
-        if (beatOffset !== undefined) {
-          return beatOffset;
-        }
+    case "binary": {
+      const beatOffset = beatOffsetValueOf(expression);
+      if (beatOffset !== undefined) {
+        return beatOffset;
       }
       return {
         kind: "binary",
@@ -619,6 +621,7 @@ function valueOf(expression: Expression): StepAssignmentValue {
         left: valueOf(expression.left),
         right: valueOf(expression.right),
       } as StepAssignmentValue;
+    }
     case "unary":
       return {
         kind: "unary",
@@ -644,7 +647,7 @@ function valueOf(expression: Expression): StepAssignmentValue {
   }
 }
 
-/** Recover the special Step value represented by a dynamic line-count fraction. */
+/** Recover the authored Step value represented by a beatOffset binary fraction. */
 function beatOffsetValueOf(
   expression: Extract<Expression, { kind: "binary" }>,
 ): StepAssignmentValue | undefined {
@@ -658,31 +661,47 @@ function beatOffsetValueOf(
     fraction.left.kind !== "literal" ||
     fraction.left.literalKind !== "beat" ||
     !Array.isArray(offsetBeat) ||
-    fraction.right.kind !== "method" ||
     offsetBeat.length !== 3 ||
-    offsetBeat[0] !== 0 ||
-    offsetBeat[2] !== 1 ||
-    fraction.right.method !== "max" ||
-    fraction.right.args.length !== 1 ||
-    fraction.right.args[0]?.kind !== "literal" ||
-    fraction.right.args[0].literalKind !== "number" ||
-    fraction.right.args[0].value !== 1 ||
-    fraction.right.receiver.kind !== "method" ||
-    fraction.right.receiver.method !== "count" ||
-    fraction.right.receiver.args.length !== 0 ||
-    fraction.right.receiver.receiver.kind !== "member" ||
-    fraction.right.receiver.receiver.name !== "lines" ||
-    fraction.right.receiver.receiver.receiver.kind !== "identifier" ||
-    fraction.right.receiver.receiver.receiver.name !== "chart"
+    offsetBeat[0] !== 0
   ) {
     return undefined;
   }
-  return {
-    kind: "beatOffset",
-    value: valueOf(expression.left),
-    numerator: offsetBeat[1],
-    denominator: "lineCount",
-  };
+  if (
+    fraction.right.kind === "literal" &&
+    fraction.right.literalKind === "number" &&
+    fraction.right.value === 1
+  ) {
+    return {
+      kind: "beatOffset",
+      value: valueOf(expression.left),
+      numerator: offsetBeat[1],
+      denominator: offsetBeat[2],
+    };
+  }
+  if (
+    offsetBeat[2] === 1 &&
+    fraction.right.kind === "method" &&
+    fraction.right.method === "max" &&
+    fraction.right.args.length === 1 &&
+    fraction.right.args[0]?.kind === "literal" &&
+    fraction.right.args[0].literalKind === "number" &&
+    fraction.right.args[0].value === 1 &&
+    fraction.right.receiver.kind === "method" &&
+    fraction.right.receiver.method === "count" &&
+    fraction.right.receiver.args.length === 0 &&
+    fraction.right.receiver.receiver.kind === "member" &&
+    fraction.right.receiver.receiver.name === "lines" &&
+    fraction.right.receiver.receiver.receiver.kind === "identifier" &&
+    fraction.right.receiver.receiver.receiver.name === "chart"
+  ) {
+    return {
+      kind: "beatOffset",
+      value: valueOf(expression.left),
+      numerator: offsetBeat[1],
+      denominator: "lineCount",
+    };
+  }
+  return undefined;
 }
 
 /** Recover the authored value for one literal, keeping beats and colours in their editor form. */

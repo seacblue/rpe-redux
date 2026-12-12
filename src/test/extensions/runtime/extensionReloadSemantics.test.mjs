@@ -439,3 +439,49 @@ test("a stale sandbox failure does not consume the new activation budget", async
     runtime.uninstall(id);
   }
 });
+
+test("verified built-ins record failure budget errors without disabling or persisting enabled=false", async () => {
+  const id = `builtin.failure.exempt.${suffix()}`;
+  const packageManifest = manifest(id);
+  const store = new PreferenceStore();
+  let report = null;
+  let disposed = 0;
+  const runtime = runtimeWith(store, {
+    onStarted: (input) => {
+      if (input.manifest.id === id) {
+        report = input.reportFailure;
+      }
+    },
+    onDispose: (input) => {
+      if (input.manifest.id === id) {
+        disposed += 1;
+      }
+    },
+  });
+  assert.equal(
+    runtime.loadManifest(packageManifest, loader, {
+      source: "bundled",
+      verifiedBuiltin: true,
+    }).ok,
+    true,
+  );
+  try {
+    assert.equal((await runtime.enableAsync(id, true)).ok, true);
+    assert.ok(report, "the fake sandbox did not receive a failure reporter");
+    for (let index = 0; index < 7; index += 1) {
+      report(new Error(`builtin failure ${index}`), "events.probe");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+
+    const current = snapshot(runtime, id);
+    assert.equal(current?.status, "enabled");
+    assert.equal(disposed, 0);
+    assert.equal(current?.failureCount, 7);
+    assert.equal(current?.recentErrors.length, 7);
+    assert.match(current?.error ?? "", /failure budget exceeded/u);
+    assert.equal(readPersistedExtensionState(packageManifest, store).enabled, true);
+  } finally {
+    runtime.unload(id);
+  }
+});
