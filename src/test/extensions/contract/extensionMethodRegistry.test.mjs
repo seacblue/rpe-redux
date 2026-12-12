@@ -132,6 +132,7 @@ test("host-only operations stay out of the package registry", () => {
     ["diagnostics", "trace.clear"],
     ["hitTest", "geometry"],
     ["preview", "frame"],
+    ["preview", "frameData"],
     ["layout", "availability"],
     ["layout", "anchors"],
     ["help", "openChangelog"],

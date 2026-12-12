@@ -6,6 +6,10 @@ import type {
   JudgeLineEvent,
   JudgeLineNote,
 } from "../../global/chart/chart.ts";
+import type { BlockArea, BlockAreaPoint } from "../../global/chart/noise/blockArea.ts";
+import type { WorkspaceShaderPassDefinition } from "../../global/chart/shader/workspacePasses.ts";
+import type { TimelineMarker, TimelineMarkerPatch } from "../../global/chart/timelineMarkers.ts";
+import type { Beat } from "../../global/chart/timing/beat.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import type { HistoryEntryOrigin } from "../session/history.ts";
 import type { NoteChangeHint } from "../../global/chart/runtime/noteChangeHints.ts";
@@ -142,6 +146,97 @@ export interface TransactionTimingOperations {
   readonly bpmList: readonly BpmEntry[];
 }
 
+/** Insert one root shader event; line target resolves `line` when supplied. */
+export interface TransactionShaderEventInsert extends TransactionLineTarget {
+  readonly event: ChartPatch & { readonly id?: ChartObjectId };
+}
+
+/** Root `chart.shaderEvents` mutations applied atomically in one transaction. */
+export interface TransactionShaderEventOperations {
+  readonly insert?: readonly TransactionShaderEventInsert[];
+  readonly update?: readonly TransactionObjectUpdate<ChartPatch>[];
+  readonly delete?: readonly ChartObjectId[];
+}
+
+/** Insert one root effect entry into `chart.effects`. */
+export interface TransactionEffectInsert extends TransactionLineTarget {
+  readonly effect: ChartPatch & { readonly id?: ChartObjectId };
+}
+
+/** Root `chart.effects` mutations applied atomically in one transaction. */
+export interface TransactionEffectOperations {
+  readonly insert?: readonly TransactionEffectInsert[];
+  readonly update?: readonly TransactionObjectUpdate<ChartPatch>[];
+  readonly delete?: readonly ChartObjectId[];
+}
+
+/** Insert one noise block area into `chart.blockAreaList`. */
+export interface TransactionBlockAreaInsert {
+  readonly area: Partial<BlockArea> & {
+    readonly id?: ChartObjectId;
+    readonly bottomLeft: BlockAreaPoint;
+    readonly topRight: BlockAreaPoint;
+    readonly appearTime: Beat;
+    readonly disappearTime: Beat;
+  } & ChartPatch;
+}
+
+/** Patch one existing noise block area addressed by stable id or list index. */
+export interface TransactionBlockAreaUpdate {
+  readonly id?: ChartObjectId;
+  readonly index?: number;
+  readonly patch: Partial<BlockArea> & ChartPatch;
+}
+
+/** Root `chart.blockAreaList` mutations applied atomically in one transaction. */
+export interface TransactionBlockAreaOperations {
+  readonly insert?: readonly TransactionBlockAreaInsert[];
+  readonly update?: readonly TransactionBlockAreaUpdate[];
+  readonly delete?: readonly (ChartObjectId | number)[];
+}
+
+/** Insert one timeline marker into `chart.markers`. */
+export interface TransactionMarkerInsert {
+  readonly marker: Omit<TimelineMarker, "id"> & { readonly id?: string };
+}
+
+/** Patch one existing timeline marker addressed by its persistent id. */
+export interface TransactionMarkerUpdate {
+  readonly id: string;
+  readonly patch: TimelineMarkerPatch & ChartPatch;
+}
+
+/** Root `chart.markers` mutations applied atomically in one transaction. */
+export interface TransactionMarkerOperations {
+  readonly insert?: readonly TransactionMarkerInsert[];
+  readonly update?: readonly TransactionMarkerUpdate[];
+  readonly delete?: readonly string[];
+}
+
+/** Generate curved notes via `generateCurveNotes` and append them to one line. */
+export interface TransactionCurveNotesInsert extends TransactionLineTarget {
+  readonly startTime: Beat;
+  readonly endTime: Beat;
+  readonly startX: number;
+  readonly endX: number;
+  readonly type?: number;
+  readonly division?: number;
+  readonly density?: number;
+  readonly easingType?: number;
+  /** Optional per-note overrides applied to every generated note. */
+  readonly note?: Partial<JudgeLineNote> & ChartPatch;
+  /** Append start/end anchor notes in addition to generated intermediate notes. */
+  readonly includeAnchors?: boolean;
+}
+
+/** Workspace shader pass registrations and toggles committed with a transaction. */
+export interface TransactionWorkspaceShaderOperations {
+  readonly register?: readonly WorkspaceShaderPassDefinition[];
+  readonly enable?: readonly string[];
+  readonly disable?: readonly string[];
+  readonly unregister?: readonly string[];
+}
+
 export interface ChartTransactionRequest {
   /** Reject the write with `stale_read` when the chart generation has changed. */
   readonly expectedGeneration?: number;
@@ -152,9 +247,25 @@ export interface ChartTransactionRequest {
   readonly lineGroups?: TransactionLineGroupOperations;
   readonly notes?: TransactionNoteOperations;
   readonly events?: TransactionEventOperations;
+  readonly shaderEvents?: TransactionShaderEventOperations;
+  readonly effects?: TransactionEffectOperations;
+  readonly blockAreas?: TransactionBlockAreaOperations;
+  readonly markers?: TransactionMarkerOperations;
+  readonly curveNotes?: readonly TransactionCurveNotesInsert[];
+  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
+}
+
+/** Selector for rolling back an AI-authored history entry without touching human edits. */
+export interface TransactionUndoSelfOptions {
+  /** Roll back a specific AI-authored history entry id. */
+  readonly entryId?: number;
+  /** Roll back the newest AI-authored history entry matching this code-cell request id. */
+  readonly requestId?: string;
 }
 
 export interface TransactionHistorySummary {
+  /** Committed history entry id when available. */
+  readonly entryId?: number;
   readonly label: string;
   readonly beforeFingerprint: string;
   readonly afterFingerprint: string;
@@ -176,6 +287,12 @@ export interface TransactionHistoryResult {
   readonly beforeFingerprint: string;
   readonly afterFingerprint: string;
   readonly history: TransactionHistoryState;
+  /** Compensation status reported by targeted rollback operations such as `undoSelf`. */
+  readonly status?: "committed" | "conflict" | "unavailable" | "rejected";
+  /** Compensating or reverted history entry id when available. */
+  readonly entryId?: number;
+  /** Conflicting chart paths when selective rollback could not merge safely. */
+  readonly conflictPaths?: readonly string[];
 }
 
 export interface TransactionConflict {
@@ -192,6 +309,8 @@ export interface ChartTransactionResult {
   readonly issues: readonly TransactionIssue[];
   readonly history: TransactionHistorySummary | null;
   readonly conflict: TransactionConflict | null;
+  /** Structured entity and field diff summary when planning succeeded. */
+  readonly diff?: TransactionDiffSummary;
 }
 
 export interface TransactionCommitOptions {
@@ -214,15 +333,64 @@ export interface TransactionCommitOptions {
   readonly changedLineIndexes?: readonly number[];
   /** Internal line-local note deltas used to preserve render-side derived caches. */
   readonly noteChangeHints?: readonly NoteChangeHint[];
+  /** Internal validated workspace shader pass mutations applied at commit time. */
+  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
+  /** Internal Extension owner for workspace shader capability/ownership enforcement. */
+  readonly workspaceShaderOwner?: string;
+  /** Internal precomputed structured diff carried from planning to commit result. */
+  readonly diff?: TransactionDiffSummary;
 }
 
 export type TransactionPreviewStatus = "previewed" | "unchanged" | "rejected" | "unavailable";
+
+/** Operation counts for one chart entity collection in a transaction diff. */
+export interface TransactionCollectionCounts {
+  readonly inserted: number;
+  readonly updated: number;
+  readonly deleted: number;
+}
+
+/** One structured object-level change captured by a transaction diff. */
+export interface TransactionFieldChange {
+  readonly objectId?: ChartObjectId;
+  readonly kind:
+    | "metadata"
+    | "timing"
+    | "line"
+    | "lineGroup"
+    | "note"
+    | "event"
+    | "shaderEvent"
+    | "blockArea"
+    | "marker";
+  readonly action: "insert" | "update" | "delete";
+  readonly lineIndex?: number;
+  readonly fields?: readonly string[];
+}
+
+/** Structured change summary produced by transaction previews and commits. */
+export interface TransactionDiffSummary {
+  readonly lines: TransactionCollectionCounts;
+  readonly notes: TransactionCollectionCounts;
+  readonly events: TransactionCollectionCounts;
+  readonly shaderEvents?: TransactionCollectionCounts;
+  readonly blockAreas?: TransactionCollectionCounts;
+  readonly markers?: TransactionCollectionCounts;
+  readonly metadataFields: readonly string[];
+  readonly timingChanged: boolean;
+  readonly lineGroupsChanged: boolean;
+  readonly affectedLineIndices: readonly number[];
+  readonly beatRange: { readonly start: number; readonly end: number } | null;
+  readonly changes: readonly TransactionFieldChange[];
+}
 
 export interface ChartTransactionPreviewResult {
   readonly status: TransactionPreviewStatus;
   readonly affectedObjectIds: readonly ChartObjectId[];
   readonly issues: readonly TransactionIssue[];
   readonly previewId: string | null;
+  /** Structured entity and field diff summary when planning succeeded. */
+  readonly diff?: TransactionDiffSummary;
 }
 
 /** True when `value` is a non-array object usable as a transaction request. */

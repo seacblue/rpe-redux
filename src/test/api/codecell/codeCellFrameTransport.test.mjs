@@ -65,9 +65,12 @@ function frameValue(overrides = {}) {
   };
 }
 
-function openBridge(aiPort, token) {
+function openBridge(aiPort, token, instanceId = "frame-test-win") {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${aiPort}/api/cell/bridge?token=${token}`);
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${aiPort}/api/cell/bridge?instanceId=${encodeURIComponent(instanceId)}`,
+      ["redux-bridge.v1", `redux-auth.${token}`],
+    );
     socket.addEventListener("open", () => resolve(socket), { once: true });
     socket.addEventListener("error", () => reject(new Error("bridge rejected")), { once: true });
   });

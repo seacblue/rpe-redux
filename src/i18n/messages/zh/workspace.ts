@@ -555,6 +555,9 @@ export default {
   "workspace.history.undoRejected": "撤销未能应用。",
   "workspace.history.redoUnavailable": "在协作房间中无法重做。",
   "workspace.history.codeCell": "代码单元",
+  "workspace.history.revertAiOnly": "单独回滚此 AI 操作",
+  "workspace.history.revertAiLabel": "回滚 AI 操作：{label}",
+  "workspace.history.compensated": "已回滚",
   "workspace.history.discarded": "快照已丢弃",
 
   "workspace.welcome.settings": "设置",

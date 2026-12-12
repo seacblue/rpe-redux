@@ -29,7 +29,11 @@ const (
 	commitSessionTTL = time.Hour
 	// commitCopyBuffer bounds one disk write.
 	commitCopyBuffer = 1 << 20
+	// maxCommitSessions bounds concurrent in-flight staging directories.
+	maxCommitSessions = 16
 )
+
+var errTooManyCommitSessions = errors.New("too many concurrent commit sessions")
 
 // beginCommitRequest is the POST /commit/begin body. The chart itself arrives
 // through the following chunk requests.
@@ -118,6 +122,12 @@ func (m *commitSessionManager) stagingRoot() string {
 // diagnosable from the log instead of reading as a bare 500.
 func (m *commitSessionManager) begin(projectID string, request beginCommitRequest) (*commitSession, error) {
 	m.sweep(time.Now().Add(-commitSessionTTL))
+	m.mu.Lock()
+	active := len(m.sessions)
+	m.mu.Unlock()
+	if active >= maxCommitSessions {
+		return nil, errTooManyCommitSessions
+	}
 	id, err := newCommitSessionID()
 	if err != nil {
 		return nil, err
@@ -164,6 +174,11 @@ func (m *commitSessionManager) begin(projectID string, request beginCommitReques
 		created:   time.Now(),
 	}
 	m.mu.Lock()
+	if len(m.sessions) >= maxCommitSessions {
+		m.mu.Unlock()
+		_ = os.RemoveAll(dir)
+		return nil, errTooManyCommitSessions
+	}
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil
@@ -235,6 +250,9 @@ func (m *commitSessionManager) sweep(cutoff time.Time) {
 
 // handleBeginCommit starts a streamed commit session.
 func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var request beginCommitRequest
 	if err := decodeBody(r, &request); err != nil {
 		badJSON(w)
@@ -247,6 +265,10 @@ func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	session, err := a.commitSessions.begin(projectID, request)
 	if err != nil {
+		if errors.Is(err, errTooManyCommitSessions) {
+			writeError(w, http.StatusTooManyRequests, "too_many_sessions", "too many concurrent commit sessions")
+			return
+		}
 		log.Printf("commit session unavailable for %s: %v", projectID, err)
 		writeError(w, http.StatusInternalServerError, "session_unavailable", "the commit session could not be created")
 		return
@@ -256,6 +278,9 @@ func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
 
 // handleCommitChunk appends one raw chart chunk to the session's temp file.
 func (a *API) handleCommitChunk(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	projectID := r.PathValue("id")
 	session, ok := a.commitSessions.lookup(r.PathValue("sessionId"), projectID)
 	if !ok {
@@ -320,6 +345,9 @@ func (a *API) handleCommitChunk(w http.ResponseWriter, r *http.Request) {
 
 // handleCommitFinish validates the completed chart and commits it atomically.
 func (a *API) handleCommitFinish(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	session, ok := a.commitSessions.take(r.PathValue("sessionId"), r.PathValue("id"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "session_not_found", "the commit session does not exist")

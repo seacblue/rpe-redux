@@ -39,16 +39,48 @@ interface ApiAvailability {
 
 ```ts
 interface ChartTransactionRequest {
+  expectedGeneration?: number;
   label?: string;
   metadata?: Partial<ChartMeta>;
   timing?: { bpmList: BpmEntry[] };
   lines?: { insert?: LineInsert[]; update?: LineUpdate[]; delete?: ChartObjectId[] };
+  lineGroups?: {
+    create?: { name: string }[];
+    assign?: { group: number | string; lineIds?: ChartObjectId[]; lineIndices?: number[] }[];
+  };
   notes?: { insert?: NoteInsert[]; update?: NoteUpdate[]; delete?: ChartObjectId[] };
   events?: { insert?: EventInsert[]; update?: EventUpdate[]; delete?: ChartObjectId[] };
+  shaderEvents?: {
+    insert?: Record<string, unknown>[];
+    update?: { id: string; patch: Record<string, unknown> }[];
+    delete?: string[];
+  };
+  effects?: {
+    insert?: Record<string, unknown>[];
+    update?: { id: string; patch: Record<string, unknown> }[];
+    delete?: string[];
+  };
+  blockAreas?: {
+    insert?: Record<string, unknown>[];
+    update?: { id?: string; index?: number; patch: Record<string, unknown> }[];
+    delete?: (string | number)[];
+  };
+  markers?: {
+    insert?: { beat: number; name: string; color?: string; id?: string }[];
+    update?: { id: string; patch: { beat?: number; name?: string; color?: string } }[];
+    delete?: string[];
+  };
+  curveNotes?: readonly Record<string, unknown>[];
+  workspaceShaders?: {
+    register?: Record<string, unknown>[];
+    enable?: string[];
+    disable?: string[];
+    unregister?: string[];
+  };
 }
 ```
 
-删除判定线会一并删除线内音符和事件，把子线重挂到根，并重映射 shader 的线引用；至少保留一条线。删除在 `insert`/`update` 之前应用，因此同一请求里的 `lineIndex` 以删除后的线序为准。
+`expectedGeneration` 可在请求内做乐观代数校验（不匹配时返回 `stale_read`）。删除判定线会一并删除线内音符和事件，把子线重挂到根，并重映射 shader 的线引用；至少保留一条线。删除在 `insert`/`update` 之前应用，因此同一请求里的 `lineIndex` 以删除后的线序为准。基础事件层范围为 `0..3`，扩展轨使用 `layer: "extended"`。
 
 ## 选区引用
 
@@ -56,7 +88,7 @@ interface ChartTransactionRequest {
 
 ## ChartTransactionResult
 
-`ChartTransactionResult` 包含 `status`、`affectedObjectIds`、`issues`、`history` 和 `conflict`。`TransactionIssue` 用 `code` 和可选的 `path` 描述校验问题。
+`ChartTransactionResult` 包含 `status`、`affectedObjectIds`、`issues`、`history` 和 `conflict`。`TransactionIssue` 用 `code` 和可选的 `path` 描述校验问题。`ChartTransactionPreviewResult` 包含 `status`、`affectedObjectIds`、`issues`，在 `previewed` 与 `unchanged` 两种状态下均返回非空 `previewId`，并附带结构化 `diff`（`TransactionDiffSummary`，包含各集合增删改计数、受影响判定线索引、拍子范围和字段级变更）。
 
 ## ChartObjectId
 
@@ -88,17 +120,17 @@ interface ChartTransactionRequest {
 
 ## ChartReadPage
 
-分页结果携带 `items`、实际生效的 `offset` 和 `limit`、集合的 `total`、`hasMore`，以及不透明的 `nextCursor`。既可以传 `offset` 和 `limit` 直接定位任意一页，也可以传 `cursor` 顺序续读；两种方式不能同时使用。游标绑定读取时的谱面指纹和 generation，谱面变化后必须从头读取。
+分页结果携带 `items`、实际生效的 `offset` 和 `limit`、集合的 `total`、`hasMore`，以及不透明的 `nextCursor`。既可以传 `offset` 和 `limit` 直接定位任意一页，也可以传 `cursor` 顺序续读；两种方式不能同时使用。`ChartReadPageOptions` 与 `ChartReadAllOptions` 还支持服务端过滤参数（`lineId`、`lineIndex`、`fromBeat`、`toBeat`、`eventType`、`layer`、`noteType`）。游标绑定读取时的谱面指纹和 generation，谱面变化后必须从头读取。
 
 `invalid_request` 的 `reason` 可能是 `invalid_cursor`、`invalid_limit`、`invalid_offset` 或 `conflicting_paging`。
 
-## 整集合读取
+## 整集合读取与轻量线摘要
 
-`chart.readAll` 返回 `ApiResult<readonly ChartReadItem<Collection>[]>`。`ChartReadAllOptions` 接受 `limit`（内部页大小）和 `chartFingerprint`（固定修订）。分页由宿主在内部完成，结果中没有游标、偏移或 `hasMore`。
+`chart.readAll` 返回 `ApiResult<readonly ChartReadItem<Collection>[]>`。`ChartReadAllOptions` 接受 `limit`（内部页大小）、`chartFingerprint`（固定修订）以及上述可选过滤参数。分页在跨桥侧自动完成，结果中没有游标、偏移或 `hasMore`。只需要判定线目录与统计时，优先调用 `chart.lineSummaries()` 读取轻量的 `ChartReadLineSummary`（`id`、`index`、`name`、`group`、`father`、`parentId`、`noteCount`、`eventCount`、`speedEventCount`、`startSeconds`、`endSeconds`、`hasShader`、`isNoise`），避免深克隆每条线的音符和事件。
 
 ## ChartReadItem
 
-分页集合中的对象联合类型，实际值由 collection 决定：元数据、判定线、音符或事件。
+分页集合中的对象联合类型，实际值由 collection 决定：元数据（`metadata`）、速度表条目（`timing`）、判定线（`lines`）、音符引用（`notes`）或事件引用（`events`）。
 
 ## ChartReadMeta
 

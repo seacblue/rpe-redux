@@ -72,9 +72,33 @@ func main() {
 // run wires configuration, storage, and HTTP together. It returns once the
 // server has shut down.
 func run(args []string, stdout io.Writer) error {
+	return runWithIO(args, os.Stdin, stdout)
+}
+
+// runWithIO executes either the lightweight --mcp-stdio bridge or the full
+// sidecar service using explicit stdin/stdout streams.
+func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	cfg, err := config.Resolve(args)
 	if err != nil {
 		return err
+	}
+
+	httpapi.Version = version
+	codecell.Version = version
+
+	if cfg.MCPStdio {
+		dataDir := ""
+		if absDB, absErr := filepath.Abs(cfg.DB); absErr == nil {
+			dataDir = filepath.Dir(absDB)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return codecell.RunMCPStdio(ctx, codecell.MCPStdioConfig{
+			MCPURL:        cfg.MCPURL,
+			EndpointsFile: cfg.EndpointsFile,
+			DataDir:       dataDir,
+			DefaultURL:    fmt.Sprintf("http://127.0.0.1:%d/mcp", cfg.AIPort),
+		}, stdin, stdout)
 	}
 
 	data, err := store.Open(cfg.DB)
@@ -82,11 +106,6 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer data.Close()
-
-	// The Code Cell service and health payload report the same linker-injected
-	// product version.
-	httpapi.Version = version
-	codecell.Version = version
 
 	absDB, err := filepath.Abs(cfg.DB)
 	if err != nil {
@@ -110,6 +129,7 @@ func run(args []string, stdout io.Writer) error {
 		defer backup.Close()
 	}
 	cellServer := codecell.NewServer(absDB)
+	cellServer.SetAllowedOrigins(cfg.Origins...)
 	defer cellServer.CloseAll()
 
 	// Mint the Code Cell bridge credential before serving so a file left by an
@@ -142,11 +162,14 @@ func run(args []string, stdout io.Writer) error {
 	if tcpAddr, ok := aiListener.Addr().(*net.TCPAddr); ok {
 		actualAIPort = tcpAddr.Port
 	}
+	mcpURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", actualAIPort)
+	cellServer.SetRuntimeEndpoints(actualPort, actualAIPort, mcpURL)
 
-	// Code cells are a read-only but locally privileged surface. Keep them off
-	// whenever the service is reachable beyond loopback.
+	// Code cells are a locally privileged surface. Keep them off the main
+	// listener whenever it is reachable beyond loopback; the dedicated
+	// 127.0.0.1 AI listener stays active through HandlerForListener.
 	if !cellServer.RestrictCellsToListener(listener.Addr()) {
-		fmt.Fprintln(os.Stderr, "WARNING: code-cell endpoints are disabled because the service is not bound to a loopback address.")
+		fmt.Fprintln(os.Stderr, "WARNING: code-cell endpoints are disabled on the main listener because it is not bound to a loopback address.")
 	}
 
 	var collabServer *collab.Server
@@ -232,11 +255,17 @@ func run(args []string, stdout io.Writer) error {
 		default:
 		}
 	}
-	apiHandler := httpapi.NewAPIWithRuntimeAndDocs(data, liveInstances, collabStatus, requestShutdown, cfg.DocsDir, cfg.Origins...)
+	apiHandler := httpapi.NewAPIWithFullRuntime(data, liveInstances, collabStatus, requestShutdown, cfg.DocsDir, actualAIPort, cfg.Origins...)
+	mainCellHandler := cellServer.HandlerForListener(listener.Addr())
+	aiCellHandler := cellServer.HandlerForListener(aiListener.Addr())
 	root := http.NewServeMux()
-	root.Handle("/api/cell/bridge", cellServer)
-	root.Handle("/api/cell/guide", cellServer)
-	root.Handle("/api/cell/run", cellServer)
+	root.Handle("/api/cell/bridge", mainCellHandler)
+	root.Handle("/api/cell/guide", mainCellHandler)
+	root.Handle("/api/cell/run", mainCellHandler)
+	root.Handle("/api/cell/frame", mainCellHandler)
+	root.Handle("/api/cell/frame-data", mainCellHandler)
+	root.Handle("/api/cell/status", mainCellHandler)
+	root.Handle("/api/cell/instances", mainCellHandler)
 	if backup != nil {
 		root.Handle("/api/library/backups/", http.StripPrefix(
 			"/api/library/backups",
@@ -253,7 +282,7 @@ func run(args []string, stdout io.Writer) error {
 		IdleTimeout:       httpIdleTimeout,
 	}
 	aiServer := &http.Server{
-		Handler:           cellServer,
+		Handler:           aiCellHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
@@ -284,6 +313,26 @@ func run(args []string, stdout io.Writer) error {
 		_ = server.Close()
 		_ = aiServer.Close()
 		return err
+	}
+	startedAt := time.Now().UTC().Format(time.RFC3339)
+	endpointsPath, epErr := codecell.WriteRuntimeEndpoints(absDB, codecell.RuntimeEndpoints{
+		Version:    1,
+		PID:        os.Getpid(),
+		Port:       actualPort,
+		APIPort:    actualPort,
+		AIPort:     actualAIPort,
+		CollabPort: actualCollabPort,
+		APIURL:     fmt.Sprintf("http://127.0.0.1:%d", actualPort),
+		AIURL:      fmt.Sprintf("http://127.0.0.1:%d", actualAIPort),
+		MCPURL:     mcpURL,
+		DB:         absDB,
+		StartedAt:  startedAt,
+		UpdatedAt:  startedAt,
+	})
+	if epErr != nil {
+		fmt.Fprintf(os.Stderr, "runtime endpoints discovery file unavailable: %v\n", epErr)
+	} else {
+		defer codecell.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
 	}
 	line, err := json.Marshal(listeningEvent{
 		Event:      "listening",
@@ -324,6 +373,7 @@ func run(args []string, stdout io.Writer) error {
 	// runs before run returns. A host restart that waits for the port to close
 	// therefore also waits for the room snapshot write.
 	shutdown := func() error {
+		codecell.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
 		stopCollab()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()

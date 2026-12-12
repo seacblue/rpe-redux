@@ -599,11 +599,19 @@ export class ExtensionRuntime {
     }
   }
 
-  /** Disable one package; refused while an enabled package depends on it. */
+  /** Disable one package; refused for verified built-ins or while an enabled package depends on it. */
   disable(extensionId: string): ExtensionOperationResult {
     const record = this.records.get(extensionId);
     if (!record) {
       return { ok: false, reason: "Extension is not loaded", code: "notLoaded", extensionId };
+    }
+    if (record.verifiedBuiltin) {
+      return {
+        ok: false,
+        reason: "Built-in Extensions cannot be disabled",
+        code: "builtinProtected",
+        extensionId,
+      };
     }
     if (record.activation) {
       this.cancelActivation(record);
@@ -698,14 +706,19 @@ export class ExtensionRuntime {
   }
 
   /**
-   * Force every loaded package off, visiting dependents before dependencies.
+   * Force every non-builtin loaded package off, visiting dependents before dependencies.
    *
-   * Used by the recovery path so a broken package can be stopped even when its
-   * dependency graph is inconsistent. A cycle falls back to the recorded order.
+   * Used by the recovery path so a broken third-party package can be stopped even
+   * when its dependency graph is inconsistent. Verified built-ins stay active so
+   * emergency recovery never locks the shipped tools out. A cycle falls back to
+   * the recorded order.
    */
   disableAll(): readonly ExtensionOperationResult[] {
     const results: ExtensionOperationResult[] = [];
     for (const record of this.teardownOrder([...this.records.values()])) {
+      if (record.verifiedBuiltin) {
+        continue;
+      }
       if (record.activation) {
         this.cancelActivation(record);
         record.scope = null;
@@ -757,12 +770,23 @@ export class ExtensionRuntime {
     }
     if (record.failures.count >= FAILURE_LIMIT && record.status === "enabled") {
       record.error = `Extension failure budget exceeded: ${action}`;
-      this.persistState(record, false);
-      queueMicrotask(() => {
-        if (this.records.get(id) === record && record.status === "enabled") {
-          this.forceDisable(record, record.error ?? "Extension failure budget exceeded");
-        }
-      });
+      if (record.verifiedBuiltin) {
+        console.error(
+          "[redux.extensions] verified built-in exceeded failure budget; keeping enabled",
+          {
+            id: record.manifest.id,
+            action,
+            failures: record.failures.count,
+          },
+        );
+      } else {
+        this.persistState(record, false);
+        queueMicrotask(() => {
+          if (this.records.get(id) === record && record.status === "enabled") {
+            this.forceDisable(record, record.error ?? "Extension failure budget exceeded");
+          }
+        });
+      }
     }
     this.publish();
   }
@@ -795,8 +819,13 @@ export class ExtensionRuntime {
     this.recordFailure(record.manifest.id, error, action);
   }
 
-  /** Stop a failing record, its dependents, and persist the failure reason. */
+  /** Stop a failing non-builtin record, its non-builtin dependents, and persist the failure reason. */
   private forceDisable(record: ExtensionRecord, reason: string): void {
+    if (record.verifiedBuiltin) {
+      record.error = reason;
+      this.publish();
+      return;
+    }
     const dependents = this.teardownOrder(this.dependentsOf(record.manifest.id));
     try {
       if (record.scope) {
@@ -810,7 +839,7 @@ export class ExtensionRuntime {
     record.error = reason;
     this.persistState(record, false);
     for (const dependent of dependents) {
-      if (dependent.status !== "enabled") {
+      if (dependent.verifiedBuiltin || dependent.status !== "enabled") {
         continue;
       }
       let dependentReason = `Dependency ${record.manifest.id} was stopped: ${reason}`;

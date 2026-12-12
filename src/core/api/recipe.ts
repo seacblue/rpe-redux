@@ -8,14 +8,21 @@
  */
 import { chartFingerprint } from "../edit/document/chartRevision.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
+import { checkSessionCollaborationLocks } from "../edit/session/collaborationLockSeam.ts";
+import type { HistoryEntryOrigin } from "../edit/session/history.ts";
+import { getTransactionOrigin } from "../edit/transaction/apply.ts";
+import { computeTransactionDiff } from "../edit/transaction/diff.ts";
 import { planChartTransaction } from "../extensions/compiler/transactionPlan.ts";
 import { applyProgram } from "../extensions/compiler/runtime.ts";
 import { cancelRecipePlan, storeRecipePlan, takeRecipePlan } from "../extensions/recipePlans.ts";
 import type { ParamValue } from "../extensions/scriptUi.ts";
-import type { ChartTransactionRequest } from "../edit/transaction/contract.ts";
+import type {
+  ChartTransactionRequest,
+  TransactionDiffSummary,
+  TransactionIssue,
+} from "../edit/transaction/contract.ts";
 import type { Chart } from "../global/chart/chart.ts";
 import type { ChartObjectId } from "../global/chart/identity.ts";
-import type { TransactionIssue } from "../edit/transaction/contract.ts";
 import type { ApiAvailability, ApiResult } from "./contract.ts";
 import { availabilityFor, unavailableResult } from "./support.ts";
 
@@ -40,12 +47,18 @@ export interface RecipePlanSummary {
   readonly changedObjectIds: readonly ChartObjectId[];
   readonly issues: readonly TransactionIssue[];
   readonly counts: { readonly lines: number; readonly notes: number; readonly events: number };
+  /** Structured change summary when planning succeeded. */
+  readonly diff?: TransactionDiffSummary;
 }
 
 /** The result of committing a previously planned recipe. */
 export interface RecipeApplyResult {
   readonly status: "committed" | "unchanged";
   readonly affectedObjectIds: readonly ChartObjectId[];
+  /** Committed history entry id when the recipe wrote a new history record. */
+  readonly historyEntryId?: number;
+  /** Structured change summary for the committed plan. */
+  readonly diff?: TransactionDiffSummary;
 }
 
 /** Count objects without exposing the detached chart. */
@@ -134,9 +147,14 @@ function planRecipe(owner: string, request: unknown): ApiResult<RecipePlanSummar
     };
   }
   const label = request.label?.trim() || "Recipe";
+  const origin = getTransactionOrigin(request) ?? getTransactionOrigin(request.request);
+  const diff = computeTransactionDiff(session.chart, planned.plan.chart);
   // Store the request, not the resolved one: replaying a plan must not depend on a
   // parameter map the caller could have changed since it was planned.
-  const planId = storeRecipePlan(owner, planned.plan, label, params);
+  const planId = storeRecipePlan(owner, planned.plan, label, params, {
+    ...(origin ? { origin } : {}),
+    diff,
+  });
   return {
     ok: true,
     value: {
@@ -147,12 +165,17 @@ function planRecipe(owner: string, request: unknown): ApiResult<RecipePlanSummar
       changedObjectIds: planned.plan.changedObjectIds,
       issues: [],
       counts: countChart(planned.plan.chart),
+      diff,
     },
   };
 }
 
 /** Commit one stored plan exactly once, only for its owner. */
-function applyRecipe(owner: string, planId: string): ApiResult<RecipeApplyResult> {
+function applyRecipe(
+  owner: string,
+  planId: string,
+  options: { readonly origin?: HistoryEntryOrigin } = {},
+): ApiResult<RecipeApplyResult> {
   if (typeof planId !== "string" || !planId) {
     return {
       ok: false,
@@ -170,6 +193,28 @@ function applyRecipe(owner: string, planId: string): ApiResult<RecipeApplyResult
   if (!session) {
     return unavailableResult("No editor recipe runtime connected");
   }
+  if (session.readOnly || session.collaborationReadOnly) {
+    return { ok: false, error: { code: "rejected", message: "Editor is read-only" } };
+  }
+  if (entry.plan.afterFingerprint !== entry.plan.beforeFingerprint) {
+    const lockConflicts = checkSessionCollaborationLocks(
+      session,
+      session.chart,
+      entry.plan.chart,
+      entry.plan.affectedObjectIds,
+    );
+    if (lockConflicts.length > 0) {
+      const [first] = lockConflicts;
+      return {
+        ok: false,
+        error: {
+          code: "rejected",
+          message: `Target ${first.id} is locked by collaborator ${first.ownerId}`,
+        },
+      };
+    }
+  }
+  const origin = options.origin ?? entry.origin;
   const applied = applyProgram(session, entry.plan, entry.label, {
     recipe: {
       id: entry.id,
@@ -177,15 +222,20 @@ function applyRecipe(owner: string, planId: string): ApiResult<RecipeApplyResult
       version: 1,
       params: entry.params,
     },
+    ...(origin ? { origin } : {}),
   });
   if (applied.status === "rejected") {
     return { ok: false, error: { code: "rejected", message: applied.reason } };
   }
+  const historyEntryId =
+    applied.status === "committed" ? session.history.undoStack.at(-1)?.id : undefined;
   return {
     ok: true,
     value: {
       status: applied.status,
       affectedObjectIds: entry.plan.affectedObjectIds,
+      ...(historyEntryId !== undefined ? { historyEntryId } : {}),
+      ...(entry.diff ? { diff: entry.diff } : {}),
     },
   };
 }
@@ -210,7 +260,10 @@ export interface RecipeHandle {
 }
 
 /** Build a recipe handle whose plans belong to one owner. */
-export function createRecipeHandle(owner: string): RecipeHandle {
+export function createRecipeHandle(
+  owner: string,
+  options: { readonly origin?: HistoryEntryOrigin } = {},
+): RecipeHandle {
   return Object.freeze({
     /** Report whether an editor session can plan a recipe. */
     availability(): ApiAvailability {
@@ -219,7 +272,7 @@ export function createRecipeHandle(owner: string): RecipeHandle {
     /** Plan a recipe without writing history; the result carries a short-lived plan id. */
     plan: (request: RecipePlanRequest): ApiResult<RecipePlanSummary> => planRecipe(owner, request),
     /** Commit a planned recipe once. */
-    apply: (planId: string): ApiResult<RecipeApplyResult> => applyRecipe(owner, planId),
+    apply: (planId: string): ApiResult<RecipeApplyResult> => applyRecipe(owner, planId, options),
     /** Discard a planned recipe without committing it. */
     cancel: (planId: string): ApiResult<boolean> => cancelRecipe(owner, planId),
   });

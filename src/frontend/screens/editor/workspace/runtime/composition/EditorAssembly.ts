@@ -91,6 +91,12 @@ import {
 } from "../../../../../../core/edit/state/publishedValues.ts";
 import { connectHitTestApi } from "../../../../../../core/edit/hitTest/api.ts";
 import { connectPreviewApi } from "../../../../../../core/edit/preview/api.ts";
+import {
+  evaluatePreviewFrameData,
+  type PreviewFrameDataResult,
+  type PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
+import { createMemorySceneAdapter } from "../../../../../../core/global/chart/runtime/sceneAdapter.ts";
 import { connectLayoutApi } from "../../../../../../core/edit/layout/api.ts";
 import {
   IMPORT_AND_OPEN_CHART_EVENT,
@@ -163,10 +169,20 @@ function decodeLineJumpTokens(
 
 registerEditorShortcuts();
 
+/** Optional host hooks injected into one mounted editor assembly. */
+export interface EditorAssemblyOptions {
+  /** Overrides structured chart frame-data sampling when supplied by a host or test. */
+  readonly captureFrameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
+}
+
 /** Builds the editor's services, bindings, and providers for one mounted session. */
 export function createEditorAssembly(
   surfaces: EditorSurfaces,
   session: EditorSessionRuntime,
+  options: EditorAssemblyOptions = {},
 ): { runtime: EditorRuntime } {
   resetBootSettled();
   // Profiles written by an older RPE hotkey import kept only the keyboard half
@@ -436,13 +452,40 @@ export function createEditorAssembly(
     skin,
     images,
     chart: () => session.current.chart,
+    session: () => session.current,
     tempo: tempo.get,
     duration: () => audio.duration,
   });
   scope.add(() => frameCapture.dispose());
   /** Renders one validated chart frame for the API and the HTTP bridge. */
-  const captureFrame = (request: Parameters<typeof frameCapture.capture>[0]) =>
-    frameCapture.capture(request);
+  const captureFrame = (
+    request: Parameters<typeof frameCapture.capture>[0],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.capture(request, signal);
+  };
+  const frameDataScene = createMemorySceneAdapter();
+  scope.add(() => frameDataScene.clear());
+  const customFrameDataSampler = options.captureFrameData;
+  /** Samples structured chart frame data headlessly for the preview API and Code Cell bridge. */
+  const captureFrameData = async (request: PreviewFrameDataSpec, signal?: AbortSignal) => {
+    if (!hasDocument()) {
+      throw Object.assign(new Error("No chart document is open"), { code: "unavailable" });
+    }
+    if (customFrameDataSampler) {
+      return customFrameDataSampler(request, signal);
+    }
+    return evaluatePreviewFrameData(request, {
+      chart: session.current.chart,
+      session: session.current,
+      tempo: tempo.get(),
+      scene: frameDataScene,
+      signal,
+    });
+  };
 
   let timelineMarkerController: TimelineMarkers | null = null;
   /** Edits one event of the given type at the current beat by default. */
@@ -496,6 +539,7 @@ export function createEditorAssembly(
       createPreviewApiHost({
         preview: realtimePreview,
         captureFrame,
+        captureFrameData,
       }),
     ),
   );
@@ -1136,6 +1180,8 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
+        captureFrameData,
+        clearFrameDataScene: () => frameDataScene.clear(),
       },
       timeline: {
         audioAnalysis: timelineRuntime.audioAnalysis,
@@ -1466,7 +1512,12 @@ export function createEditorAssembly(
     images,
     metrics: playbackMetrics,
   });
-  disposeSelection = bindEditorSelection(() => session.current, timeline, selectionClipboard);
+  disposeSelection = bindEditorSelection(
+    () => session.current,
+    timeline,
+    selectionClipboard,
+    session.subscribe,
+  );
   /**
    * Apply the address that was present before the first render.
    *

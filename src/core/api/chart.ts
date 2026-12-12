@@ -13,8 +13,10 @@ import type {
   ChartReadCollection,
   ChartEventReadRef,
   ChartReadEvent,
+  ChartReadFilterOptions,
   ChartReadLine,
   ChartReadLineGroup,
+  ChartReadLineSummary,
   ChartReadMeta,
   ChartReadNote,
   ChartReadTiming,
@@ -166,6 +168,10 @@ export const chart = Object.freeze({
   lineGroups(): ApiResult<readonly ChartReadLineGroup[]> {
     return withChart((api) => api.lineGroups());
   },
+  /** Return lightweight judge-line summaries without cloning notes or events. */
+  lineSummaries(): ApiResult<readonly ChartReadLineSummary[]> {
+    return withChart((api) => api.lineSummaries());
+  },
   /** One judge line by id, or null when the id is unknown. */
   line(id: ChartObjectId): ApiResult<ChartReadLine | null> {
     return withChart((api) => api.line(id));
@@ -214,9 +220,11 @@ export type {
   ChartEventReadRef,
   ChartReadCollection,
   ChartReadEvent,
+  ChartReadFilterOptions,
   ChartReadItem,
   ChartReadLine,
   ChartReadLineGroup,
+  ChartReadLineSummary,
   ChartReadMeta,
   ChartReadNote,
   ChartReadTiming,

@@ -16,6 +16,8 @@ interface ReduxBrowserDevRuntime {
   };
   readonly preferenceToken: string | null;
   readonly preferenceHeader: string;
+  readonly codeCellToken?: string | null;
+  readonly codeCellBridgePath?: string | null;
 }
 
 /** Browser-development settings; undefined when the page was not served by `scripts/dev.mjs`. */
