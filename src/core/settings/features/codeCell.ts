@@ -11,6 +11,7 @@ import {
   CODE_CELL_ACCESS_MODE_KEY,
   CODE_CELL_ALLOW_ASSET_MUTATION_KEY,
   CODE_CELL_ALLOW_LINE_DELETION_KEY,
+  CODE_CELL_ALLOW_SCRIPT_WRITE_KEY,
   CODE_CELL_CUSTOM_PROMPT_KEY,
   CODE_EXECUTION_KEY,
 } from "../../codecell/enabled.ts";
@@ -85,6 +86,24 @@ const fields: SettingDefinition[] = [
     default: false,
     hosts: ["desktop"],
     enabledWhen: { key: CODE_EXECUTION_KEY, equals: true },
+  },
+  {
+    key: CODE_CELL_ALLOW_SCRIPT_WRITE_KEY,
+    navigation: "general.codeCell",
+    group: "",
+    label: "settings.field.code-cell-allow-script-write.label",
+    description: "settings.field.code-cell-allow-script-write.description",
+    control: "toggle",
+    default: false,
+    hosts: ["desktop"],
+    enabledWhen: { key: CODE_CELL_ACCESS_MODE_KEY, equals: "write" },
+    disabledWhen: { key: CODE_EXECUTION_KEY, equals: false },
+    confirm: {
+      title: "settings.codeCell.allowScriptWriteWarning.title",
+      description: "settings.codeCell.allowScriptWriteWarning.description",
+      label: "settings.codeCell.allowScriptWriteWarning.confirm",
+      cancelLabel: "common.action.cancel",
+    },
   },
   {
     key: "code-cell-access",

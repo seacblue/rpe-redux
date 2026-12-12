@@ -8,6 +8,11 @@
 import { t } from "../../../i18n/index.ts";
 import { createEvent, isEventTrack, pinHookedEvent } from "../../global/chart/chart.ts";
 import { createChartObjectId } from "../../global/chart/identity.ts";
+import {
+  eventDeleteMetadata,
+  eventInsertMetadata,
+  eventUpdateMetadata,
+} from "../session/macroPayload.ts";
 import { judgeLineTraits } from "../../global/chart/line/lineTraits.ts";
 import type { JudgeLineEvent, LineEventValue } from "../../global/chart/chart.ts";
 import {
@@ -54,6 +59,7 @@ export function insertEventAt(
   const events = eventListAt(session, lineIndex, type, eventLayer);
   const insertedEvent = { ...event, id: createChartObjectId() } as JudgeLineEvent;
   const updates = new Map<string, JudgeLineEvent[]>([[type, [...events, insertedEvent]]]);
+  const insertedList = [{ eventType: type, event: insertedEvent }];
   let placedEvents = 1;
   const counterpartType = xyCounterpartType(type);
   if (counterpartType && globalXYBindingEnabled()) {
@@ -67,6 +73,7 @@ export function insertEventAt(
     if (counterpart) {
       const counterpartEvents = eventListAt(session, lineIndex, counterpartType, eventLayer);
       updates.set(counterpartType, [...counterpartEvents, counterpart]);
+      insertedList.push({ eventType: counterpartType, event: counterpart });
       placedEvents += 1;
     }
   }
@@ -86,7 +93,7 @@ export function insertEventAt(
     t("editor.commands.eventCommands.commitAddEvent"),
     chart,
     beforeSelection,
-    {},
+    eventInsertMetadata(lineIndex, eventLayer, insertedList),
     {
       normalized: true,
       placement: { notes: 0, events: placedEvents },
@@ -406,12 +413,13 @@ export function deleteEventsAtTarget(
     removals,
   );
   const updates = new Map<string, JudgeLineEvent[]>();
+  const removedTracks: Parameters<typeof eventDeleteMetadata>[2][number][] = [];
   for (const [track, trackIndices] of removals) {
+    const list = eventListAt(session, target.lineIndex, track, target.layer);
+    removedTracks.push({ eventType: track, list, indices: trackIndices });
     updates.set(
       track,
-      eventListAt(session, target.lineIndex, track, target.layer).filter(
-        (_, index) => !trackIndices.has(index),
-      ),
+      list.filter((_, index) => !trackIndices.has(index)),
     );
   }
   const chart = chartWithEventLists(
@@ -429,7 +437,7 @@ export function deleteEventsAtTarget(
     t("editor.commands.eventCommands.commitDeleteEvents"),
     chart,
     beforeSelection,
-    {},
+    eventDeleteMetadata(target.lineIndex, target.layer as number, removedTracks, "explicit"),
     {
       normalized: true,
       placement: { notes: 0, events: 0 },
@@ -501,7 +509,14 @@ export function updateEventsAtTarget(
     t("editor.commands.eventCommands.commitAddEvent"),
     chart,
     beforeSelection,
-    {},
+    eventUpdateMetadata(
+      target.lineIndex,
+      target.layer as number,
+      type,
+      events,
+      indices,
+      (input.payload ?? {}) as Record<string, unknown>,
+    ),
     {
       normalized: true,
       placement: { notes: 0, events: 0 },
@@ -732,14 +747,23 @@ export function deleteEvents(session: EditorSession): void {
       );
     }
   }
+  const removedTracks: Parameters<typeof eventDeleteMetadata>[2][number][] = [];
   for (const [type, indices] of removals) {
+    const list = eventList(session, type);
+    removedTracks.push({ eventType: type, list, indices });
     updates.set(
       type,
-      eventList(session, type).filter((_, index) => !indices.has(index)),
+      list.filter((_, index) => !indices.has(index)),
     );
   }
   if (updates.size) {
-    commitEventLists(session, t("editor.commands.eventCommands.commitDeleteEvents"), updates, []);
+    commitEventLists(
+      session,
+      t("editor.commands.eventCommands.commitDeleteEvents"),
+      updates,
+      [],
+      eventDeleteMetadata(session.lineIndex, session.eventLayer, removedTracks, "selection"),
+    );
   }
 }
 

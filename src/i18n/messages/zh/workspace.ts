@@ -345,6 +345,10 @@ export default {
   "workspace.scripts.studio.library.delete": "删除脚本",
   "workspace.scripts.studio.library.confirmDelete": "从脚本库删除「{name}」？",
   "workspace.scripts.studio.library.storageFailed": "无法在本机保存脚本库。",
+  "workspace.scripts.studio.library.storageDegraded":
+    "浏览器持久存储不可用，当前会话的工作台脚本仅暂存于内存中。",
+  "workspace.scripts.studio.library.run": "运行脚本",
+  "workspace.scripts.studio.library.runFailed": "脚本运行失败：{reason}",
   "workspace.scripts.studio.insert.choose": "选择插入位置",
   "workspace.scripts.studio.action.defineList": "定义数字列表",
   "workspace.scripts.studio.action.backParameters": "返回参数",

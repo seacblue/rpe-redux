@@ -81,7 +81,10 @@ import {
 import { connectCodeCellApi } from "../../../../../../core/edit/codecell/api.ts";
 import { createCodeCellAdapter } from "../../../../../../core/edit/codecell/adapter.ts";
 import { codeCellRuntime } from "../../../../../../core/codecell/runtime.ts";
-import { codeExecutionEnabled } from "../../../../../../core/codecell/enabled.ts";
+import {
+  codeCellAccessMode,
+  codeExecutionEnabled,
+} from "../../../../../../core/codecell/enabled.ts";
 import { notifyCodeCellBridgeState } from "../../../../../platform/codeCellBridge.ts";
 import type {
   PreviewFrameImage,
@@ -178,6 +181,12 @@ type DocumentPreviewResources = Pick<
 > & {
   /** Renders one detached chart frame for the Code Cell frame route. */
   readonly captureFrame: (
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameImage>;
+  /** Renders one detached preview-plan chart frame without reading the live chart. */
+  readonly captureFrameForChart?: (
+    chart: Chart,
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
@@ -329,6 +338,7 @@ export function createDocumentRuntime(options: {
       documentSignal.removeEventListener("abort", abort);
     }
   };
+  const captureFrameForChart = options.resources.preview.captureFrameForChart;
   const captureFrameData = options.resources.preview.captureFrameData;
   const codeCellAdapter = createCodeCellAdapter({
     state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
@@ -341,6 +351,15 @@ export function createDocumentRuntime(options: {
         (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
         signal,
       ),
+    ...(captureFrameForChart
+      ? {
+          frameForChart: (chart, request, signal) =>
+            runDocumentCapture(
+              (combinedSignal) => captureFrameForChart(chart, request, combinedSignal),
+              signal,
+            ),
+        }
+      : {}),
     ...(captureFrameData
       ? {
           frameData: (request, signal) =>
@@ -351,6 +370,8 @@ export function createDocumentRuntime(options: {
         }
       : {}),
     enabled: codeExecutionEnabled,
+    accessMode: codeCellAccessMode,
+    session: () => getSession(),
   });
   let disconnectCodeCellApi: (() => void) | null = null;
   let closingDocument = false;

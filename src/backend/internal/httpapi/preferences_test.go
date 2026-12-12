@@ -104,6 +104,7 @@ func TestPreferencesWriteRejectsUnknownAndMalformedSections(t *testing.T) {
 		{"settings is not an object", `{"values":{"settings":"enabled"}}`},
 		{"language is not a string", `{"values":{"language":1}}`},
 		{"consent switch is not boolean", `{"values":{"settings":{"code-execution-enabled":"yes"}}}`},
+		{"script write consent switch is not boolean", `{"values":{"settings":{"code-cell-allow-script-write":"yes"}}}`},
 	}
 	for _, test := range cases {
 		response := preferencePut(t, server.URL, token, test.body)
@@ -158,11 +159,11 @@ func TestPreferencesWriteAcceptsKnownSectionsAndTokenFile(t *testing.T) {
 		t.Fatalf("endpoint file = %#v", endpoint)
 	}
 
-	body := `{"values":{"language":"en","clipboard":[],"valueMeta":{"version":0,"modified":{}},"settings":{"code-execution-enabled":true,"autosave-limit":"4"}}}`
+	body := `{"values":{"language":"en","clipboard":[],"valueMeta":{"version":0,"modified":{}},"settings":{"code-execution-enabled":true,"code-cell-allow-script-write":true,"autosave-limit":"4"}}}`
 	if response := preferencePut(t, server.URL, token, body); response.StatusCode != http.StatusOK {
 		t.Fatalf("valid write status = %d, want 200", response.StatusCode)
 	}
-	objectClipboard := `{"values":{"language":"en","clipboard":{"version":1,"entries":[],"current":{"notes":[],"events":[]},"activeId":null},"settings":{"code-execution-enabled":true,"autosave-limit":"4"}}}`
+	objectClipboard := `{"values":{"language":"en","clipboard":{"version":1,"entries":[],"current":{"notes":[],"events":[]},"activeId":null},"settings":{"code-execution-enabled":true,"code-cell-allow-script-write":true,"autosave-limit":"4"}}}`
 	if response := preferencePut(t, server.URL, token, objectClipboard); response.StatusCode != http.StatusOK {
 		t.Fatalf("versioned clipboard write status = %d, want 200", response.StatusCode)
 	}
@@ -182,7 +183,7 @@ func TestPreferencesWriteAcceptsKnownSectionsAndTokenFile(t *testing.T) {
 	if err := json.Unmarshal(payload.Values["settings"], &settings); err != nil {
 		t.Fatal(err)
 	}
-	if settings["code-execution-enabled"] != true || settings["autosave-limit"] != "4" {
+	if settings["code-execution-enabled"] != true || settings["code-cell-allow-script-write"] != true || settings["autosave-limit"] != "4" {
 		t.Fatalf("stored settings = %#v", settings)
 	}
 }

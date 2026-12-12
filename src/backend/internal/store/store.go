@@ -52,7 +52,7 @@ const applicationID = 1380992338
 
 // schemaVersion is the library layout this build creates and expects. Older
 // databases are migrated additively; derived counts may be backfilled.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // timeLayout is the canonical timestamp format (RFC3339, UTC).
 const timeLayout = time.RFC3339
@@ -329,51 +329,81 @@ CREATE TABLE IF NOT EXISTS revision_assets (
     hash        TEXT NOT NULL REFERENCES assets(hash),
     PRIMARY KEY(revision_id, name)
 );
-CREATE INDEX IF NOT EXISTS idx_revision_assets_hash ON revision_assets(hash);`
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
+CREATE INDEX IF NOT EXISTS idx_revision_assets_hash ON revision_assets(hash);
+
+CREATE TABLE IF NOT EXISTS workbench_scripts (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    description     TEXT NOT NULL DEFAULT '',
+    scope           TEXT NOT NULL CHECK (scope IN ('global', 'project')),
+    project_id      TEXT NOT NULL DEFAULT '',
+    folder          TEXT NOT NULL DEFAULT '',
+    program_json    TEXT NOT NULL,
+    parameters_json TEXT NOT NULL DEFAULT '[]',
+    triggers_json   TEXT NOT NULL DEFAULT '[]',
+    origin          TEXT NOT NULL DEFAULT 'user' CHECK (origin IN ('user', 'ai')),
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workbench_scripts_scope
+    ON workbench_scripts(scope, project_id, updated_at DESC);`
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin v%d schema migration: %w", schemaVersion, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("create v%d schema: %w", schemaVersion, err)
 	}
-	if err := s.ensureAssetStagingColumn(ctx); err != nil {
+	if err := s.ensureAssetStagingColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureChartIndexColumns(ctx); err != nil {
+	if err := s.ensureChartIndexColumns(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureEventCountColumn(ctx); err != nil {
+	if err := s.ensureEventCountColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureEditSecondsColumn(ctx); err != nil {
+	if err := s.ensureEditSecondsColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureProjectThumbnailColumn(ctx); err != nil {
+	if err := s.ensureProjectThumbnailColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureRevisionChartHashColumn(ctx); err != nil {
+	if err := s.ensureRevisionChartHashColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureSnapshotEditSecondsColumn(ctx); err != nil {
+	if err := s.ensureSnapshotEditSecondsColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureLibraryMeta(ctx); err != nil {
+	if err := s.ensureWorkbenchScriptColumns(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureDefaultProjectGroup(ctx); err != nil {
+	if err := s.ensureLibraryMeta(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if err := s.ensureDefaultProjectGroup(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("PRAGMA application_id = %d", applicationID)); err != nil {
 		return fmt.Errorf("set library application id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
 		return fmt.Errorf("set library schema version: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit v%d schema migration: %w", schemaVersion, err)
 	}
 	return nil
 }
 
 // ensureDefaultProjectGroup migrates legacy empty groups to the canonical Default group.
-func (s *Store) ensureDefaultProjectGroup(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx,
+func (s *Store) ensureDefaultProjectGroup(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE projects SET grp = ? WHERE trim(grp) = ''`, defaultProjectGroup); err != nil {
 		return fmt.Errorf("normalize project groups: %w", err)
 	}
@@ -461,20 +491,20 @@ func prunePreMigrationBackups(directory string, keep int) {
 // first GC pass gives them the same grace period as a fresh stage; referenced
 // blobs need no lease and stay protected by their mappings. Updating only
 // orphans also avoids rewriting every large BLOB during the upgrade.
-func (s *Store) ensureAssetStagingColumn(ctx context.Context) error {
-	addedStagingAt, err := s.ensureAssetColumn(ctx, "staged_at",
+func (s *Store) ensureAssetStagingColumn(ctx context.Context, tx *sql.Tx) error {
+	addedStagingAt, err := s.ensureAssetColumn(ctx, tx, "staged_at",
 		`ALTER TABLE assets ADD COLUMN staged_at TEXT NOT NULL DEFAULT ''`)
 	if err != nil {
 		return err
 	}
-	if _, err := s.ensureAssetColumn(ctx, "staged_by",
+	if _, err := s.ensureAssetColumn(ctx, tx, "staged_by",
 		`ALTER TABLE assets ADD COLUMN staged_by TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if !addedStagingAt {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
         UPDATE assets SET staged_at = created_at
         WHERE staged_at = ''
           AND hash NOT IN (SELECT hash FROM project_assets)
@@ -486,37 +516,51 @@ func (s *Store) ensureAssetStagingColumn(ctx context.Context) error {
 
 // ensureAssetColumn reports whether it added a missing column. A concurrent
 // upgrade that wins the ALTER is treated as success once the column is visible.
-func (s *Store) ensureAssetColumn(ctx context.Context, name, ddl string) (bool, error) {
-	return s.ensureTableColumn(ctx, "assets", name, ddl)
+func (s *Store) ensureAssetColumn(ctx context.Context, tx *sql.Tx, name, ddl string) (bool, error) {
+	return s.ensureTableColumn(ctx, tx, "assets", name, ddl)
 }
 
 // ensureRevisionChartHashColumn adds the content hash used by incremental
 // snapshots. Existing rows stay empty and are backfilled lazily.
-func (s *Store) ensureRevisionChartHashColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "revisions", "chart_hash",
+func (s *Store) ensureRevisionChartHashColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "revisions", "chart_hash",
 		`ALTER TABLE revisions ADD COLUMN chart_hash TEXT NOT NULL DEFAULT ''`)
 	return err
+}
+
+// ensureWorkbenchScriptColumns adds additive columns introduced for triggers
+// and provenance on databases that already created an earlier workbench_scripts table.
+func (s *Store) ensureWorkbenchScriptColumns(ctx context.Context, tx *sql.Tx) error {
+	if _, err := s.ensureTableColumn(ctx, tx, "workbench_scripts", "triggers_json",
+		`ALTER TABLE workbench_scripts ADD COLUMN triggers_json TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	if _, err := s.ensureTableColumn(ctx, tx, "workbench_scripts", "origin",
+		`ALTER TABLE workbench_scripts ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ensureLibraryMeta records stable library identity and the origin of the
 // schema. The values are advisory for snapshots and imports; the live database
 // remains the source of truth.
-func (s *Store) ensureLibraryMeta(ctx context.Context) error {
+func (s *Store) ensureLibraryMeta(ctx context.Context, tx *sql.Tx) error {
 	databaseID, err := newID()
 	if err != nil {
 		return fmt.Errorf("generate database id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('database_id', ?)`,
 		databaseID); err != nil {
 		return fmt.Errorf("record database id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('created_at', ?)`,
 		nowString()); err != nil {
 		return fmt.Errorf("record database creation time: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('schema_origin', 'go')`); err != nil {
 		return fmt.Errorf("record schema origin: %w", err)
 	}
@@ -527,12 +571,12 @@ func (s *Store) ensureLibraryMeta(ctx context.Context) error {
 // libraries created before they existed. The columns hold a cache only; an
 // empty or stale value is rebuilt on demand, and existing chart payloads are
 // never rewritten.
-func (s *Store) ensureChartIndexColumns(ctx context.Context) error {
-	if _, err := s.ensureTableColumn(ctx, "projects", "chart_index",
+func (s *Store) ensureChartIndexColumns(ctx context.Context, tx *sql.Tx) error {
+	if _, err := s.ensureTableColumn(ctx, tx, "projects", "chart_index",
 		`ALTER TABLE projects ADD COLUMN chart_index TEXT NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("add projects.chart_index: %w", err)
 	}
-	if _, err := s.ensureTableColumn(ctx, "revisions", "chart_index",
+	if _, err := s.ensureTableColumn(ctx, tx, "revisions", "chart_index",
 		`ALTER TABLE revisions ADD COLUMN chart_index TEXT NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("add revisions.chart_index: %w", err)
 	}
@@ -541,13 +585,13 @@ func (s *Store) ensureChartIndexColumns(ctx context.Context) error {
 
 // ensureEventCountColumn adds the derived event total used by the home library
 // summary. Existing rows are backfilled once so old charts get the same stat.
-func (s *Store) ensureEventCountColumn(ctx context.Context) error {
-	added, err := s.ensureTableColumn(ctx, "projects", "event_count",
+func (s *Store) ensureEventCountColumn(ctx context.Context, tx *sql.Tx) error {
+	added, err := s.ensureTableColumn(ctx, tx, "projects", "event_count",
 		`ALTER TABLE projects ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0`)
 	if err != nil || !added {
 		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, chart FROM projects`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, chart FROM projects`)
 	if err != nil {
 		return fmt.Errorf("list projects for event backfill: %w", err)
 	}
@@ -573,7 +617,7 @@ func (s *Store) ensureEventCountColumn(ctx context.Context) error {
 		return fmt.Errorf("close event backfill rows: %w", err)
 	}
 	for _, update := range updates {
-		if _, err := s.db.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE projects SET event_count = ? WHERE id = ?`, update.count, update.id); err != nil {
 			return fmt.Errorf("backfill event count for %s: %w", update.id, err)
 		}
@@ -583,8 +627,8 @@ func (s *Store) ensureEventCountColumn(ctx context.Context) error {
 
 // ensureEditSecondsColumn adds the accumulated charting time used by the home
 // library summary. Existing projects start at zero.
-func (s *Store) ensureEditSecondsColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "projects", "edit_seconds",
+func (s *Store) ensureEditSecondsColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "projects", "edit_seconds",
 		`ALTER TABLE projects ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
@@ -594,43 +638,43 @@ func (s *Store) ensureEditSecondsColumn(ctx context.Context) error {
 // A backup records the project's edit time at that moment so the list can show
 // how long the chart had been worked on; rows written before this column existed
 // stay at zero rather than guessing a value.
-func (s *Store) ensureSnapshotEditSecondsColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "chart_snapshots", "edit_seconds",
+func (s *Store) ensureSnapshotEditSecondsColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "chart_snapshots", "edit_seconds",
 		`ALTER TABLE chart_snapshots ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 
 // ensureProjectThumbnailColumn adds the generated welcome-page preview field.
-func (s *Store) ensureProjectThumbnailColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "projects", "thumbnail",
+func (s *Store) ensureProjectThumbnailColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "projects", "thumbnail",
 		`ALTER TABLE projects ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
 // ensureTableColumn reports whether it added a missing column. A concurrent
 // upgrade that wins the ALTER is treated as success once the column is visible.
-func (s *Store) ensureTableColumn(ctx context.Context, table, name, ddl string) (bool, error) {
+func (s *Store) ensureTableColumn(ctx context.Context, tx *sql.Tx, table, name, ddl string) (bool, error) {
 	// Table names are internal constants; rejecting anything else keeps the
 	// interpolated pragma argument from becoming a query injection point.
 	switch table {
-	case "assets", "projects", "revisions", "chart_snapshots":
+	case "assets", "projects", "revisions", "chart_snapshots", "workbench_scripts":
 	default:
 		return false, fmt.Errorf("unsupported table %q", table)
 	}
 	columnQuery := fmt.Sprintf(
 		`SELECT COUNT(*) FROM pragma_table_info('%s') WHERE name = ?`, table)
 	var count int
-	if err := s.db.QueryRowContext(ctx, columnQuery, name).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, columnQuery, name).Scan(&count); err != nil {
 		return false, fmt.Errorf("inspect %s schema: %w", table, err)
 	}
 	if count > 0 {
 		return false, nil
 	}
-	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+	if _, err := tx.ExecContext(ctx, ddl); err != nil {
 		// Another process may have added the column between the check and the
 		// ALTER; only report the failure when the column is still absent.
 		var exists int
-		if probeErr := s.db.QueryRowContext(ctx, columnQuery, name).Scan(&exists); probeErr != nil {
+		if probeErr := tx.QueryRowContext(ctx, columnQuery, name).Scan(&exists); probeErr != nil {
 			return false, fmt.Errorf("inspect %s schema: %w", table, probeErr)
 		}
 		if exists == 0 {
@@ -1348,6 +1392,14 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM workbench_scripts WHERE scope = ? AND project_id = ?`,
+		WorkbenchScopeProject,
+		id,
+	); err != nil {
+		return fmt.Errorf("delete project workbench scripts: %w", err)
+	}
 	if err := gcAssets(ctx, tx); err != nil {
 		return err
 	}
@@ -2027,6 +2079,14 @@ func (s *Store) DeleteRevision(ctx context.Context, id string) error {
 	}
 	if n == 0 {
 		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM workbench_scripts WHERE scope = ? AND project_id = ?`,
+		WorkbenchScopeProject,
+		id,
+	); err != nil {
+		return fmt.Errorf("delete project workbench scripts: %w", err)
 	}
 	if err := gcAssets(ctx, tx); err != nil {
 		return err

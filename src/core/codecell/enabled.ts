@@ -15,6 +15,8 @@ export const CODE_CELL_ACCESS_MODE_KEY = "code-cell-access-mode";
 export const CODE_CELL_ALLOW_LINE_DELETION_KEY = "code-cell-allow-line-deletion";
 /** Independent high-risk switch permitting library asset add/remove mutations. */
 export const CODE_CELL_ALLOW_ASSET_MUTATION_KEY = "code-cell-allow-asset-mutation";
+/** Independent switch permitting Agent / MCP writes to the workbench script library. */
+export const CODE_CELL_ALLOW_SCRIPT_WRITE_KEY = "code-cell-allow-script-write";
 /** Persisted user-edited AI prompt draft. */
 export const CODE_CELL_CUSTOM_PROMPT_KEY = "code-cell-custom-prompt";
 
@@ -60,6 +62,13 @@ export function codeCellAllowLineDeletion(): boolean {
 /** True when AI cells are allowed to add or remove current-project library assets. */
 export function codeCellAllowAssetMutation(): boolean {
   return readSettings()[CODE_CELL_ALLOW_ASSET_MUTATION_KEY] === true;
+}
+
+/** True when Agent / MCP tools are allowed to save workbench scripts (requires write mode). */
+export function codeCellAllowScriptWrite(): boolean {
+  return (
+    codeCellAccessMode() === "write" && readSettings()[CODE_CELL_ALLOW_SCRIPT_WRITE_KEY] === true
+  );
 }
 
 /** Return the user's saved custom AI prompt draft, or an empty string when unset. */

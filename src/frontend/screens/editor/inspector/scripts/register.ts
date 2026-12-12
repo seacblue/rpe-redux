@@ -5,10 +5,11 @@
  * The host is disposed together with the pane contributions, including under hot
  * reload.
  */
-import { registerInspectorPanel } from "../controller.ts";
+import { openPane, registerInspectorPanel } from "../controller.ts";
 import { registerInspectorSidebar, registerInspectorTool } from "../inspectorShell.ts";
 import { ScriptStudioPanel, ScriptsPanel } from "./ScriptsPanel.tsx";
 import { installParameterFormHost } from "./ParameterForm.tsx";
+import { installMacroWorkbenchBridge } from "./scriptLibrary.ts";
 import { registerSidebarDivider } from "../../../../../core/shell/registries/sidebar.ts";
 import { INSPECTOR_TUTORIALS } from "../tutorials.ts";
 import {
@@ -19,6 +20,9 @@ import {
 // The parameter dialog is a global host owned by this pane's feature: a
 // shortcut can run a script without this pane being mounted.
 const disposeParameterFormHost = installParameterFormHost();
+const disposeMacroWorkbenchBridge = installMacroWorkbenchBridge(() => {
+  openPane("script-workbench");
+});
 
 const disposePanel = registerInspectorPanel({
   id: "scripts",
@@ -84,6 +88,7 @@ const disposeWorkbenchSidebar = registerInspectorSidebar({
 });
 
 const unregister = () => {
+  disposeMacroWorkbenchBridge();
   disposeParameterFormHost();
   disposeDivider();
   disposeWorkbenchSidebar();

@@ -13,6 +13,7 @@ import { assertEventTrackStructure } from "../../global/chart/chartValidation.ts
 import { beatValue } from "../../global/chart/timing/beat.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
 import type { EditorSession } from "../session/session.ts";
+import type { HistoryEntryMetadata } from "../session/history.ts";
 import {
   chartWithEventLists,
   eventKey,
@@ -110,6 +111,7 @@ export function commitEventLists(
   label: string,
   updates: Map<string, JudgeLineEvent[]>,
   selection: Iterable<string> = session.eventSelection,
+  metadata: HistoryEntryMetadata = {},
 ): void {
   if ([...updates].every(([type, events]) => sameEventList(eventList(session, type), events))) {
     return;
@@ -128,16 +130,10 @@ export function commitEventLists(
   // Event-list edits preserve every chart object id, so normalization and the
   // whole-chart placement walk are skipped and a dense drag commit stays
   // bounded by the changed line.
-  session.commitChart(
-    label,
-    chart,
-    beforeSelection,
-    {},
-    {
-      normalized: true,
-      placement: { notes: 0, events: 0 },
-    },
-  );
+  session.commitChart(label, chart, beforeSelection, metadata, {
+    normalized: true,
+    placement: { notes: 0, events: 0 },
+  });
 }
 
 /**

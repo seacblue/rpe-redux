@@ -27,6 +27,7 @@ import { invalidateChartLocations } from "../transaction/locations.ts";
 import { createValue } from "../../state/values.ts";
 import { remapSelection, sameSelection, type SelectionState } from "./selectionHistory.ts";
 import type { EditorShortcutDefinition } from "../shortcuts/declarations.ts";
+import { freezeMacroPayload, type MacroActionPayload } from "./macroPayload.ts";
 
 export interface EditorHistorySnapshot {
   canUndo: boolean;
@@ -94,6 +95,7 @@ export interface HistoryEntryMetadata {
   issues?: readonly HistoryEntryIssue[];
   recipe?: HistoryEntryRecipe;
   origin?: HistoryEntryOrigin;
+  macro?: MacroActionPayload;
 }
 
 /** A beat interval a history surface can reveal after undo or redo. */
@@ -148,6 +150,7 @@ export interface HistoryCommand {
   issues: readonly HistoryEntryIssue[];
   origin?: HistoryEntryOrigin;
   recipe?: HistoryEntryRecipe;
+  macro?: MacroActionPayload;
   beforeSelection?: SelectionState;
   afterSelection?: SelectionState;
   /** The edited beat span, when an owner supplied or the session derived one. */
@@ -172,6 +175,7 @@ export interface HistoryEntrySummary {
   readonly discarded: boolean;
   /** Safe actor and compensation metadata; chart snapshots stay private. */
   readonly origin?: HistoryEntryOrigin;
+  readonly macro?: MacroActionPayload;
 }
 
 /** Metadata needed by history surfaces without exposing retained chart snapshots. */
@@ -180,6 +184,7 @@ export interface HistoryEntryDetail extends HistoryEntrySummary {
   readonly issues: readonly HistoryEntryIssue[];
   readonly origin?: HistoryEntryOrigin;
   readonly recipe?: HistoryEntryRecipe;
+  readonly macro?: MacroActionPayload;
 }
 
 /** The immutable read model for both history stacks and trimmed entries. */
@@ -283,6 +288,7 @@ export class History {
         affectedCount: command.affectedObjectIds.length,
         discarded,
         ...(command.origin ? { origin: Object.freeze({ ...command.origin }) } : {}),
+        ...(command.macro ? { macro: command.macro } : {}),
       });
     return Object.freeze({
       undo: Object.freeze(this.undoStack.map((command) => summarize(command))),
@@ -340,6 +346,7 @@ export class History {
         issues: Object.freeze([...(metadata.issues ?? [])]),
         origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
         recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+        macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
         ...(options.beatRange ? { beatRange: Object.freeze({ ...options.beatRange }) } : {}),
         ...(options.sideEffect ? { sideEffect: options.sideEffect } : {}),
         ...(options.compensatedEntryId !== undefined
@@ -382,6 +389,7 @@ export class History {
         issues: Object.freeze([...(metadata.issues ?? [])]),
         origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
         recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+        macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
         beforeLines,
         afterLines,
         beforeHeader,
@@ -423,6 +431,7 @@ export class History {
       issues: Object.freeze([...(metadata.issues ?? [])]),
       origin: metadata.origin ? structuredClone(metadata.origin) : undefined,
       recipe: metadata.recipe ? structuredClone(metadata.recipe) : undefined,
+      macro: metadata.macro ? freezeMacroPayload(structuredClone(metadata.macro)) : undefined,
       ...(options.beatRange ? { beatRange: Object.freeze({ ...options.beatRange }) } : {}),
       ...(options.sideEffect ? { sideEffect: options.sideEffect } : {}),
       ...(options.compensatedEntryId !== undefined
@@ -675,6 +684,7 @@ function detail(command: HistoryCommand, discarded: boolean): HistoryEntryDetail
     issues: Object.freeze([...command.issues]),
     ...(command.origin ? { origin: structuredClone(command.origin) } : {}),
     ...(command.recipe ? { recipe: structuredClone(command.recipe) } : {}),
+    ...(command.macro ? { macro: command.macro } : {}),
   });
 }
 

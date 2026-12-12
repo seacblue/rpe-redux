@@ -171,6 +171,19 @@ export class PreviewFrameCapture {
     return this.enqueue(() => this.captureChartNow(chart, request, signal), signal);
   }
 
+  /**
+   * Render one validated frame from an explicit detached chart (such as a
+   * workbench script preview plan) through a disposable renderer without
+   * disturbing the live chart or evicting its cached offscreen renderer.
+   */
+  captureForChart(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    return this.enqueue(() => this.captureDetachedNow(chart, request, signal), signal);
+  }
+
   /** Release the cached renderer and any preparation still running. */
   dispose(): void {
     if (this.disposed) {
@@ -274,6 +287,89 @@ export class PreviewFrameCapture {
       byteLength: previewFrameDataUrlBytes(dataUrl),
       chartFingerprint: chartFingerprint(chart),
     });
+  }
+
+  /** Render one detached preview chart through a disposable offscreen renderer. */
+  private async captureDetachedNow(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
+    }
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    const tempo =
+      Array.isArray(chart.BPMList) && chart.BPMList.length > 0
+        ? new TempoMap(chart.BPMList)
+        : this.options.tempo();
+    const seconds = request.seconds ?? tempo.seconds(request.beat as Beat);
+    const beat = request.beat ?? fromNumber(tempo.beat(seconds));
+    const skin = this.options.skin.cloneForRecording();
+    const duration = this.options.duration();
+    const createRenderer = this.options.createRenderer ?? createOffscreenRenderer;
+    let renderer: PreviewFrameRenderer | null = null;
+    const controller = new AbortController();
+    const onAbort = () => {
+      controller.abort(signal?.reason);
+    };
+    try {
+      renderer = await createRenderer({
+        chart,
+        tempo,
+        images: this.options.images,
+        reference: previewAppearance(this.options.preview, skin),
+        width: request.width,
+        height: request.height,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 600,
+      });
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      this.prepareController = controller;
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+        } else {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+      await renderer.prepare(controller.signal);
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      if (this.disposed) {
+        throw new Error("Preview frame capture is disposed");
+      }
+      const dataUrl = renderer.frameDataUrl(seconds, request.format, request.quality);
+      return frozenPreviewFrameImage({
+        seconds,
+        beat,
+        beatValue: previewFrameBeatValue(beat),
+        width: request.width,
+        height: request.height,
+        format: request.format,
+        mimeType: previewFrameMimeType(request.format),
+        quality: request.quality,
+        dataUrl,
+        byteLength: previewFrameDataUrlBytes(dataUrl),
+        chartFingerprint: chartFingerprint(chart),
+      });
+    } catch (error) {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (this.prepareController === controller) {
+        this.prepareController = null;
+      }
+      renderer?.dispose();
+      skin.dispose();
+    }
   }
 
   /** Return the cached renderer for this revision and geometry, or build one. */

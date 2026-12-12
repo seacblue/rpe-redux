@@ -130,6 +130,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	cellServer := codecell.NewServer(absDB)
 	cellServer.SetAllowedOrigins(cfg.Origins...)
+	cellServer.SetWorkbenchStore(data)
 	defer cellServer.CloseAll()
 
 	// Mint the Code Cell bridge credential before serving so a file left by an
@@ -256,6 +257,16 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 	}
 	apiHandler := httpapi.NewAPIWithFullRuntime(data, liveInstances, collabStatus, requestShutdown, cfg.DocsDir, actualAIPort, cfg.Origins...)
+	httpapi.SetWorkbenchChangeHook(apiHandler, func(action, id string, script *store.WorkbenchScript) {
+		payload := map[string]any{"action": action}
+		if id != "" {
+			payload["id"] = id
+		}
+		if script != nil {
+			payload["script"] = script
+		}
+		cellServer.BroadcastEvent("workbench_scripts.changed", payload)
+	})
 	mainCellHandler := cellServer.HandlerForListener(listener.Addr())
 	aiCellHandler := cellServer.HandlerForListener(aiListener.Addr())
 	root := http.NewServeMux()

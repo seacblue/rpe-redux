@@ -47,6 +47,13 @@ export default {
   "settings.codeCell.enableWarning.description":
     "Code cells run sandboxed JavaScript that can read or edit this chart under your selected access mode, but cannot read or change other library projects, access the network or host DOM, or save or delete documents. Enable only if you trust the code.",
   "settings.codeCell.enableWarning.confirm": "Allow code cells",
+  "settings.field.code-cell-allow-script-write.label": "Allow AI to save workbench scripts",
+  "settings.field.code-cell-allow-script-write.description":
+    "Allow connected AI and MCP tools to create or update declarative scripts in the workbench library.",
+  "settings.codeCell.allowScriptWriteWarning.title": "Allow AI workbench script writes",
+  "settings.codeCell.allowScriptWriteWarning.description":
+    "Connected AI and MCP clients will be able to add or overwrite declarative scripts in your workbench library. Saved AI scripts remain subject to your AI editing feature restrictions when executed.",
+  "settings.codeCell.allowScriptWriteWarning.confirm": "Allow script writes",
   "settings.field.code-cell-access.label": "AI access details",
   "settings.codeCell.onboarding.title": "Connect an external AI Agent",
   "settings.codeCell.onboarding.description":

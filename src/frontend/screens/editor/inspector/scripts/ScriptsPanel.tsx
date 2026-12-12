@@ -1,8 +1,24 @@
 /** Renders the runnable script list and the separate inspection workbench. */
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
-import { readScriptLibrary, writeScriptLibrary, type ScriptLibraryState } from "./scriptLibrary.ts";
+import {
+  getScriptLibraryStorageStatus,
+  readScriptLibrary,
+  subscribeOpenWorkbenchScript,
+  subscribeScriptLibrary,
+  WORKBENCH_LOCAL_OWNER,
+  workbenchLocalScriptKey,
+  writeScriptLibrary,
+  type ScriptLibraryState,
+} from "./scriptLibrary.ts";
+import {
+  localScriptId,
+  ScriptRunButton,
+  useWorkbenchProjectHydration,
+  WorkbenchHeaderRunButton,
+  WorkbenchStorageAlerts,
+} from "./WorkbenchScriptRunButton.tsx";
 import { collectChartObjectIds } from "../../../../../core/edit/transaction/locations.ts";
 import { resolveExtensionText } from "../../../../../core/extensions/i18n.ts";
 import { recipeRegistry, recipeText } from "../../../../../core/extensions/recipes.ts";
@@ -32,7 +48,6 @@ import { ScriptBlockEditor, canEditScriptSteps } from "./ScriptBlockEditor.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { useGlobalChart } from "../../../global/useGlobalChart.ts";
 import { openSettings } from "../../../settings/settingsWindowController.ts";
-import { rememberedOrDefaultParameterValues, requestParameterValues } from "./ParameterForm.tsx";
 
 /** A list entry can come from either registry, while keeping one stable identity. */
 interface ScriptWorkbenchItem {
@@ -68,54 +83,6 @@ function sourceName(script: ExtensionScriptSnapshot): string {
     resolveExtensionText(script.owner, script.manifest.translations, { key: "name" }) ||
     script.manifest.name ||
     script.owner
-  );
-}
-
-/** Reads the local script id used by the parameter preference store. */
-function localScriptId(script: ExtensionScriptSnapshot): string {
-  const prefix = `${script.owner}:`;
-  return script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.id;
-}
-
-/** Run one registered script, including its existing parameter dialog contract. */
-function ScriptRunButton({
-  script,
-  className = "redux-script-workbench-run",
-}: {
-  script: ExtensionScriptSnapshot;
-  className?: string;
-}) {
-  const { t, tRaw } = useTranslation();
-  const run = async () => {
-    if (!script.parameters) {
-      void scriptRegistry.run(script.id, undefined);
-      return;
-    }
-    const scriptId = localScriptId(script);
-    const values = await requestParameterValues({
-      owner: script.owner,
-      scriptId,
-      schema: script.parameters,
-      translations: script.manifest.translations,
-      initialValues: rememberedOrDefaultParameterValues(script.owner, scriptId, script.parameters),
-      title: t("workspace.scripts.parameters.title", { script: tRaw(script.label) }),
-    });
-    if (values) {
-      void scriptRegistry.run(script.id, values);
-    }
-  };
-  return (
-    <IconButton
-      className={className}
-      icon="playbackPlay"
-      size="md"
-      variant="ghost"
-      label={t("workspace.scripts.run")}
-      onClick={(event) => {
-        event.stopPropagation();
-        void run();
-      }}
-    />
   );
 }
 
@@ -211,9 +178,7 @@ function ScriptDetails({
                   canRedo={canRedo}
                   onUndo={onUndo}
                   onRedo={onRedo}
-                  onChange={(next) => {
-                    onChange(next);
-                  }}
+                  onChange={onChange}
                 />
               </div>
             </section>
@@ -252,8 +217,18 @@ function ScriptDetails({
 export function ScriptStudioPanel() {
   const { t, tRaw, language } = useTranslation();
   const chart = useGlobalChart();
-  const [library, setLibrary] = useState(readScriptLibrary);
+  const library = useSyncExternalStore(
+    subscribeScriptLibrary,
+    readScriptLibrary,
+    readScriptLibrary,
+  );
+  const storageStatus = useSyncExternalStore(
+    subscribeScriptLibrary,
+    getScriptLibraryStorageStatus,
+    getScriptLibraryStorageStatus,
+  );
   const [storageFailed, setStorageFailed] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -261,9 +236,17 @@ export function ScriptStudioPanel() {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [scriptHistory, setScriptHistory] = useState(() => new Map<string, ScriptStepHistory>());
+  useWorkbenchProjectHydration();
+  useEffect(
+    () =>
+      subscribeOpenWorkbenchScript((scriptId) => {
+        setRunError(null);
+        setSelectedKey(scriptSelectionKey({ owner: WORKBENCH_LOCAL_OWNER, scriptId }));
+      }),
+    [],
+  );
   const saveLibrary = (next: ScriptLibraryState) => {
     setStorageFailed(!writeScriptLibrary(next));
-    setLibrary(next);
   };
   const validObjectIds = useMemo<ReadonlySet<ChartObjectId>>(
     () => (chart ? collectChartObjectIds(chart) : new Set<ChartObjectId>()),
@@ -282,21 +265,30 @@ export function ScriptStudioPanel() {
   const items = useMemo<readonly ScriptWorkbenchItem[]>(() => {
     const known = new Set<string>();
     const result: ScriptWorkbenchItem[] = [];
+    const localSnapshots = new Map(
+      scripts
+        .filter((script) => script.owner === WORKBENCH_LOCAL_OWNER)
+        .map((script) => [script.scriptId, script] as const),
+    );
     for (const script of library.scripts) {
-      const selection = { owner: "workbench-local", scriptId: script.id };
+      const selection = { owner: WORKBENCH_LOCAL_OWNER, scriptId: script.id };
       result.push({
         selection,
         metadataKey: scriptSelectionKey(selection),
         label: script.name,
-        description: "",
+        description: script.description ?? "",
         owner:
           library.folders.find((entry) => entry.id === script.folder)?.name ??
           t("workspace.scripts.studio.library.myScripts"),
         folder: script.folder,
+        script: localSnapshots.get(script.id),
         local: true,
       });
     }
     for (const script of scripts) {
+      if (script.owner === WORKBENCH_LOCAL_OWNER) {
+        continue;
+      }
       const selection = { owner: script.owner, scriptId: script.scriptId };
       const metadataKey = scriptSelectionKey(selection);
       const metadata = library.metadata?.[metadataKey];
@@ -344,7 +336,7 @@ export function ScriptStudioPanel() {
       if (!`${item.label} ${item.owner}`.toLocaleLowerCase().includes(normalized)) {
         continue;
       }
-      const key = item.folder || (item.local ? "workbench-local" : item.selection.owner);
+      const key = item.folder || (item.local ? WORKBENCH_LOCAL_OWNER : item.selection.owner);
       const entries = grouped.get(key) ?? [];
       entries.push(item);
       grouped.set(key, entries);
@@ -357,15 +349,19 @@ export function ScriptStudioPanel() {
     }));
   }, [items, library, query]);
   const selectedItem = items.find((item) => scriptSelectionKey(item.selection) === activeKey);
-  const selectedScript = selectedItem?.script
+  const selectedScript = selectedItem?.local
     ? scriptRegistry
         .list()
-        .find(
-          (script) =>
-            script.owner === selectedItem.selection.owner &&
-            script.scriptId === selectedItem.selection.scriptId,
-        )
-    : undefined;
+        .find((script) => script.id === workbenchLocalScriptKey(selectedItem.selection.scriptId))
+    : selectedItem?.script
+      ? scriptRegistry
+          .list()
+          .find(
+            (script) =>
+              script.owner === selectedItem.selection.owner &&
+              script.scriptId === selectedItem.selection.scriptId,
+          )
+      : undefined;
   const selectedRecipe = activeKey ? recipeRegistry.find(activeKey) : null;
   const localScript = selectedItem?.local
     ? library.scripts.find((entry) => entry.id === selectedItem.selection.scriptId)
@@ -469,7 +465,7 @@ export function ScriptStudioPanel() {
         ...library,
         scripts: [...library.scripts, { id, name: value, folder, steps: [] }],
       });
-      setSelectedKey(scriptSelectionKey({ owner: "workbench-local", scriptId: id }));
+      setSelectedKey(scriptSelectionKey({ owner: WORKBENCH_LOCAL_OWNER, scriptId: id }));
     } else if (prompt === "rename" && selectedItem) {
       if (localScript) {
         saveLibrary({
@@ -523,7 +519,18 @@ export function ScriptStudioPanel() {
                     }}
                   />
                 </span>
+                <WorkbenchHeaderRunButton
+                  localScript={localScript}
+                  selectedScript={selectedScript}
+                  draftSteps={activeKey ? library.drafts[activeKey] : undefined}
+                  onError={setRunError}
+                />
               </div>
+              {runError && (
+                <p role="alert" className="redux-script-library-alert">
+                  {t("workspace.scripts.studio.library.runFailed", { reason: runError })}
+                </p>
+              )}
               <div className="redux-script-action-host" ref={setActionHost} />
             </section>
           ) : (
@@ -645,7 +652,7 @@ export function ScriptStudioPanel() {
           />
         }
       />
-      {storageFailed && <p role="alert">{t("workspace.scripts.studio.library.storageFailed")}</p>}
+      <WorkbenchStorageAlerts storageFailed={storageFailed} storageStatus={storageStatus} />
       <Modal
         open={prompt !== null}
         onClose={() => setPrompt(null)}
@@ -720,6 +727,7 @@ export function ScriptStudioPanel() {
 export function ScriptsPanel() {
   const { t, tRaw } = useTranslation();
   const [query, setQuery] = useState("");
+  useWorkbenchProjectHydration();
   const scripts = useSyncExternalStore(
     scriptRegistry.subscribe,
     scriptRegistry.listRecentFirst,

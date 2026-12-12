@@ -41,6 +41,41 @@ export default {
   "editorPanels.macroRecorder.stop": "Stop",
   "editorPanels.macroRecorder.clear": "Clear",
   "editorPanels.macroRecorder.export": "Export JSON",
+  "editorPanels.macroRecorder.import": "Import JSON",
+  "editorPanels.macroRecorder.replay": "Replay",
+  "editorPanels.macroRecorder.convertToScript": "Convert to script",
+  "editorPanels.macroRecorder.beatOffset": "Beat offset",
+  "editorPanels.macroRecorder.targetLine": "Target line",
+  "editorPanels.macroRecorder.targetLineAuto": "Auto",
+  "editorPanels.macroRecorder.replayable": "Replayable",
+  "editorPanels.macroRecorder.auditOnly": "Audit only",
+  "editorPanels.macroRecorder.statusLabel": "Replay status",
+  "editorPanels.macroRecorder.payloadKind": "Action kind",
+  "editorPanels.macroRecorder.payloadLabel": "Payload",
+  "editorPanels.macroRecorder.auditOnlyHint":
+    "This step only recorded history metadata and is skipped during replay and script export.",
+  "editorPanels.macroRecorder.replayDone":
+    "Replayed {applied} steps ({affected} affected) in one undoable edit.",
+  "editorPanels.macroRecorder.replayDoneWithSkipped":
+    "Replayed {applied} steps ({skipped} skipped, {affected} affected) in one undoable edit.",
+  "editorPanels.macroRecorder.replayFailed": "Replay failed: {reason}",
+  "editorPanels.macroRecorder.replayTargetLineInvalid":
+    "Target line index must be a non-negative integer.",
+  "editorPanels.macroRecorder.replayBeatOffsetInvalid": "Beat offset must be a finite number.",
+  "editorPanels.macroRecorder.scriptExported":
+    "Exported {converted} steps to the Script Workbench.",
+  "editorPanels.macroRecorder.scriptExportedWithSkipped":
+    "Exported {converted} steps to the Script Workbench ({skipped} skipped).",
+  "editorPanels.macroRecorder.scriptExportEmpty":
+    "No recorded steps could be converted into declarative script blocks.",
+  "editorPanels.macroRecorder.scriptExportFailed": "Could not export to Script Workbench: {reason}",
+  "editorPanels.macroRecorder.scriptName": "Recorded macro",
+  "editorPanels.macroRecorder.importDone": "Imported {count} steps ({replayable} replayable).",
+  "editorPanels.macroRecorder.importLegacyDone":
+    "Imported {count} legacy v1 audit steps (not replayable).",
+  "editorPanels.macroRecorder.importFailed": "Import failed: {reason}",
+  "editorPanels.macroRecorder.exportDone": "Exported {count} macro steps to JSON.",
+  "editorPanels.macroRecorder.exportFailed": "Export failed: {reason}",
   "editorPanels.macroRecorder.recording": "Recording local chart edits…",
   "editorPanels.macroRecorder.recordingSince": "Recording since {time} · {count} steps",
   "editorPanels.macroRecorder.idle": "{count} captured steps",

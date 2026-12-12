@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- editor panel messages share one catalog contract and stay paired with the English catalog. */
 /** Simplified Chinese catalog for the workspace panes rendered by the imperative editor. */
 export default {
   "editorPanels.linePanel.type": "类型",
@@ -35,6 +36,37 @@ export default {
   "editorPanels.macroRecorder.stop": "停止",
   "editorPanels.macroRecorder.clear": "清空",
   "editorPanels.macroRecorder.export": "导出 JSON",
+  "editorPanels.macroRecorder.import": "导入 JSON",
+  "editorPanels.macroRecorder.replay": "重放",
+  "editorPanels.macroRecorder.convertToScript": "转为脚本",
+  "editorPanels.macroRecorder.beatOffset": "拍数偏移",
+  "editorPanels.macroRecorder.targetLine": "目标判定线",
+  "editorPanels.macroRecorder.targetLineAuto": "自动",
+  "editorPanels.macroRecorder.replayable": "可重放",
+  "editorPanels.macroRecorder.auditOnly": "仅审计",
+  "editorPanels.macroRecorder.statusLabel": "重放状态",
+  "editorPanels.macroRecorder.payloadKind": "操作类型",
+  "editorPanels.macroRecorder.payloadLabel": "载荷数据",
+  "editorPanels.macroRecorder.auditOnlyHint":
+    "该步骤仅记录了历史元数据，重放与导出脚本时会自动跳过。",
+  "editorPanels.macroRecorder.replayDone":
+    "已在单次可撤销提交中重放 {applied} 个步骤（影响 {affected} 个对象）。",
+  "editorPanels.macroRecorder.replayDoneWithSkipped":
+    "已在单次可撤销提交中重放 {applied} 个步骤（跳过 {skipped} 个，影响 {affected} 个对象）。",
+  "editorPanels.macroRecorder.replayFailed": "重放失败：{reason}",
+  "editorPanels.macroRecorder.replayTargetLineInvalid": "目标判定线编号必须为非负整数。",
+  "editorPanels.macroRecorder.replayBeatOffsetInvalid": "拍数偏移必须是有限数字。",
+  "editorPanels.macroRecorder.scriptExported": "已将 {converted} 个步骤导出到脚本工作台。",
+  "editorPanels.macroRecorder.scriptExportedWithSkipped":
+    "已将 {converted} 个步骤导出到脚本工作台（跳过 {skipped} 个）。",
+  "editorPanels.macroRecorder.scriptExportEmpty": "没有可转换为声明式脚本块的已录制步骤。",
+  "editorPanels.macroRecorder.scriptExportFailed": "无法导出到脚本工作台：{reason}",
+  "editorPanels.macroRecorder.scriptName": "录制的宏",
+  "editorPanels.macroRecorder.importDone": "已导入 {count} 个步骤（其中 {replayable} 个可重放）。",
+  "editorPanels.macroRecorder.importLegacyDone": "已导入 {count} 个旧版 v1 审计步骤（不可重放）。",
+  "editorPanels.macroRecorder.importFailed": "导入失败：{reason}",
+  "editorPanels.macroRecorder.exportDone": "已将 {count} 个宏步骤导出为 JSON。",
+  "editorPanels.macroRecorder.exportFailed": "导出失败：{reason}",
   "editorPanels.macroRecorder.recording": "正在录制本地谱面修改…",
   "editorPanels.macroRecorder.recordingSince": "开始于 {time} · {count} 个步骤",
   "editorPanels.macroRecorder.idle": "已捕获 {count} 个步骤",

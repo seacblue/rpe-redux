@@ -453,12 +453,16 @@ function isNodeRuntime(): boolean {
  */
 export async function runTypedProgramSnapshotAsync(
   snapshot: ChartExecutionSnapshot,
-  options: Pick<RunProgramOptions, "signal" | "timeoutMs" | "executionMode"> = {},
+  options: Pick<
+    RunProgramOptions,
+    "signal" | "timeoutMs" | "executionMode" | "validateTransaction"
+  > = {},
 ): Promise<AsyncRuntimePlanResult> {
   const startedAt = Date.now();
   const timeoutMs = effectiveTimeoutMs(options);
   const mode = options.executionMode ?? "auto";
-  const mustStayOnHost = requiresHostExpressionRegistry(snapshot.typedProgram);
+  const mustStayOnHost =
+    Boolean(options.validateTransaction) || requiresHostExpressionRegistry(snapshot.typedProgram);
 
   if (mode !== "chunked" && !mustStayOnHost) {
     if (hasWebWorker()) {
@@ -493,6 +497,7 @@ export async function runTypedProgramSnapshotAsync(
   const result = await runTypedProgramSnapshotChunked(snapshot, {
     signal: options.signal,
     timeoutMs,
+    ...(options.validateTransaction ? { validateTransaction: options.validateTransaction } : {}),
   });
   return {
     ...result,

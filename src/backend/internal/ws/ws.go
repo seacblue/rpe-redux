@@ -319,6 +319,36 @@ func (w *Conn) WriteText(payload []byte) error {
 	return w.enqueue(opcodeText, payload)
 }
 
+// WriteTextTimeout queues one text frame, waiting up to timeout when the
+// outgoing buffer is temporarily full. Returns an error on timeout or close.
+func (w *Conn) WriteTextTimeout(payload []byte, timeout time.Duration) error {
+	select {
+	case <-w.done:
+		return ErrClosed
+	default:
+	}
+	if timeout <= 0 {
+		return w.enqueue(opcodeText, payload)
+	}
+	select {
+	case w.out <- frame{opcode: opcodeText, payload: payload}:
+		return nil
+	case <-w.done:
+		return ErrClosed
+	default:
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case w.out <- frame{opcode: opcodeText, payload: payload}:
+		return nil
+	case <-w.done:
+		return ErrClosed
+	case <-timer.C:
+		return errors.New("websocket write timed out")
+	}
+}
+
 // WriteTextWait queues one text frame, waiting for a queue slot when the
 // bounded outgoing buffer is full. Closing the connection unblocks the wait.
 // Streamed assets use this path so a large transfer applies backpressure

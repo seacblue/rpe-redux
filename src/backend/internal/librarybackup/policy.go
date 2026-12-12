@@ -30,6 +30,7 @@ var portableSections = map[string]bool{
 // references. They must be re-chosen on the destination host.
 var excludedSettingKeys = map[string]bool{
 	"code-execution-enabled":          true,
+	"code-cell-allow-script-write":    true,
 	"extensions-disclaimer-accepted":  true,
 	"window-display-mode":             true,
 	"window-resolution":               true,
