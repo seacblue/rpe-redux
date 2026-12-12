@@ -73,7 +73,47 @@ func bridgeToken() (string, error) {
 	return bridgeCredential.token, bridgeCredential.err
 }
 
-// EnsureEndpoint writes the authenticated Code Cell bridge record beside the database.
+// writePrivateFileAtomic writes payload with owner-only permissions via a
+// same-directory temp file and rename so concurrent readers never observe
+// partial credentials or discovery metadata.
+func writePrivateFileAtomic(directory, tempPattern, fileName string, payload []byte) (string, error) {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(directory, tempPattern)
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+
+	target := filepath.Join(directory, fileName)
+	if err := os.Rename(tmpPath, target); err != nil {
+		return "", err
+	}
+	cleanupTmp = false
+	_ = os.Chmod(target, 0o600)
+	return target, nil
+}
+
+// EnsureEndpoint atomically writes the authenticated Code Cell bridge record beside the database.
 func EnsureEndpoint(dbPath string) (string, error) {
 	token, err := bridgeToken()
 	if err != nil {
@@ -84,7 +124,6 @@ func EnsureEndpoint(dbPath string) (string, error) {
 		return "", err
 	}
 	directory := filepath.Dir(absolute)
-	path := filepath.Join(directory, endpointName)
 	payload, err := json.Marshal(endpointFile{
 		Version: endpointVersion,
 		Token:   token,
@@ -93,11 +132,7 @@ func EnsureEndpoint(dbPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, append(payload, '\n'), 0o600); err != nil {
-		return "", err
-	}
-	_ = os.Chmod(path, 0o600)
-	return path, nil
+	return writePrivateFileAtomic(directory, ".codecell-endpoint-*.tmp", endpointName, append(payload, '\n'))
 }
 
 // BridgeInstance describes one connected editor bridge window.
@@ -197,11 +232,15 @@ type Server struct {
 	bridgeReadTimeout  time.Duration
 	requestTTL         time.Duration
 
-	mcpMu        sync.Mutex
-	mcpTools     map[string]MCPTool
-	mcpToolOrder []string
-	mcpSessions  map[string]*mcpSession
-	mcpInflight  map[string]context.CancelFunc
+	mcpMu           sync.Mutex
+	mcpTools        map[string]MCPTool
+	mcpToolOrder    []string
+	mcpSessions     map[string]*mcpSession
+	mcpInflight     map[uint64]*mcpInflightEntry
+	nextMCPInflight uint64
+	mcpSessionTTL   time.Duration
+	mcpMaxSessions  int
+	nowFunc         func() time.Time
 }
 
 // NewServer returns a Code Cell server wired with default Tauri origins and built-in MCP tools.
@@ -212,7 +251,7 @@ func NewServer(dbPath string) *Server {
 		allowedOrigins: defaultAllowedOriginSet(),
 		mcpTools:       make(map[string]MCPTool),
 		mcpSessions:    make(map[string]*mcpSession),
-		mcpInflight:    make(map[string]context.CancelFunc),
+		mcpInflight:    make(map[uint64]*mcpInflightEntry),
 	}
 	s.registerDefaultMCPTools()
 	return s
@@ -357,8 +396,6 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		s.handleCellRun(w, r, listenerLoopback)
 	case "/api/cell/frame":
 		s.handleCellFrame(w, r, listenerLoopback)
-	case "/api/cell/frame-data":
-		s.handleCellFrameData(w, r, listenerLoopback)
 	case "/mcp":
 		s.handleMCP(w, r, listenerLoopback)
 	default:
@@ -901,6 +938,17 @@ func resolveRequestInstanceID(r *http.Request, params map[string]any) (string, e
 	return instanceID, nil
 }
 
+// acceptsJSONContentType reports whether an optional Content-Type header is
+// omitted or parses to application/json.
+func acceptsJSONContentType(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(trimmed)
+	return err == nil && mediaType == "application/json"
+}
+
 func (s *Server) handleCellRun(w http.ResponseWriter, r *http.Request, listenerLoopback bool) {
 	if !s.checkCellAccess(w, r, listenerLoopback) {
 		return
@@ -911,8 +959,7 @@ func (s *Server) handleCellRun(w http.ResponseWriter, r *http.Request, listenerL
 			"Method "+r.Method+" is not allowed", nil, nil)
 		return
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mediaType != "" && mediaType != "application/json") {
+	if !acceptsJSONContentType(r.Header.Get("Content-Type")) {
 		writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
 			"Code Cell requests require JSON", nil, nil)
 		return
@@ -978,8 +1025,7 @@ func (s *Server) handleCellFrame(w http.ResponseWriter, r *http.Request, listene
 			"Method "+r.Method+" is not allowed", nil, nil)
 		return
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mediaType != "" && mediaType != "application/json") {
+	if !acceptsJSONContentType(r.Header.Get("Content-Type")) {
 		writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
 			"Code Cell frame requests require JSON", nil, nil)
 		return
@@ -1050,80 +1096,6 @@ func (s *Server) handleCellFrame(w http.ResponseWriter, r *http.Request, listene
 	writeFrameMetadata(w, value)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
-}
-
-// handleCellFrameData samples structured chart frame data over the authenticated
-// editor bridge and returns the JSON payload with unified error envelopes.
-func (s *Server) handleCellFrameData(w http.ResponseWriter, r *http.Request, listenerLoopback bool) {
-	if !s.checkCellAccess(w, r, listenerLoopback) {
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeCellHTTPError(w, http.StatusMethodNotAllowed, "method_not_allowed",
-			"Method "+r.Method+" is not allowed", nil, nil)
-		return
-	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mediaType != "" && mediaType != "application/json") {
-		writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
-			"Code Cell frame-data requests require JSON", nil, nil)
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, cellMaxBody+1))
-	if err != nil {
-		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
-			"Code Cell frame-data request could not be read", nil, nil)
-		return
-	}
-	if len(body) > cellMaxBody {
-		writeCellHTTPError(w, http.StatusRequestEntityTooLarge, "too_large",
-			"Code Cell frame-data request is too large", nil, nil)
-		return
-	}
-	var params map[string]any
-	if err := json.Unmarshal(body, &params); err != nil || params == nil {
-		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
-			"Code Cell frame-data request must be a JSON object", nil, nil)
-		return
-	}
-	instanceID, err := resolveRequestInstanceID(r, params)
-	if err != nil {
-		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil, nil)
-		return
-	}
-	response, err := s.forward(r.Context(), instanceID, map[string]any{"method": "cell.frameData", "params": params})
-	if err != nil {
-		writeForwardError(w, err)
-		return
-	}
-	if ok, _ := response["ok"].(bool); !ok {
-		code := "failed"
-		message := "The editor rejected the frame-data request"
-		var details any
-		if errorRecord, ok := response["error"].(map[string]any); ok {
-			if value, ok := errorRecord["code"].(string); ok && value != "" {
-				code = value
-			}
-			if value, ok := errorRecord["message"].(string); ok && value != "" {
-				message = value
-			}
-			details = errorRecord["details"]
-		}
-		writeCellHTTPError(w, cellHTTPStatus(code), code, message, details, response["revisions"])
-		return
-	}
-	value, _ := response["value"].(map[string]any)
-	if value == nil {
-		writeCellHTTPError(w, http.StatusBadGateway, "runtime",
-			"The editor returned an invalid frame-data response", nil, nil)
-		return
-	}
-	payload := map[string]any{"ok": true, "value": value}
-	if revisions := response["revisions"]; revisions != nil {
-		payload["revisions"] = revisions
-	}
-	writeCellJSON(w, http.StatusOK, payload)
 }
 
 func decodeFrameImage(value map[string]any) ([]byte, string, error) {
@@ -1374,11 +1346,17 @@ func (s *Server) applyControlFrameLocked(conn *bridgeConn, message map[string]an
 			conn.focusedAt = now
 			s.activeInstanceID = conn.id
 		} else if s.activeInstanceID == conn.id {
+			var best *bridgeConn
 			for _, other := range s.bridges {
-				if other != conn && other.focused {
-					s.activeInstanceID = other.id
-					break
+				if other == conn || !other.focused {
+					continue
 				}
+				if best == nil || bridgePreferredOver(other, best) {
+					best = other
+				}
+			}
+			if best != nil {
+				s.activeInstanceID = best.id
 			}
 		}
 	}

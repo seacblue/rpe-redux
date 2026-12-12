@@ -61,6 +61,9 @@ type createSnapshotRequest struct {
 
 // handleCreateSnapshot appends one node and prunes the project.
 func (a *API) handleCreateSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createSnapshotRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)

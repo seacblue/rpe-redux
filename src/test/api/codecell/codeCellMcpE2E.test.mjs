@@ -283,78 +283,6 @@ test(
       assert.equal(frameRes.headers.get("content-type"), "image/png");
       assert.deepEqual(Buffer.from(await frameRes.arrayBuffer()), SAMPLE_PNG_BYTES);
 
-      // Main port 47821 AND AI port 47822 /api/cell/frame-data route cleanly, strip instanceId, and guard Host.
-      const rebindFrameDataMain = await rawHttpRequest({
-        port: ready.port,
-        path: "/api/cell/frame-data",
-        method: "POST",
-        host: `attacker.example:${ready.port}`,
-      });
-      assert.equal(rebindFrameDataMain.status, 403);
-      assert.equal(JSON.parse(rebindFrameDataMain.body).error.code, "host_denied");
-
-      const pendingFrameDataMain = nextWsMessage(winA, (m) => m.type === "request");
-      const frameDataMainPromise = fetch(`${apiBase}/api/cell/frame-data`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fromSeconds: 1,
-          toSeconds: 2,
-          fps: 5,
-          include: ["lines", "notes"],
-          instanceId: "win-a",
-        }),
-      });
-      const reqFrameDataMain = await pendingFrameDataMain;
-      assert.equal(reqFrameDataMain.request.method, "cell.frameData");
-      assert.equal("instanceId" in reqFrameDataMain.request.params, false);
-      assert.deepEqual(reqFrameDataMain.request.params.include, ["lines", "notes"]);
-      winA.send(
-        JSON.stringify({
-          type: "response",
-          id: reqFrameDataMain.id,
-          response: {
-            ok: true,
-            value: {
-              chartFingerprint: "fp-a",
-              frames: [{ seconds: 1, lines: [{ index: 0 }], notes: [] }],
-            },
-            revisions: { chartFingerprint: "fp-a", diskSnapshot: null, generation: 1 },
-          },
-        }),
-      );
-      const frameDataMainRes = await frameDataMainPromise;
-      assert.equal(frameDataMainRes.status, 200);
-      const frameDataMainBody = await frameDataMainRes.json();
-      assert.equal(frameDataMainBody.ok, true);
-      assert.equal(frameDataMainBody.value.chartFingerprint, "fp-a");
-      assert.equal(frameDataMainBody.revisions.generation, 1);
-
-      const pendingFrameDataAi = nextWsMessage(winB, (m) => m.type === "request");
-      const frameDataAiPromise = fetch(`${aiBase}/api/cell/frame-data`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seconds: 2.5, visibleOnly: true }),
-      });
-      const reqFrameDataAi = await pendingFrameDataAi;
-      assert.equal(reqFrameDataAi.request.method, "cell.frameData");
-      winB.send(
-        JSON.stringify({
-          type: "response",
-          id: reqFrameDataAi.id,
-          response: {
-            ok: true,
-            value: { chartFingerprint: "fp-b", frames: [{ seconds: 2.5 }] },
-            revisions: null,
-          },
-        }),
-      );
-      const frameDataAiRes = await frameDataAiPromise;
-      assert.equal(frameDataAiRes.status, 200);
-      const frameDataAiBody = await frameDataAiRes.json();
-      assert.equal(frameDataAiBody.ok, true);
-      assert.equal(frameDataAiBody.value.chartFingerprint, "fp-b");
-
       // 5. Client disconnect propagates { type: "cancel", id } to the window.
       const pendingCancelReq = nextWsMessage(winB, (m) => m.type === "request");
       const cancelFramePromise = nextWsMessage(winB, (m) => m.type === "cancel");
@@ -479,13 +407,19 @@ test(
             }),
           );
         } else if (method === "cell.run") {
+          const reqParams = message.request?.params ?? {};
+          const largeBlob = reqParams.source === "return large;" ? "X".repeat(2_500_000) : null;
           bridge.send(
             JSON.stringify({
               type: "response",
               id: message.id,
               response: {
                 ok: true,
-                value: { ok: true, value: { notes: 128 }, logs: [] },
+                value: {
+                  ok: true,
+                  value: largeBlob ? { blob: largeBlob } : { notes: 128 },
+                  logs: [],
+                },
                 revisions: null,
               },
             }),
@@ -509,32 +443,6 @@ test(
                   dataUrl: `data:image/png;base64,${SAMPLE_PNG_BASE64}`,
                   byteLength: SAMPLE_PNG_BYTES.length,
                   chartFingerprint: "fp-mcp",
-                },
-                revisions: null,
-              },
-            }),
-          );
-        } else if (method === "cell.frameData") {
-          const reqParams = message.request?.params ?? {};
-          const largeBlob = reqParams.previewId === "large-stdio" ? "X".repeat(2_500_000) : null;
-          bridge.send(
-            JSON.stringify({
-              type: "response",
-              id: message.id,
-              response: {
-                ok: true,
-                value: {
-                  chartFingerprint: "fp-mcp",
-                  params: reqParams,
-                  ...(largeBlob ? { blob: largeBlob } : {}),
-                  frames: [
-                    {
-                      seconds: 2,
-                      beat: [2, 0, 1],
-                      lines: [{ index: 0, alpha: 255 }],
-                      notes: [],
-                    },
-                  ],
                 },
                 revisions: null,
               },
@@ -602,16 +510,13 @@ test(
         body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
       });
       const toolNames = (await toolsRes.json()).result.tools.map((t) => t.name);
-      for (const expected of [
+      assert.deepEqual(toolNames, [
         "codecell_status",
         "codecell_instances",
         "codecell_guide",
         "codecell_run",
         "preview_frame",
-        "preview_frame_data",
-      ]) {
-        assert.ok(toolNames.includes(expected), `missing MCP tool ${expected}`);
-      }
+      ]);
 
       const callRunRes = await fetch(`${aiBase}/mcp`, {
         method: "POST",
@@ -625,6 +530,7 @@ test(
       });
       const callRun = await callRunRes.json();
       assert.equal(callRun.result.isError ?? false, false);
+      assert.equal("structuredContent" in callRun.result, false);
       assert.match(callRun.result.content[0].text, /128/);
 
       const callFrameRes = await fetch(`${aiBase}/mcp`, {
@@ -638,36 +544,11 @@ test(
         }),
       });
       const callFrame = await callFrameRes.json();
+      assert.equal("structuredContent" in callFrame.result, false);
       const imageBlock = callFrame.result.content.find((item) => item.type === "image");
       assert.ok(imageBlock, "preview_frame should return an MCP image block");
       assert.equal(imageBlock.mimeType, "image/png");
       assert.equal(imageBlock.data, SAMPLE_PNG_BASE64);
-
-      const callFrameDataRes = await fetch(`${aiBase}/mcp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Mcp-Session-Id": sessionId },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 6,
-          method: "tools/call",
-          params: {
-            name: "preview_frame_data",
-            arguments: {
-              beat: [2, 0, 1],
-              include: ["lines", "notes", "events", "timing"],
-              visibleOnly: true,
-              instanceId: "mcp-win",
-            },
-          },
-        }),
-      });
-      const callFrameData = await callFrameDataRes.json();
-      assert.equal(callFrameData.result.isError ?? false, false);
-      assert.equal(callFrameData.result.content[0].type, "text");
-      const frameDataText = JSON.parse(callFrameData.result.content[0].text);
-      assert.equal(frameDataText.chartFingerprint, "fp-mcp");
-      assert.equal("instanceId" in frameDataText.params, false);
-      assert.equal(callFrameData.result.structuredContent.chartFingerprint, "fp-mcp");
 
       // 4. Real `--mcp-stdio` subprocess bridging stdin/stdout to live /mcp via runtime-endpoints.json.
       stdioProc = spawn(serverBinary, ["--mcp-stdio", "--endpoints-file", endpointsPath], {
@@ -720,33 +601,16 @@ test(
           id: 12,
           method: "tools/call",
           params: {
-            name: "preview_frame_data",
-            arguments: { seconds: 2, include: ["lines", "timing"] },
+            name: "codecell_run",
+            arguments: { source: "return large;" },
           },
         })}\n`,
       );
-      const stdioFrameData = await nextLine();
-      assert.equal(stdioFrameData.id, 12);
-      assert.equal(stdioFrameData.result.isError ?? false, false);
-      const stdioParsedFrameData = JSON.parse(stdioFrameData.result.content[0].text);
-      assert.equal(stdioParsedFrameData.chartFingerprint, "fp-mcp");
-
-      stdioProc.stdin.write(
-        `${JSON.stringify({
-          jsonrpc: "2.0",
-          id: 13,
-          method: "tools/call",
-          params: {
-            name: "preview_frame_data",
-            arguments: { previewId: "large-stdio", fromSeconds: 0, toSeconds: 30, fps: 60 },
-          },
-        })}\n`,
-      );
-      const stdioLargeFrameData = await nextLine();
-      assert.equal(stdioLargeFrameData.id, 13);
-      assert.equal(stdioLargeFrameData.result.isError ?? false, false);
-      const stdioLargeParsed = JSON.parse(stdioLargeFrameData.result.content[0].text);
-      assert.equal(stdioLargeParsed.blob.length, 2_500_000);
+      const stdioLargeRun = await nextLine();
+      assert.equal(stdioLargeRun.id, 12);
+      assert.equal(stdioLargeRun.result.isError ?? false, false);
+      const stdioLargeParsed = JSON.parse(stdioLargeRun.result.content[0].text);
+      assert.equal(stdioLargeParsed.value.blob.length, 2_500_000);
 
       stdioProc.stdin.end();
       await new Promise((resolve) => stdioProc.once("exit", resolve));

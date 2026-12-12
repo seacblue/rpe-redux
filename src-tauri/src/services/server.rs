@@ -380,6 +380,24 @@ pub(crate) fn expected_db_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(crate::storage::data_dir(app)?.join("redux.db"))
 }
 
+/// Resolve the directory containing the sidecar's endpoint files (such as
+/// `preferences-endpoint.json`), which the Go service writes beside the active
+/// SQLite database rather than always inside the default app data directory.
+fn token_dir_for_db(expected_db: &Path, fallback_data_dir: &Path) -> PathBuf {
+    let resolved_db = if expected_db.is_absolute() {
+        expected_db.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(expected_db)
+    } else {
+        expected_db.to_path_buf()
+    };
+    resolved_db
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| fallback_data_dir.to_path_buf())
+}
+
 /// A documentation candidate is usable when it carries the SPA shell.
 fn docs_site_dir(path: &Path) -> Option<PathBuf> {
     path.join("index.html")
@@ -753,8 +771,9 @@ fn reuse_existing_backend(
     } else {
         "the running backend does not serve the documentation site".to_owned()
     };
+    let token_dir = token_dir_for_db(expected_db, data_dir);
     append_log(data_dir, &format!("restarting backend: {reason}"));
-    if !request_shutdown(addr, Some(data_dir)) {
+    if !request_shutdown(addr, Some(&token_dir)) {
         return Err(format!(
             "Backend {actual_version} (AI port {actual_ai}, collaboration port {actual_collab}) cannot be reused by this app ({expected_version}, AI port {expected_ai_port}, collaboration port {expected_collab_port}): {reason}. It did not accept a shutdown request. Close every Redux window and retry."
         ));
@@ -809,6 +828,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let data_dir = crate::storage::data_dir(app)?;
     let ports = read_runtime_ports_file(app)?;
     let expected_db = expected_db_path(app)?;
+    let token_dir = token_dir_for_db(&expected_db, &data_dir);
     let expected_version = app.package_info().version.to_string();
     let expected_port = ports.backend_port;
     let expected_ai_port = ports.ai_port;
@@ -828,7 +848,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             addr,
             &data_dir,
         )? {
-            state.record_active_runtime(&ports, &data_dir);
+            state.record_active_runtime(&ports, &token_dir);
             return Ok(());
         }
     } else if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
@@ -847,7 +867,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
                     addr,
                     &data_dir,
                 )? {
-                    state.record_active_runtime(&ports, &data_dir);
+                    state.record_active_runtime(&ports, &token_dir);
                     return Ok(());
                 }
                 settled = true;
@@ -896,7 +916,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         Ok(readiness) => readiness,
         Err(error) => {
             append_log(&data_dir, &format!("backend startup failed: {error}"));
-            stop_child(addr, Some(&data_dir), &mut child);
+            stop_child(addr, Some(&token_dir), &mut child);
             return Err(error);
         }
     };
@@ -911,7 +931,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         Ok(degraded) => degraded,
         Err(error) => {
             append_log(&data_dir, &format!("backend startup rejected: {error}"));
-            stop_child(addr, Some(&data_dir), &mut child);
+            stop_child(addr, Some(&token_dir), &mut child);
             return Err(error);
         }
     };
@@ -921,7 +941,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             "backend started with a degraded collaboration listener",
         );
     }
-    state.record_active_runtime(&ports, &data_dir);
+    state.record_active_runtime(&ports, &token_dir);
     *guard = Some(child);
     Ok(())
 }
@@ -1097,7 +1117,14 @@ pub fn stop(app: &AppHandle) {
     let data_dir = state
         .as_ref()
         .and_then(|process| process.active_data_dir())
-        .or_else(|| crate::storage::data_dir(app).ok());
+        .or_else(|| {
+            let fallback = crate::storage::data_dir(app).ok();
+            match (expected_db_path(app).ok(), fallback) {
+                (Some(db), Some(dir)) => Some(token_dir_for_db(&db, &dir)),
+                (Some(db), None) => token_dir_for_db(&db, Path::new(".")).into(),
+                (None, dir) => dir,
+            }
+        });
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let mut remaining = None;
     if let Some(state) = state.as_ref() {
@@ -1536,5 +1563,94 @@ mod tests {
         let captured = handle.join().unwrap();
         assert!(captured.starts_with("POST /api/shutdown HTTP/1.1\r\n"));
         assert!(captured.contains("X-Redux-Preference-Token: shutdown-secret\r\n"));
+    }
+
+    #[test]
+    fn token_dir_for_db_prefers_external_db_parent_over_data_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("app-data");
+        let external_dir = temp.path().join("external-profile");
+        let external_db = external_dir.join("custom.db");
+
+        assert_eq!(token_dir_for_db(&external_db, &data_dir), external_dir);
+        assert_eq!(
+            token_dir_for_db(&data_dir.join("redux.db"), &data_dir),
+            data_dir
+        );
+    }
+
+    #[test]
+    fn reuse_existing_backend_reads_shutdown_token_beside_external_db() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("app-data");
+        let external_dir = temp.path().join("external-db");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&external_dir).unwrap();
+        let expected_db = external_dir.join("redux.db");
+        std::fs::write(&expected_db, b"").unwrap();
+
+        // Put a stale/wrong token in data_dir and the real token beside expected_db.
+        std::fs::write(
+            data_dir.join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"wrong-data-dir-token","header":"X-Redux-Preference-Token"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            external_dir.join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"external-db-secret","header":"X-Redux-Preference-Token"}"#,
+        )
+        .unwrap();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let read = stream.read(&mut buf).unwrap();
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            let authorized = request.contains("X-Redux-Preference-Token: external-db-secret\r\n");
+            let (status, body) = if authorized {
+                ("200 OK", r#"{"ok":true,"shuttingDown":true}"#)
+            } else {
+                (
+                    "401 Unauthorized",
+                    r#"{"error":{"code":"token_required","message":"token required"}}"#,
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            // Drop the listener immediately so wait_for_listener_close succeeds.
+            drop(stream);
+            drop(listener);
+            request
+        });
+
+        let stale_health = serde_json::json!({
+            "db": expected_db.to_string_lossy(),
+            "version": "1.0.0-old",
+            "aiPort": 47822,
+            "collabPort": 47830,
+            "collab": { "enabled": true, "ok": true, "port": 47830 },
+            "docs": true,
+        });
+
+        let reused = reuse_existing_backend(
+            &stale_health,
+            &expected_db,
+            "1.0.0-new",
+            addr.port(),
+            47822,
+            47830,
+            false,
+            addr,
+            &data_dir,
+        )
+        .expect("stale sidecar with external DB should accept authenticated shutdown");
+        assert!(!reused);
+        let captured = handle.join().unwrap();
+        assert!(captured.contains("X-Redux-Preference-Token: external-db-secret\r\n"));
     }
 }

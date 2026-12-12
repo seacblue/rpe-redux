@@ -24,6 +24,10 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 		writeJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("POST /snapshots", func(w http.ResponseWriter, r *http.Request) {
+		if !internalWriteAllowedForOrigins(r, origins) {
+			writeError(w, http.StatusUnauthorized, "token_required", "an internal write token is required")
+			return
+		}
 		var request struct {
 			Reason string `json:"reason"`
 		}

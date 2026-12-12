@@ -263,7 +263,6 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	root.Handle("/api/cell/guide", mainCellHandler)
 	root.Handle("/api/cell/run", mainCellHandler)
 	root.Handle("/api/cell/frame", mainCellHandler)
-	root.Handle("/api/cell/frame-data", mainCellHandler)
 	root.Handle("/api/cell/status", mainCellHandler)
 	root.Handle("/api/cell/instances", mainCellHandler)
 	if backup != nil {

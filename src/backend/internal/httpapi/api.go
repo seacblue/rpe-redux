@@ -569,6 +569,9 @@ type createProjectRequest struct {
 
 // handleCreateProject creates a project from a minimal descriptor.
 func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -744,6 +747,9 @@ type duplicateProjectRequest struct {
 
 // handleDuplicateProject copies a project's chart and asset manifest.
 func (a *API) handleDuplicateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req duplicateProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -918,6 +924,9 @@ type createRevisionRequest struct {
 
 // handleCreateRevision stores a new chart snapshot.
 func (a *API) handleCreateRevision(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createRevisionRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -1006,6 +1015,9 @@ func (a *API) handlePutPreferences(w http.ResponseWriter, r *http.Request) {
 
 // handleCheckpoint makes the SQLite file safe for the native backup command.
 func (a *API) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.Checkpoint(r.Context()); err != nil {
 		writeStoreError(w, err)
 		return

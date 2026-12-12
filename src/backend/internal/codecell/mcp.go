@@ -13,9 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -33,9 +33,14 @@ const (
 	// RuntimeEndpointsFileName is the discovery record written beside redux.db.
 	RuntimeEndpointsFileName = "runtime-endpoints.json"
 
-	mcpSessionHeader    = "Mcp-Session-Id"
-	mcpServerName       = "rpe-redux"
-	mcpStdioMaxResponse = 64 << 20
+	mcpSessionHeader      = "Mcp-Session-Id"
+	mcpServerName         = "rpe-redux"
+	mcpStdioMaxResponse   = 64 << 20
+	mcpStdioMaxLineBytes  = cellMaxBody
+	mcpStdioMaxConcurrent = 32
+	defaultMCPSessionTTL  = 30 * time.Minute
+	defaultMCPMaxSessions = 256
+	mcpMaxBatchSize       = 64
 
 	jsonRPCParseError       = -32700
 	jsonRPCInvalidRequest   = -32600
@@ -81,38 +86,7 @@ func WriteRuntimeEndpoints(dbPath string, ep RuntimeEndpoints) (string, error) {
 		return "", err
 	}
 	payload = append(payload, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".runtime-endpoints-*.tmp")
-	if err != nil {
-		return "", err
-	}
-	tmpPath := tmp.Name()
-	cleanupTmp := true
-	defer func() {
-		if cleanupTmp {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if _, err := tmp.Write(payload); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-
-	target := filepath.Join(dir, RuntimeEndpointsFileName)
-	if err := os.Rename(tmpPath, target); err != nil {
-		return "", err
-	}
-	cleanupTmp = false
-	_ = os.Chmod(target, 0o600)
-	return target, nil
+	return writePrivateFileAtomic(dir, ".runtime-endpoints-*.tmp", RuntimeEndpointsFileName, payload)
 }
 
 // ReadRuntimeEndpoints loads and decodes one runtime-endpoints.json file.
@@ -149,11 +123,10 @@ type MCPContent struct {
 	MimeType string `json:"mimeType,omitempty"`
 }
 
-// MCPToolResult is the structured result returned by an MCP tool handler.
+// MCPToolResult is the MCP 2025-03-26 result returned by a tools/call handler.
 type MCPToolResult struct {
-	Content           []MCPContent `json:"content"`
-	StructuredContent any          `json:"structuredContent,omitempty"`
-	IsError           bool         `json:"isError,omitempty"`
+	Content []MCPContent `json:"content"`
+	IsError bool         `json:"isError,omitempty"`
 }
 
 // MCPToolHandler executes one MCP tools/call invocation.
@@ -167,10 +140,18 @@ type MCPTool struct {
 	Handler     MCPToolHandler `json:"-"`
 }
 
+type mcpInflightEntry struct {
+	seq       uint64
+	sessionID string
+	idKey     string
+	cancel    context.CancelFunc
+}
+
 type mcpSession struct {
 	id        string
 	createdAt time.Time
-	inflight  map[string]context.CancelFunc
+	lastSeen  time.Time
+	inflight  map[uint64]*mcpInflightEntry
 }
 
 type jsonRPCRequest struct {
@@ -271,11 +252,33 @@ func (s *Server) registerDefaultMCPTools() {
 					"description": "Execution profile (defaults to 'write').",
 				},
 				"args": map[string]any{
-					"description": "Optional JSON input passed as input inside the cell.",
+					"anyOf": []map[string]any{
+						{"type": "object"},
+						{"type": "array"},
+						{"type": "null"},
+					},
+					"description": "Optional JSON object or array passed as input inside the cell.",
 				},
 				"expected": map[string]any{
 					"type":        "object",
 					"description": "Optional revision guard (chartFingerprint, diskSnapshot, generation).",
+					"properties": map[string]any{
+						"chartFingerprint": map[string]any{
+							"anyOf": []map[string]any{
+								{"type": "string"},
+								{"type": "null"},
+							},
+						},
+						"diskSnapshot": map[string]any{
+							"anyOf": []map[string]any{
+								{"type": "string"},
+								{"type": "null"},
+							},
+						},
+						"generation": map[string]any{
+							"type": "integer",
+						},
+					},
 				},
 				"timeoutMs": map[string]any{
 					"type":        "number",
@@ -300,6 +303,15 @@ func (s *Server) registerDefaultMCPTools() {
 					"description": "Timestamp in seconds.",
 				},
 				"beat": map[string]any{
+					"anyOf": []map[string]any{
+						{"type": "number"},
+						{
+							"type":     "array",
+							"items":    map[string]any{"type": "number"},
+							"minItems": 3,
+							"maxItems": 3,
+						},
+					},
 					"description": "Beat triple [measure, numerator, denominator] or numeric beat.",
 				},
 				"width": map[string]any{
@@ -327,90 +339,13 @@ func (s *Server) registerDefaultMCPTools() {
 		},
 		Handler: s.mcpToolPreviewFrame,
 	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "preview_frame_data",
-		Description: "Sample structured chart frame data (lines, notes, events, timing) at a single time/beat or across a range and return structured JSON.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"seconds": map[string]any{
-					"type":        "number",
-					"description": "Single-frame timestamp in seconds.",
-				},
-				"beat": map[string]any{
-					"description": "Single-frame beat triple [measure, numerator, denominator] or numeric beat.",
-				},
-				"fromSeconds": map[string]any{
-					"type":        "number",
-					"description": "Range start timestamp in seconds.",
-				},
-				"toSeconds": map[string]any{
-					"type":        "number",
-					"description": "Range end timestamp in seconds.",
-				},
-				"fromBeat": map[string]any{
-					"description": "Range start beat triple [measure, numerator, denominator] or numeric beat.",
-				},
-				"toBeat": map[string]any{
-					"description": "Range end beat triple [measure, numerator, denominator] or numeric beat.",
-				},
-				"fps": map[string]any{
-					"type":        "number",
-					"description": "Sampling rate in frames per second for range queries.",
-				},
-				"stepSeconds": map[string]any{
-					"type":        "number",
-					"description": "Fixed sampling step in seconds for range queries.",
-				},
-				"stepBeats": map[string]any{
-					"description": "Fixed sampling step in beats as a beat triple [measure, numerator, denominator] or positive number.",
-				},
-				"maxFrames": map[string]any{
-					"type":        "integer",
-					"description": "Maximum number of frames to sample.",
-				},
-				"visibleOnly": map[string]any{
-					"type":        "boolean",
-					"description": "When true, include only visible judge lines and notes.",
-				},
-				"lineIndices": map[string]any{
-					"type":        "array",
-					"items":       map[string]any{"type": "integer"},
-					"description": "Optional zero-based judge line indices to include.",
-				},
-				"lineIds": map[string]any{
-					"type":        "array",
-					"items":       map[string]any{"type": "string"},
-					"description": "Optional judge line identifiers to include.",
-				},
-				"include": map[string]any{
-					"type": "array",
-					"items": map[string]any{
-						"type": "string",
-						"enum": []string{"lines", "notes", "events", "timing"},
-					},
-					"description": "Optional data sections to include: lines, notes, events, timing.",
-				},
-				"previewId": map[string]any{
-					"type":        "string",
-					"description": "Optional script preview session ID to sample instead of the committed chart.",
-				},
-				"instanceId": map[string]any{
-					"type":        "string",
-					"description": "Optional target editor instance ID.",
-				},
-			},
-		},
-		Handler: s.mcpToolPreviewFrameData,
-	})
 }
 
 func (s *Server) mcpToolStatus(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
 	payload := s.statusPayload()
 	encoded, _ := json.Marshal(payload)
 	return &MCPToolResult{
-		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-		StructuredContent: payload,
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
 	}, nil
 }
 
@@ -418,8 +353,7 @@ func (s *Server) mcpToolInstances(_ context.Context, _ map[string]any) (*MCPTool
 	payload := s.instancesPayload()
 	encoded, _ := json.Marshal(payload)
 	return &MCPToolResult{
-		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-		StructuredContent: payload,
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
 	}, nil
 }
 
@@ -449,8 +383,7 @@ func (s *Server) mcpToolGuide(ctx context.Context, args map[string]any) (*MCPToo
 		payload := map[string]any{"sections": sections}
 		encoded, _ := json.Marshal(payload)
 		return &MCPToolResult{
-			Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-			StructuredContent: payload,
+			Content: []MCPContent{{Type: "text", Text: string(encoded)}},
 		}, nil
 	}
 	section, found := findGuideSection(sections, sectionQuery)
@@ -492,9 +425,8 @@ func (s *Server) mcpToolRun(ctx context.Context, args map[string]any) (*MCPToolR
 		}
 	}
 	return &MCPToolResult{
-		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-		StructuredContent: value,
-		IsError:           isErr,
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
+		IsError: isErr,
 	}, nil
 }
 
@@ -539,37 +471,6 @@ func (s *Server) mcpToolPreviewFrame(ctx context.Context, args map[string]any) (
 			{Type: "image", Data: b64Data, MimeType: mimeType},
 			{Type: "text", Text: string(metaJSON)},
 		},
-		StructuredContent: metadata,
-	}, nil
-}
-
-func (s *Server) mcpToolPreviewFrameData(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
-	params := cloneMap(args)
-	instanceID, err := resolveRequestInstanceID(nil, params)
-	if err != nil {
-		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
-	}
-	response, err := s.forward(ctx, instanceID, map[string]any{"method": "cell.frameData", "params": params})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
-		}
-		return mcpForwardErrorResult(err), nil
-	}
-	if ok, _ := response["ok"].(bool); !ok {
-		return mcpBridgeFailureResult(response, "The editor rejected the frame-data request"), nil
-	}
-	value, _ := response["value"].(map[string]any)
-	if value == nil {
-		return mcpToolErrorResult("runtime", "The editor returned an invalid frame-data response", nil), nil
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return mcpToolErrorResult("runtime", "Failed to encode frame-data response", nil), nil
-	}
-	return &MCPToolResult{
-		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-		StructuredContent: value,
 	}, nil
 }
 
@@ -581,9 +482,8 @@ func mcpToolErrorResult(code, message string, details any) *MCPToolResult {
 	payload := map[string]any{"ok": false, "error": errObj}
 	encoded, _ := json.Marshal(payload)
 	return &MCPToolResult{
-		Content:           []MCPContent{{Type: "text", Text: string(encoded)}},
-		StructuredContent: payload,
-		IsError:           true,
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
+		IsError: true,
 	}
 }
 
@@ -663,22 +563,123 @@ func canonicalRPCID(raw json.RawMessage) string {
 	}
 }
 
+func (s *Server) serverNow() time.Time {
+	s.mcpMu.Lock()
+	fn := s.nowFunc
+	s.mcpMu.Unlock()
+	if fn != nil {
+		return fn().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Server) effectiveMCPSessionTTLLocked() time.Duration {
+	if s.mcpSessionTTL > 0 {
+		return s.mcpSessionTTL
+	}
+	return defaultMCPSessionTTL
+}
+
+func (s *Server) effectiveMCPMaxSessionsLocked() int {
+	if s.mcpMaxSessions > 0 {
+		return s.mcpMaxSessions
+	}
+	return defaultMCPMaxSessions
+}
+
+func (s *Server) pruneMCPSessionsLocked(now time.Time) {
+	ttl := s.effectiveMCPSessionTTLLocked()
+	for id, session := range s.mcpSessions {
+		if len(session.inflight) == 0 && now.Sub(session.lastSeen) >= ttl {
+			delete(s.mcpSessions, id)
+		}
+	}
+}
+
+func (s *Server) evictOneMCPSessionLocked() []context.CancelFunc {
+	var victim *mcpSession
+	for _, session := range s.mcpSessions {
+		if victim == nil {
+			victim = session
+			continue
+		}
+		// Prefer evicting idle sessions over sessions with active in-flight calls.
+		sessionIdle := len(session.inflight) == 0
+		victimIdle := len(victim.inflight) == 0
+		if sessionIdle != victimIdle {
+			if sessionIdle {
+				victim = session
+			}
+			continue
+		}
+		if session.lastSeen.Before(victim.lastSeen) ||
+			(session.lastSeen.Equal(victim.lastSeen) && session.id < victim.id) {
+			victim = session
+		}
+	}
+	if victim == nil {
+		return nil
+	}
+	delete(s.mcpSessions, victim.id)
+	var cancels []context.CancelFunc
+	for seq, entry := range victim.inflight {
+		cancels = append(cancels, entry.cancel)
+		delete(s.mcpInflight, seq)
+	}
+	return cancels
+}
+
+func (s *Server) ensureMCPSessionLocked(sessionID string, now time.Time) (*mcpSession, []context.CancelFunc) {
+	s.pruneMCPSessionsLocked(now)
+	if session := s.mcpSessions[sessionID]; session != nil {
+		session.lastSeen = now
+		return session, nil
+	}
+	maxSessions := s.effectiveMCPMaxSessionsLocked()
+	var cancels []context.CancelFunc
+	for len(s.mcpSessions) >= maxSessions {
+		evicted := s.evictOneMCPSessionLocked()
+		if len(evicted) > 0 {
+			cancels = append(cancels, evicted...)
+		}
+		if len(s.mcpSessions) < maxSessions {
+			break
+		}
+	}
+	session := &mcpSession{
+		id:        sessionID,
+		createdAt: now,
+		lastSeen:  now,
+		inflight:  make(map[uint64]*mcpInflightEntry),
+	}
+	s.mcpSessions[sessionID] = session
+	return session, cancels
+}
+
 func (s *Server) ensureMCPSession(sessionID string) *mcpSession {
 	if sessionID == "" {
 		return nil
 	}
+	now := s.serverNow()
 	s.mcpMu.Lock()
-	defer s.mcpMu.Unlock()
-	session := s.mcpSessions[sessionID]
-	if session == nil {
-		session = &mcpSession{
-			id:        sessionID,
-			createdAt: time.Now().UTC(),
-			inflight:  make(map[string]context.CancelFunc),
-		}
-		s.mcpSessions[sessionID] = session
+	session, cancels := s.ensureMCPSessionLocked(sessionID, now)
+	s.mcpMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
 	}
 	return session
+}
+
+func (s *Server) touchMCPSession(sessionID string) {
+	now := s.serverNow()
+	s.mcpMu.Lock()
+	s.pruneMCPSessionsLocked(now)
+	if sessionID != "" {
+		if session := s.mcpSessions[sessionID]; session != nil {
+			session.lastSeen = now
+		}
+	}
+	s.mcpMu.Unlock()
 }
 
 func (s *Server) deleteMCPSession(sessionID string) {
@@ -690,9 +691,9 @@ func (s *Server) deleteMCPSession(sessionID string) {
 	delete(s.mcpSessions, sessionID)
 	var cancels []context.CancelFunc
 	if session != nil {
-		for key, cancel := range session.inflight {
-			cancels = append(cancels, cancel)
-			delete(s.mcpInflight, key)
+		for seq, entry := range session.inflight {
+			cancels = append(cancels, entry.cancel)
+			delete(s.mcpInflight, seq)
 		}
 	}
 	s.mcpMu.Unlock()
@@ -703,33 +704,36 @@ func (s *Server) deleteMCPSession(sessionID string) {
 
 func (s *Server) trackMCPInflight(sessionID string, reqID json.RawMessage, cancel context.CancelFunc) func() {
 	idKey := canonicalRPCID(reqID)
-	if idKey == "" {
-		return func() {}
-	}
-	fullKey := sessionID + "|" + idKey
+	now := s.serverNow()
 
 	s.mcpMu.Lock()
-	s.mcpInflight[fullKey] = cancel
+	s.nextMCPInflight++
+	seq := s.nextMCPInflight
+	entry := &mcpInflightEntry{
+		seq:       seq,
+		sessionID: sessionID,
+		idKey:     idKey,
+		cancel:    cancel,
+	}
+	s.mcpInflight[seq] = entry
+	var evictedCancels []context.CancelFunc
 	if sessionID != "" {
-		session := s.mcpSessions[sessionID]
-		if session == nil {
-			session = &mcpSession{
-				id:        sessionID,
-				createdAt: time.Now().UTC(),
-				inflight:  make(map[string]context.CancelFunc),
-			}
-			s.mcpSessions[sessionID] = session
-		}
-		session.inflight[fullKey] = cancel
+		var session *mcpSession
+		session, evictedCancels = s.ensureMCPSessionLocked(sessionID, now)
+		session.inflight[seq] = entry
 	}
 	s.mcpMu.Unlock()
 
+	for _, evicted := range evictedCancels {
+		evicted()
+	}
+
 	return func() {
 		s.mcpMu.Lock()
-		delete(s.mcpInflight, fullKey)
+		delete(s.mcpInflight, seq)
 		if sessionID != "" {
 			if session := s.mcpSessions[sessionID]; session != nil {
-				delete(session.inflight, fullKey)
+				delete(session.inflight, seq)
 			}
 		}
 		s.mcpMu.Unlock()
@@ -738,21 +742,17 @@ func (s *Server) trackMCPInflight(sessionID string, reqID json.RawMessage, cance
 
 func (s *Server) cancelMCPRequest(sessionID string, reqID json.RawMessage) {
 	idKey := canonicalRPCID(reqID)
-	if idKey == "" {
+	if sessionID == "" || idKey == "" {
 		return
 	}
+	now := s.serverNow()
 	s.mcpMu.Lock()
 	var cancels []context.CancelFunc
-	if sessionID != "" {
-		if cancel := s.mcpInflight[sessionID+"|"+idKey]; cancel != nil {
-			cancels = append(cancels, cancel)
-		}
-	}
-	if len(cancels) == 0 {
-		suffix := "|" + idKey
-		for key, cancel := range s.mcpInflight {
-			if strings.HasSuffix(key, suffix) {
-				cancels = append(cancels, cancel)
+	if session := s.mcpSessions[sessionID]; session != nil {
+		session.lastSeen = now
+		for _, entry := range session.inflight {
+			if entry.idKey == idKey {
+				cancels = append(cancels, entry.cancel)
 			}
 		}
 	}
@@ -765,12 +765,12 @@ func (s *Server) cancelMCPRequest(sessionID string, reqID json.RawMessage) {
 func (s *Server) cancelAllMCPInflight() {
 	s.mcpMu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(s.mcpInflight))
-	for key, cancel := range s.mcpInflight {
-		cancels = append(cancels, cancel)
-		delete(s.mcpInflight, key)
+	for seq, entry := range s.mcpInflight {
+		cancels = append(cancels, entry.cancel)
+		delete(s.mcpInflight, seq)
 	}
 	for _, session := range s.mcpSessions {
-		session.inflight = make(map[string]context.CancelFunc)
+		session.inflight = make(map[uint64]*mcpInflightEntry)
 	}
 	s.mcpMu.Unlock()
 	for _, cancel := range cancels {
@@ -797,13 +797,10 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		return
 	}
 
-	if contentType := strings.TrimSpace(r.Header.Get("Content-Type")); contentType != "" {
-		mediaType, _, err := mime.ParseMediaType(contentType)
-		if err != nil || mediaType != "application/json" {
-			writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
-				"MCP requests require application/json", nil, nil)
-			return
-		}
+	if !acceptsJSONContentType(r.Header.Get("Content-Type")) {
+		writeCellHTTPError(w, http.StatusUnsupportedMediaType, "invalid_request",
+			"MCP requests require application/json", nil, nil)
+		return
 	}
 
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, cellMaxBody+1))
@@ -829,6 +826,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 	}
 
 	sessionID := strings.TrimSpace(r.Header.Get(mcpSessionHeader))
+	s.touchMCPSession(sessionID)
 
 	if trimmed[0] == '[' {
 		var batch []json.RawMessage
@@ -845,6 +843,17 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 				JSONRPC: "2.0",
 				ID:      json.RawMessage("null"),
 				Error:   &jsonRPCError{Code: jsonRPCInvalidRequest, Message: "JSON-RPC batch must not be empty"},
+			})
+			return
+		}
+		if len(batch) > mcpMaxBatchSize {
+			writeMCPJSON(w, http.StatusBadRequest, sessionID, jsonRPCResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
+				Error: &jsonRPCError{
+					Code:    jsonRPCInvalidRequest,
+					Message: fmt.Sprintf("JSON-RPC batch exceeds maximum size of %d", mcpMaxBatchSize),
+				},
 			})
 			return
 		}
@@ -978,28 +987,24 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 					{
 						"uri":         "redux://status",
 						"name":        "status",
-						"title":       "RPE Redux Bridge Status",
 						"description": "Current sidecar endpoints and connected editor instances.",
 						"mimeType":    "application/json",
 					},
 					{
 						"uri":         "redux://instances",
 						"name":        "instances",
-						"title":       "Connected Editor Instances",
 						"description": "List of connected editor windows and the active instance.",
 						"mimeType":    "application/json",
 					},
 					{
 						"uri":         "redux://guide",
 						"name":        "guide",
-						"title":       "Code Cell Guide",
 						"description": "Full Code Cell runtime and API guide from the connected editor.",
 						"mimeType":    "text/markdown",
 					},
 					{
 						"uri":         "redux://guide/index",
 						"name":        "guide-index",
-						"title":       "Code Cell Guide Index",
 						"description": "Table of contents of Code Cell guide sections.",
 						"mimeType":    "application/json",
 					},
@@ -1019,7 +1024,6 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 					{
 						"uriTemplate": "redux://guide/{section}",
 						"name":        "guide-section",
-						"title":       "Code Cell Guide Section",
 						"description": "Read a single ## section of the Code Cell guide by slug.",
 						"mimeType":    "text/markdown",
 					},
@@ -1218,6 +1222,8 @@ type MCPStdioConfig struct {
 	DefaultURL       string
 	HTTPClient       *http.Client
 	MaxResponseBytes int64
+	MaxLineBytes     int
+	MaxConcurrent    int
 }
 
 // resolveMCPTargetURL picks the target Streamable HTTP URL by precedence:
@@ -1251,8 +1257,11 @@ func resolveMCPTargetURL(cfg MCPStdioConfig) string {
 
 // RunMCPStdio bridges newline-delimited JSON-RPC 2.0 frames on stdin/stdout to
 // the running sidecar's Streamable HTTP /mcp endpoint. Requests run concurrently
-// so notifications/cancelled can interrupt an in-flight call, and transport
-// disconnects re-read runtime-endpoints.json and retry once.
+// up to a bounded limit so notifications/cancelled can interrupt an in-flight
+// call without starving on full queues. Stdin is read in a dedicated goroutine
+// so context cancellation exits promptly even when stdin stays open, and
+// retries only happen for dial/connect errors or idempotent calls after a
+// discovery-file endpoint switch.
 func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdout io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -1270,6 +1279,14 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 	if maxResponseBytes <= 0 {
 		maxResponseBytes = mcpStdioMaxResponse
 	}
+	maxLineBytes := cfg.MaxLineBytes
+	if maxLineBytes <= 0 {
+		maxLineBytes = mcpStdioMaxLineBytes
+	}
+	maxConcurrent := cfg.MaxConcurrent
+	if maxConcurrent <= 0 {
+		maxConcurrent = mcpStdioMaxConcurrent
+	}
 
 	var (
 		stateMu   sync.Mutex
@@ -1278,6 +1295,8 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 		sessionID string
 		wg        sync.WaitGroup
 	)
+	sem := make(chan struct{}, maxConcurrent)
+	cancelSem := make(chan struct{}, maxConcurrent)
 
 	writeLine := func(payload []byte) {
 		trimmed := bytes.TrimSpace(payload)
@@ -1300,38 +1319,50 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 		sessNow := sessionID
 		stateMu.Unlock()
 
-		postOnce := func(endpoint, sess string) (*http.Response, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(line))
+		postOnce := func(endpoint, sess string) (*http.Response, bool, error) {
+			wroteRequest := false
+			trace := &httptrace.ClientTrace{
+				WroteHeaders: func() { wroteRequest = true },
+				WroteRequest: func(httptrace.WroteRequestInfo) { wroteRequest = true },
+			}
+			reqCtx := httptrace.WithClientTrace(ctx, trace)
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(line))
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
 			if sess != "" {
 				req.Header.Set(mcpSessionHeader, sess)
 			}
-			return client.Do(req)
+			resp, err := client.Do(req)
+			return resp, wroteRequest, err
 		}
 
-		resp, err := postOnce(urlNow, sessNow)
+		resp, wroteRequest, err := postOnce(urlNow, sessNow)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			refreshed := resolveMCPTargetURL(cfg)
-			retrySession := sessNow
 			if refreshed != urlNow {
-				retrySession = ""
-			}
-			stateMu.Lock()
-			targetURL = refreshed
-			if refreshed != urlNow {
+				stateMu.Lock()
+				targetURL = refreshed
 				sessionID = ""
+				stateMu.Unlock()
 			}
-			stateMu.Unlock()
-			resp, err = postOnce(refreshed, retrySession)
+			if shouldRetryStdioRequest(line, err, urlNow, refreshed, wroteRequest) {
+				retrySession := sessNow
+				if refreshed != urlNow {
+					retrySession = ""
+				}
+				resp, _, err = postOnce(refreshed, retrySession)
+			}
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			emitStdioUnreachableError(line, err, writeLine)
 			return
 		}
@@ -1345,6 +1376,9 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		if readErr != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			emitStdioUnreachableError(line, readErr, writeLine)
 			return
 		}
@@ -1362,35 +1396,203 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 		writeLine(body)
 	}
 
-	reader := bufio.NewReader(stdin)
+	type stdioReadItem struct {
+		line    []byte
+		tooLong bool
+		err     error
+	}
+	lineCh := make(chan stdioReadItem, 1)
+	readStop := make(chan struct{})
+	defer close(readStop)
+
+	go func() {
+		defer close(lineCh)
+		reader := bufio.NewReaderSize(stdin, 64*1024)
+		for {
+			line, tooLong, err := readBoundedLine(reader, maxLineBytes)
+			item := stdioReadItem{line: line, tooLong: tooLong, err: err}
+			select {
+			case lineCh <- item:
+			case <-readStop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var readErr error
+loop:
 	for {
-		line, err := reader.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			payload := append([]byte(nil), trimmed...)
-			if isInitializeLine(payload) {
-				forwardLine(payload)
-			} else {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+		select {
+		case <-ctx.Done():
+			break loop
+		case item, ok := <-lineCh:
+			if !ok {
+				break loop
+			}
+			if item.tooLong {
+				encoded, _ := json.Marshal(jsonRPCResponse{
+					JSONRPC: "2.0",
+					ID:      json.RawMessage("null"),
+					Error: &jsonRPCError{
+						Code:    jsonRPCInvalidRequest,
+						Message: fmt.Sprintf("MCP stdio request line exceeded %d bytes", maxLineBytes),
+					},
+				})
+				writeLine(encoded)
+			} else if trimmed := bytes.TrimSpace(item.line); len(trimmed) > 0 {
+				payload := append([]byte(nil), trimmed...)
+				switch {
+				case isInitializeLine(payload):
 					forwardLine(payload)
-				}()
+				case isCancelNotificationLine(payload):
+					select {
+					case cancelSem <- struct{}{}:
+						wg.Add(1)
+						go func() {
+							defer wg.Done()
+							defer func() { <-cancelSem }()
+							forwardLine(payload)
+						}()
+					case <-ctx.Done():
+						break loop
+					}
+				default:
+					select {
+					case sem <- struct{}{}:
+						wg.Add(1)
+						go func() {
+							defer wg.Done()
+							defer func() { <-sem }()
+							forwardLine(payload)
+						}()
+					case <-ctx.Done():
+						break loop
+					}
+				}
 			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			if item.err != nil {
+				if !errors.Is(item.err, io.EOF) {
+					readErr = item.err
+				}
+				break loop
 			}
-			wg.Wait()
-			return err
-		}
-		if ctx.Err() != nil {
-			break
 		}
 	}
 	wg.Wait()
-	return nil
+	return readErr
+}
+
+// readBoundedLine reads one newline-delimited frame from reader without
+// allocating beyond maxBytes. Oversized lines are drained to the next newline
+// and flagged with tooLong=true.
+func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
+	var buf []byte
+	tooLong := false
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if !tooLong {
+			if len(buf)+len(fragment) > maxBytes {
+				tooLong = true
+				buf = nil
+			} else if len(fragment) > 0 {
+				buf = append(buf, fragment...)
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return buf, tooLong, err
+	}
+}
+
+func isDialOrConnectError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr)
+}
+
+func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
+	var req struct {
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return false
+	}
+	if req.Method != "tools/call" {
+		return false
+	}
+	var params struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return true
+	}
+	switch strings.TrimSpace(params.Name) {
+	case "codecell_status", "codecell_instances", "codecell_guide", "preview_frame":
+		return false
+	default:
+		return true
+	}
+}
+
+func isNonIdempotentMCPPayload(line []byte) bool {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] == '[' {
+		var batch []json.RawMessage
+		if err := json.Unmarshal(trimmed, &batch); err != nil {
+			return false
+		}
+		for _, item := range batch {
+			if isNonIdempotentMCPMessage(item) {
+				return true
+			}
+		}
+		return false
+	}
+	return isNonIdempotentMCPMessage(trimmed)
+}
+
+// shouldRetryStdioRequest permits a single retry only when the first request
+// failed before connecting (dial error) or when an idempotent request hit a
+// transport error and the discovery file now points to a different endpoint.
+// Non-idempotent calls such as codecell_run are never retried once transmitted.
+func shouldRetryStdioRequest(line []byte, reqErr error, oldURL, newURL string, wroteRequest bool) bool {
+	if wroteRequest {
+		return false
+	}
+	if isDialOrConnectError(reqErr) {
+		return true
+	}
+	if newURL != oldURL && !isNonIdempotentMCPPayload(line) {
+		return true
+	}
+	return false
+}
+
+func isCancelNotificationLine(line []byte) bool {
+	if len(line) == 0 || line[0] != '{' {
+		return false
+	}
+	var probe struct {
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal(line, &probe); err != nil {
+		return false
+	}
+	return probe.Method == "notifications/cancelled"
 }
 
 func isInitializeLine(line []byte) bool {
