@@ -729,6 +729,24 @@ fn reference_candidate(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(root.join(normalize_resource_name(name)?))
 }
 
+/// Whether a normalized external candidate is rejected by the host's path rules.
+///
+/// On Windows, a leading separator rejects drive-relative (`/foo`), UNC
+/// (`//server`), and device-namespace (`\\?\`, `\\.\`) names.
+#[cfg(windows)]
+fn external_candidate_rejected(_raw: &str, normalized: &str, path: &Path) -> bool {
+    normalized.starts_with('/') || !path.is_absolute()
+}
+
+/// Whether a normalized external candidate is rejected by the host's path rules.
+///
+/// On Unix hosts, standard `/...` paths are valid absolute paths, while
+/// backslash-prefixed paths and `//` UNC/network prefixes stay rejected.
+#[cfg(not(windows))]
+fn external_candidate_rejected(raw: &str, normalized: &str, path: &Path) -> bool {
+    raw.starts_with('\\') || normalized.starts_with("//") || !path.is_absolute()
+}
+
 /// Candidate for an explicitly granted external reference.
 ///
 /// External grants are the only path that may leave the document folder. UNC,
@@ -739,9 +757,8 @@ fn external_candidate(name: &str) -> Result<PathBuf> {
         return Err("unsafe_resource_path".into());
     }
     let normalized = name.replace('\\', "/");
-    // A leading separator rejects UNIX-root, UNC, and `\\?\`/`\\.\` paths.
     let path = Path::new(&normalized);
-    if normalized.starts_with('/') || !path.is_absolute() {
+    if external_candidate_rejected(name, &normalized, path) {
         return Err("unsafe_resource_path".into());
     }
     Ok(path.to_path_buf())
@@ -1277,6 +1294,48 @@ mod tests {
             super::normalize_resource_name("CON.mp4").unwrap_err(),
             "unsafe_resource_path"
         );
+    }
+
+    #[test]
+    fn external_candidate_enforces_host_absolute_path_rules() {
+        for rejected in [
+            r"\\server\share\song.ogg",
+            "//server/share/song.ogg",
+            r"\\?\C:\charts\song.ogg",
+            r"\\.\C:\charts\song.ogg",
+            r"\charts\song.ogg",
+            "relative/song.ogg",
+            "../secret.ogg",
+        ] {
+            assert_eq!(
+                super::external_candidate(rejected).unwrap_err(),
+                "unsafe_resource_path",
+                "expected {rejected} to be rejected"
+            );
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                super::external_candidate("/charts/song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert_eq!(
+                super::external_candidate(r"C:relative\song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert!(super::external_candidate("C:/charts/song.ogg").is_ok());
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(
+                super::external_candidate("C:/charts/song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert_eq!(
+                super::external_candidate("/charts/song.ogg").unwrap(),
+                PathBuf::from("/charts/song.ogg")
+            );
+        }
     }
 
     #[test]

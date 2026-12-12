@@ -11,7 +11,7 @@
 
 **修复**
 
-- 修复 Rust 诊断包与本地签名更新单元测试的编译问题，补齐测试用一次性签名公钥夹具，确保桌面端 Rust 单元测试可在 Windows 与 Linux 上完整运行。
+- 修复 Rust 诊断包与本地签名更新单元测试的编译问题，补齐测试用一次性签名公钥夹具，并修复 Linux 下外部绝对路径资源校验与目录保存回滚的跨平台兼容问题，确保桌面端 Rust 单元测试可在 Windows 与 Linux 上完整运行。
 
 ### English
 
@@ -22,4 +22,4 @@
 
 **Fixes**
 
-- Fix compilation errors in the Rust diagnostic bundle and local-update signature unit tests and restore the disposable test public key fixture so the Rust test suite passes on Windows and Linux.
+- Fix compilation errors in the Rust diagnostic bundle and local-update signature unit tests, restore the disposable test public key fixture, and fix Linux compatibility in external absolute resource path validation and directory save rollback so the Rust test suite passes on Windows and Linux.
