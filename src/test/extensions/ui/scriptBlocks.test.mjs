@@ -192,7 +192,7 @@ test("official actions are represented by a selection iterator and editable memb
         }),
       },
     ]),
-    "Unsupported assignment expression at 0.value.receiver",
+    "Unknown step identifier at 0.value.receiver: note",
   );
 });
 

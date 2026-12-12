@@ -110,6 +110,8 @@ function SettingRow({
   const pendingSnapshot = useCallback(() => runtimePortPending(field.key), [field.key]);
   const pending = useSyncExternalStore(subscribeRuntimePorts, pendingSnapshot, pendingSnapshot);
   const fullWidth = field.control === "custom" && field.fullWidth === true;
+  const interactiveWhenDisabled =
+    field.control === "custom" && field.interactiveWhenDisabled === true;
   return (
     <FieldRow
       className="redux-setting"
@@ -117,7 +119,8 @@ function SettingRow({
       data-control={field.control}
       hidden={!shown(field)}
       disabled={!enabled}
-      hoverable
+      interactiveWhenDisabled={interactiveWhenDisabled}
+      hoverable={!interactiveWhenDisabled}
       layout={fullWidth ? "block" : "split"}
       align={fullWidth ? "start" : "center"}
       htmlFor={field.control === "action" ? undefined : field.key}

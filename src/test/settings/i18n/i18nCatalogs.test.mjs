@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CAPABILITY_CATALOG } from "../../../core/extensions/capabilityCatalog.ts";
+import { DIAGNOSTIC_CODES } from "../../../core/extensions/compiler/diagnostics.ts";
 import { enDeferred, zhDeferred } from "../../../i18n/deferred.ts";
 import { en, zh } from "../../../i18n/messages/index.ts";
 
@@ -75,5 +76,65 @@ test("the capability catalog has matching English and Chinese keys and no extras
   for (const catalog of [enFull, zhFull]) {
     const actual = Object.keys(catalog).filter((key) => key.startsWith(CAPABILITY_KEY_PREFIX));
     assert.deepEqual(actual.sort(), [...expected].sort());
+  }
+});
+
+const SCRIPT_DIAGNOSTIC_RUNTIME_KEYS = [
+  "timeout",
+  "cancelled",
+  "loopLimit",
+  "statementLimit",
+  "depthLimit",
+  "divisionByZero",
+  "moduloByZero",
+  "unknownParameter",
+  "unknownVariable",
+  "invalidHandle",
+  "readOnly",
+  "stalePlan",
+  "targetNotFound",
+  "invalidEventValue",
+  "unavailable",
+  "generic",
+];
+
+const SCRIPT_DIAGNOSTIC_TYPE_KEYS = [
+  "number",
+  "string",
+  "boolean",
+  "beat",
+  "color",
+  "array",
+  "lineId",
+  "noteId",
+  "eventId",
+  "object",
+  "unknown",
+  "error",
+];
+
+test("scriptDiagnostics catalogs cover every compiler code, runtime error, and type name", () => {
+  const expectedCodes = DIAGNOSTIC_CODES.map((code) => `scriptDiagnostics.code.${code}`).sort();
+  const expectedRuntime = SCRIPT_DIAGNOSTIC_RUNTIME_KEYS.map(
+    (key) => `scriptDiagnostics.runtime.${key}`,
+  ).sort();
+  const expectedTypes = SCRIPT_DIAGNOSTIC_TYPE_KEYS.map(
+    (key) => `scriptDiagnostics.type.${key}`,
+  ).sort();
+
+  for (const catalog of [enFull, zhFull]) {
+    const actualCodes = Object.keys(catalog)
+      .filter((key) => key.startsWith("scriptDiagnostics.code."))
+      .sort();
+    const actualRuntime = Object.keys(catalog)
+      .filter((key) => key.startsWith("scriptDiagnostics.runtime."))
+      .sort();
+    const actualTypes = Object.keys(catalog)
+      .filter((key) => key.startsWith("scriptDiagnostics.type."))
+      .sort();
+
+    assert.deepEqual(actualCodes, expectedCodes);
+    assert.deepEqual(actualRuntime, expectedRuntime);
+    assert.deepEqual(actualTypes, expectedTypes);
   }
 });

@@ -17,7 +17,18 @@ const h = (tag, props = {}, children = []) => ({
 
 ## 设计 token
 
-用途：在样式表和节点 `style` 中通过 `var(--token)` 引用，按用途选择而不是按数值大小选择。
+用途：在样式表和节点 `style` 中通过 `var(--token)` 引用，或通过 `await context.api.theme.tokens()` 读取实时主题快照，按用途选择而不是按数值大小选择。
+
+```js
+const tokens = await context.api.theme.tokens();
+await context.api.theme.subscribe(() => {
+  void context.api.theme.tokens().then((next) => {
+    console.log(next.colors, next.spacing);
+  });
+});
+```
+
+`theme.subscribe` 接受无参监听函数并返回 `Promise<void>`（不返回取消函数），扩展停用时自动释放。
 
 参数：
 

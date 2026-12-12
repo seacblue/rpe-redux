@@ -1,15 +1,18 @@
 /**
  * Chart access for the script runtime: turning a script value into the chart
- * records it denotes, and locating the events one layer holds.
+ * records it denotes, locating events across all layers, and sampling any track.
  *
- * The runtime never walks the chart itself. Every read goes through this module,
- * so `selection.notes`, `chart.events`, and an event loop all agree on which
- * records exist, which order they come in, and which id each one carries. That
- * matters because a write addresses a record by id, not by array position: an id
- * has to survive the chart being edited between one statement and the next.
+ * Every read goes through this module or `ChartEntityIndex`, so `selection.notes`,
+ * `chart.events`, and event loops all agree on which records exist across layers
+ * 0..N and extended tracks, which order they come in, and which id each carries.
  */
 
-import type { Chart, JudgeLineEvent, LineEventValue } from "../../global/chart/chart.ts";
+import type {
+  Chart,
+  JudgeLineEvent,
+  LineEventLayer,
+  LineEventValue,
+} from "../../global/chart/chart.ts";
 import { EVENT_TYPES, EXTENDED_TYPES } from "../../global/chart/chart.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import { eventListAt } from "../../edit/events/eventTracks.ts";
@@ -18,8 +21,22 @@ import { EventTrack } from "../../global/chart/timing/events.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { DEFAULT_LINE_COLOR } from "../../global/chart/runtime/scene.ts";
 import { isBeat } from "../../global/chart/timing/beat.ts";
-import { expressionRegistry } from "../expressionRegistry.ts";
-import type { ChartObjectName } from "./types.ts";
+import { expressionRegistry, type ExpressionValueType } from "../expressionRegistry.ts";
+import { isUnsafePropertyKey } from "./astGuards.ts";
+import type { DeclarationSnapshot, MethodDeclaration, PropertyDeclaration } from "./registry.ts";
+import {
+  arrayOf,
+  BEAT,
+  BOOLEAN,
+  COLOR,
+  entityId,
+  NUMBER,
+  objectType,
+  STRING,
+  unknown,
+  type ChartObjectName,
+  type Type,
+} from "./types.ts";
 
 /** One resolved chart record and where it lives. */
 export interface LocatedRecord {
@@ -28,16 +45,22 @@ export interface LocatedRecord {
   readonly id: ChartObjectId | undefined;
 }
 
-/** One event location: the record, its id, and the track slot it occupies. */
+/** One event location: the record, its id, owning line, layer, and track slot. */
 export interface LocatedEvent {
   readonly record: JudgeLineEvent;
   readonly id: ChartObjectId;
   readonly type: string;
   readonly index: number;
   readonly lineIndex: number;
+  readonly lineId?: ChartObjectId;
+  /** Normal layer index (`0..N`), or `-1` for `line.extended`. */
+  readonly layer?: number;
 }
 
-/** Every record of one chart family, in chart order, with the id each carries. */
+const ALL_EVENT_TYPES: readonly string[] = Object.freeze([...EVENT_TYPES, ...EXTENDED_TYPES]);
+const EXTENDED_TYPE_SET: ReadonlySet<string> = new Set(EXTENDED_TYPES);
+
+/** Every record of one chart family, in chart order, across all event layers. */
 export function recordsOf(chart: Chart, object: ChartObjectName): LocatedRecord[] {
   if (object === "lines") {
     return (chart.judgeLineList ?? []).map((line) => ({
@@ -55,8 +78,7 @@ export function recordsOf(chart: Chart, object: ChartObjectName): LocatedRecord[
       })),
     );
   }
-  const ids = collectIds(chart);
-  return locateEvents(chart, ids, 0).map(({ record, id }) => ({
+  return locateAllEvents(chart).map(({ record, id }) => ({
     object: "events" as const,
     record,
     id,
@@ -72,7 +94,71 @@ export function eventsAtLayer(
   return locateEvents(chart, ids, eventLayer);
 }
 
-/** Sample a track from the detached chart, including events created earlier in the same run. */
+/** Locate events across every normal layer (`0..N`) and `line.extended`, optionally filtered by id set. */
+export function locateAllEvents(chart: Chart, ids?: ReadonlySet<ChartObjectId>): LocatedEvent[] {
+  const found: LocatedEvent[] = [];
+  const lines = chart.judgeLineList ?? [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
+    const lineId = isChartObjectId(line.id) ? line.id : undefined;
+    const layers = line.eventLayers ?? [];
+    for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
+      const layer = layers[layerIndex];
+      if (!layer) {
+        continue;
+      }
+      collectLayerEvents(layer, lineIndex, lineId, layerIndex, ids, found);
+    }
+    if (line.extended) {
+      collectLayerEvents(line.extended, lineIndex, lineId, -1, ids, found);
+    }
+  }
+  return found;
+}
+
+/** Append matching events from one normal or extended layer in track order. */
+function collectLayerEvents(
+  layerObject: LineEventLayer,
+  lineIndex: number,
+  lineId: ChartObjectId | undefined,
+  layer: number,
+  ids: ReadonlySet<ChartObjectId> | undefined,
+  output: LocatedEvent[],
+): void {
+  const tracks = layerObject as Record<string, JudgeLineEvent[] | undefined>;
+  for (const type of ALL_EVENT_TYPES) {
+    const events = tracks[type];
+    if (!Array.isArray(events)) {
+      continue;
+    }
+    for (let index = 0; index < events.length; index += 1) {
+      const event = events[index];
+      if (!isChartObjectId(event.id)) {
+        continue;
+      }
+      if (ids && !ids.has(event.id)) {
+        continue;
+      }
+      output.push({ record: event, id: event.id, type, index, lineIndex, lineId, layer });
+    }
+  }
+}
+
+/** Default track fallback values matching RPE/Phigros track semantics. */
+const NUMERIC_TRACK_DEFAULTS: Readonly<Record<string, number>> = Object.freeze({
+  moveXEvents: 0,
+  moveYEvents: 0,
+  rotateEvents: 0,
+  alphaEvents: 255,
+  speedEvents: 10,
+  scaleXEvents: 1,
+  scaleYEvents: 1,
+  inclineEvents: 0,
+  paintEvents: -1,
+  gifEvents: 0,
+});
+
+/** Sample any normal or extended track from the detached chart at `beat`. */
 export function sampleEventStart(
   chart: Chart,
   lineId: string,
@@ -91,41 +177,19 @@ export function sampleEventStart(
       seconds,
     );
   }
-  if (type === "moveXEvents" || type === "moveYEvents" || type === "alphaEvents") {
-    return new EventTrack(
-      line.eventLayers?.[layer ?? 0]?.[type],
-      tempo,
-      type === "alphaEvents" ? 255 : 0,
-    ).sampleNumeric(seconds);
+  if (type === "textEvents") {
+    return new EventTrack(line.extended?.textEvents, tempo, "").value(seconds);
   }
-  return undefined;
-}
-
-/** Every chart object id the chart holds, in one walk. */
-function collectIds(chart: Chart): Set<ChartObjectId> {
-  const ids = new Set<ChartObjectId>();
-  const add = (value: unknown): void => {
-    if (isChartObjectId(value)) {
-      ids.add(value);
-    }
-  };
-  for (const line of chart.judgeLineList ?? []) {
-    add(line.id);
-    for (const note of line.notes ?? []) {
-      add(note.id);
-    }
-    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
-      if (!layer) {
-        continue;
-      }
-      for (const type of [...EVENT_TYPES, ...EXTENDED_TYPES]) {
-        for (const event of (layer as Record<string, JudgeLineEvent[]>)[type] ?? []) {
-          add(event.id);
-        }
-      }
-    }
+  const fallback = NUMERIC_TRACK_DEFAULTS[type];
+  if (fallback === undefined) {
+    return undefined;
   }
-  return ids;
+  const source = EXTENDED_TYPE_SET.has(type)
+    ? (line.extended as Record<string, JudgeLineEvent[] | undefined> | undefined)?.[type]
+    : (
+        line.eventLayers?.[layer ?? 0] as Record<string, JudgeLineEvent[] | undefined> | undefined
+      )?.[type];
+  return new EventTrack(source, tempo, fallback).sampleNumeric(seconds);
 }
 
 /** Locate the events with one of `ids` in one layer, in chart order. */
@@ -135,18 +199,104 @@ function locateEvents(
   eventLayer: number,
 ): LocatedEvent[] {
   const found: LocatedEvent[] = [];
-  const types = [...EVENT_TYPES, ...EXTENDED_TYPES];
-  for (const lineIndex of (chart.judgeLineList ?? []).keys()) {
-    for (const type of types) {
+  const lines = chart.judgeLineList ?? [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
+    const lineId = isChartObjectId(line.id) ? line.id : undefined;
+    for (const type of ALL_EVENT_TYPES) {
       const events = eventListAt({ chart, lineIndex, eventLayer }, lineIndex, type, eventLayer);
       for (const [index, event] of events.entries()) {
         if (isChartObjectId(event.id) && ids.has(event.id)) {
-          found.push({ record: event, id: event.id, type, index, lineIndex });
+          found.push({
+            record: event,
+            id: event.id,
+            type,
+            index,
+            lineIndex,
+            lineId,
+            layer: EXTENDED_TYPE_SET.has(type) ? -1 : eventLayer,
+          });
         }
       }
     }
   }
   return found;
+}
+
+/** Map an `expressionRegistry` value type onto the compiler's type algebra. */
+function compilerTypeForExpression(
+  valueType: ExpressionValueType,
+  collectionObject?: ChartObjectName,
+): Type {
+  switch (valueType) {
+    case "number":
+      return NUMBER;
+    case "string":
+    case "enum":
+      return STRING;
+    case "boolean":
+      return BOOLEAN;
+    case "beat":
+      return BEAT;
+    case "color":
+      return COLOR;
+    case "array":
+    case "collection": {
+      const entity =
+        collectionObject === "lines" ? "line" : collectionObject === "events" ? "event" : "note";
+      return arrayOf(collectionObject ? entityId(entity) : unknown("extension collection"));
+    }
+    default:
+      return unknown("extension expression value");
+  }
+}
+
+/** Project live `expressionRegistry` contributions into a compiler `DeclarationSnapshot`. */
+export function declarationsFromExpressionRegistry(): DeclarationSnapshot {
+  const snapshot = expressionRegistry.snapshot();
+  const properties: PropertyDeclaration[] = snapshot.fields.map((field) => {
+    const type = compilerTypeForExpression(field.valueType, field.collectionObject);
+    return Object.freeze({
+      ref: field.ref,
+      object: field.object,
+      name: field.name,
+      readType: type,
+      ...(field.writable ? { writeType: type } : {}),
+    });
+  });
+  const methods: MethodDeclaration[] = snapshot.methods.map((method) => {
+    const returns = compilerTypeForExpression(method.valueType, method.collectionObject);
+    const receivers: Type[] =
+      method.receiver === "collection"
+        ? [arrayOf(unknown("extension method receiver"))]
+        : [
+            objectType(method.receiver),
+            entityId(
+              method.receiver === "lines"
+                ? "line"
+                : method.receiver === "events"
+                  ? "event"
+                  : "note",
+            ),
+          ];
+    return Object.freeze({
+      ref: method.ref,
+      name: method.name,
+      receivers: Object.freeze(receivers),
+      overloads: Object.freeze([
+        Object.freeze({ params: Object.freeze([]), returns }),
+        Object.freeze({ params: Object.freeze([unknown("extension argument")]), returns }),
+        Object.freeze({
+          params: Object.freeze([unknown("extension argument"), unknown("extension argument")]),
+          returns,
+        }),
+      ]),
+    });
+  });
+  return Object.freeze({
+    properties: Object.freeze(properties),
+    methods: Object.freeze(methods),
+  });
 }
 
 /**
@@ -160,29 +310,40 @@ export function fieldRegistration(object: string, name: string): boolean {
   return snapshot.fields.some((field) => field.name === name && field.object === object);
 }
 
-/** The context marker one `selection`, `chart`, or `metadata` value carries before it is read. */
-export function contextOf(value: unknown): "selection" | "chart" | "metadata" | undefined {
+/** The context marker one `selection`, `chart`, `metadata`, or `trigger` value carries before it is read. */
+export function contextOf(
+  value: unknown,
+): "selection" | "chart" | "metadata" | "trigger" | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   return value.__scriptContext === "selection" ||
     value.__scriptContext === "chart" ||
-    value.__scriptContext === "metadata"
+    value.__scriptContext === "metadata" ||
+    value.__scriptContext === "trigger"
     ? value.__scriptContext
     : undefined;
 }
 
 /** Read one field of one record. */
 export function fieldOf(value: unknown, key: string): unknown {
-  return isRecord(value) ? value[key] : undefined;
+  if (isUnsafePropertyKey(key)) {
+    return undefined;
+  }
+  return isRecord(value) && Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 /** Project one field onto the elements of a value that may be an array of records. */
 export function projectField(value: unknown, key: string): unknown {
-  if (Array.isArray(value)) {
-    return value.map((entry) => (isRecord(entry) ? entry[key] : undefined));
+  if (isUnsafePropertyKey(key)) {
+    return Array.isArray(value) ? value.map(() => undefined) : undefined;
   }
-  return isRecord(value) ? value[key] : undefined;
+  if (Array.isArray(value)) {
+    return value.map((entry) =>
+      isRecord(entry) && Object.hasOwn(entry, key) ? entry[key] : undefined,
+    );
+  }
+  return isRecord(value) && Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 /** One chart object family, when a name denotes one. */
@@ -195,7 +356,7 @@ export function idsOf(chart: Chart, object: ChartObjectName): ChartObjectId[] {
   return recordsOf(chart, object).flatMap((entry) => (entry.id ? [entry.id] : []));
 }
 
-/** Resolve one UUID to its current detached chart record. */
+/** Resolve one UUID to its current detached chart record across all event layers. */
 export function recordOfId(
   chart: Chart,
   object: ChartObjectName,
@@ -211,11 +372,15 @@ export function projectFieldFromIds(
   object: ChartObjectName,
   key: string,
 ): unknown[] {
+  if (isUnsafePropertyKey(key)) {
+    return ids.map(() => undefined);
+  }
   return ids.flatMap((value) => {
     if (!isChartObjectId(value)) {
       return [undefined];
     }
-    return [recordOfId(chart, object, value)?.[key]];
+    const record = recordOfId(chart, object, value);
+    return [record && Object.hasOwn(record, key) ? record[key] : undefined];
   });
 }
 
@@ -230,16 +395,16 @@ export function selectedRecords(
     .map((entry) => entry.record);
 }
 
-/** The records an array of chart objects denotes, resolved back to their ids first. */
+/** The entity ids an array of chart objects denotes, preserving all event layers. */
 export function elementsOfArray(
   chart: Chart,
   records: readonly unknown[],
   object: ChartObjectName,
-  eventLayer: number,
+  _eventLayer?: number,
 ): unknown[] {
   const ids = new Set(records.filter(isChartObjectId));
   if (object !== "events") {
     return records.filter(isChartObjectId);
   }
-  return locateEvents(chart, ids, eventLayer).map((entry) => entry.id);
+  return locateAllEvents(chart, ids).map((entry) => entry.id);
 }

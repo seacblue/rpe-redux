@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- script registration, execution, parameters, and UI capabilities share one registry. */
 /** Extension-owned script registration, parameter resolution, shortcuts, and run history. */
+import { chartFingerprint } from "../edit/document/chartRevision.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
 import { chart as chartApi, type ChartHandle } from "../api/chart.ts";
 import { selection as selectionApi, type SelectionHandle } from "../api/selection.ts";
@@ -7,7 +8,11 @@ import { transaction as transactionApi, type TransactionHandle } from "../api/tr
 import type { ReduxApi } from "../api/index.ts";
 import { shortcutRegistry } from "../shortcuts/registry.ts";
 import type { Shortcut, ShortcutDisposer, ShortcutScope } from "../shortcuts/types.ts";
-import type { TrustedExtensionManifest } from "./extensionRuntime.ts";
+import type {
+  ScriptTriggerContext,
+  ScriptTriggerDefinition,
+  TrustedExtensionManifest,
+} from "./extensionContract.ts";
 import {
   getScriptUiHost,
   getScriptParameterHost,
@@ -61,10 +66,28 @@ import {
   type ExtensionTranslations,
 } from "./i18n.ts";
 import type { CompileEnvironment } from "./compiler/compile.ts";
+import { declarationsFromExpressionRegistry } from "./compiler/chartAccess.ts";
 import { requiredProgramCapabilities } from "./compiler/capabilities.ts";
 import { compileProgram } from "./compiler/compile.ts";
-import { runProgram, type RunProgramOptions } from "./compiler/runtime.ts";
-import { BOOLEAN, NUMBER, STRING, type Type } from "./compiler/types.ts";
+import type { Diagnostic } from "./compiler/diagnostics.ts";
+import {
+  classifyRuntimeError,
+  formatCompilerDiagnostic,
+  formatRuntimeFailure,
+} from "./compiler/diagnosticMessages.ts";
+import { summarizeRuntimePlan } from "./compiler/planPreview.ts";
+import { normalizeScriptTriggerContext, type RunProgramOptions } from "./compiler/runtime.ts";
+import { runProgramAsync } from "./compiler/workerEngine.ts";
+import {
+  arrayOf,
+  BEAT,
+  BOOLEAN,
+  COLOR,
+  entityId,
+  NUMBER,
+  STRING,
+  type Type,
+} from "./compiler/types.ts";
 import type { ExtensionParameter } from "./parameters.ts";
 import type { ScriptProgram } from "./scriptProgram.ts";
 import { programFromSteps, stepsFromProgram, StepProgramRefused } from "./stepProgram.ts";
@@ -161,6 +184,7 @@ export interface ExtensionScriptContext {
   readonly i18n: ReturnType<typeof createExtensionI18n>;
   readonly editor: ScriptEditorContext;
   readonly params: Readonly<Record<string, ParamValue>>;
+  readonly trigger: ScriptTriggerContext;
   readonly ui: ScriptUiContext;
 }
 
@@ -173,6 +197,8 @@ export interface ExtensionScriptDefinition {
   readonly defaultShortcuts?: readonly Shortcut[];
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
+  /** Optional trigger declarations (shortcuts, commands, keys, events). */
+  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   /** Optional author-provided source shown when a code script cannot become blocks. */
   readonly source?: string;
@@ -197,6 +223,7 @@ export interface ExtensionScriptSnapshot {
   readonly label: string;
   readonly description?: string;
   readonly icon?: string;
+  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
   readonly program?: ScriptProgram;
@@ -253,22 +280,44 @@ function environmentFor(definition: ScriptDefinitionForCompile): CompileEnvironm
   for (const [name, parameter] of Object.entries(definition.parameters?.parameters ?? {})) {
     parameters.set(name, parameterType(parameter as ExtensionParameter));
   }
-  return { declarations: { properties: [], methods: [] }, parameters };
+  return { declarations: declarationsFromExpressionRegistry(), parameters };
 }
 
 /** The declared type of one parameter, from the kind the package chose. */
 export function parameterType(parameter: ExtensionParameter): Type {
   switch (parameter.kind) {
     case "number":
-    case "beat":
       return NUMBER;
+    case "beat":
+      return BEAT;
     case "boolean":
       return BOOLEAN;
+    case "color":
+      return COLOR;
     case "text":
     case "select":
       return STRING;
+    case "judgeLine": {
+      const multiple =
+        parameter.multiple === true ||
+        (typeof parameter.count === "number" &&
+          Number.isInteger(parameter.count) &&
+          parameter.count > 1);
+      return multiple ? arrayOf(entityId("line")) : entityId("line");
+    }
     default:
       return { kind: "unknown", reason: "the caller supplies this value" };
+  }
+}
+
+/** Error carrying the first structured compiler diagnostic when a script fails to compile. */
+class ScriptCompileError extends Error {
+  readonly diagnostic: Diagnostic | undefined;
+
+  constructor(message: string, diagnostic?: Diagnostic) {
+    super(message);
+    this.name = "ScriptCompileError";
+    this.diagnostic = diagnostic;
   }
 }
 
@@ -278,7 +327,7 @@ function compileForRun(
   definition: ScriptDefinitionForCompile,
 ):
   | { readonly ok: true; readonly compiled: ReturnType<typeof compileProgram> }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: string; readonly diagnostic?: Diagnostic } {
   const compiled = compileProgram(
     { name: definition.id, source: program.source, statements: program.statements },
     environmentFor(definition),
@@ -289,6 +338,7 @@ function compileForRun(
     return {
       ok: false,
       reason: `Script ${definition.id} does not compile at ${node}: ${first?.code ?? "unknown"}`,
+      ...(first ? { diagnostic: first } : {}),
     };
   }
   return { ok: true, compiled };
@@ -302,7 +352,7 @@ function requireProgramCapabilities(
 ): void {
   const result = compileForRun(program, definition);
   if (!result.ok) {
-    throw new Error(result.reason);
+    throw new ScriptCompileError(result.reason, result.diagnostic);
   }
   const granted = new Set(manifest.capabilities ?? []);
   const typed = result.compiled.typedProgram;
@@ -387,6 +437,13 @@ function refreshSnapshot(): void {
           ? { description: extensionTextKey(record.owner, record.definition.description) }
           : {}),
         ...(record.definition.icon ? { icon: record.definition.icon } : {}),
+        ...(record.definition.triggers
+          ? {
+              triggers: Object.freeze(
+                record.definition.triggers.map((item) => Object.freeze({ ...item })),
+              ),
+            }
+          : {}),
         ...(record.definition.parameters ? { parameters: record.definition.parameters } : {}),
         ...(record.definition.source || typeof record.definition.run === "function"
           ? { source: record.definition.source ?? record.definition.run?.toString() }
@@ -589,6 +646,7 @@ function releaseOwnerGroup(owner: string): void {
 function contextFor(
   record: ScriptRecord,
   params: Readonly<Record<string, ParamValue>>,
+  trigger: ScriptTriggerContext,
 ): ExtensionScriptContext {
   const currentEditor = editor();
   if (!currentEditor) {
@@ -623,6 +681,7 @@ function contextFor(
     api: record.api(),
     editor: gatedEditor,
     params,
+    trigger,
     i18n: createExtensionI18n(record.owner, record.translations),
     ui: createExtensionUiContext(
       record.manifest,
@@ -705,37 +764,67 @@ function invalidParameterReason(
 
 let runHistoryFailureNotified = false;
 
-/** Warn once that the run log could not be saved; missing UI must not fail the script. */
-function reportRunHistoryFailure(record: ScriptRecord): void {
-  if (runHistoryFailureNotified) {
-    return;
-  }
-  runHistoryFailureNotified = true;
+/** Deliver a host-owned script failure warning without requiring package `ui.notice`. */
+function notifyHostScriptIssue(
+  record: ScriptRecord,
+  message: string,
+  level: "warning" | "error",
+): void {
   try {
-    createExtensionUiContext(record.manifest, record.translations, record.signal).notice(
-      tRaw("extensions.runLog.saveFailed"),
-      { level: "warning", timeoutMs: 8000 },
+    getScriptUiHost()?.notice(
+      { source: sourceOf(record.manifest, record.translations), signal: record.signal },
+      message,
+      { level, timeoutMs: 8000 },
     );
   } catch {
     // A missing UI host must not change the script result.
   }
 }
 
-/** Persist a run record when the script declares parameters. */
+/** Warn once that the run log could not be saved; missing UI must not fail the script. */
+function reportRunHistoryFailure(record: ScriptRecord): void {
+  if (runHistoryFailureNotified) {
+    return;
+  }
+  runHistoryFailureNotified = true;
+  notifyHostScriptIssue(record, tRaw("extensions.runLog.saveFailed"), "warning");
+}
+
+/** Metadata recorded alongside one script run history entry. */
+interface RunRecordDetails {
+  readonly chartId?: string;
+  readonly chartName?: string;
+  readonly error?: string;
+  readonly diagnosticCode?: string;
+  readonly durationMs?: number;
+  readonly counts?: { readonly lines: number; readonly notes: number; readonly events: number };
+}
+
+/** Persist a run record for every script invocation, including parameterless scripts. */
 function recordRun(
   record: ScriptRecord,
   params: Readonly<Record<string, unknown>>,
   status: ScriptRunStatus,
   affectedCount: number,
+  details: RunRecordDetails = {},
 ): void {
-  if (!record.definition.parameters) {
-    return;
-  }
-  const declaredParams = Object.fromEntries(
-    Object.keys(record.definition.parameters.parameters)
-      .filter((key) => Object.hasOwn(params, key))
-      .map((key) => [key, params[key]]),
-  );
+  const declaredParams = record.definition.parameters
+    ? Object.fromEntries(
+        Object.keys(record.definition.parameters.parameters)
+          .filter((key) => Object.hasOwn(params, key))
+          .map((key) => [key, params[key]]),
+      )
+    : {};
+  const session = getSelectionSession();
+  const metaId =
+    typeof session?.chart.META?.id === "string" && session.chart.META.id.trim()
+      ? session.chart.META.id.trim()
+      : undefined;
+  const chartId =
+    details.chartId ?? metaId ?? (session ? chartFingerprint(session.chart) : undefined);
+  const chartName =
+    details.chartName ??
+    (typeof session?.chart.META?.name === "string" ? session.chart.META.name : undefined);
   if (
     !appendScriptRun({
       owner: record.owner,
@@ -743,6 +832,12 @@ function recordRun(
       params: declaredParams,
       affectedCount,
       status,
+      ...(chartId ? { chartId } : {}),
+      ...(chartName ? { chartName } : {}),
+      ...(details.error ? { error: details.error } : {}),
+      ...(details.diagnosticCode ? { diagnosticCode: details.diagnosticCode } : {}),
+      ...(details.durationMs !== undefined ? { durationMs: details.durationMs } : {}),
+      ...(details.counts ? { counts: details.counts } : {}),
     })
   ) {
     reportRunHistoryFailure(record);
@@ -763,10 +858,12 @@ type ParameterResolution =
     };
 
 /** Options for one script invocation; interactive prompts default to enabled. */
-interface ScriptRunOptions {
+export interface ScriptRunOptions {
   readonly interactive?: boolean;
   /** Host-owned workbench override for a locally saved program draft. */
   readonly programOverride?: ScriptProgram;
+  /** Optional trigger metadata exposed as the read-only `trigger` context. */
+  readonly trigger?: Partial<ScriptTriggerContext>;
   /**
    * Test-only override for the script body budget.
    *
@@ -1067,79 +1164,110 @@ export const scriptRegistry = {
     const granted = new Set(record.manifest.capabilities ?? []);
     let rawValues: Readonly<Record<string, unknown>> = values ?? Object.freeze({});
     let failedAffectedCount = 0;
+    let failedDiagnosticCode: string | undefined;
+    let failedDiagnostic: Diagnostic | undefined;
+    const runStartedAt = Date.now();
     try {
       const params = await resolveParameters(key, record, values, options.interactive !== false);
       rawValues = params.rawValues;
       if (!params.ok) {
-        recordRun(record, rawValues, "failed", 0);
-        try {
-          createExtensionUiContext(
-            record.manifest,
-            record.translations,
-            record.signal,
-            granted,
-          ).notice(params.reason, { level: "error", timeoutMs: 8000 });
-        } catch {
-          // The script result remains useful to headless callers when no UI host exists.
-        }
+        recordRun(record, rawValues, "failed", 0, {
+          error: params.reason,
+          durationMs: Date.now() - runStartedAt,
+        });
+        notifyHostScriptIssue(record, params.reason, "error");
         return params;
       }
       let status: ScriptRunStatus = "committed";
       let affectedCount = 0;
+      let runCounts:
+        { readonly lines: number; readonly notes: number; readonly events: number } | undefined;
       const timeoutMs = scriptRunTimeoutMs(options);
+      const executionController = new AbortController();
+      const abortExecution = (): void => executionController.abort();
+      record.signal.addEventListener("abort", abortExecution, { once: true });
       // The budget covers the script body and the declarative step plan. It
       // starts after parameter prompts because a dialog legitimately waits for
       // the user.
-      await withScriptTimeout(
-        async () => {
-          const program = options.programOverride ?? record.definition.program;
-          if (program !== undefined) {
-            requireProgramCapabilities(program, record.manifest, record.definition);
-            const session = getSelectionSession();
-            const runOptions: RunProgramOptions = {
-              params: params.values,
-              label: record.definition.label,
-              metadata: {
-                recipe: {
-                  id: key,
-                  name: record.definition.label,
-                  version: Number.parseInt(record.manifest.version, 10) || 1,
-                  params: params.values,
+      try {
+        await withScriptTimeout(
+          async () => {
+            const program = options.programOverride ?? record.definition.program;
+            const trigger = normalizeScriptTriggerContext(options.trigger);
+            if (program !== undefined) {
+              requireProgramCapabilities(program, record.manifest, record.definition);
+              const session = getSelectionSession();
+              const beforeChart = session?.chart;
+              const runOptions: RunProgramOptions = {
+                params: params.values,
+                trigger,
+                label: record.definition.label,
+                signal: executionController.signal,
+                timeoutMs,
+                metadata: {
+                  recipe: {
+                    id: key,
+                    name: record.definition.label,
+                    version: Number.parseInt(record.manifest.version, 10) || 1,
+                    params: params.values,
+                  },
                 },
-              },
-              onNotice: (message) =>
-                createExtensionUiContext(
-                  record.manifest,
-                  record.translations,
-                  record.signal,
-                  granted,
-                ).notice(message),
-            };
-            const result = runProgram(
-              session,
-              {
-                name: record.definition.id,
-                source: program.source,
-                statements: program.statements,
-              },
-              environmentFor(record.definition),
-              runOptions,
-            );
-            if (!result.ok) {
-              failedAffectedCount = result.plan?.affectedObjectIds.length ?? 0;
-              throw new Error(result.reason);
+                onNotice: (message) =>
+                  createExtensionUiContext(
+                    record.manifest,
+                    record.translations,
+                    record.signal,
+                    granted,
+                  ).notice(message),
+              };
+              const result = await runProgramAsync(
+                session,
+                {
+                  name: record.definition.id,
+                  source: program.source,
+                  statements: program.statements,
+                },
+                environmentFor(record.definition),
+                runOptions,
+              );
+              if (!result.ok) {
+                failedAffectedCount = result.plan?.affectedObjectIds.length ?? 0;
+                failedDiagnosticCode = result.code;
+                failedDiagnostic = result.diagnostic;
+                if (result.code === "cancelled") {
+                  throw new ScriptCancelledError(key);
+                }
+                if (result.code === "timeout") {
+                  throw new ScriptTimeoutError(key, timeoutMs);
+                }
+                throw new Error(result.reason);
+              }
+              status = result.status;
+              affectedCount = result.plan.affectedObjectIds.length;
+              if (beforeChart) {
+                const summary = summarizeRuntimePlan(beforeChart, result.plan);
+                runCounts = {
+                  lines: summary.lines.added + summary.lines.updated + summary.lines.deleted,
+                  notes: summary.notes.added + summary.notes.updated + summary.notes.deleted,
+                  events: summary.events.added + summary.events.updated + summary.events.deleted,
+                };
+              }
+            } else {
+              await record.definition.run?.(contextFor(record, params.values, trigger));
             }
-            status = result.status;
-            affectedCount = result.plan.affectedObjectIds.length;
-          } else {
-            await record.definition.run?.(contextFor(record, params.values));
-          }
-        },
-        timeoutMs,
-        record.signal,
-        key,
-      );
-      recordRun(record, rawValues, status, affectedCount);
+          },
+          timeoutMs,
+          record.signal,
+          key,
+        );
+      } finally {
+        executionController.abort();
+        record.signal.removeEventListener("abort", abortExecution);
+      }
+      recordRun(record, rawValues, status, affectedCount, {
+        durationMs: Date.now() - runStartedAt,
+        ...(runCounts ? { counts: runCounts } : {}),
+      });
       return { ok: true };
     } catch (error) {
       if (error instanceof ScriptCancelledError) {
@@ -1148,21 +1276,28 @@ export const scriptRegistry = {
         return { ok: false, reason: error.message };
       }
       const reason = error instanceof Error ? error.message : String(error);
-      record.onFailure?.(error, `script.${record.definition.id}`);
-      recordRun(record, rawValues, "failed", failedAffectedCount);
-      try {
-        createExtensionUiContext(
-          record.manifest,
-          record.translations,
-          record.signal,
-          granted,
-        ).notice(reason, {
-          level: "error",
-          timeoutMs: 8000,
-        });
-      } catch {
-        // The script result remains useful to headless callers when no UI host exists.
+      if (error instanceof ScriptCompileError && error.diagnostic && !failedDiagnostic) {
+        failedDiagnostic = error.diagnostic;
+        failedDiagnosticCode ??= error.diagnostic.code;
       }
+      const diagnosticCode = failedDiagnosticCode ?? classifyRuntimeError(reason);
+      record.onFailure?.(error, `script.${record.definition.id}`);
+      recordRun(record, rawValues, "failed", failedAffectedCount, {
+        error: reason,
+        diagnosticCode,
+        durationMs: Date.now() - runStartedAt,
+      });
+      const localized = failedDiagnostic
+        ? formatCompilerDiagnostic(failedDiagnostic).message
+        : failedDiagnosticCode && failedDiagnosticCode.includes(".")
+          ? formatCompilerDiagnostic({
+              code: failedDiagnosticCode as Parameters<typeof formatCompilerDiagnostic>[0]["code"],
+              range: { start: 0, end: 0 },
+              node: [],
+              params: {},
+            }).message
+          : formatRuntimeFailure(reason, failedDiagnosticCode);
+      notifyHostScriptIssue(record, localized || reason, "error");
       return { ok: false, reason };
     }
   },

@@ -317,3 +317,83 @@ test("every development fixture converts and compiles", async () => {
     dispose();
   }
 });
+
+test("beatOffset with numeric denominators round-trips cleanly and compiles", () => {
+  const steps = [
+    {
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+      binding: "note",
+      steps: [
+        {
+          op: "assign",
+          target: {
+            kind: "member",
+            receiver: { kind: "identifier", name: "note" },
+            name: "startTime",
+          },
+          value: {
+            kind: "beatOffset",
+            value: {
+              kind: "member",
+              receiver: { kind: "identifier", name: "note" },
+              name: "startTime",
+            },
+            numerator: 1,
+            denominator: 4,
+          },
+        },
+      ],
+    },
+  ];
+  const program = programFromSteps(steps);
+  const compiled = compileProgram(
+    {
+      name: "beat-offset-numeric-roundtrip",
+      source: program.source,
+      statements: program.statements,
+    },
+    environment,
+  );
+  assert.deepEqual(
+    compiled.diagnostics.filter((item) => item.severity === "error"),
+    [],
+  );
+  const projected = stepsFromProgram(program);
+  assert.equal(projected?.[0]?.steps?.[0]?.value?.denominator, 4);
+});
+
+test("aggregation method steps preserve legacy field property as explicit argument", () => {
+  const steps = [
+    {
+      op: "forEach",
+      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+      binding: "note",
+      steps: [
+        {
+          op: "assign",
+          target: {
+            kind: "member",
+            receiver: { kind: "identifier", name: "note" },
+            name: "positionX",
+          },
+          value: {
+            kind: "method",
+            receiver: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+            method: "min",
+            field: "positionX",
+          },
+        },
+      ],
+    },
+  ];
+  const program = programFromSteps(steps);
+  const compiled = compileProgram(
+    { name: "method-field", source: program.source, statements: program.statements },
+    environment,
+  );
+  assert.deepEqual(
+    compiled.diagnostics.filter((item) => item.severity === "error"),
+    [],
+  );
+});

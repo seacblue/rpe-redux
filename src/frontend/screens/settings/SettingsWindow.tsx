@@ -64,6 +64,7 @@ import {
   type SettingsScrollMemory,
 } from "./settingsScrollMemory.ts";
 import { SettingsPageSkeleton, useSettingsPageHydration } from "./settingsPageHydration.tsx";
+import { resetSettingToDefault } from "./settingResetState.ts";
 import "./settingsFeatures.ts";
 
 type Field = SettingDefinition;
@@ -440,12 +441,9 @@ export function SettingsWindow({
       return;
     }
     const previous = replacedReference(field);
-    // Match the value declaration's canonical form: toggles stay boolean and
-    // every other control stores the textual default.
-    values.byId.reset(
-      field.key,
-      field.control === "toggle" ? field.default : String(field.default),
-    );
+    // Match the value declaration's canonical form and restore any paired AI
+    // editing permission alongside its human switch.
+    resetSettingToDefault(field);
     finishSetting(field, previous);
   };
   const closeSettings = () => setOpen(false);

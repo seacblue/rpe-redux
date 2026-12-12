@@ -392,6 +392,13 @@ export function collectChartObjectIds(chart: Chart): Set<ChartObjectId> {
       }
     }
   }
+  if (Array.isArray(chart.blockAreaList)) {
+    for (const area of chart.blockAreaList) {
+      if (isRecord(area)) {
+        add(area.id);
+      }
+    }
+  }
   return ids;
 }
 

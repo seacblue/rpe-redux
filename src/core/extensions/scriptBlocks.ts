@@ -61,8 +61,31 @@ function sourceValue(value: unknown, variable: "line" | "note" | "event"): strin
       record.object === "notes" ? "note" : record.object === "events" ? "event" : "line";
     return `${object}[${String(record.id ?? "")}]`;
   }
+  if (record.kind === "entityId") {
+    const object =
+      record.entity === "notes" ? "note" : record.entity === "events" ? "event" : "line";
+    return `${object}Id("${escapeStepString(String(record.value ?? ""))}")`;
+  }
+  if (record.kind === "target" && record.target && typeof record.target === "object") {
+    const ref = record.target as Record<string, unknown>;
+    switch (ref.mode) {
+      case "binding":
+        return String(ref.name ?? "");
+      case "param":
+        return `params.${String(ref.name ?? "")}`;
+      case "selection":
+        return `selection.${String(ref.entity ?? "line")}[${String(ref.index ?? 0)}]`;
+      case "lineByIndex":
+        return `chart.lines[${String(ref.index ?? 0)}]`;
+      case "lineByName":
+        return `line("${escapeStepString(String(ref.name ?? ""))}")`;
+    }
+  }
   if (record.kind === "metadata") {
     return "metadata";
+  }
+  if (record.kind === "trigger") {
+    return "trigger";
   }
   if (record.kind === "selection") {
     return "selection";
@@ -111,10 +134,13 @@ function sourceValue(value: unknown, variable: "line" | "note" | "event"): strin
   if (record.kind === "method") {
     const method = record as unknown as StepMethodExpression;
     const receiver = method.receiver;
+    const legacyField = typeof record.field === "string" ? record.field : undefined;
     const argumentsText =
-      method.args !== undefined
+      method.args !== undefined && method.args.length > 0
         ? method.args.map((argument) => sourceValue(argument, variable)).join(", ")
-        : "";
+        : legacyField && legacyField.trim()
+          ? `"${escapeStepString(legacyField)}"`
+          : "";
     const receiverText = sourceValue(receiver, variable);
     return `${typeof receiver === "number" ? `(${receiverText})` : receiverText}.${method.method}(${argumentsText})`;
   }
@@ -174,6 +200,30 @@ export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
   }
   if (step.op === "while") {
     return `while (${expressionToSource(step.condition)}) { ... }`;
+  }
+  if (step.op === "move") {
+    return `${padding}move ${step.object} ${expressionToSource(step.id)};`;
+  }
+  if (step.op === "clone") {
+    return `${padding}clone ${step.object} ${expressionToSource(step.id)}${step.as ? ` as ${step.as}` : ""};`;
+  }
+  if (step.op === "setSelection") {
+    return `${padding}select.${step.mode}(${step.target === undefined ? "" : expressionToSource(step.target)});`;
+  }
+  if (step.op === "switchLine") {
+    return `${padding}switchLine(${expressionToSource(step.target)});`;
+  }
+  if (step.op === "setBpm" || step.op === "timing") {
+    return `${padding}setBpm.${step.action ?? "set"}(${expressionToSource(step.startTime)}${step.bpm === undefined ? "" : `, ${expressionToSource(step.bpm)}`});`;
+  }
+  if (step.op === "lineGroup") {
+    return `${padding}lineGroup.${step.action}(${expressionToSource(step.group)});`;
+  }
+  if (step.op === "marker") {
+    return `${padding}marker.${step.action}(...);`;
+  }
+  if (step.op === "shaderEvent" || step.op === "effect") {
+    return `${padding}${step.op}.${step.action}(...);`;
   }
   return `${step.op}(...)`;
 }

@@ -1,24 +1,46 @@
 /**
- * The script runtime: executes a compiled program's Typed IR.
+ * The script runtime: executes a compiled program's Typed IR against a detached chart.
  *
- * The runtime never asks what a name means and never derives a type. It reads the
- * decisions lowering recorded — which frame owns a binding, whether a member read
- * addresses a chart array, a chart field, or an Extension property — and turns
- * them into one detached chart plus the ids it touched. Everything that can refuse
- * does so before the first statement runs, so a program either fails with a reason
- * and no plan, or produces a plan describing exactly what happened.
- *
- * The recommended entry point is `executeProgram`, which compiles and plans in one
- * step. `runTypedProgram` accepts a program a caller already compiled.
+ * The runtime consumes compiler-lowered IR directly — frame indices, member targets,
+ * semantic entity references, and method calls — and produces one detached chart
+ * plan through an O(1) incremental entity index. Execution runs either synchronously
+ * (`runTypedProgramSnapshot`), cooperatively in yieldable chunks
+ * (`runTypedProgramSnapshotChunked`), or inside an isolated worker via `workerEngine.ts`.
  */
-/* eslint-disable max-lines -- the runtime keeps one execution machine and its IR adapters together. */
+/* eslint-disable max-lines -- the runtime keeps the execution machine, snapshot runner, and IR adapters together. */
 
-import type { Chart } from "../../global/chart/chart.ts";
-import { assertChart, normalizeChartObjectIds } from "../../global/chart/chart.ts";
-import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
+import type { Chart, ControlPoint } from "../../global/chart/chart.ts";
+import { assertChart, EXTENDED_TYPES, normalizeChartObjectIds } from "../../global/chart/chart.ts";
+import {
+  createChartObjectId,
+  isChartObjectId,
+  type ChartObjectId,
+} from "../../global/chart/identity.ts";
+import {
+  beatValue,
+  compareBeats,
+  isBeat,
+  toBeat,
+  type Beat,
+} from "../../global/chart/timing/beat.ts";
+import {
+  addTimelineMarker,
+  createTimelineMarkerId,
+  normalizeMarkerColor,
+  readTimelineMarkers,
+  removeTimelineMarker,
+  updateTimelineMarker,
+  writeTimelineMarkers,
+  type TimelineMarkerPatch,
+} from "../../global/chart/timelineMarkers.ts";
+import {
+  builtinShaderReference,
+  shaderAssetPath,
+  shaderIdentity,
+} from "../../global/chart/shader/shader.ts";
+import { shaderTypeFields } from "../../global/chart/shader/shaderEvents.ts";
 import type { EditorFocus, EditorSession } from "../../edit/session/session.ts";
 import type { HistoryEntryMetadata } from "../../edit/session/history.ts";
-import { collectChartObjectIds } from "../../edit/transaction/locations.ts";
 import {
   applyRequest,
   fingerprint,
@@ -29,33 +51,36 @@ import {
   isChartTransactionRequest,
   type ChartTransactionRequest,
   type TransactionEventInsert,
+  type TransactionEventMove,
   type TransactionIssue,
   type TransactionLineInsert,
   type TransactionNoteInsert,
+  type TransactionNoteMove,
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
-export { requiredProgramCapabilities } from "./capabilities.ts";
+export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
+import { expressionRegistry } from "../expressionRegistry.ts";
+import type { ScriptTriggerContext } from "../extensionContract.ts";
 import type { ExtensionText } from "../i18n.ts";
 import type { ParamValue } from "../scriptUi.ts";
-import { evaluateFormulaMath, isFormulaMath } from "../formulaMath.ts";
-import type { Program } from "./ast.ts";
+import { deterministicRandom, evaluateFormulaMath, isFormulaMath } from "../formulaMath.ts";
+import type { Program, SemanticTargetRef } from "./ast.ts";
+import { isUnsafePropertyKey } from "./astGuards.ts";
+import { programMutatesChart } from "./capabilities.ts";
 import {
-  chartObjectNameOf,
   contextOf,
-  elementsOfArray,
   fieldOf,
   fieldRegistration,
-  idsOf,
   projectField,
-  projectFieldFromIds,
-  recordOfId,
   sampleEventStart,
   type LocatedRecord,
 } from "./chartAccess.ts";
-import { commitRun, originalObjectIds } from "./commit.ts";
+import { ChartEntityIndex } from "./chartIndex.ts";
+import { commitRun, originalObjectIds, type CommitRejectionCode } from "./commit.ts";
 import type { CompileEnvironment, CompileResult } from "./compile.ts";
 import { compileProgram } from "./compile.ts";
+import type { Diagnostic } from "./diagnostics.ts";
 import type {
   IrBody,
   IrExpression,
@@ -64,11 +89,28 @@ import type {
   MemberTarget,
   TypedProgram,
 } from "./ir.ts";
-import type { ChartObjectName, ObjectName, Type } from "./types.ts";
-import { aggregate, binaryValue, coerceField, isStringMethod, stringMethod } from "./values.ts";
+import type { ChartObjectName, EntityName, ObjectName, Type } from "./types.ts";
+import {
+  aggregate,
+  beatFromText,
+  binaryValue,
+  coerceEventColor,
+  coerceField,
+  formatScriptValue,
+  isStringMethod,
+  negateValue,
+  stringMethod,
+  ValueError,
+} from "./values.ts";
 
 /** The frame that owns no binding; a name lowered against it reads as missing. */
 const NO_FRAME = -1;
+
+/** Default statement batch size between cooperative async yields in chunked mode. */
+const CHUNK_STATEMENTS = 256;
+
+/** Default time slice (ms) between cooperative async yields in chunked mode. */
+const CHUNK_BUDGET_MS = 4;
 
 /** The safety bounds one run enforces. */
 export interface RuntimeLimits {
@@ -82,12 +124,15 @@ export interface RuntimeLimits {
   readonly executedStatements: number;
 }
 
-/** The default bounds. A caller may pick narrower ones; nothing here raises them. */
+/**
+ * Default execution bounds sized for realistic Phigros charts (thousands of
+ * notes/events) while still guarding against accidental infinite loops.
+ */
 export const RUNTIME_LIMITS: RuntimeLimits = Object.freeze({
-  controlDepth: 8,
-  repeatCount: 64,
-  loopIterations: 64,
-  executedStatements: 1024,
+  controlDepth: 16,
+  repeatCount: 4096,
+  loopIterations: 20_000,
+  executedStatements: 200_000,
 });
 
 /** The detached chart after one top-level statement completed. */
@@ -107,6 +152,9 @@ export interface RuntimePlan {
   readonly affectedObjectIds: readonly ChartObjectId[];
   readonly changedObjectIds: readonly ChartObjectId[];
   readonly currentObjectIds: readonly ChartObjectId[];
+  readonly createdObjectIds?: readonly ChartObjectId[];
+  readonly selectionChanged?: boolean;
+  readonly activeLineChanged?: boolean;
   readonly focus: EditorFocus;
   readonly lineIndex: number;
   readonly eventLayer: number;
@@ -120,6 +168,10 @@ export type RuntimePlanResult =
   | {
       readonly ok: false;
       readonly reason: string;
+      /** Stable runtime failure code for localized diagnostics. */
+      readonly code?: string;
+      /** Structured compiler diagnostic when compilation failed, preserving its params. */
+      readonly diagnostic?: Diagnostic;
       /** The transaction issues that refused a write, when a write refused. */
       readonly issues?: readonly TransactionIssue[];
     };
@@ -128,7 +180,12 @@ export type RuntimePlanResult =
 export type RuntimeApplyResult =
   | { readonly status: "committed"; readonly plan: RuntimePlan }
   | { readonly status: "unchanged"; readonly plan: RuntimePlan }
-  | { readonly status: "rejected"; readonly reason: string; readonly plan: RuntimePlan };
+  | {
+      readonly status: "rejected";
+      readonly reason: string;
+      readonly code?: CommitRejectionCode;
+      readonly plan: RuntimePlan;
+    };
 
 /** Options for one plan or plan-and-apply call. */
 export interface RunProgramOptions {
@@ -137,6 +194,20 @@ export interface RunProgramOptions {
   /** The history label for the commit; absent means the host default. */
   readonly label?: string;
   readonly metadata?: HistoryEntryMetadata;
+  /** Optional tighter execution bounds; values never exceed `RUNTIME_LIMITS`. */
+  readonly limits?: Partial<RuntimeLimits>;
+  /** Capture per-top-level-statement chart snapshots; defaults to true on small charts. */
+  readonly captureIntermediate?: boolean;
+  /** Optional stable seed salt for deterministic `random(...)` calls. */
+  readonly seed?: string;
+  /** Cancellation signal observed by async and worker runners. */
+  readonly signal?: AbortSignal;
+  /** Wall-clock timeout in milliseconds for async/worker execution. */
+  readonly timeoutMs?: number;
+  /** Execution strategy for async runners (`auto` prefers Worker isolation). */
+  readonly executionMode?: "auto" | "worker" | "chunked";
+  /** Optional trigger metadata describing how the script was invoked. */
+  readonly trigger?: Partial<ScriptTriggerContext>;
   /** Called once for each notice, in order, after a commit or an unchanged plan. */
   readonly onNotice?: (message: ExtensionText) => void;
 }
@@ -144,7 +215,128 @@ export interface RunProgramOptions {
 /** The result of running a program through the editor. */
 export type RunProgramResult =
   | { readonly ok: true; readonly status: "committed" | "unchanged"; readonly plan: RuntimePlan }
-  | { readonly ok: false; readonly reason: string; readonly plan?: RuntimePlan };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly code?: string;
+      readonly diagnostic?: Diagnostic;
+      readonly plan?: RuntimePlan;
+    };
+
+/**
+ * Pure structured-cloneable execution input detached from `EditorSession`.
+ *
+ * Workers and cooperative async runners operate exclusively on this snapshot so
+ * they never touch live editor state or DOM handles.
+ */
+export interface ChartExecutionSnapshot {
+  readonly chart: Chart;
+  readonly beforeFingerprint: string;
+  readonly originalObjectIds: readonly ChartObjectId[];
+  readonly focus: EditorFocus;
+  readonly lineIndex: number;
+  readonly eventLayer: number;
+  readonly division: number;
+  readonly readOnly: boolean;
+  readonly params: Readonly<Record<string, ParamValue>>;
+  readonly typedProgram: TypedProgram;
+  readonly limits: RuntimeLimits;
+  readonly captureIntermediate: boolean;
+  readonly seed: string;
+  readonly trigger: ScriptTriggerContext;
+}
+
+/** Normalize optional trigger input into a frozen read-only runtime trigger context. */
+export function normalizeScriptTriggerContext(
+  input?: Partial<ScriptTriggerContext>,
+): ScriptTriggerContext {
+  const kind = typeof input?.kind === "string" && input.kind.trim() ? input.kind.trim() : "manual";
+  const text = typeof input?.text === "string" ? input.text : "";
+  const tokens = Array.isArray(input?.tokens)
+    ? Object.freeze(input.tokens.map((token) => String(token)))
+    : text.trim()
+      ? Object.freeze(text.trim().split(/\s+/u))
+      : Object.freeze([]);
+  let numberValue = 0;
+  if (typeof input?.number === "number" && Number.isFinite(input.number)) {
+    numberValue = input.number;
+  } else if (text.trim() !== "" && Number.isFinite(Number(text.trim()))) {
+    numberValue = Number(text.trim());
+  } else {
+    for (const token of tokens) {
+      const parsed = Number(token);
+      if (token !== "" && Number.isFinite(parsed)) {
+        numberValue = parsed;
+        break;
+      }
+    }
+  }
+  const key = typeof input?.key === "string" ? input.key : "";
+  const phase =
+    typeof input?.phase === "string" && input.phase.trim() ? input.phase.trim() : "invoke";
+  return Object.freeze({
+    kind,
+    text,
+    number: numberValue,
+    tokens,
+    key,
+    phase,
+  });
+}
+
+/** Resolve effective execution bounds, clamping custom overrides to `RUNTIME_LIMITS`. */
+export function resolveRuntimeLimits(overrides?: Partial<RuntimeLimits>): RuntimeLimits {
+  if (!overrides) {
+    return RUNTIME_LIMITS;
+  }
+  const clamp = (value: number | undefined, max: number): number =>
+    typeof value === "number" && Number.isInteger(value) && value > 0 ? Math.min(value, max) : max;
+  return Object.freeze({
+    controlDepth: clamp(overrides.controlDepth, RUNTIME_LIMITS.controlDepth),
+    repeatCount: clamp(overrides.repeatCount, RUNTIME_LIMITS.repeatCount),
+    loopIterations: clamp(overrides.loopIterations, RUNTIME_LIMITS.loopIterations),
+    executedStatements: clamp(overrides.executedStatements, RUNTIME_LIMITS.executedStatements),
+  });
+}
+
+/** Build a detached execution snapshot from one mounted editor session. */
+export function createExecutionSnapshot(
+  session: EditorSession,
+  typedProgram: TypedProgram,
+  options: RunProgramOptions = {},
+): ChartExecutionSnapshot {
+  const beforeFingerprint = fingerprint(session.chart);
+  const chart = structuredClone(session.chart) as Chart;
+  normalizeChartObjectIds(chart);
+  const original = [...originalObjectIds(session)];
+  const division =
+    typeof session.division === "number" &&
+    Number.isFinite(session.division) &&
+    session.division > 0
+      ? Math.round(session.division)
+      : 4;
+  const noteCount = (chart.judgeLineList ?? []).reduce(
+    (sum, line) => sum + (line.notes?.length ?? 0),
+    0,
+  );
+  const captureIntermediate = options.captureIntermediate ?? noteCount <= 400;
+  return {
+    chart,
+    beforeFingerprint,
+    originalObjectIds: original,
+    focus: session.focus,
+    lineIndex: session.lineIndex,
+    eventLayer: session.eventLayer,
+    division,
+    readOnly: session.readOnly,
+    params: options.params ?? {},
+    typedProgram,
+    limits: resolveRuntimeLimits(options.limits),
+    captureIntermediate,
+    seed: options.seed ?? beforeFingerprint,
+    trigger: normalizeScriptTriggerContext(options.trigger),
+  };
+}
 
 /** Compile and plan one program against one editor session. */
 export function executeProgram(
@@ -153,68 +345,129 @@ export function executeProgram(
   environment: CompileEnvironment,
   options: RunProgramOptions = {},
 ): RuntimePlanResult {
-  const refused = refusalOf(session);
-  if (refused) {
-    return refused;
+  if (!session) {
+    return { ok: false, reason: "Editor runtime is unavailable", code: "unavailable" };
   }
   const compiled: CompileResult = compileProgram(program, environment);
   if (!compiled.canExecute || !compiled.typedProgram) {
-    return { ok: false, reason: refusalReason(compiled) };
+    const [first] = compiled.diagnostics;
+    return {
+      ok: false,
+      reason: refusalReason(compiled),
+      code: first?.code,
+      ...(first ? { diagnostic: first } : {}),
+    };
   }
   return runTypedProgram(session, compiled.typedProgram, options);
 }
 
-/** Plan one already-compiled program against one editor session. */
+/** Plan one already-compiled program synchronously against one editor session. */
 export function runTypedProgram(
   session: EditorSession | null,
   typedProgram: TypedProgram,
   options: RunProgramOptions = {},
 ): RuntimePlanResult {
-  const refused = refusalOf(session);
-  if (refused || !session) {
-    return refused ?? { ok: false, reason: "Editor runtime is unavailable" };
+  if (!session) {
+    return { ok: false, reason: "Editor runtime is unavailable", code: "unavailable" };
   }
-  const beforeFingerprint = fingerprint(session.chart);
+  if (session.readOnly && programMutatesChart(typedProgram)) {
+    return { ok: false, reason: "Editor is read-only", code: "readOnly" };
+  }
+  const snapshot = createExecutionSnapshot(session, typedProgram, options);
+  return runTypedProgramSnapshot(snapshot);
+}
+
+/** Execute one detached snapshot synchronously; shared by sync callers and workers. */
+export function runTypedProgramSnapshot(snapshot: ChartExecutionSnapshot): RuntimePlanResult {
+  if (snapshot.readOnly && programMutatesChart(snapshot.typedProgram)) {
+    return { ok: false, reason: "Editor is read-only", code: "readOnly" };
+  }
   try {
-    const chart = structuredClone(session.chart) as Chart;
-    normalizeChartObjectIds(chart);
-    const original = originalObjectIds(session);
-    const machine = new Machine(
-      {
-        chart,
-        params: options.params ?? {},
-        currentObjectIds: new Set(original),
-        changedObjectIds: new Set(),
-        affectedObjectIds: new Set(),
-        focus: session.focus,
-        lineIndex: session.lineIndex,
-        eventLayer: session.eventLayer,
-        frames: Array.from({ length: Math.max(1, typedProgram.frames) }, () => new Map()),
-        notices: [],
-        intermediate: [],
-        executed: 0,
-      },
-      RUNTIME_LIMITS,
-    );
-    for (const statement of typedProgram.statements) {
+    const machine = createMachine(snapshot);
+    for (const statement of snapshot.typedProgram.statements) {
       machine.statement(statement, 0);
-      machine.remember(statement);
+      if (snapshot.captureIntermediate) {
+        machine.remember(statement);
+      }
     }
-    assertChart(machine.state.chart);
-    const plan: RuntimePlan = Object.freeze({
-      beforeFingerprint,
-      afterFingerprint: fingerprint(machine.state.chart),
-      chart: machine.state.chart,
-      affectedObjectIds: Object.freeze([...machine.state.affectedObjectIds]),
-      changedObjectIds: Object.freeze([...machine.state.changedObjectIds]),
-      currentObjectIds: Object.freeze([...machine.state.currentObjectIds]),
-      focus: machine.state.focus,
-      lineIndex: machine.state.lineIndex,
-      eventLayer: machine.state.eventLayer,
-      notices: Object.freeze([...machine.state.notices]),
-      intermediate: Object.freeze([...machine.state.intermediate]),
-    });
-    return { ok: true, plan };
+    return finalizeMachine(machine, snapshot.beforeFingerprint);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Yield one turn back to the host event loop so UI/timers/abort signals can interleave. */
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+/**
+ * Execute one detached snapshot asynchronously in cooperative chunks.
+ *
+ * Checks `signal` and `timeoutMs` between statement chunks so large charts remain
+ * responsive and cancellable even in environments without Worker threads.
+ */
+export async function runTypedProgramSnapshotChunked(
+  snapshot: ChartExecutionSnapshot,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
+    readonly chunkStatements?: number;
+    readonly chunkBudgetMs?: number;
+  } = {},
+): Promise<RuntimePlanResult> {
+  if (snapshot.readOnly && programMutatesChart(snapshot.typedProgram)) {
+    return { ok: false, reason: "Editor is read-only", code: "readOnly" };
+  }
+  const signal = options.signal;
+  const deadline =
+    typeof options.timeoutMs === "number" &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? Date.now() + options.timeoutMs
+      : null;
+  const chunkStatements = options.chunkStatements ?? CHUNK_STATEMENTS;
+  const chunkBudgetMs = options.chunkBudgetMs ?? CHUNK_BUDGET_MS;
+
+  const checkPreempt = (): void => {
+    if (signal?.aborted) {
+      throw new RuntimeRefusal("Script execution was cancelled", undefined, "cancelled");
+    }
+    if (deadline !== null && Date.now() >= deadline) {
+      throw new RuntimeRefusal(
+        `scriptTimeout: Script did not finish within ${options.timeoutMs} ms`,
+        undefined,
+        "timeout",
+      );
+    }
+  };
+
+  try {
+    checkPreempt();
+    const machine = createMachine(snapshot);
+    let sinceYield = 0;
+    let sliceStart = Date.now();
+    const maybeYield = async (): Promise<void> => {
+      checkPreempt();
+      sinceYield += 1;
+      if (sinceYield >= chunkStatements || Date.now() - sliceStart >= chunkBudgetMs) {
+        await yieldEventLoop();
+        checkPreempt();
+        sinceYield = 0;
+        sliceStart = Date.now();
+      }
+    };
+
+    for (const statement of snapshot.typedProgram.statements) {
+      await machine.statementAsync(statement, 0, maybeYield);
+      if (snapshot.captureIntermediate) {
+        machine.remember(statement);
+      }
+    }
+    checkPreempt();
+    return finalizeMachine(machine, snapshot.beforeFingerprint);
   } catch (error) {
     return failure(error);
   }
@@ -229,11 +482,16 @@ export function applyProgram(
 ): RuntimeApplyResult {
   const outcome = commitRun(session, plan, label, metadata);
   return outcome.status === "rejected"
-    ? { status: "rejected", reason: outcome.reason, plan }
+    ? {
+        status: "rejected",
+        reason: outcome.reason,
+        ...(outcome.code ? { code: outcome.code } : {}),
+        plan,
+      }
     : { status: outcome.status, plan };
 }
 
-/** Compile, plan, and apply one program; the convenience path an Extension script uses. */
+/** Compile, plan, and apply one program synchronously; the convenience path for scripts. */
 export function runProgram(
   session: EditorSession | null,
   program: Program,
@@ -244,7 +502,7 @@ export function runProgram(
   return planned.ok ? commitPlanned(session, planned.plan, options) : planned;
 }
 
-/** Plan and apply one already-compiled program. */
+/** Plan and apply one already-compiled program synchronously. */
 export function runTypedProgramThrough(
   session: EditorSession | null,
   typedProgram: TypedProgram,
@@ -254,14 +512,17 @@ export function runTypedProgramThrough(
   return planned.ok ? commitPlanned(session, planned.plan, options) : planned;
 }
 
-/** Commit one plan and report its notices, shared by both convenience paths. */
-function commitPlanned(
+/** Commit one plan and report its notices, shared by sync and async runners. */
+export function commitPlanned(
   session: EditorSession | null,
   plan: RuntimePlan,
   options: RunProgramOptions,
 ): RunProgramResult {
+  if (!session) {
+    return { ok: false, reason: "Editor runtime is unavailable", code: "unavailable", plan };
+  }
   const applied = applyProgram(
-    session as EditorSession,
+    session,
     plan,
     options.label ?? "Extension script",
     options.metadata,
@@ -275,34 +536,131 @@ function commitPlanned(
   return { ok: true, status: applied.status, plan: applied.plan };
 }
 
-/** The refusal a session that cannot run a script produces, or undefined when it can. */
-function refusalOf(session: EditorSession | null): RuntimePlanResult | undefined {
-  if (!session) {
-    return { ok: false, reason: "Editor runtime is unavailable" };
-  }
-  if (session.readOnly) {
-    return { ok: false, reason: "Editor is read-only" };
-  }
-  return undefined;
+/** Build a fresh execution machine from one detached snapshot. */
+function createMachine(snapshot: ChartExecutionSnapshot): Machine {
+  const chart = snapshot.chart;
+  normalizeChartObjectIds(chart);
+  const index = new ChartEntityIndex(chart);
+  return new Machine(
+    {
+      chart,
+      index,
+      params: snapshot.params,
+      currentObjectIds: new Set(snapshot.originalObjectIds),
+      changedObjectIds: new Set(),
+      affectedObjectIds: new Set(),
+      createdObjectIds: new Set(),
+      focus: snapshot.focus,
+      lineIndex: snapshot.lineIndex,
+      eventLayer: snapshot.eventLayer,
+      division: snapshot.division,
+      readOnly: snapshot.readOnly,
+      seed: snapshot.seed,
+      trigger: normalizeScriptTriggerContext(snapshot.trigger),
+      selectionChanged: false,
+      activeLineChanged: false,
+      frames: Array.from({ length: Math.max(1, snapshot.typedProgram.frames) }, () => new Map()),
+      notices: [],
+      intermediate: [],
+      executed: 0,
+      mutated: false,
+    },
+    snapshot.limits,
+  );
 }
 
-/** A refusal raised from inside a statement, carrying the issues behind it. */
+/** Collect all root-level marker and shader/effect ids currently stored on `chart`. */
+function collectRootSupplementalIds(chart: Chart): Set<string> {
+  const ids = new Set<string>();
+  for (const marker of readTimelineMarkers(chart)) {
+    if (typeof marker.id === "string" && marker.id) {
+      ids.add(marker.id);
+    }
+  }
+  const containers = [chart.shaderEvents, chart.effects, chart.META?.effects];
+  for (const list of containers) {
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    for (const item of list) {
+      if (isRecord(item) && typeof item.id === "string" && item.id) {
+        ids.add(item.id);
+      }
+    }
+  }
+  return ids;
+}
+
+/** Validate the final detached chart once and assemble an immutable `RuntimePlan`. */
+function finalizeMachine(machine: Machine, beforeFingerprint: string): RuntimePlanResult {
+  if (machine.state.mutated) {
+    normalizeChartObjectIds(machine.state.chart);
+    assertChart(machine.state.chart);
+  }
+  const afterFingerprint = machine.state.mutated
+    ? fingerprint(machine.state.chart)
+    : beforeFingerprint;
+  const supplementalIds = collectRootSupplementalIds(machine.state.chart);
+  const survivingChanged = [...machine.state.changedObjectIds].filter(
+    (id) => machine.state.index.hasId(id) || supplementalIds.has(id),
+  );
+  const survivingCreated = [...machine.state.createdObjectIds].filter((id) =>
+    machine.state.index.hasId(id),
+  );
+  const survivingCurrent = [...machine.state.currentObjectIds].filter((id) =>
+    machine.state.index.hasId(id),
+  );
+  const plan: RuntimePlan = Object.freeze({
+    beforeFingerprint,
+    afterFingerprint,
+    chart: machine.state.chart,
+    affectedObjectIds: Object.freeze([...machine.state.affectedObjectIds]),
+    changedObjectIds: Object.freeze(survivingChanged),
+    currentObjectIds: Object.freeze(survivingCurrent),
+    createdObjectIds: Object.freeze(survivingCreated),
+    selectionChanged: machine.state.selectionChanged,
+    activeLineChanged: machine.state.activeLineChanged,
+    focus: machine.state.focus,
+    lineIndex: machine.state.lineIndex,
+    eventLayer: machine.state.eventLayer,
+    notices: Object.freeze([...machine.state.notices]),
+    intermediate: Object.freeze([...machine.state.intermediate]),
+  });
+  return { ok: true, plan };
+}
+
+/** A refusal raised from inside a statement, carrying the issues and optional code behind it. */
 class RuntimeRefusal extends Error {
   readonly issues: readonly TransactionIssue[] | undefined;
+  readonly code: string | undefined;
 
-  constructor(message: string, issues?: readonly TransactionIssue[]) {
+  constructor(message: string, issues?: readonly TransactionIssue[], code?: string) {
     super(message);
     this.name = "RuntimeRefusal";
     this.issues = issues;
+    this.code = code;
   }
 }
 
 /** Turn whatever a statement raised into a failed plan. */
 function failure(error: unknown): RuntimePlanResult {
   if (error instanceof RuntimeRefusal) {
-    return error.issues
-      ? { ok: false, reason: error.message, issues: error.issues }
-      : { ok: false, reason: error.message };
+    return {
+      ok: false,
+      reason: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.issues ? { issues: error.issues } : {}),
+    };
+  }
+  if (error instanceof ValueError) {
+    const code = /Division by zero/i.test(error.message)
+      ? "divisionByZero"
+      : /Modulo by zero/i.test(error.message)
+        ? "moduloByZero"
+        : /event value/i.test(error.message)
+          ? "invalidEventValue"
+          : undefined;
+    return { ok: false, reason: error.message, ...(code ? { code } : {}) };
   }
   return { ok: false, reason: error instanceof Error ? error.message : String(error) };
 }
@@ -310,27 +668,34 @@ function failure(error: unknown): RuntimePlanResult {
 /** The state one run mutates; `frames` is indexed by the ids lowering allocated. */
 interface MachineState {
   chart: Chart;
+  readonly index: ChartEntityIndex;
   readonly params: Readonly<Record<string, ParamValue>>;
   currentObjectIds: Set<ChartObjectId>;
-  changedObjectIds: Set<ChartObjectId>;
+  readonly changedObjectIds: Set<ChartObjectId>;
   readonly affectedObjectIds: Set<ChartObjectId>;
+  readonly createdObjectIds: Set<ChartObjectId>;
   focus: EditorFocus;
   lineIndex: number;
   eventLayer: number;
+  readonly division: number;
+  readonly readOnly: boolean;
+  readonly seed: string;
+  readonly trigger: ScriptTriggerContext;
+  selectionChanged: boolean;
+  activeLineChanged: boolean;
   readonly frames: Map<string, unknown>[];
   readonly notices: ExtensionText[];
   readonly intermediate: RuntimeIntermediateState[];
   executed: number;
+  mutated: boolean;
 }
 
 /**
  * One run of one compiled program.
  *
- * The machine owns the detached chart, the frame stack, and the selection the plan
- * carries. A frame stays unmaterialized until a statement addresses it, so a body
- * that was never entered costs nothing. A loop writes its binding into the frame
- * the compiler allocated for it and restores that frame afterwards, so two
- * iterations of one loop and two sibling loops never observe each other's binding.
+ * The machine owns the detached chart, incremental entity index, frame stack,
+ * and accumulated mutations. Both sync and chunked async execution share every
+ * semantic rule on this class.
  */
 class Machine {
   readonly state: MachineState;
@@ -341,14 +706,21 @@ class Machine {
     this.limits = limits;
   }
 
-  /** Execute one statement at one nesting depth. */
-  statement(statement: IrStatement, depth: number): void {
+  /** Increment executed-statement count and enforce the safety cap. */
+  private countStatement(): void {
     this.state.executed += 1;
     if (this.state.executed > this.limits.executedStatements) {
       throw new RuntimeRefusal(
         `Script exceeds ${this.limits.executedStatements} executed statements`,
+        undefined,
+        "statementLimit",
       );
     }
+  }
+
+  /** Execute one statement synchronously at one nesting depth. */
+  statement(statement: IrStatement, depth: number): void {
+    this.countStatement();
     switch (statement.op) {
       case "assign":
         this.assign(statement.target, this.value(statement.value));
@@ -358,7 +730,7 @@ class Machine {
         this.frame(statement.frame).set(statement.name, this.value(statement.value));
         return;
       case "notice":
-        this.state.notices.push(statement.message as ExtensionText);
+        this.state.notices.push(this.interpolateNotice(statement.message) as ExtensionText);
         return;
       case "if":
         this.body(
@@ -387,27 +759,121 @@ class Machine {
       case "delete":
         this.remove(statement);
         return;
+      case "move":
+        this.move(statement);
+        return;
+      case "clone":
+        this.clone(statement);
+        return;
+      case "setSelection":
+        this.selectObjects(statement);
+        return;
+      case "switchLine":
+        this.switchLine(statement);
+        return;
+      case "setBpm":
+        this.setBpm(statement);
+        return;
+      case "lineGroup":
+        this.lineGroup(statement);
+        return;
+      case "marker":
+        this.marker(statement);
+        return;
+      case "shaderEvent":
+      case "effect":
+        this.shaderEffect(statement);
+        return;
     }
   }
 
-  /**
-   * Add one chart object and bind the id the host assigned.
-   *
-   * The handle is the whole point: the run reports the new object's id so a later
-   * statement in the same program can patch or remove exactly what it created,
-   * without searching the chart for a record that happens to match.
-   */
+  /** Execute one statement asynchronously, yielding cooperatively inside loops and branches. */
+  async statementAsync(
+    statement: IrStatement,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    await maybeYield();
+    this.countStatement();
+    switch (statement.op) {
+      case "assign":
+        this.assign(statement.target, this.value(statement.value));
+        return;
+      case "define":
+      case "set":
+        this.frame(statement.frame).set(statement.name, this.value(statement.value));
+        return;
+      case "notice":
+        this.state.notices.push(this.interpolateNotice(statement.message) as ExtensionText);
+        return;
+      case "if":
+        await this.bodyAsync(
+          this.value(statement.condition) ? statement.then : statement.otherwise,
+          depth + 1,
+          maybeYield,
+        );
+        return;
+      case "forEach":
+        await this.forEachAsync(statement, depth, maybeYield);
+        return;
+      case "repeat":
+        await this.repeatAsync(statement, depth, maybeYield);
+        return;
+      case "for":
+        await this.forLoopAsync(statement, depth, maybeYield);
+        return;
+      case "while":
+        await this.whileLoopAsync(statement, depth, maybeYield);
+        return;
+      case "create":
+        this.create(statement);
+        return;
+      case "update":
+        this.update(statement);
+        return;
+      case "delete":
+        this.remove(statement);
+        return;
+      case "move":
+        this.move(statement);
+        return;
+      case "clone":
+        this.clone(statement);
+        return;
+      case "setSelection":
+        this.selectObjects(statement);
+        return;
+      case "switchLine":
+        this.switchLine(statement);
+        return;
+      case "setBpm":
+        this.setBpm(statement);
+        return;
+      case "lineGroup":
+        this.lineGroup(statement);
+        return;
+      case "marker":
+        this.marker(statement);
+        return;
+      case "shaderEvent":
+      case "effect":
+        this.shaderEffect(statement);
+        return;
+    }
+  }
+
+  /** Add one chart object and bind the id the host assigned. */
   private create(statement: Extract<IrStatement, { op: "create" }>): void {
     const payload: Record<string, unknown> = {};
     let lineId: string | undefined;
     let eventType: string | undefined;
-    let layer: number | undefined;
+    let layer: number | "extended" | undefined;
     let startFromTrack = false;
     let endValueIsOffset = false;
     for (const field of statement.fields) {
       const value = this.value(field.value);
-      if (field.address === "line") {
-        lineId = String(value);
+      if (field.address === "line" || field.address === "lineIndex") {
+        lineId = this.resolveLineAddress(value);
         continue;
       }
       if (field.address === "eventType") {
@@ -415,7 +881,7 @@ class Machine {
         continue;
       }
       if (field.address === "layer") {
-        layer = Number(value);
+        layer = this.normalizeEventLayer(value);
         continue;
       }
       if (statement.object === "events" && field.field === "startFromTrack") {
@@ -427,21 +893,46 @@ class Machine {
         continue;
       }
       const key = field.hostKey ?? field.field;
+      if (statement.object === "lines") {
+        this.applyLinePatchField(payload, key, value);
+        continue;
+      }
       payload[key] =
         statement.object === "events" &&
-        (field.field === "startValue" || field.field === "endValue")
+        (field.field === "startValue" ||
+          field.field === "endValue" ||
+          field.field === "start" ||
+          field.field === "end")
           ? value
-          : coerceField(statement.object, field.field, undefined, value);
+          : coerceField(statement.object, field.field, undefined, value, eventType);
     }
     if (statement.object === "lines") {
-      const created = this.transaction({
-        lines: {
-          insert: [{ line: payload as TransactionLineInsert["line"] }],
+      const hasParentId = Object.hasOwn(payload, "parentId");
+      const parentIdValue = payload.parentId;
+      const insertPayload = hasParentId
+        ? Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "parentId"))
+        : payload;
+      const created = this.transaction(
+        {
+          lines: {
+            insert: [{ line: insertPayload as TransactionLineInsert["line"] }],
+          },
         },
-      });
+        true,
+      );
       const [id] = created;
       if (id === undefined) {
         throw new RuntimeRefusal("A created object received no chart identity");
+      }
+      if (hasParentId) {
+        if (parentIdValue !== null && !isChartObjectId(parentIdValue)) {
+          throw new RuntimeRefusal(
+            `Invalid parentId: ${String(parentIdValue)}`,
+            undefined,
+            "invalidHandle",
+          );
+        }
+        this.transaction({ lines: { update: [{ id, patch: { parentId: parentIdValue } }] } }, true);
       }
       this.frame(statement.frame).set(statement.binding, id);
       return;
@@ -454,7 +945,7 @@ class Machine {
         this.state.chart,
         lineId,
         eventType ?? "",
-        layer,
+        typeof layer === "number" ? layer : undefined,
         payload.startTime,
       );
       if (sampled === undefined) {
@@ -468,33 +959,8 @@ class Machine {
       }
       payload.end += payload.start;
     }
-    if (statement.object === "events" && eventType === "colorEvents") {
-      for (const key of ["start", "end"] as const) {
-        const value = payload[key];
-        if (value === undefined || (key === "start" && startFromTrack)) {
-          continue;
-        }
-        if (typeof value !== "string" || !/^#[\da-f]{6}$/iu.test(value)) {
-          throw new RuntimeRefusal("Color event values must use #RRGGBB");
-        }
-        payload[key] = [1, 3, 5].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
-      }
-    } else if (statement.object === "events") {
-      for (const key of ["start", "end"] as const) {
-        if (
-          payload[key] !== undefined &&
-          (typeof payload[key] !== "number" || !Number.isFinite(payload[key]))
-        ) {
-          throw new RuntimeRefusal("Numeric event values must be numbers");
-        }
-      }
-      if (
-        eventType === "alphaEvents" &&
-        typeof payload.end === "number" &&
-        (payload.end < 0 || payload.end > 255)
-      ) {
-        throw new RuntimeRefusal("Opacity event values must be between 0 and 255");
-      }
+    if (statement.object === "events") {
+      this.normalizeCreatedEventValues(eventType, payload, startFromTrack);
     }
     const created = this.transaction(
       statement.object === "notes"
@@ -520,6 +986,7 @@ class Machine {
               ],
             },
           },
+      true,
     );
     const [id] = created;
     if (id === undefined) {
@@ -529,25 +996,163 @@ class Machine {
     this.state.focus = statement.object;
   }
 
-  /** Patch one chart object addressed by its handle and exactly one field. */
-  private update(statement: Extract<IrStatement, { op: "update" }>): void {
-    if (statement.fields.length !== 1) {
-      throw new RuntimeRefusal("An update must change exactly one field");
+  /** Validate and normalize `start`/`end` payloads for newly created events across all track kinds. */
+  private normalizeCreatedEventValues(
+    eventType: string | undefined,
+    payload: Record<string, unknown>,
+    startFromTrack: boolean,
+  ): void {
+    if (eventType === "colorEvents") {
+      for (const key of ["start", "end"] as const) {
+        const value = payload[key];
+        if (value === undefined || (key === "start" && startFromTrack)) {
+          continue;
+        }
+        payload[key] = coerceEventColor(value);
+      }
+      return;
     }
-    const id = this.handleOf(statement.id);
+    if (eventType === "textEvents") {
+      for (const key of ["start", "end"] as const) {
+        const value = payload[key];
+        if (value === undefined || (key === "start" && startFromTrack)) {
+          continue;
+        }
+        payload[key] = typeof value === "string" ? value : formatScriptValue(value);
+      }
+      return;
+    }
+    for (const key of ["start", "end"] as const) {
+      if (
+        payload[key] !== undefined &&
+        (typeof payload[key] !== "number" || !Number.isFinite(payload[key]))
+      ) {
+        throw new RuntimeRefusal(
+          "Numeric event values must be numbers",
+          undefined,
+          "invalidEventValue",
+        );
+      }
+    }
+    if (eventType === "alphaEvents") {
+      for (const key of ["start", "end"] as const) {
+        const val = payload[key];
+        if (typeof val === "number" && (val < 0 || val > 255)) {
+          throw new RuntimeRefusal(
+            "Opacity event values must be between 0 and 255",
+            undefined,
+            "invalidEventValue",
+          );
+        }
+      }
+    }
+  }
+
+  /** Patch one chart object addressed by its handle, routing ownership fields through UUID-preserving move. */
+  private update(statement: Extract<IrStatement, { op: "update" }>): void {
+    if (statement.fields.length === 0) {
+      throw new RuntimeRefusal("An update must change at least one field");
+    }
+    const id = this.handleOf(statement.id, statement.object === "lines" ? "line" : undefined);
     const patch: Record<string, unknown> = {};
+    const eventEntry = statement.object === "events" ? this.state.index.event(id) : undefined;
+    const previousRecord = this.state.index.record(statement.object, id);
+    let structural = false;
+    let moveLineId: ChartObjectId | undefined;
+    let moveLineIndex: number | undefined;
+    let moveEventType: string | undefined;
+    let moveLayer: number | "extended" | undefined;
+    const deferredFields: { readonly key: string; readonly value: unknown }[] = [];
     for (const field of statement.fields) {
-      const key = field.hostKey ?? field.field;
       const value = this.value(field.value);
-      patch[key] =
-        statement.object === "lines"
-          ? value
-          : coerceField(statement.object, field.field, undefined, value);
+      if (statement.object !== "lines" && field.address === "line") {
+        moveLineId = this.resolveLineTargetId(value);
+        continue;
+      }
+      if (statement.object !== "lines" && field.address === "lineIndex") {
+        moveLineIndex = this.resolveLineIndexValue(value);
+        continue;
+      }
+      if (statement.object === "events" && field.address === "eventType") {
+        moveEventType = String(value);
+        continue;
+      }
+      if (statement.object === "events" && field.address === "layer") {
+        moveLayer = this.normalizeEventLayer(value);
+        continue;
+      }
+      const key = field.hostKey ?? field.field;
+      if (statement.object === "lines") {
+        if (key === "parentId" || key === "father") {
+          structural = true;
+        }
+        this.applyLinePatchField(patch, key, value);
+      } else {
+        deferredFields.push({ key, value });
+      }
+    }
+    const effectiveEventType = moveEventType ?? eventEntry?.eventType;
+    for (const entry of deferredFields) {
+      patch[entry.key] = coerceField(
+        statement.object,
+        entry.key,
+        previousRecord?.[entry.key],
+        entry.value,
+        effectiveEventType,
+      );
+    }
+    const hasMove =
+      moveLineId !== undefined ||
+      moveLineIndex !== undefined ||
+      moveEventType !== undefined ||
+      moveLayer !== undefined;
+    if (hasMove && statement.object === "notes") {
+      const hasPatch = Object.keys(patch).length > 0;
+      this.transaction(
+        {
+          notes: {
+            move: [
+              {
+                id,
+                ...(moveLineId !== undefined ? { lineId: moveLineId } : {}),
+                ...(moveLineIndex !== undefined ? { lineIndex: moveLineIndex } : {}),
+                ...(hasPatch ? { patch } : {}),
+              },
+            ],
+          },
+        },
+        true,
+      );
+      this.state.focus = "notes";
+      return;
+    }
+    if (hasMove && statement.object === "events") {
+      const hasPatch = Object.keys(patch).length > 0;
+      this.transaction(
+        {
+          events: {
+            move: [
+              {
+                id,
+                ...(moveLineId !== undefined ? { lineId: moveLineId } : {}),
+                ...(moveLineIndex !== undefined ? { lineIndex: moveLineIndex } : {}),
+                ...(moveEventType !== undefined ? { eventType: moveEventType } : {}),
+                ...(moveLayer !== undefined ? { layer: moveLayer } : {}),
+                ...(hasPatch ? { patch } : {}),
+              },
+            ],
+          },
+        },
+        true,
+      );
+      this.state.focus = "events";
+      return;
     }
     this.transaction(
       statement.object === "lines"
         ? { lines: { update: [{ id, patch }] } }
         : { [statement.object]: { update: [{ id, patch }] } },
+      structural,
     );
     if (statement.object === "notes" || statement.object === "events") {
       this.state.focus = statement.object;
@@ -556,22 +1161,984 @@ class Machine {
 
   /** Remove one chart object addressed by its handle. */
   private remove(statement: Extract<IrStatement, { op: "delete" }>): void {
-    const id = this.handleOf(statement.id);
+    const id = this.handleOf(statement.id, statement.object === "lines" ? "line" : undefined);
     this.transaction(
       statement.object === "lines"
         ? { lines: { delete: [id] } }
         : { [statement.object]: { delete: [id] } },
+      true,
     );
     if (statement.object === "notes" || statement.object === "events") {
       this.state.focus = statement.object;
     }
   }
 
-  /** Read one handle expression, refusing a value that is not an object id. */
-  private handleOf(expression: IrExpression): ChartObjectId {
-    const value = String(this.value(expression));
+  /** Move one or more notes/events to another judge line, layer, or track preserving original UUIDs. */
+  private move(statement: Extract<IrStatement, { op: "move" }>): void {
+    const ids = [...new Set(this.handlesOf(statement.id))];
+    if (ids.length === 0) {
+      return;
+    }
+    const lineId =
+      statement.lineId === undefined
+        ? undefined
+        : this.resolveLineTargetId(this.value(statement.lineId));
+    const lineIndex =
+      statement.lineIndex === undefined
+        ? undefined
+        : this.resolveLineIndexValue(this.value(statement.lineIndex));
+    const eventType =
+      statement.eventType === undefined ? undefined : String(this.value(statement.eventType));
+    const layer =
+      statement.layer === undefined
+        ? undefined
+        : this.normalizeEventLayer(this.value(statement.layer));
+    const rawFields = statement.fields.map((field) => ({
+      key: field.hostKey ?? field.field,
+      value: this.value(field.value),
+    }));
+    if (statement.object === "notes") {
+      const moves: TransactionNoteMove[] = ids.map((id) => {
+        const previous = this.state.index.record("notes", id);
+        const patch: Record<string, unknown> = {};
+        for (const entry of rawFields) {
+          patch[entry.key] = coerceField("notes", entry.key, previous?.[entry.key], entry.value);
+        }
+        return {
+          id,
+          ...(lineId !== undefined ? { lineId } : {}),
+          ...(lineIndex !== undefined ? { lineIndex } : {}),
+          ...(Object.keys(patch).length > 0 ? { patch } : {}),
+        };
+      });
+      this.transaction({ notes: { move: moves } }, true);
+      this.state.focus = "notes";
+      return;
+    }
+    const moves: TransactionEventMove[] = ids.map((id) => {
+      const entry = this.state.index.event(id);
+      const effectiveEventType = eventType ?? entry?.eventType;
+      const previous = entry?.event as Record<string, unknown> | undefined;
+      const patch: Record<string, unknown> = {};
+      for (const field of rawFields) {
+        patch[field.key] = coerceField(
+          "events",
+          field.key,
+          previous?.[field.key],
+          field.value,
+          effectiveEventType,
+        );
+      }
+      return {
+        id,
+        ...(lineId !== undefined ? { lineId } : {}),
+        ...(lineIndex !== undefined ? { lineIndex } : {}),
+        ...(eventType !== undefined ? { eventType } : {}),
+        ...(layer !== undefined ? { layer } : {}),
+        ...(Object.keys(patch).length > 0 ? { patch } : {}),
+      };
+    });
+    this.transaction({ events: { move: moves } }, true);
+    this.state.focus = "events";
+  }
+
+  /** Clone one or more existing notes/events with optional destination and field overrides. */
+  private clone(statement: Extract<IrStatement, { op: "clone" }>): void {
+    const rawId = this.value(statement.id);
+    const wasArray = Array.isArray(rawId);
+    const ids = this.extractHandles(rawId);
+    if (ids.length === 0) {
+      if (statement.as !== undefined && statement.frame !== undefined) {
+        this.frame(statement.frame).set(statement.as, wasArray ? [] : "");
+      }
+      return;
+    }
+    const overrideLineId =
+      statement.lineId === undefined
+        ? undefined
+        : this.resolveLineTargetId(this.value(statement.lineId));
+    const overrideLineIndex =
+      statement.lineIndex === undefined
+        ? undefined
+        : this.resolveLineIndexValue(this.value(statement.lineIndex));
+    const overrideEventType =
+      statement.eventType === undefined ? undefined : String(this.value(statement.eventType));
+    const overrideLayer =
+      statement.layer === undefined
+        ? undefined
+        : this.normalizeEventLayer(this.value(statement.layer));
+    const rawFields = statement.fields.map((field) => ({
+      key: field.hostKey ?? field.field,
+      value: this.value(field.value),
+    }));
+    const targetLineFromOverride =
+      overrideLineId !== undefined
+        ? { lineId: overrideLineId }
+        : overrideLineIndex !== undefined
+          ? { lineIndex: overrideLineIndex }
+          : undefined;
+    if (statement.object === "notes") {
+      const inserts: TransactionNoteInsert[] = ids.map((id) => {
+        const indexed = this.state.index.note(id);
+        if (!indexed) {
+          throw new RuntimeRefusal(`Note ${id} was not found`, undefined, "targetNotFound");
+        }
+        const cloned = structuredClone(indexed.note) as Record<string, unknown>;
+        delete cloned.id;
+        for (const field of rawFields) {
+          cloned[field.key] = coerceField("notes", field.key, cloned[field.key], field.value);
+        }
+        return {
+          ...(targetLineFromOverride ??
+            (indexed.lineId ? { lineId: indexed.lineId } : { lineIndex: indexed.lineIndex })),
+          note: cloned as TransactionNoteInsert["note"],
+        };
+      });
+      const created = this.transaction({ notes: { insert: inserts } }, true);
+      this.state.focus = "notes";
+      if (statement.as !== undefined && statement.frame !== undefined) {
+        this.frame(statement.frame).set(statement.as, wasArray ? created : (created[0] ?? ""));
+      }
+      return;
+    }
+    const inserts: TransactionEventInsert[] = ids.map((id) => {
+      const indexed = this.state.index.event(id);
+      if (!indexed) {
+        throw new RuntimeRefusal(`Event ${id} was not found`, undefined, "targetNotFound");
+      }
+      const targetEventType = overrideEventType ?? indexed.eventType;
+      const isExtendedTarget = (EXTENDED_TYPES as readonly string[]).includes(targetEventType);
+      const targetLayer: number | "extended" =
+        overrideLayer !== undefined
+          ? overrideLayer
+          : isExtendedTarget
+            ? "extended"
+            : indexed.layer >= 0
+              ? indexed.layer
+              : 0;
+      const cloned = structuredClone(indexed.event) as Record<string, unknown>;
+      delete cloned.id;
+      for (const field of rawFields) {
+        cloned[field.key] = coerceField(
+          "events",
+          field.key,
+          cloned[field.key],
+          field.value,
+          targetEventType,
+        );
+      }
+      return {
+        ...(targetLineFromOverride ??
+          (indexed.lineId ? { lineId: indexed.lineId } : { lineIndex: indexed.lineIndex })),
+        eventType: targetEventType,
+        layer: targetLayer,
+        event: cloned as TransactionEventInsert["event"],
+      };
+    });
+    const created = this.transaction({ events: { insert: inserts } }, true);
+    this.state.focus = "events";
+    if (statement.as !== undefined && statement.frame !== undefined) {
+      this.frame(statement.frame).set(statement.as, wasArray ? created : (created[0] ?? ""));
+    }
+  }
+
+  /** Mutate the detached plan's active selection set; applied to the session on commit. */
+  private selectObjects(statement: Extract<IrStatement, { op: "setSelection" }>): void {
+    if (statement.mode === "clear") {
+      if (statement.object === undefined) {
+        this.state.currentObjectIds.clear();
+      } else {
+        const familyIds = new Set(this.state.index.ids(statement.object));
+        for (const id of [...this.state.currentObjectIds]) {
+          if (familyIds.has(id)) {
+            this.state.currentObjectIds.delete(id);
+          }
+        }
+      }
+      this.state.selectionChanged = true;
+      return;
+    }
+    const raw = statement.target ? this.value(statement.target) : [];
+    const items = Array.isArray(raw) ? raw : [raw];
+    const resolved: ChartObjectId[] = [];
+    for (const item of items) {
+      if (statement.object === "lines" && typeof item === "number" && Number.isInteger(item)) {
+        const line = this.state.index.lineAt(item);
+        if (line) {
+          resolved.push(line.id);
+        }
+        continue;
+      }
+      if (isChartObjectId(item) && this.state.index.hasId(item)) {
+        resolved.push(item);
+      }
+    }
+    if (statement.mode === "set") {
+      this.state.currentObjectIds = new Set(resolved);
+    } else if (statement.mode === "add") {
+      for (const id of resolved) {
+        this.state.currentObjectIds.add(id);
+      }
+    } else if (statement.mode === "remove") {
+      for (const id of resolved) {
+        this.state.currentObjectIds.delete(id);
+      }
+    }
+    this.state.selectionChanged = true;
+    const hasNotes = resolved.some((id) => this.state.index.note(id) !== undefined);
+    const hasEvents = resolved.some((id) => this.state.index.event(id) !== undefined);
+    if (hasNotes && !hasEvents) {
+      this.state.focus = "notes";
+    } else if (hasEvents && !hasNotes) {
+      this.state.focus = "events";
+    }
+  }
+
+  /** Switch the plan's active judge line by index, UUID, or line name; applied on commit. */
+  private switchLine(statement: Extract<IrStatement, { op: "switchLine" }>): void {
+    const raw = this.value(statement.target);
+    const resolved = this.resolveLineEntry(raw);
+    this.state.lineIndex = resolved.index;
+    this.state.activeLineChanged = true;
+  }
+
+  /** Add, update, upsert, or remove a BPM entry in `chart.BPMList` via the timing transaction. */
+  private setBpm(statement: Extract<IrStatement, { op: "setBpm" }>): void {
+    const targetBeat = this.coerceNonNegativeBeat(this.value(statement.startTime), "startTime");
+    const current = (this.state.chart.BPMList ?? []).map((entry) => structuredClone(entry));
+    const matchIndex = current.findIndex(
+      (entry) => compareBeats(entry.startTime, targetBeat) === 0,
+    );
+    if (statement.action === "remove") {
+      if (matchIndex < 0) {
+        throw new RuntimeRefusal(
+          `BPM entry at beat ${formatScriptValue(targetBeat)} was not found`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+      if (current.length <= 1) {
+        throw new RuntimeRefusal("Chart must retain at least one BPM entry");
+      }
+      current.splice(matchIndex, 1);
+      this.transaction({ timing: { bpmList: current } }, false);
+      return;
+    }
+    const rawBpm = statement.bpm ? Number(this.value(statement.bpm)) : Number.NaN;
+    if (!Number.isFinite(rawBpm) || rawBpm <= 0) {
+      throw new RuntimeRefusal("BPM value must be a positive finite number");
+    }
+    if (statement.action === "update") {
+      if (matchIndex < 0) {
+        throw new RuntimeRefusal(
+          `BPM entry at beat ${formatScriptValue(targetBeat)} was not found`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+      current[matchIndex] = { ...current[matchIndex], bpm: rawBpm, startTime: targetBeat };
+    } else if (matchIndex >= 0) {
+      current[matchIndex] = { ...current[matchIndex], bpm: rawBpm, startTime: targetBeat };
+    } else {
+      current.push({ startTime: targetBeat, bpm: rawBpm });
+    }
+    this.transaction({ timing: { bpmList: current } }, false);
+  }
+
+  /** Create a judge-line group and/or assign lines through the transaction kernel. */
+  private lineGroup(statement: Extract<IrStatement, { op: "lineGroup" }>): void {
+    const rawGroup = this.value(statement.group);
+    const normalizeGroupName = (value: unknown): string =>
+      String(value ?? "")
+        .replace(/[，,()（）]/gu, "")
+        .trim();
+    if (statement.action === "create") {
+      this.transaction({ lineGroups: { create: [{ name: String(rawGroup ?? "") }] } }, false);
+      return;
+    }
+    const rawLines = statement.lines ? this.value(statement.lines) : [];
+    const items = Array.isArray(rawLines) ? rawLines : [rawLines];
+    const lineIds: ChartObjectId[] = [];
+    const seenLineIds = new Set<ChartObjectId>();
+    for (const item of items) {
+      let resolvedId: ChartObjectId;
+      if (typeof item === "number" && Number.isInteger(item)) {
+        const entry = this.state.index.lineAt(item);
+        if (!entry) {
+          throw new RuntimeRefusal(
+            `Judge line index ${item} does not exist`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        resolvedId = entry.id;
+      } else if (isChartObjectId(item)) {
+        resolvedId = item;
+      } else {
+        throw new RuntimeRefusal(
+          `Invalid judge line target for lineGroup: ${String(item)}`,
+          undefined,
+          "invalidHandle",
+        );
+      }
+      if (!seenLineIds.has(resolvedId)) {
+        seenLineIds.add(resolvedId);
+        lineIds.push(resolvedId);
+      }
+    }
+    if (statement.action === "assign") {
+      if (lineIds.length === 0) {
+        return;
+      }
+      const groupTarget =
+        typeof rawGroup === "number" && Number.isInteger(rawGroup)
+          ? rawGroup
+          : normalizeGroupName(rawGroup);
+      this.transaction(
+        {
+          lineGroups: {
+            assign: [{ group: groupTarget, lineIds }],
+          },
+        },
+        false,
+      );
+      return;
+    }
+    const name = normalizeGroupName(rawGroup);
+    const existing = this.state.chart.judgeLineGroup ?? [""];
+    const alreadyExists = existing.some(
+      (entry) =>
+        String(entry ?? "")
+          .trim()
+          .toLocaleLowerCase() === name.toLocaleLowerCase(),
+    );
+    if (lineIds.length === 0) {
+      if (!alreadyExists) {
+        this.transaction({ lineGroups: { create: [{ name }] } }, false);
+      }
+      return;
+    }
+    this.transaction(
+      {
+        lineGroups: {
+          ...(alreadyExists ? {} : { create: [{ name }] }),
+          assign: [{ group: name, lineIds }],
+        },
+      },
+      false,
+    );
+  }
+
+  /** Create, update, or delete timeline markers on the detached chart root. */
+  private marker(statement: Extract<IrStatement, { op: "marker" }>): void {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
+    const current = readTimelineMarkers(this.state.chart);
+    if (statement.action === "create") {
+      const rawBeat = statement.beat ? this.value(statement.beat) : Number.NaN;
+      const beat = isBeat(rawBeat) ? beatValue(rawBeat) : Number(rawBeat);
+      if (!Number.isFinite(beat) || beat < 0) {
+        throw new RuntimeRefusal("Marker beat must be a non-negative finite number");
+      }
+      const name = String(statement.name ? this.value(statement.name) : "").trim();
+      if (!name) {
+        throw new RuntimeRefusal("Marker name must be non-empty");
+      }
+      const rawColor = statement.color ? this.value(statement.color) : undefined;
+      const color = rawColor === undefined ? undefined : normalizeMarkerColor(rawColor);
+      if (rawColor !== undefined && rawColor !== "" && !color) {
+        throw new RuntimeRefusal("Marker color must use #rrggbb");
+      }
+      const explicitId = statement.id ? String(this.value(statement.id)).trim() : "";
+      const id = explicitId || createTimelineMarkerId();
+      const existingIds = new Set(current.map((entry) => entry.id));
+      const next = addTimelineMarker(current, {
+        id,
+        beat,
+        name,
+        ...(color ? { color } : {}),
+      });
+      const assignedId = next.find((entry) => entry.id && !existingIds.has(entry.id))?.id ?? id;
+      this.state.chart = writeTimelineMarkers(this.state.chart, next);
+      this.state.affectedObjectIds.add(assignedId as ChartObjectId);
+      this.state.changedObjectIds.add(assignedId as ChartObjectId);
+      this.state.mutated = true;
+      if (statement.as !== undefined && statement.frame !== undefined) {
+        this.frame(statement.frame).set(statement.as, assignedId);
+      }
+      return;
+    }
+    const id = String(statement.id ? this.value(statement.id) : "").trim();
+    if (!id || !current.some((entry) => entry.id === id)) {
+      throw new RuntimeRefusal(
+        `Timeline marker "${id}" was not found`,
+        undefined,
+        "targetNotFound",
+      );
+    }
+    if (statement.action === "delete") {
+      this.state.chart = writeTimelineMarkers(this.state.chart, removeTimelineMarker(current, id));
+      this.state.affectedObjectIds.add(id as ChartObjectId);
+      this.state.changedObjectIds.delete(id as ChartObjectId);
+      this.state.mutated = true;
+      return;
+    }
+    const patch: TimelineMarkerPatch = {};
+    if (statement.beat !== undefined) {
+      const rawBeat = this.value(statement.beat);
+      const beat = isBeat(rawBeat) ? beatValue(rawBeat) : Number(rawBeat);
+      if (!Number.isFinite(beat) || beat < 0) {
+        throw new RuntimeRefusal("Marker beat must be a non-negative finite number");
+      }
+      patch.beat = beat;
+    }
+    if (statement.name !== undefined) {
+      const name = String(this.value(statement.name) ?? "").trim();
+      if (!name) {
+        throw new RuntimeRefusal("Marker name must be non-empty");
+      }
+      patch.name = name;
+    }
+    if (statement.color !== undefined) {
+      const rawColor = this.value(statement.color);
+      if (rawColor === "" || rawColor === null) {
+        patch.color = undefined;
+      } else {
+        const color = normalizeMarkerColor(rawColor);
+        if (!color) {
+          throw new RuntimeRefusal("Marker color must use #rrggbb");
+        }
+        patch.color = color;
+      }
+    }
+    this.state.chart = writeTimelineMarkers(
+      this.state.chart,
+      updateTimelineMarker(current, id, patch),
+    );
+    this.state.affectedObjectIds.add(id as ChartObjectId);
+    this.state.changedObjectIds.add(id as ChartObjectId);
+    this.state.mutated = true;
+  }
+
+  /** Create, update, or delete root `shaderEvents` or `effects` entries on the detached chart. */
+  private shaderEffect(statement: Extract<IrStatement, { op: "shaderEvent" | "effect" }>): void {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
+    const primaryKey = statement.op === "shaderEvent" ? "shaderEvents" : "effects";
+    const resolveShaderFields = (rawShader: unknown): Record<string, unknown> => {
+      const name = String(rawShader ?? "").trim();
+      if (!name) {
+        throw new RuntimeRefusal("Shader name must be non-empty");
+      }
+      if (!builtinShaderReference(name) && shaderAssetPath(name)) {
+        return { shader: name };
+      }
+      const typed = shaderTypeFields(shaderIdentity({ shader: name }));
+      return { shader: typed.shader, ...(typed.clone ? { clone: true } : {}) };
+    };
+    const evaluateVars = (): Record<string, unknown> | undefined => {
+      if (!statement.vars.length) {
+        return undefined;
+      }
+      const vars: Record<string, unknown> = {};
+      for (const entry of statement.vars) {
+        if (isUnsafePropertyKey(entry.field)) {
+          throw new RuntimeRefusal(`Unsafe shader variable name "${entry.field}" is not allowed`);
+        }
+        vars[entry.field] = structuredClone(this.value(entry.value));
+      }
+      return vars;
+    };
+
+    if (statement.action === "create") {
+      const shaderFields = resolveShaderFields(
+        statement.shader ? this.value(statement.shader) : "",
+      );
+      const startBeat = this.coerceNonNegativeBeat(
+        statement.startTime ? this.value(statement.startTime) : [0, 0, 1],
+        "startTime",
+      );
+      const endBeat = this.coerceNonNegativeBeat(
+        statement.endTime ? this.value(statement.endTime) : startBeat,
+        "endTime",
+      );
+      if (compareBeats(endBeat, startBeat) < 0) {
+        throw new RuntimeRefusal("Shader event endTime must not precede startTime");
+      }
+      let lineIndex: number;
+      if (statement.line === undefined) {
+        const lineCount = this.state.chart.judgeLineList?.length ?? 0;
+        if (lineCount === 0) {
+          throw new RuntimeRefusal(
+            "Chart has no judge lines for shader event",
+            undefined,
+            "targetNotFound",
+          );
+        }
+        lineIndex = Math.min(Math.max(0, this.state.lineIndex), lineCount - 1);
+      } else {
+        lineIndex = this.resolveLineEntry(this.value(statement.line)).index;
+      }
+      const global =
+        statement.global === undefined ? undefined : Boolean(this.value(statement.global));
+      const order = statement.order === undefined ? undefined : Number(this.value(statement.order));
+      if (order !== undefined && !Number.isFinite(order)) {
+        throw new RuntimeRefusal("Shader event order must be a finite number");
+      }
+      const vars = evaluateVars();
+      const id = createChartObjectId();
+      const entry: Record<string, unknown> = {
+        id,
+        ...shaderFields,
+        line: lineIndex,
+        start: startBeat,
+        end: endBeat,
+        ...(global === undefined ? {} : { global }),
+        ...(order === undefined ? {} : { order }),
+        ...(vars ? { vars } : {}),
+      };
+      const existing = Array.isArray(this.state.chart[primaryKey])
+        ? [...(this.state.chart[primaryKey] as unknown[])]
+        : [];
+      existing.push(entry);
+      this.state.chart = { ...this.state.chart, [primaryKey]: existing };
+      this.state.affectedObjectIds.add(id);
+      this.state.changedObjectIds.add(id);
+      this.state.mutated = true;
+      if (statement.as !== undefined && statement.frame !== undefined) {
+        this.frame(statement.frame).set(statement.as, id);
+      }
+      return;
+    }
+
+    const id = String(statement.id ? this.value(statement.id) : "").trim();
+    if (!id) {
+      throw new RuntimeRefusal("Shader event id is required", undefined, "invalidHandle");
+    }
+    const containerOrder: readonly ("shaderEvents" | "effects" | "metaEffects")[] =
+      primaryKey === "shaderEvents"
+        ? ["shaderEvents", "effects", "metaEffects"]
+        : ["effects", "shaderEvents", "metaEffects"];
+    let foundContainer: "shaderEvents" | "effects" | "metaEffects" | undefined;
+    let foundIndex = -1;
+    let sourceList: unknown[] | undefined;
+    for (const container of containerOrder) {
+      const candidate =
+        container === "metaEffects" ? this.state.chart.META?.effects : this.state.chart[container];
+      if (!Array.isArray(candidate)) {
+        continue;
+      }
+      const idx = candidate.findIndex((item) => isRecord(item) && item.id === id);
+      if (idx >= 0) {
+        foundContainer = container;
+        foundIndex = idx;
+        sourceList = candidate;
+        break;
+      }
+    }
+    if (!foundContainer || foundIndex < 0 || !sourceList) {
+      throw new RuntimeRefusal(`Shader effect "${id}" was not found`, undefined, "targetNotFound");
+    }
+    const nextList = [...sourceList];
+    if (statement.action === "delete") {
+      nextList.splice(foundIndex, 1);
+    } else {
+      const currentEntry = nextList[foundIndex] as Record<string, unknown>;
+      const updated: Record<string, unknown> = { ...currentEntry, id };
+      if (statement.shader !== undefined) {
+        delete updated.clone;
+        Object.assign(updated, resolveShaderFields(this.value(statement.shader)));
+      }
+      if (statement.line !== undefined) {
+        updated.line = this.resolveLineEntry(this.value(statement.line)).index;
+      }
+      if (statement.startTime !== undefined) {
+        const startBeat = this.coerceNonNegativeBeat(this.value(statement.startTime), "startTime");
+        updated.start = startBeat;
+        if ("startTime" in updated) {
+          updated.startTime = startBeat;
+        }
+      }
+      if (statement.endTime !== undefined) {
+        const endBeat = this.coerceNonNegativeBeat(this.value(statement.endTime), "endTime");
+        updated.end = endBeat;
+        if ("endTime" in updated) {
+          updated.endTime = endBeat;
+        }
+      }
+      if (statement.startTime !== undefined || statement.endTime !== undefined) {
+        const rawStart = updated.startTime ?? updated.start;
+        const rawEnd = updated.endTime ?? updated.end;
+        const effectiveStart = this.coerceNonNegativeBeat(rawStart ?? [0, 0, 1], "startTime");
+        const effectiveEnd = this.coerceNonNegativeBeat(rawEnd ?? effectiveStart, "endTime");
+        if (compareBeats(effectiveEnd, effectiveStart) < 0) {
+          throw new RuntimeRefusal("Shader event endTime must not precede startTime");
+        }
+      }
+      if (statement.global !== undefined) {
+        updated.global = Boolean(this.value(statement.global));
+      }
+      if (statement.order !== undefined) {
+        const order = Number(this.value(statement.order));
+        if (!Number.isFinite(order)) {
+          throw new RuntimeRefusal("Shader event order must be a finite number");
+        }
+        updated.order = order;
+      }
+      const vars = evaluateVars();
+      if (vars) {
+        updated.vars = {
+          ...(isRecord(currentEntry.vars) ? currentEntry.vars : {}),
+          ...vars,
+        };
+      }
+      nextList[foundIndex] = updated;
+    }
+    if (foundContainer === "metaEffects") {
+      this.state.chart = {
+        ...this.state.chart,
+        META: { ...this.state.chart.META, effects: nextList },
+      };
+    } else {
+      this.state.chart = { ...this.state.chart, [foundContainer]: nextList };
+    }
+    if (isChartObjectId(id)) {
+      this.state.affectedObjectIds.add(id);
+      if (statement.action === "update") {
+        this.state.changedObjectIds.add(id);
+      }
+    }
+    this.state.mutated = true;
+  }
+
+  /** Write a judge-line patch key, adapting `parentId`, UUID-valued `father`, and control curves. */
+  private applyLinePatchField(patch: Record<string, unknown>, key: string, value: unknown): void {
+    if (isUnsafePropertyKey(key)) {
+      throw new RuntimeRefusal(`Unsafe judge line field "${key}" is not allowed`);
+    }
+    if (key === "parentId") {
+      if (value === null || value === "" || value === -1) {
+        patch.parentId = null;
+        return;
+      }
+      if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+        const targetLine = this.state.index.lineAt(value);
+        if (!targetLine) {
+          throw new RuntimeRefusal(
+            `Judge line index ${value} does not exist`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        patch.parentId = targetLine.id;
+        return;
+      }
+      if (typeof value === "string" && isChartObjectId(value)) {
+        patch.parentId = value;
+        return;
+      }
+      throw new RuntimeRefusal(`Invalid parentId: ${String(value)}`, undefined, "invalidHandle");
+    }
+    if (key === "father") {
+      if (typeof value === "string" && isChartObjectId(value)) {
+        patch.parentId = value;
+        return;
+      }
+      if (typeof value !== "number" || !Number.isInteger(value) || value < -1) {
+        throw new RuntimeRefusal(`Invalid judge line father index: ${String(value)}`);
+      }
+      patch.father = value;
+      return;
+    }
+    if (key === "zOrder" || key === "isCover") {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new RuntimeRefusal(`Judge line field ${key} must be a finite number`);
+      }
+      patch[key] = value;
+      return;
+    }
+    if (key === "bpmfactor") {
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        throw new RuntimeRefusal("Judge line field bpmfactor must be a positive finite number");
+      }
+      patch.bpmfactor = value;
+      return;
+    }
+    if (key === "anchor") {
+      if (
+        !Array.isArray(value) ||
+        value.length !== 2 ||
+        typeof value[0] !== "number" ||
+        !Number.isFinite(value[0]) ||
+        typeof value[1] !== "number" ||
+        !Number.isFinite(value[1])
+      ) {
+        throw new RuntimeRefusal("Judge line anchor must be a two-element finite number array");
+      }
+      patch.anchor = [value[0], value[1]];
+      return;
+    }
+    if (
+      key === "alphaControl" ||
+      key === "posControl" ||
+      key === "sizeControl" ||
+      key === "skewControl" ||
+      key === "yControl"
+    ) {
+      patch[key] = this.coerceControlCurve(key, value);
+      return;
+    }
+    patch[key] = value;
+  }
+
+  /**
+   * Coerce a control-curve write from `ControlPoint[]`, nested `[x, value, easing?][]`
+   * tuples, flat `[x, value, easing, ...]` triples, or JSON text.
+   *
+   * Flat numeric arrays always use stride 3 (`[x, value, easing]`) so lengths that
+   * are multiples of 6 have no pair-vs-triple ambiguity; callers that want omitted
+   * easing pass nested `[x, value]` tuples or point objects.
+   */
+  private coerceControlCurve(
+    field: "alphaControl" | "posControl" | "sizeControl" | "skewControl" | "yControl",
+    raw: unknown,
+  ): ControlPoint[] {
+    const property =
+      field === "alphaControl"
+        ? "alpha"
+        : field === "posControl"
+          ? "pos"
+          : field === "sizeControl"
+            ? "size"
+            : field === "skewControl"
+              ? "skew"
+              : "y";
+    let parsed: unknown = raw;
+    if (typeof parsed === "string") {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        throw new RuntimeRefusal(`Invalid JSON control curve for ${field}`);
+      }
+    }
+    if (!Array.isArray(parsed)) {
+      throw new RuntimeRefusal(`Control curve ${field} must be an array`);
+    }
+    if (parsed.length === 0) {
+      return [];
+    }
+    if (parsed.every((item) => typeof item === "number")) {
+      const numbers = parsed as number[];
+      if (!numbers.every(Number.isFinite)) {
+        throw new RuntimeRefusal(`Numeric control curve ${field} must contain only finite numbers`);
+      }
+      if (numbers.length % 3 !== 0) {
+        throw new RuntimeRefusal(
+          `Flat numeric control curve ${field} must contain [x, value, easing] triples; use [[x, value], ...] tuples or point objects to omit easing`,
+        );
+      }
+      const points: ControlPoint[] = [];
+      for (let i = 0; i < numbers.length; i += 3) {
+        points.push({
+          x: numbers[i],
+          [property]: numbers[i + 1],
+          easing: numbers[i + 2],
+        });
+      }
+      return points;
+    }
+    return parsed.map((entry, index) => {
+      if (Array.isArray(entry)) {
+        if (entry.length !== 2 && entry.length !== 3) {
+          throw new RuntimeRefusal(
+            `Control point tuple at ${field}[${index}] must be [x, value] or [x, value, easing]`,
+          );
+        }
+        const x = Number(entry[0]);
+        const val = Number(entry[1]);
+        const easing = entry.length === 3 ? Number(entry[2]) : 1;
+        if (
+          typeof entry[0] !== "number" ||
+          typeof entry[1] !== "number" ||
+          (entry.length === 3 && typeof entry[2] !== "number") ||
+          !Number.isFinite(x) ||
+          !Number.isFinite(val) ||
+          !Number.isFinite(easing)
+        ) {
+          throw new RuntimeRefusal(`Control point at ${field}[${index}] must use finite numbers`);
+        }
+        return { x, [property]: val, easing };
+      }
+      if (!isRecord(entry)) {
+        throw new RuntimeRefusal(`Invalid control point at ${field}[${index}]`);
+      }
+      const rawValue = Object.hasOwn(entry, property)
+        ? entry[property]
+        : Object.hasOwn(entry, "value")
+          ? entry.value
+          : undefined;
+      const x = Number(entry.x);
+      const val = Number(rawValue);
+      const easing = entry.easing === undefined ? 1 : Number(entry.easing);
+      if (
+        typeof entry.x !== "number" ||
+        typeof rawValue !== "number" ||
+        (entry.easing !== undefined && typeof entry.easing !== "number") ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(val) ||
+        !Number.isFinite(easing)
+      ) {
+        throw new RuntimeRefusal(`Control point at ${field}[${index}] must use finite numbers`);
+      }
+      return { x, [property]: val, easing };
+    });
+  }
+
+  /** Normalize a script event layer value (`0..N`, `-1`, or `"extended"`) for transactions. */
+  private normalizeEventLayer(value: unknown): number | "extended" {
+    if (value === "extended" || value === -1) {
+      return "extended";
+    }
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed >= 0) {
+      return parsed;
+    }
+    throw new RuntimeRefusal(`Invalid event layer: ${String(value)}`);
+  }
+
+  /** Coerce a beat or finite number into a non-negative normalized Beat triple. */
+  private coerceNonNegativeBeat(value: unknown, field: string): Beat {
+    const beat = isBeat(value)
+      ? ([value[0], value[1], value[2]] as Beat)
+      : (coerceField("notes", "startTime", undefined, value) as Beat);
+    if (!isBeat(beat) || compareBeats(beat, [0, 0, 1]) < 0) {
+      throw new RuntimeRefusal(`Invalid non-negative beat for ${field}`);
+    }
+    return beat;
+  }
+
+  /** Resolve a line reference (UUID, index, or name) to its indexed judge line entry. */
+  private resolveLineEntry(raw: unknown) {
+    if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+      const line = this.state.index.lineAt(raw);
+      if (line) {
+        return line;
+      }
+      throw new RuntimeRefusal(
+        `Judge line index ${raw} does not exist`,
+        undefined,
+        "targetNotFound",
+      );
+    }
+    if (typeof raw === "string") {
+      if (isChartObjectId(raw)) {
+        const line = this.state.index.line(raw);
+        if (line) {
+          return line;
+        }
+      }
+      const byName = this.state.index.lineByName(raw);
+      if (byName) {
+        return byName;
+      }
+      const numeric = Number(raw);
+      if (raw.trim() !== "" && Number.isInteger(numeric) && numeric >= 0) {
+        const byIndex = this.state.index.lineAt(numeric);
+        if (byIndex) {
+          return byIndex;
+        }
+      }
+    }
+    throw new RuntimeRefusal(
+      `Judge line target "${String(raw)}" was not found`,
+      undefined,
+      "targetNotFound",
+    );
+  }
+
+  /** Resolve a line target value to its validated runtime UUID. */
+  private resolveLineTargetId(raw: unknown): ChartObjectId {
+    return this.resolveLineEntry(raw).id;
+  }
+
+  /** Validate a non-negative integer judge-line index. */
+  private resolveLineIndexValue(raw: unknown): number {
+    const index = Number(raw);
+    if (!Number.isInteger(index) || index < 0) {
+      throw new RuntimeRefusal(
+        `Invalid judge line index: ${String(raw)}`,
+        undefined,
+        "targetNotFound",
+      );
+    }
+    if (!this.state.index.lineAt(index)) {
+      throw new RuntimeRefusal(
+        `Judge line index ${index} does not exist`,
+        undefined,
+        "targetNotFound",
+      );
+    }
+    return index;
+  }
+
+  /** Resolve a line address slot accepting a runtime UUID, numeric index, or line name. */
+  private resolveLineAddress(value: unknown): string {
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+      const line = this.state.index.lineAt(value);
+      if (line) {
+        return line.id;
+      }
+    }
+    if (typeof value === "string" && !isChartObjectId(value)) {
+      const line = this.state.index.lineByName(value);
+      if (line) {
+        return line.id;
+      }
+    }
+    return String(value);
+  }
+
+  /** Resolve an expression yielding either one entity id or an array of entity ids. */
+  private handlesOf(expression: IrExpression): ChartObjectId[] {
+    return this.extractHandles(this.value(expression));
+  }
+
+  /** Validate one handle or an array of handles into a flat list of `ChartObjectId`s. */
+  private extractHandles(raw: unknown): ChartObjectId[] {
+    const items = Array.isArray(raw) ? raw : [raw];
+    const handles: ChartObjectId[] = [];
+    for (const item of items) {
+      const value = String(item);
+      if (!isChartObjectId(value)) {
+        throw new RuntimeRefusal(
+          `Script handle is not a chart object id: ${value}`,
+          undefined,
+          "invalidHandle",
+        );
+      }
+      handles.push(value);
+    }
+    return handles;
+  }
+
+  /** Read one handle expression, refusing a value that is not a chart object id. */
+  private handleOf(expression: IrExpression, entityHint?: EntityName): ChartObjectId {
+    const raw = this.value(expression);
+    if (entityHint === "line" && typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+      const line = this.state.index.lineAt(raw);
+      if (line) {
+        return line.id;
+      }
+    }
+    const value = String(raw);
     if (!isChartObjectId(value)) {
-      throw new RuntimeRefusal(`Script handle is not a chart object id: ${value}`);
+      throw new RuntimeRefusal(
+        `Script handle is not a chart object id: ${value}`,
+        undefined,
+        "invalidHandle",
+      );
     }
     return value;
   }
@@ -589,23 +2156,52 @@ class Machine {
     );
   }
 
-  /** Run one optional body at one depth. */
+  /** Run one optional body synchronously at one depth. */
   private body(body: IrBody | undefined, depth: number): void {
     if (!body) {
       return;
     }
     if (depth > this.limits.controlDepth) {
-      throw new RuntimeRefusal(`Script nesting exceeds ${this.limits.controlDepth} levels`);
+      throw new RuntimeRefusal(
+        `Script nesting exceeds ${this.limits.controlDepth} levels`,
+        undefined,
+        "depthLimit",
+      );
     }
     for (const statement of body.statements) {
       this.statement(statement, depth);
     }
   }
 
+  /** Run one optional body asynchronously at one depth. */
+  private async bodyAsync(
+    body: IrBody | undefined,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    if (!body) {
+      return;
+    }
+    if (depth > this.limits.controlDepth) {
+      throw new RuntimeRefusal(
+        `Script nesting exceeds ${this.limits.controlDepth} levels`,
+        undefined,
+        "depthLimit",
+      );
+    }
+    for (const statement of body.statements) {
+      await this.statementAsync(statement, depth, maybeYield);
+    }
+  }
+
   /** The frame with one index, created on first use. */
   private frame(index: number): Map<string, unknown> {
     if (index === NO_FRAME) {
-      throw new RuntimeRefusal("Script addressed a binding no frame owns");
+      throw new RuntimeRefusal(
+        "Script addressed a binding no frame owns",
+        undefined,
+        "unknownVariable",
+      );
     }
     const existing = this.state.frames[index];
     if (existing) {
@@ -619,13 +2215,54 @@ class Machine {
   /** Run one body once per element of an array. */
   private forEach(statement: Extract<IrStatement, { op: "forEach" }>, depth: number): void {
     const elements = this.elementsOf(statement.source, statement.sourceType);
+    if (elements.length > this.limits.loopIterations) {
+      throw new RuntimeRefusal(
+        `For-each loop exceeds ${this.limits.loopIterations} iterations`,
+        undefined,
+        "loopLimit",
+      );
+    }
     const frame = this.frame(statement.frame);
     const hadBinding = frame.has(statement.binding);
     const previous = frame.get(statement.binding);
     try {
       for (const element of elements) {
+        this.countStatement();
         frame.set(statement.binding, element);
         this.body(statement.body, depth + 1);
+      }
+    } finally {
+      if (hadBinding) {
+        frame.set(statement.binding, previous);
+      } else {
+        frame.delete(statement.binding);
+      }
+    }
+  }
+
+  /** Run one body asynchronously once per element of an array. */
+  private async forEachAsync(
+    statement: Extract<IrStatement, { op: "forEach" }>,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    const elements = this.elementsOf(statement.source, statement.sourceType);
+    if (elements.length > this.limits.loopIterations) {
+      throw new RuntimeRefusal(
+        `For-each loop exceeds ${this.limits.loopIterations} iterations`,
+        undefined,
+        "loopLimit",
+      );
+    }
+    const frame = this.frame(statement.frame);
+    const hadBinding = frame.has(statement.binding);
+    const previous = frame.get(statement.binding);
+    try {
+      for (const element of elements) {
+        await maybeYield();
+        this.countStatement();
+        frame.set(statement.binding, element);
+        await this.bodyAsync(statement.body, depth + 1, maybeYield);
       }
     } finally {
       if (hadBinding) {
@@ -642,10 +2279,34 @@ class Machine {
     if (!Number.isInteger(count) || count < 0 || count > this.limits.repeatCount) {
       throw new RuntimeRefusal(
         `Repeat count must be an integer between 0 and ${this.limits.repeatCount}`,
+        undefined,
+        "loopLimit",
       );
     }
     for (let iteration = 0; iteration < count; iteration += 1) {
+      this.countStatement();
       this.body(statement.body, depth + 1);
+    }
+  }
+
+  /** Run one body asynchronously a fixed number of times. */
+  private async repeatAsync(
+    statement: Extract<IrStatement, { op: "repeat" }>,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    const count = Number(this.value(statement.count));
+    if (!Number.isInteger(count) || count < 0 || count > this.limits.repeatCount) {
+      throw new RuntimeRefusal(
+        `Repeat count must be an integer between 0 and ${this.limits.repeatCount}`,
+        undefined,
+        "loopLimit",
+      );
+    }
+    for (let iteration = 0; iteration < count; iteration += 1) {
+      await maybeYield();
+      this.countStatement();
+      await this.bodyAsync(statement.body, depth + 1, maybeYield);
     }
   }
 
@@ -663,24 +2324,308 @@ class Machine {
     let iterations = 0;
     for (let current = from; continues(current); current += increment) {
       if (iterations >= this.limits.loopIterations) {
-        throw new RuntimeRefusal(`For loop exceeds ${this.limits.loopIterations} iterations`);
+        throw new RuntimeRefusal(
+          `For loop exceeds ${this.limits.loopIterations} iterations`,
+          undefined,
+          "loopLimit",
+        );
       }
+      this.countStatement();
       frame.set(statement.variable, current);
       this.body(statement.body, depth + 1);
       iterations += 1;
     }
   }
 
+  /** Run one body asynchronously for each value of a numeric range. */
+  private async forLoopAsync(
+    statement: Extract<IrStatement, { op: "for" }>,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    const from = Number(this.value(statement.from));
+    const to = Number(this.value(statement.to));
+    const increment = statement.step === undefined ? 1 : Number(this.value(statement.step));
+    if (![from, to, increment].every(Number.isFinite) || increment === 0) {
+      throw new RuntimeRefusal("For-loop bounds must be finite and its step cannot be zero");
+    }
+    const frame = this.frame(statement.frame);
+    const continues =
+      increment > 0 ? (value: number) => value <= to : (value: number) => value >= to;
+    let iterations = 0;
+    for (let current = from; continues(current); current += increment) {
+      if (iterations >= this.limits.loopIterations) {
+        throw new RuntimeRefusal(
+          `For loop exceeds ${this.limits.loopIterations} iterations`,
+          undefined,
+          "loopLimit",
+        );
+      }
+      await maybeYield();
+      this.countStatement();
+      frame.set(statement.variable, current);
+      await this.bodyAsync(statement.body, depth + 1, maybeYield);
+      iterations += 1;
+    }
+  }
+
   /** Run one body while its condition holds, bounded by the loop limit. */
   private whileLoop(statement: Extract<IrStatement, { op: "while" }>, depth: number): void {
+    const limit =
+      typeof statement.maxIterations === "number" &&
+      Number.isInteger(statement.maxIterations) &&
+      statement.maxIterations > 0
+        ? Math.min(statement.maxIterations, this.limits.loopIterations)
+        : this.limits.loopIterations;
     let iterations = 0;
     while (this.value(statement.condition)) {
-      if (iterations >= this.limits.loopIterations) {
-        throw new RuntimeRefusal(`While loop exceeds ${this.limits.loopIterations} iterations`);
+      if (iterations >= limit) {
+        throw new RuntimeRefusal(`While loop exceeds ${limit} iterations`, undefined, "loopLimit");
       }
+      this.countStatement();
       this.body(statement.body, depth + 1);
       iterations += 1;
     }
+  }
+
+  /** Run one body asynchronously while its condition holds, bounded by the loop limit. */
+  private async whileLoopAsync(
+    statement: Extract<IrStatement, { op: "while" }>,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    const limit =
+      typeof statement.maxIterations === "number" &&
+      Number.isInteger(statement.maxIterations) &&
+      statement.maxIterations > 0
+        ? Math.min(statement.maxIterations, this.limits.loopIterations)
+        : this.limits.loopIterations;
+    let iterations = 0;
+    while (this.value(statement.condition)) {
+      if (iterations >= limit) {
+        throw new RuntimeRefusal(`While loop exceeds ${limit} iterations`, undefined, "loopLimit");
+      }
+      await maybeYield();
+      this.countStatement();
+      await this.bodyAsync(statement.body, depth + 1, maybeYield);
+      iterations += 1;
+    }
+  }
+
+  /** Resolve a portable semantic entity reference to its current runtime UUID. */
+  private resolveTarget(
+    entity: EntityName,
+    target: SemanticTargetRef,
+    frameIndex?: number,
+  ): ChartObjectId {
+    switch (target.mode) {
+      case "binding": {
+        const frame = frameIndex === undefined ? undefined : this.state.frames[frameIndex];
+        if (!frame || !frame.has(target.name)) {
+          throw new RuntimeRefusal(
+            `Unknown script variable: ${target.name}`,
+            undefined,
+            "unknownVariable",
+          );
+        }
+        const value = frame.get(target.name);
+        if (isChartObjectId(value)) {
+          return value;
+        }
+        throw new RuntimeRefusal(
+          `Target binding "${target.name}" did not resolve to a ${entity} id`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+      case "param": {
+        const raw = this.parameter(target.name);
+        if (isChartObjectId(raw)) {
+          return raw;
+        }
+        if (entity === "line") {
+          if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+            const line = this.state.index.lineAt(raw);
+            if (line) {
+              return line.id;
+            }
+          }
+          if (typeof raw === "string") {
+            const line = this.state.index.lineByName(raw);
+            if (line) {
+              return line.id;
+            }
+          }
+        }
+        throw new RuntimeRefusal(
+          `Target parameter "${target.name}" did not resolve to a ${entity} id`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+      case "selection": {
+        const family: ChartObjectName =
+          target.entity === "line" ? "lines" : target.entity === "note" ? "notes" : "events";
+        const selected = this.state.index
+          .ids(family)
+          .filter((id) => this.state.currentObjectIds.has(id));
+        const pick = selected[target.index ?? 0];
+        if (!pick) {
+          throw new RuntimeRefusal(
+            `Selection has no ${target.entity} at index ${target.index ?? 0}`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        return pick;
+      }
+      case "lineByIndex": {
+        const line = this.state.index.lineAt(target.index);
+        if (!line) {
+          throw new RuntimeRefusal(
+            `Judge line index ${target.index} does not exist`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        return line.id;
+      }
+      case "lineByName": {
+        const line = this.state.index.lineByName(target.name);
+        if (!line) {
+          throw new RuntimeRefusal(
+            `Judge line named "${target.name}" was not found`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        return line.id;
+      }
+    }
+  }
+
+  /** Interpolate `{variable}` / `{object.field}` / `{selection.notes.count()}` placeholders in a notice message. */
+  private interpolateNotice(template: string): string {
+    if (typeof template !== "string") {
+      return String(template ?? "");
+    }
+    if (!template.includes("{") && !template.includes("}")) {
+      return template;
+    }
+    return template.replace(/\{\{|\}\}|\{([^{}]+)\}/gu, (full, rawExpr: string | undefined) => {
+      if (full === "{{") {
+        return "{";
+      }
+      if (full === "}}") {
+        return "}";
+      }
+      const expr = (rawExpr ?? "").trim();
+      if (!expr) {
+        return full;
+      }
+      const resolved = this.resolveNoticeExpression(expr);
+      return resolved === undefined ? full : formatScriptValue(resolved);
+    });
+  }
+
+  /** Resolve a simple dotted/count expression inside a notice template. */
+  private resolveNoticeExpression(expr: string): unknown {
+    const wantsCount = expr.endsWith(".count()");
+    const path = wantsCount ? expr.slice(0, -".count()".length) : expr;
+    const segments = path
+      .split(".")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (segments.length === 0) {
+      return undefined;
+    }
+    const [head, ...rest] = segments;
+    let current: unknown = this.lookupNoticeRoot(head);
+    if (current === undefined) {
+      return undefined;
+    }
+    for (const part of rest) {
+      if (isUnsafePropertyKey(part)) {
+        return undefined;
+      }
+      const context = contextOf(current);
+      if (context === "chart" || context === "selection") {
+        if (part === "lines" || part === "notes" || part === "events") {
+          const all = this.state.index.ids(part);
+          current =
+            context === "chart" ? all : all.filter((id) => this.state.currentObjectIds.has(id));
+          continue;
+        }
+        if (context === "chart" && part === "division") {
+          current = this.state.division;
+          continue;
+        }
+        if (context === "chart" && part === "bpmList") {
+          current = this.state.chart.BPMList ?? [];
+          continue;
+        }
+        if (context === "chart" && part === "lineGroups") {
+          current = this.state.chart.judgeLineGroup ?? [""];
+          continue;
+        }
+        if (context === "chart" && part === "markers") {
+          current = readTimelineMarkers(this.state.chart);
+          continue;
+        }
+        if (context === "chart" && (part === "effects" || part === "shaderEvents")) {
+          current = this.readChartEffectEntries(part);
+          continue;
+        }
+        return undefined;
+      }
+      if (context === "metadata") {
+        const meta = this.state.chart.META;
+        current = meta && Object.hasOwn(meta, part) ? meta[part] : undefined;
+        continue;
+      }
+      if (context === "trigger") {
+        current =
+          part === "tokens"
+            ? [...this.state.trigger.tokens]
+            : Object.hasOwn(this.state.trigger, part)
+              ? (this.state.trigger as unknown as Record<string, unknown>)[part]
+              : undefined;
+        continue;
+      }
+      if (isChartObjectId(current)) {
+        current = this.state.index.readAnyField(current, part);
+        continue;
+      }
+      if (isRecord(current)) {
+        current = Object.hasOwn(current, part) ? current[part] : undefined;
+        continue;
+      }
+      return undefined;
+    }
+    if (wantsCount) {
+      return Array.isArray(current) ? current.length : String(current ?? "").length;
+    }
+    return current;
+  }
+
+  /** Look up the root identifier of a notice placeholder across active frames, params, and contexts. */
+  private lookupNoticeRoot(name: string): unknown {
+    if (name === "selection" || name === "chart" || name === "metadata" || name === "trigger") {
+      return Object.freeze({ __scriptContext: name });
+    }
+    for (let index = this.state.frames.length - 1; index >= 0; index -= 1) {
+      const frame = this.state.frames[index];
+      if (frame?.has(name)) {
+        return frame.get(name);
+      }
+    }
+    if (Object.hasOwn(this.state.params, name)) {
+      return this.state.params[name];
+    }
+    if (name === "params") {
+      return this.state.params;
+    }
+    return undefined;
   }
 
   /** Evaluate one expression to a script value. */
@@ -688,12 +2633,18 @@ class Machine {
     switch (expression.kind) {
       case "literal":
         return Array.isArray(expression.value) ? [...expression.value] : expression.value;
+      case "target":
+        return this.resolveTarget(expression.entity, expression.target, expression.frame);
       case "parameter":
-        return this.parameter(expression.name);
+        return this.parameter(expression.name, expression.type);
       case "binding": {
         const frame = this.state.frames[expression.frame];
         if (!frame || !frame.has(expression.name)) {
-          throw new RuntimeRefusal(`Unknown script variable: ${expression.name}`);
+          throw new RuntimeRefusal(
+            `Unknown script variable: ${expression.name}`,
+            undefined,
+            "unknownVariable",
+          );
         }
         return frame.get(expression.name);
       }
@@ -711,7 +2662,14 @@ class Machine {
           }
           return receiver[position];
         }
-        return isRecord(receiver) ? receiver[String(index)] : undefined;
+        if (isRecord(receiver)) {
+          const key = String(index);
+          if (isUnsafePropertyKey(key)) {
+            return undefined;
+          }
+          return Object.hasOwn(receiver, key) ? receiver[key] : undefined;
+        }
+        return undefined;
       }
       case "binary":
         return binaryValue(
@@ -724,8 +2682,7 @@ class Machine {
         if (expression.operator === "not") {
           return !operand;
         }
-        const number = Number(operand);
-        return Number.isFinite(number) ? -number : 0;
+        return negateValue(operand);
       }
       case "method":
         return this.callMethod(
@@ -741,19 +2698,59 @@ class Machine {
       case "invalid":
         throw new RuntimeRefusal(
           `Script reached ${expression.diagnostic.code}, which the compiler reported`,
+          undefined,
+          expression.diagnostic.code,
         );
     }
   }
 
-  /** Read one parameter, refusing a name the caller did not supply. */
-  private parameter(name: string): ParamValue {
+  /**
+   * Read one parameter, refusing an unsupplied name and resolving numeric
+   * `judgeLine` indices to runtime line UUIDs when typed as `lineId`.
+   */
+  private parameter(name: string, expectedType?: Type): unknown {
     if (!Object.hasOwn(this.state.params, name)) {
-      throw new RuntimeRefusal(`Unknown script parameter: ${name}`);
+      throw new RuntimeRefusal(`Unknown script parameter: ${name}`, undefined, "unknownParameter");
     }
-    return this.state.params[name];
+    const raw = this.state.params[name];
+    if (expectedType?.kind === "entityId" && expectedType.entity === "line") {
+      if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+        const line = this.state.index.lineAt(raw);
+        if (!line) {
+          throw new RuntimeRefusal(
+            `Judge line index ${raw} does not exist`,
+            undefined,
+            "targetNotFound",
+          );
+        }
+        return line.id;
+      }
+    }
+    if (
+      expectedType?.kind === "array" &&
+      expectedType.element.kind === "entityId" &&
+      expectedType.element.entity === "line" &&
+      Array.isArray(raw)
+    ) {
+      return raw.map((entry) => {
+        if (typeof entry === "number" && Number.isInteger(entry) && entry >= 0) {
+          const line = this.state.index.lineAt(entry);
+          if (!line) {
+            throw new RuntimeRefusal(
+              `Judge line index ${entry} does not exist`,
+              undefined,
+              "targetNotFound",
+            );
+          }
+          return line.id;
+        }
+        return entry;
+      });
+    }
+    return raw;
   }
 
-  /** Read one member through the shape lowering chose for it. */
+  /** Read one member through the shape lowering chose for it in O(1). */
   private readMember(receiver: unknown, target: MemberTarget): unknown {
     switch (target.kind) {
       case "chartArray": {
@@ -761,49 +2758,132 @@ class Machine {
         if (!context) {
           return undefined;
         }
-        const ids = idsOf(this.state.chart, target.object);
+        const ids = this.state.index.ids(target.object);
         return context === "chart" ? ids : ids.filter((id) => this.state.currentObjectIds.has(id));
       }
+      case "lineChildren": {
+        if (isChartObjectId(receiver)) {
+          return this.state.index.lineChildren(receiver, target.object);
+        }
+        if (Array.isArray(receiver)) {
+          return receiver.map((entry) =>
+            isChartObjectId(entry) ? this.state.index.lineChildren(entry, target.object) : [],
+          );
+        }
+        return [];
+      }
+      case "bpmList":
+        return (this.state.chart.BPMList ?? []).map((entry) =>
+          Object.freeze({
+            startTime: [...entry.startTime],
+            bpm: entry.bpm,
+          }),
+        );
+      case "chartLineGroups":
+        return [...(this.state.chart.judgeLineGroup ?? [""])];
+      case "chartMarkers":
+        return readTimelineMarkers(this.state.chart).map((entry) =>
+          Object.freeze({
+            id: entry.id ?? "",
+            beat: entry.beat,
+            name: entry.name,
+            color: entry.color ?? "",
+          }),
+        );
+      case "chartEffects": {
+        return this.readChartEffectEntries(target.source).map((entry) => {
+          const rawStart = entry.startTime ?? entry.start;
+          const rawEnd = entry.endTime ?? entry.end;
+          const startTime = isBeat(rawStart) ? [...rawStart] : toBeat(Number(rawStart) || 0);
+          const endTime = isBeat(rawEnd) ? [...rawEnd] : toBeat(Number(rawEnd) || 0);
+          return Object.freeze({
+            id: typeof entry.id === "string" ? entry.id : "",
+            shader: shaderIdentity(entry),
+            line: Number.isInteger(entry.line) ? Number(entry.line) : 0,
+            startTime,
+            endTime,
+            global: Boolean(entry.global),
+            order: Number(entry.order ?? 0),
+          });
+        });
+      }
+      case "chartDivision":
+        return this.state.division;
+      case "bpmField":
+      case "controlPointField":
+      case "markerField":
+      case "shaderEffectField":
+        return fieldOf(receiver, target.hostKey);
+      case "triggerField":
+        return target.hostKey === "tokens"
+          ? [...this.state.trigger.tokens]
+          : this.state.trigger[target.hostKey];
       case "objectField": {
         const object = target.object;
         if (target.elementOf) {
-          return Array.isArray(receiver)
-            ? projectFieldFromIds(this.state.chart, receiver, object, target.hostKey)
-            : projectField(receiver, target.hostKey);
+          if (Array.isArray(receiver)) {
+            return receiver.map((entry) => {
+              if (isChartObjectId(entry)) {
+                return this.state.index.readField(object, entry, target.field);
+              }
+              return isRecord(entry) &&
+                !isUnsafePropertyKey(target.hostKey) &&
+                Object.hasOwn(entry, target.hostKey)
+                ? entry[target.hostKey]
+                : undefined;
+            });
+          }
+          return projectField(receiver, target.hostKey);
         }
-        if (typeof receiver === "string") {
-          return recordOfId(this.state.chart, object, receiver as ChartObjectId)?.[target.hostKey];
+        if (isChartObjectId(receiver)) {
+          return this.state.index.readField(object, receiver, target.field);
         }
         return fieldOf(receiver, target.hostKey);
       }
-      case "metadataField":
-        return this.state.chart.META?.[target.hostKey];
+      case "metadataField": {
+        const meta = this.state.chart.META;
+        return meta && !isUnsafePropertyKey(target.hostKey) && Object.hasOwn(meta, target.hostKey)
+          ? meta[target.hostKey]
+          : undefined;
+      }
       case "extensionField":
         return this.readExtensionField(receiver, target.object, target.name);
       case "openField":
+        if (isChartObjectId(receiver)) {
+          return this.state.index.readAnyField(receiver, target.name);
+        }
         return projectField(receiver, target.name);
     }
   }
 
-  /** Read one Extension field; its value is the chart property of the same name. */
+  /** Read one Extension field; resolves UUID handles to their underlying records first. */
   private readExtensionField(receiver: unknown, object: ObjectName, name: string): unknown {
-    // An unregistered name is invisible to the language, so reading it is a
-    // compiler defect rather than a value to guess at.
-    if (!fieldRegistration(object, name)) {
+    if (isUnsafePropertyKey(name) || !fieldRegistration(object, name)) {
       throw new RuntimeRefusal(`Unknown Extension field: ${object}.${name}`);
+    }
+    const family =
+      object === "lines" || object === "notes" || object === "events" ? object : undefined;
+    if (isChartObjectId(receiver)) {
+      const record = family
+        ? this.state.index.record(family, receiver)
+        : this.state.index.locateAny(receiver)?.record;
+      return record && Object.hasOwn(record, name) ? record[name] : undefined;
+    }
+    if (Array.isArray(receiver)) {
+      return receiver.map((entry) => {
+        if (isChartObjectId(entry)) {
+          const record = family
+            ? this.state.index.record(family, entry)
+            : this.state.index.locateAny(entry)?.record;
+          return record && Object.hasOwn(record, name) ? record[name] : undefined;
+        }
+        return isRecord(entry) && Object.hasOwn(entry, name) ? entry[name] : undefined;
+      });
     }
     return projectField(receiver, name);
   }
 
-  /** Find the detached record behind an opaque UUID without exposing it to scripts. */
-  private recordsForId(id: ChartObjectId): Record<string, unknown>[] {
-    return (["lines", "notes", "events"] as const).flatMap((object) => {
-      const record = recordOfId(this.state.chart, object, id);
-      return record === undefined ? [] : [record];
-    });
-  }
-
-  /** Evaluate one method call: a string method, a count, or an aggregate over a field. */
+  /** Evaluate one method call: math, deterministic random, string, collection filter/map/aggregates, or Extension methods. */
   private callMethod(
     method: string,
     receiver: unknown,
@@ -813,51 +2893,260 @@ class Machine {
     if (method === "count") {
       return Array.isArray(receiver) ? receiver.length : String(receiver ?? "").length;
     }
+    if (method === "random") {
+      return this.callRandom(receiver, args);
+    }
     if (isStringMethod(method)) {
       return stringMethod(method, String(receiver ?? ""), args);
     }
     if (typeof receiver === "number" && isFormulaMath(method)) {
       return evaluateFormulaMath(method, receiver, args);
     }
-    if (!field && Array.isArray(receiver) && receiver.every((item) => typeof item === "number")) {
+    if (Array.isArray(receiver) && method === "filter") {
+      return this.filterArray(receiver, args);
+    }
+    if (Array.isArray(receiver) && method === "map") {
+      return this.mapArray(receiver, args);
+    }
+    if (method === "min" || method === "max" || method === "sum") {
+      return this.aggregateArray(method, receiver, args, field);
+    }
+    const registered = this.callRegisteredExtensionMethod(method, receiver, args);
+    if (registered.handled) {
+      return registered.value;
+    }
+    throw new RuntimeRefusal(`Unsupported script method: ${method}`);
+  }
+
+  /** Compute a reproducible deterministic random value bound to `this.state.seed`. */
+  private callRandom(receiver: unknown, args: readonly unknown[]): number {
+    const context = contextOf(receiver);
+    if (context === "chart") {
+      const key = args[0];
+      if (typeof key !== "string" && typeof key !== "number") {
+        throw new RuntimeRefusal("chart.random requires a string or numeric key");
+      }
+      const min = args.length >= 3 ? Number(args[1]) : 0;
+      const max = args.length >= 3 ? Number(args[2]) : args.length === 2 ? Number(args[1]) : 1;
+      return deterministicRandom(`${this.state.seed}:${String(key)}`, min, max);
+    }
+    if (typeof receiver === "string" || typeof receiver === "number") {
+      const min = args.length >= 2 ? Number(args[0]) : 0;
+      const max = args.length >= 2 ? Number(args[1]) : args.length === 1 ? Number(args[0]) : 1;
+      return deterministicRandom(`${this.state.seed}:${String(receiver)}`, min, max);
+    }
+    throw new RuntimeRefusal("random requires a numeric, string, or chart receiver");
+  }
+
+  /** Filter an entity/record array by `(field, value)` or `(field, operator, value)`. */
+  private filterArray(items: readonly unknown[], args: readonly unknown[]): unknown[] {
+    const fieldName = typeof args[0] === "string" ? args[0] : "";
+    if (!fieldName) {
+      throw new RuntimeRefusal("filter requires a field name");
+    }
+    const hasOperator = args.length >= 3;
+    const operator = hasOperator ? String(args[1]) : "equal";
+    const expected = hasOperator ? args[2] : args[1];
+    return items.filter((entry) => {
+      const actual = this.readElementField(entry, fieldName);
+      return this.matchesFilter(actual, operator, expected);
+    });
+  }
+
+  /** Collect raw root shader/effect entries, aligning `effects` reads with `META.effects`. */
+  private readChartEffectEntries(source: "effects" | "shaderEvents"): Record<string, unknown>[] {
+    const entries: Record<string, unknown>[] = [];
+    const rootList = this.state.chart[source];
+    if (Array.isArray(rootList)) {
+      for (const entry of rootList) {
+        if (isRecord(entry)) {
+          entries.push(entry);
+        }
+      }
+    }
+    if (source === "effects") {
+      const metaEffects = this.state.chart.META?.effects;
+      if (Array.isArray(metaEffects) && metaEffects !== rootList) {
+        for (const entry of metaEffects) {
+          if (isRecord(entry)) {
+            entries.push(entry);
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  /** Compare one element field against a filter predicate. */
+  private matchesFilter(actual: unknown, operator: string, expected: unknown): boolean {
+    const toComparableBeat = (value: unknown): Beat | null => {
+      if (isBeat(value)) {
+        return value;
+      }
+      const fromText = beatFromText(value);
+      if (fromText) {
+        return fromText;
+      }
+      if (typeof value === "number" && Number.isFinite(value)) {
+        return toBeat(value);
+      }
+      return null;
+    };
+    const involvesBeat = isBeat(actual) || isBeat(expected);
+    const compare = (): number | null => {
+      if (involvesBeat) {
+        const leftBeat = toComparableBeat(actual);
+        const rightBeat = toComparableBeat(expected);
+        if (!leftBeat || !rightBeat) {
+          return null;
+        }
+        return compareBeats(leftBeat, rightBeat);
+      }
+      const leftNum = Number(actual);
+      const rightNum = Number(expected);
+      if (!Number.isFinite(leftNum) || !Number.isFinite(rightNum)) {
+        return null;
+      }
+      return leftNum - rightNum;
+    };
+    switch (operator) {
+      case "==":
+      case "===":
+      case "equal": {
+        if (involvesBeat) {
+          const cmp = compare();
+          return cmp !== null && cmp === 0;
+        }
+        return actual === expected;
+      }
+      case "!=":
+      case "!==":
+      case "notEqual": {
+        if (involvesBeat) {
+          const cmp = compare();
+          return cmp === null || cmp !== 0;
+        }
+        return actual !== expected;
+      }
+      case "<":
+      case "less": {
+        const cmp = compare();
+        return cmp !== null && cmp < 0;
+      }
+      case "<=":
+      case "lessOrEqual": {
+        const cmp = compare();
+        return cmp !== null && cmp <= 0;
+      }
+      case ">":
+      case "greater": {
+        const cmp = compare();
+        return cmp !== null && cmp > 0;
+      }
+      case ">=":
+      case "greaterOrEqual": {
+        const cmp = compare();
+        return cmp !== null && cmp >= 0;
+      }
+      case "includes":
+      case "in":
+        return Array.isArray(expected)
+          ? expected.includes(actual)
+          : String(actual ?? "").includes(String(expected ?? ""));
+      default:
+        throw new RuntimeRefusal(`Unsupported filter operator: ${operator}`);
+    }
+  }
+
+  /** Project one field across every element of an entity or record array. */
+  private mapArray(items: readonly unknown[], args: readonly unknown[]): unknown[] {
+    const fieldName = typeof args[0] === "string" ? args[0] : "";
+    if (!fieldName) {
+      throw new RuntimeRefusal("map requires a field name");
+    }
+    return items.map((entry) => this.readElementField(entry, fieldName));
+  }
+
+  /** Read a field off an element that may be an entity UUID or a plain object record. */
+  private readElementField(entry: unknown, fieldName: string): unknown {
+    if (isUnsafePropertyKey(fieldName)) {
+      return undefined;
+    }
+    if (isChartObjectId(entry)) {
+      return this.state.index.readAnyField(entry, fieldName);
+    }
+    return isRecord(entry) && Object.hasOwn(entry, fieldName) ? entry[fieldName] : undefined;
+  }
+
+  /** Aggregate a numeric/beat array or a named field across an entity/record array. */
+  private aggregateArray(
+    method: string,
+    receiver: unknown,
+    args: readonly unknown[],
+    staticField: string | undefined,
+  ): unknown {
+    const field = staticField ?? (typeof args[0] === "string" && args[0] ? args[0] : undefined);
+    if (
+      !field &&
+      Array.isArray(receiver) &&
+      (receiver.every((item) => typeof item === "number") || receiver.every(isBeat))
+    ) {
       return aggregate(method, receiver);
     }
     if (!field) {
       throw new RuntimeRefusal(`Aggregation ${method} needs a field name`);
     }
-    const records = Array.isArray(receiver)
-      ? receiver.flatMap((entry) => {
-          if (isRecord(entry)) {
-            return [entry];
-          }
-          if (isChartObjectId(entry)) {
-            return this.recordsForId(entry);
-          }
-          return [];
-        })
+    const values = Array.isArray(receiver)
+      ? receiver.map((entry) => this.readElementField(entry, field))
       : [];
-    return aggregate(
-      method,
-      records.map((entry) => entry[field]),
-    );
+    return aggregate(method, values);
   }
 
-  /** Resolve an expression to the elements one loop iterates. */
-  private elementsOf(source: IrExpression, sourceType: Type): unknown[] {
+  /** Invoke an Extension-registered expression method when present on `expressionRegistry`. */
+  private callRegisteredExtensionMethod(
+    name: string,
+    receiver: unknown,
+    args: readonly unknown[],
+  ): { readonly handled: boolean; readonly value?: unknown } {
+    const registered = expressionRegistry.snapshot().methods.find((entry) => entry.name === name);
+    if (!registered) {
+      return { handled: false };
+    }
+    const resolvedReceiver = isChartObjectId(receiver)
+      ? (this.state.index.locateAny(receiver)?.record ?? receiver)
+      : Array.isArray(receiver)
+        ? receiver.map((item) =>
+            isChartObjectId(item) ? (this.state.index.locateAny(item)?.record ?? item) : item,
+          )
+        : receiver;
+    const result = registered.evaluate(
+      {
+        chart: this.state.chart,
+        signal: new AbortController().signal,
+        params: this.state.params,
+        selectedObjects: [],
+        selectedLines: [],
+        bindings: new Map(),
+        variables: new Map(),
+      },
+      resolvedReceiver,
+      args as never,
+    );
+    if (result instanceof Promise) {
+      throw new RuntimeRefusal(
+        `Extension method "${name}" must evaluate synchronously in programs`,
+      );
+    }
+    return { handled: true, value: result };
+  }
+
+  /** Resolve an expression to the elements one `forEach` loop iterates. */
+  private elementsOf(source: IrExpression, _sourceType: Type): unknown[] {
     const resolved = this.value(source);
     if (!Array.isArray(resolved)) {
       throw new RuntimeRefusal("For-each source did not produce an array");
     }
-    const object =
-      sourceType.kind === "array" && sourceType.element.kind === "object"
-        ? chartObjectNameOf(sourceType.element.name)
-        : undefined;
-    // Only an event array is routed across tracks; lines and notes keep the order
-    // the chart holds them in.
-    if (object !== "events") {
-      return [...resolved];
-    }
-    return elementsOfArray(this.state.chart, resolved, object, this.state.eventLayer);
+    return [...resolved];
   }
 
   /** Write one value into the locations a target addresses. */
@@ -873,16 +3162,62 @@ class Machine {
     this.assignMember(target, value);
   }
 
-  /** Write one array element or open-record field in place. */
+  /** Write one array element or open-record field, routing chart fields through transactions. */
   private assignIndex(target: Extract<IrTarget, { kind: "index" }>, value: unknown): void {
+    if (
+      target.receiver.kind === "member" &&
+      target.receiver.target.kind === "objectField" &&
+      !target.receiver.target.elementOf
+    ) {
+      const ownerValue = this.value(target.receiver.receiver);
+      const rawIndex = this.value(target.index);
+      if (isChartObjectId(ownerValue)) {
+        const object = target.receiver.target.object;
+        const field = target.receiver.target.hostKey;
+        const current = this.state.index.readField(object, ownerValue, field);
+        if (!Array.isArray(current)) {
+          throw new RuntimeRefusal(`Field ${field} is not an indexable array`);
+        }
+        const position = Number(rawIndex);
+        if (!Number.isInteger(position) || position < 0 || position >= current.length) {
+          throw new RuntimeRefusal(`Array index is outside the list: ${String(rawIndex)}`);
+        }
+        const next = current.map((item) =>
+          isRecord(item) ? { ...item } : Array.isArray(item) ? [...item] : item,
+        );
+        next[position] = value;
+        if (object === "lines") {
+          const patch: Record<string, unknown> = {};
+          this.applyLinePatchField(patch, field, next);
+          this.transaction({ lines: { update: [{ id: ownerValue, patch }] } }, false);
+          return;
+        }
+        const eventType =
+          object === "events" ? this.state.index.event(ownerValue)?.eventType : undefined;
+        const coerced = coerceField(object, field, current, next, eventType);
+        this.transaction(
+          { [object]: { update: [{ id: ownerValue, patch: { [field]: coerced } }] } },
+          false,
+        );
+        return;
+      }
+    }
     const receiver = this.value(target.receiver);
     const index = this.value(target.index);
-    if (Array.isArray(receiver) && Number.isInteger(Number(index))) {
-      receiver[Number(index)] = value;
+    if (Array.isArray(receiver)) {
+      const position = Number(index);
+      if (!Number.isInteger(position) || position < 0 || position >= receiver.length) {
+        throw new RuntimeRefusal(`Array index is outside the list: ${String(index)}`);
+      }
+      receiver[position] = value;
       return;
     }
     if (isRecord(receiver)) {
-      receiver[String(index)] = value;
+      const key = String(index);
+      if (isUnsafePropertyKey(key)) {
+        throw new RuntimeRefusal(`Unsafe property key "${key}" is not allowed`);
+      }
+      receiver[key] = value;
       return;
     }
     throw new RuntimeRefusal("Assignment index did not address an array element or record field");
@@ -892,41 +3227,49 @@ class Machine {
   private assignMember(target: Extract<IrTarget, { kind: "member" }>, value: unknown): void {
     const member = target.target;
     if (member.kind === "metadataField") {
-      // Metadata is a single record with typed fields, so a write replaces the one
-      // key it names through the same transaction the rest of the run uses.
-      this.transaction({ metadata: { [member.hostKey]: value } });
+      this.transaction({ metadata: { [member.hostKey]: value } }, false);
       return;
     }
     if (member.kind !== "objectField" && member.kind !== "openField") {
       throw new RuntimeRefusal("Assignment target is not a writable chart field");
     }
     const receivers = this.value(target.receiver);
-    const values = Array.isArray(receivers) ? receivers : [receivers];
+    const receiverWasArray = Array.isArray(receivers);
+    const values = receiverWasArray ? receivers : [receivers];
     const records = values.flatMap((entry) => {
       if (isRecord(entry)) {
         return [{ record: entry, id: isChartObjectId(entry.id) ? entry.id : undefined }];
       }
-      if (typeof entry === "string" && member.kind === "objectField") {
-        const id = entry as ChartObjectId;
-        const record = recordOfId(this.state.chart, member.object, id);
-        return record === undefined ? [] : [{ record, id }];
+      if (isChartObjectId(entry)) {
+        const record =
+          member.kind === "objectField"
+            ? this.state.index.record(member.object, entry)
+            : this.state.index.locateAny(entry)?.record;
+        return record === undefined ? [] : [{ record, id: entry }];
       }
       return [];
     });
-    const located: (LocatedRecord & { readonly field: string })[] = records.map(
-      ({ record, id }) => {
-        const object = member.kind === "objectField" ? member.object : this.objectOfRecord(record);
+    const located: (LocatedRecord & { readonly field: string; readonly eventType?: string })[] =
+      records.map(({ record, id }) => {
+        const object =
+          member.kind === "objectField"
+            ? member.object
+            : id
+              ? this.state.index.locateAny(id)?.object
+              : this.objectOfRecord(record);
         if (!object) {
           throw new RuntimeRefusal("Assignment target names no chart object");
         }
+        const eventType =
+          object === "events" && id ? this.state.index.event(id)?.eventType : undefined;
         return {
           object,
           record,
           field: member.kind === "objectField" ? member.hostKey : member.name,
           id,
+          eventType,
         };
-      },
-    );
+      });
     if (located.length === 0) {
       throw new RuntimeRefusal("Assignment target did not address any chart object");
     }
@@ -934,20 +3277,102 @@ class Machine {
       ChartObjectName,
       { id: ChartObjectId; patch: Record<string, unknown> }[]
     > = { lines: [], notes: [], events: [] };
-    for (const entry of located) {
-      const coerced =
-        entry.object === "lines"
-          ? value
-          : coerceField(entry.object, entry.field, entry.record[entry.field], value);
+    const noteMoves: TransactionNoteMove[] = [];
+    const eventMoves: TransactionEventMove[] = [];
+    let structural = false;
+    const isColorValue =
+      Array.isArray(value) &&
+      (value.length === 3 || value.length === 4) &&
+      value.every((channel) => typeof channel === "number" && Number.isFinite(channel)) &&
+      located.every(
+        (entry) =>
+          (entry.object === "notes" && entry.field === "color") ||
+          (entry.object === "events" &&
+            entry.eventType === "colorEvents" &&
+            (entry.field === "start" || entry.field === "end")),
+      );
+    const elementwise =
+      receiverWasArray &&
+      target.writeType.kind !== "array" &&
+      Array.isArray(value) &&
+      !isBeat(value) &&
+      !isColorValue &&
+      located.length > 0;
+    if (elementwise && (value as readonly unknown[]).length !== located.length) {
+      throw new RuntimeRefusal(
+        `Elementwise assignment length mismatch: expected ${located.length}, got ${(value as readonly unknown[]).length}`,
+      );
+    }
+    for (let position = 0; position < located.length; position += 1) {
+      const entry = located[position];
+      const itemValue = elementwise ? (value as readonly unknown[])[position] : value;
+      if (entry.object === "lines") {
+        const patch: Record<string, unknown> = {};
+        if (entry.field === "parentId" || entry.field === "father") {
+          structural = true;
+        }
+        this.applyLinePatchField(patch, entry.field, itemValue);
+        if (entry.id === undefined) {
+          Object.assign(entry.record, patch);
+          continue;
+        }
+        updates.lines.push({ id: entry.id, patch });
+        continue;
+      }
+      if (entry.object === "notes" && (entry.field === "lineId" || entry.field === "lineIndex")) {
+        if (entry.id === undefined) {
+          throw new RuntimeRefusal("Cannot move a note without a chart identity");
+        }
+        noteMoves.push(
+          entry.field === "lineId"
+            ? { id: entry.id, lineId: this.resolveLineTargetId(itemValue) }
+            : { id: entry.id, lineIndex: this.resolveLineIndexValue(itemValue) },
+        );
+        continue;
+      }
+      if (
+        entry.object === "events" &&
+        (entry.field === "lineId" ||
+          entry.field === "lineIndex" ||
+          entry.field === "eventType" ||
+          entry.field === "layer")
+      ) {
+        if (entry.id === undefined) {
+          throw new RuntimeRefusal("Cannot move an event without a chart identity");
+        }
+        if (entry.field === "lineId") {
+          eventMoves.push({ id: entry.id, lineId: this.resolveLineTargetId(itemValue) });
+        } else if (entry.field === "lineIndex") {
+          eventMoves.push({ id: entry.id, lineIndex: this.resolveLineIndexValue(itemValue) });
+        } else if (entry.field === "eventType") {
+          eventMoves.push({ id: entry.id, eventType: String(itemValue) });
+        } else {
+          eventMoves.push({ id: entry.id, layer: this.normalizeEventLayer(itemValue) });
+        }
+        continue;
+      }
+      const coerced = coerceField(
+        entry.object,
+        entry.field,
+        entry.record[entry.field],
+        itemValue,
+        entry.eventType,
+      );
       if (entry.id === undefined) {
         entry.record[entry.field] = coerced;
         continue;
       }
       updates[entry.object].push({ id: entry.id, patch: { [entry.field]: coerced } });
     }
+    if (noteMoves.length > 0) {
+      this.transaction({ notes: { move: noteMoves } }, true);
+    }
+    if (eventMoves.length > 0) {
+      this.transaction({ events: { move: eventMoves } }, true);
+    }
     for (const family of ["lines", "notes", "events"] as const) {
       if (updates[family].length > 0) {
-        this.transaction({ [family]: { update: updates[family] } });
+        this.transaction({ [family]: { update: updates[family] } }, structural);
       }
     }
     const [first] = located;
@@ -969,23 +3394,23 @@ class Machine {
   }
 
   /**
-   * Apply one transaction request to the detached chart, keeping the ids that survive.
-   *
-   * Returns the ids the request created, in the order the kernel reported them: a
-   * create statement needs the handle of the object it just made, and diffing the
-   * chart's identity set is the only way to learn an id the host assigned.
+   * Apply one transaction request to the detached chart and update the incremental
+   * entity index in O(affected) for pure patches or O(N) on structural edits.
    */
-  private transaction(request: ChartTransactionRequest): ChartObjectId[] {
+  private transaction(request: ChartTransactionRequest, structural: boolean): ChartObjectId[] {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
     if (!isChartTransactionRequest(request)) {
       throw new RuntimeRefusal("Script write is not a valid chart transaction");
     }
-    const before = collectChartObjectIds(this.state.chart);
+    const beforeIds = structural ? new Set(this.state.index.usedIds) : undefined;
     const chart = transactionChart(this.state.chart);
     const state: MutableTransactionState = {
       chart,
       issues: [],
       affected: [],
-      usedIds: collectChartObjectIds(chart),
+      usedIds: this.state.index.usedIds,
       relationTouched: new Set(),
       clonedLines: new Set(),
     };
@@ -993,19 +3418,27 @@ class Machine {
     if (state.issues.length > 0) {
       throw new RuntimeRefusal(issueReason(state.issues[0]), state.issues);
     }
-    normalizeChartObjectIds(chart);
-    assertChart(chart);
+    this.state.chart = chart;
+    this.state.mutated = true;
     for (const id of state.affected) {
       this.state.affectedObjectIds.add(id);
+      this.state.changedObjectIds.add(id);
     }
-    const existing = collectChartObjectIds(chart);
-    const created = state.affected.filter((id) => existing.has(id) && !before.has(id));
-    this.state.chart = chart;
-    this.state.changedObjectIds = new Set(state.affected.filter((id) => existing.has(id)));
-    this.state.currentObjectIds = new Set(
-      [...this.state.currentObjectIds].filter((id) => existing.has(id)),
-    );
-    return created;
+    if (structural) {
+      this.state.index.rebuild(chart);
+      const created = state.affected.filter(
+        (id) => this.state.index.hasId(id) && !(beforeIds?.has(id) ?? false),
+      );
+      for (const id of created) {
+        this.state.createdObjectIds.add(id);
+      }
+      this.state.currentObjectIds = new Set(
+        [...this.state.currentObjectIds].filter((id) => this.state.index.hasId(id)),
+      );
+      return created;
+    }
+    this.state.index.refreshUpdated(chart, state.affected);
+    return [];
   }
 }
 

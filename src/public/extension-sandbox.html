@@ -45,6 +45,23 @@
         const CELL_TIMEOUT_DEFAULT_MS = 10_000;
         const CELL_TIMEOUT_MAX_MS = 20_000;
         const CELL_LOG_LIMIT = 200;
+        const BINARY_CHUNK_THRESHOLD = 64 * 1024;
+        const BINARY_CHUNK_SIZE = 512 * 1024;
+        const LIBRARY_PROJECT_METHODS = [
+          "get",
+          "update",
+          "remove",
+          "duplicate",
+          "assets",
+          "asset",
+          "addAsset",
+          "removeAsset",
+          "revisions",
+          "revisionsAll",
+          "createRevision",
+          "revision",
+          "removeRevision",
+        ];
         // WebRTC, WebTransport, and media recording do not pass through
         // `connect-src`; capture entries would also expose host devices to
         // package code. The shield installs these before any package module
@@ -214,9 +231,14 @@
           return error instanceof Error ? error.message : String(error);
         }
 
-        /** Serializes an error for a cell result. */
+        /** Serializes an error for a cell result, preserving structured error codes. */
         function errorOf(error) {
+          const code =
+            error && typeof error === "object" && typeof error.code === "string" && error.code
+              ? error.code
+              : undefined;
           return {
+            ...(code ? { code } : {}),
             name: error instanceof Error ? error.name : "Error",
             message: messageOf(error),
             stack:
@@ -355,13 +377,33 @@
           }
         }
 
+        /** Encodes binary buffers without inflating large assets into JS number arrays. */
+        function encodeBytes(bytes) {
+          if (bytes.byteLength <= BINARY_CHUNK_THRESHOLD) {
+            return { __bytes: Array.from(bytes) };
+          }
+          const chunks = [];
+          for (let offset = 0; offset < bytes.byteLength; offset += BINARY_CHUNK_SIZE) {
+            chunks.push(
+              bytes.slice(offset, Math.min(bytes.byteLength, offset + BINARY_CHUNK_SIZE)),
+            );
+          }
+          return { __bytesChunks: chunks };
+        }
+
         /** Converts callbacks and byte arrays into bridge-safe values. */
         function encode(value) {
           if (typeof value === "function") {
             return { __callback: registerCallback(value) };
           }
           if (value instanceof Uint8Array) {
-            return { __bytes: Array.from(value) };
+            return encodeBytes(value);
+          }
+          if (value instanceof ArrayBuffer) {
+            return encodeBytes(new Uint8Array(value));
+          }
+          if (ArrayBuffer.isView(value)) {
+            return encodeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
           }
           if (Array.isArray(value)) {
             return value.map(encode);
@@ -374,6 +416,23 @@
             return encoded;
           }
           return value;
+        }
+
+        /** Reassembles chunked binary payloads into one contiguous Uint8Array. */
+        function decodeByteChunks(chunks) {
+          let total = 0;
+          const views = chunks.map((chunk) => {
+            const view = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            total += view.byteLength;
+            return view;
+          });
+          const combined = new Uint8Array(total);
+          let offset = 0;
+          for (const view of views) {
+            combined.set(view, offset);
+            offset += view.byteLength;
+          }
+          return combined;
         }
 
         /** Returns an idempotent disposer that releases one host handle. */
@@ -400,17 +459,38 @@
           });
         }
 
-        /** Restores byte arrays, value handles, and disposers from bridge values. */
+        /** Builds the asynchronous proxy for one host LibraryProjectHandle. */
+        function makeLibraryProjectHandle(bridgeId, id) {
+          const proxy = { id: typeof id === "string" ? id : "" };
+          for (const name of LIBRARY_PROJECT_METHODS) {
+            proxy[name] = (...args) => rpc("libraryProject.call", [bridgeId, name, args]);
+          }
+          return Object.freeze(proxy);
+        }
+
+        /** Restores byte arrays, handles, and disposers from bridge values. */
         function decode(value) {
+          if (value instanceof Uint8Array) {
+            return value;
+          }
           if (Array.isArray(value)) {
             return value.map(decode);
           }
           if (value && typeof value === "object") {
+            if (value.__bytes instanceof Uint8Array) {
+              return new Uint8Array(value.__bytes);
+            }
             if (Array.isArray(value.__bytes)) {
               return new Uint8Array(value.__bytes);
             }
+            if (Array.isArray(value.__bytesChunks)) {
+              return decodeByteChunks(value.__bytesChunks);
+            }
             if (typeof value.__valueHandle === "string") {
               return makeValueHandle(value.__valueHandle, value.id);
+            }
+            if (typeof value.__libraryProjectHandle === "string") {
+              return makeLibraryProjectHandle(value.__libraryProjectHandle, value.id);
             }
             if (typeof value.__disposer === "string") {
               return makeDisposer(value.__disposer);
@@ -490,10 +570,24 @@
           const read = makeApi(["chart", "read"]);
           const items = [];
           const limit = options.limit ?? 100;
+          const filterFields = {};
+          for (const key of [
+            "lineId",
+            "lineIndex",
+            "fromBeat",
+            "toBeat",
+            "eventType",
+            "layer",
+            "noteType",
+          ]) {
+            if (options[key] !== undefined) {
+              filterFields[key] = options[key];
+            }
+          }
           let cursor = null;
           for (;;) {
             const request = {
-              ...(cursor ? { cursor } : { offset: 0 }),
+              ...(cursor ? { cursor } : { offset: 0, ...filterFields }),
               limit,
               ...(options.chartFingerprint === undefined
                 ? {}
@@ -666,14 +760,22 @@
             select: (options) => rpc("ui.select", [options]),
             guide: (options) => rpc("ui.guide", [options]),
             progress(title, totalSteps) {
-              const registration = rpc("ui.progress", [title, totalSteps]);
+              const controller = new AbortController();
+              const cancelId = registerCallback(() => {
+                dropCallback(cancelId);
+                controller.abort();
+              });
+              const registration = rpc("ui.progress", [title, totalSteps, cancelId]);
+              void registration.catch(() => dropCallback(cancelId));
               return {
+                signal: controller.signal,
                 update(message, options) {
                   void registration
                     .then((id) => rpc("ui.progress.update", [id, message, options]))
                     .catch((error) => fail(error, "ui.progress.update"));
                 },
                 close() {
+                  dropCallback(cancelId);
                   void registration
                     .then((id) => rpc("ui.progress.close", [id]))
                     .catch((error) => fail(error, "ui.progress.close"));
@@ -1219,6 +1321,13 @@
 
         /** Maps worker callback markers onto iframe callbacks that post back to the worker. */
         function remapCellCallbacks(value) {
+          if (
+            value instanceof Uint8Array ||
+            value instanceof ArrayBuffer ||
+            ArrayBuffer.isView(value)
+          ) {
+            return value;
+          }
           if (Array.isArray(value)) {
             return value.map(remapCellCallbacks);
           }
@@ -1234,7 +1343,11 @@
               }
               return { __callback: hostId };
             }
-            if (Array.isArray(value.__bytes)) {
+            if (
+              ArrayBuffer.isView(value.__bytes) ||
+              Array.isArray(value.__bytes) ||
+              Array.isArray(value.__bytesChunks)
+            ) {
               return value;
             }
             const remapped = {};
@@ -1256,7 +1369,7 @@
               type: "cell-rpc-result",
               id,
               ok: false,
-              error: { message: messageOf(error) },
+              error: errorOf(error),
             });
           } catch {
             // A terminated worker has nobody left to answer.

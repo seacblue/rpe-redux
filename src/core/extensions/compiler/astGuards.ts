@@ -9,9 +9,28 @@
 
 import type { Expression, Statement } from "./ast.ts";
 
+/** Maximum allowed expression nesting depth before the guard rejects input. */
+export const MAX_EXPRESSION_DEPTH = 64;
+
+/** Maximum allowed statement nesting depth before the guard rejects input. */
+export const MAX_STATEMENT_DEPTH = 32;
+
+/** Property keys that must never be accessed or written via script fields or members. */
+const UNSAFE_PROPERTY_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/** Return whether a property key could traverse or pollute JavaScript prototypes. */
+export function isUnsafePropertyKey(key: string): boolean {
+  return UNSAFE_PROPERTY_KEYS.has(key);
+}
+
 /** The reason a value did not have a canonical shape. */
 export interface ShapeRejection {
-  readonly reason: "notAnObject" | "unknownKind" | "missingField" | "wrongFieldType";
+  readonly reason:
+    "notAnObject" | "unknownKind" | "missingField" | "wrongFieldType" | "depthExceeded";
   /** The dotted path to the offending value, relative to the guarded root. */
   readonly path: string;
   /** The offending value, for a message. */
@@ -47,9 +66,16 @@ export function checkProgramShape(value: unknown): ShapeResult {
 }
 
 /** Check a statement list at `base`. */
-export function checkStatements(value: readonly unknown[], base: string): ShapeResult {
+export function checkStatements(value: readonly unknown[], base: string, depth = 0): ShapeResult {
+  if (depth > MAX_STATEMENT_DEPTH) {
+    return reject(
+      "depthExceeded",
+      base,
+      `statement nesting exceeds maximum depth of ${MAX_STATEMENT_DEPTH}`,
+    );
+  }
   for (const [index, statement] of value.entries()) {
-    const result = checkStatement(statement, `${base}/${index}`);
+    const result = checkStatement(statement, `${base}/${index}`, depth);
     if (!result.ok) {
       return result;
     }
@@ -58,7 +84,14 @@ export function checkStatements(value: readonly unknown[], base: string): ShapeR
 }
 
 /** Check one statement. */
-export function checkStatement(value: unknown, path: string): ShapeResult {
+export function checkStatement(value: unknown, path: string, depth = 0): ShapeResult {
+  if (depth > MAX_STATEMENT_DEPTH) {
+    return reject(
+      "depthExceeded",
+      path,
+      `statement nesting exceeds maximum depth of ${MAX_STATEMENT_DEPTH}`,
+    );
+  }
   if (!isRecord(value)) {
     return reject("notAnObject", path, "a statement is an object");
   }
@@ -85,10 +118,10 @@ export function checkStatement(value: unknown, path: string): ShapeResult {
     case "if":
       return first(
         checkExpression(value.condition, `${path}/condition`),
-        checkStatements(asArray(value.then), `${path}/then`),
+        checkBody(value.then, `${path}/then`, depth + 1),
         value.otherwise === undefined
           ? OK
-          : checkStatements(asArray(value.otherwise), `${path}/otherwise`),
+          : checkBody(value.otherwise, `${path}/otherwise`, depth + 1),
       );
     case "forEach":
       if (typeof value.binding !== "string") {
@@ -96,12 +129,12 @@ export function checkStatement(value: unknown, path: string): ShapeResult {
       }
       return first(
         checkExpression(value.source, `${path}/source`),
-        checkStatements(asArray(value.body), `${path}/body`),
+        checkBody(value.body, `${path}/body`, depth + 1),
       );
     case "repeat":
       return first(
         checkExpression(value.count, `${path}/count`),
-        checkStatements(asArray(value.body), `${path}/body`),
+        checkBody(value.body, `${path}/body`, depth + 1),
       );
     case "for":
       if (typeof value.variable !== "string") {
@@ -111,12 +144,24 @@ export function checkStatement(value: unknown, path: string): ShapeResult {
         checkExpression(value.from, `${path}/from`),
         checkExpression(value.to, `${path}/to`),
         value.step === undefined ? OK : checkExpression(value.step, `${path}/step`),
-        checkStatements(asArray(value.body), `${path}/body`),
+        checkBody(value.body, `${path}/body`, depth + 1),
       );
     case "while":
+      if (
+        value.maxIterations !== undefined &&
+        (typeof value.maxIterations !== "number" ||
+          !Number.isInteger(value.maxIterations) ||
+          value.maxIterations <= 0)
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/maxIterations`,
+          "while maxIterations must be a positive integer",
+        );
+      }
       return first(
         checkExpression(value.condition, `${path}/condition`),
-        checkStatements(asArray(value.body), `${path}/body`),
+        checkBody(value.body, `${path}/body`, depth + 1),
       );
     case "create":
       if (value.object !== "lines" && value.object !== "notes" && value.object !== "events") {
@@ -151,6 +196,134 @@ export function checkStatement(value: unknown, path: string): ShapeResult {
         );
       }
       return checkExpression(value.id, `${path}/id`);
+    case "move":
+      if (value.object !== "notes" && value.object !== "events") {
+        return reject("wrongFieldType", `${path}/object`, "a move targets notes or events");
+      }
+      return first(
+        checkExpression(value.id, `${path}/id`),
+        value.lineId === undefined ? OK : checkExpression(value.lineId, `${path}/lineId`),
+        value.lineIndex === undefined ? OK : checkExpression(value.lineIndex, `${path}/lineIndex`),
+        value.eventType === undefined ? OK : checkExpression(value.eventType, `${path}/eventType`),
+        value.layer === undefined ? OK : checkExpression(value.layer, `${path}/layer`),
+        value.fields === undefined ? OK : checkFields(value.fields, `${path}/fields`),
+      );
+    case "clone":
+      if (value.object !== "notes" && value.object !== "events") {
+        return reject("wrongFieldType", `${path}/object`, "a clone targets notes or events");
+      }
+      if (value.as !== undefined && typeof value.as !== "string") {
+        return reject("wrongFieldType", `${path}/as`, "clone binding name must be a string");
+      }
+      return first(
+        checkExpression(value.id, `${path}/id`),
+        value.lineId === undefined ? OK : checkExpression(value.lineId, `${path}/lineId`),
+        value.lineIndex === undefined ? OK : checkExpression(value.lineIndex, `${path}/lineIndex`),
+        value.eventType === undefined ? OK : checkExpression(value.eventType, `${path}/eventType`),
+        value.layer === undefined ? OK : checkExpression(value.layer, `${path}/layer`),
+        value.fields === undefined ? OK : checkFields(value.fields, `${path}/fields`),
+      );
+    case "setSelection":
+      if (
+        value.mode !== "set" &&
+        value.mode !== "add" &&
+        value.mode !== "remove" &&
+        value.mode !== "clear"
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/mode`,
+          "setSelection mode must be set, add, remove, or clear",
+        );
+      }
+      if (
+        value.object !== undefined &&
+        value.object !== "lines" &&
+        value.object !== "notes" &&
+        value.object !== "events"
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/object`,
+          "setSelection object must be lines, notes, or events",
+        );
+      }
+      return value.target === undefined ? OK : checkExpression(value.target, `${path}/target`);
+    case "switchLine":
+      return checkExpression(value.target, `${path}/target`);
+    case "setBpm":
+      if (
+        value.action !== undefined &&
+        value.action !== "set" &&
+        value.action !== "add" &&
+        value.action !== "update" &&
+        value.action !== "remove"
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/action`,
+          "setBpm action must be set, add, update, or remove",
+        );
+      }
+      return first(
+        checkExpression(value.startTime, `${path}/startTime`),
+        value.bpm === undefined ? OK : checkExpression(value.bpm, `${path}/bpm`),
+      );
+    case "lineGroup":
+      if (
+        value.action !== "create" &&
+        value.action !== "assign" &&
+        value.action !== "createAndAssign"
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/action`,
+          "lineGroup action must be create, assign, or createAndAssign",
+        );
+      }
+      return first(
+        checkExpression(value.group, `${path}/group`),
+        value.lines === undefined ? OK : checkExpression(value.lines, `${path}/lines`),
+      );
+    case "marker":
+      if (value.action !== "create" && value.action !== "update" && value.action !== "delete") {
+        return reject(
+          "wrongFieldType",
+          `${path}/action`,
+          "marker action must be create, update, or delete",
+        );
+      }
+      if (value.as !== undefined && typeof value.as !== "string") {
+        return reject("wrongFieldType", `${path}/as`, "marker binding name must be a string");
+      }
+      return first(
+        value.id === undefined ? OK : checkExpression(value.id, `${path}/id`),
+        value.beat === undefined ? OK : checkExpression(value.beat, `${path}/beat`),
+        value.name === undefined ? OK : checkExpression(value.name, `${path}/name`),
+        value.color === undefined ? OK : checkExpression(value.color, `${path}/color`),
+      );
+    case "shaderEvent":
+    case "effect":
+      if (value.action !== "create" && value.action !== "update" && value.action !== "delete") {
+        return reject(
+          "wrongFieldType",
+          `${path}/action`,
+          `${value.op} action must be create, update, or delete`,
+        );
+      }
+      if (value.as !== undefined && typeof value.as !== "string") {
+        return reject("wrongFieldType", `${path}/as`, `${value.op} binding name must be a string`);
+      }
+      return first(
+        value.id === undefined ? OK : checkExpression(value.id, `${path}/id`),
+        value.shader === undefined ? OK : checkExpression(value.shader, `${path}/shader`),
+        value.line === undefined ? OK : checkExpression(value.line, `${path}/line`),
+        value.startTime === undefined ? OK : checkExpression(value.startTime, `${path}/startTime`),
+        value.endTime === undefined ? OK : checkExpression(value.endTime, `${path}/endTime`),
+        value.global === undefined ? OK : checkExpression(value.global, `${path}/global`),
+        value.order === undefined ? OK : checkExpression(value.order, `${path}/order`),
+        value.vars === undefined ? OK : checkFields(value.vars, `${path}/vars`),
+      );
     default:
       return reject("unknownKind", path, `the unknown statement op "${String(value.op)}"`);
   }
@@ -165,7 +338,14 @@ function checkFields(value: unknown, path: string): ShapeResult {
     if (!isRecord(entry) || typeof entry.field !== "string") {
       return reject("missingField", `${path}/${index}/field`, "a field entry needs its name");
     }
-    const result = checkExpression(entry.value, `${path}/${index}/value`);
+    if (isUnsafePropertyKey(entry.field)) {
+      return reject(
+        "wrongFieldType",
+        `${path}/${index}/field`,
+        `unsafe field name "${entry.field}" is not allowed`,
+      );
+    }
+    const result = checkExpression(entry.value, `${path}/${index}/value`, 0);
     if (!result.ok) {
       return result;
     }
@@ -173,9 +353,12 @@ function checkFields(value: unknown, path: string): ShapeResult {
   return OK;
 }
 
-/** A statement body is an array; anything else is a shape error, not an empty body. */
-function asArray(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value : [];
+/** A statement body must be an array; anything else is a shape error, not an empty body. */
+function checkBody(value: unknown, path: string, depth: number): ShapeResult {
+  if (!Array.isArray(value)) {
+    return reject("wrongFieldType", path, "a statement body must be a statement list");
+  }
+  return checkStatements(value, path, depth);
 }
 
 /** Check an assignment target, then its value. */
@@ -192,7 +375,14 @@ function first(...results: readonly ShapeResult[]): ShapeResult {
 }
 
 /** Check one expression. */
-export function checkExpression(value: unknown, path: string): ShapeResult {
+export function checkExpression(value: unknown, path: string, depth = 0): ShapeResult {
+  if (depth > MAX_EXPRESSION_DEPTH) {
+    return reject(
+      "depthExceeded",
+      path,
+      `expression nesting exceeds maximum depth of ${MAX_EXPRESSION_DEPTH}`,
+    );
+  }
   if (!isRecord(value)) {
     return reject("notAnObject", path, "an expression is an object");
   }
@@ -219,6 +409,8 @@ export function checkExpression(value: unknown, path: string): ShapeResult {
       return "range" in value
         ? OK
         : reject("missingField", `${path}/range`, "a literal needs a range");
+    case "target":
+      return checkTargetExpression(value, path);
     case "parameter":
       return typeof value.name === "string"
         ? OK
@@ -228,34 +420,42 @@ export function checkExpression(value: unknown, path: string): ShapeResult {
         ? OK
         : reject("missingField", `${path}/name`, "an identifier needs a name");
     case "member":
-      return typeof value.name === "string"
-        ? checkExpression(value.receiver, `${path}/receiver`)
-        : reject("missingField", `${path}/name`, "a member needs a name");
+      if (typeof value.name !== "string") {
+        return reject("missingField", `${path}/name`, "a member needs a name");
+      }
+      if (isUnsafePropertyKey(value.name)) {
+        return reject(
+          "wrongFieldType",
+          `${path}/name`,
+          `unsafe member name "${value.name}" is not allowed`,
+        );
+      }
+      return checkExpression(value.receiver, `${path}/receiver`, depth + 1);
     case "index":
       return first(
-        checkExpression(value.receiver, `${path}/receiver`),
-        checkExpression(value.index, `${path}/index`),
+        checkExpression(value.receiver, `${path}/receiver`, depth + 1),
+        checkExpression(value.index, `${path}/index`, depth + 1),
       );
     case "binary":
       return first(
-        checkExpression(value.left, `${path}/left`),
-        checkExpression(value.right, `${path}/right`),
+        checkExpression(value.left, `${path}/left`, depth + 1),
+        checkExpression(value.right, `${path}/right`, depth + 1),
       );
     case "unary":
-      return checkExpression(value.operand, `${path}/operand`);
+      return checkExpression(value.operand, `${path}/operand`, depth + 1);
     case "method":
       if (!Array.isArray(value.args)) {
         return reject("missingField", `${path}/args`, "a method call needs an argument list");
       }
       return first(
-        checkExpression(value.receiver, `${path}/receiver`),
-        checkExpressions(value.args, `${path}/args`),
+        checkExpression(value.receiver, `${path}/receiver`, depth + 1),
+        checkExpressions(value.args, `${path}/args`, depth + 1),
       );
     case "conditional":
       return first(
-        checkExpression(value.condition, `${path}/condition`),
-        checkExpression(value.whenTrue, `${path}/whenTrue`),
-        checkExpression(value.whenFalse, `${path}/whenFalse`),
+        checkExpression(value.condition, `${path}/condition`, depth + 1),
+        checkExpression(value.whenTrue, `${path}/whenTrue`, depth + 1),
+        checkExpression(value.whenFalse, `${path}/whenFalse`, depth + 1),
       );
     default:
       return reject("unknownKind", path, `the unknown expression kind "${String(value.kind)}"`);
@@ -263,8 +463,70 @@ export function checkExpression(value: unknown, path: string): ShapeResult {
 }
 
 /** Check a list of expressions. */
-export function checkExpressions(value: readonly unknown[], base: string): ShapeResult {
-  return first(...value.map((item, index) => checkExpression(item, `${base}/${index}`)));
+export function checkExpressions(value: readonly unknown[], base: string, depth = 0): ShapeResult {
+  for (const [index, item] of value.entries()) {
+    const result = checkExpression(item, `${base}/${index}`, depth);
+    if (!result.ok) {
+      return result;
+    }
+  }
+  return OK;
+}
+
+/** Check a semantic entity target expression. */
+function checkTargetExpression(value: Record<string, unknown>, path: string): ShapeResult {
+  const entity = value.entity;
+  if (entity !== "line" && entity !== "note" && entity !== "event") {
+    return reject("wrongFieldType", `${path}/entity`, "a target must name line, note, or event");
+  }
+  if (!isRecord(value.target) || typeof value.target.mode !== "string") {
+    return reject("missingField", `${path}/target`, "a target needs a semantic reference");
+  }
+  const ref = value.target;
+  switch (ref.mode) {
+    case "binding":
+    case "param":
+    case "lineByName":
+      if (typeof ref.name !== "string" || !ref.name.trim()) {
+        return reject("missingField", `${path}/target/name`, `target ${ref.mode} needs a name`);
+      }
+      break;
+    case "lineByIndex":
+      if (typeof ref.index !== "number" || !Number.isInteger(ref.index) || ref.index < 0) {
+        return reject(
+          "wrongFieldType",
+          `${path}/target/index`,
+          "lineByIndex requires a non-negative integer index",
+        );
+      }
+      break;
+    case "selection":
+      if (ref.entity !== "line" && ref.entity !== "note" && ref.entity !== "event") {
+        return reject(
+          "wrongFieldType",
+          `${path}/target/entity`,
+          "selection target must name line, note, or event",
+        );
+      }
+      if (
+        ref.index !== undefined &&
+        (typeof ref.index !== "number" || !Number.isInteger(ref.index) || ref.index < 0)
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/target/index`,
+          "selection target index must be a non-negative integer",
+        );
+      }
+      break;
+    default:
+      return reject(
+        "unknownKind",
+        `${path}/target/mode`,
+        `the unknown semantic target mode "${String(ref.mode)}"`,
+      );
+  }
+  return "range" in value ? OK : reject("missingField", `${path}/range`, "a target needs a range");
 }
 
 /** Build one rejection. */

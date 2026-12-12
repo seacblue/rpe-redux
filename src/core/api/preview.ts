@@ -6,6 +6,7 @@
  * an extra render. Every throttle window ends with the latest frame, and all
  * returned values are deeply frozen plain data.
  */
+import type { Chart } from "../global/chart/chart.ts";
 import { getPreviewApi, onPreviewApiChange } from "../edit/preview/api.ts";
 import type {
   PreviewApiHost,
@@ -19,6 +20,12 @@ import {
   type PreviewFrameImage,
   type PreviewFrameRequest,
 } from "../edit/preview/frame.ts";
+import {
+  frozenPreviewFrameDataResult,
+  normalizePreviewFrameDataRequest,
+  type PreviewFrameDataRequest,
+  type PreviewFrameDataResult,
+} from "../edit/preview/frameData.ts";
 import { type ApiAvailability, type ApiResult } from "./contract.ts";
 import {
   apiCallAsync,
@@ -334,6 +341,76 @@ export const preview = Object.freeze({
   },
 
   /**
+   * Sample structured judge-line, note, timing, and active-event frame data
+   * headlessly at one timestamp or across a sampled range.
+   *
+   * Supports single-point (`seconds` or `beat`) and range
+   * (`fromSeconds`/`toSeconds` or `fromBeat`/`toBeat`) queries with optional
+   * `previewId` for uncommitted transaction previews. Never changes the live
+   * preview or playback position.
+   */
+  async frameData(request: PreviewFrameDataRequest): Promise<ApiResult<PreviewFrameDataResult>> {
+    const api = getPreviewApi();
+    if (!api || typeof api.frameData !== "function") {
+      return unavailable();
+    }
+    let spec;
+    try {
+      spec = normalizePreviewFrameDataRequest(request);
+    } catch (error) {
+      return errorResult(error);
+    }
+    const result = await apiCallAsync(() => api.frameData(spec));
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, value: frozenPreviewFrameDataResult(result.value) };
+  },
+
+  /**
+   * Render one frame of a caller-supplied detached chart into an encoded image.
+   *
+   * Select the frame with exactly one of `seconds` or `beat`. The renderer
+   * samples the supplied chart offscreen using its own tempo map and never
+   * changes the live preview, active document, or playback position.
+   */
+  async frameForChart(
+    chart: Chart,
+    request: PreviewFrameRequest,
+  ): Promise<ApiResult<PreviewFrameImage>> {
+    const api = getPreviewApi();
+    if (!api) {
+      return unavailable();
+    }
+    const render = api.frameForChart;
+    if (typeof render !== "function") {
+      return unavailableResult("Detached chart preview rendering is unavailable");
+    }
+    if (
+      !chart ||
+      typeof chart !== "object" ||
+      Array.isArray(chart) ||
+      !Array.isArray(chart.BPMList) ||
+      !Array.isArray(chart.judgeLineList) ||
+      (chart.META !== undefined &&
+        (chart.META === null || typeof chart.META !== "object" || Array.isArray(chart.META)))
+    ) {
+      return errorResult(new RangeError("Detached chart must be a valid chart object"));
+    }
+    let spec;
+    try {
+      spec = normalizePreviewFrameRequest(request);
+    } catch (error) {
+      return errorResult(error);
+    }
+    const result = await apiCallAsync(() => render.call(api, chart, spec));
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, value: frozenPreviewFrameImage(result.value) };
+  },
+
+  /**
    * Listen for painted preview frames at a throttled rate.
    *
    * The listener receives null when the document is cleared or the preview is
@@ -397,3 +474,18 @@ export type {
   PreviewFrameRequest,
   PreviewFrameSpec,
 } from "../edit/preview/frame.ts";
+export type {
+  PreviewFrameDataEvent,
+  PreviewFrameDataEventLayer,
+  PreviewFrameDataEventValue,
+  PreviewFrameDataFrame,
+  PreviewFrameDataInclude,
+  PreviewFrameDataLine,
+  PreviewFrameDataNote,
+  PreviewFrameDataPoint,
+  PreviewFrameDataRequest,
+  PreviewFrameDataResult,
+  PreviewFrameDataSampling,
+  PreviewFrameDataSpec,
+  PreviewFrameDataViewport,
+} from "../edit/preview/frameData.ts";

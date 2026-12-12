@@ -25,6 +25,9 @@ func (a *API) handleClassifyIntake(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "loopback_required", "drop classification is only available on loopback")
 		return
 	}
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req intakeRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)

@@ -30,28 +30,76 @@ export default {
   "settings.restartRequired": "Takes effect after restarting the application",
   "settings.field.code-execution-enabled.label": "Allow AI code cells",
   "settings.field.code-execution-enabled.description":
-    "Allow sandboxed JavaScript cells to edit this chart and the assets of its library project; they cannot read or change other library projects, or save or delete documents.",
+    "Allow sandboxed JavaScript cells to read or edit this chart under the selected access tier; they cannot read or change other library projects, or save or delete documents.",
+  "settings.field.code-cell-access-mode.label": "AI access mode",
+  "settings.field.code-cell-access-mode.description":
+    "Sets the highest permission tier available to AI code cells; switching to Off cancels any active cell immediately.",
+  "settings.option.code-cell-access-mode.off": "Off",
+  "settings.option.code-cell-access-mode.read": "Read only",
+  "settings.option.code-cell-access-mode.write": "Read and write",
+  "settings.field.code-cell-allow-line-deletion.label": "Allow AI to delete judge lines",
+  "settings.field.code-cell-allow-line-deletion.description":
+    "Allow AI transactions to remove judge lines via lines.delete; when off, line deletions are rejected.",
+  "settings.field.code-cell-allow-asset-mutation.label": "Allow AI to modify project assets",
+  "settings.field.code-cell-allow-asset-mutation.description":
+    "Allow AI cells to add or remove assets such as textures and audio files on the current library project.",
   "settings.codeCell.enableWarning.title": "Allow code cells",
   "settings.codeCell.enableWarning.description":
-    "Code cells run sandboxed JavaScript that can edit this chart and the assets of its library project, but cannot read or change other library projects, access the network or host DOM, or save or delete documents. Enable only if you trust the code.",
+    "Code cells run sandboxed JavaScript that can read or edit this chart under your selected access mode, but cannot read or change other library projects, access the network or host DOM, or save or delete documents. Enable only if you trust the code.",
   "settings.codeCell.enableWarning.confirm": "Allow code cells",
   "settings.field.code-cell-access.label": "AI access details",
+  "settings.codeCell.onboarding.title": "Connect an external AI Agent",
+  "settings.codeCell.onboarding.description":
+    "This local bridge is meant for external AI Agents (Claude Code, Codex, Cursor, Antigravity, etc.), not web pages to open in a browser. Configure it in your Agent so it can inspect and edit the currently open chart under your permission limits.",
+  "settings.codeCell.onboarding.step1.title": "Keep RPE Redux running and open a chart",
+  "settings.codeCell.onboarding.step1.detail":
+    "Enable “Allow AI code cells” above, choose your access mode, and open the chart you want the Agent to edit.",
+  "settings.codeCell.onboarding.step2.title": "Paste the MCP config into your AI Agent",
+  "settings.codeCell.onboarding.step2.detail":
+    "Click “Copy MCP config (JSON)” below and paste it into your Agent’s MCP configuration file.",
+  "settings.codeCell.onboarding.step3.title": "Send the full prompt to your Agent",
+  "settings.codeCell.onboarding.step3.detail":
+    "Click “Copy full prompt for Agent” and paste it into the conversation so the Agent knows the tools, limits, and safe edit workflow.",
+  "settings.codeCell.copyMcpConfig": "Copy MCP config (JSON)",
+  "settings.codeCell.copyMcpConfigSuccess": "MCP config copied",
+  "settings.codeCell.copyMcpConfigFailed": "Could not copy the MCP config",
+  "settings.codeCell.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
+  "settings.codeCell.stdioNote":
+    "For stdio-only MCP clients, launch redux-service --mcp-stdio (discovers the active port via runtime-endpoints.json).",
+  "settings.codeCell.advancedEndpoints.title": "Advanced / Manual endpoints",
+  "settings.codeCell.advancedEndpoints.count": "{count} local URLs",
+  "settings.codeCell.advancedEndpoints.description":
+    "Only needed for scripts, curl, or clients without MCP JSON import. Do not open these URLs in a web browser.",
   "settings.codeCell.cellGuide": "Code-cell guide",
   "settings.codeCell.cellRun": "Code-cell run",
-  "settings.codeCell.nothingEnabled": "Enable AI code cells to expose an endpoint.",
-  "settings.codeCell.copyPrompt": "Copy AI prompt",
+  "settings.codeCell.cellFrame": "Preview frame",
+  "settings.codeCell.cellFrameData": "Preview frame data",
+  "settings.codeCell.mcpEndpoint": "MCP endpoint (Streamable HTTP)",
+  "settings.codeCell.copyEndpoint": "Copy {label}",
+  "settings.codeCell.copyEndpointSuccess": "Copied {label}",
+  "settings.codeCell.copyEndpointFailed": "Could not copy {label}",
+  "settings.codeCell.editingPermissionsSummary":
+    "AI write access enabled for {enabled} / {total} advanced editing fields",
+  "settings.codeCell.openEditingPermissions": "Manage advanced editing AI permissions",
+  "settings.codeCell.nothingEnabled":
+    "Enable “Allow AI code cells” above to expose the local Agent bridge and one-click setup.",
+  "settings.codeCell.copyPrompt": "Copy full prompt for Agent",
   "settings.codeCell.copyPromptSuccess": "Prompt copied",
   "settings.codeCell.copyPromptFailed": "Could not copy the prompt",
-  "settings.codeCell.promptEdit": "Adjust prompt",
+  "settings.codeCell.promptEdit": "Customize prompt",
   "settings.codeCell.promptTitle": "AI prompt",
+  "settings.codeCell.promptCopyDraft": "Copy draft",
+  "settings.codeCell.promptReset": "Restore default",
+  "settings.codeCell.promptSaved": "Custom AI prompt saved",
+  "settings.codeCell.promptResetSuccess": "Restored the default AI prompt",
   "settings.codeCell.aiPrompt":
-    "You are helping edit a chart in RPE Redux through the local code-cell API.\n" +
-    "1. Read the guide at {guide}; it contains the read/write SDK, chart field names, and the transaction grammar available to this installation.\n" +
-    '2. Run a cell with POST {run}, header "Content-Type: application/json", body {"source":"..."}. Inspect ok; for a transaction inspect value.status and value.issues.\n' +
-    "3. Read the chart first with redux.document.state() and redux.chart.snapshot(); check BPMList and META.offset. Use redux.document.state().fingerprint as the revision you are editing, and pass it as expected.chartFingerprint in the run body when a stale write must fail before it starts.\n" +
-    "4. To edit, call redux.transaction.apply(request) inside the cell. It can replace timing.bpmList, patch metadata, insert judge lines, and insert/update/delete notes and events; it cannot delete judge lines or create/open/save/close/delete the document. Notes and events use beat triples, not seconds.\n" +
-    "5. To manage assets, use the redux.library.current handle for the open document's library project, then call its addAsset / removeAsset methods. Other library projects are not readable or writable. Ask the user to save the document before asset commits, and update metadata or line Texture references in a transaction when an asset changes. Project deletion is not available.\n" +
-    "6. Inspect the returned status and issues, re-read the changed objects, then summarize what changed. A conflict means the chart changed: re-read and rebuild the request instead of retrying the stale one.",
+    "You are helping edit a chart in RPE Redux through the local code-cell API / MCP.\n" +
+    "1. Read the guide at {guide} (or connect via MCP at {mcp}); it contains the SDK, chart field names, active permission flags, and transaction grammar available to this installation.\n" +
+    '2. Run a cell with POST {run}, header "Content-Type: application/json", body {"source":"..."}. To inspect rendered frames, call POST {frame} (image) or POST {frameData} (structured frame data), or call redux.preview.frame(...) inside a cell. Inspect ok; for a transaction inspect value.status and value.issues.\n' +
+    "3. Read the chart first with redux.document.state(), redux.chart.snapshot(), and read-only redux.playback.state(); check BPMList and META.offset. Use redux.document.state().fingerprint as the revision you are editing, and pass it as expected.chartFingerprint in the run body when a stale write must fail before it starts.\n" +
+    "4. To edit, call redux.transaction.apply(request) inside the cell (or validate first with preview()). It can replace timing.bpmList, patch metadata, manage judge lines and line groups, and insert/update/delete notes and events; judge-line deletion (lines.delete) is gated by the 'Allow AI to delete judge lines' switch, and advanced field writes follow the Advanced Editing AI permissions. Creating, opening, saving, closing, or deleting documents is not available. Notes and events use beat triples, not seconds.\n" +
+    "5. To manage assets, enable 'Allow AI to modify project assets', then use redux.library.current to call addAsset / removeAsset on the open document's library project. Other library projects are not readable or writable. Update metadata or line Texture references in a transaction when an asset changes. Project deletion is not available.\n" +
+    "6. Inspect the returned status, diff, and issues, re-read the changed objects, then summarize what changed. A conflict or stale_read means the chart changed: re-read and rebuild the request instead of retrying the stale one.",
   "settings.codeCell.desktopOnly":
     "AI-assisted development is available in the desktop application.",
   "settings.startup.reportTitle": "RPE Redux — startup failure",
@@ -122,7 +170,7 @@ export default {
   "settings.field.editing-line-anchor-enabled.label": "Anchor",
   "settings.editingAccess.aiUse": "AI access",
   "settings.editingAccess.visible": "Shown",
-  "settings.editingAccess.aiUseCheckbox": "Allow AI to read and write: {field}",
+  "settings.editingAccess.aiUseCheckbox": "Allow AI to write: {field}",
   "settings.editingAccess.visibleCheckbox": "Show and allow editing: {field}",
 
   "settings.group.background": "Background",
@@ -200,6 +248,9 @@ export default {
     "The Extension conflicts with enabled Extension: {value}.",
   "settings.extensions.error.dependentEnabled":
     "An enabled Extension depends on this Extension: {value}.",
+  "settings.extensions.error.builtinProtected":
+    "Built-in Extensions are read-only and stay enabled.",
+  "settings.extensions.error.recentFailures": "Recent failures",
   "settings.extensions.installed.title": "Extensions",
   "settings.extensions.install.github": "Install from GitHub",
   "settings.extensions.install.extensionsDisabledHint":
@@ -315,9 +366,18 @@ export default {
     "the previous Extension startup did not finish, so all Extensions were disabled",
   "settings.extensions.safeMode.unknown": "all Extension code was disabled",
   "settings.extensions.action.enable": "Enable",
+  "settings.extensions.action.retry": "Retry",
+  "settings.extensions.action.reviewChanges": "Review changes",
+  "settings.extensions.action.acceptAndEnable": "Accept and enable",
+  "settings.extensions.action.exitSafeMode": "Exit safe mode and reload",
   "settings.extensions.action.disable": "Disable",
   "settings.extensions.action.reload": "Reload",
   "settings.extensions.action.remove": "Remove",
+  "settings.extensions.dialog.confirmTitle": "{name} (Extension)",
+  "settings.extensions.recovery.disabledCount":
+    "Emergency recovery disabled {count} third-party Extension(s); built-in tools remain active.",
+  "settings.extensions.recovery.noneActive":
+    "Emergency recovery checked running Extensions; no third-party Extensions were active.",
   "settings.extensions.remove.title": "Remove Extension?",
   "settings.extensions.remove.description":
     "Remove {name} from the loaded Extensions? The package files stay on disk; the Extension reappears if its manifest changes or you install it again.",

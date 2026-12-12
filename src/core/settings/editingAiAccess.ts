@@ -18,9 +18,9 @@ import {
   readPreference,
   writePreference,
 } from "../state/preferences.ts";
+import { CODE_EXECUTION_KEY } from "../codecell/enabled.ts";
 import { isRecord } from "../utils/guards.ts";
 
-const CODE_EXECUTION_KEY = "code-execution-enabled";
 /** Marks that the first code-cell enable copied human values to AI values. */
 export const AI_EDITING_INITIALIZED_KEY = "editing-ai-access-initialized";
 
@@ -95,6 +95,18 @@ export function aiEditingFeatureStates(): AiEditingFeatureStates {
     states[feature] = effectiveAiFeature(settings, feature);
   }
   return Object.freeze(states);
+}
+
+/** Count how many optional editing features currently allow AI writes. */
+export function aiEditingFeatureEnabledCount(): number {
+  const states = aiEditingFeatureStates();
+  let count = 0;
+  for (const feature of EDITING_FEATURES) {
+    if (states[feature]) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 let installed = false;

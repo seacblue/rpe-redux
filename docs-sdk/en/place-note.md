@@ -42,14 +42,19 @@ if (!firstLine) {
 
 Useful reads:
 
-| Call                      | Returns                                                 |
-| ------------------------- | ------------------------------------------------------- |
-| `chart.state()`           | Current chart fingerprint and generation.               |
-| `chart.readAll("lines")`  | Every judge line, with notes and event layers.          |
-| `chart.readAll("notes")`  | Every note ref with its owning line id and index.       |
-| `chart.readAll("events")` | Every event ref with its line, track, layer, and index. |
-| `chart.note(id)`          | One note ref by id.                                     |
-| `selection.state()`       | Selected note and event refs.                           |
+| Call | Returns |
+| --- | --- |
+| `chart.state()` | Current chart fingerprint and generation. |
+| `chart.range()` | Authored beat/second bounds plus `audioDuration` when audio is loaded. |
+| `chart.lineSummaries()` | Lightweight per-line metadata and counts without cloning every note and event. |
+| `chart.lineGroups()` | Judge-line folders as `{ index, name, lineIndices }`. |
+| `chart.readAll("timing")` | Complete ordered tempo map (`BpmEntry[]`). |
+| `chart.readAll("lines")` | Every judge line, with notes and event layers. |
+| `chart.readAll("notes", filter?)` | Note refs (optionally filtered by `lineId`, `lineIndex`, `fromBeat`, `toBeat`, `noteType`). |
+| `chart.readAll("events", filter?)` | Event refs (optionally filtered by `lineId`, `lineIndex`, `fromBeat`, `toBeat`, `eventType`, `layer`). |
+| `chart.note(id)` | One note ref by id. |
+| `chart.beats.{add,addFraction,subtract}` | Exact arithmetic on reduced beat triples. |
+| `selection.state()` | Selected note and event refs. |
 
 ## Add a note
 
@@ -114,6 +119,7 @@ export default {
 
 ```js
 {
+  expectedGeneration: 3, // optional optimistic revision guard
   label: "Undo label shown to the user",
 
   metadata: { name: "Song", charter: "Me", offset: 0 },
@@ -124,7 +130,13 @@ export default {
 
   lines: {
     insert: [{ line: { Name: "Main" } }],
-    update: [{ id: "<line-id>", patch: { Name: "Renamed" } }]
+    update: [{ id: "<line-id>", patch: { Name: "Renamed" } }],
+    delete: ["<removable-line-id>"]
+  },
+
+  lineGroups: {
+    create: [{ name: "FX" }],
+    assign: [{ group: "FX", lineIds: ["<line-id>"] }]
   },
 
   notes: {
@@ -140,6 +152,7 @@ export default {
     insert: [{
       lineIndex: 0,
       eventType: "moveXEvents",
+      layer: 0,
       event: { startTime: [0, 0, 1], endTime: [1, 0, 1], start: 0, end: 200, easingType: 1 }
     }],
     update: [{ id: "<event-id>", patch: { end: 300 } }],
@@ -150,21 +163,29 @@ export default {
 
 | Group | Can change |
 | --- | --- |
+| `expectedGeneration` | Reject the write with `stale_read` when the chart generation has changed. |
 | `metadata` | Chart metadata fields such as `name`, `song`, `composer`, `charter`, `level`, `offset`. |
 | `timing` | Replace the complete tempo map through `bpmList`. |
 | `lines.insert` | Append a judge line; the host assigns its id and default event layer. |
 | `lines.update` | Patch editable line fields by id. |
+| `lines.delete` | Delete judge lines by id (at least one line must remain). |
+| `lineGroups` | Create named line folders (`create`) and assign lines by id or index (`assign`). |
 | `notes.insert` | Insert notes on an existing line by `lineIndex` or `lineId`. |
 | `notes.update` / `notes.delete` | Update or delete notes by id. |
-| `events.insert` | Insert events on an existing line by track and layer. |
+| `events.insert` | Insert events on an existing line by track and layer (base layers `0..3`, or `"extended"`). |
 | `events.update` / `events.delete` | Update or delete events by id. |
+| `shaderEvents` / `effects` | Insert, update, or delete root-level chart shader events and effects. |
+| `blockAreas` | Insert, update, or delete noise block areas (`blockAreaList`). |
+| `markers` | Insert, update, or delete timeline markers (`beat`, `name`, optional `color`). |
+| `curveNotes` | Generate and insert curved note runs onto a target line. |
+| `workspaceShaders` | Register, enable, disable, or unregister workspace shader passes. |
 
 Limits that matter:
 
 - `timing.bpmList` replaces the whole tempo map and must contain at least one entry.
-- `lines` has no delete operation.
-- A new line inserted in the same request is addressed by `lineIndex` equal to the old line count plus its insert position.
-- Events support the base tracks (`moveXEvents`, `moveYEvents`, `rotateEvents`, `alphaEvents`, `speedEvents`) and the extended tracks (`scaleXEvents`, `scaleYEvents`, `colorEvents`, `paintEvents`, `textEvents`, `inclineEvents`, `gifEvents`).
+- `lines.delete` removes line-owned notes and events, re-parents child lines to the root, remaps shader line references, and requires at least one line to remain. Deletion runs before `insert` and `update`, so any `lineIndex` in the same request uses the post-delete order.
+- A new line inserted in the same request is addressed by `lineIndex` equal to the post-delete line count plus its insert position.
+- Events support the base tracks (`moveXEvents`, `moveYEvents`, `rotateEvents`, `alphaEvents`, `speedEvents`) on base layers `0..3`, and the extended tracks (`scaleXEvents`, `scaleYEvents`, `colorEvents`, `paintEvents`, `textEvents`, `inclineEvents`, `gifEvents`) on `layer: "extended"`.
 
 ## Update selected notes
 
@@ -236,7 +257,7 @@ if (preview.value.status !== "previewed" || !preview.value.previewId) {
 const applied = await api.transaction.apply(preview.value.previewId);
 ```
 
-`preview` status: `previewed`, `unchanged`, `rejected`, `unavailable`.
+`preview` status: `previewed`, `unchanged`, `rejected`, `unavailable`. Both `previewed` and `unchanged` return a non-null `previewId` plus a structured `diff` summary (`TransactionDiffSummary`); `rejected` and `unavailable` return `previewId: null`.
 
 `apply` status:
 

@@ -33,7 +33,18 @@ use JSON, and failures use `{ "error": { "code", "message" } }`. The main route
 groups are:
 
 - `/api/health`, `/api/instances/*`, and `/api/occupancy/*` for service and
-  editor leases.
+  editor leases. `/api/health` includes `aiPort` alongside `collabPort` and `db`.
+- Loopback requests enforce a loopback `Host` header allowlist (`localhost`,
+  `127.0.0.1`, `[::1]`) to block DNS rebinding.
+- Mutating and privileged routes on the main port (`POST`/`PATCH`/`DELETE`
+  projects, project duplication, `commit` / streamed commit, asset staging,
+  revision and snapshot creation/deletion/restore, library backup
+  snapshots/restore/compact, document occupancy acquire/clear, instance lock
+  clear, intake classification, `POST /api/maintenance/checkpoint`,
+  `POST /api/shutdown`, and `PUT /api/preferences`) require the per-process
+  internal write token from `preferences-endpoint.json` via
+  `X-Redux-Preference-Token` or `Authorization: Bearer` (query-string tokens are
+  rejected; local development origins remain allowed only when `--dev` is set).
 - `/api/intake/classify` for the bounded drop inspection that tells the frontend
   whether a local path is an RPE/PEC/official chart, an Extension package, or a
   Phira note-skin package.
@@ -69,15 +80,34 @@ an ephemeral port, `--collab-host 0.0.0.0` to expose rooms on a LAN, or
 `ws://`; terminate TLS at a reverse proxy outside the process. The developer-only
 standalone Node server remains available for LAN and direct-TLS tests.
 
-## Code Cells
+## Code Cells and Embedded MCP
 
-`GET /api/cell/guide` and `POST /api/cell/run` are the only AI-facing routes.
-The listener and peer must both be loopback, and browser origins are rejected.
-The private editor WebSocket is `/api/cell/bridge`; its per-process token is
-stored in `codecell-endpoint.json` beside the database and discovered through
-`GET /api/cell/endpoint`. The sidecar forwards requests to the mounted editor,
-which owns chart state and commits. Code execution is enabled separately in
-Settings, and the HTTP surface has no direct apply route.
+The AI loopback surface (`127.0.0.1:47822`, with `/api/cell/*` also mounted on
+the main port for backward compatibility) exposes:
+
+- `GET /api/cell/status` and `GET /api/cell/instances` for service/window
+  introspection.
+- `GET /api/cell/guide` (optional `?section=index|<slug>` and `?instanceId=...`)
+  for full or section-scoped developer documentation.
+- `POST /api/cell/run`, `POST /api/cell/frame`, and `POST /api/cell/frame-data`
+  (optional `instanceId`) for one-shot sandbox execution, offscreen preview
+  frame capture, and headless structured chart frame-data sampling.
+- `POST /mcp` (and `DELETE /mcp`) on the AI listener for the zero-dependency
+  MCP `2025-03-26` Streamable HTTP server exposing `redux://status`,
+  `redux://instances`, `redux://guide`, `redux://guide/index`,
+  `redux://guide/{section}`, and built-in tools (`codecell_status`,
+  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`,
+  `preview_frame_data`).
+- `redux-service --mcp-stdio` for transparent stdio-to-HTTP MCP bridging using
+  `runtime-endpoints.json` written atomically beside the database.
+
+The private multi-window editor WebSocket is `/api/cell/bridge`; its per-process
+token is stored in `codecell-endpoint.json` beside the database, discovered
+through `GET /api/cell/endpoint`, and sent via header or
+`Sec-WebSocket-Protocol` (never in the URL query string). Each window registers
+its own `instanceId`, reports focus/document state, responds to ping/pong
+heartbeats, and receives `{ "type": "cancel", "id": ... }` frames when a client
+cancels or times out. Code execution is enabled separately in Settings.
 
 ## Build and run
 

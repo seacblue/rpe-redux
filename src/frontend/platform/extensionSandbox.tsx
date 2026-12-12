@@ -34,14 +34,20 @@ import {
   type ExtensionCapability,
 } from "../../core/extensions/capabilities.ts";
 import {
-  ExtensionMethodRegistrationError,
-  lookupMethod,
-} from "../../core/extensions/methodRegistry.ts";
-import {
+  buildSandboxInputEvent,
   cloneForSandbox,
+  createSandboxLibraryProjectHandleTable,
+  createSandboxMessageDispatcher,
   createSandboxValueHandleTable,
   decodeBridgeArgs,
+  dispatchLibraryProjectBridgeCall,
   encodeBridgeResult,
+  handleSandboxRpcFrame,
+  isLibraryProjectHandle,
+  recordModalSurfaceEventValue,
+  registerSandboxProgressHandle,
+  resolveSandboxApiPath,
+  type SandboxProgressEntry,
 } from "./sandboxBridge.ts";
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
 import { getLanguage, t } from "../../i18n/index.ts";
@@ -105,7 +111,6 @@ const MAX_ANIMATION_FRAMES = 120;
 const MAX_UI_SURFACES = 16;
 const MAX_MODAL_SURFACES = 3;
 const POINTER_EVENT_INTERVAL_MS = 1000 / 30;
-const BLOCKED_API_KEYS = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
 const ALLOWED_TAGS = new Set([
   "div",
   "span",
@@ -935,12 +940,7 @@ function renderNode(
       if (!node.id) {
         return;
       }
-      onEvent({
-        nodeId: node.id,
-        kind: type === "checkbox" ? "change" : "input",
-        value: input.value,
-        checked: input.checked,
-      });
+      onEvent(buildSandboxInputEvent(node.id, type, input.value, input.checked));
     };
     if (type === "range") {
       return createElement(Slider, props);
@@ -1342,15 +1342,13 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const disposers = new Map<string, () => void>();
   let nextId = 1;
   const valueHandles = createSandboxValueHandleTable(() => nextId++);
+  const libraryProjectHandles = createSandboxLibraryProjectHandleTable(() => nextId++);
   const surfaces = new Map<string, Surface>();
   const surfaceHosts = new Map<string, HTMLElement>();
   const modalSurfaces = new Map<string, () => void>();
   /** Per-surface update budgets; a burst coalesces into its newest tail frame. */
   const uiUpdateBudget = new SandboxUiUpdateBudget<SandboxUiNode>(owner);
-  const progress = new Map<
-    string,
-    { update(message: string, options?: unknown): void; close(): void }
-  >();
+  const progress = new Map<string, SandboxProgressEntry>();
   let iframe: HTMLIFrameElement | null = null;
   let port: MessagePort | null = null;
   let disposed = false;
@@ -1361,7 +1359,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   let readyCleanup: (() => void) | null = null;
   let readyTimer = 0;
   let loadTimer = 0;
-  let chain: Promise<void> = Promise.resolve();
   const cellMode = input.mode === "cell";
   const cellTimeout = cellMode
     ? Math.min(
@@ -1471,6 +1468,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     progress.clear();
     valueHandles.clear();
+    libraryProjectHandles.clear();
     for (const disposeEntry of disposers.values()) {
       try {
         disposeEntry();
@@ -1480,6 +1478,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     disposers.clear();
     try {
+      if (port) {
+        port.onmessage = null;
+      }
       port?.close();
     } catch {
       // The port may already be closed by the iframe teardown.
@@ -1538,39 +1539,8 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   /** Resolves a bridged API path to its owning object and callable member. */
   const resolveApi = (
     path: unknown,
-  ): { target: object; method: (...args: unknown[]) => unknown; label: string } => {
-    if (!Array.isArray(path) || !path.length || path.length > 8) {
-      throw new Error("Extension API path is invalid");
-    }
-    if (path.some((part) => typeof part !== "string" || BLOCKED_API_KEYS.has(part))) {
-      throw new Error("Extension API path is invalid");
-    }
-    let target: unknown = input.context.api;
-    for (const part of path.slice(0, -1)) {
-      if (!target || (typeof target !== "object" && typeof target !== "function")) {
-        throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
-      }
-      target = (target as Record<string, unknown>)[part];
-    }
-    if (!target || (typeof target !== "object" && typeof target !== "function")) {
-      throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
-    }
-    const methodName = path[path.length - 1];
-    const method = (target as Record<string, unknown>)[methodName];
-    if (typeof method !== "function") {
-      throw new Error(`Extension API member is not callable: ${path.join(".")}`);
-    }
-    const handleName = path[0] as string;
-    const member = path.slice(1).join(".");
-    if (!lookupMethod(handleName, member)) {
-      throw new ExtensionMethodRegistrationError(path.join("."));
-    }
-    return {
-      target: target as object,
-      method: method as (...args: unknown[]) => unknown,
-      label: path.join("."),
-    };
-  };
+  ): { target: object; method: (...args: unknown[]) => unknown; label: string } =>
+    resolveSandboxApiPath(input.context.api, path, cellMode);
 
   /** Decodes bridged arguments, restoring byte payloads and callbacks. */
   const decodeArgs = (value: unknown): unknown =>
@@ -1586,11 +1556,13 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       },
     });
 
-  /** Encodes an API result, registering value handles and returned disposers. */
+  /** Encodes an API result, registering value/library handles and returned disposers. */
   const encodeResult = (value: unknown): unknown => {
     return encodeBridgeResult(value, {
       valueHandle: (candidate) =>
         isValueHandle(candidate) ? valueHandles.encode(candidate) : undefined,
+      libraryProjectHandle: (candidate) =>
+        isLibraryProjectHandle(candidate) ? libraryProjectHandles.encode(candidate) : undefined,
       function: (candidate) => {
         const id = `disposer:${nextId++}`;
         disposers.set(id, candidate as () => void);
@@ -1932,9 +1904,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           }
           lastPointerMove = now;
         }
-        if (event.kind === "input" || event.kind === "change") {
-          values[event.nodeId] = event.checked ?? event.value ?? "";
-        }
+        recordModalSurfaceEventValue(values, event);
         if (event.kind === "click" && buttonIds.has(event.nodeId)) {
           settle({ action: event.nodeId, values: { ...values }, dismissed: false });
           return;
@@ -1960,6 +1930,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           "div",
           {
             className: "extension-surface-modal-body",
+            "data-redux-extension-scope": owner,
             style: {
               position: "relative",
               ...(surface.width === undefined
@@ -2126,13 +2097,41 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   /** Dispatches one bridged method to its host capability. */
   const dispatchRpc = async (message: SandboxPayload): Promise<unknown> => {
     const method = message.method ?? "";
-    if (cellMode && method !== "api.call") {
+    if (
+      cellMode &&
+      method !== "api.call" &&
+      method !== "libraryProject.call" &&
+      method !== "libraryProject.release"
+    ) {
       throw new Error(`Code cell sandbox only permits api.call: ${method}`);
     }
     const args = Array.isArray(message.args) ? message.args : [];
     switch (method) {
       case "api.call":
         return callApi(args);
+      case "libraryProject.call": {
+        const label =
+          typeof args[1] === "string" ? `library.scope.${args[1]}` : "libraryProject.call";
+        try {
+          reportDevApiCall(label);
+          return await dispatchLibraryProjectBridgeCall(
+            libraryProjectHandles,
+            args,
+            decodeArgs,
+            encodeResult,
+          );
+        } catch (error) {
+          const denied = deniedCapability(error);
+          if (denied) {
+            logExtensionCapabilityDenial(owner, denied, label);
+          }
+          reportDevApiError(label, error, owner ? `owner: ${owner}` : undefined);
+          throw withCallContext(label, error);
+        }
+      }
+      case "libraryProject.release":
+        libraryProjectHandles.release(args[0]);
+        return undefined;
       case "assets.read":
         requireExtensionCapability(granted, "assets.read", "assets.read");
         if (!input.assets) {
@@ -2209,13 +2208,23 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           args[0] as ExtensionText,
           typeof args[1] === "number" ? args[1] : undefined,
         );
+        const cancelId = typeof args[2] === "number" ? args[2] : undefined;
         const id = `progress:${nextId++}`;
-        progress.set(id, {
-          update: (message, options) =>
-            handle.update(message, options as Parameters<typeof handle.update>[1]),
-          close: handle.close,
-        });
-        return id;
+        return registerSandboxProgressHandle(
+          progress,
+          id,
+          {
+            signal: handle.signal,
+            update: (message, options) =>
+              handle.update(message, options as Parameters<typeof handle.update>[1]),
+            close: () => handle.close(),
+          },
+          cancelId === undefined
+            ? undefined
+            : () => {
+                send({ type: "callback", id: cancelId, args: [] });
+              },
+        );
       }
       case "ui.progress.update": {
         const handle = progress.get(String(args[0]));
@@ -2708,7 +2717,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
 
   /** Routes one inbound port message by type. */
   const handleMessage = async (message: SandboxPayload): Promise<void> => {
-    if (!message || typeof message !== "object") {
+    if (disposed || !message || typeof message !== "object") {
       return;
     }
     if (message.type === "failure") {
@@ -2721,6 +2730,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     if (message.type === "dispose-handle") {
       const id = String(message.id);
+      if (libraryProjectHandles.release(id)) {
+        return;
+      }
       const disposeEntry = disposers.get(id);
       if (disposeEntry) {
         disposers.delete(id);
@@ -2732,6 +2744,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const [entry] = normalizeCellLogs([message.log]);
       if (entry && cellLogs.length < MAX_CELL_LOGS) {
         cellLogs.push(entry);
+        input.onCellLog?.(entry);
       }
       return;
     }
@@ -2741,6 +2754,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const error =
         message.error && typeof message.error === "object"
           ? {
+              ...(typeof message.error.code === "string" ? { code: message.error.code } : {}),
               ...(typeof message.error.name === "string" ? { name: message.error.name } : {}),
               message:
                 typeof message.error.message === "string"
@@ -2835,21 +2849,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (message.type !== "rpc") {
       return;
     }
-    const id = Number(message.id);
-    try {
-      const result = await handleRpc(message);
-      respond(id, true, result);
-    } catch (error) {
-      if (loading) {
-        failLoad(error);
-      }
-      respond(
-        id,
-        false,
-        undefined,
-        error instanceof Error ? error : new Error(errorMessage(error)),
-      );
-    }
+    await handleSandboxRpcFrame(message, {
+      handleRpc: () => handleRpc(message),
+      respond,
+      toError: (error) => (error instanceof Error ? error : new Error(errorMessage(error))),
+    });
   };
 
   /** Creates the iframe, waits for its ready handshake, then loads the package. */
@@ -2946,34 +2950,48 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       window.clearTimeout(readyTimer);
       const channel = new MessageChannel();
       port = channel.port1;
+      const inboundDispatcher = createSandboxMessageDispatcher<SandboxPayload>({
+        isDisposed: () => disposed,
+        handleMessage,
+        rejectBackpressure: (message, limit) => {
+          const error = new Error(`Extension sandbox concurrent request limit exceeded: ${limit}`);
+          if (message.type === "rpc") {
+            respond(Number(message.id), false, undefined, error);
+          } else {
+            reportFailure(error, "sandbox.backpressure");
+          }
+        },
+        reportFailure,
+      });
       port.onmessage = (event) => {
-        chain = chain
-          .then(() => handleMessage(event.data as SandboxPayload))
-          .catch((error) => reportFailure(error, "sandbox.message"));
+        if (disposed) {
+          return;
+        }
+        // Dispatch inbound frames concurrently under a fixed request cap so
+        // blocking host dialogs or re-entrant calls never starve nested RPCs
+        // or replies while preventing unbounded inbound concurrency.
+        inboundDispatcher.receive(event.data as SandboxPayload);
       };
       port.start();
       element.contentWindow?.postMessage({ type: "redux-sandbox-init", token }, "*", [
         channel.port2,
       ]);
       if (cellMode) {
-        cellTimer = window.setTimeout(
-          () => {
-            const resolve = cellResolve;
-            cellResolve = null;
-            resolve?.({
-              ok: false,
-              logs: [...cellLogs],
-              error: {
-                name: "TimeoutError",
-                message: `Code cell execution timed out after ${cellTimeout} ms`,
-              },
-              durationMs: cellTimeout,
-              truncated: true,
-            });
-            dispose();
-          },
-          Math.min(CELL_MAX_TIMEOUT_MS, cellTimeout + HOST_CELL_FALLBACK_GRACE_MS),
-        );
+        cellTimer = window.setTimeout(() => {
+          const resolve = cellResolve;
+          cellResolve = null;
+          resolve?.({
+            ok: false,
+            logs: [...cellLogs],
+            error: {
+              name: "TimeoutError",
+              message: `Code cell execution timed out after ${cellTimeout} ms`,
+            },
+            durationMs: cellTimeout,
+            truncated: true,
+          });
+          dispose();
+        }, cellTimeout + HOST_CELL_FALLBACK_GRACE_MS);
       } else {
         loadTimer = window.setTimeout(() => {
           failLoad(new Error("Extension sandbox activation timed out"));

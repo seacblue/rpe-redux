@@ -18,8 +18,11 @@ import { createHelpApi } from "../api/help.ts";
 import { createPersistenceApi } from "../api/persistence.ts";
 import { createShaderApi } from "../api/shader.ts";
 import { createNoteFieldsApi } from "../api/noteFields.ts";
+import { withPreviewRequestOwner } from "../edit/preview/api.ts";
+import { withTransactionOwner } from "../edit/transaction/apply.ts";
 import { editorProjectId } from "../edit/state/publishedValues.ts";
 import { values as valueRegistry } from "../state/values.ts";
+import { isRecord } from "../utils/guards.ts";
 import {
   HOST_TOOLBAR_CONTROL_IDS,
   toolbar as toolbarRegistry,
@@ -408,6 +411,104 @@ function libraryProjectView(
   return Object.freeze(view);
 }
 
+/** Whether a raw transaction request attempts to mutate workspace shader passes. */
+function requestsWorkspaceShaders(request: unknown): boolean {
+  return isRecord(request) && request.workspaceShaders !== undefined;
+}
+
+/**
+ * Transaction handle that enforces `workspace.shader` on `workspaceShaders`,
+ * stamps the owning Extension id on every request, and isolates preview ids to
+ * the owner that created them.
+ */
+function transactionView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["transaction"] {
+  const ownedPreviews = new Set<string>();
+  const tag = <T>(request: T): T => withTransactionOwner(request, owner);
+  const checkWorkspaceShaders = (request: unknown, action: string): void => {
+    if (requestsWorkspaceShaders(request)) {
+      require(granted, "workspace.shader", action, owner);
+    }
+  };
+  return Object.freeze({
+    ...api.transaction,
+    preview(request) {
+      checkWorkspaceShaders(request, "transaction.workspaceShaders");
+      const result = api.transaction.preview(tag(request));
+      if (owner !== undefined && result.ok && result.value.previewId) {
+        ownedPreviews.add(result.value.previewId);
+      }
+      return result;
+    },
+    apply(requestOrPreviewId, previewId) {
+      const targetPreviewId =
+        typeof requestOrPreviewId === "string" ? requestOrPreviewId : previewId;
+      if (
+        targetPreviewId !== undefined ||
+        (requestOrPreviewId === undefined && owner !== undefined)
+      ) {
+        if (
+          owner !== undefined &&
+          (targetPreviewId === undefined || !ownedPreviews.delete(targetPreviewId))
+        ) {
+          const current = api.document.state().fingerprint;
+          return {
+            ok: true,
+            value: Object.freeze({
+              status: "rejected" as const,
+              beforeFingerprint: current,
+              afterFingerprint: current,
+              affectedObjectIds: Object.freeze([]),
+              issues: Object.freeze([
+                Object.freeze({
+                  code: "preview.notFound",
+                  ...(targetPreviewId !== undefined ? { message: targetPreviewId } : {}),
+                }),
+              ]),
+              history: null,
+              conflict: null,
+            }),
+          };
+        }
+        return api.transaction.apply(requestOrPreviewId, previewId);
+      }
+      checkWorkspaceShaders(requestOrPreviewId, "transaction.workspaceShaders");
+      return api.transaction.apply(tag(requestOrPreviewId), previewId);
+    },
+    cancel(previewId) {
+      if (owner !== undefined && !ownedPreviews.delete(previewId)) {
+        return { ok: true, value: false };
+      }
+      return api.transaction.cancel(previewId);
+    },
+  });
+}
+
+/**
+ * Preview handle excluding host-internal detached chart rendering and binding
+ * the calling owner onto `frame` and `frameData` for `previewId` isolation.
+ */
+function previewView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["preview"] {
+  const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
+    wrapMethod(granted, "preview.read", action, method, owner);
+  const frameMethod =
+    owner === undefined
+      ? api.preview.frame
+      : (request: Parameters<ReduxApi["preview"]["frame"]>[0]) =>
+          api.preview.frame(withPreviewRequestOwner(request, owner));
+  const frameDataMethod =
+    owner === undefined
+      ? api.preview.frameData
+      : (request: Parameters<ReduxApi["preview"]["frameData"]>[0]) =>
+          api.preview.frameData(withPreviewRequestOwner(request, owner));
+  return Object.freeze({
+    availability: read("preview.availability", api.preview.availability),
+    snapshot: read("preview.snapshot", api.preview.snapshot),
+    frame: read("preview.frame", frameMethod),
+    frameData: read("preview.frameData", frameDataMethod),
+    subscribe: read("preview.subscribe", api.preview.subscribe),
+  }) as ReduxApi["preview"];
+}
+
 /** Recipe planning keeps its own read/write/selection checks and owner. */
 function recipeView(granted: Granted, owner?: string): ReduxApi["recipe"] {
   const recipe = createRecipeHandle(owner ?? "host");
@@ -416,14 +517,30 @@ function recipeView(granted: Granted, owner?: string): ReduxApi["recipe"] {
   };
   return Object.freeze({
     availability() {
-      check("chart.read", "recipe.availability");
+      if (!granted.has("chart.read") && !granted.has("chart.write")) {
+        check("chart.read", "recipe.availability");
+      } else if (owner !== undefined) {
+        recordExtensionCapability(
+          owner,
+          granted.has("chart.read") ? "chart.read" : "chart.write",
+          "used",
+        );
+      }
       return recipe.availability();
     },
     plan(request: Parameters<ReduxApi["recipe"]["plan"]>[0]) {
       check("chart.read", "recipe.plan");
       check("selection.read", "recipe.plan");
       check("chart.write", "recipe.plan");
+      if (isRecord(request) && requestsWorkspaceShaders(request.request)) {
+        check("workspace.shader", "recipe.workspaceShaders");
+      }
       return recipe.plan(request);
+    },
+    previewFrame(planId: string, request: Parameters<ReduxApi["recipe"]["previewFrame"]>[1]) {
+      check("chart.read", "recipe.previewFrame");
+      check("preview.read", "recipe.previewFrame");
+      return recipe.previewFrame(planId, request);
     },
     apply(planId: string) {
       check("chart.write", "recipe.apply");
@@ -1106,8 +1223,8 @@ export function gateExtensionApi(
   };
 
   allow("chart", "chart.read", api.chart);
-  allow("transaction", "chart.write", api.transaction);
-  allow("recipe", "chart.write", recipeView(granted, owner));
+  allow("transaction", "chart.write", transactionView(api, granted, owner));
+  allow("recipe", ["chart.read", "chart.write"], recipeView(granted, owner));
   if (granted.has("selection.read")) {
     allow("selection", "selection.read", selectionView(api.selection, granted, owner));
   } else {
@@ -1137,7 +1254,7 @@ export function gateExtensionApi(
   allow("shortcuts", "shortcuts", shortcutsView(api, owner, ownedShortcuts));
   allow("diagnostics", "diagnostics", api.diagnostics);
   allow("hitTest", ["hitTest.read", "preview.read"], hitTestView(api, granted, owner));
-  allow("preview", "preview.read", api.preview);
+  allow("preview", "preview.read", previewView(api, granted, owner));
   allow("theme", "styles", themeView(api, granted, owner, options));
   allow("help", "ui.guide", owner ? createHelpApi(owner) : api.help);
   allow("persistence", "chart.persistence", owner ? createPersistenceApi(owner) : api.persistence);
