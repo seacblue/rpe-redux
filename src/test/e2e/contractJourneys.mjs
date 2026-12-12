@@ -619,20 +619,23 @@ export async function apiContract(runner) {
 
   await extensionSandboxBridge(runner);
 
-  // Extension activation is asynchronous: the package is listed before its
-  // sandbox iframe has mounted. Wait for the code package and its frame instead
-  // of sampling the DOM at one arbitrary instant.
+  // Extension activation is asynchronous: wait for the verified built-in
+  // package (declarative data-only) and, when any code package is installed,
+  // its sandbox iframe before reading the runtime snapshot.
   await runner.waitFor(
-    "code Extension activation",
+    "built-in and code Extension activation",
     () =>
       runner.evaluate(`(() => {
-        const code = window.redux.extensions
-          .list()
-          .filter((entry) => entry.content === 'code');
+        const list = window.redux.extensions.list();
+        const builtin = list.find((entry) => entry.manifest.id === 'builtin.official');
+        const code = list.filter((entry) => entry.content === 'code');
         const frame = document.querySelector('iframe[data-extension-sandbox]');
-        return code.length > 0 &&
-          code.every((entry) => entry.status === 'enabled' || entry.status === 'loaded') &&
-          frame !== null;
+        const builtinReady = builtin?.status === 'enabled' && builtin?.verifiedBuiltin === true;
+        const codeReady =
+          code.length === 0 ||
+          (code.every((entry) => entry.status === 'enabled' || entry.status === 'loaded') &&
+            frame !== null);
+        return Boolean(builtinReady && codeReady);
       })()`),
     Date.now() + 8_000,
   );
@@ -649,26 +652,36 @@ export async function apiContract(runner) {
         sandbox: frame.getAttribute('sandbox'),
         src: frame.getAttribute('src'),
       })),
+      builtin: window.redux.extensions
+        .list()
+        .find((entry) => entry.manifest.id === 'builtin.official'),
       code,
     };
   })()`);
   runner.assert(
+    sandbox.builtin?.status === "enabled" &&
+      sandbox.builtin?.verifiedBuiltin === true &&
+      sandbox.builtin?.error === null,
+    `builtin.official did not activate cleanly in the packaged app: ${JSON.stringify(sandbox.builtin)}`,
+  );
+  runner.assert(
     typeof sandbox.risk === "string" && sandbox.risk.trim().length > 0,
     `Extension risk notice is missing: ${JSON.stringify(sandbox.risk)}`,
   );
-  runner.assert(
-    sandbox.code.length > 0 &&
+  if (sandbox.code.length > 0) {
+    runner.assert(
       sandbox.code.every((entry) => entry.status === "enabled" || entry.status === "loaded"),
-    `code Extension did not load in the sandbox: ${JSON.stringify(sandbox.code)}`,
-  );
-  runner.assert(
-    sandbox.frames.length > 0 &&
-      sandbox.frames.every(
-        (frame) =>
-          frame.sandbox === "allow-scripts" &&
-          !frame.sandbox.includes("allow-same-origin") &&
-          frame.src.includes("extension-sandbox.html"),
-      ),
-    `Extension sandbox frame is missing or has the wrong policy: ${JSON.stringify(sandbox.frames)}`,
-  );
+      `code Extension did not load in the sandbox: ${JSON.stringify(sandbox.code)}`,
+    );
+    runner.assert(
+      sandbox.frames.length > 0 &&
+        sandbox.frames.every(
+          (frame) =>
+            frame.sandbox === "allow-scripts" &&
+            !frame.sandbox.includes("allow-same-origin") &&
+            frame.src.includes("extension-sandbox.html"),
+        ),
+      `Extension sandbox frame is missing or has the wrong policy: ${JSON.stringify(sandbox.frames)}`,
+    );
+  }
 }

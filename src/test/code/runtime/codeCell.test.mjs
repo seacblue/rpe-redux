@@ -75,9 +75,9 @@ test("a cell runs in the shared sandbox with the write profile", async () => {
     "selection.read",
     "hitTest.read",
     "preview.read",
+    "playback.read",
     "chart.write",
     "library.read",
-    "assets.write",
   ]);
   assert.equal(result.logs[0].text, "hello");
   assert.equal(capture.input.mode, "cell");
@@ -140,6 +140,7 @@ test("the read profile runs and denies the transaction handle lazily", async () 
     "selection.read",
     "hitTest.read",
     "preview.read",
+    "playback.read",
   ]);
   assert.deepEqual(capabilitiesValue, result.capabilities);
   assert.deepEqual(capture.input.manifest.capabilities, result.capabilities);
@@ -381,7 +382,11 @@ test("a write cell stamps its run id on the committed history entry", async () =
       dispose: () => {},
     }));
     const result = await runtime.run({ source: "return 1;" });
-    const expected = { kind: "code-cell", requestId: result.id };
+    const expected = {
+      kind: "code-cell",
+      cellId: result.id,
+      requestId: `${result.id}#1`,
+    };
 
     assert.equal(result.ok, true);
     assert.equal(result.value.ok, true);
@@ -410,7 +415,11 @@ test("a previewed cell transaction keeps its origin when applied by id", async (
       dispose: () => {},
     }));
     const result = await runtime.run({ source: "return 1;" });
-    const expected = { kind: "code-cell", requestId: result.id };
+    const expected = {
+      kind: "code-cell",
+      cellId: result.id,
+      requestId: `${result.id}#1`,
+    };
 
     assert.equal(result.ok, true);
     assert.equal(result.value.value.status, "committed");
@@ -505,6 +514,22 @@ test("disabled, stale, oversized, and failed cells return structured errors", as
   assert.equal(failed.error.line, 3);
   assert.equal(failed.error.column, 7);
   assert.match(failed.error.stack, /redux-cell\.js:3:7/);
+
+  const huge = await runtimeFor(
+    factoryFor(
+      {
+        ok: true,
+        value: "a".repeat(1_050_000),
+        logs: [],
+        durationMs: 2,
+        truncated: false,
+      },
+      {},
+    ),
+  ).run({ source: "return 'a'.repeat(1_050_000);" });
+  assert.equal(huge.ok, false);
+  assert.equal(huge.error.code, "too_large");
+  assert.equal(huge.truncated, true);
 });
 
 test("timeouts and cancellations have their own error classes", async () => {

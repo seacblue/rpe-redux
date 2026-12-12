@@ -76,7 +76,10 @@ func EnsureEndpoint(dbPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(filepath.Dir(absolute), endpointFileName)
+	directory := filepath.Dir(absolute)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return "", err
+	}
 	payload, err := json.Marshal(Endpoint{
 		Version:     EndpointVersion,
 		Token:       token,
@@ -86,9 +89,34 @@ func EnsureEndpoint(dbPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, append(payload, '\n'), 0o600); err != nil {
+	payload = append(payload, '\n')
+	tmp, err := os.CreateTemp(directory, ".preferences-endpoint-*.tmp")
+	if err != nil {
 		return "", err
 	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	path := filepath.Join(directory, endpointFileName)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return "", err
+	}
+	cleanupTmp = false
 	// Enforce the mode when the file already existed with broader permissions.
 	_ = os.Chmod(path, 0o600)
 	return path, nil
@@ -137,7 +165,8 @@ var preferenceSections = map[string]preferenceSectionRule{
 // preferenceBooleanSettings are consent switches whose value must stay boolean.
 // The write token is the authorization boundary for the whole settings section.
 var preferenceBooleanSettings = map[string]bool{
-	"code-execution-enabled": true,
+	"code-execution-enabled":       true,
+	"code-cell-allow-script-write": true,
 }
 
 // ValidateDocument checks the section allowlist and each section's
@@ -217,21 +246,22 @@ func validatePreferenceValue(name string, raw json.RawMessage, rule preferenceSe
 }
 
 // TokenValid compares a supplied write token without leaking timing. The token
-// may arrive in the dedicated header, as a query parameter, or as a bearer
-// credential.
+// may arrive only in the dedicated header or as a bearer credential; URL query
+// parameters are rejected.
 func TokenValid(r *http.Request) bool {
 	expected, err := Token()
 	if err != nil || expected == "" {
 		return false
 	}
+	if r.URL != nil && r.URL.Query().Has("token") {
+		return false
+	}
 	supplied := strings.TrimSpace(r.Header.Get(TokenHeader))
 	if supplied == "" {
-		supplied = strings.TrimSpace(r.URL.Query().Get("token"))
-	}
-	if supplied == "" {
 		const bearer = "Bearer "
-		if authorization := r.Header.Get("Authorization"); strings.HasPrefix(authorization, bearer) {
-			supplied = strings.TrimSpace(strings.TrimPrefix(authorization, bearer))
+		if authorization := strings.TrimSpace(r.Header.Get("Authorization")); len(authorization) > len(bearer) &&
+			strings.EqualFold(authorization[:len(bearer)], bearer) {
+			supplied = strings.TrimSpace(authorization[len(bearer):])
 		}
 	}
 	return subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) == 1

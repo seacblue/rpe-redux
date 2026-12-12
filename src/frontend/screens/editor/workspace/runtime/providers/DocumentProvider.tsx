@@ -12,6 +12,7 @@ import {
   bumpCollaborationAssetRevision,
   collaborationRoomDocument,
 } from "../../../../../../core/collaboration/ui.ts";
+import { bindLibraryAssetSync } from "../../../../../../core/collaboration/libraryAssetSync.ts";
 import type { AssetMap, EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import { materializeAssets } from "../../../../../../core/global/library/document.ts";
 import { openFiles } from "../../../../../../core/global/document/import.ts";
@@ -80,11 +81,19 @@ import {
 import { connectCodeCellApi } from "../../../../../../core/edit/codecell/api.ts";
 import { createCodeCellAdapter } from "../../../../../../core/edit/codecell/adapter.ts";
 import { codeCellRuntime } from "../../../../../../core/codecell/runtime.ts";
-import { codeExecutionEnabled } from "../../../../../../core/codecell/enabled.ts";
+import {
+  codeCellAccessMode,
+  codeExecutionEnabled,
+} from "../../../../../../core/codecell/enabled.ts";
+import { notifyCodeCellBridgeState } from "../../../../../platform/codeCellBridge.ts";
 import type {
   PreviewFrameImage,
   PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
+import type {
+  PreviewFrameDataResult,
+  PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
 import type { SessionMutationGate } from "../../../../../../core/edit/session/session.ts";
 import {
   clearTimingDetectionPending,
@@ -149,8 +158,14 @@ export interface DocumentRuntime {
   readonly currentChartName: () => string;
   /** The open chart's cover URL, resolved through the library or its asset map. */
   readonly coverUrl: () => string;
-  /** Install a verified room asset and refresh the surfaces that use it. */
-  readonly adoptAsset: (name: string, bytes: Uint8Array) => void;
+  /** Install a verified room or library asset and refresh the surfaces that use it. */
+  readonly adoptAsset: (
+    name: string,
+    bytes: Uint8Array,
+    options?: { readonly markDirty?: boolean },
+  ) => void;
+  /** Remove an asset from the open document cache and refresh the surfaces that use it. */
+  readonly removeAsset: (name: string, options?: { readonly markDirty?: boolean }) => void;
   readonly guardReplace: (action: () => unknown) => Promise<boolean>;
   readonly installBlankChart: () => void;
   readonly closeDocument: () => boolean;
@@ -165,7 +180,23 @@ type DocumentPreviewResources = Pick<
   "audio" | "hitSounds" | "images" | "lineInfoScene" | "realtimePreview"
 > & {
   /** Renders one detached chart frame for the Code Cell frame route. */
-  readonly captureFrame: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
+  readonly captureFrame: (
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameImage>;
+  /** Renders one detached preview-plan chart frame without reading the live chart. */
+  readonly captureFrameForChart?: (
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameImage>;
+  /** Evaluates structured chart frame data for the Code Cell frame-data route. */
+  readonly captureFrameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
+  /** Clears the cached headless scene used by structured frame-data sampling. */
+  readonly clearFrameDataScene?: () => void;
 };
 
 type DocumentTimelineResources = Pick<
@@ -275,6 +306,93 @@ export function createDocumentRuntime(options: {
   /** Whether the open document has unsaved chart or asset changes. */
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
+  let documentCaptureController = new AbortController();
+  /** Aborts any in-flight frame or frame-data capture tied to the outgoing document. */
+  const abortDocumentCaptures = (): void => {
+    documentCaptureController.abort();
+    documentCaptureController = new AbortController();
+  };
+  /** Runs one capture callback with a signal aborted on caller cancel or document teardown. */
+  const runDocumentCapture = async <T,>(
+    run: (signal: AbortSignal) => Promise<T>,
+    callerSignal?: AbortSignal,
+  ): Promise<T> => {
+    const controller = new AbortController();
+    const documentSignal = documentCaptureController.signal;
+    const abort = () => controller.abort();
+    const createAbortError = () =>
+      Object.assign(new Error("Capture was cancelled"), { name: "AbortError" });
+    if (callerSignal?.aborted || documentSignal.aborted) {
+      throw createAbortError();
+    }
+    callerSignal?.addEventListener("abort", abort, { once: true });
+    documentSignal.addEventListener("abort", abort, { once: true });
+    try {
+      const value = await run(controller.signal);
+      if (controller.signal.aborted) {
+        throw createAbortError();
+      }
+      return value;
+    } finally {
+      callerSignal?.removeEventListener("abort", abort);
+      documentSignal.removeEventListener("abort", abort);
+    }
+  };
+  const captureFrameForChart = options.resources.preview.captureFrameForChart;
+  const captureFrameData = options.resources.preview.captureFrameData;
+  const codeCellAdapter = createCodeCellAdapter({
+    state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
+    hasDocument: options.hasDocument,
+    code: {
+      run: (request, signal) => codeCellRuntime.run(request, signal),
+    },
+    frame: (request, signal) =>
+      runDocumentCapture(
+        (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
+        signal,
+      ),
+    ...(captureFrameForChart
+      ? {
+          frameForChart: (chart, request, signal) =>
+            runDocumentCapture(
+              (combinedSignal) => captureFrameForChart(chart, request, combinedSignal),
+              signal,
+            ),
+        }
+      : {}),
+    ...(captureFrameData
+      ? {
+          frameData: (request, signal) =>
+            runDocumentCapture(
+              (combinedSignal) => captureFrameData(request, combinedSignal),
+              signal,
+            ),
+        }
+      : {}),
+    enabled: codeExecutionEnabled,
+    accessMode: codeCellAccessMode,
+    session: () => getSession(),
+  });
+  let disconnectCodeCellApi: (() => void) | null = null;
+  let closingDocument = false;
+  /** Report the current open-document status to the multi-window Code Cell bridge. */
+  const publishCodeCellBridgeState = (hasDocument: boolean): void => {
+    notifyCodeCellBridgeState({
+      hasDocument,
+      chartName: hasDocument ? getChartName() : "",
+      projectId: hasDocument ? (options.document.libraryProject?.id ?? null) : null,
+      codeEnabled: codeExecutionEnabled(),
+    });
+  };
+  /** Bind the mounted Code Cell adapter while a real chart document is open. */
+  const bindCodeCellApi = (): void => {
+    disconnectCodeCellApi ??= connectCodeCellApi(codeCellAdapter);
+  };
+  /** Release the mounted Code Cell adapter on document close or replacement teardown. */
+  const unbindCodeCellApi = (): void => {
+    disconnectCodeCellApi?.();
+    disconnectCodeCellApi = null;
+  };
   /**
    * Point the document at a library project, or clear it.
    *
@@ -284,27 +402,46 @@ export function createDocumentRuntime(options: {
   const assignLibraryProject = (project: LibraryProjectRef | null): void => {
     options.document.libraryProject = project;
     editorProjectId.set(project?.id ?? "");
+    if (options.hasDocument() && !closingDocument) {
+      publishCodeCellBridgeState(true);
+    }
   };
   const mediaState: { current?: ReturnType<typeof createMetadataMedia> } = {};
+  const releaseDocument = createDocumentRelease({
+    lineSwitcher: timeline.lineSwitcher,
+    lineInfoScene: preview.lineInfoScene,
+    assetLibrary: inspector.assetLibrary,
+    trajectory: inspector.trajectoryPanel,
+    playback: playback.playback,
+    audio: preview.audio,
+    preview: preview.realtimePreview,
+    clearAnalysis: () => timeline.audioAnalysis.setBuffer(null),
+    clearSpectrum: timeline.scrubberSpectrumLoader.clear,
+    hitSounds: preview.hitSounds,
+    images: preview.images,
+    disposeChartDocument: () => getSession().chartDocument?.dispose?.(),
+    clearLibraryProject: () => {
+      assignLibraryProject(null);
+    },
+    discardLocalStats: localStats.discard,
+  });
+  const presentDocument = createDocumentPresentation({
+    timeline: timeline.timeline,
+    setProgressDuration: (seconds) => setProgressDuration(options.ui.progress, seconds),
+    renderSession: options.renderSession,
+    setHasDocument: options.setHasDocument,
+    setHome: options.setHome,
+  });
   const replaceChart = createDocumentReplacer({
-    releasePrevious: createDocumentRelease({
-      lineSwitcher: timeline.lineSwitcher,
-      lineInfoScene: preview.lineInfoScene,
-      assetLibrary: inspector.assetLibrary,
-      trajectory: inspector.trajectoryPanel,
-      playback: playback.playback,
-      audio: preview.audio,
-      preview: preview.realtimePreview,
-      clearAnalysis: () => timeline.audioAnalysis.setBuffer(null),
-      clearSpectrum: timeline.scrubberSpectrumLoader.clear,
-      hitSounds: preview.hitSounds,
-      images: preview.images,
-      disposeChartDocument: () => getSession().chartDocument?.dispose?.(),
-      clearLibraryProject: () => {
-        assignLibraryProject(null);
-      },
-      discardLocalStats: localStats.discard,
-    }),
+    releasePrevious: () => {
+      codeCellRuntime.cancel();
+      abortDocumentCaptures();
+      unbindCodeCellApi();
+      publishCodeCellBridgeState(false);
+      preview.clearFrameDataScene?.();
+      getSession().revertSideEffects();
+      releaseDocument();
+    },
     install: createSessionInstaller({
       session: {
         current: getSession,
@@ -357,13 +494,13 @@ export function createDocumentRuntime(options: {
       images: preview.images,
       applySettings: options.applySessionSettings ?? (() => {}),
     }),
-    synchronize: createDocumentPresentation({
-      timeline: timeline.timeline,
-      setProgressDuration: (seconds) => setProgressDuration(options.ui.progress, seconds),
-      renderSession: options.renderSession,
-      setHasDocument: options.setHasDocument,
-      setHome: options.setHome,
-    }),
+    synchronize: (name) => {
+      presentDocument(name);
+      if (!closingDocument) {
+        bindCodeCellApi();
+        publishCodeCellBridgeState(true);
+      }
+    },
   });
   /**
    * Adopt a chart supplied by another authority, such as a room snapshot.
@@ -590,6 +727,9 @@ export function createDocumentRuntime(options: {
     setChartName: (name) => {
       options.document.chartName = name;
       preview.realtimePreview.setShaderChartName(name);
+      if (options.hasDocument()) {
+        publishCodeCellBridgeState(true);
+      }
     },
     renderSession: options.renderSession,
     onSaved: (_snapshot, result, generation) => {
@@ -914,6 +1054,13 @@ export function createDocumentRuntime(options: {
         options.resetSelectionView();
         options.setHasDocument(hadDocument);
         options.setHome(wasAtHome);
+        if (hadDocument) {
+          bindCodeCellApi();
+          publishCodeCellBridgeState(true);
+        } else {
+          unbindCodeCellApi();
+          publishCodeCellBridgeState(false);
+        }
         options.renderSession();
       }
       throw error;
@@ -942,13 +1089,22 @@ export function createDocumentRuntime(options: {
   /** Installs the blank placeholder and publishes the closed-document state. */
   const finishClose = (coordinatorAlreadyClosed = false) => {
     clearTimingDetectionPending();
-    installBlankChart();
+    codeCellRuntime.cancel();
+    abortDocumentCaptures();
+    unbindCodeCellApi();
+    closingDocument = true;
+    try {
+      installBlankChart();
+    } finally {
+      closingDocument = false;
+    }
     if (!coordinatorAlreadyClosed) {
       documentCoordinator.closeDocument();
     }
     options.setHasDocument(false);
     preview.hitSounds.setProject(null, new Map(), "");
     options.setHome(true);
+    publishCodeCellBridgeState(false);
     extensionRegistry.emitEvent("document:closed", {
       name: "",
       path: null,
@@ -1164,18 +1320,16 @@ export function createDocumentRuntime(options: {
       revision: () => ({ generation: documentCoordinator.snapshot().revisions.generation }),
     }),
   );
-  options.scope.add(
-    connectCodeCellApi(
-      createCodeCellAdapter({
-        state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
-        code: {
-          run: (request) => codeCellRuntime.run(request),
-        },
-        frame: (request) => options.resources.preview.captureFrame(request),
-        enabled: codeExecutionEnabled,
-      }),
-    ),
-  );
+  if (options.hasDocument()) {
+    bindCodeCellApi();
+  }
+  publishCodeCellBridgeState(options.hasDocument());
+  options.scope.add(() => {
+    codeCellRuntime.cancel();
+    abortDocumentCaptures();
+    unbindCodeCellApi();
+    publishCodeCellBridgeState(false);
+  });
   options.scope.add(
     codeCellRuntime.connectRevisions(() =>
       toDocumentRevisions(documentCoordinator.snapshot().revisions),
@@ -1272,13 +1426,20 @@ export function createDocumentRuntime(options: {
     }
   });
 
-  /** Installs a room asset, reloads its media, and marks the document dirty. */
-  const adoptAsset = (name: string, bytes: Uint8Array): void => {
+  /** Installs a room or library asset, reloads its media, and refreshes the document. */
+  const adoptAsset = (
+    name: string,
+    bytes: Uint8Array,
+    adoptOptions?: { readonly markDirty?: boolean },
+  ): void => {
     const assets = getAssets();
     assets.set(name, bytes);
-    options.document.assetDirty = true;
+    if (adoptOptions?.markDirty !== false) {
+      options.document.assetDirty = true;
+    }
     const chart = getSession().chart;
     const references = resourceReferences(chart, assets, getChartName());
+    preview.realtimePreview.reloadShaderSources([name]);
     if (name === references.song) {
       void loadMusic(bytes, name, false).catch(options.reportError);
     } else {
@@ -1286,8 +1447,38 @@ export function createDocumentRuntime(options: {
     }
     preview.hitSounds.setProject(chart, assets, getChartName());
     void preview.hitSounds.prepare().catch(options.reportError);
+    void inspector.assetLibrary.render();
     options.invalidate();
   };
+
+  /** Removes an asset from the open document cache and refreshes dependent surfaces. */
+  const removeAsset = (name: string, removeOptions?: { readonly markDirty?: boolean }): void => {
+    const assets = getAssets();
+    const resolved = assetPath(assets, name, getChartName());
+    const removed = assets.delete(name) || (resolved ? assets.delete(resolved) : false);
+    if (!removed) {
+      return;
+    }
+    if (removeOptions?.markDirty === true) {
+      options.document.assetDirty = true;
+    }
+    const chart = getSession().chart;
+    scheduleImageReload();
+    preview.hitSounds.setProject(chart, assets, getChartName());
+    void preview.hitSounds.prepare().catch(options.reportError);
+    void inspector.assetLibrary.render();
+    options.invalidate();
+  };
+
+  options.scope.add(
+    bindLibraryAssetSync({
+      activeProjectId: () =>
+        options.hasDocument() ? (options.document.libraryProject?.id ?? "") : "",
+      adoptAsset,
+      removeAsset,
+      bumpAssetRevision: bumpCollaborationAssetRevision,
+    }),
+  );
 
   /** Resolve the chart cover through the library project or the document assets. */
   const coverUrl = (): string => {
@@ -1311,6 +1502,7 @@ export function createDocumentRuntime(options: {
     currentChartName: getChartName,
     coverUrl,
     adoptAsset,
+    removeAsset,
     loadCandidate,
     save,
     saveAs,

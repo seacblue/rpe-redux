@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- embedded step editor panels and operation title map share one module. */
 /**
  * The per-step editor panels the flow graph embeds.
  *
@@ -72,6 +73,16 @@ function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
     const object = step.object === "notes" ? "Note" : step.object === "events" ? "Event" : "Line";
     return `workspace.scripts.studio.node.create${object}`;
   }
+  if (step.op === "move") {
+    return step.object === "notes"
+      ? "workspace.scripts.studio.node.moveNote"
+      : "workspace.scripts.studio.node.moveEvent";
+  }
+  if (step.op === "clone") {
+    return step.object === "notes"
+      ? "workspace.scripts.studio.node.cloneNote"
+      : "workspace.scripts.studio.node.cloneEvent";
+  }
   const titleByOperation = {
     notice: "workspace.scripts.studio.node.notice",
     if: "workspace.scripts.studio.node.if",
@@ -81,6 +92,14 @@ function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
     set: "workspace.scripts.studio.node.setVariable",
     for: "workspace.scripts.studio.node.for",
     while: "workspace.scripts.studio.node.while",
+    setSelection: "workspace.scripts.studio.node.selectObjects",
+    switchLine: "workspace.scripts.studio.node.switchLine",
+    setBpm: "workspace.scripts.studio.node.setBpm",
+    timing: "workspace.scripts.studio.node.setBpm",
+    lineGroup: "workspace.scripts.studio.node.lineGroup",
+    marker: "workspace.scripts.studio.node.marker",
+    shaderEvent: "workspace.scripts.studio.node.shaderEvent",
+    effect: "workspace.scripts.studio.node.effect",
   } as const;
   return titleByOperation[step.op];
 }

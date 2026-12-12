@@ -42,14 +42,19 @@ if (!firstLine) {
 
 常用读取：
 
-| 调用                      | 返回                                     |
-| ------------------------- | ---------------------------------------- |
-| `chart.state()`           | 当前谱面指纹和修订代数。                 |
-| `chart.readAll("lines")`  | 所有判定线，以及每条线的音符和事件层。   |
-| `chart.readAll("notes")`  | 所有音符引用，带所属判定线 id 和索引。   |
-| `chart.readAll("events")` | 所有事件引用，带判定线、轨道、层和索引。 |
-| `chart.note(id)`          | 按 id 读取一个音符引用。                 |
-| `selection.state()`       | 当前选中的音符和事件引用。               |
+| 调用 | 返回 |
+| --- | --- |
+| `chart.state()` | 当前谱面指纹和修订代数。 |
+| `chart.range()` | 谱面内容起止拍/秒，以及已加载音频时的 `audioDuration`。 |
+| `chart.lineSummaries()` | 轻量判定线摘要与计数，无需深克隆全部音符与事件。 |
+| `chart.lineGroups()` | 判定线分组列表（`{ index, name, lineIndices }`）。 |
+| `chart.readAll("timing")` | 完整有序速度表（`BpmEntry[]`）。 |
+| `chart.readAll("lines")` | 所有判定线，以及每条线的音符和事件层。 |
+| `chart.readAll("notes", filter?)` | 音符引用（支持按 `lineId`、`lineIndex`、`fromBeat`、`toBeat`、`noteType` 过滤）。 |
+| `chart.readAll("events", filter?)` | 事件引用（支持按 `lineId`、`lineIndex`、`fromBeat`、`toBeat`、`eventType`、`layer` 过滤）。 |
+| `chart.note(id)` | 按 id 读取一个音符引用。 |
+| `chart.beats.{add,addFraction,subtract}` | 约分拍三元组的精确算术运算。 |
+| `selection.state()` | 当前选中的音符和事件引用。 |
 
 ## 放一个音符
 
@@ -114,6 +119,7 @@ export default {
 
 ```js
 {
+  expectedGeneration: 3, // 可选乐观修订守卫
   label: "显示在撤销历史里的名字",
 
   metadata: { name: "曲名", charter: "谱师", offset: 0 },
@@ -124,7 +130,13 @@ export default {
 
   lines: {
     insert: [{ line: { Name: "主线" } }],
-    update: [{ id: "<line-id>", patch: { Name: "改名" } }]
+    update: [{ id: "<line-id>", patch: { Name: "改名" } }],
+    delete: ["<removable-line-id>"]
+  },
+
+  lineGroups: {
+    create: [{ name: "FX" }],
+    assign: [{ group: "FX", lineIds: ["<line-id>"] }]
   },
 
   notes: {
@@ -140,6 +152,7 @@ export default {
     insert: [{
       lineIndex: 0,
       eventType: "moveXEvents",
+      layer: 0,
       event: { startTime: [0, 0, 1], endTime: [1, 0, 1], start: 0, end: 200, easingType: 1 }
     }],
     update: [{ id: "<event-id>", patch: { end: 300 } }],
@@ -150,21 +163,29 @@ export default {
 
 | 分组 | 能改什么 |
 | --- | --- |
+| `expectedGeneration` | 当谱面代数变化时以 `stale_read` 拒绝提交。 |
 | `metadata` | 谱面元数据，例如 `name`、`song`、`composer`、`charter`、`level`、`offset`。 |
 | `timing` | 通过 `bpmList` 替换整张速度表。 |
 | `lines.insert` | 追加判定线；宿主分配 id 和默认事件层。 |
 | `lines.update` | 按 id 修改可编辑的判定线字段。 |
+| `lines.delete` | 按 id 删除判定线（至少保留一条判定线）。 |
+| `lineGroups` | 创建命名判定线分组（`create`）并按 id 或索引分配判定线（`assign`）。 |
 | `notes.insert` | 通过 `lineIndex` 或 `lineId` 在已有判定线上插入音符。 |
 | `notes.update` / `notes.delete` | 按 id 修改或删除音符。 |
-| `events.insert` | 在已有判定线上按轨道和层插入事件。 |
+| `events.insert` | 在已有判定线上按轨道和层插入事件（基础层为 `0..3`，扩展轨为 `"extended"`）。 |
 | `events.update` / `events.delete` | 按 id 修改或删除事件。 |
+| `shaderEvents` / `effects` | 插入、修改或删除谱面根级着色器事件与特效。 |
+| `blockAreas` | 插入、修改或删除噪点阻挡区（`blockAreaList`）。 |
+| `markers` | 插入、修改或删除时间轴标记（`beat`、`name`、可选 `color`）。 |
+| `curveNotes` | 在目标判定线上按曲线参数生成并插入音符序列。 |
+| `workspaceShaders` | 注册、启用、停用或注销工作区 Shader Pass。 |
 
 需要记住的限制：
 
 - `timing.bpmList` 会替换整张速度表，至少需要一个条目。
-- `lines` 没有删除操作。
-- 同一次请求里新插入的判定线，用 `lineIndex` 指向时，索引等于旧判定线数量加上插入位置。
-- 事件支持基础轨道（`moveXEvents`、`moveYEvents`、`rotateEvents`、`alphaEvents`、`speedEvents`）和扩展轨道（`scaleXEvents`、`scaleYEvents`、`colorEvents`、`paintEvents`、`textEvents`、`inclineEvents`、`gifEvents`）。
+- `lines.delete` 会一并删除线内音符和事件，把子线重挂到根，并重映射 shader 的线引用；至少保留一条判定线。删除会在 `insert` 和 `update` 之前执行，因此同一请求里的 `lineIndex` 以删除后的线序为准。
+- 同一次请求里新插入的判定线，用 `lineIndex` 指向时，索引等于删除后判定线数量加上插入位置。
+- 事件支持基础轨道（`moveXEvents`、`moveYEvents`、`rotateEvents`、`alphaEvents`、`speedEvents`，基础层 `0..3`）和扩展轨道（`scaleXEvents`、`scaleYEvents`、`colorEvents`、`paintEvents`、`textEvents`、`inclineEvents`、`gifEvents`，使用 `layer: "extended"`）。
 
 ## 更新选中音符
 
@@ -236,7 +257,7 @@ if (preview.value.status !== "previewed" || !preview.value.previewId) {
 const applied = await api.transaction.apply(preview.value.previewId);
 ```
 
-`preview` 的状态：`previewed`、`unchanged`、`rejected`、`unavailable`。
+`preview` 的状态：`previewed`、`unchanged`、`rejected`、`unavailable`。`previewed` 与 `unchanged` 都会返回非空 `previewId` 以及结构化 `diff` 摘要（`TransactionDiffSummary`）；`rejected` 与 `unavailable` 返回 `previewId: null`。
 
 `apply` 的状态：
 

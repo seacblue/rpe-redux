@@ -8,7 +8,18 @@
  * exhausting the host heap. Value handles receive one stable bridge id each and
  * the table clears when the owning sandbox is disposed.
  */
+import type { LibraryProjectHandle } from "../../core/api/library.ts";
+import {
+  ExtensionMethodRegistrationError,
+  lookupCellMethod,
+  lookupMethod,
+} from "../../core/extensions/methodRegistry.ts";
 import type { ValueHandle } from "../../core/state/values.ts";
+
+/** Byte size above which binary payloads cross the bridge as typed-array chunks. */
+export const BRIDGE_BINARY_CHUNK_THRESHOLD = 64 * 1024;
+/** Maximum byte size of each transferred `Uint8Array` chunk. */
+export const BRIDGE_BINARY_CHUNK_SIZE = 512 * 1024;
 
 /** Limits applied to one bridge value traversal. */
 export interface BridgeLimits {
@@ -18,7 +29,9 @@ export interface BridgeLimits {
   readonly nodes: number;
   /** Maximum estimated bytes retained by one traversal. */
   readonly bytes: number;
-  /** Maximum length of one array or byte payload. */
+  /** Maximum byte size of one binary buffer payload (1x actual byte length). */
+  readonly binaryBytes: number;
+  /** Maximum length of one non-binary array. */
   readonly arrayLength: number;
   /** Maximum length of one string, in UTF-16 code units. */
   readonly stringLength: number;
@@ -28,7 +41,8 @@ export interface BridgeLimits {
 export const BRIDGE_LIMITS: BridgeLimits = Object.freeze({
   depth: 32,
   nodes: 500_000,
-  bytes: 16_000_000,
+  bytes: 24_000_000,
+  binaryBytes: 24_000_000,
   arrayLength: 2_000_000,
   stringLength: 8_000_000,
 });
@@ -84,6 +98,8 @@ export interface BridgeDecodeHooks {
 export interface BridgeCloneHooks {
   /** Return a bridge marker for a value handle, or undefined for other objects. */
   valueHandle?(value: unknown): unknown | undefined;
+  /** Return a bridge marker for a library project handle, or undefined for other objects. */
+  libraryProjectHandle?(value: unknown): unknown | undefined;
   /** Return a bridge marker for a returned disposer, or undefined to drop it. */
   function?(value: (...args: never[]) => unknown): unknown | undefined;
 }
@@ -112,7 +128,7 @@ function chargeString(budget: BridgeBudget, value: string): void {
   chargeBytes(budget, value.length * 2);
 }
 
-/** Charge one array or byte payload by element count and per-array length. */
+/** Charge one array by element count and per-array length. */
 function chargeArray(budget: BridgeBudget, length: number): void {
   if (length > budget.limits.arrayLength) {
     throw new BridgeBudgetError("array", budget.limits.arrayLength);
@@ -121,12 +137,82 @@ function chargeArray(budget: BridgeBudget, length: number): void {
 }
 
 /**
+ * Charge one binary buffer by its exact byte length without hitting `arrayLength`.
+ *
+ * Audio tracks and illustrations routinely exceed `2_000_000` bytes; charging
+ * exact byte length against `binaryBytes` and cumulative `bytes` prevents JS
+ * array inflation while still bounding total transfer memory.
+ */
+function chargeBinary(budget: BridgeBudget, byteLength: number): void {
+  if (byteLength > budget.limits.binaryBytes) {
+    throw new BridgeBudgetError("bytes", budget.limits.binaryBytes);
+  }
+  chargeBytes(budget, byteLength);
+}
+
+/** Encode one binary view as a legacy `__bytes` array (small) or chunked `Uint8Array`s (large). */
+function encodeBinaryPayload(
+  bytes: Uint8Array,
+  budget: BridgeBudget,
+): { __bytes: number[] } | { __bytesChunks: Uint8Array[] } {
+  chargeBinary(budget, bytes.byteLength);
+  if (bytes.byteLength <= BRIDGE_BINARY_CHUNK_THRESHOLD) {
+    return { __bytes: Array.from(bytes) };
+  }
+  const chunks: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += BRIDGE_BINARY_CHUNK_SIZE) {
+    chunks.push(bytes.slice(offset, Math.min(bytes.byteLength, offset + BRIDGE_BINARY_CHUNK_SIZE)));
+  }
+  return { __bytesChunks: chunks };
+}
+
+/** Reassemble encoded binary chunks into one contiguous `Uint8Array` under the byte budget. */
+function decodeBinaryChunks(chunks: readonly unknown[], budget: BridgeBudget): Uint8Array {
+  let total = 0;
+  const views: Uint8Array[] = [];
+  for (const chunk of chunks) {
+    chargeNode(budget);
+    let byteLength: number;
+    if (chunk instanceof Uint8Array || chunk instanceof ArrayBuffer || ArrayBuffer.isView(chunk)) {
+      byteLength = chunk.byteLength;
+    } else if (Array.isArray(chunk)) {
+      byteLength = chunk.length;
+    } else {
+      throw new Error("Extension bridge binary chunk is invalid");
+    }
+    total += byteLength;
+    chargeBinary(budget, byteLength);
+    if (total > budget.limits.binaryBytes) {
+      throw new BridgeBudgetError("bytes", budget.limits.binaryBytes);
+    }
+    let view: Uint8Array;
+    if (chunk instanceof Uint8Array) {
+      view = chunk;
+    } else if (chunk instanceof ArrayBuffer) {
+      view = new Uint8Array(chunk);
+    } else if (ArrayBuffer.isView(chunk)) {
+      view = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    } else {
+      view = Uint8Array.from(chunk as number[]);
+    }
+    views.push(view);
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const view of views) {
+    combined.set(view, offset);
+    offset += view.byteLength;
+  }
+  return combined;
+}
+
+/**
  * Decode one iframe value under a single cumulative budget.
  *
- * Byte payloads become `Uint8Array`, callback markers become host functions,
- * and object keys that could rewrite a prototype are dropped. The budget is
- * shared by every nested value, so many individually small entries cannot add
- * up to an unbounded request.
+ * Byte payloads (inline, typed-array, or chunked) become `Uint8Array`, callback
+ * markers become host functions, and object keys that could rewrite a prototype
+ * are dropped. The budget is shared by every nested value, so many individually
+ * small entries cannot add up to an unbounded request.
  */
 export function decodeBridgeArgs(
   value: unknown,
@@ -142,16 +228,36 @@ export function decodeBridgeArgs(
     chargeString(budget, value);
     return value;
   }
+  if (value instanceof Uint8Array) {
+    chargeBinary(budget, value.byteLength);
+    return new Uint8Array(value);
+  }
+  if (value instanceof ArrayBuffer) {
+    chargeBinary(budget, value.byteLength);
+    return new Uint8Array(value.slice(0));
+  }
+  if (ArrayBuffer.isView(value)) {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    chargeBinary(budget, bytes.byteLength);
+    return new Uint8Array(bytes);
+  }
   if (Array.isArray(value)) {
     chargeArray(budget, value.length);
     return value.map((entry) => decodeBridgeArgs(entry, hooks, budget, depth + 1));
   }
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
+    if (record.__bytes instanceof Uint8Array) {
+      chargeBinary(budget, record.__bytes.byteLength);
+      return new Uint8Array(record.__bytes);
+    }
     if (Array.isArray(record.__bytes)) {
       const bytes = record.__bytes;
-      chargeArray(budget, bytes.length);
+      chargeBinary(budget, bytes.length);
       return Uint8Array.from(bytes as number[]);
+    }
+    if (Array.isArray(record.__bytesChunks)) {
+      return decodeBinaryChunks(record.__bytesChunks, budget);
     }
     if (typeof record.__callback === "number") {
       const callback = hooks.callback?.(record.__callback);
@@ -224,18 +330,20 @@ export function cloneForSandbox(
     chargeBytes(budget, 32);
     return handleMarker;
   }
+  const libraryMarker = hooks.libraryProjectHandle?.(value);
+  if (libraryMarker !== undefined) {
+    chargeBytes(budget, 32);
+    return libraryMarker;
+  }
   if (value instanceof Uint8Array) {
-    chargeArray(budget, value.byteLength);
-    return { __bytes: Array.from(value) };
+    return encodeBinaryPayload(value, budget);
   }
   if (value instanceof ArrayBuffer) {
-    chargeArray(budget, value.byteLength);
-    return { __bytes: Array.from(new Uint8Array(value)) };
+    return encodeBinaryPayload(new Uint8Array(value), budget);
   }
   if (ArrayBuffer.isView(value)) {
     const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-    chargeArray(budget, bytes.byteLength);
-    return { __bytes: Array.from(bytes) };
+    return encodeBinaryPayload(bytes, budget);
   }
   if (Array.isArray(value)) {
     chargeArray(budget, value.length);
@@ -325,4 +433,202 @@ export function createSandboxValueHandleTable(nextId: () => number): SandboxValu
       byValueId.clear();
     },
   };
+}
+
+export {
+  SANDBOX_MAX_CONCURRENT_REQUESTS,
+  buildSandboxInputEvent,
+  createSandboxMessageDispatcher,
+  handleSandboxRpcFrame,
+  recordModalSurfaceEventValue,
+  registerSandboxProgressHandle,
+  type SandboxInboundEnvelope,
+  type SandboxInputEventPayload,
+  type SandboxMessageDispatcher,
+  type SandboxMessageDispatcherOptions,
+  type SandboxProgressEntry,
+  type SandboxProgressHandle,
+  type SandboxRpcHandlers,
+} from "./sandboxRuntimeSupport.ts";
+
+/** Keys that must never be traversed when resolving a bridged API path. */
+const BLOCKED_API_KEYS = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
+
+/** Callable method names permitted across a bridged `LibraryProjectHandle`. */
+export const LIBRARY_PROJECT_BRIDGE_METHODS: ReadonlySet<string> = new Set([
+  "get",
+  "update",
+  "remove",
+  "duplicate",
+  "assets",
+  "asset",
+  "addAsset",
+  "removeAsset",
+  "revisions",
+  "revisionsAll",
+  "createRevision",
+  "revision",
+  "removeRevision",
+]);
+
+/** A library project handle marker returned across the sandbox bridge. */
+export interface SandboxLibraryProjectHandleMarker {
+  readonly __libraryProjectHandle: string;
+  readonly id: string;
+}
+
+/** Host-side table of library project handles exposed to one sandbox instance. */
+export interface SandboxLibraryProjectHandleTable {
+  /** Return the stable marker for a project handle, registering it on first use. */
+  encode(handle: LibraryProjectHandle): SandboxLibraryProjectHandleMarker;
+  /** Resolve a marker issued by this sandbox, or throw when it is unknown. */
+  require(id: unknown): LibraryProjectHandle;
+  /** Forget one marker; returns whether it was registered. */
+  release(id: unknown): boolean;
+  /** Forget every marker when the owning sandbox disposes. */
+  clear(): void;
+}
+
+/** Whether a host return value is a project-scoped `LibraryProjectHandle`. */
+export function isLibraryProjectHandle(value: unknown): value is LibraryProjectHandle {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.get === "function" &&
+    typeof candidate.assets === "function" &&
+    typeof candidate.asset === "function" &&
+    typeof candidate.addAsset === "function" &&
+    typeof candidate.removeAsset === "function" &&
+    typeof candidate.revisions === "function" &&
+    typeof candidate.revisionsAll === "function" &&
+    typeof candidate.revision === "function"
+  );
+}
+
+/** Build the library-project handle table for one sandbox, using its id source. */
+export function createSandboxLibraryProjectHandleTable(
+  nextId: () => number,
+): SandboxLibraryProjectHandleTable {
+  const byBridgeId = new Map<string, LibraryProjectHandle>();
+  const byHandle = new Map<LibraryProjectHandle, string>();
+  return {
+    encode(handle) {
+      let bridgeId = byHandle.get(handle);
+      if (bridgeId === undefined) {
+        bridgeId = `library-project:${nextId()}`;
+        byHandle.set(handle, bridgeId);
+        byBridgeId.set(bridgeId, handle);
+      }
+      return { __libraryProjectHandle: bridgeId, id: handle.id };
+    },
+    require(id) {
+      const handle = byBridgeId.get(String(id));
+      if (!handle) {
+        throw new Error("Extension library project handle is not available");
+      }
+      return handle;
+    },
+    release(id) {
+      const bridgeId = String(id);
+      const handle = byBridgeId.get(bridgeId);
+      if (!handle) {
+        return false;
+      }
+      byBridgeId.delete(bridgeId);
+      byHandle.delete(handle);
+      return true;
+    },
+    clear() {
+      byBridgeId.clear();
+      byHandle.clear();
+    },
+  };
+}
+
+/** Resolved target object and method for one bridged `api.call` path. */
+export interface ResolvedSandboxApiCall {
+  readonly target: object;
+  readonly method: (...args: unknown[]) => unknown;
+  readonly label: string;
+}
+
+/**
+ * Resolve one bridged API path against the host facade and method registry.
+ *
+ * Package sandboxes validate paths against `lookupMethod`, whereas CodeCell
+ * sandboxes validate against `lookupCellMethod` so `capabilities`,
+ * `chart.snapshot`, `chart.metadata`, `preview.frame`, `preview.frameData`, and
+ * `hitTest.geometry` resolve without widening the package method registry.
+ */
+export function resolveSandboxApiPath(
+  api: unknown,
+  path: unknown,
+  cellMode: boolean,
+): ResolvedSandboxApiCall {
+  if (!Array.isArray(path) || !path.length || path.length > 8) {
+    throw new Error("Extension API path is invalid");
+  }
+  if (path.some((part) => typeof part !== "string" || BLOCKED_API_KEYS.has(part))) {
+    throw new Error("Extension API path is invalid");
+  }
+  let target: unknown = api;
+  for (const part of path.slice(0, -1)) {
+    if (!target || (typeof target !== "object" && typeof target !== "function")) {
+      throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
+    }
+    target = (target as Record<string, unknown>)[part];
+  }
+  if (!target || (typeof target !== "object" && typeof target !== "function")) {
+    throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
+  }
+  const methodName = path[path.length - 1];
+  const method = (target as Record<string, unknown>)[methodName];
+  if (typeof method !== "function") {
+    throw new Error(`Extension API member is not callable: ${path.join(".")}`);
+  }
+  const handleName = path.length === 1 ? "" : (path[0] as string);
+  const member = path.length === 1 ? methodName : path.slice(1).join(".");
+  const entry = cellMode ? lookupCellMethod(handleName, member) : lookupMethod(handleName, member);
+  if (!entry) {
+    throw new ExtensionMethodRegistrationError(path.join("."));
+  }
+  return {
+    target: target as object,
+    method: method as (...args: unknown[]) => unknown,
+    label: path.join("."),
+  };
+}
+
+/**
+ * Dispatch one `libraryProject.call` RPC against a registered project handle.
+ *
+ * Enforces both the static method whitelist and the `library.current.<method>`
+ * registry entry so bridged project handles can never invoke arbitrary host
+ * properties.
+ */
+export async function dispatchLibraryProjectBridgeCall(
+  table: SandboxLibraryProjectHandleTable,
+  args: readonly unknown[],
+  decodeArgs: (value: unknown) => unknown,
+  encodeResult: (value: unknown) => unknown,
+): Promise<unknown> {
+  const [bridgeId, rawMethod, rawCallArgs] = args;
+  const methodName = typeof rawMethod === "string" ? rawMethod : "";
+  if (
+    !LIBRARY_PROJECT_BRIDGE_METHODS.has(methodName) ||
+    !lookupMethod("library", `current.${methodName}`)
+  ) {
+    throw new ExtensionMethodRegistrationError(`library.scope.${methodName || "<invalid>"}`);
+  }
+  const handle = table.require(bridgeId);
+  const fn = (handle as unknown as Record<string, unknown>)[methodName];
+  if (typeof fn !== "function") {
+    throw new Error(`Extension library project member is not callable: ${methodName}`);
+  }
+  const decoded = Array.isArray(rawCallArgs) ? (decodeArgs(rawCallArgs) as unknown[]) : [];
+  const result = await (fn as (...callArgs: unknown[]) => unknown).apply(handle, decoded);
+  return encodeResult(result);
 }

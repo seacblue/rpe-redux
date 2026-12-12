@@ -306,6 +306,7 @@ func TestStreamedCommitSessionWritesChunksAndCommits(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -337,6 +338,7 @@ func TestStreamedCommitSessionWritesChunksAndCommits(t *testing.T) {
 		}
 		request.Header.Set("Content-Type", "application/octet-stream")
 		request.Header.Set("X-Redux-Client", "1")
+		attachInternalWriteToken(t, request)
 		response, err = http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -354,6 +356,7 @@ func TestStreamedCommitSessionWritesChunksAndCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -375,6 +378,7 @@ func TestStreamedCommitSessionWritesChunksAndCommits(t *testing.T) {
 		server.URL+"/api/projects/"+project.ID+"/commit/"+begin.SessionID+"/chart",
 		bytes.NewReader([]byte("{}")))
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -398,6 +402,7 @@ func TestStreamedCommitRejectsOversizedChunk(t *testing.T) {
 		t.Fatalf("begin session: %v", err)
 	}
 	request := httptest.NewRequest(http.MethodPut, "/chunk", http.NoBody)
+	attachInternalWriteToken(t, request)
 	request.ContentLength = maxCommitChartBytes + 1
 	request.SetPathValue("id", project.ID)
 	request.SetPathValue("sessionId", session.id)
@@ -426,6 +431,7 @@ func TestStreamedCommitRejectsInvalidChartAndStaleRevision(t *testing.T) {
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-Redux-Client", "1")
+		attachInternalWriteToken(t, request)
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -452,6 +458,7 @@ func TestStreamedCommitRejectsInvalidChartAndStaleRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("X-Redux-Client", "1")
+		attachInternalWriteToken(t, request)
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -467,6 +474,7 @@ func TestStreamedCommitRejectsInvalidChartAndStaleRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("X-Redux-Client", "1")
+		attachInternalWriteToken(t, request)
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -499,6 +507,7 @@ func TestStreamedCommitRejectsInvalidChartAndStaleRevision(t *testing.T) {
 	missingRequest, _ := http.NewRequest(http.MethodPost,
 		server.URL+"/api/projects/missing/commit/begin", strings.NewReader(`{}`))
 	missingRequest.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, missingRequest)
 	response, err := http.DefaultClient.Do(missingRequest)
 	if err != nil {
 		t.Fatal(err)

@@ -25,6 +25,8 @@ export type {
   ChartNoteReadRef,
   ChartReadAllOptions,
   ChartReadAllResult,
+  ChartReadFilterOptions,
+  ChartReadLineSummary,
   ChartReadPage,
   ChartReadPageIssue,
   ChartReadPageOptions,
@@ -93,9 +95,11 @@ export type {
 export type {
   RecipeApplyResult,
   RecipeParameterValues,
+  RecipePlanDelta,
   RecipePlanRequest,
   RecipePlanSummary,
 } from "./recipe.ts";
+export type { EntityDeltaStats } from "../extensions/compiler/planPreview.ts";
 export type {
   EventLayerRef,
   EventSelectionRangeRequest,
@@ -158,23 +162,42 @@ export type {
   ChartTransactionRequest,
   ChartTransactionResult,
   JudgeLinePatch,
+  TransactionBlockAreaInsert,
+  TransactionBlockAreaOperations,
+  TransactionBlockAreaUpdate,
+  TransactionCollectionCounts,
   TransactionConflict,
+  TransactionCurveNotesInsert,
+  TransactionDiffSummary,
+  TransactionEffectInsert,
+  TransactionEffectOperations,
   TransactionEventInsert,
+  TransactionEventMove,
   TransactionEventOperations,
+  TransactionFieldChange,
   TransactionHistoryResult,
   TransactionHistoryState,
   TransactionHistorySummary,
   TransactionIssue,
   TransactionJudgeLineUpdate,
+  TransactionLineGroupOperations,
   TransactionLineInsert,
   TransactionLineOperations,
   TransactionLineTarget,
+  TransactionMarkerInsert,
+  TransactionMarkerOperations,
+  TransactionMarkerUpdate,
   TransactionNoteInsert,
+  TransactionNoteMove,
   TransactionNoteOperations,
   TransactionObjectUpdate,
   TransactionPreviewStatus,
+  TransactionShaderEventInsert,
+  TransactionShaderEventOperations,
   TransactionStatus,
   TransactionTimingOperations,
+  TransactionUndoSelfOptions,
+  TransactionWorkspaceShaderOperations,
   TransactionHandle as TransactionApi,
 } from "./transaction.ts";
 export type { PublicValueDefinition, ValueHandle } from "./values.ts";
@@ -221,6 +244,21 @@ export type {
   PreviewFrameSpec,
 } from "../edit/preview/frame.ts";
 export type {
+  PreviewFrameDataEvent,
+  PreviewFrameDataEventLayer,
+  PreviewFrameDataEventValue,
+  PreviewFrameDataFrame,
+  PreviewFrameDataInclude,
+  PreviewFrameDataLine,
+  PreviewFrameDataNote,
+  PreviewFrameDataPoint,
+  PreviewFrameDataRequest,
+  PreviewFrameDataResult,
+  PreviewFrameDataSampling,
+  PreviewFrameDataSpec,
+  PreviewFrameDataViewport,
+} from "../edit/preview/frameData.ts";
+export type {
   LayoutAnchor,
   LayoutAnchorKind,
   LayoutRect,
@@ -261,6 +299,8 @@ export type {
 } from "../extensions/extensionContract.ts";
 export type {
   SandboxCodeCellApi as CodeCellApi,
+  SandboxCodeCellLibraryApi as CodeCellLibraryApi,
+  SandboxCodeCellLibraryProjectHandle as CodeCellLibraryProjectHandle,
   SandboxedExtensionDefinition as TrustedExtensionDefinition,
   SandboxAnimationFrame,
   SandboxAnchoredSurfaceDefinition,
@@ -356,3 +396,10 @@ export type {
   CodeCellResult,
   CodeCellRevisions,
 } from "../codecell/contract.ts";
+export type { CodeCellAccessMode, CodeCellPolicyFlags } from "../codecell/enabled.ts";
+export type {
+  CodeCellActiveRun,
+  CodeCellAssetChange,
+  CodeCellRuntimeEvent,
+  CodeCellTransactionRecord,
+} from "../codecell/runtimeEvents.ts";

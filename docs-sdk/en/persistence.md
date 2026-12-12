@@ -12,6 +12,7 @@ Use `context.settings` for simple package-local strings, `context.storage` for s
 const raw = await context.settings.get("quality");
 const config = await context.storage.getJSON("config");
 await context.storage.setJSON("config", { version: 1, quality: 80 });
+const draft = await context.api.values.define({ id: "session-draft", initial: { query: "" } });
 ```
 
 ## Minimal example
@@ -25,6 +26,10 @@ await context.storage.setJSON("config", config);
 ## Advanced use
 
 Include a schema version in JSON values. Migrate one version at a time, write the migrated value only after validation, and keep package storage separate from chart transactions.
+
+`context.api.values.define` is asynchronous and returns a bridged handle; it accepts `{ id, initial }` only and always writes to the `values` preference section. `context.api.values.byId` exposes `has`, `ownerOf`, `get`, `set`, `update`, and `subscribe` (bulk enumeration is not exposed to packages).
+
+Store large media and binary files outside `context.storage`: declare package-bundled media under `assets` in `manifest.json` and read it through `context.assets` (`assets.read`), or manage current-project assets through `context.api.library.current` / `await context.api.library.scope(id)` (`assets.write`).
 
 ## Permissions and limits
 

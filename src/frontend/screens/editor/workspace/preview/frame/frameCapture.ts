@@ -11,6 +11,7 @@ import type { Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { fromNumber } from "../../../../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { ProjectImages } from "../../../../../../core/media/images.ts";
+import { getPreviewRequestOwner } from "../../../../../../core/edit/preview/api.ts";
 import {
   frozenPreviewFrameImage,
   previewFrameBeatValue,
@@ -21,6 +22,8 @@ import {
   type PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
 import { chartFingerprint } from "../../../../../../core/edit/document/chartRevision.ts";
+import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import { getPreviewTransactionChart } from "../../../../../../core/edit/transaction/preview.ts";
 import type { Preview } from "../scene/preview.ts";
 import type { RpeSkin } from "../../../canvas/skin.ts";
 import type { OffscreenPreviewAppearance, OffscreenPreviewSurface } from "./offscreenPreview.ts";
@@ -49,6 +52,8 @@ export interface PreviewFrameCaptureOptions {
   readonly skin: RpeSkin;
   readonly images: ProjectImages;
   readonly chart: () => Chart;
+  /** Optional active session getter used to scope `previewId` lookups to the current document. */
+  readonly session?: () => EditorSession | null;
   readonly tempo: () => TempoMap;
   readonly duration: () => number;
   /** Renderer factory seam; defaults to the detached preview renderer. */
@@ -116,6 +121,19 @@ function previewAppearance(preview: Preview, skin: RpeSkin): OffscreenPreviewApp
   };
 }
 
+/** Build a standard `AbortError` for cancelled frame capture requests. */
+function createAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === "AbortError") {
+    return reason;
+  }
+  const error = new Error(
+    typeof reason === "string" && reason ? reason : "Preview frame capture was aborted",
+  );
+  error.name = "AbortError";
+  return error;
+}
+
 /**
  * Serialized frame capture for one mounted editor.
  *
@@ -135,14 +153,35 @@ export class PreviewFrameCapture {
     this.options = options;
   }
 
-  /** Render one validated frame; requests run in arrival order. */
-  capture(request: PreviewFrameSpec): Promise<PreviewFrameImage> {
-    const run = this.queue.then(() => this.captureNow(request));
-    this.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+  /** Render one validated frame; requests run in arrival order and honor abort signals. */
+  capture(request: PreviewFrameSpec, signal?: AbortSignal): Promise<PreviewFrameImage> {
+    return this.enqueue(() => this.captureNow(request, signal), signal);
+  }
+
+  /**
+   * Render one validated frame from a detached chart without modifying the live
+   * preview or active session. Requests share the capture queue and run in
+   * arrival order while honoring abort signals.
+   */
+  captureChart(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    return this.enqueue(() => this.captureChartNow(chart, request, signal), signal);
+  }
+
+  /**
+   * Render one validated frame from an explicit detached chart (such as a
+   * workbench script preview plan) through a disposable renderer without
+   * disturbing the live chart or evicting its cached offscreen renderer.
+   */
+  captureForChart(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    return this.enqueue(() => this.captureDetachedNow(chart, request, signal), signal);
   }
 
   /** Release the cached renderer and any preparation still running. */
@@ -158,16 +197,82 @@ export class PreviewFrameCapture {
     );
   }
 
-  /** Resolve the requested time and render it through the cached renderer. */
-  private async captureNow(request: PreviewFrameSpec): Promise<PreviewFrameImage> {
+  /** Enqueue one capture task so offscreen renders never overlap. */
+  private enqueue<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) {
+      return Promise.reject(createAbortError(signal));
+    }
+    const run = this.queue.then(() => {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      return task();
+    });
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** Resolve the active document (or `previewId`) frame and render it through the cached renderer. */
+  private async captureNow(
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
     if (this.disposed) {
       throw new Error("Preview frame capture is disposed");
     }
-    const chart = this.options.chart();
-    const tempo = this.options.tempo();
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    let chart: Chart;
+    let tempo: TempoMap;
+    if (request.previewId !== undefined) {
+      const previewChart = getPreviewTransactionChart(request.previewId, {
+        ...(this.options.session ? { session: this.options.session() } : {}),
+        owner: getPreviewRequestOwner(request),
+      });
+      if (!previewChart) {
+        throw new RangeError("Unknown or expired previewId");
+      }
+      chart = previewChart;
+      tempo = new TempoMap(chart.BPMList);
+    } else {
+      chart = this.options.chart();
+      tempo = this.options.tempo();
+    }
+    return this.renderFrame(chart, tempo, request, signal);
+  }
+
+  /** Resolve a detached chart frame against its own tempo map and render it. */
+  private async captureChartNow(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
+    }
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    return this.renderFrame(chart, new TempoMap(chart.BPMList), request, signal);
+  }
+
+  /** Resolve the requested time against `tempo` and encode the rendered frame. */
+  private async renderFrame(
+    chart: Chart,
+    tempo: TempoMap,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
     const seconds = request.seconds ?? tempo.seconds(request.beat as Beat);
     const beat = request.beat ?? fromNumber(tempo.beat(seconds));
-    const renderer = await this.rendererFor(chart, tempo, request);
+    const renderer = await this.rendererFor(chart, tempo, request, signal);
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
     const dataUrl = renderer.frameDataUrl(seconds, request.format, request.quality);
     return frozenPreviewFrameImage({
       seconds,
@@ -184,12 +289,99 @@ export class PreviewFrameCapture {
     });
   }
 
+  /** Render one detached preview chart through a disposable offscreen renderer. */
+  private async captureDetachedNow(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
+    }
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    const tempo =
+      Array.isArray(chart.BPMList) && chart.BPMList.length > 0
+        ? new TempoMap(chart.BPMList)
+        : this.options.tempo();
+    const seconds = request.seconds ?? tempo.seconds(request.beat as Beat);
+    const beat = request.beat ?? fromNumber(tempo.beat(seconds));
+    const skin = this.options.skin.cloneForRecording();
+    const duration = this.options.duration();
+    const createRenderer = this.options.createRenderer ?? createOffscreenRenderer;
+    let renderer: PreviewFrameRenderer | null = null;
+    const controller = new AbortController();
+    const onAbort = () => {
+      controller.abort(signal?.reason);
+    };
+    try {
+      renderer = await createRenderer({
+        chart,
+        tempo,
+        images: this.options.images,
+        reference: previewAppearance(this.options.preview, skin),
+        width: request.width,
+        height: request.height,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 600,
+      });
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      this.prepareController = controller;
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+        } else {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+      await renderer.prepare(controller.signal);
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      if (this.disposed) {
+        throw new Error("Preview frame capture is disposed");
+      }
+      const dataUrl = renderer.frameDataUrl(seconds, request.format, request.quality);
+      return frozenPreviewFrameImage({
+        seconds,
+        beat,
+        beatValue: previewFrameBeatValue(beat),
+        width: request.width,
+        height: request.height,
+        format: request.format,
+        mimeType: previewFrameMimeType(request.format),
+        quality: request.quality,
+        dataUrl,
+        byteLength: previewFrameDataUrlBytes(dataUrl),
+        chartFingerprint: chartFingerprint(chart),
+      });
+    } catch (error) {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (this.prepareController === controller) {
+        this.prepareController = null;
+      }
+      renderer?.dispose();
+      skin.dispose();
+    }
+  }
+
   /** Return the cached renderer for this revision and geometry, or build one. */
   private async rendererFor(
     chart: Chart,
     tempo: TempoMap,
     request: PreviewFrameSpec,
+    signal?: AbortSignal,
   ): Promise<PreviewFrameRenderer> {
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
     const key = [
       chartFingerprint(chart),
       `${request.width}x${request.height}`,
@@ -218,15 +410,37 @@ export class PreviewFrameCapture {
       skin.dispose();
       throw error;
     }
+    if (signal?.aborted) {
+      renderer.dispose();
+      skin.dispose();
+      throw createAbortError(signal);
+    }
     const controller = new AbortController();
     this.prepareController = controller;
+    const onAbort = () => {
+      controller.abort(signal?.reason);
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    }
     try {
       await renderer.prepare(controller.signal);
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
     } catch (error) {
       renderer.dispose();
       skin.dispose();
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
       throw error;
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       if (this.prepareController === controller) {
         this.prepareController = null;
       }

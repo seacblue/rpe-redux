@@ -676,23 +676,43 @@ test("a created object's id is a handle the program can patch and delete", () =>
   assert.ok(created, "the created note carries the patched value");
 });
 
-test("an update with multiple fields is refused before execution", () => {
-  const compiled = compileProgram(
+test("an update can patch multiple fields in one step while empty updates are refused", () => {
+  const session = sessionWithNotes([createNote(1, 0, 10)]);
+  const noteId = session.chart.judgeLineList[0].notes[0].id;
+  const updated = runProgram(
+    session,
     program([
       {
         op: "update",
         object: "notes",
-        id: text("00000000-0000-4000-8000-000000000000"),
+        id: entityId("note", noteId),
         fields: [
-          { field: "positionX", value: number(1), range: at(0) },
-          { field: "speed", value: number(2), range: at(0) },
+          { field: "positionX", value: number(42), range: at(0) },
+          { field: "speed", value: number(2.5), range: at(0) },
         ],
         range: at(0),
       },
     ]),
     environment(),
   );
-  assert.equal(compiled.canExecute, false);
+  assert.equal(updated.ok, true, !updated.ok ? updated.reason : "");
+  assert.equal(session.chart.judgeLineList[0].notes[0].positionX, 42);
+  assert.equal(session.chart.judgeLineList[0].notes[0].speed, 2.5);
+
+  const empty = compileProgram(
+    program([
+      {
+        op: "update",
+        object: "notes",
+        id: entityId("note", noteId),
+        fields: [],
+        range: at(0),
+      },
+    ]),
+    environment(),
+  );
+  assert.equal(empty.canExecute, false);
+  assert.equal(empty.diagnostics[0].code, "schema.missingField");
 });
 
 test("a create that omits a required field is refused by the compiler", () => {

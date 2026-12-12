@@ -23,8 +23,8 @@ test("chart.notes binds note and accepts note.positionX", () => {
   assert.equal(result.statements.get(steps[0]).state, "valid");
 });
 
-test("chart.lines does not expose notes as a line field", () => {
-  const value = {
+test("chart.lines exposes line.notes and line.events while rejecting unknown line properties", () => {
+  const lineNotes = {
     kind: "member",
     receiver: {
       kind: "member",
@@ -33,9 +33,21 @@ test("chart.lines does not expose notes as a line field", () => {
     },
     name: "notes",
   };
-  const result = compileEditorSteps([{ op: "define", name: "value", value }]);
-  assert.equal(result.canExecute, false);
-  assert.ok(result.diagnostics.some((item) => item.code === "property.unknown"));
+  const valid = compileEditorSteps([{ op: "define", name: "value", value: lineNotes }]);
+  assert.equal(valid.canExecute, true, JSON.stringify(valid.diagnostics));
+
+  const unknownProp = {
+    kind: "member",
+    receiver: {
+      kind: "member",
+      receiver: { kind: "chart" },
+      name: "lines",
+    },
+    name: "nonexistentProp",
+  };
+  const invalid = compileEditorSteps([{ op: "define", name: "value", value: unknownProp }]);
+  assert.equal(invalid.canExecute, false);
+  assert.ok(invalid.diagnostics.some((item) => item.code === "property.unknown"));
 });
 
 test("a binding outside its loop remains a compiler error", () => {

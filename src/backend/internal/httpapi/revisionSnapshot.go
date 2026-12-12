@@ -43,7 +43,7 @@ func newRevisionSnapshotCache() *revisionSnapshotCache {
 }
 
 // page returns one slice of the token's materialized list. An empty token
-// creates a snapshot from the store and returns its token.
+// queries the store outside the cache lock before inserting a fresh snapshot.
 func (c *revisionSnapshotCache) page(
 	ctx context.Context,
 	data *store.Store,
@@ -52,17 +52,23 @@ func (c *revisionSnapshotCache) page(
 	limit int,
 	offset int,
 ) ([]store.RevisionSummary, int, string, error) {
+	var fetched []store.RevisionSummary
+	if token == "" {
+		var err error
+		fetched, err = data.ListAllRevisions(ctx, projectID)
+		if err != nil {
+			return nil, 0, "", err
+		}
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	c.prune(now)
 
 	if token == "" {
-		revisions, err := data.ListAllRevisions(ctx, projectID)
-		if err != nil {
-			return nil, 0, "", err
-		}
-		token, err = c.insert(projectID, revisions, now)
+		var err error
+		token, err = c.insert(projectID, fetched, now)
 		if err != nil {
 			return nil, 0, "", err
 		}

@@ -13,6 +13,7 @@ import {
   isSafePackageRelativePath,
   parseGitHubSource,
   parseMarketplaceCatalog,
+  resolveTranslationInstallPaths,
   type ExtensionInstallPhase,
   type GitHubPackageSource,
   type MarketplaceCatalog,
@@ -931,7 +932,10 @@ async function resolveTranslations(
       source: source.canonicalUrl,
     });
   }
-  const path = packagePath(packageDirectory, declared ?? "i18n.json");
+  const { repoPath: path, packagePath: relative } = resolveTranslationInstallPaths(
+    packageDirectory,
+    declared,
+  );
   if (!blobs.has(path)) {
     if (declared !== null) {
       throw new ExtensionInstallFailure({
@@ -958,7 +962,7 @@ async function resolveTranslations(
     });
   }
   return {
-    path: packagePath(packageDirectory, declared ?? "i18n.json"),
+    path: relative,
     text: file.text,
     value: value as ExtensionTranslations,
   };

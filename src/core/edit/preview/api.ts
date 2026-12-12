@@ -6,8 +6,37 @@
  * points are CSS pixels: `client` is relative to the application viewport,
  * while `surface` is relative to the preview canvas's top-left corner.
  */
+import type { Chart } from "../../global/chart/chart.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
+import { isRecord } from "../../utils/guards.ts";
 import type { PreviewFrameImage, PreviewFrameSpec } from "./frame.ts";
+import type { PreviewFrameDataResult, PreviewFrameDataSpec } from "./frameData.ts";
+
+const previewRequestOwners = new WeakMap<object, string>();
+
+/** Tag a preview frame or frame-data request with the calling Extension/Code Cell owner. */
+export function withPreviewRequestOwner<T>(request: T, owner: string | undefined): T {
+  if (!isRecord(request) || owner === undefined) {
+    return request;
+  }
+  const tagged = { ...request };
+  previewRequestOwners.set(tagged, owner);
+  return tagged as T;
+}
+
+/** Read the internal Extension/Code Cell owner attached to a preview request or normalized spec. */
+export function getPreviewRequestOwner(request: unknown): string | undefined {
+  return isRecord(request) ? previewRequestOwners.get(request) : undefined;
+}
+
+/** Propagate an attached owner tag from a raw request onto its normalized spec. */
+export function inheritPreviewRequestOwner<T extends object>(source: unknown, target: T): T {
+  const owner = getPreviewRequestOwner(source);
+  if (owner !== undefined) {
+    previewRequestOwners.set(target, owner);
+  }
+  return target;
+}
 
 export type PreviewObjectKind = "note" | "hold" | "judgeLine";
 
@@ -114,6 +143,17 @@ export interface PreviewApiHost {
    * preview or playback position. The request is already normalized.
    */
   frame(request: PreviewFrameSpec): Promise<PreviewFrameImage>;
+  /**
+   * Sample structured chart frame data headlessly across one timestamp or range
+   * without changing the live preview or playback position.
+   */
+  frameData(request: PreviewFrameDataSpec): Promise<PreviewFrameDataResult>;
+  /**
+   * Render one frame of a caller-supplied detached chart into an encoded image
+   * without changing the live preview, active document, or playback position.
+   * The request is already normalized.
+   */
+  frameForChart?(chart: Chart, request: PreviewFrameSpec): Promise<PreviewFrameImage>;
 }
 
 const previewApiBinding = createLateBound<PreviewApiHost>();

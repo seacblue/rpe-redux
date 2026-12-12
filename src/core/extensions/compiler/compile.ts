@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- analysis and IR lowering for every statement form share one lowering pass. */
 /**
  * The script compiler's public entry point and its only supported surface.
  *
@@ -41,7 +42,7 @@ import type {
 import type { DeclarationSnapshot } from "./registry.ts";
 import { registryFrom } from "./registry.ts";
 import { createField, updateField } from "./schema.ts";
-import { createRootScope, declaringScope, type Scope } from "./scopes.ts";
+import { createRootScope, declaringScope, lookup, type Scope } from "./scopes.ts";
 import type { MemberResolution, MemberSource } from "./symbols.ts";
 import { resolveMember } from "./symbols.ts";
 import {
@@ -161,7 +162,13 @@ export function pathKey(path: NodePath): string {
   return path.join("/");
 }
 
-/** Order two node paths structurally, so a parent sorts before its children. */
+const BODY_ROLE_ORDER: Readonly<Record<string, number>> = Object.freeze({
+  then: 0,
+  otherwise: 1,
+  body: 2,
+});
+
+/** Order two node paths structurally, keeping `then` before `otherwise` and parents before children. */
 export function comparePaths(left: NodePath, right: NodePath): number {
   const length = Math.min(left.length, right.length);
   for (let index = 0; index < length; index += 1) {
@@ -173,10 +180,17 @@ export function comparePaths(left: NodePath, right: NodePath): number {
       }
       continue;
     }
-    if (String(leftPart) === String(rightPart)) {
+    const leftKey = String(leftPart);
+    const rightKey = String(rightPart);
+    if (leftKey === rightKey) {
       continue;
     }
-    return String(leftPart) < String(rightPart) ? -1 : 1;
+    const leftRole = BODY_ROLE_ORDER[leftKey];
+    const rightRole = BODY_ROLE_ORDER[rightKey];
+    if (leftRole !== undefined && rightRole !== undefined && leftRole !== rightRole) {
+      return leftRole - rightRole;
+    }
+    return leftKey < rightKey ? -1 : 1;
   }
   return left.length - right.length;
 }
@@ -200,12 +214,12 @@ export function comparePaths(left: NodePath, right: NodePath): number {
  */
 class Lowering {
   private allocated = 0;
-  private readonly frameIds = new WeakMap<Scope, number>();
+  private readonly frameIds = new WeakMap<object, number>();
   private readonly context: InferenceContext;
 
   constructor(context: InferenceContext) {
     this.context = context;
-    this.frameIds.set(context.scope, 0);
+    this.frameIds.set(context.scope.frameKey, 0);
   }
 
   /** The number of frames the lowered program addresses, including the program scope. */
@@ -302,6 +316,9 @@ class Lowering {
           op: "while",
           ...common,
           condition: this.expression(statement.condition, analysis.types.get("condition")),
+          ...(statement.maxIterations === undefined
+            ? {}
+            : { maxIterations: statement.maxIterations }),
           body: this.body(statement.body, analysis, "body"),
         });
       case "create":
@@ -327,6 +344,151 @@ class Lowering {
           ...common,
           object: statement.object,
           id: this.expression(statement.id, analysis.types.get("id")),
+        });
+      case "move":
+        return Object.freeze({
+          op: "move",
+          ...common,
+          object: statement.object,
+          id: this.expression(statement.id, analysis.types.get("id")),
+          ...(statement.lineId === undefined
+            ? {}
+            : { lineId: this.expression(statement.lineId, analysis.types.get("lineId")) }),
+          ...(statement.lineIndex === undefined
+            ? {}
+            : { lineIndex: this.expression(statement.lineIndex, analysis.types.get("lineIndex")) }),
+          ...(statement.eventType === undefined
+            ? {}
+            : { eventType: this.expression(statement.eventType, analysis.types.get("eventType")) }),
+          ...(statement.layer === undefined
+            ? {}
+            : { layer: this.expression(statement.layer, analysis.types.get("layer")) }),
+          fields: statement.fields
+            ? this.fields(statement.object, statement.fields, analysis, false)
+            : Object.freeze([]),
+        });
+      case "clone":
+        return Object.freeze({
+          op: "clone",
+          ...common,
+          object: statement.object,
+          id: this.expression(statement.id, analysis.types.get("id")),
+          ...(statement.lineId === undefined
+            ? {}
+            : { lineId: this.expression(statement.lineId, analysis.types.get("lineId")) }),
+          ...(statement.lineIndex === undefined
+            ? {}
+            : { lineIndex: this.expression(statement.lineIndex, analysis.types.get("lineIndex")) }),
+          ...(statement.eventType === undefined
+            ? {}
+            : { eventType: this.expression(statement.eventType, analysis.types.get("eventType")) }),
+          ...(statement.layer === undefined
+            ? {}
+            : { layer: this.expression(statement.layer, analysis.types.get("layer")) }),
+          fields: statement.fields
+            ? this.fields(statement.object, statement.fields, analysis, false)
+            : Object.freeze([]),
+          ...(statement.as === undefined
+            ? {}
+            : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
+        });
+      case "setSelection":
+        return Object.freeze({
+          op: "setSelection",
+          ...common,
+          mode: statement.mode,
+          ...(statement.target === undefined
+            ? {}
+            : { target: this.expression(statement.target, analysis.types.get("target")) }),
+          ...(statement.object === undefined ? {} : { object: statement.object }),
+        });
+      case "switchLine":
+        return Object.freeze({
+          op: "switchLine",
+          ...common,
+          target: this.expression(statement.target, analysis.types.get("target")),
+        });
+      case "setBpm":
+        return Object.freeze({
+          op: "setBpm",
+          ...common,
+          action: statement.action ?? "set",
+          startTime: this.expression(statement.startTime, analysis.types.get("startTime")),
+          ...(statement.bpm === undefined
+            ? {}
+            : { bpm: this.expression(statement.bpm, analysis.types.get("bpm")) }),
+        });
+      case "lineGroup":
+        return Object.freeze({
+          op: "lineGroup",
+          ...common,
+          action: statement.action,
+          group: this.expression(statement.group, analysis.types.get("group")),
+          ...(statement.lines === undefined
+            ? {}
+            : { lines: this.expression(statement.lines, analysis.types.get("lines")) }),
+        });
+      case "marker":
+        return Object.freeze({
+          op: "marker",
+          ...common,
+          action: statement.action,
+          ...(statement.id === undefined
+            ? {}
+            : { id: this.expression(statement.id, analysis.types.get("id")) }),
+          ...(statement.beat === undefined
+            ? {}
+            : { beat: this.expression(statement.beat, analysis.types.get("beat")) }),
+          ...(statement.name === undefined
+            ? {}
+            : { name: this.expression(statement.name, analysis.types.get("name")) }),
+          ...(statement.color === undefined
+            ? {}
+            : { color: this.expression(statement.color, analysis.types.get("color")) }),
+          ...(statement.action !== "create" || statement.as === undefined
+            ? {}
+            : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
+        });
+      case "shaderEvent":
+      case "effect":
+        return Object.freeze({
+          op: statement.op,
+          ...common,
+          action: statement.action,
+          ...(statement.id === undefined
+            ? {}
+            : { id: this.expression(statement.id, analysis.types.get("id")) }),
+          ...(statement.shader === undefined
+            ? {}
+            : { shader: this.expression(statement.shader, analysis.types.get("shader")) }),
+          ...(statement.line === undefined
+            ? {}
+            : { line: this.expression(statement.line, analysis.types.get("line")) }),
+          ...(statement.startTime === undefined
+            ? {}
+            : { startTime: this.expression(statement.startTime, analysis.types.get("startTime")) }),
+          ...(statement.endTime === undefined
+            ? {}
+            : { endTime: this.expression(statement.endTime, analysis.types.get("endTime")) }),
+          ...(statement.global === undefined
+            ? {}
+            : { global: this.expression(statement.global, analysis.types.get("global")) }),
+          ...(statement.order === undefined
+            ? {}
+            : { order: this.expression(statement.order, analysis.types.get("order")) }),
+          vars: Object.freeze(
+            (statement.vars ?? []).map((entry, index) =>
+              Object.freeze({
+                field: entry.field,
+                hostKey: entry.field,
+                address: undefined,
+                value: this.expression(entry.value, analysis.types.get(`var${index}`)),
+              }),
+            ),
+          ),
+          ...(statement.action !== "create" || statement.as === undefined
+            ? {}
+            : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
         });
     }
   }
@@ -438,6 +600,101 @@ class Lowering {
     if (resolution.status === "open") {
       return { target: Object.freeze({ kind: "openField", name }), object: undefined };
     }
+    if (schemaReceiver.name === "lines" && (name === "notes" || name === "events")) {
+      return {
+        target: Object.freeze({ kind: "lineChildren", object: name }),
+        object: name,
+      };
+    }
+    if (schemaReceiver.name === "chart" && name === "bpmList") {
+      return {
+        target: Object.freeze({ kind: "bpmList" }),
+        object: undefined,
+      };
+    }
+    if (schemaReceiver.name === "chart" && name === "lineGroups") {
+      return {
+        target: Object.freeze({ kind: "chartLineGroups" }),
+        object: undefined,
+      };
+    }
+    if (schemaReceiver.name === "chart" && name === "markers") {
+      return {
+        target: Object.freeze({ kind: "chartMarkers" }),
+        object: undefined,
+      };
+    }
+    if (schemaReceiver.name === "chart" && (name === "effects" || name === "shaderEvents")) {
+      return {
+        target: Object.freeze({ kind: "chartEffects", source: name }),
+        object: undefined,
+      };
+    }
+    if (schemaReceiver.name === "chart" && name === "division") {
+      return {
+        target: Object.freeze({ kind: "chartDivision" }),
+        object: undefined,
+      };
+    }
+    if (schemaReceiver.name === "bpm" && (name === "startTime" || name === "bpm")) {
+      return {
+        target: Object.freeze({ kind: "bpmField", hostKey: name }),
+        object: undefined,
+      };
+    }
+    if (
+      schemaReceiver.name === "controlPoint" &&
+      (name === "x" ||
+        name === "alpha" ||
+        name === "pos" ||
+        name === "size" ||
+        name === "skew" ||
+        name === "y" ||
+        name === "easing")
+    ) {
+      return {
+        target: Object.freeze({ kind: "controlPointField", hostKey: name }),
+        object: undefined,
+      };
+    }
+    if (
+      schemaReceiver.name === "marker" &&
+      (name === "id" || name === "beat" || name === "name" || name === "color")
+    ) {
+      return {
+        target: Object.freeze({ kind: "markerField", hostKey: name }),
+        object: undefined,
+      };
+    }
+    if (
+      schemaReceiver.name === "shaderEffect" &&
+      (name === "id" ||
+        name === "shader" ||
+        name === "line" ||
+        name === "startTime" ||
+        name === "endTime" ||
+        name === "global" ||
+        name === "order")
+    ) {
+      return {
+        target: Object.freeze({ kind: "shaderEffectField", hostKey: name }),
+        object: undefined,
+      };
+    }
+    if (
+      schemaReceiver.name === "trigger" &&
+      (name === "kind" ||
+        name === "text" ||
+        name === "number" ||
+        name === "tokens" ||
+        name === "key" ||
+        name === "phase")
+    ) {
+      return {
+        target: Object.freeze({ kind: "triggerField", hostKey: name }),
+        object: undefined,
+      };
+    }
     if (resolution.status === "read" && chartArrayOfType(resolution.type)) {
       const object = chartObjectOf(resolution.type);
       return { target: Object.freeze({ kind: "chartArray", object }), object };
@@ -482,18 +739,42 @@ class Lowering {
     switch (expression.kind) {
       case "literal":
         return Object.freeze({ kind: "literal", type: resolved, value: expression.value });
+      case "target": {
+        const frame =
+          expression.target.mode === "binding"
+            ? this.frameOf(this.scopeOf(expression), expression.target.name)
+            : undefined;
+        return Object.freeze({
+          kind: "target",
+          type: resolved,
+          entity: expression.entity,
+          target: expression.target,
+          ...(frame === undefined ? {} : { frame }),
+        });
+      }
       case "parameter":
         return Object.freeze({ kind: "parameter", type: resolved, name: expression.name });
-      case "identifier":
+      case "identifier": {
         if (
           expression.name === "selection" ||
           expression.name === "chart" ||
-          expression.name === "metadata"
+          expression.name === "metadata" ||
+          expression.name === "trigger"
         ) {
           return Object.freeze({ kind: "constant", type: resolved, name: expression.name });
         }
-        // A file parameter is its own IR shape: the runtime reads it from the
-        // values the caller supplied, never from a frame no statement filled.
+        // Check lexical scopes before file parameters so loop variables and local
+        // definitions shadow identically named parameters consistently with inference.
+        const scope = this.scopeOf(expression);
+        const found = lookup(scope, expression.name);
+        if (found && found.binding.bindTo !== "parameter") {
+          return Object.freeze({
+            kind: "binding",
+            type: resolved,
+            name: expression.name,
+            frame: this.frameOf(scope, expression.name),
+          });
+        }
         if (this.context.parameters.has(expression.name)) {
           return Object.freeze({ kind: "parameter", type: resolved, name: expression.name });
         }
@@ -501,8 +782,9 @@ class Lowering {
           kind: "binding",
           type: resolved,
           name: expression.name,
-          frame: this.frameOf(this.scopeOf(expression), expression.name),
+          frame: this.frameOf(scope, expression.name),
         });
+      }
       case "member":
         return Object.freeze({
           kind: "member",
@@ -601,14 +883,14 @@ class Lowering {
     return this.allocated;
   }
 
-  /** Allocate one frame id for a scope, reusing it when the scope already owns one. */
+  /** Allocate one frame id for a lexical block, reusing it across declarations in that block. */
   private frameFor(scope: Scope): number {
-    const known = this.frameIds.get(scope);
+    const known = this.frameIds.get(scope.frameKey);
     if (known !== undefined) {
       return known;
     }
     this.allocated += 1;
-    this.frameIds.set(scope, this.allocated);
+    this.frameIds.set(scope.frameKey, this.allocated);
     return this.allocated;
   }
 }

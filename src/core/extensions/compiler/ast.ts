@@ -124,9 +124,30 @@ export interface ConditionalExpression {
   readonly range: SourceRange;
 }
 
+/** A portable semantic target reference resolved to a runtime entity id when executed. */
+export type SemanticTargetRef =
+  | { readonly mode: "binding"; readonly name: string }
+  | { readonly mode: "param"; readonly name: string }
+  | {
+      readonly mode: "selection";
+      readonly entity: "line" | "note" | "event";
+      readonly index?: number;
+    }
+  | { readonly mode: "lineByIndex"; readonly index: number }
+  | { readonly mode: "lineByName"; readonly name: string };
+
+/** A semantic entity target expression that survives chart export/reload without persisted UUIDs. */
+export interface TargetExpression {
+  readonly kind: "target";
+  readonly entity: "line" | "note" | "event";
+  readonly target: SemanticTargetRef;
+  readonly range: SourceRange;
+}
+
 /** Every expression shape the compiler accepts. */
 export type Expression =
   | LiteralExpression
+  | TargetExpression
   | ParameterExpression
   | IdentifierExpression
   | MemberExpression
@@ -212,6 +233,8 @@ export interface WhileStatement {
   readonly op: "while";
   readonly condition: Expression;
   readonly body: readonly Statement[];
+  /** Optional explicit per-loop iteration cap, clamped to the runtime limit. */
+  readonly maxIterations?: number;
   readonly range: SourceRange;
 }
 
@@ -260,6 +283,111 @@ export interface DeleteStatement {
   readonly range: SourceRange;
 }
 
+/** Selection mutation mode for the `select` statement. */
+export type SelectionMutationMode = "set" | "add" | "remove" | "clear";
+
+/** Tempo-map mutation action for `setBpm`. */
+export type BpmAction = "set" | "add" | "update" | "remove";
+
+/** Line-group mutation action for `lineGroup`. */
+export type LineGroupAction = "create" | "assign" | "createAndAssign";
+
+/** Timeline marker mutation action for `marker`. */
+export type MarkerAction = "create" | "update" | "delete";
+
+/** Shader/effect mutation action for `shaderEvent` and `effect`. */
+export type ShaderEffectAction = "create" | "update" | "delete";
+
+/** Move one or more existing notes/events to a target judge line, layer, or track while preserving UUIDs. */
+export interface MoveStatement {
+  readonly op: "move";
+  readonly object: "notes" | "events";
+  readonly id: Expression;
+  readonly lineId?: Expression;
+  readonly lineIndex?: Expression;
+  readonly eventType?: Expression;
+  readonly layer?: Expression;
+  readonly fields?: readonly FieldEntry[];
+  readonly range: SourceRange;
+}
+
+/** Clone one or more existing notes/events to a target judge line, layer, or track with optional overrides. */
+export interface CloneStatement {
+  readonly op: "clone";
+  readonly object: "notes" | "events";
+  readonly id: Expression;
+  readonly lineId?: Expression;
+  readonly lineIndex?: Expression;
+  readonly eventType?: Expression;
+  readonly layer?: Expression;
+  readonly fields?: readonly FieldEntry[];
+  /** Optional variable binding receiving the newly cloned id (or id array). */
+  readonly as?: string;
+  readonly range: SourceRange;
+}
+
+/** Mutate the active editor selection of notes, events, or judge lines on commit. */
+export interface SelectStatement {
+  readonly op: "setSelection";
+  readonly mode: SelectionMutationMode;
+  readonly target?: Expression;
+  readonly object?: MutableObjectName;
+  readonly range: SourceRange;
+}
+
+/** Switch the active editor judge line by index, id, or name on commit. */
+export interface SwitchLineStatement {
+  readonly op: "switchLine";
+  readonly target: Expression;
+  readonly range: SourceRange;
+}
+
+/** Add, update, upsert, or remove a BPM entry in `chart.BPMList`. */
+export interface SetBpmStatement {
+  readonly op: "setBpm";
+  readonly action?: BpmAction;
+  readonly startTime: Expression;
+  readonly bpm?: Expression;
+  readonly range: SourceRange;
+}
+
+/** Create a judge-line group and/or assign judge lines to a group. */
+export interface LineGroupStatement {
+  readonly op: "lineGroup";
+  readonly action: LineGroupAction;
+  readonly group: Expression;
+  readonly lines?: Expression;
+  readonly range: SourceRange;
+}
+
+/** Create, update, or delete a timeline marker on the chart root. */
+export interface MarkerStatement {
+  readonly op: "marker";
+  readonly action: MarkerAction;
+  readonly id?: Expression;
+  readonly beat?: Expression;
+  readonly name?: Expression;
+  readonly color?: Expression;
+  readonly as?: string;
+  readonly range: SourceRange;
+}
+
+/** Create, update, or delete a chart shader event or effect entry. */
+export interface ShaderEffectStatement {
+  readonly op: "shaderEvent" | "effect";
+  readonly action: ShaderEffectAction;
+  readonly id?: Expression;
+  readonly shader?: Expression;
+  readonly line?: Expression;
+  readonly startTime?: Expression;
+  readonly endTime?: Expression;
+  readonly global?: Expression;
+  readonly order?: Expression;
+  readonly vars?: readonly FieldEntry[];
+  readonly as?: string;
+  readonly range: SourceRange;
+}
+
 /** Every statement shape the compiler accepts. */
 export type Statement =
   | AssignStatement
@@ -273,7 +401,15 @@ export type Statement =
   | WhileStatement
   | CreateStatement
   | UpdateStatement
-  | DeleteStatement;
+  | DeleteStatement
+  | MoveStatement
+  | CloneStatement
+  | SelectStatement
+  | SwitchLineStatement
+  | SetBpmStatement
+  | LineGroupStatement
+  | MarkerStatement
+  | ShaderEffectStatement;
 
 /** The statement operations a statement can have. */
 export type StatementOp = Statement["op"];

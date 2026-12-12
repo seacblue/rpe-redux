@@ -17,6 +17,23 @@ export const CELL_WORKER_SOURCE = `
   const CELL_LOG_BYTES = 64 * 1024;
   const CELL_LOG_TEXT = 4096;
   const CELL_RESULT_BYTES = 1_000_000;
+  const BINARY_CHUNK_THRESHOLD = 64 * 1024;
+  const BINARY_CHUNK_SIZE = 512 * 1024;
+  const LIBRARY_PROJECT_METHODS = [
+    "get",
+    "update",
+    "remove",
+    "duplicate",
+    "assets",
+    "asset",
+    "addAsset",
+    "removeAsset",
+    "revisions",
+    "revisionsAll",
+    "createRevision",
+    "revision",
+    "removeRevision",
+  ];
   const pending = new Map();
   const callbacks = new Map();
   const controller = new AbortController();
@@ -33,9 +50,14 @@ export const CELL_WORKER_SOURCE = `
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** Serializes an error for a cell result. */
+  /** Serializes an error for a cell result, keeping structured error codes. */
   function errorOf(error) {
+    const code =
+      error && typeof error === "object" && typeof error.code === "string" && error.code
+        ? error.code
+        : undefined;
     return {
+      ...(code ? { code } : {}),
       name: error instanceof Error ? error.name : "Error",
       message: messageOf(error),
       stack:
@@ -108,7 +130,7 @@ export const CELL_WORKER_SOURCE = `
     return { logs, truncated: () => truncated };
   }
 
-  /** Serializes a cell result and flags values that exceed the size cap. */
+  /** Serializes a cell result and rejects oversized or unserializable values explicitly. */
   function cellValue(value) {
     try {
       const text = JSON.stringify(value, (_key, entry) => {
@@ -124,14 +146,30 @@ export const CELL_WORKER_SOURCE = `
         return entry;
       });
       if (text === undefined) {
-        return { value: null, truncated: false };
+        return { ok: true, value: null, truncated: false };
       }
-      if (text.length > CELL_RESULT_BYTES) {
-        return { value: null, truncated: true };
+      if (textEncoder.encode(text).byteLength > CELL_RESULT_BYTES) {
+        return {
+          ok: false,
+          truncated: true,
+          error: {
+            code: "result_too_large",
+            name: "RangeError",
+            message: \`Code cell result exceeds \${CELL_RESULT_BYTES} bytes\`,
+          },
+        };
       }
-      return { value: JSON.parse(text), truncated: false };
-    } catch {
-      return { value: null, truncated: true };
+      return { ok: true, value: JSON.parse(text), truncated: false };
+    } catch (error) {
+      return {
+        ok: false,
+        truncated: true,
+        error: {
+          code: "unserializable_result",
+          name: "TypeError",
+          message: \`Code cell result cannot be serialized to JSON: \${messageOf(error)}\`,
+        },
+      };
     }
   }
 
@@ -159,13 +197,31 @@ export const CELL_WORKER_SOURCE = `
     return id;
   }
 
+  /** Encodes binary buffers without inflating large assets into JS number arrays. */
+  function encodeBytes(bytes) {
+    if (bytes.byteLength <= BINARY_CHUNK_THRESHOLD) {
+      return { __bytes: Array.from(bytes) };
+    }
+    const chunks = [];
+    for (let offset = 0; offset < bytes.byteLength; offset += BINARY_CHUNK_SIZE) {
+      chunks.push(bytes.slice(offset, Math.min(bytes.byteLength, offset + BINARY_CHUNK_SIZE)));
+    }
+    return { __bytesChunks: chunks };
+  }
+
   /** Converts callbacks and byte arrays into bridge-safe values. */
   function encode(value) {
     if (typeof value === "function") {
       return { __callback: registerCallback(value) };
     }
     if (value instanceof Uint8Array) {
-      return { __bytes: Array.from(value) };
+      return encodeBytes(value);
+    }
+    if (value instanceof ArrayBuffer) {
+      return encodeBytes(new Uint8Array(value));
+    }
+    if (ArrayBuffer.isView(value)) {
+      return encodeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
     }
     if (Array.isArray(value)) {
       return value.map(encode);
@@ -180,14 +236,48 @@ export const CELL_WORKER_SOURCE = `
     return value;
   }
 
+  /** Merges encoded binary chunks back into one contiguous Uint8Array. */
+  function decodeByteChunks(chunks) {
+    let total = 0;
+    const views = chunks.map((chunk) => {
+      const view = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      total += view.byteLength;
+      return view;
+    });
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const view of views) {
+      combined.set(view, offset);
+      offset += view.byteLength;
+    }
+    return combined;
+  }
+
+  /** Combines a bridge error message with the caller's stack inside the cell. */
+  function mergeCallSiteStack(error, callSiteStack) {
+    if (typeof callSiteStack !== "string" || !callSiteStack) {
+      return;
+    }
+    const callerFrames = callSiteStack
+      .split("\\n")
+      .slice(1)
+      .filter((line) => !line.includes("at rpc (") && !line.includes("at makeApi"));
+    if (!callerFrames.length) {
+      return;
+    }
+    const header = \`\${error.name}: \${error.message}\`;
+    error.stack = [header, ...callerFrames].join("\\n");
+  }
+
   /** Sends one request through the iframe and resolves with its decoded result. */
   function rpc(method, args) {
     if (finished) {
       return Promise.reject(new Error("Code cell worker is finished"));
     }
     const id = nextId++;
+    const callSiteStack = new Error().stack;
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, callSiteStack });
       try {
         post({ type: "cell-rpc", id, method, args: encode(args) });
       } catch (error) {
@@ -221,17 +311,38 @@ export const CELL_WORKER_SOURCE = `
     });
   }
 
-  /** Restores byte arrays, value handles, and disposers from bridge values. */
+  /** Builds the asynchronous proxy for one host LibraryProjectHandle. */
+  function makeLibraryProjectHandle(bridgeId, id) {
+    const proxy = { id: typeof id === "string" ? id : "" };
+    for (const name of LIBRARY_PROJECT_METHODS) {
+      proxy[name] = (...args) => rpc("libraryProject.call", [bridgeId, name, args]);
+    }
+    return Object.freeze(proxy);
+  }
+
+  /** Restores byte arrays, handles, and disposers from bridge values. */
   function decode(value) {
+    if (value instanceof Uint8Array) {
+      return value;
+    }
     if (Array.isArray(value)) {
       return value.map(decode);
     }
     if (value && typeof value === "object") {
+      if (value.__bytes instanceof Uint8Array) {
+        return new Uint8Array(value.__bytes);
+      }
       if (Array.isArray(value.__bytes)) {
         return new Uint8Array(value.__bytes);
       }
+      if (Array.isArray(value.__bytesChunks)) {
+        return decodeByteChunks(value.__bytesChunks);
+      }
       if (typeof value.__valueHandle === "string") {
         return makeValueHandle(value.__valueHandle, value.id);
+      }
+      if (typeof value.__libraryProjectHandle === "string") {
+        return makeLibraryProjectHandle(value.__libraryProjectHandle, value.id);
       }
       if (typeof value.__disposer === "string") {
         return makeDisposer(value.__disposer);
@@ -243,6 +354,68 @@ export const CELL_WORKER_SOURCE = `
       return decoded;
     }
     return value;
+  }
+
+  /**
+   * Drains paged chart reads inside the worker so large collections never
+   * exceed one bridge response budget while forwarding filter parameters.
+   */
+  async function readAllChartItems(collection, options = {}) {
+    const read = makeApi(["chart", "read"]);
+    const items = [];
+    const limit = options.limit ?? 100;
+    const filterFields = {};
+    for (const key of [
+      "lineId",
+      "lineIndex",
+      "fromBeat",
+      "toBeat",
+      "eventType",
+      "layer",
+      "noteType",
+    ]) {
+      if (options[key] !== undefined) {
+        filterFields[key] = options[key];
+      }
+    }
+    let cursor = null;
+    for (;;) {
+      const request = {
+        ...(cursor ? { cursor } : { offset: 0, ...filterFields }),
+        limit,
+        ...(options.chartFingerprint === undefined
+          ? {}
+          : { chartFingerprint: options.chartFingerprint }),
+      };
+      const result = await read(collection, request);
+      if (!result.ok) {
+        return result;
+      }
+      const page = result.value;
+      if (page.status === "stale_read") {
+        return {
+          ok: false,
+          error: {
+            code: "stale_read",
+            message: "Chart changed while reading; retry against the new revision",
+          },
+        };
+      }
+      if (page.status !== "ok") {
+        return {
+          ok: false,
+          error: {
+            code: "invalid_request",
+            message: \`Chart read request was rejected: \${page.reason || page.status}\`,
+          },
+        };
+      }
+      items.push(...page.items);
+      if (!page.nextCursor) {
+        return { ok: true, value: Object.freeze(items) };
+      }
+      cursor = page.nextCursor;
+    }
   }
 
   /** Builds the proxy that turns property paths and calls into bridge RPCs. */
@@ -262,6 +435,17 @@ export const CELL_WORKER_SOURCE = `
           property === "constructor" ||
           property === "prototype" ||
           property === "__proto__"
+        ) {
+          return undefined;
+        }
+        if (path.length === 1 && path[0] === "chart" && property === "readAll") {
+          return readAllChartItems;
+        }
+        if (
+          path.length === 2 &&
+          path[0] === "library" &&
+          path[1] === "current" &&
+          property === "id"
         ) {
           return undefined;
         }
@@ -297,7 +481,7 @@ export const CELL_WORKER_SOURCE = `
     }
   }
 
-  /** Removes timers, nested workers, and the raw bridge from cell code. */
+  /** Removes timers, network primitives, nested workers, and the raw bridge from cell code. */
   function shieldGlobals() {
     for (const name of [
       "setTimeout",
@@ -309,6 +493,9 @@ export const CELL_WORKER_SOURCE = `
       "cancelAnimationFrame",
     ]) {
       deny(name, "Global timers are not available inside a code cell");
+    }
+    for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "WebTransport"]) {
+      deny(name, "Network access is not available inside a code cell");
     }
     deny("Worker", "Nested workers are not available inside a code cell");
     deny("SharedWorker", "Nested workers are not available inside a code cell");
@@ -332,9 +519,13 @@ export const CELL_WORKER_SOURCE = `
         request.resolve(decode(message.value));
       } else {
         const error = new Error(String(message.error?.message ?? "Code cell bridge failed"));
-        if (message.error?.code) {
+        if (typeof message.error?.name === "string" && message.error.name) {
+          error.name = message.error.name;
+        }
+        if (typeof message.error?.code === "string" && message.error.code) {
           error.code = message.error.code;
         }
+        mergeCallSiteStack(error, request.callSiteStack);
         request.reject(error);
       }
       return;
@@ -385,6 +576,17 @@ export const CELL_WORKER_SOURCE = `
         input,
       });
       const encoded = cellValue(value);
+      if (!encoded.ok) {
+        finish({
+          type: "cell-result",
+          ok: false,
+          error: encoded.error,
+          logs: cellConsole.logs,
+          durationMs: Math.round(performance.now() - startedAt),
+          truncated: true,
+        });
+        return;
+      }
       finish({
         type: "cell-result",
         ok: true,

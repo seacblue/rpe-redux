@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- bidirectional step/program projection shares one lossless translation table. */
 /**
  * The bridge between the editor's step vocabulary and a canonical program.
  *
@@ -15,7 +16,13 @@
  * for a program whose shape the editor has no control for.
  */
 
-import type { Expression, FieldEntry, Statement } from "./compiler/ast.ts";
+import type {
+  BinaryOperator,
+  Expression,
+  FieldEntry,
+  SemanticTargetRef,
+  Statement,
+} from "./compiler/ast.ts";
 import { SYNTHETIC_RANGE } from "./compiler/ast.ts";
 import type { ScriptProgram } from "./scriptProgram.ts";
 import type { ExtensionText } from "./i18n.ts";
@@ -159,12 +166,26 @@ export function expressionOf(
         entity === "lines" ? "line" : entity === "notes" ? "note" : "event",
       );
     }
+    case "target": {
+      const entity = record.entity;
+      if (entity !== "line" && entity !== "note" && entity !== "event") {
+        throw new StepProgramRefused("target", "the target entity family is required");
+      }
+      return {
+        kind: "target",
+        entity,
+        target: record.target as SemanticTargetRef,
+        range: SYNTHETIC_RANGE,
+      };
+    }
     case "binding":
       return identifier(String(record.name));
     case "object":
       throw new StepProgramRefused("object", "a stable object reference has no program shape");
     case "metadata":
       return identifier("metadata");
+    case "trigger":
+      return identifier("trigger");
     case "member":
       return member(
         expressionOf(record.receiver as StepAssignmentValue, resolveText),
@@ -195,11 +216,15 @@ export function expressionOf(
     case "method": {
       const receiver = expressionOf(record.receiver as StepAssignmentValue, resolveText);
       const name = String(record.method);
-      const args = Array.isArray(record.args)
+      const explicitArgs = Array.isArray(record.args)
         ? (record.args as readonly StepAssignmentValue[]).map((arg) =>
             expressionOf(arg, resolveText),
           )
         : [];
+      const args =
+        explicitArgs.length === 0 && typeof record.field === "string" && record.field.trim()
+          ? [literal("string", record.field)]
+          : explicitArgs;
       // Collection aggregation names the member it reads through an explicit argument.
       return method(receiver, name, args);
     }
@@ -215,6 +240,22 @@ export function expressionOf(
       const base = expressionOf(record.value as StepAssignmentValue, resolveText);
       const numerator = Number(record.numerator);
       const denominator = record.denominator;
+      if (denominator === "division") {
+        const fraction: Expression = {
+          kind: "binary",
+          operator: "divide",
+          left: literal("beat", [0, numerator, 1]),
+          right: divisionExpression(),
+          range: SYNTHETIC_RANGE,
+        };
+        return {
+          kind: "binary",
+          operator: "add",
+          left: base,
+          right: fraction,
+          range: SYNTHETIC_RANGE,
+        };
+      }
       if (denominator === "lineCount") {
         const fraction: Expression = {
           kind: "binary",
@@ -251,6 +292,11 @@ export function expressionOf(
     default:
       throw new StepProgramRefused("expression", `unknown value shape ${JSON.stringify(kind)}`);
   }
+}
+
+/** Read the current editor beat subdivision, guarding against zero. */
+function divisionExpression(): Expression {
+  return method(member(identifier("chart"), "division"), "max", [literal("number", 1)]);
 }
 
 /** Read the current chart line count, preserving the historical zero-line guard. */
@@ -346,6 +392,11 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
       return {
         op: "while",
         condition: expressionOf(step.condition, resolveText),
+        ...(typeof step.maxIterations === "number" &&
+        Number.isInteger(step.maxIterations) &&
+        step.maxIterations > 0
+          ? { maxIterations: step.maxIterations }
+          : {}),
         body: statementsOf(step.steps, resolveText),
         range: SYNTHETIC_RANGE,
       };
@@ -370,6 +421,99 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
         op: "delete",
         object: step.object,
         id: expressionOf(step.id, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "move":
+      return {
+        op: "move",
+        object: step.object,
+        id: expressionOf(step.id, resolveText),
+        ...(step.lineId === undefined ? {} : { lineId: expressionOf(step.lineId, resolveText) }),
+        ...(step.lineIndex === undefined
+          ? {}
+          : { lineIndex: expressionOf(step.lineIndex, resolveText) }),
+        ...(step.eventType === undefined
+          ? {}
+          : { eventType: expressionOf(step.eventType, resolveText) }),
+        ...(step.layer === undefined ? {} : { layer: expressionOf(step.layer, resolveText) }),
+        ...(step.fields === undefined ? {} : { fields: fieldsOf(step.fields, resolveText) }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "clone":
+      return {
+        op: "clone",
+        object: step.object,
+        id: expressionOf(step.id, resolveText),
+        ...(step.lineId === undefined ? {} : { lineId: expressionOf(step.lineId, resolveText) }),
+        ...(step.lineIndex === undefined
+          ? {}
+          : { lineIndex: expressionOf(step.lineIndex, resolveText) }),
+        ...(step.eventType === undefined
+          ? {}
+          : { eventType: expressionOf(step.eventType, resolveText) }),
+        ...(step.layer === undefined ? {} : { layer: expressionOf(step.layer, resolveText) }),
+        ...(step.fields === undefined ? {} : { fields: fieldsOf(step.fields, resolveText) }),
+        ...(step.as === undefined ? {} : { as: step.as }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "setSelection":
+      return {
+        op: "setSelection",
+        mode: step.mode,
+        ...(step.target === undefined ? {} : { target: expressionOf(step.target, resolveText) }),
+        ...(step.object === undefined ? {} : { object: step.object }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "switchLine":
+      return {
+        op: "switchLine",
+        target: expressionOf(step.target, resolveText),
+        range: SYNTHETIC_RANGE,
+      };
+    case "setBpm":
+    case "timing":
+      return {
+        op: "setBpm",
+        ...(step.action === undefined ? {} : { action: step.action }),
+        startTime: expressionOf(step.startTime, resolveText),
+        ...(step.bpm === undefined ? {} : { bpm: expressionOf(step.bpm, resolveText) }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "lineGroup":
+      return {
+        op: "lineGroup",
+        action: step.action,
+        group: expressionOf(step.group, resolveText),
+        ...(step.lines === undefined ? {} : { lines: expressionOf(step.lines, resolveText) }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "marker":
+      return {
+        op: "marker",
+        action: step.action,
+        ...(step.id === undefined ? {} : { id: expressionOf(step.id, resolveText) }),
+        ...(step.beat === undefined ? {} : { beat: expressionOf(step.beat, resolveText) }),
+        ...(step.name === undefined ? {} : { name: expressionOf(step.name, resolveText) }),
+        ...(step.color === undefined ? {} : { color: expressionOf(step.color, resolveText) }),
+        ...(step.as === undefined ? {} : { as: step.as }),
+        range: SYNTHETIC_RANGE,
+      };
+    case "shaderEvent":
+    case "effect":
+      return {
+        op: step.op,
+        action: step.action,
+        ...(step.id === undefined ? {} : { id: expressionOf(step.id, resolveText) }),
+        ...(step.shader === undefined ? {} : { shader: expressionOf(step.shader, resolveText) }),
+        ...(step.line === undefined ? {} : { line: expressionOf(step.line, resolveText) }),
+        ...(step.startTime === undefined
+          ? {}
+          : { startTime: expressionOf(step.startTime, resolveText) }),
+        ...(step.endTime === undefined ? {} : { endTime: expressionOf(step.endTime, resolveText) }),
+        ...(step.global === undefined ? {} : { global: expressionOf(step.global, resolveText) }),
+        ...(step.order === undefined ? {} : { order: expressionOf(step.order, resolveText) }),
+        ...(step.vars === undefined ? {} : { vars: fieldsOf(step.vars, resolveText) }),
+        ...(step.as === undefined ? {} : { as: step.as }),
         range: SYNTHETIC_RANGE,
       };
     default:
@@ -398,7 +542,8 @@ export function programFromSteps(
     readonly resolveText?: StepTextResolver;
   } = {},
 ): ScriptProgram {
-  const resolveText = options.resolveText ?? ((text) => (typeof text === "string" ? text : ""));
+  const resolveText =
+    options.resolveText ?? ((text) => (typeof text === "string" ? text : text.key));
   return Object.freeze({
     source: options.source ?? "",
     statements: statementsOf(steps, resolveText),
@@ -469,6 +614,9 @@ function stepOf(statement: Statement): ExtensionScriptStep {
       return {
         op: "while",
         condition: valueOf(statement.condition),
+        ...(statement.maxIterations === undefined
+          ? {}
+          : { maxIterations: statement.maxIterations }),
         steps: statement.body.map(stepOf),
       };
     case "create":
@@ -490,6 +638,80 @@ function stepOf(statement: Statement): ExtensionScriptStep {
         op: "delete",
         object: statement.object,
         id: valueOf(statement.id),
+      };
+    case "move":
+      return {
+        op: "move",
+        object: statement.object,
+        id: valueOf(statement.id),
+        ...(statement.lineId === undefined ? {} : { lineId: valueOf(statement.lineId) }),
+        ...(statement.lineIndex === undefined ? {} : { lineIndex: valueOf(statement.lineIndex) }),
+        ...(statement.eventType === undefined ? {} : { eventType: valueOf(statement.eventType) }),
+        ...(statement.layer === undefined ? {} : { layer: valueOf(statement.layer) }),
+        ...(statement.fields === undefined ? {} : { fields: statement.fields.map(stepFieldOf) }),
+      };
+    case "clone":
+      return {
+        op: "clone",
+        object: statement.object,
+        id: valueOf(statement.id),
+        ...(statement.lineId === undefined ? {} : { lineId: valueOf(statement.lineId) }),
+        ...(statement.lineIndex === undefined ? {} : { lineIndex: valueOf(statement.lineIndex) }),
+        ...(statement.eventType === undefined ? {} : { eventType: valueOf(statement.eventType) }),
+        ...(statement.layer === undefined ? {} : { layer: valueOf(statement.layer) }),
+        ...(statement.fields === undefined ? {} : { fields: statement.fields.map(stepFieldOf) }),
+        ...(statement.as === undefined ? {} : { as: statement.as }),
+      };
+    case "setSelection":
+      return {
+        op: "setSelection",
+        mode: statement.mode,
+        ...(statement.target === undefined ? {} : { target: valueOf(statement.target) }),
+        ...(statement.object === undefined ? {} : { object: statement.object }),
+      };
+    case "switchLine":
+      return {
+        op: "switchLine",
+        target: valueOf(statement.target),
+      };
+    case "setBpm":
+      return {
+        op: "setBpm",
+        ...(statement.action === undefined ? {} : { action: statement.action }),
+        startTime: valueOf(statement.startTime),
+        ...(statement.bpm === undefined ? {} : { bpm: valueOf(statement.bpm) }),
+      };
+    case "lineGroup":
+      return {
+        op: "lineGroup",
+        action: statement.action,
+        group: valueOf(statement.group),
+        ...(statement.lines === undefined ? {} : { lines: valueOf(statement.lines) }),
+      };
+    case "marker":
+      return {
+        op: "marker",
+        action: statement.action,
+        ...(statement.id === undefined ? {} : { id: valueOf(statement.id) }),
+        ...(statement.beat === undefined ? {} : { beat: valueOf(statement.beat) }),
+        ...(statement.name === undefined ? {} : { name: valueOf(statement.name) }),
+        ...(statement.color === undefined ? {} : { color: valueOf(statement.color) }),
+        ...(statement.as === undefined ? {} : { as: statement.as }),
+      };
+    case "shaderEvent":
+    case "effect":
+      return {
+        op: statement.op,
+        action: statement.action,
+        ...(statement.id === undefined ? {} : { id: valueOf(statement.id) }),
+        ...(statement.shader === undefined ? {} : { shader: valueOf(statement.shader) }),
+        ...(statement.line === undefined ? {} : { line: valueOf(statement.line) }),
+        ...(statement.startTime === undefined ? {} : { startTime: valueOf(statement.startTime) }),
+        ...(statement.endTime === undefined ? {} : { endTime: valueOf(statement.endTime) }),
+        ...(statement.global === undefined ? {} : { global: valueOf(statement.global) }),
+        ...(statement.order === undefined ? {} : { order: valueOf(statement.order) }),
+        ...(statement.vars === undefined ? {} : { vars: statement.vars.map(stepFieldOf) }),
+        ...(statement.as === undefined ? {} : { as: statement.as }),
       };
   }
 }
@@ -520,25 +742,47 @@ function stepConditionOf(
   }
 }
 
+/** Invert a relational operator when flipping `threshold <op> count()` into `count() <op'> threshold`. */
+function flipComparisonOperator(operator: BinaryOperator): BinaryOperator {
+  switch (operator) {
+    case "less":
+      return "greater";
+    case "lessOrEqual":
+      return "greaterOrEqual";
+    case "greater":
+      return "less";
+    case "greaterOrEqual":
+      return "lessOrEqual";
+    default:
+      return operator;
+  }
+}
+
 function conditionOf(condition: Expression): StepCondition {
   if (condition.kind === "binary") {
-    const counted = countedArray(condition.left) ?? countedArray(condition.right);
-    const other = countedArray(condition.left) === undefined ? condition.left : condition.right;
+    const leftCounted = countedArray(condition.left);
+    const rightCounted = leftCounted === undefined ? countedArray(condition.right) : undefined;
+    const counted = leftCounted ?? rightCounted;
+    const other = leftCounted === undefined ? condition.left : condition.right;
     if (counted !== undefined) {
+      const operator =
+        rightCounted !== undefined
+          ? flipComparisonOperator(condition.operator)
+          : condition.operator;
       const threshold = valueOf(other);
-      if (condition.operator === "greater" && threshold === 0) {
+      if (operator === "greater" && threshold === 0) {
         return counted;
       }
-      if (condition.operator === "equal" && threshold === 0) {
+      if (operator === "equal" && threshold === 0) {
         return { ...counted, test: "count", operator: "equal", value: 0 };
       }
-      if (condition.operator === "and" || condition.operator === "or") {
+      if (operator === "and" || operator === "or") {
         throw new Error("a logical operator has no count comparison");
       }
       return {
         ...counted,
         test: "count",
-        operator: condition.operator,
+        operator,
         value: threshold,
       };
     }
@@ -584,6 +828,12 @@ function valueOf(expression: Expression): StepAssignmentValue {
         };
       }
       return literalValueOf(expression.literalKind, expression.value);
+    case "target":
+      return {
+        kind: "target",
+        entity: expression.entity,
+        target: expression.target,
+      } as StepAssignmentValue;
     case "parameter":
       return { expression: expression.name };
     case "identifier":
@@ -592,6 +842,12 @@ function valueOf(expression: Expression): StepAssignmentValue {
       }
       if (expression.name === "chart") {
         return { kind: "chart" } as StepAssignmentValue;
+      }
+      if (expression.name === "metadata") {
+        return { kind: "metadata" } as StepAssignmentValue;
+      }
+      if (expression.name === "trigger") {
+        return { kind: "trigger" } as StepAssignmentValue;
       }
       return { kind: "variable", name: expression.name } as StepAssignmentValue;
     case "member":
@@ -606,12 +862,10 @@ function valueOf(expression: Expression): StepAssignmentValue {
         receiver: valueOf(expression.receiver),
         index: valueOf(expression.index),
       } as StepAssignmentValue;
-    case "binary":
-      {
-        const beatOffset = beatOffsetValueOf(expression);
-        if (beatOffset !== undefined) {
-          return beatOffset;
-        }
+    case "binary": {
+      const beatOffset = beatOffsetValueOf(expression);
+      if (beatOffset !== undefined) {
+        return beatOffset;
       }
       return {
         kind: "binary",
@@ -619,6 +873,7 @@ function valueOf(expression: Expression): StepAssignmentValue {
         left: valueOf(expression.left),
         right: valueOf(expression.right),
       } as StepAssignmentValue;
+    }
     case "unary":
       return {
         kind: "unary",
@@ -644,7 +899,7 @@ function valueOf(expression: Expression): StepAssignmentValue {
   }
 }
 
-/** Recover the special Step value represented by a dynamic line-count fraction. */
+/** Recover the authored Step value represented by a beatOffset binary fraction. */
 function beatOffsetValueOf(
   expression: Extract<Expression, { kind: "binary" }>,
 ): StepAssignmentValue | undefined {
@@ -658,31 +913,67 @@ function beatOffsetValueOf(
     fraction.left.kind !== "literal" ||
     fraction.left.literalKind !== "beat" ||
     !Array.isArray(offsetBeat) ||
-    fraction.right.kind !== "method" ||
     offsetBeat.length !== 3 ||
-    offsetBeat[0] !== 0 ||
-    offsetBeat[2] !== 1 ||
-    fraction.right.method !== "max" ||
-    fraction.right.args.length !== 1 ||
-    fraction.right.args[0]?.kind !== "literal" ||
-    fraction.right.args[0].literalKind !== "number" ||
-    fraction.right.args[0].value !== 1 ||
-    fraction.right.receiver.kind !== "method" ||
-    fraction.right.receiver.method !== "count" ||
-    fraction.right.receiver.args.length !== 0 ||
-    fraction.right.receiver.receiver.kind !== "member" ||
-    fraction.right.receiver.receiver.name !== "lines" ||
-    fraction.right.receiver.receiver.receiver.kind !== "identifier" ||
-    fraction.right.receiver.receiver.receiver.name !== "chart"
+    offsetBeat[0] !== 0
   ) {
     return undefined;
   }
-  return {
-    kind: "beatOffset",
-    value: valueOf(expression.left),
-    numerator: offsetBeat[1],
-    denominator: "lineCount",
-  };
+  if (
+    fraction.right.kind === "literal" &&
+    fraction.right.literalKind === "number" &&
+    fraction.right.value === 1
+  ) {
+    return {
+      kind: "beatOffset",
+      value: valueOf(expression.left),
+      numerator: offsetBeat[1],
+      denominator: offsetBeat[2],
+    };
+  }
+  if (
+    offsetBeat[2] === 1 &&
+    fraction.right.kind === "method" &&
+    fraction.right.method === "max" &&
+    fraction.right.args.length === 1 &&
+    fraction.right.args[0]?.kind === "literal" &&
+    fraction.right.args[0].literalKind === "number" &&
+    fraction.right.args[0].value === 1 &&
+    fraction.right.receiver.kind === "member" &&
+    fraction.right.receiver.name === "division" &&
+    fraction.right.receiver.receiver.kind === "identifier" &&
+    fraction.right.receiver.receiver.name === "chart"
+  ) {
+    return {
+      kind: "beatOffset",
+      value: valueOf(expression.left),
+      numerator: offsetBeat[1],
+      denominator: "division",
+    };
+  }
+  if (
+    offsetBeat[2] === 1 &&
+    fraction.right.kind === "method" &&
+    fraction.right.method === "max" &&
+    fraction.right.args.length === 1 &&
+    fraction.right.args[0]?.kind === "literal" &&
+    fraction.right.args[0].literalKind === "number" &&
+    fraction.right.args[0].value === 1 &&
+    fraction.right.receiver.kind === "method" &&
+    fraction.right.receiver.method === "count" &&
+    fraction.right.receiver.args.length === 0 &&
+    fraction.right.receiver.receiver.kind === "member" &&
+    fraction.right.receiver.receiver.name === "lines" &&
+    fraction.right.receiver.receiver.receiver.kind === "identifier" &&
+    fraction.right.receiver.receiver.receiver.name === "chart"
+  ) {
+    return {
+      kind: "beatOffset",
+      value: valueOf(expression.left),
+      numerator: offsetBeat[1],
+      denominator: "lineCount",
+    };
+  }
+  return undefined;
 }
 
 /** Recover the authored value for one literal, keeping beats and colours in their editor form. */

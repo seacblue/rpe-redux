@@ -50,11 +50,27 @@ export type StepValue =
   | readonly StepValue[]
   | StepRecord;
 
+import type {
+  BpmAction,
+  LineGroupAction,
+  MarkerAction,
+  SelectionMutationMode,
+  SemanticTargetRef,
+  ShaderEffectAction,
+} from "./compiler/ast.ts";
+
 /** A host-supplied UUID whose entity family is fixed at compile time. */
 export interface StepEntityIdExpression {
   readonly kind: "entityId";
   readonly entity: "lines" | "notes" | "events";
   readonly value: string;
+}
+
+/** A portable semantic entity target reference persisted without transient UUIDs. */
+export interface StepTargetExpression {
+  readonly kind: "target";
+  readonly entity: "line" | "note" | "event";
+  readonly target: SemanticTargetRef;
 }
 
 /** A loop binding that can be used as an expression receiver. */
@@ -74,6 +90,11 @@ export interface StepObjectExpression {
 /** The chart metadata record used as an expression receiver. */
 export interface StepMetadataExpression {
   readonly kind: "metadata";
+}
+
+/** The host-provided read-only trigger invocation context. */
+export interface StepTriggerExpression {
+  readonly kind: "trigger";
 }
 
 /** The host-provided selection context whose properties expose typed arrays. */
@@ -191,12 +212,12 @@ export interface StepConditionalExpression {
   readonly whenFalse: StepAssignmentValue;
 }
 
-/** Add a beat fraction to a chart time using the chart's judge-line count. */
+/** Add a beat fraction to a chart time using a fixed denominator, editor division, or line count. */
 export interface StepBeatOffsetExpression {
   readonly kind: "beatOffset";
   readonly value: StepAssignmentValue;
   readonly numerator: number;
-  readonly denominator: number | "lineCount";
+  readonly denominator: number | "lineCount" | "division";
 }
 
 /** Read a named value from the current declarative variable scope. */
@@ -209,8 +230,10 @@ export interface StepVariableExpression {
 export type StepExpression =
   | StepBindingExpression
   | StepEntityIdExpression
+  | StepTargetExpression
   | StepObjectExpression
   | StepMetadataExpression
+  | StepTriggerExpression
   | StepSelectionExpression
   | StepChartExpression
   | StepIdentifierExpression
@@ -287,7 +310,8 @@ export interface StepArrayType {
 /** A host object type that can expose typed properties through member access. */
 export interface StepObjectType {
   readonly kind: "object";
-  readonly name: "selection" | "chart" | "metadata" | "lines" | "notes" | "events" | "value";
+  readonly name:
+    "selection" | "chart" | "metadata" | "trigger" | "lines" | "notes" | "events" | "value";
 }
 
 /** The compile-time value family used to validate expressions. */
@@ -401,6 +425,8 @@ export function stepValueExpectationName(expected: StepValueExpectation): string
 /** Public note and event fields that an assignment block may write. */
 export const ASSIGNABLE_STEP_FIELDS = Object.freeze({
   notes: Object.freeze([
+    "lineId",
+    "lineIndex",
     "positionX",
     "above",
     "type",
@@ -415,6 +441,10 @@ export const ASSIGNABLE_STEP_FIELDS = Object.freeze({
     "endTime",
   ]),
   events: Object.freeze([
+    "lineId",
+    "lineIndex",
+    "eventType",
+    "layer",
     "start",
     "end",
     "startTime",
@@ -434,6 +464,8 @@ export type StepFieldValueKind = "number" | "beat" | "value";
 /** Field families that can be known before looking at a particular chart object. */
 export const ASSIGNABLE_STEP_FIELD_TYPES = Object.freeze({
   notes: Object.freeze({
+    lineId: "value",
+    lineIndex: "number",
     positionX: "number",
     above: "number",
     type: "number",
@@ -448,6 +480,10 @@ export const ASSIGNABLE_STEP_FIELD_TYPES = Object.freeze({
     endTime: "beat",
   }),
   events: Object.freeze({
+    lineId: "value",
+    lineIndex: "number",
+    eventType: "value",
+    layer: "value",
     start: "value",
     end: "value",
     startTime: "beat",
@@ -541,6 +577,8 @@ export function inferStepValueType(
       };
     case "metadata":
       return { kind: "object", name: "metadata" };
+    case "trigger":
+      return { kind: "object", name: "trigger" };
     case "selection":
       return { kind: "object", name: "selection" };
     case "chart":
@@ -573,6 +611,15 @@ export function inferStepValueType(
         }
         if (receiverType.name === "metadata") {
           return stepPrimitiveType("value");
+        }
+        if (receiverType.name === "trigger") {
+          if (value.name === "number") {
+            return stepPrimitiveType("number");
+          }
+          if (value.name === "tokens") {
+            return { kind: "array" };
+          }
+          return stepPrimitiveType("string");
         }
         if (
           receiverType.name === "lines" ||
@@ -727,6 +774,7 @@ export function getStepExpressionCapabilities(
       return READ_WRITE_EXPRESSION_CAPABILITIES;
     case "selection":
     case "chart":
+    case "trigger":
       return READ_ONLY_EXPRESSION_CAPABILITIES;
     case "member": {
       const extension =
@@ -900,6 +948,87 @@ export interface WhileStep {
   readonly steps: readonly ExtensionScriptStep[];
 }
 
+/** Move one or more notes/events to a target judge line, layer, or track preserving UUIDs. */
+export interface MoveStep {
+  readonly op: "move";
+  readonly object: "notes" | "events";
+  readonly id: StepAssignmentValue;
+  readonly lineId?: StepAssignmentValue;
+  readonly lineIndex?: StepAssignmentValue;
+  readonly eventType?: StepAssignmentValue;
+  readonly layer?: StepAssignmentValue;
+  readonly fields?: readonly StepSchemaField[];
+}
+
+/** Clone one or more notes/events to a target judge line, layer, or track with optional overrides. */
+export interface CloneStep {
+  readonly op: "clone";
+  readonly object: "notes" | "events";
+  readonly id: StepAssignmentValue;
+  readonly lineId?: StepAssignmentValue;
+  readonly lineIndex?: StepAssignmentValue;
+  readonly eventType?: StepAssignmentValue;
+  readonly layer?: StepAssignmentValue;
+  readonly fields?: readonly StepSchemaField[];
+  readonly as?: string;
+}
+
+/** Update the active editor selection of notes, events, or judge lines on commit. */
+export interface SelectStep {
+  readonly op: "setSelection";
+  readonly mode: SelectionMutationMode;
+  readonly target?: StepAssignmentValue;
+  readonly object?: "lines" | "notes" | "events";
+}
+
+/** Switch the active editor judge line by index, id, or name on commit. */
+export interface SwitchLineStep {
+  readonly op: "switchLine";
+  readonly target: StepAssignmentValue;
+}
+
+/** Add, update, upsert, or remove a BPM entry in `chart.BPMList`. */
+export interface SetBpmStep {
+  readonly op: "setBpm" | "timing";
+  readonly action?: BpmAction;
+  readonly startTime: StepAssignmentValue;
+  readonly bpm?: StepAssignmentValue;
+}
+
+/** Create a judge-line group and/or assign lines to a group. */
+export interface LineGroupStep {
+  readonly op: "lineGroup";
+  readonly action: LineGroupAction;
+  readonly group: StepAssignmentValue;
+  readonly lines?: StepAssignmentValue;
+}
+
+/** Create, update, or delete a timeline marker on the chart root. */
+export interface MarkerStep {
+  readonly op: "marker";
+  readonly action: MarkerAction;
+  readonly id?: StepAssignmentValue;
+  readonly beat?: StepAssignmentValue;
+  readonly name?: StepAssignmentValue;
+  readonly color?: StepAssignmentValue;
+  readonly as?: string;
+}
+
+/** Create, update, or delete a chart shader event or effect entry. */
+export interface ShaderEffectStep {
+  readonly op: "shaderEvent" | "effect";
+  readonly action: ShaderEffectAction;
+  readonly id?: StepAssignmentValue;
+  readonly shader?: StepAssignmentValue;
+  readonly line?: StepAssignmentValue;
+  readonly startTime?: StepAssignmentValue;
+  readonly endTime?: StepAssignmentValue;
+  readonly global?: StepAssignmentValue;
+  readonly order?: StepAssignmentValue;
+  readonly vars?: readonly StepSchemaField[];
+  readonly as?: string;
+}
+
 /** The complete bounded operation vocabulary; arbitrary code is never a step. */
 export type ExtensionScriptStep = (
   | NoticeStep
@@ -907,6 +1036,14 @@ export type ExtensionScriptStep = (
   | CreateObjectStep
   | UpdateObjectStep
   | DeleteObjectStep
+  | MoveStep
+  | CloneStep
+  | SelectStep
+  | SwitchLineStep
+  | SetBpmStep
+  | LineGroupStep
+  | MarkerStep
+  | ShaderEffectStep
   | IfStep
   | RepeatStep
   | ForEachStep
@@ -952,8 +1089,26 @@ export function requiredStepCapabilities(
         case "create":
         case "update":
         case "delete":
+        case "move":
+        case "clone":
+        case "setBpm":
+        case "timing":
+        case "lineGroup":
+        case "marker":
+        case "shaderEvent":
+        case "effect":
           add("chart.write", `steps.${step.op}`);
           add("chart.read", `steps.${step.op}`);
+          break;
+        case "setSelection":
+          add("selection.write", "steps.setSelection");
+          if (step.target !== undefined && stepValueUsesChart(step.target)) {
+            add("chart.read", "steps.setSelection");
+          }
+          break;
+        case "switchLine":
+          add("chart.read", "steps.switchLine");
+          add("selection.write", "steps.switchLine");
           break;
         case "notice":
           add("ui.notice", "steps.notice");
@@ -1161,8 +1316,19 @@ function collectScopeExpressionIssues(
       return;
     case "variable": {
       const name = typeof value.name === "string" ? value.name : "";
-      if (!state.variables.has(name)) {
+      if (!state.variables.has(name) && !state.bindings.has(name)) {
         issues.push({ step, kind: "variable", name });
+      }
+      return;
+    }
+    case "target": {
+      const ref = value.target as SemanticTargetRef | undefined;
+      if (
+        ref?.mode === "binding" &&
+        !state.variables.has(ref.name) &&
+        !state.bindings.has(ref.name)
+      ) {
+        issues.push({ step, kind: "binding", name: ref.name });
       }
       return;
     }
@@ -1199,6 +1365,77 @@ function collectStepScopeValues(
     }
   } else if (step.op === "delete") {
     collectExpression(step.id);
+  } else if (step.op === "move" || step.op === "clone") {
+    collectExpression(step.id);
+    if (step.lineId !== undefined) {
+      collectExpression(step.lineId);
+    }
+    if (step.lineIndex !== undefined) {
+      collectExpression(step.lineIndex);
+    }
+    if (step.eventType !== undefined) {
+      collectExpression(step.eventType);
+    }
+    if (step.layer !== undefined) {
+      collectExpression(step.layer);
+    }
+    for (const entry of step.fields ?? []) {
+      collectExpression(entry.value);
+    }
+  } else if (step.op === "setSelection") {
+    if (step.target !== undefined) {
+      collectExpression(step.target);
+    }
+  } else if (step.op === "switchLine") {
+    collectExpression(step.target);
+  } else if (step.op === "setBpm" || step.op === "timing") {
+    collectExpression(step.startTime);
+    if (step.bpm !== undefined) {
+      collectExpression(step.bpm);
+    }
+  } else if (step.op === "lineGroup") {
+    collectExpression(step.group);
+    if (step.lines !== undefined) {
+      collectExpression(step.lines);
+    }
+  } else if (step.op === "marker") {
+    if (step.id !== undefined) {
+      collectExpression(step.id);
+    }
+    if (step.beat !== undefined) {
+      collectExpression(step.beat);
+    }
+    if (step.name !== undefined) {
+      collectExpression(step.name);
+    }
+    if (step.color !== undefined) {
+      collectExpression(step.color);
+    }
+  } else if (step.op === "shaderEvent" || step.op === "effect") {
+    if (step.id !== undefined) {
+      collectExpression(step.id);
+    }
+    if (step.shader !== undefined) {
+      collectExpression(step.shader);
+    }
+    if (step.line !== undefined) {
+      collectExpression(step.line);
+    }
+    if (step.startTime !== undefined) {
+      collectExpression(step.startTime);
+    }
+    if (step.endTime !== undefined) {
+      collectExpression(step.endTime);
+    }
+    if (step.global !== undefined) {
+      collectExpression(step.global);
+    }
+    if (step.order !== undefined) {
+      collectExpression(step.order);
+    }
+    for (const entry of step.vars ?? []) {
+      collectExpression(entry.value);
+    }
   } else if (step.op === "define") {
     collectExpression(step.value);
   } else if (step.op === "set") {
@@ -1306,6 +1543,23 @@ export function analyzeStepScopes(
       } else if (step.op === "create") {
         variables.add(step.binding);
         variableTypes.set(step.binding, stepPrimitiveType("string"));
+      } else if (step.op === "clone" && typeof step.as === "string" && step.as.trim()) {
+        variables.add(step.as);
+        const sourceType = inferStepValueType(step.id, variableTypes, bindings);
+        variableTypes.set(
+          step.as,
+          isArrayStepValueType(sourceType)
+            ? { kind: "array", element: step.object }
+            : stepPrimitiveType("string"),
+        );
+      } else if (
+        (step.op === "marker" || step.op === "shaderEvent" || step.op === "effect") &&
+        step.action === "create" &&
+        typeof step.as === "string" &&
+        step.as.trim()
+      ) {
+        variables.add(step.as);
+        variableTypes.set(step.as, stepPrimitiveType("string"));
       }
     }
   };
@@ -1425,9 +1679,9 @@ function validateStepList(
         if (
           (step.object !== "lines" && step.object !== "notes" && step.object !== "events") ||
           !Array.isArray(step.fields) ||
-          step.fields.length !== 1
+          step.fields.length < 1
         ) {
-          return `Update must change exactly one field at index ${index}`;
+          return `Update must change at least one field at index ${index}`;
         }
         const idError = validateAssignmentValue(
           step.id,
@@ -1466,6 +1720,235 @@ function validateStepList(
         );
         if (idError) {
           return idError;
+        }
+        break;
+      }
+      case "move":
+      case "clone": {
+        if (step.object !== "notes" && step.object !== "events") {
+          return `Invalid ${step.op} operation at index ${index}`;
+        }
+        const idError = validateAssignmentValue(
+          step.id,
+          `${index}.id`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (idError) {
+          return idError;
+        }
+        for (const [slotName, slotValue] of [
+          ["lineId", step.lineId],
+          ["lineIndex", step.lineIndex],
+          ["eventType", step.eventType],
+          ["layer", step.layer],
+        ] as const) {
+          if (slotValue !== undefined) {
+            const slotError = validateAssignmentValue(
+              slotValue,
+              `${index}.${slotName}`,
+              variables,
+              bindings,
+              variableTypes,
+            );
+            if (slotError) {
+              return slotError;
+            }
+          }
+        }
+        if (step.fields !== undefined) {
+          const fieldError = validateSchemaFields(
+            step.fields,
+            `${index}.fields`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (fieldError) {
+            return fieldError;
+          }
+        }
+        if (step.op === "clone" && step.as !== undefined) {
+          if (!isStepVariableName(step.as) || variables.has(step.as)) {
+            return `Invalid variable name at index ${index}`;
+          }
+          variables.add(step.as);
+          const sourceType = inferStepValueType(step.id, variableTypes, bindings);
+          variableTypes.set(
+            step.as,
+            isArrayStepValueType(sourceType)
+              ? { kind: "array", element: step.object }
+              : stepPrimitiveType("string"),
+          );
+        }
+        break;
+      }
+      case "setSelection": {
+        if (
+          step.mode !== "set" &&
+          step.mode !== "add" &&
+          step.mode !== "remove" &&
+          step.mode !== "clear"
+        ) {
+          return `Invalid setSelection mode at index ${index}`;
+        }
+        if (step.target !== undefined) {
+          const targetError = validateAssignmentValue(
+            step.target,
+            `${index}.target`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (targetError) {
+            return targetError;
+          }
+        }
+        break;
+      }
+      case "switchLine": {
+        const targetError = validateAssignmentValue(
+          step.target,
+          `${index}.target`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (targetError) {
+          return targetError;
+        }
+        break;
+      }
+      case "setBpm":
+      case "timing": {
+        const startError = validateAssignmentValue(
+          step.startTime,
+          `${index}.startTime`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (startError) {
+          return startError;
+        }
+        if (step.bpm !== undefined) {
+          const bpmError = validateAssignmentValue(
+            step.bpm,
+            `${index}.bpm`,
+            variables,
+            bindings,
+            variableTypes,
+            stepPrimitiveType("number"),
+          );
+          if (bpmError) {
+            return bpmError;
+          }
+        }
+        break;
+      }
+      case "lineGroup": {
+        const groupError = validateAssignmentValue(
+          step.group,
+          `${index}.group`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (groupError) {
+          return groupError;
+        }
+        if (step.lines !== undefined) {
+          const linesError = validateAssignmentValue(
+            step.lines,
+            `${index}.lines`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (linesError) {
+            return linesError;
+          }
+        }
+        break;
+      }
+      case "marker": {
+        if (step.action !== "create" && step.action !== "update" && step.action !== "delete") {
+          return `Invalid marker action at index ${index}`;
+        }
+        for (const [slotName, slotValue] of [
+          ["id", step.id],
+          ["beat", step.beat],
+          ["name", step.name],
+          ["color", step.color],
+        ] as const) {
+          if (slotValue !== undefined) {
+            const slotError = validateAssignmentValue(
+              slotValue,
+              `${index}.${slotName}`,
+              variables,
+              bindings,
+              variableTypes,
+            );
+            if (slotError) {
+              return slotError;
+            }
+          }
+        }
+        if (step.as !== undefined && step.action === "create") {
+          if (!isStepVariableName(step.as) || variables.has(step.as)) {
+            return `Invalid variable name at index ${index}`;
+          }
+          variables.add(step.as);
+          variableTypes.set(step.as, stepPrimitiveType("string"));
+        }
+        break;
+      }
+      case "shaderEvent":
+      case "effect": {
+        if (step.action !== "create" && step.action !== "update" && step.action !== "delete") {
+          return `Invalid ${step.op} action at index ${index}`;
+        }
+        for (const [slotName, slotValue] of [
+          ["id", step.id],
+          ["shader", step.shader],
+          ["line", step.line],
+          ["startTime", step.startTime],
+          ["endTime", step.endTime],
+          ["global", step.global],
+          ["order", step.order],
+        ] as const) {
+          if (slotValue !== undefined) {
+            const slotError = validateAssignmentValue(
+              slotValue,
+              `${index}.${slotName}`,
+              variables,
+              bindings,
+              variableTypes,
+            );
+            if (slotError) {
+              return slotError;
+            }
+          }
+        }
+        if (step.vars !== undefined) {
+          const varsError = validateSchemaFields(
+            step.vars,
+            `${index}.vars`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (varsError) {
+            return varsError;
+          }
+        }
+        if (step.as !== undefined && step.action === "create") {
+          if (!isStepVariableName(step.as) || variables.has(step.as)) {
+            return `Invalid variable name at index ${index}`;
+          }
+          variables.add(step.as);
+          variableTypes.set(step.as, stepPrimitiveType("string"));
         }
         break;
       }
@@ -1892,7 +2375,18 @@ function validateAssignmentValueShape(
     }
     return null;
   }
-  if (!isRecord(value) || typeof value.kind !== "string") {
+  if (!isRecord(value)) {
+    return `Invalid assignment expression at ${path}`;
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length === 1 &&
+    ((typeof value.parameter === "string" && value.parameter.trim().length > 0) ||
+      (typeof value.expression === "string" && value.expression.trim().length > 0))
+  ) {
+    return null;
+  }
+  if (typeof value.kind !== "string") {
     return `Invalid assignment expression at ${path}`;
   }
   switch (value.kind) {
@@ -1914,6 +2408,7 @@ function validateAssignmentValueShape(
         ? null
         : `Invalid chart object reference at ${path}`;
     case "metadata":
+    case "trigger":
       return null;
     case "member":
       if (typeof value.name !== "string" || value.name.length === 0) {
@@ -1923,10 +2418,34 @@ function validateAssignmentValueShape(
         const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
         if (
           receiverType.kind === "object" &&
-          (receiverType.name === "selection" || receiverType.name === "chart") &&
+          receiverType.name === "selection" &&
           !["lines", "notes", "events"].includes(value.name)
         ) {
           return `Unknown ${receiverType.name} property at ${path}`;
+        }
+        if (
+          receiverType.kind === "object" &&
+          receiverType.name === "chart" &&
+          ![
+            "lines",
+            "notes",
+            "events",
+            "bpmList",
+            "lineGroups",
+            "markers",
+            "effects",
+            "shaderEvents",
+            "division",
+          ].includes(value.name)
+        ) {
+          return `Unknown ${receiverType.name} property at ${path}`;
+        }
+        if (
+          receiverType.kind === "object" &&
+          receiverType.name === "trigger" &&
+          !["kind", "text", "number", "tokens", "key", "phase"].includes(value.name)
+        ) {
+          return `Unknown trigger property at ${path}`;
         }
       }
       if (value.extension !== undefined) {
@@ -2186,14 +2705,64 @@ function validateAssignmentValueShape(
     case "beatOffset":
       return Number.isFinite(value.numerator) &&
         (value.denominator === "lineCount" ||
+          value.denominator === "division" ||
           (Number.isFinite(value.denominator) && value.denominator !== 0))
         ? validateAssignmentValue(value.value, `${path}.value`, variables, bindings, variableTypes)
         : `Invalid beat offset expression at ${path}`;
+    case "entityId":
+      return (value.entity === "lines" || value.entity === "notes" || value.entity === "events") &&
+        typeof value.value === "string" &&
+        value.value.trim().length > 0
+        ? null
+        : `Invalid entityId reference at ${path}`;
+    case "target": {
+      if (value.entity !== "line" && value.entity !== "note" && value.entity !== "event") {
+        return `Invalid semantic target reference at ${path}`;
+      }
+      if (!isRecord(value.target) || typeof value.target.mode !== "string") {
+        return `Invalid semantic target reference at ${path}`;
+      }
+      const ref = value.target;
+      switch (ref.mode) {
+        case "binding":
+        case "param":
+        case "lineByName":
+          return typeof ref.name === "string" && ref.name.trim().length > 0
+            ? null
+            : `Invalid semantic target reference at ${path}`;
+        case "lineByIndex":
+          return typeof ref.index === "number" && Number.isInteger(ref.index) && ref.index >= 0
+            ? null
+            : `Invalid semantic target reference at ${path}`;
+        case "selection":
+          return (ref.entity === "line" || ref.entity === "note" || ref.entity === "event") &&
+            (ref.index === undefined ||
+              (typeof ref.index === "number" && Number.isInteger(ref.index) && ref.index >= 0))
+            ? null
+            : `Invalid semantic target reference at ${path}`;
+        default:
+          return `Invalid semantic target reference at ${path}`;
+      }
+    }
+    case "identifier":
+      if (!isStepBindingName(value.name)) {
+        return `Invalid identifier reference at ${path}`;
+      }
+      return variables.has(value.name) ||
+        bindings.has(value.name) ||
+        value.name === "selection" ||
+        value.name === "chart" ||
+        value.name === "metadata" ||
+        value.name === "trigger"
+        ? null
+        : `Unknown step identifier at ${path}: ${value.name}`;
     case "variable":
       if (!isStepVariableName(value.name)) {
         return `Invalid variable reference at ${path}`;
       }
-      return variables.has(value.name) ? null : `Unknown step variable at ${path}: ${value.name}`;
+      return variables.has(value.name) || bindings.has(value.name)
+        ? null
+        : `Unknown step variable at ${path}: ${value.name}`;
     case "inlineVariable":
       return expressionRegistry.inlineVariable(value.extension as ExpressionRegistrationRef)
         ? null

@@ -1,14 +1,133 @@
 /**
  * JSON transport for the local Go + SQLite service.
  *
- * This module owns request scheduling, timeouts, response decoding, and the
- * stable `LocalLibraryError` envelope. The `LocalLibrary` class in `client.ts`
- * owns endpoint shapes; business callers keep importing that class.
+ * This module owns request scheduling, timeouts, response decoding, internal
+ * write-credential attachment, and the stable `LocalLibraryError` envelope. The
+ * `LocalLibrary` class in `client.ts` owns endpoint shapes; business callers
+ * keep importing that class.
  */
 import { t } from "../../../i18n/index.ts";
 import type { FailureSource } from "../../contracts/failure.ts";
 import { beginBackendTrace } from "../../diagnostics/backendTrace.ts";
+import { browserDevRuntime } from "../../platform/browser/devRuntime.ts";
 import { scheduleServiceRequest } from "./requestQueue.ts";
+
+const DEFAULT_WRITE_TOKEN_HEADER = "X-Redux-Preference-Token";
+
+/** One per-process header credential protecting mutating local service routes. */
+export interface LibraryWriteCredential {
+  readonly header: string;
+  readonly token: string;
+}
+
+/** Host-supplied loader for the local service's write token. */
+export type LibraryWriteCredentialProvider = (
+  origin: string,
+  options?: { readonly forceRefresh?: boolean },
+) => Promise<LibraryWriteCredential | null>;
+
+let writeCredentialProvider: LibraryWriteCredentialProvider | null = null;
+
+/**
+ * Register the host-supplied write-credential loader used for mutating service
+ * requests. Returns a disposer that clears the provider if it is still active.
+ */
+export function setLibraryWriteCredentialProvider(
+  provider: LibraryWriteCredentialProvider | null,
+): () => void {
+  writeCredentialProvider = provider;
+  return () => {
+    if (writeCredentialProvider === provider) {
+      writeCredentialProvider = null;
+    }
+  };
+}
+
+/** Resolve the write credential from the registered host provider or browser dev runtime. */
+async function loadLibraryWriteCredential(
+  origin: string,
+  forceRefresh: boolean,
+): Promise<LibraryWriteCredential | null> {
+  if (writeCredentialProvider) {
+    try {
+      const credential = await writeCredentialProvider(origin, { forceRefresh });
+      if (credential?.token?.trim()) {
+        return {
+          header: credential.header?.trim() || DEFAULT_WRITE_TOKEN_HEADER,
+          token: credential.token.trim(),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  const dev = browserDevRuntime();
+  if (dev?.preferenceToken?.trim()) {
+    return {
+      header: dev.preferenceHeader?.trim() || DEFAULT_WRITE_TOKEN_HEADER,
+      token: dev.preferenceToken.trim(),
+    };
+  }
+  return null;
+}
+
+/**
+ * Return headers merged with the internal write token for `origin`.
+ *
+ * Preserves an existing matching header unless `forceRefresh` is true, in which
+ * case a refreshed token replaces the stale header value.
+ */
+export async function resolveLibraryWriteHeaders(
+  origin: string,
+  existingHeaders: Record<string, string> = {},
+  forceRefresh = false,
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = { ...existingHeaders };
+  const credential = await loadLibraryWriteCredential(origin, forceRefresh);
+  if (!credential) {
+    return result;
+  }
+  const targetLower = credential.header.toLowerCase();
+  const existingKey = Object.keys(result).find((key) => key.toLowerCase() === targetLower);
+  if (existingKey && !forceRefresh) {
+    return result;
+  }
+  if (existingKey && existingKey !== credential.header) {
+    delete result[existingKey];
+  }
+  result[credential.header] = credential.token;
+  return result;
+}
+
+/**
+ * Return whether a refreshed header map introduces a new non-empty credential
+ * compared with the previous attempt.
+ */
+export function hasUpdatedLibraryWriteHeaders(
+  previous: Record<string, string>,
+  candidate: Record<string, string>,
+  base: Record<string, string>,
+): boolean {
+  const baseByLower = new Map(
+    Object.entries(base).map(([key, value]) => [key.toLowerCase(), value] as const),
+  );
+  const previousByLower = new Map(
+    Object.entries(previous).map(([key, value]) => [key.toLowerCase(), value] as const),
+  );
+  for (const [key, value] of Object.entries(candidate)) {
+    const lower = key.toLowerCase();
+    if (!value) {
+      continue;
+    }
+    if (
+      previousByLower.get(lower) !== value &&
+      (!baseByLower.has(lower) || baseByLower.get(lower) !== value)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Per-request transport options. */
 export interface RequestOptions {
@@ -114,7 +233,8 @@ export async function libraryErrorFromResponse(
 
 /**
  * Send one JSON request and normalize transport, HTTP and decode failures into
- * `LocalLibraryError`.
+ * `LocalLibraryError`. Mutating methods automatically attach the internal write
+ * token and retry once after refreshing on HTTP 401.
  */
 async function performRequest<T>(
   origin: string,
@@ -122,23 +242,39 @@ async function performRequest<T>(
   { method = "GET", body, bodyText, timeoutMs = 4000, headers = {} }: RequestInput = {},
 ): Promise<T> {
   const trace = beginBackendTrace(method, path);
-  const signal =
-    typeof globalThis.AbortSignal?.timeout === "function"
-      ? AbortSignal.timeout(timeoutMs)
-      : undefined;
+  const normalizedMethod = method.toUpperCase();
+  const isMutating = normalizedMethod !== "GET" && normalizedMethod !== "HEAD";
   const requestBody = bodyText ?? (body === undefined ? undefined : JSON.stringify(body));
-  let response: Response;
-  try {
-    response = await fetch(`${origin}${path}`, {
+  const baseHeaders: Record<string, string> = {
+    ...(isMutating ? { "x-redux-client": "1" } : {}),
+    ...(requestBody === undefined ? {} : { "content-type": "application/json" }),
+    ...headers,
+  };
+  const send = (requestHeaders: Record<string, string>) => {
+    const signal =
+      typeof globalThis.AbortSignal?.timeout === "function"
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    return fetch(`${origin}${path}`, {
       method,
       signal,
-      headers: {
-        ...(method === "GET" || method === "HEAD" ? {} : { "x-redux-client": "1" }),
-        ...(requestBody === undefined ? {} : { "content-type": "application/json" }),
-        ...headers,
-      },
+      headers: requestHeaders,
       body: requestBody,
     });
+  };
+  let response: Response;
+  try {
+    const initialHeaders = isMutating
+      ? await resolveLibraryWriteHeaders(origin, baseHeaders, false)
+      : baseHeaders;
+    response = await send(initialHeaders);
+    if (isMutating && response.status === 401) {
+      const refreshedHeaders = await resolveLibraryWriteHeaders(origin, baseHeaders, true);
+      if (hasUpdatedLibraryWriteHeaders(initialHeaders, refreshedHeaders, baseHeaders)) {
+        await response.body?.cancel().catch(() => undefined);
+        response = await send(refreshedHeaders);
+      }
+    }
   } catch (error) {
     trace.finish({ status: null, outcome: "error", errorCode: "transport" });
     throw new LocalLibraryError(

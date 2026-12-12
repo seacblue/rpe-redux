@@ -11,16 +11,26 @@ import type {
   ChartReadAllOptions,
   ChartReadCollection,
   ChartReadItem,
+  ChartReadLineSummary,
   ChartReadState,
   CodeCellApi,
+  EntityDeltaStats,
   ExtensionDesignCatalog,
   ExtensionDesignNode,
   ExtensionDesignPanelDefinition,
   DocumentRevisions,
   ExtensionEventPayloads,
   ExtensionHookPayloads,
+  PreviewFrameDataEvent,
+  PreviewFrameDataFrame,
+  PreviewFrameDataInclude,
+  PreviewFrameDataLine,
+  PreviewFrameDataNote,
+  PreviewFrameDataRequest,
+  PreviewFrameDataResult,
   PreviewFrameImage,
   PreviewFrameRequest,
+  RecipePlanDelta,
   ReduxApi,
   ScriptUiContext,
   SelectedEventRef,
@@ -37,7 +47,11 @@ import type {
   SandboxStyle,
   SandboxSurfaceResult,
   TransactionConflict,
+  TransactionDiffSummary,
+  TransactionEventMove,
+  TransactionNoteMove,
   TransactionPreviewStatus,
+  TransactionUndoSelfOptions,
 } from "@rpe-redux/extension-sdk";
 
 /** Every property must resolve; removing an export breaks this interface. */
@@ -59,6 +73,17 @@ interface PublishedSurface {
   readonly previewStatus: TransactionPreviewStatus;
   readonly frameRequest: PreviewFrameRequest;
   readonly frameImage: PreviewFrameImage;
+  readonly frameDataRequest: PreviewFrameDataRequest;
+  readonly frameDataResult: PreviewFrameDataResult;
+  readonly frameDataFrame: PreviewFrameDataFrame;
+  readonly frameDataLine: PreviewFrameDataLine;
+  readonly frameDataNote: PreviewFrameDataNote;
+  readonly frameDataEvent: PreviewFrameDataEvent;
+  readonly frameDataInclude: PreviewFrameDataInclude;
+  readonly entityDeltaStats: EntityDeltaStats;
+  readonly recipePlanDelta: RecipePlanDelta;
+  readonly noteMove: TransactionNoteMove;
+  readonly eventMove: TransactionEventMove;
   readonly designCatalog: ExtensionDesignCatalog;
   readonly designNode: ExtensionDesignNode;
   readonly designPanel: ExtensionDesignPanelDefinition;
@@ -106,6 +131,29 @@ const designPanel: ExtensionDesignPanelDefinition = {
   slot: "inspector.panel",
   component: designNode,
 };
+const entityDeltaStats: EntityDeltaStats = {
+  added: 1,
+  updated: 2,
+  deleted: 0,
+  totalAfter: 3,
+};
+const recipePlanDelta: RecipePlanDelta = {
+  lines: entityDeltaStats,
+  notes: entityDeltaStats,
+  events: entityDeltaStats,
+};
+const noteMove: TransactionNoteMove = {
+  id: "note-id" as ChartObjectId,
+  lineId,
+  patch: { positionX: 120 },
+};
+const eventMove: TransactionEventMove = {
+  id: "event-id" as ChartObjectId,
+  lineId,
+  eventType: "moveYEvents",
+  layer: 0,
+  patch: { start: 0, end: 100 },
+};
 const designCatalog: ExtensionDesignCatalog = {
   sdkVersion: "1.0.0",
   slots: [],
@@ -119,7 +167,61 @@ const designCatalog: ExtensionDesignCatalog = {
  */
 type AssertNever<T extends never> = T;
 type ExcludedSandboxHandle = AssertNever<Extract<"workspace" | "extensions", keyof ReduxApi>>;
-type ExcludedCellHandle = AssertNever<Extract<"workspace" | "extensions", keyof CodeCellApi>>;
+type ExcludedCellHandle = AssertNever<
+  Extract<
+    | "workspace"
+    | "extensions"
+    | "toolbar"
+    | "sidebar"
+    | "contextMenu"
+    | "settings"
+    | "values"
+    | "shortcuts"
+    | "diagnostics"
+    | "theme"
+    | "help"
+    | "persistence"
+    | "noteFields"
+    | "shader",
+    keyof CodeCellApi
+  >
+>;
+type ExcludedCellMethods = AssertNever<
+  | Extract<"save" | "create" | "openPath" | "openBytes" | "close", keyof CodeCellApi["document"]>
+  | Extract<"undo" | "redo", keyof CodeCellApi["transaction"]>
+  | Extract<
+      "play" | "pause" | "stop" | "seek" | "seekBeat" | "setRate",
+      keyof CodeCellApi["playback"]
+    >
+>;
+declare const cellApi: CodeCellApi;
+async function checkCodeCellSurface(): Promise<void> {
+  void (await cellApi.capabilities());
+  const summaries = await cellApi.chart.lineSummaries();
+  if (summaries.ok) {
+    const first: ChartReadLineSummary | undefined = summaries.value[0];
+    void first?.noteCount;
+  }
+  const previewed = await cellApi.transaction.preview({ metadata: { name: "x" } });
+  if (previewed.ok) {
+    const diff: TransactionDiffSummary | undefined = previewed.value.diff;
+    void diff?.lines.inserted;
+  }
+  const undoOpts: TransactionUndoSelfOptions = { requestId: "req-1" };
+  void (await cellApi.transaction.undoSelf(undoOpts));
+  void (await cellApi.preview.frame({ beat: 1, previewId: "p-1" }));
+  void (await cellApi.preview.frameData({
+    fromBeat: 0,
+    toBeat: 4,
+    fps: 10,
+    visibleOnly: true,
+    include: ["lines", "notes", "events", "timing"],
+    previewId: "p-1",
+  }));
+  void (await cellApi.hitTest.geometry());
+  void (await cellApi.playback.state());
+}
+void checkCodeCellSurface;
 
 /**
  * Host-tool operations stay off the package facade. `layout.availability`
@@ -144,10 +246,13 @@ type RemovedPackageMethod =
   | Extract<"subscribeAll" | "snapshot", keyof ReduxApi["values"]["byId"]>
   | Extract<"trace", keyof ReduxApi["diagnostics"]>
   | Extract<"geometry", keyof ReduxApi["hitTest"]>
-  | Extract<"frame", keyof ReduxApi["preview"]>
+  | Extract<"frame" | "frameData" | "frameForChart", keyof ReduxApi["preview"]>
   | Extract<"layout", keyof ReduxApi>
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;
+type AssertRemovedCellPreviewMethods = AssertNever<
+  Extract<"frameForChart", keyof CodeCellApi["preview"]>
+>;
 
 /** A whole-collection read resolves to one array without any page fields. */
 declare const api: ReduxApi;
@@ -206,6 +311,13 @@ async function planRecipe(): Promise<void> {
   if (planned.ok) {
     void planned.value.planId;
     void planned.value.counts.notes;
+    void planned.value.delta?.notes.updated;
+    void planned.value.sampleBeats;
+    const frame = await api.recipe.previewFrame(planned.value.planId ?? "", { beat: 0 });
+    if (frame.ok) {
+      const image: PreviewFrameImage = frame.value;
+      void image.dataUrl;
+    }
     await api.recipe.apply(planned.value.planId ?? "");
   }
   await api.recipe.cancel("plan");
@@ -329,3 +441,7 @@ void sidebar;
 void designCatalog;
 void designNode;
 void designPanel;
+void entityDeltaStats;
+void recipePlanDelta;
+void noteMove;
+void eventMove;

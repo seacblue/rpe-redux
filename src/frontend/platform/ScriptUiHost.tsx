@@ -86,7 +86,7 @@ export function installScriptUiHost(): () => void {
     },
     confirm(request, message) {
       return requestConfirm({
-        title: `${request.source.name}, Extension`,
+        title: tRaw("settings.extensions.dialog.confirmTitle", { name: request.source.name }),
         description: message,
         signal: request.signal,
       });
@@ -121,6 +121,7 @@ export function installScriptUiHost(): () => void {
       if (request.signal.aborted) {
         controller.abort();
       }
+      let currentTotalSteps = totalSteps;
       const handle = addNotice(request, title, {
         level: "info",
         totalSteps,
@@ -162,13 +163,15 @@ export function installScriptUiHost(): () => void {
           if (closed || request.signal.aborted || !handle) {
             return;
           }
+          if (options?.totalSteps !== undefined) {
+            currentTotalSteps = options.totalSteps;
+          }
+          const resolvedTotal = options?.totalSteps ?? currentTotalSteps;
           handle.update({
             message,
             ...(options?.level ? { level: options.level } : {}),
-            ...(options?.step !== undefined &&
-            options.totalSteps !== undefined &&
-            options.totalSteps > 0
-              ? { step: { current: options.step, total: options.totalSteps } }
+            ...(options?.step !== undefined && resolvedTotal !== undefined && resolvedTotal > 0
+              ? { step: { current: options.step, total: resolvedTotal } }
               : {}),
           });
         },
