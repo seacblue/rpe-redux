@@ -15,8 +15,9 @@ import {
   type JudgeLineNote,
   type MutableEventLayer,
 } from "../../global/chart/chart.ts";
+import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
-import type { TransactionIssue } from "./contract.ts";
+import type { TransactionIssue, TransactionWorkspaceShaderOperations } from "./contract.ts";
 import type { NoteChangeKind } from "../../global/chart/runtime/noteChangeHints.ts";
 import { setLineNotesRef, type LocatedEvent, type LocatedLine } from "./locations.ts";
 import {
@@ -66,6 +67,8 @@ export interface MutableTransactionState {
   fullLineValidation?: Set<number>;
   /** Conservative retained-byte estimate collected while containers are copied. */
   retainedBytes?: number;
+  /** Validated workspace shader pass mutations deferred until commit. */
+  workspaceShaders?: TransactionWorkspaceShaderOperations;
 }
 
 /** Add a conservative history-retention estimate without traversing shared data. */
@@ -240,7 +243,12 @@ export function ensureEventList(
   }
   const isBaseTrack = EVENT_TYPES.includes(eventType as (typeof EVENT_TYPES)[number]);
   if (isBaseTrack) {
-    if (layer !== undefined && (!Number.isInteger(layer) || (layer as number) < 0)) {
+    if (
+      layer !== undefined &&
+      (!Number.isInteger(layer) ||
+        (layer as number) < 0 ||
+        (layer as number) >= MAX_BASE_EVENT_LAYERS)
+    ) {
       state.issues.push(issue("event.layer.invalid", `${path}.layer`));
       return null;
     }

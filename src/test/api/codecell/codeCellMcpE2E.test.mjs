@@ -448,6 +448,32 @@ test(
               },
             }),
           );
+        } else if (method === "cell.frameData") {
+          const reqParams = message.request?.params ?? {};
+          const largeBlob = reqParams.previewId === "large-stdio" ? "B".repeat(2_500_000) : null;
+          bridge.send(
+            JSON.stringify({
+              type: "response",
+              id: message.id,
+              response: {
+                ok: true,
+                value: {
+                  chartFingerprint: "fp-mcp",
+                  params: reqParams,
+                  ...(largeBlob ? { blob: largeBlob } : {}),
+                  frames: [
+                    {
+                      seconds: 2,
+                      beat: [2, 0, 1],
+                      lines: [{ index: 0, alpha: 255 }],
+                      notes: [],
+                    },
+                  ],
+                },
+                revisions: null,
+              },
+            }),
+          );
         }
       });
 
@@ -516,6 +542,7 @@ test(
         "codecell_guide",
         "codecell_run",
         "preview_frame",
+        "preview_frame_data",
       ]);
 
       const callRunRes = await fetch(`${aiBase}/mcp`, {
@@ -549,6 +576,32 @@ test(
       assert.ok(imageBlock, "preview_frame should return an MCP image block");
       assert.equal(imageBlock.mimeType, "image/png");
       assert.equal(imageBlock.data, SAMPLE_PNG_BASE64);
+
+      const callFrameDataRes = await fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Mcp-Session-Id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 6,
+          method: "tools/call",
+          params: {
+            name: "preview_frame_data",
+            arguments: {
+              beat: [2, 0, 1],
+              include: ["lines", "notes", "events", "timing"],
+              visibleOnly: true,
+              instanceId: "mcp-win",
+            },
+          },
+        }),
+      });
+      const callFrameData = await callFrameDataRes.json();
+      assert.equal(callFrameData.result.isError ?? false, false);
+      assert.equal("structuredContent" in callFrameData.result, false);
+      assert.equal(callFrameData.result.content[0].type, "text");
+      const frameDataText = JSON.parse(callFrameData.result.content[0].text);
+      assert.equal(frameDataText.chartFingerprint, "fp-mcp");
+      assert.equal("instanceId" in frameDataText.params, false);
 
       // 4. Real `--mcp-stdio` subprocess bridging stdin/stdout to live /mcp via runtime-endpoints.json.
       stdioProc = spawn(serverBinary, ["--mcp-stdio", "--endpoints-file", endpointsPath], {
@@ -611,6 +664,24 @@ test(
       assert.equal(stdioLargeRun.result.isError ?? false, false);
       const stdioLargeParsed = JSON.parse(stdioLargeRun.result.content[0].text);
       assert.equal(stdioLargeParsed.value.blob.length, 2_500_000);
+
+      stdioProc.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 13,
+          method: "tools/call",
+          params: {
+            name: "preview_frame_data",
+            arguments: { previewId: "large-stdio", fromSeconds: 0, toSeconds: 30, fps: 60 },
+          },
+        })}\n`,
+      );
+      const stdioLargeFrameData = await nextLine();
+      assert.equal(stdioLargeFrameData.id, 13);
+      assert.equal(stdioLargeFrameData.result.isError ?? false, false);
+      assert.equal("structuredContent" in stdioLargeFrameData.result, false);
+      const stdioLargeFrameDataParsed = JSON.parse(stdioLargeFrameData.result.content[0].text);
+      assert.equal(stdioLargeFrameDataParsed.blob.length, 2_500_000);
 
       stdioProc.stdin.end();
       await new Promise((resolve) => stdioProc.once("exit", resolve));

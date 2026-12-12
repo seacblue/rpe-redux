@@ -5,10 +5,9 @@ These examples combine the public Extension surfaces. Each registration should b
 ## Toolbar action and panel
 
 ```js
-const disposePanel = context.ui.registerPanel({
+const panel = context.ui.registerPanel({
   id: "example.panel",
-  label: "Example",
-  tree: { tag: "p", text: "Ready" },
+  tree: { kind: "element", tag: "p", text: "Ready" },
 });
 const disposeSidebar = context.ui.registerSidebar({
   id: "open-example",
@@ -26,6 +25,12 @@ const disposeToolbar = await context.api.toolbar.register({
   tooltip: "Open the example panel",
   icon: "sliders",
   run: () => context.api.sidebar.open("open-example"),
+});
+
+context.addCleanup(() => {
+  disposeToolbar();
+  disposeSidebar();
+  panel.dispose();
 });
 ```
 

@@ -12,6 +12,7 @@ import {
   type Beat,
 } from "../../global/chart/timing/beat.ts";
 import { isRecord } from "../../utils/guards.ts";
+import { inheritPreviewRequestOwner } from "./api.ts";
 
 /** Image encodings accepted by the frame renderer. */
 export type PreviewFrameFormat = "png" | "jpeg" | "webp";
@@ -40,6 +41,8 @@ export interface PreviewFrameRequest {
   readonly format?: PreviewFrameFormat;
   /** Encoder quality for `jpeg` and `webp`; `0` to `1`, defaults to `0.92`. */
   readonly quality?: number;
+  /** Optional uncommitted transaction preview id to render instead of the live chart. */
+  readonly previewId?: string;
 }
 
 /** A validated request after units, defaults, and limits are applied. */
@@ -52,6 +55,8 @@ export interface PreviewFrameSpec {
   readonly height: number;
   readonly format: PreviewFrameFormat;
   readonly quality: number;
+  /** Validated preview id when rendering an uncommitted transaction plan. */
+  readonly previewId?: string;
 }
 
 /** One encoded chart frame. */
@@ -216,14 +221,26 @@ export function normalizePreviewFrameRequest(request: unknown): PreviewFrameSpec
     invalid("quality must be a number between 0 and 1");
   }
 
-  return Object.freeze({
-    seconds,
-    beat,
-    width,
-    height,
-    format,
-    quality: qualityValue,
-  });
+  let previewId: string | undefined;
+  if (request.previewId !== undefined && request.previewId !== null) {
+    if (typeof request.previewId !== "string" || !request.previewId.trim()) {
+      invalid("previewId must be a non-empty string");
+    }
+    previewId = request.previewId.trim();
+  }
+
+  return inheritPreviewRequestOwner(
+    request,
+    Object.freeze({
+      seconds,
+      beat,
+      width,
+      height,
+      format,
+      quality: qualityValue,
+      ...(previewId ? { previewId } : {}),
+    }),
+  );
 }
 
 /** Freeze one encoded frame, including its beat triple. */

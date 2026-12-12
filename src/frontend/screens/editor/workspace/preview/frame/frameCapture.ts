@@ -11,6 +11,7 @@ import type { Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { fromNumber } from "../../../../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { ProjectImages } from "../../../../../../core/media/images.ts";
+import { getPreviewRequestOwner } from "../../../../../../core/edit/preview/api.ts";
 import {
   frozenPreviewFrameImage,
   previewFrameBeatValue,
@@ -21,6 +22,8 @@ import {
   type PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
 import { chartFingerprint } from "../../../../../../core/edit/document/chartRevision.ts";
+import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import { getPreviewTransactionChart } from "../../../../../../core/edit/transaction/preview.ts";
 import type { Preview } from "../scene/preview.ts";
 import type { RpeSkin } from "../../../canvas/skin.ts";
 import type { OffscreenPreviewAppearance, OffscreenPreviewSurface } from "./offscreenPreview.ts";
@@ -49,6 +52,8 @@ export interface PreviewFrameCaptureOptions {
   readonly skin: RpeSkin;
   readonly images: ProjectImages;
   readonly chart: () => Chart;
+  /** Optional active session getter used to scope `previewId` lookups to the current document. */
+  readonly session?: () => EditorSession | null;
   readonly tempo: () => TempoMap;
   readonly duration: () => number;
   /** Renderer factory seam; defaults to the detached preview renderer. */
@@ -190,8 +195,22 @@ export class PreviewFrameCapture {
     if (signal?.aborted) {
       throw createAbortError(signal);
     }
-    const chart = this.options.chart();
-    const tempo = this.options.tempo();
+    let chart: Chart;
+    let tempo: TempoMap;
+    if (request.previewId !== undefined) {
+      const previewChart = getPreviewTransactionChart(request.previewId, {
+        ...(this.options.session ? { session: this.options.session() } : {}),
+        owner: getPreviewRequestOwner(request),
+      });
+      if (!previewChart) {
+        throw new RangeError("Unknown or expired previewId");
+      }
+      chart = previewChart;
+      tempo = new TempoMap(chart.BPMList);
+    } else {
+      chart = this.options.chart();
+      tempo = this.options.tempo();
+    }
     const seconds = request.seconds ?? tempo.seconds(request.beat as Beat);
     const beat = request.beat ?? fromNumber(tempo.beat(seconds));
     const renderer = await this.rendererFor(chart, tempo, request, signal);

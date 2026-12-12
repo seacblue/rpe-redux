@@ -37,6 +37,7 @@ import type {
   ChartTransactionResult,
   TransactionCommitOptions,
   TransactionConflict,
+  TransactionDiffSummary,
   TransactionEventInsert,
   TransactionHistorySummary,
   TransactionJudgeLineUpdate,
@@ -82,6 +83,18 @@ import {
 import { applyJudgeLinePatch, validateTouchedLineRelations } from "./linePatches.ts";
 import { applyTiming } from "./timing.ts";
 import { remapShaderLines } from "../../global/chart/shader/shaderEvents.ts";
+import {
+  applyBlockAreas,
+  applyCurveNotes,
+  applyEffects,
+  applyMarkers,
+  applyShaderEvents,
+  commitWorkspaceShaderOperations,
+  hasWorkspaceShaderOperations,
+  stageWorkspaceShaders,
+  validateWorkspaceShaderCommit,
+  type WorkspaceShaderCommitResult,
+} from "./advancedOps.ts";
 
 const NOTE_PATCH_BLOCKLIST = new Set(["id"]);
 const EVENT_PATCH_BLOCKLIST = new Set(["id", "line", "lineIndex", "eventType", "layer"]);
@@ -138,8 +151,9 @@ function adjustNoteCount(line: JudgeLine, delta: number): void {
       : countScoringNotes(line.notes);
 }
 
-/** Private audit origins: request tag, then the plan chart its preview commits. */
+/** Private audit origins and Extension owners: request tag, then the plan chart its preview commits. */
 const requestOrigins = new WeakMap<object, HistoryEntryOrigin>();
+const requestOwners = new WeakMap<object, string>();
 const chartOrigins = new WeakMap<Chart, HistoryEntryOrigin>();
 
 /** Tag a detached request with the origin its eventual commit must record. */
@@ -149,7 +163,35 @@ export function withTransactionOrigin<T>(request: T, origin: HistoryEntryOrigin)
   }
   const tagged = { ...request };
   requestOrigins.set(tagged, Object.freeze({ ...origin }));
+  const owner = requestOwners.get(request);
+  if (owner !== undefined) {
+    requestOwners.set(tagged, owner);
+  }
   return tagged as T;
+}
+
+/** Tag a detached request with the owning Extension id for workspace-shader and preview isolation. */
+export function withTransactionOwner<T>(request: T, owner: string | undefined): T {
+  if (!isRecord(request) || owner === undefined) {
+    return request;
+  }
+  const tagged = { ...request };
+  requestOwners.set(tagged, owner);
+  const origin = requestOrigins.get(request);
+  if (origin) {
+    requestOrigins.set(tagged, origin);
+  }
+  return tagged as T;
+}
+
+/** Read the internal audit origin attached to a detached request, if any. */
+export function getTransactionOrigin(request: unknown): HistoryEntryOrigin | undefined {
+  return isRecord(request) ? requestOrigins.get(request) : undefined;
+}
+
+/** Read the internal Extension owner attached to a detached request, if any. */
+export function getTransactionOwner(request: unknown): string | undefined {
+  return isRecord(request) ? requestOwners.get(request) : undefined;
 }
 
 export type { MutableTransactionState } from "./mutable.ts";
@@ -209,6 +251,7 @@ export function result(
   issues: readonly TransactionIssue[],
   history: TransactionHistorySummary | null,
   conflict: TransactionConflict | null = null,
+  diff?: TransactionDiffSummary,
 ): ChartTransactionResult {
   return Object.freeze({
     status,
@@ -218,6 +261,7 @@ export function result(
     issues: freezeIssues(issues),
     history: history ? Object.freeze(history) : null,
     conflict: conflict ? Object.freeze(conflict) : null,
+    ...(diff ? { diff } : {}),
   });
 }
 
@@ -1289,6 +1333,37 @@ export function applyRequest(
       );
     }
   }
+  const advancedHelpers = {
+    readArray,
+    nextId,
+    addAffected,
+    findLine,
+    applyPatch,
+    markNoteChange,
+  };
+  if (request.shaderEvents !== undefined) {
+    applyShaderEvents(state, request.shaderEvents, advancedHelpers);
+  }
+  if (request.effects !== undefined) {
+    applyEffects(state, request.effects, advancedHelpers);
+  }
+  if (request.blockAreas !== undefined) {
+    applyBlockAreas(state, request.blockAreas, advancedHelpers);
+  }
+  if (request.markers !== undefined) {
+    applyMarkers(state, request.markers, advancedHelpers);
+  }
+  if (request.curveNotes !== undefined) {
+    applyCurveNotes(state, request.curveNotes, advancedHelpers);
+  }
+  if (request.workspaceShaders !== undefined) {
+    stageWorkspaceShaders(
+      state,
+      request.workspaceShaders,
+      advancedHelpers,
+      requestOwners.get(request),
+    );
+  }
   validateTouchedLineRelations(state.chart, state.relationTouched, state.issues);
   validateChangedBeatBounds(state);
 }
@@ -1328,9 +1403,42 @@ export function commitTransaction(
     };
     return result("conflict", currentFingerprint, currentFingerprint, [], [], null, conflict);
   }
-  const afterFingerprint = options.afterFingerprint ?? fingerprint(chart);
-  if (beforeFingerprint === afterFingerprint) {
-    return result("unchanged", beforeFingerprint, afterFingerprint, [], [], null);
+  const hasWorkspaceShaders = hasWorkspaceShaderOperations(options.workspaceShaders);
+  if (hasWorkspaceShaders) {
+    if (!session.editable) {
+      return result(
+        "rejected",
+        beforeFingerprint,
+        beforeFingerprint,
+        [],
+        [issue("editor.readOnly")],
+        null,
+      );
+    }
+    if (session.collaborationActive) {
+      return result(
+        "rejected",
+        beforeFingerprint,
+        beforeFingerprint,
+        [],
+        [
+          issue(
+            "workspaceShaders.collaboration.unsupported",
+            "workspaceShaders",
+            undefined,
+            "Workspace shader passes cannot be mutated during an active collaboration session",
+          ),
+        ],
+        null,
+      );
+    }
+    const shaderIssues = validateWorkspaceShaderCommit(
+      options.workspaceShaders,
+      options.workspaceShaderOwner,
+    );
+    if (shaderIssues.length > 0) {
+      return result("rejected", beforeFingerprint, beforeFingerprint, [], shaderIssues, null);
+    }
   }
   const origin = options.origin ?? chartOrigins.get(chart);
   const metadata: HistoryEntryMetadata = {
@@ -1338,6 +1446,90 @@ export function commitTransaction(
     issues: [],
     ...(origin ? { origin } : {}),
   };
+  const afterFingerprint = options.afterFingerprint ?? fingerprint(chart);
+  if (beforeFingerprint === afterFingerprint) {
+    if (hasWorkspaceShaders) {
+      const shaderCommit = commitWorkspaceShaderOperations(
+        options.workspaceShaders,
+        options.workspaceShaderOwner,
+      );
+      if (shaderCommit.changed && shaderCommit.sideEffect) {
+        const committed = session.commitChart(
+          label,
+          session.chart,
+          session.selectionState(),
+          metadata,
+          {
+            validatedNoise: true,
+            beforeFingerprint,
+            afterFingerprint,
+            normalized: true,
+            sideEffect: shaderCommit.sideEffect,
+            allowUnchangedChart: true,
+          },
+        );
+        if (!committed) {
+          shaderCommit.sideEffect.undo();
+          return result(
+            "rejected",
+            beforeFingerprint,
+            fingerprint(session.chart),
+            [],
+            [issue("commit.rejected")],
+            null,
+          );
+        }
+        const entry = session.history.undoStack.at(-1);
+        if (!entry) {
+          shaderCommit.sideEffect.undo();
+          return result(
+            "rejected",
+            beforeFingerprint,
+            beforeFingerprint,
+            [],
+            [issue("history.record.missing")],
+            null,
+          );
+        }
+        const history = {
+          entryId: entry.id,
+          label: entry.label,
+          beforeFingerprint: entry.beforeFingerprint,
+          afterFingerprint: entry.afterFingerprint,
+          affectedObjectIds: entry.affectedObjectIds,
+          issues: entry.issues,
+          origin: entry.origin ? Object.freeze({ ...entry.origin }) : null,
+        } satisfies TransactionHistorySummary;
+        return result(
+          "committed",
+          entry.beforeFingerprint,
+          entry.afterFingerprint,
+          entry.affectedObjectIds,
+          [],
+          history,
+          null,
+          options.diff,
+        );
+      }
+    }
+    return result(
+      "unchanged",
+      beforeFingerprint,
+      afterFingerprint,
+      [],
+      [],
+      null,
+      null,
+      options.diff,
+    );
+  }
+  let shaderCommit: WorkspaceShaderCommitResult | null = null;
+  if (hasWorkspaceShaders) {
+    shaderCommit = commitWorkspaceShaderOperations(
+      options.workspaceShaders,
+      options.workspaceShaderOwner,
+    );
+  }
   // The commit boundary invalidates the committed chart's cache so old history
   // snapshots do not retain it; carry the planned chart's index across and hand
   // it to the document the session keeps next.
@@ -1350,6 +1542,7 @@ export function commitTransaction(
     normalized: true,
     changedLineIndexes: options.changedLineIndexes,
     noteChangeHints: options.noteChangeHints,
+    ...(shaderCommit?.sideEffect ? { sideEffect: shaderCommit.sideEffect } : {}),
   };
   const commitStarted = performance.now();
   const committed = session.commitChart(
@@ -1361,6 +1554,7 @@ export function commitTransaction(
   );
   timingProbe?.({ stage: "commit.session", durationMs: performance.now() - commitStarted });
   if (!committed) {
+    shaderCommit?.sideEffect?.undo();
     adoptChartLocations(chart, locations);
     return result(
       "rejected",
@@ -1384,6 +1578,7 @@ export function commitTransaction(
     );
   }
   const history = {
+    entryId: entry.id,
     label: entry.label,
     beforeFingerprint: entry.beforeFingerprint,
     afterFingerprint: entry.afterFingerprint,
@@ -1398,5 +1593,7 @@ export function commitTransaction(
     entry.affectedObjectIds,
     [],
     history,
+    null,
+    options.diff,
   );
 }

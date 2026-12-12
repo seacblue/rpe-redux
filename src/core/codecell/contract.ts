@@ -9,6 +9,7 @@
 import type { DocumentRevisions } from "../contracts/revisions.ts";
 import type { ExtensionCapability } from "../extensions/capabilities.ts";
 import type { SandboxCellLog } from "../extensions/sandbox.ts";
+import type { CodeCellAssetChange, CodeCellTransactionRecord } from "./runtimeEvents.ts";
 
 /** The capability profile a cell runs under. `write` can edit the open chart. */
 export type CodeCellProfile = "read" | "write";
@@ -78,4 +79,8 @@ export interface CodeCellResult {
   readonly endRevisions: CodeCellRevisions;
   readonly capabilities: readonly ExtensionCapability[];
   readonly truncated: boolean;
+  /** Observed transaction and recipe write attempts during this cell run. */
+  readonly transactions?: readonly CodeCellTransactionRecord[];
+  /** Observed library asset mutation attempts during this cell run. */
+  readonly assetChanges?: readonly CodeCellAssetChange[];
 }

@@ -100,30 +100,31 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 | Area | Capabilities |
 | --- | --- |
 | Scripts | `scripts` |
-| Chart | `chart.read`, `chart.write` |
+| Chart | `chart.read`, `chart.write`, `chart.persistence`, `chart.note-fields` |
+| Workspace shaders | `workspace.shader` |
 | Selection | `selection.read`, `selection.write` |
 | Document | `document.read`, `document.write` |
-| Library | `library.read`, `library.write`, `assets.write` |
+| Library & assets | `library.read`, `library.write`, `assets.read`, `assets.write` |
 | Playback | `playback.read`, `playback.control` |
-| UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
+| UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.guide`, `ui.contextMenu` |
 | Host services | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
 | Temporal hit-testing | `hitTest.read` |
-| Preview geometry and layout | `preview.read` |
+| Preview geometry | `preview.read` |
 | Host-only gate | `host.patch` (deprecated; grants nothing) |
 
-The vocabulary has 36 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 37, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
+The vocabulary has 37 grantable names plus the deprecated `host.patch` compatibility name (38 total). The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 38, while `CAPABILITY_CONSENT_ROWS` lists the 37 grantable names and omits `host.patch` because it never reaches an install dialog. `hitTest.read` grants temporal `queryAt`; live preview snapshots and geometric picking remain under `preview.read`.
 
 Runtime-backed handles expose `availability()`; a missing capability or runtime is returned as an unavailable result or a `capabilityDenied` error. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
 
 ### Capability and payload rules
 
-- `values.byId.snapshot()` and `subscribeAll()` are owner-scoped: they return or notify only values the calling package declared. Reading a known value by id through `get`/`subscribe` stays available, but a write to a host value or another package's value is refused with `capabilityDenied`. Enumerating the registry is not a way to discover host or sibling state.
-- `events` delivers lifecycle facts from a fixed allowlist: `extension:callback-error`, `document:opened`, `document:created`, `document:restored`, `document:saved`, `document:closed`, and `selection:after-paste`. Any other name is refused with the stable `eventNotAllowed` code before a subscriber is registered, so a new host event stays invisible until it is added to `EXTENSION_EVENT_NAMES` and documented. `document:*` payloads carry `chart: null` unless the subscriber also declares `chart.read`. `selection:after-paste` omits its request/selection references without `selection.read`, and its chart fingerprints without `chart.read`.
+- `values.byId` exposes `has`, `ownerOf`, `get`, `set`, `update`, and `subscribe`; bulk enumeration of host or sibling values is intentionally not exposed on the package surface. Reading a known value by id through `get`/`subscribe` stays available, while a write to a host value or another package's value is refused with `capabilityDenied`.
+- `events` delivers lifecycle facts from a fixed allowlist: `extension:callback-error`, `document:opened`, `document:created`, `document:restored`, `document:saved`, `document:closed`, `chart:changed`, and `selection:after-paste`. Any other name is refused with the stable `eventNotAllowed` code before a subscriber is registered, so a new host event stays invisible until it is added to `EXTENSION_EVENT_NAMES` and documented. `document:*` payloads carry `chart: null` unless the subscriber also declares `chart.read`. `selection:after-paste` omits its request/selection references without `selection.read`, and its chart fingerprints without `chart.read`.
 - `ui.contextMenu` and `ui.toolbar` action runners receive a projected `ContextMenuTarget`. `noteIds` and event `refs` require `selection.read`; `beat`, `chartSeconds`, and a notes target's `lineIndex` require `chart.read`. Without either grant the runner still receives `surface` so the action can run.
-- `ui.toolbar.bindings(action)` and `shortcutText(action)` answer only for ids owned by the calling package. Host ids additionally require `shortcuts.read`; another package's `extension.<owner>.*` ids are never readable.
+- `api.toolbar` on the package surface exposes `register`, `unregister`, `get`, `subscribe`, and `entry` (all owner-scoped). Reading host shortcut bindings stays on the host facade rather than the package sandbox.
 - A script's `defaultShortcuts` requires the `shortcuts` capability. Without it the bindings are ignored and the host writes a warning instead of silently registering a global shortcut.
 - `host.patch` is a deprecated host-only gate name kept for installed manifests. The host strips it while materializing the manifest, so it declares no handle and grants nothing.
-- `shortcuts.read` is an additive capability used only by the toolbar shortcut helpers; it does not grant `api.shortcuts` by itself.
+- `shortcuts.read` is reserved as an additive read capability; it does not grant `api.shortcuts` and exposes no extra package method in the current sandbox facade.
 
 These rules affect the payload and enumeration surfaces only. Existing registrations, menu rows, toolbar actions, and UI rendering keep their current behavior. The host keeps a per-owner capability ledger exposed to tests and audits as `extensionCapabilityUsage()` in `src/core/extensions/extensionApi.ts`; it is not part of the package API.
 
@@ -141,7 +142,7 @@ Every method reachable through `context.api` is listed in `src/core/extensions/m
 
 `values.define` accepts only `{ id, initial }` on the package surface. Package values always persist in the `values` preference section; `persist`, `storageKey`, and `legacyStorageKey` are ignored. A package therefore cannot select a preference section, adopt a host value, or migrate or delete a host preference key. Use `context.storage` or a settings row for package configuration.
 
-`values.byId` and `values.getHandle` accept either the owner-qualified id or the package-local id. A local id resolves to `extension.<owner>.<id>` when that value is registered, and otherwise keeps the original id: reads of published host values stay available while writes to host or sibling values remain `capabilityDenied`. `byId.snapshot` and `byId.subscribeAll` stay owner-scoped.
+`values.byId` accepts either the owner-qualified id or the package-local id (`has`, `ownerOf`, `get`, `set`, `update`, and `subscribe`). A local id resolves to `extension.<owner>.<id>` when that value is registered, and otherwise keeps the original id: reads of published host values stay available while writes to host or sibling values remain `capabilityDenied`.
 
 ## Toolbar entries
 
@@ -205,7 +206,7 @@ const off = context.services.onDataChange("example.summary", (next) => {
 
 The first snapshot starts at epoch `0`; every update increments it. Replacing, disabling, unloading, or reloading a provider advances the epoch and sends `null` to subscribers until a compatible provider becomes available. Consumers should discard a computation when its captured epoch differs from the latest snapshot. Values are JSON-cloned and stay within the bridge's depth, node, and byte limits.
 
-`context.api.values.define` and `getHandle` return bridged handles. Every handle method returns a promise, `subscribe` resolves to a disposer, and `subscribeKey` is an alias for `subscribe`. `define` takes the public `{ id, initial }` shape; `persist`, `storageKey`, and `legacyStorageKey` are ignored, and `validate`, `merge`, and `equals` cannot cross the asynchronous bridge and must be omitted from a definition. A package still writes only its own declared values, and a local id resolves to its owner-qualified value when that value is registered.
+`context.api.values.define` returns a bridged handle. Every handle method returns a promise, `subscribe` resolves to a disposer, and `subscribeKey` is an alias for `subscribe`. `define` takes the public `{ id, initial }` shape; `persist`, `storageKey`, and `legacyStorageKey` are ignored, and `validate`, `merge`, and `equals` cannot cross the asynchronous bridge and must be omitted from a definition. A package still writes only its own declared values, and a local id resolves to its owner-qualified value when that value is registered.
 
 ### Public hooks
 
@@ -441,7 +442,7 @@ The complete provider/consumer, hook, and design-slot example is in [`sdk/exampl
 
 Chart writes are one atomic `transaction` request and require `chart.write`. Read with `api.chart` or `api.selection`, build a request, then call `api.transaction.preview` or `api.transaction.apply`. Do not mutate a read snapshot; use the ids and values it returns.
 
-`api.chart.range()` returns the authored content boundary as `startBeat`, `endBeat`, `startSeconds`, and `endSeconds`. It covers notes, ordinary event tracks, and Shader events; it is not the duration of the referenced audio file.
+`api.chart.range()` returns the authored content boundary as `startBeat`, `endBeat`, `startSeconds`, and `endSeconds`, plus optional `audioDuration` (loaded audio duration in seconds, or `null`). Use `api.chart.read`/`readAll` (including filters such as `lineId`, `lineIndex`, `fromBeat`, `toBeat`, `eventType`, `layer`, and `noteType`) and `api.chart.lineSummaries()` for package reads; whole-chart `chart.snapshot()` and `chart.metadata()` are host / Code Cell surfaces and are not exposed on the package facade.
 
 `api.chart.beats` provides exact arithmetic for reduced beat triples without converting through floating point. `add` and `subtract` combine two triples; `addFraction` adds a numerator/denominator fraction. Each helper returns an `ApiResult` and is available with `chart.read`.
 
@@ -455,7 +456,7 @@ if (end.ok) {
 `api.chart.lineGroups()` returns the flat judge-line folders as `{ index, name, lineIndices }` without materializing the complete chart snapshot. Use the returned name with `lineGroups.assign` when a script should keep working after folder indices change.
 
 ```js
-const lines = await api.chart.lines();
+const lines = await api.chart.readAll("lines");
 if (lines.ok && lines.value.length > 0) {
   const result = await api.transaction.apply({
     label: "Add tap",
@@ -474,9 +475,9 @@ if (lines.ok && lines.value.length > 0) {
 }
 ```
 
-A request may update chart `metadata`, replace the tempo map under `timing.bpmList`, insert or update judge lines, create named line folders, assign lines to a folder, and insert, update, or delete notes and events by id. Notes and events use reduced beat triples, not seconds. `lineGroups.create` appends a folder and `lineGroups.assign` accepts a folder name or index plus `lineIndices` or `lineIds`; the two operations can be combined in one transaction. A folder name is trimmed and stripped of commas and parentheses so it remains usable as a line-selection token.
+A request may set `expectedGeneration`, update chart `metadata`, replace the tempo map under `timing.bpmList`, insert, update, or delete judge lines (`lines.delete` keeps at least one line), create named line folders, assign lines to a folder, insert, update, or delete notes and events by id (base layers `0..3` and `"extended"`), and write advanced chart collections (`shaderEvents`, `effects`, `blockAreas`, `markers`, `curveNotes`, `workspaceShaders`). Notes and events use reduced beat triples, not seconds. `lineGroups.create` appends a folder and `lineGroups.assign` accepts a folder name or index plus `lineIndices` or `lineIds`; the two operations can be combined in one transaction. A folder name is trimmed and stripped of commas and parentheses so it remains usable as a line-selection token.
 
-`preview(request)` validates a dry run and returns a preview id only when the status is `previewed`; pass that id to `apply(previewId)` or discard it with `cancel(previewId)`. `apply` status is `committed`, `unchanged`, `rejected`, `conflict`, or `unavailable`, with issues, affected object ids, and history metadata inside `value`. A read page with an old cursor returns `stale_read`; a request with an old `expectedGeneration` is rejected with issue code `stale_read`; a commit after the chart changed returns `conflict`. Re-read and rebuild instead of retrying blindly.
+`preview(request)` validates a dry run, computes a structured `diff` summary (`TransactionDiffSummary`), and returns a non-null `previewId` for both `previewed` and `unchanged` (`null` for `rejected` and `unavailable`); pass that id to `apply(previewId)` or discard it with `cancel(previewId)`. `apply` status is `committed`, `unchanged`, `rejected`, `conflict`, or `unavailable`, with issues, affected object ids, and history metadata inside `value`. A read page with an old cursor returns `stale_read`; a request with an old `expectedGeneration` is rejected with issue code `stale_read`; a commit after the chart changed returns `conflict`. Re-read and rebuild instead of retrying blindly.
 
 The public [Chart operations](../docs-sdk/en/place-note.md) guide walks through a complete plugin, selected-note updates, events, and result handling.
 
@@ -574,7 +575,7 @@ All Extensions are disabled when the launch URL sets `extensions=off` (or the le
 
 ## Preview geometry
 
-`api.preview` reads the objects visible in the last painted live-preview frame: notes, holds, and judgement lines. `snapshot()` reads the current frame once; `frame(request)` renders an offscreen frame selected by chart seconds or beat and resolves to an encoded data URL; `subscribe(listener)` follows painted frames and resolves to a disposer. A listener receives `null` when the document is cleared or the preview is hidden. Frame rendering never seeks playback or changes the live preview; each edge defaults to a 960×540 frame, accepts 16–1920 pixels, and the total area is capped at 1,000,000 pixels. Supported encodings are `png`, `jpeg`, and `webp`.
+On the Extension package facade, `api.preview` exposes `availability()`, `snapshot()`, and `subscribe(listener)` to read objects visible in the last painted live-preview frame (notes, holds, and judgement lines). `snapshot()` reads the current frame once; `subscribe(listener)` follows painted frames and resolves to a disposer (receiving `null` when the document is cleared or the preview is hidden). Offscreen frame rendering (`preview.frame(request)`) and collision geometry (`hitTest.geometry()`) are **host / Code Cell** inspection surfaces and are not exposed to ordinary Extension packages (see [`sdk/llm-guide.md`](../sdk/llm-guide.md) for Code Cell frame capture).
 
 ```js
 const result = await api.preview.snapshot();
@@ -587,11 +588,11 @@ const stop = await api.preview.subscribe((snapshot) => {
 });
 ```
 
-Each object carries a stable chart id (or an index fallback) and two coordinate spaces: `client` is relative to the application viewport and `surface` is relative to the preview canvas's top-left corner. `bounds` is the canvas in client space, `viewport` is the painted frame inside it, and `rotation` is clockwise degrees. Use `api.hitTest.geometry()` for the collision geometry used by picking. A consumer that animates runs its own clock through `timers` and reuses the latest snapshot between paints.
+Each object carries a stable chart id (or an index fallback) and two coordinate spaces: `client` is relative to the application viewport and `surface` is relative to the preview canvas's top-left corner. `bounds` is the canvas in client space, `viewport` is the painted frame inside it, and `rotation` is clockwise degrees. A consumer that animates runs its own clock through `timers` and reuses the latest snapshot between paints.
 
 ## Time-aware hit testing
 
-`api.hitTest.queryAt(request)` is the temporal object query, not a geometric picker. It reads chart objects active at one explicit chart time. The request must contain exactly one of `time.seconds` or `time.beat`; the response contains `chartFingerprint`, `generation`, `totalHits`, `truncated`, a stable `ordering`, and a `hits` array from one read-consistent chart revision. `limit` bounds the returned list (default 100, maximum 1000); `eventTypes` filters event tracks without changing order. A preview request may omit `lineIndex` or use stable `lineId` to inspect every or one judge line, but any query that includes events must explicitly provide `eventLayer`; note/line-only preview queries may omit it. A timeline request must include `lineIndex` or `lineId`, `eventLayer`, and `coordinateSpace: "chart-time"`. Each hit includes `lineId`; note hits include `noteType`, while event hits include their numeric layer or `"extended"`, current `eventValue`, endpoints, and easing parameters. Synthetic `noiseActiveEvents` are included when present. Results are ordered by line index, notes, judge line, event-track order, and event index. The query returns detached object references and beat ranges; it does not select an object, move focus, seek playback, scroll, change the viewport, or write editor history.
+`api.hitTest.queryAt(request)` is the temporal object query, not a geometric picker. It reads chart objects active at one explicit chart time. The request must contain exactly one of `time.seconds` or `time.beat`; the response contains `chartFingerprint`, `generation`, `totalHits`, `truncated`, a stable `ordering`, and a `hits` array from one read-consistent chart revision. `limit` bounds the returned list (default 100, maximum 1000); `eventTypes` filters event tracks without changing order. A preview request may omit `lineIndex` or use stable `lineId` to inspect every or one judge line; `eventLayer` may also be omitted even when `include` contains `"event"` to inspect all base layers (`0..3`) plus `"extended"`. A timeline request uses `lineIndex` or `lineId`, optional `eventLayer`, and `coordinateSpace: "chart-time"`. Each hit includes `lineId`; note hits include `noteType`, while event hits include their numeric layer (`0..3`) or `"extended"`, current `eventValue`, endpoints, and easing parameters. Synthetic `noiseActiveEvents` are included when present. Results are ordered by line index, notes, judge line, event-track order, and event index. The query returns detached object references and beat ranges; it does not select an object, move focus, seek playback, scroll, change the viewport, or write editor history.
 
 ```js
 const result = await api.hitTest.queryAt({
@@ -610,16 +611,13 @@ if (result.ok) {
 
 The existing `api.hitTest.pick()` remains the geometric screen-coordinate picker. Use it when a caller already has a point in the mounted preview or timeline surface; use `queryAt()` when the caller has a chart time and must leave the human editing surface untouched. `coordinateSpace: "chart-time"` identifies the temporal chart reference used by timeline callers; it is not a CSS or canvas coordinate system.
 
-## Layout anchors
+## Host-only and Code Cell surfaces
 
-`api.layout.anchors()` returns the visible host regions (`workspace`, `toolbar`, `inspector`, `sidebar`) and visible form controls. Each entry has an id, kind, host label, and client-space rectangle. Values, input text, and DOM nodes are never exposed. Sample it on demand from the consumer's own animation loop.
+Several inspection handles belong to the host or Code Cell runtime rather than the sandboxed Extension package facade (`context.api`):
 
-```js
-const layout = await api.layout.anchors();
-if (layout.ok) {
-  for (const anchor of layout.value) console.log(anchor.kind, anchor.label, anchor.client);
-}
-```
+- `chart.snapshot()` and `chart.metadata()` — host / Code Cell only; packages read chart data through `api.chart.read`/`readAll`, `api.chart.lineGroups()`, `api.chart.lineSummaries()`, and `api.chart.range()`.
+- `preview.frame()` and `hitTest.geometry()` — host / Code Cell only; packages inspect live frames with `api.preview.snapshot()`/`subscribe()` and pick with `api.hitTest.pick()`/`queryAt()`.
+- `layout` (host region anchors) — host-only inspection surface (not exposed on `context.api` to packages).
 
 ## SDK
 

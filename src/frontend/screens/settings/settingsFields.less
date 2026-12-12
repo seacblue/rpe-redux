@@ -13,8 +13,24 @@
   padding: 0;
 }
 
+// Custom rows that declare `interactiveWhenDisabled` stay legible and
+// selectable while their dependency gate marks the row disabled.
+.redux-app-root
+  .redux-setting[data-interactive-when-disabled="true"][data-disabled="true"]
+  .redux-field-control {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.redux-app-root
+  .redux-setting[data-interactive-when-disabled="true"][data-disabled="true"]
+  .redux-field-description {
+  opacity: 1;
+}
+
 .code-cell-access {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   width: 100%;
   min-width: 0;
@@ -33,35 +49,330 @@
   font-weight: 600;
 }
 
-.code-cell-access-header-actions {
+.code-cell-access-origin {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+  white-space: nowrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.code-cell-onboarding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.code-cell-onboarding-head {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.code-cell-onboarding-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--foreground);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
+.code-cell-onboarding-icon {
+  flex: none;
+  --icon-color: var(--accent);
+  color: var(--accent);
+}
+
+.code-cell-onboarding-description {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.code-cell-onboarding-steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-cell-onboarding-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2-5);
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.code-cell-onboarding-step-index {
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--edge-divider));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.code-cell-onboarding-step-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.code-cell-onboarding-step-title {
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
+.code-cell-onboarding-step-detail {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.code-cell-onboarding-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.code-cell-access-list {
+.code-cell-mcp-preview {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1-5);
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--edge-divider);
 }
 
-.code-cell-access-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, var(--settings-control-width, 320px));
+.code-cell-mcp-label {
+  .meta-text();
+  font-weight: 500;
+}
+
+.code-cell-mcp-json {
+  margin: 0;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+  white-space: pre;
+  scrollbar-width: thin;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+// Native `<code>` carries a UA `font-family: monospace` rule that overrides
+// `<pre>`'s `--font-mono` stack on Windows WebViews unless explicitly inherited.
+.code-cell-mcp-json code {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.code-cell-mcp-stdio-note {
+  margin: 0;
+  .meta-text();
+  line-height: var(--line-body);
+}
+
+.code-cell-disabled-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--edge-divider));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--foreground);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+// Hidden textarea used as the synchronous clipboard fallback when the host
+// denies async `navigator.clipboard.writeText`.
+.code-cell-copy-sink {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.code-cell-advanced {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.code-cell-advanced-summary {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: 0;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 500;
+  list-style: none;
+}
+
+.code-cell-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.code-cell-advanced-summary:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.code-cell-advanced-chevron {
+  flex: none;
+  --icon-color: var(--foreground-muted);
+  color: var(--foreground-muted);
+  transition: transform var(--design-dur-tint) ease;
+}
+
+.code-cell-advanced[open] .code-cell-advanced-chevron {
+  transform: rotate(90deg);
+}
+
+.code-cell-advanced-count {
+  .meta-text();
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.code-cell-advanced-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2-5);
+  min-width: 0;
+  padding: var(--space-3);
+  border-top: 1px solid var(--edge-divider);
+  background: var(--surface);
+}
+
+.code-cell-advanced-description {
+  margin: 0;
+  .meta-text();
+  line-height: var(--line-body);
+}
+
+.code-cell-endpoint-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: code-cell-endpoints;
+}
+
+.code-cell-endpoint-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 210px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   .meta-text();
 }
 
-.code-cell-access-line code {
+.code-cell-endpoint-label {
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  overflow-wrap: anywhere;
+  color: var(--foreground-muted);
+  line-height: var(--line-label);
+}
+
+.code-cell-endpoint-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.code-cell-endpoint-url {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--control-height-compact);
+  padding: var(--space-1) var(--space-2-5);
+  overflow-x: auto;
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--surface-sunken);
   color: var(--foreground);
   font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  scrollbar-width: thin;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.code-cell-endpoint-copy {
+  flex: none;
+}
+
+// Match the adjacent compact URL pill height so the copy button sits flush.
+.redux-app-root .code-cell-endpoint-copy.redux-icon-button-small {
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0;
+}
+
+.code-cell-access-permissions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--edge-divider);
+}
+
+.code-cell-access-permissions-summary {
+  .meta-text();
 }
 
 // The prompt editor is a code-sized surface, not a standard settings row: it
@@ -90,8 +401,14 @@
   white-space: pre-wrap;
 }
 
+@container code-cell-endpoints (max-width: 580px) {
+  .code-cell-endpoint-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 720px) {
-  .code-cell-access-line {
+  .code-cell-endpoint-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

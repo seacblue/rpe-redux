@@ -103,6 +103,15 @@ export interface WorkspaceShaderWarning {
   readonly passId: string;
 }
 
+/** Snapshot of one stored workspace shader pass used for atomic undo/redo restoration. */
+export interface WorkspaceShaderPassSnapshot {
+  readonly id: string;
+  readonly definition: WorkspaceShaderPassDefinition;
+  readonly owner?: string;
+  readonly sequence: number;
+  readonly enabled: boolean;
+}
+
 interface StoredPass {
   definition: WorkspaceShaderPassDefinition;
   owner?: string;
@@ -235,6 +244,51 @@ export class WorkspaceShaderPassRegistry {
     pass.enabled = enabled;
     this.changed();
     return this.status(pass);
+  }
+
+  /** Return whether a pass with `id` is currently registered. */
+  has(id: string): boolean {
+    return this.passes.has(id);
+  }
+
+  /** Return the owning Extension id for `id`, or undefined for host-owned or absent passes. */
+  ownerOf(id: string): string | undefined {
+    return this.passes.get(id)?.owner;
+  }
+
+  /** Capture an immutable snapshot of one registered pass for undo/redo compensation. */
+  snapshot(id: string): WorkspaceShaderPassSnapshot | null {
+    const pass = this.passes.get(id);
+    if (!pass) {
+      return null;
+    }
+    return Object.freeze({
+      id,
+      definition: pass.definition,
+      ...(pass.owner !== undefined ? { owner: pass.owner } : {}),
+      sequence: pass.sequence,
+      enabled: pass.enabled,
+    });
+  }
+
+  /** Restore one pass slot to a previously captured snapshot, or remove it when null. */
+  restore(id: string, snapshot: WorkspaceShaderPassSnapshot | null): void {
+    if (snapshot === null) {
+      if (this.passes.delete(id)) {
+        this.changed();
+      }
+      return;
+    }
+    this.passes.set(id, {
+      definition: snapshot.definition,
+      owner: snapshot.owner,
+      sequence: snapshot.sequence,
+      enabled: snapshot.enabled,
+    });
+    if (snapshot.sequence >= this.nextSequence) {
+      this.nextSequence = snapshot.sequence + 1;
+    }
+    this.changed();
   }
 
   /** List pass status in render order. */

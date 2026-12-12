@@ -12,6 +12,7 @@ import {
   bumpCollaborationAssetRevision,
   collaborationRoomDocument,
 } from "../../../../../../core/collaboration/ui.ts";
+import { bindLibraryAssetSync } from "../../../../../../core/collaboration/libraryAssetSync.ts";
 import type { AssetMap, EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import { materializeAssets } from "../../../../../../core/global/library/document.ts";
 import { openFiles } from "../../../../../../core/global/document/import.ts";
@@ -86,6 +87,10 @@ import type {
   PreviewFrameImage,
   PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
+import type {
+  PreviewFrameDataResult,
+  PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
 import type { SessionMutationGate } from "../../../../../../core/edit/session/session.ts";
 import {
   clearTimingDetectionPending,
@@ -150,8 +155,14 @@ export interface DocumentRuntime {
   readonly currentChartName: () => string;
   /** The open chart's cover URL, resolved through the library or its asset map. */
   readonly coverUrl: () => string;
-  /** Install a verified room asset and refresh the surfaces that use it. */
-  readonly adoptAsset: (name: string, bytes: Uint8Array) => void;
+  /** Install a verified room or library asset and refresh the surfaces that use it. */
+  readonly adoptAsset: (
+    name: string,
+    bytes: Uint8Array,
+    options?: { readonly markDirty?: boolean },
+  ) => void;
+  /** Remove an asset from the open document cache and refresh the surfaces that use it. */
+  readonly removeAsset: (name: string, options?: { readonly markDirty?: boolean }) => void;
   readonly guardReplace: (action: () => unknown) => Promise<boolean>;
   readonly installBlankChart: () => void;
   readonly closeDocument: () => boolean;
@@ -170,6 +181,13 @@ type DocumentPreviewResources = Pick<
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
+  /** Evaluates structured chart frame data for the Code Cell frame-data route. */
+  readonly captureFrameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
+  /** Clears the cached headless scene used by structured frame-data sampling. */
+  readonly clearFrameDataScene?: () => void;
 };
 
 type DocumentTimelineResources = Pick<
@@ -280,7 +298,7 @@ export function createDocumentRuntime(options: {
   const isDirty = (): boolean =>
     options.hasDocument() && (getSession().history.dirty || options.document.assetDirty);
   let documentCaptureController = new AbortController();
-  /** Aborts any in-flight frame capture tied to the outgoing document. */
+  /** Aborts any in-flight frame or frame-data capture tied to the outgoing document. */
   const abortDocumentCaptures = (): void => {
     documentCaptureController.abort();
     documentCaptureController = new AbortController();
@@ -311,6 +329,7 @@ export function createDocumentRuntime(options: {
       documentSignal.removeEventListener("abort", abort);
     }
   };
+  const captureFrameData = options.resources.preview.captureFrameData;
   const codeCellAdapter = createCodeCellAdapter({
     state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
     hasDocument: options.hasDocument,
@@ -322,6 +341,15 @@ export function createDocumentRuntime(options: {
         (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
         signal,
       ),
+    ...(captureFrameData
+      ? {
+          frameData: (request, signal) =>
+            runDocumentCapture(
+              (combinedSignal) => captureFrameData(request, combinedSignal),
+              signal,
+            ),
+        }
+      : {}),
     enabled: codeExecutionEnabled,
   });
   let disconnectCodeCellApi: (() => void) | null = null;
@@ -389,6 +417,8 @@ export function createDocumentRuntime(options: {
       abortDocumentCaptures();
       unbindCodeCellApi();
       publishCodeCellBridgeState(false);
+      preview.clearFrameDataScene?.();
+      getSession().revertSideEffects();
       releaseDocument();
     },
     install: createSessionInstaller({
@@ -1375,13 +1405,20 @@ export function createDocumentRuntime(options: {
     }
   });
 
-  /** Installs a room asset, reloads its media, and marks the document dirty. */
-  const adoptAsset = (name: string, bytes: Uint8Array): void => {
+  /** Installs a room or library asset, reloads its media, and refreshes the document. */
+  const adoptAsset = (
+    name: string,
+    bytes: Uint8Array,
+    adoptOptions?: { readonly markDirty?: boolean },
+  ): void => {
     const assets = getAssets();
     assets.set(name, bytes);
-    options.document.assetDirty = true;
+    if (adoptOptions?.markDirty !== false) {
+      options.document.assetDirty = true;
+    }
     const chart = getSession().chart;
     const references = resourceReferences(chart, assets, getChartName());
+    preview.realtimePreview.reloadShaderSources([name]);
     if (name === references.song) {
       void loadMusic(bytes, name, false).catch(options.reportError);
     } else {
@@ -1389,8 +1426,38 @@ export function createDocumentRuntime(options: {
     }
     preview.hitSounds.setProject(chart, assets, getChartName());
     void preview.hitSounds.prepare().catch(options.reportError);
+    void inspector.assetLibrary.render();
     options.invalidate();
   };
+
+  /** Removes an asset from the open document cache and refreshes dependent surfaces. */
+  const removeAsset = (name: string, removeOptions?: { readonly markDirty?: boolean }): void => {
+    const assets = getAssets();
+    const resolved = assetPath(assets, name, getChartName());
+    const removed = assets.delete(name) || (resolved ? assets.delete(resolved) : false);
+    if (!removed) {
+      return;
+    }
+    if (removeOptions?.markDirty === true) {
+      options.document.assetDirty = true;
+    }
+    const chart = getSession().chart;
+    scheduleImageReload();
+    preview.hitSounds.setProject(chart, assets, getChartName());
+    void preview.hitSounds.prepare().catch(options.reportError);
+    void inspector.assetLibrary.render();
+    options.invalidate();
+  };
+
+  options.scope.add(
+    bindLibraryAssetSync({
+      activeProjectId: () =>
+        options.hasDocument() ? (options.document.libraryProject?.id ?? "") : "",
+      adoptAsset,
+      removeAsset,
+      bumpAssetRevision: bumpCollaborationAssetRevision,
+    }),
+  );
 
   /** Resolve the chart cover through the library project or the document assets. */
   const coverUrl = (): string => {
@@ -1414,6 +1481,7 @@ export function createDocumentRuntime(options: {
     currentChartName: getChartName,
     coverUrl,
     adoptAsset,
+    removeAsset,
     loadCandidate,
     save,
     saveAs,

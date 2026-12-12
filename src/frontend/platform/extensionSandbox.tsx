@@ -34,19 +34,19 @@ import {
   type ExtensionCapability,
 } from "../../core/extensions/capabilities.ts";
 import {
-  ExtensionMethodRegistrationError,
-  lookupMethod,
-} from "../../core/extensions/methodRegistry.ts";
-import {
   buildSandboxInputEvent,
   cloneForSandbox,
+  createSandboxLibraryProjectHandleTable,
   createSandboxMessageDispatcher,
   createSandboxValueHandleTable,
   decodeBridgeArgs,
+  dispatchLibraryProjectBridgeCall,
   encodeBridgeResult,
   handleSandboxRpcFrame,
+  isLibraryProjectHandle,
   recordModalSurfaceEventValue,
   registerSandboxProgressHandle,
+  resolveSandboxApiPath,
   type SandboxProgressEntry,
 } from "./sandboxBridge.ts";
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
@@ -111,7 +111,6 @@ const MAX_ANIMATION_FRAMES = 120;
 const MAX_UI_SURFACES = 16;
 const MAX_MODAL_SURFACES = 3;
 const POINTER_EVENT_INTERVAL_MS = 1000 / 30;
-const BLOCKED_API_KEYS = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
 const ALLOWED_TAGS = new Set([
   "div",
   "span",
@@ -1343,6 +1342,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const disposers = new Map<string, () => void>();
   let nextId = 1;
   const valueHandles = createSandboxValueHandleTable(() => nextId++);
+  const libraryProjectHandles = createSandboxLibraryProjectHandleTable(() => nextId++);
   const surfaces = new Map<string, Surface>();
   const surfaceHosts = new Map<string, HTMLElement>();
   const modalSurfaces = new Map<string, () => void>();
@@ -1468,6 +1468,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     progress.clear();
     valueHandles.clear();
+    libraryProjectHandles.clear();
     for (const disposeEntry of disposers.values()) {
       try {
         disposeEntry();
@@ -1538,39 +1539,8 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   /** Resolves a bridged API path to its owning object and callable member. */
   const resolveApi = (
     path: unknown,
-  ): { target: object; method: (...args: unknown[]) => unknown; label: string } => {
-    if (!Array.isArray(path) || !path.length || path.length > 8) {
-      throw new Error("Extension API path is invalid");
-    }
-    if (path.some((part) => typeof part !== "string" || BLOCKED_API_KEYS.has(part))) {
-      throw new Error("Extension API path is invalid");
-    }
-    let target: unknown = input.context.api;
-    for (const part of path.slice(0, -1)) {
-      if (!target || (typeof target !== "object" && typeof target !== "function")) {
-        throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
-      }
-      target = (target as Record<string, unknown>)[part];
-    }
-    if (!target || (typeof target !== "object" && typeof target !== "function")) {
-      throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
-    }
-    const methodName = path[path.length - 1];
-    const method = (target as Record<string, unknown>)[methodName];
-    if (typeof method !== "function") {
-      throw new Error(`Extension API member is not callable: ${path.join(".")}`);
-    }
-    const handleName = path[0] as string;
-    const member = path.slice(1).join(".");
-    if (!lookupMethod(handleName, member)) {
-      throw new ExtensionMethodRegistrationError(path.join("."));
-    }
-    return {
-      target: target as object,
-      method: method as (...args: unknown[]) => unknown,
-      label: path.join("."),
-    };
-  };
+  ): { target: object; method: (...args: unknown[]) => unknown; label: string } =>
+    resolveSandboxApiPath(input.context.api, path, cellMode);
 
   /** Decodes bridged arguments, restoring byte payloads and callbacks. */
   const decodeArgs = (value: unknown): unknown =>
@@ -1586,11 +1556,13 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       },
     });
 
-  /** Encodes an API result, registering value handles and returned disposers. */
+  /** Encodes an API result, registering value/library handles and returned disposers. */
   const encodeResult = (value: unknown): unknown => {
     return encodeBridgeResult(value, {
       valueHandle: (candidate) =>
         isValueHandle(candidate) ? valueHandles.encode(candidate) : undefined,
+      libraryProjectHandle: (candidate) =>
+        isLibraryProjectHandle(candidate) ? libraryProjectHandles.encode(candidate) : undefined,
       function: (candidate) => {
         const id = `disposer:${nextId++}`;
         disposers.set(id, candidate as () => void);
@@ -2125,13 +2097,41 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   /** Dispatches one bridged method to its host capability. */
   const dispatchRpc = async (message: SandboxPayload): Promise<unknown> => {
     const method = message.method ?? "";
-    if (cellMode && method !== "api.call") {
+    if (
+      cellMode &&
+      method !== "api.call" &&
+      method !== "libraryProject.call" &&
+      method !== "libraryProject.release"
+    ) {
       throw new Error(`Code cell sandbox only permits api.call: ${method}`);
     }
     const args = Array.isArray(message.args) ? message.args : [];
     switch (method) {
       case "api.call":
         return callApi(args);
+      case "libraryProject.call": {
+        const label =
+          typeof args[1] === "string" ? `library.scope.${args[1]}` : "libraryProject.call";
+        try {
+          reportDevApiCall(label);
+          return await dispatchLibraryProjectBridgeCall(
+            libraryProjectHandles,
+            args,
+            decodeArgs,
+            encodeResult,
+          );
+        } catch (error) {
+          const denied = deniedCapability(error);
+          if (denied) {
+            logExtensionCapabilityDenial(owner, denied, label);
+          }
+          reportDevApiError(label, error, owner ? `owner: ${owner}` : undefined);
+          throw withCallContext(label, error);
+        }
+      }
+      case "libraryProject.release":
+        libraryProjectHandles.release(args[0]);
+        return undefined;
       case "assets.read":
         requireExtensionCapability(granted, "assets.read", "assets.read");
         if (!input.assets) {
@@ -2730,6 +2730,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     if (message.type === "dispose-handle") {
       const id = String(message.id);
+      if (libraryProjectHandles.release(id)) {
+        return;
+      }
       const disposeEntry = disposers.get(id);
       if (disposeEntry) {
         disposers.delete(id);
@@ -2741,6 +2744,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const [entry] = normalizeCellLogs([message.log]);
       if (entry && cellLogs.length < MAX_CELL_LOGS) {
         cellLogs.push(entry);
+        input.onCellLog?.(entry);
       }
       return;
     }
@@ -2750,6 +2754,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const error =
         message.error && typeof message.error === "object"
           ? {
+              ...(typeof message.error.code === "string" ? { code: message.error.code } : {}),
               ...(typeof message.error.name === "string" ? { name: message.error.name } : {}),
               message:
                 typeof message.error.message === "string"

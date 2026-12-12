@@ -43,6 +43,16 @@ export interface SettingConfirm {
   destructive?: boolean;
 }
 
+/** Optional secondary setting reset alongside a primary setting row. */
+export interface SettingPairedReset {
+  readonly key: string;
+  readonly default: SettingValue;
+  /** Value written when `activeWhen` does not match; omitted clears back to `undefined`. */
+  readonly inactiveDefault?: SettingValue;
+  /** Condition under which the paired setting participates in reset display and defaults. */
+  readonly activeWhen?: { readonly key: string; readonly equals?: SettingValue };
+}
+
 /** Shared metadata for every setting definition. */
 interface SettingDefinitionBase {
   key: string;
@@ -62,6 +72,10 @@ interface SettingDefinitionBase {
   enabledWhen?: { key: string; equals?: SettingValue };
   /** Disable this row while another setting holds the given value (true by default). */
   disabledWhen?: { key: string; equals?: SettingValue };
+  /** Omit the row reset affordance whenever the row itself is disabled. */
+  hideResetWhenDisabled?: boolean;
+  /** Optional companion value whose non-default state triggers and shares this row's reset. */
+  pairedReset?: SettingPairedReset;
 }
 
 interface SettingOption {
@@ -105,6 +119,8 @@ interface CustomSettingDefinition extends SettingDefinitionBase {
   note?: MessageKey;
   /** Draw the control across the full row instead of beside a label column. */
   fullWidth?: boolean;
+  /** Keep custom surface content interactive and full-contrast even while dependency gates disable the row. */
+  interactiveWhenDisabled?: boolean;
 }
 
 interface BeatSettingDefinition extends SettingDefinitionBase {

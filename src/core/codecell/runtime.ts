@@ -15,6 +15,7 @@ import { revisionConflicts } from "../contracts/revisions.ts";
 import { gateExtensionApi } from "../extensions/capabilityGate.ts";
 import { requireExtensionApi } from "../extensions/extensionApi.ts";
 import { ExtensionScope } from "../extensions/extensionRuntimeSupport.ts";
+import { clearRecipePlans } from "../extensions/recipePlans.ts";
 import type { ExtensionCapability } from "../extensions/capabilities.ts";
 import type { MaterializedExtensionManifest } from "../extensions/extensionContract.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../state/preferences.ts";
@@ -24,7 +25,12 @@ import type {
   SandboxCellError,
   SandboxCellResult,
 } from "../extensions/sandbox.ts";
-import { codeExecutionEnabled } from "./enabled.ts";
+import {
+  codeCellAccessMode,
+  codeCellAllowAssetMutation,
+  codeCellAllowLineDeletion,
+  type CodeCellAccessMode,
+} from "./enabled.ts";
 import { createCodeCellHostContext } from "./hostContext.ts";
 import { codeCellCapabilities, isCodeCellProfile } from "./profiles.ts";
 import { releaseCodeCellApi, restrictCodeCellApi } from "./restrictedApi.ts";
@@ -32,10 +38,17 @@ import type {
   CodeCellError,
   CodeCellErrorCode,
   CodeCellLog,
+  CodeCellProfile,
   CodeCellRequest,
   CodeCellResult,
   CodeCellRevisions,
 } from "./contract.ts";
+import {
+  emitCodeCellRuntimeEvent,
+  type CodeCellActiveRun,
+  type CodeCellAssetChange,
+  type CodeCellTransactionRecord,
+} from "./runtimeEvents.ts";
 
 const MAX_SOURCE_BYTES = 100_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -69,6 +82,27 @@ export function buildCodeCellSource(source: string, id: string): string {
 
 /** Rank a sandbox failure so callers can retry or report it deliberately. */
 function classifyCellError(error: SandboxCellError): CodeCellErrorCode {
+  switch (error.code) {
+    case "capabilityDenied":
+      return "capabilityDenied";
+    case "stale_read":
+      return "stale_read";
+    case "timeout":
+      return "timeout";
+    case "cancelled":
+      return "cancelled";
+    case "syntax":
+      return "syntax";
+    case "disabled":
+      return "disabled";
+    case "result_too_large":
+    case "too_large":
+      return "too_large";
+    case "unserializable_result":
+      return "runtime";
+    default:
+      break;
+  }
   const name = error.name ?? "";
   const message = error.message ?? "";
   if (name === "TimeoutError") {
@@ -149,6 +183,12 @@ export interface CodeCellRuntimeOptions {
   api?: () => ReduxApi;
   /** Defaults to the `code-execution-enabled` setting. */
   enabled?: () => boolean;
+  /** Defaults to `codeCellAccessMode()` (`off | read | write`). */
+  accessMode?: () => CodeCellAccessMode;
+  /** Defaults to `codeCellAllowLineDeletion()`. */
+  allowLineDeletion?: () => boolean;
+  /** Defaults to `codeCellAllowAssetMutation()`. */
+  allowAssetMutation?: () => boolean;
   /** Subscribes to consent changes; defaults to the settings preference section. */
   watchEnabled?: (listener: () => void) => () => void;
   /** Defaults to an empty revision; the editor mount connects the real one. */
@@ -163,7 +203,10 @@ export interface CodeCellRuntimeOptions {
 export class CodeCellRuntime {
   private sandboxFactory: ExtensionSandboxFactory | null;
   private readonly apiProvider: () => ReduxApi;
-  private readonly enabledProvider: () => boolean;
+  private readonly enabledProvider: (() => boolean) | null;
+  private readonly accessModeProvider: (() => CodeCellAccessMode) | null;
+  private readonly allowLineDeletionProvider: () => boolean;
+  private readonly allowAssetMutationProvider: () => boolean;
   private readonly enabledWatcher: (listener: () => void) => () => void;
   private readonly defaultRevisions: (() => CodeCellRevisions) | null;
   private revisionsProvider: (() => CodeCellRevisions) | null;
@@ -171,14 +214,20 @@ export class CodeCellRuntime {
   private readonly reportFailure: (error: unknown, action: string) => void;
   private readonly listeners = new Set<() => void>();
   private active = false;
-  private activeRun: { sandbox: ExtensionSandboxHost | null; cancelRequested: boolean } | null =
-    null;
+  private activeRun: {
+    sandbox: ExtensionSandboxHost | null;
+    cancelRequested: boolean;
+    info: CodeCellActiveRun | null;
+  } | null = null;
 
   /** Create a runtime with optional host seams; defaults bind the mounted facade and setting. */
   constructor(options: CodeCellRuntimeOptions = {}) {
     this.sandboxFactory = options.sandboxFactory ?? null;
     this.apiProvider = options.api ?? requireExtensionApi;
-    this.enabledProvider = options.enabled ?? codeExecutionEnabled;
+    this.enabledProvider = options.enabled ?? null;
+    this.accessModeProvider = options.accessMode ?? null;
+    this.allowLineDeletionProvider = options.allowLineDeletion ?? codeCellAllowLineDeletion;
+    this.allowAssetMutationProvider = options.allowAssetMutation ?? codeCellAllowAssetMutation;
     this.enabledWatcher =
       options.watchEnabled ??
       ((listener) => preferences.subscribe(PREFERENCE_SECTIONS.settings, listener));
@@ -229,6 +278,11 @@ export class CodeCellRuntime {
     return this.active;
   }
 
+  /** Metadata for the active code-cell run, or null when idle. */
+  activeRunInfo(): CodeCellActiveRun | null {
+    return this.activeRun?.info ?? null;
+  }
+
   /** Stop the active cell; the run resolves with a `cancelled` result. */
   cancel(): void {
     const run = this.activeRun;
@@ -262,8 +316,12 @@ export class CodeCellRuntime {
       extra: Partial<CodeCellError> = {},
       logs: readonly CodeCellLog[] = [],
       durationMs = 0,
+      id?: string,
+      transactions?: readonly CodeCellTransactionRecord[],
+      assetChanges?: readonly CodeCellAssetChange[],
     ): CodeCellResult =>
       Object.freeze({
+        ...(id ? { id } : {}),
         ok: false,
         logs,
         error: Object.freeze({ code, message, ...extra }),
@@ -272,9 +330,12 @@ export class CodeCellRuntime {
         endRevisions,
         capabilities,
         truncated: false,
+        ...(transactions ? { transactions } : {}),
+        ...(assetChanges ? { assetChanges } : {}),
       });
 
-    if (!this.isEnabled()) {
+    const mode = this.readAccessMode();
+    if (mode === "off") {
       return failure("disabled", "Code execution is disabled");
     }
     if (
@@ -285,11 +346,20 @@ export class CodeCellRuntime {
     ) {
       return failure("invalid_request", "Code cell source must be a non-empty string");
     }
-    const profile = request.profile ?? "write";
-    if (!isCodeCellProfile(profile)) {
-      return failure("invalid_request", `Unknown code cell profile: ${String(profile)}`);
+    const requestedProfile = request.profile;
+    if (requestedProfile !== undefined && !isCodeCellProfile(requestedProfile)) {
+      return failure("invalid_request", `Unknown code cell profile: ${String(requestedProfile)}`);
     }
-    const capabilities = codeCellCapabilities(profile);
+    if (requestedProfile === "write" && mode === "read") {
+      return failure(
+        "capabilityDenied",
+        "Code cell write profile is disabled while AI access mode is read-only",
+      );
+    }
+    const profile: CodeCellProfile = requestedProfile ?? (mode === "read" ? "read" : "write");
+    const capabilities = codeCellCapabilities(profile, {
+      allowAssetMutation: this.isAssetMutationAllowed(),
+    });
     const source = request.source;
     if (textEncoder.encode(source).byteLength > MAX_SOURCE_BYTES) {
       return failure("invalid_request", `Code cell source exceeds ${MAX_SOURCE_BYTES} bytes`);
@@ -375,14 +445,22 @@ export class CodeCellRuntime {
     let sandbox: ExtensionSandboxHost | null = null;
     let restrictedApi: ReduxApi | null = null;
     let stopWatching = (): void => {};
-    let result: CodeCellResult;
+    let result: CodeCellResult | undefined;
+    const capturedLogs: CodeCellLog[] = [];
+    const transactions: CodeCellTransactionRecord[] = [];
+    const assetChanges: CodeCellAssetChange[] = [];
     const startedAt = this.now();
-    const runState = { sandbox: null as ExtensionSandboxHost | null, cancelRequested: false };
+    const runState = {
+      sandbox: null as ExtensionSandboxHost | null,
+      cancelRequested: false,
+      info: Object.freeze({ id: cellId, profile, startedAt }),
+    };
     const onAbort = (): void => {
       this.cancelRun(runState);
     };
     this.active = true;
     this.activeRun = runState;
+    emitCodeCellRuntimeEvent({ type: "start", run: runState.info, source });
     try {
       this.publish();
       if (signal?.aborted) {
@@ -392,14 +470,15 @@ export class CodeCellRuntime {
       }
       try {
         stopWatching = this.enabledWatcher(() => {
-          if (!this.isEnabled()) {
+          const nextMode = this.readAccessMode();
+          if (nextMode === "off" || (profile === "write" && nextMode === "read")) {
             this.cancelRun(runState);
           }
         });
       } catch (error) {
         this.reportFailure(error, "cell.enabledWatch");
       }
-      if (!this.isEnabled()) {
+      if (!this.isModePermitted(profile)) {
         this.cancelRun(runState);
       }
       const gated = gateExtensionApi(api, new Set(capabilities), manifest.id);
@@ -413,7 +492,17 @@ export class CodeCellRuntime {
           }
           return this.revisionsProvider();
         },
-        enabled: () => this.isEnabled(),
+        enabled: () => this.isModePermitted(profile),
+        allowLineDeletion: () => this.isLineDeletionAllowed(),
+        allowAssetMutation: () => this.isAssetMutationAllowed(),
+        onTransaction: (record) => {
+          transactions.push(record);
+          emitCodeCellRuntimeEvent({ type: "transaction", runId: cellId, record });
+        },
+        onAssetChange: (change) => {
+          assetChanges.push(change);
+          emitCodeCellRuntimeEvent({ type: "asset", runId: cellId, change });
+        },
         reportFailure: (error, action) => this.reportFailure(error, action),
       });
       const context = createCodeCellHostContext(manifest, restrictedApi, scope);
@@ -426,6 +515,10 @@ export class CodeCellRuntime {
         reportFailure: (error, action) => this.reportFailure(error, action),
         input: request.args,
         timeoutMs,
+        onCellLog: (entry) => {
+          capturedLogs.push(entry);
+          emitCodeCellRuntimeEvent({ type: "log", runId: cellId, log: entry });
+        },
       });
       runState.sandbox = sandbox;
       if (runState.cancelRequested) {
@@ -436,7 +529,7 @@ export class CodeCellRuntime {
       if (runState.cancelRequested) {
         throw new Error("Code cell was cancelled");
       }
-      if (!this.isEnabled()) {
+      if (!this.isModePermitted(profile)) {
         this.cancelRun(runState);
         throw new Error("Code execution is disabled");
       }
@@ -449,6 +542,10 @@ export class CodeCellRuntime {
           truncated: false,
         }));
       const durationMs = Math.max(0, Math.round(outcome.durationMs || this.now() - startedAt));
+      const finalLogs =
+        outcome.logs && outcome.logs.length > 0 ? outcome.logs : Object.freeze([...capturedLogs]);
+      const frozenTransactions = Object.freeze([...transactions]);
+      const frozenAssetChanges = Object.freeze([...assetChanges]);
       let endRevisions: CodeCellRevisions;
       try {
         endRevisions = this.readRevisions();
@@ -461,8 +558,11 @@ export class CodeCellRuntime {
           startRevisions,
           capabilities,
           {},
-          outcome.logs ?? [],
+          finalLogs,
           durationMs,
+          cellId,
+          frozenTransactions,
+          frozenAssetChanges,
         );
         return result;
       }
@@ -484,13 +584,15 @@ export class CodeCellRuntime {
         id: cellId,
         ok,
         ...(ok && outcome.value !== undefined ? { value: outcome.value } : {}),
-        logs: outcome.logs ?? [],
+        logs: finalLogs,
         ...(error ? { error } : {}),
         durationMs,
         startRevisions,
         endRevisions,
         capabilities,
         truncated: outcome.truncated === true || tooLarge,
+        transactions: frozenTransactions,
+        assetChanges: frozenAssetChanges,
       });
     } catch (error) {
       let endRevisions = startRevisions;
@@ -500,42 +602,32 @@ export class CodeCellRuntime {
         this.reportFailure(revisionError, "cell.revisions");
       }
       const durationMs = Math.max(0, Math.round(this.now() - startedAt));
+      const frozenLogs = Object.freeze([...capturedLogs]);
+      const frozenTransactions = Object.freeze([...transactions]);
+      const frozenAssetChanges = Object.freeze([...assetChanges]);
+      const failRun = (code: CodeCellErrorCode, message: string): CodeCellResult =>
+        failure(
+          code,
+          message,
+          startRevisions,
+          endRevisions,
+          capabilities,
+          {},
+          frozenLogs,
+          durationMs,
+          cellId,
+          frozenTransactions,
+          frozenAssetChanges,
+        );
       if (runState.cancelRequested) {
-        result = failure(
-          "cancelled",
-          "Code cell was cancelled",
-          startRevisions,
-          endRevisions,
-          capabilities,
-          {},
-          [],
-          durationMs,
-        );
-      } else if (!this.isEnabled()) {
-        result = failure(
-          "disabled",
-          "Code execution was disabled",
-          startRevisions,
-          endRevisions,
-          capabilities,
-          {},
-          [],
-          durationMs,
-        );
+        result = failRun("cancelled", "Code cell was cancelled");
+      } else if (!this.isModePermitted(profile)) {
+        result = failRun("disabled", "Code execution was disabled");
       } else {
         const name = error instanceof Error ? error.name : "";
         const code: CodeCellErrorCode =
           name === "AbortError" ? "cancelled" : name === "TimeoutError" ? "timeout" : "runtime";
-        result = failure(
-          code,
-          errorMessage(error),
-          startRevisions,
-          endRevisions,
-          capabilities,
-          {},
-          [],
-          durationMs,
-        );
+        result = failRun(code, errorMessage(error));
       }
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -557,6 +649,11 @@ export class CodeCellRuntime {
         }
       }
       try {
+        clearRecipePlans(manifest.id);
+      } catch (error) {
+        this.reportFailure(error, "cell.recipeCleanup");
+      }
+      try {
         scope.dispose();
       } catch (error) {
         this.reportFailure(error, "cell.cleanup");
@@ -570,6 +667,15 @@ export class CodeCellRuntime {
       } catch (error) {
         this.reportFailure(error, "cell.listener");
       }
+      if (result) {
+        emitCodeCellRuntimeEvent({
+          type: "finish",
+          runId: cellId,
+          result,
+          transactions: Object.freeze([...transactions]),
+          assetChanges: Object.freeze([...assetChanges]),
+        });
+      }
     }
     return result;
   }
@@ -582,12 +688,51 @@ export class CodeCellRuntime {
     return this.revisionsProvider();
   }
 
-  /** Read the execution consent, treating a throwing provider as disabled. */
-  private isEnabled(): boolean {
+  /** Read the effective access mode ceiling, treating a throwing provider as disabled. */
+  private readAccessMode(): CodeCellAccessMode {
     try {
-      return this.enabledProvider();
+      if (this.enabledProvider && !this.enabledProvider()) {
+        return "off";
+      }
+      if (this.accessModeProvider) {
+        const mode = this.accessModeProvider();
+        return mode === "off" || mode === "read" || mode === "write" ? mode : "off";
+      }
+      if (this.enabledProvider) {
+        return "write";
+      }
+      return codeCellAccessMode();
     } catch (error) {
       this.reportFailure(error, "cell.enabled");
+      return "off";
+    }
+  }
+
+  /** True when `profile` remains permitted by the active access mode. */
+  private isModePermitted(profile: CodeCellProfile): boolean {
+    const mode = this.readAccessMode();
+    if (mode === "off") {
+      return false;
+    }
+    return profile === "read" || mode === "write";
+  }
+
+  /** Read the line-deletion switch safely, failing closed when unreadable. */
+  private isLineDeletionAllowed(): boolean {
+    try {
+      return this.allowLineDeletionProvider() === true;
+    } catch (error) {
+      this.reportFailure(error, "cell.allowLineDeletion");
+      return false;
+    }
+  }
+
+  /** Read the asset-mutation switch safely, failing closed when unreadable. */
+  private isAssetMutationAllowed(): boolean {
+    try {
+      return this.allowAssetMutationProvider() === true;
+    } catch (error) {
+      this.reportFailure(error, "cell.allowAssetMutation");
       return false;
     }
   }

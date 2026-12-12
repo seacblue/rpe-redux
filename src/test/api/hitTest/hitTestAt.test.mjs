@@ -147,17 +147,21 @@ test("timeline accepts a stable line id instead of a positional line index", () 
   }
 });
 
-test("preview queries that include events require an explicit event layer", () => {
+test("preview queries that omit eventLayer query all base layers and extended tracks", () => {
+  let received = null;
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: () => ({
-      chartFingerprint: null,
-      generation: 0,
-      totalHits: 0,
-      truncated: false,
-      ordering: "lineIndex,notes,judgeLine,eventTrack,eventIndex",
-      hits: [],
-    }),
+    queryAt: (request) => {
+      received = request;
+      return {
+        chartFingerprint: null,
+        generation: 0,
+        totalHits: 0,
+        truncated: false,
+        ordering: "lineIndex,notes,judgeLine,eventTrack,eventIndex",
+        hits: [],
+      };
+    },
   });
   try {
     const response = hitTest.queryAt({
@@ -165,10 +169,8 @@ test("preview queries that include events require an explicit event layer", () =
       time: { seconds: 1 },
     });
 
-    assert.deepEqual(response, {
-      ok: false,
-      error: { code: "invalid_request", message: "Invalid hit-test time request" },
-    });
+    assert.equal(response.ok, true);
+    assert.equal(received?.eventLayer, undefined);
   } finally {
     disconnect();
   }

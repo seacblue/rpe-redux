@@ -6,6 +6,7 @@
  * The AI column only appears while code cells are enabled, so the page never
  * presents an AI permission that cannot be used.
  */
+import { CODE_EXECUTION_KEY } from "../../../../core/codecell/enabled.ts";
 import { values } from "../../../../core/state/values.ts";
 import {
   EDITING_FEATURE_AI_KEYS,
@@ -30,7 +31,7 @@ const EDITING_ACCESS_GROUPS = [
 /** Column headings shared by one advanced-editing group. */
 function EditingFeatureAccessHeader() {
   const { t } = useTranslation();
-  const codeEnabled = useSetting<boolean>("code-execution-enabled", false);
+  const codeEnabled = useSetting<boolean>(CODE_EXECUTION_KEY, false);
   return (
     <div className="redux-setting-columns" aria-hidden="true">
       <span className="redux-setting-columns-spacer" />
@@ -60,7 +61,7 @@ export function EditingFeatureAccessControl({ field }: { field: SettingDefinitio
   const feature = editingFeatureForSetting(field.key);
   const humanDefault = field.control === "toggle" ? field.default : true;
   const human = useSetting<boolean>(field.key, humanDefault);
-  const codeEnabled = useSetting<boolean>("code-execution-enabled", false);
+  const codeEnabled = useSetting<boolean>(CODE_EXECUTION_KEY, false);
   const aiKey = feature ? EDITING_FEATURE_AI_KEYS[feature] : "";
   const ai = useSetting<boolean>(aiKey, human);
   if (!feature) {
