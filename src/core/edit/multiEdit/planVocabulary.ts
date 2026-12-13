@@ -273,6 +273,12 @@ export type BatchEditOptions = Partial<BatchParameters> & {
   eventTypes?: readonly string[];
   /** Legacy single-track adapter for saved recipes and older callers. */
   eventType?: string;
+  /**
+   * Master seed for this plan. The panel supplies one seed per preview/apply
+   * pair so the committed values match the ghost; omitting it draws fresh
+   * randomness, so an undo or a second apply cannot replay the same values.
+   */
+  seed?: number;
 };
 
 /** One planned edit: the object before and after, and where it lands. */

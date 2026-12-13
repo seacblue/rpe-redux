@@ -22,6 +22,7 @@ import type {
   MultiEditResult,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
+import { freshRandomSeed } from "../../../../../core/utils/random.ts";
 import type {
   Chart,
   JudgeLineEvent,
@@ -40,6 +41,7 @@ import { canvasFont } from "../../canvas/text.ts";
 import { fitNumericText } from "../../canvas/numericText.ts";
 import {
   MultiEditParameters,
+  type BatchParameters,
   type CloneParameters,
   type MultiEditKind,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
@@ -104,7 +106,8 @@ export class MultiEditPanel {
   parameters: MultiEditParameters;
   /** `open()` always writes the real value; the initializer keeps the field typed. */
   kind: MultiEditKind = "notes";
-  seed?: number;
+  /** Seed shared by the current preview and its apply; cleared after a commit. */
+  private randomSeed?: number;
   result: MultiEditResult | null = null;
   signature?: string | null;
   chart?: Chart;
@@ -131,7 +134,7 @@ export class MultiEditPanel {
   /** These closures are assigned inside `open()` before any caller invokes them. */
   updateHistory?: (event?: Event) => void;
   load?: (
-    value: MultiEditFormValues | Partial<CloneParameters>,
+    value: BatchParameters | Partial<CloneParameters>,
     options?: { preserveCurrent?: boolean },
   ) => void;
   read?: () => MultiEditFormValues | CloneParameters;
@@ -179,7 +182,7 @@ export class MultiEditPanel {
     }
     this.active = true;
     this.kind = kind;
-    this.seed = 1;
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -198,7 +201,7 @@ export class MultiEditPanel {
     this.updateHistory = () => this.renderForm(kind);
     this.read = () => this.form?.read() ?? editFallback();
     this.load = (
-      value: MultiEditFormValues | Partial<CloneParameters>,
+      value: BatchParameters | Partial<CloneParameters>,
       options?: { preserveCurrent?: boolean },
     ) => {
       if ((value as Partial<CloneParameters>).mode === "clone") {
@@ -230,7 +233,6 @@ export class MultiEditPanel {
       if (this.noiseActivationSelected && !["t1", "t2"].includes(next.field)) {
         next.field = "t1";
       }
-      this.seed = next.seed ?? this.seed;
       this.form?.load(next, options);
       this.parameters.update(kind, next);
       this.refresh(next);
@@ -295,7 +297,9 @@ export class MultiEditPanel {
           }
         },
         onApply: () => {
-          this.refresh();
+          // Reuse the preview's seed so the committed values are exactly the
+          // ghost the author just inspected.
+          this.refresh(undefined, true);
           if (!this.result) {
             return;
           }
@@ -365,6 +369,7 @@ export class MultiEditPanel {
             }
             this.updateHistory?.();
             this.form?.selectHistory("");
+            this.randomSeed = undefined;
             this.result = null;
             this.ghostChanges = undefined;
             this.ghostRanges = undefined;
@@ -419,6 +424,7 @@ export class MultiEditPanel {
   /** Deactivates the panel and drops its preview. */
   hide(): void {
     this.active = false;
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -434,6 +440,7 @@ export class MultiEditPanel {
   resetForDocument(): void {
     this.parameters.clearHistory();
     this.form?.selectHistory("");
+    this.randomSeed = undefined;
     this.result = null;
     this.clearSelectionSnapshot();
     this.form?.setReady?.(false);
@@ -444,6 +451,7 @@ export class MultiEditPanel {
 
   /** Drop a stale inspector proposal after another editor command owns the chart. */
   clearPreview(): void {
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -463,6 +471,7 @@ export class MultiEditPanel {
   /** Releases the form and clears the published snapshot. */
   dispose(): void {
     this.active = false;
+    this.randomSeed = undefined;
     this.form = undefined;
     this.previewEnabled = undefined;
     this.hiddenSourceEvents = undefined;
@@ -519,8 +528,16 @@ export class MultiEditPanel {
     return `${session.lineIndex}:${this.timeline.viewport.division}:${[...session.selection]}:${currentEventSelection}:${multiEvents}`;
   }
 
-  /** Recomputes the active preview and reports any error to the form. */
-  refresh(values?: MultiEditFormValues | CloneParameters): void {
+  /**
+   * Recomputes the active preview and reports any error to the form.
+   *
+   * A new preview draws a fresh seed so every edit is a new random sample.
+   * `reuseRandom` keeps the preview's seed for the apply that follows it, which
+   * is what makes the committed values match the ghost the author just saw.
+   */
+  refresh(values?: MultiEditFormValues | CloneParameters, reuseRandom = false): void {
+    const seed = reuseRandom && this.randomSeed !== undefined ? this.randomSeed : freshRandomSeed();
+    this.randomSeed = seed;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -568,7 +585,7 @@ export class MultiEditPanel {
           eventTypes: eventTypesForSelection(selectedEventTypes(session)).slice(0, 1),
         } satisfies MultiEditFormValues);
       if (this.kind === "events" && options.mode === "clone") {
-        const preview = previewEventClone(snapshot, options, this.timeline.viewport.division);
+        const preview = previewEventClone(snapshot, options, this.timeline.viewport.division, seed);
         this.result = preview.result;
         // Without keep-source the result drops the selection; the ghost alone
         // shows the copies, so the real source bars must leave the canvas.
@@ -582,7 +599,10 @@ export class MultiEditPanel {
           this.kind === "events" && this.noiseActivationSelected
             ? { ...options, eventTypes: undefined }
             : options;
-        this.result = previewMultiEdit(snapshot, this.kind, previewOptions as MultiEditFormValues);
+        this.result = previewMultiEdit(snapshot, this.kind, {
+          ...(previewOptions as MultiEditFormValues),
+          seed,
+        });
         const changedSources = this.result.changes.filter(
           (change) =>
             !change.copy && JSON.stringify(change.before) !== JSON.stringify(change.after),

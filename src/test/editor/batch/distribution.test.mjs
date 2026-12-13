@@ -1,7 +1,12 @@
 /** Verifies the deterministic sequence and jitter primitives used by M2 recipes. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { distribution, randomSource, sequence } from "../../../core/edit/multiEdit/distribution.ts";
+import {
+  deriveRandomSeed,
+  distribution,
+  randomSource,
+  sequence,
+} from "../../../core/edit/multiEdit/distribution.ts";
 import { parseJudgeLineList } from "../../../core/extensions/parameters.ts";
 
 test("sequence keeps authored order and supports repeat cycles", () => {
@@ -29,6 +34,14 @@ test("the same seed produces the same jitter sequence", () => {
     [0, 1, 2, 3].map((index) => first(index, 0.5)),
     [0, 1, 2, 3].map((index) => second(index, 0.5)),
   );
+});
+
+test("one seed derives an independent stream for every named group", () => {
+  const x = deriveRandomSeed(42, "0:moveXEvents");
+  assert.equal(x, deriveRandomSeed(42, "0:moveXEvents"));
+  assert.notEqual(x, deriveRandomSeed(42, "0:moveYEvents"));
+  assert.notEqual(x, deriveRandomSeed(42, "1:moveXEvents"));
+  assert.notEqual(x, deriveRandomSeed(43, "0:moveXEvents"));
 });
 
 test("judge-line lists accept folder names and preserve folder order", () => {

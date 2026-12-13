@@ -62,6 +62,28 @@ export function randomSource(seed: unknown): () => number {
   };
 }
 
+/**
+ * Derive one stream seed from a plan seed and a named stream.
+ *
+ * A batch plan gives every event group its own stream, so two tracks that start
+ * from equal values do not receive the same disturbance sequence. The final
+ * avalanche keeps adjacent names such as `0:moveXEvents` and `1:moveXEvents`
+ * from producing near-identical LCG states.
+ */
+export function deriveRandomSeed(seed: number, stream: string): number {
+  let hash = (Number(seed) ^ 0x9e3779b9) >>> 0;
+  for (let index = 0; index < stream.length; index += 1) {
+    hash ^= stream.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b) >>> 0;
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35) >>> 0;
+  hash ^= hash >>> 16;
+  return hash >>> 0;
+}
+
 /** Compiles lower/upper/easing/cycle/disturbance settings into a distribution. */
 export function distribution(options: DistributionInput, random: () => number): Distribution {
   const lower = compileExpression(String(options.lower ?? 0))({});

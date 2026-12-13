@@ -58,7 +58,6 @@ function panelFor(session) {
     easingType: 1,
     cycle: "1",
     disturbance: "0",
-    seed: 1,
     eventApplicationMode: "per-line",
   });
   panel.form = {
@@ -130,6 +129,30 @@ test("single-line event editing drops the saved selection after a new selection 
   panel.refresh();
 
   assert.equal(panel.result, null);
+});
+
+test("each preview resamples disturbance while an apply reuses the preview", () => {
+  const session = sessionWithSelectedEvent();
+  const panel = panelFor(session);
+  panel.read = () => ({
+    field: "both",
+    operation: "By",
+    lower: "1",
+    upper: "1",
+    easingType: 1,
+    cycle: "1",
+    disturbance: "5",
+    eventApplicationMode: "per-line",
+  });
+
+  panel.refresh();
+  const first = panel.result?.changes[0].after.start;
+  panel.refresh();
+  const second = panel.result?.changes[0].after.start;
+  assert.notEqual(first, second);
+
+  panel.refresh(undefined, true);
+  assert.equal(panel.result?.changes[0].after.start, second);
 });
 
 test("multi-line event controls remain visible for a selection on another panel", () => {
