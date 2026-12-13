@@ -21,6 +21,7 @@ import { useTranslation } from "../../../i18n/react.ts";
 import { ratioOf, readoutText } from "../../controls/sliderMode.ts";
 import { writeInputValue } from "../../controls/nativeValue.ts";
 import { useSelectAllOnClick } from "./useSelectAllOnClick.ts";
+import { cancelMeasure, scheduleMeasure } from "../../patterns/measureBatch.ts";
 import {
   openControlStepper,
   type StepperDirection,
@@ -202,6 +203,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const { t } = useTranslation();
   const element = useRef<HTMLInputElement>(null);
   const decoration = useRef<HTMLSpanElement>(null);
+  /** Identity this input owns in the shared measurement queue. */
+  const [placeOwner] = useState(() => ({}));
   const cancelled = useRef(new WeakSet<Event>());
   const onWheelRef = useRef(onWheel);
   const customWheel = Boolean(onWheel);
@@ -329,21 +332,39 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     if (!input || !node || !host || (!isLevelRange && !isStepper)) {
       return;
     }
+    // Queue one read of the host and field boxes; every input in the commit
+    // shares the same layout flush instead of forcing one each.
     const place = () => {
-      if (getComputedStyle(host).position === "static") {
-        host.style.position = "relative";
-      }
-      const hostBox = host.getBoundingClientRect();
-      const inputBox = input.getBoundingClientRect();
-      const style = getComputedStyle(host);
-      const borderLeft = Number.parseFloat(style.borderLeftWidth) || 0;
-      const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
-      setDecorationBounds({
-        left: inputBox.left - hostBox.left - borderLeft,
-        top: inputBox.top - hostBox.top - borderTop,
-        width: inputBox.width,
-        height: inputBox.height,
-      });
+      scheduleMeasure(
+        placeOwner,
+        () => {
+          const style = getComputedStyle(host);
+          const hostBox = host.getBoundingClientRect();
+          const inputBox = input.getBoundingClientRect();
+          return {
+            staticHost: style.position === "static",
+            borderLeft: Number.parseFloat(style.borderLeftWidth) || 0,
+            borderTop: Number.parseFloat(style.borderTopWidth) || 0,
+            hostBox,
+            inputBox,
+          };
+        },
+        (measurement) => {
+          // A decoration is positioned against its host, so the host needs to
+          // establish a containing block. Writing it after the read is safe:
+          // relative positioning moves no box the read depends on.
+          if (measurement.staticHost) {
+            host.style.position = "relative";
+          }
+          const { hostBox, inputBox } = measurement;
+          setDecorationBounds({
+            left: inputBox.left - hostBox.left - measurement.borderLeft,
+            top: inputBox.top - hostBox.top - measurement.borderTop,
+            width: inputBox.width,
+            height: inputBox.height,
+          });
+        },
+      );
     };
     place();
     const observer = new ResizeObserver(place);
@@ -353,8 +374,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", place);
+      cancelMeasure(placeOwner);
     };
-  }, [isLevelRange, isStepper, manualEntry]);
+  }, [isLevelRange, isStepper, manualEntry, placeOwner]);
 
   useEffect(() => stopHold, []);
 
