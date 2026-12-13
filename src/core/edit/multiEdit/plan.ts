@@ -211,6 +211,64 @@ function writeField(item: BatchItem, field: string, value: number): void {
   }
 }
 
+/**
+ * Copies one captured object so a batch edit can write into it.
+ *
+ * A captured note or event is a flat chart object: its only nested values are
+ * beat, color, and tint arrays, and every batch writer replaces those arrays
+ * instead of mutating them. Copying the top-level arrays therefore leaves the
+ * chart's own objects untouched, while a deep clone of every entry was more than
+ * a third of the cost of planning a multi-thousand selection.
+ *
+ * @param item captured note or event
+ * @returns an object the plan may write into
+ */
+function cloneBatchItem(item: BatchItem): BatchItem {
+  const clone: BatchItem = { ...item };
+  for (const key of Object.keys(clone)) {
+    const value = clone[key];
+    if (Array.isArray(value)) {
+      clone[key] = [...value];
+    }
+  }
+  return clone;
+}
+
+/** Value equality for the arrays and scalars one captured object carries. */
+function sameBatchValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+    return false;
+  }
+  return left.every((value, index) => sameBatchValue(value, right[index]));
+}
+
+/**
+ * Whether a planned edit leaves the object exactly as it was read.
+ *
+ * The panel hides the source objects a plan replaces, so an edit that writes the
+ * value already there must leave them visible. Comparing values here replaces a
+ * JSON round trip of every planned object per publication.
+ *
+ * @param left object as read from the chart
+ * @param right object the plan would write
+ * @returns true when every field holds the same value
+ */
+export function sameBatchItem(left: BatchItem, right: BatchItem): boolean {
+  const keys = Object.keys(left);
+  if (Object.keys(right).length !== keys.length) {
+    return false;
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(right, key) || !sameBatchValue(left[key], right[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Validate one planned event or note change; the clone planner shares this gate. */
 export function validateChange(
   change: BatchChange,
@@ -596,6 +654,10 @@ export function previewMultiEdit(
   // cannot hold. Those are counted and left out instead of refusing the batch,
   // so one bad target cannot cost the author every other object.
   let skipped = 0;
+  // Both depend only on the requested field, so they are resolved once for the
+  // whole selection instead of once per selected object.
+  const noteField = kind === "notes" ? noteFields.findByField(field) : null;
+  const fieldOperation = strategy?.operations?.length === 1 ? strategy.operations[0] : operation;
   for (const [key, entries] of groups) {
     random = randomSource(deriveRandomSeed(seed, key));
     entries.sort(
@@ -607,7 +669,7 @@ export function previewMultiEdit(
     const groupChanges: BatchChange[] = [];
     entries.forEach((entry, index) => {
       const sourceLine = Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex;
-      const after: BatchItem = structuredClone(entry.before);
+      const after: BatchItem = cloneBatchItem(entry.before);
       const scope = scopeFor(after, kind, sourceLine, index, entries.length);
       const change: BatchChange = {
         kind,
@@ -618,9 +680,6 @@ export function previewMultiEdit(
         lineIndex: sourceLine,
         copy: false,
       };
-      const noteField = kind === "notes" ? noteFields.findByField(field) : null;
-      const fieldOperation =
-        strategy?.operations?.length === 1 ? strategy.operations[0] : operation;
       if (field === "hitSound" && !strategy?.operations?.includes(operation)) {
         throw new Error(t("editor.commands.multiEdit.error.hitSoundOperation"));
       }
@@ -704,7 +763,7 @@ export function previewMultiEdit(
       );
       groupChanges.forEach((change, index) => {
         change.after = {
-          ...structuredClone(ordered[index].before),
+          ...cloneBatchItem(ordered[index].before),
           startTime: [...change.before.startTime],
           endTime: [...change.before.endTime],
         };

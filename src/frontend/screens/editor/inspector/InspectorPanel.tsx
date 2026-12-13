@@ -24,7 +24,15 @@
  * play an exit first. Only the collapse control morphs, because it keeps the
  * same page and only changes its size.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { mergeRefs } from "../../../platform/mergeRefs.ts";
 import { onboardingAnchorRef } from "../../../onboarding/anchors.ts";
@@ -126,6 +134,33 @@ function readInspectorPhase(
   const value = Number.parseFloat(getComputedStyle(element).getPropertyValue(property).trim());
   return Number.isFinite(value) ? value : endpoint;
 }
+
+/**
+ * One registered pane body inside the frame.
+ *
+ * The frame keeps every registered pane mounted so switching panes never loses
+ * pane state, which also means a frame re-render (a route change, a drawer
+ * update) would otherwise re-render all pane bodies at once. A pane re-renders
+ * from the cells it subscribes to, so its body only depends on the definition
+ * and its declared layout: memoized on those two, the frame's own updates stay
+ * proportional to the visible page.
+ */
+const InspectorPaneBody = memo(function InspectorPaneBody({
+  component: Panel,
+  split,
+}: {
+  component: ComponentType;
+  split: boolean;
+}) {
+  if (split) {
+    return <Panel />;
+  }
+  return (
+    <InspectorPage>
+      <Panel />
+    </InspectorPage>
+  );
+});
 
 /** Inspector frame and visibility; each pane owns its view and subscriptions. */
 export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
@@ -616,13 +651,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
                 aria-disabled={locked || undefined}
                 hidden={activeDrawerPane !== null || !isActivePanel}
               >
-                {layout === "split" ? (
-                  <Panel />
-                ) : (
-                  <InspectorPage>
-                    <Panel />
-                  </InspectorPage>
-                )}
+                <InspectorPaneBody component={Panel} split={layout === "split"} />
               </div>
             );
           })}

@@ -12,6 +12,8 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { cancelMeasure, scheduleMeasure } from "../../patterns/measureBatch.ts";
+
 export interface SegmentedOption<T extends string> {
   value: T;
   label: ReactNode;
@@ -47,6 +49,9 @@ export function Segmented<T extends string>({
   containerRef,
 }: SegmentedProps<T>) {
   const optionsRef = useRef<HTMLDivElement>(null);
+  // A stable identity for this control in the shared measurement queue; the
+  // value itself is never read.
+  const [measureOwner] = useState(() => ({}));
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
   // Callers commonly create this small options array inline. Depend on the
   // layout-relevant shape instead of that array identity, otherwise every
@@ -66,33 +71,42 @@ export function Segmented<T extends string>({
     if (!container) {
       return undefined;
     }
-    /** Measure the selected option relative to the control's padding box. */
+    /**
+     * Queue the selected option's box for the shared read phase.
+     *
+     * Layout metrics, not client rects: a dialog that is still scaling in
+     * reports transformed rectangles, and a width taken from one would be
+     * permanently too small. The option's offset parent is the positioned
+     * options box, so these values are already in the control's own pixels.
+     */
     const measure = () => {
-      const selected = container.querySelector<HTMLElement>(".redux-segmented-option.is-selected");
-      if (!selected) {
-        setThumb(null);
-        return;
-      }
-      // Layout metrics, not client rects: a dialog that is still scaling in
-      // reports transformed rectangles, and a width taken from one would be
-      // permanently too small. The option's offset parent is the positioned
-      // options box, so these values are already in the control's own pixels.
-      const next = {
-        x: selected.offsetLeft,
-        width: selected.offsetWidth,
-      };
-      setThumb((previous) =>
-        previous && previous.x === next.x && previous.width === next.width ? previous : next,
+      scheduleMeasure(
+        measureOwner,
+        () => {
+          const selected = container.querySelector<HTMLElement>(
+            ".redux-segmented-option.is-selected",
+          );
+          return selected ? { x: selected.offsetLeft, width: selected.offsetWidth } : null;
+        },
+        (next) =>
+          setThumb((previous) =>
+            previous && next && previous.x === next.x && previous.width === next.width
+              ? previous
+              : next,
+          ),
       );
     };
     measure();
     if (typeof ResizeObserver === "undefined") {
-      return undefined;
+      return () => cancelMeasure(measureOwner);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(container);
-    return () => observer.disconnect();
-  }, [optionLayoutKey, value]);
+    return () => {
+      observer.disconnect();
+      cancelMeasure(measureOwner);
+    };
+  }, [optionLayoutKey, measureOwner, value]);
 
   return (
     <div ref={containerRef} className={`redux-segmented ${className}`}>

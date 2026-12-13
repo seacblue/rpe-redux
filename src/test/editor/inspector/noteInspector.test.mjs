@@ -199,6 +199,41 @@ test("noteInspector lists Above before Below for Hold and point notes and keeps 
   }
 });
 
+test("noteInspector keeps the form key stable while the displayed note does not move", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].notes = [createNote(1, 1, 0), createNote(2, 2, 0), createNote(3, 3, 0)];
+  const session = new EditorSession(chart);
+  const tempo = new TempoMap(chart.BPMList);
+  const state = createNotesInspectorState();
+  /** Publish properties and return the identity the view keys its drafts on. */
+  const formKey = () => {
+    renderProperties(session, state, tempo, () => {});
+    const snapshot = state.properties.get();
+    assert.ok(snapshot && !snapshot.empty, "expected non-empty note properties snapshot");
+    return snapshot.formKey;
+  };
+  try {
+    session.selection = new Set([0]);
+    const single = formKey();
+
+    session.selection = new Set([0, 1, 2]);
+    assert.equal(
+      formKey(),
+      single,
+      "a wider selection behind the same focus note keeps the form mounted",
+    );
+
+    session.selection = new Set([1]);
+    const focused = formKey();
+    assert.notEqual(focused, single, "a different focus note reseeds the form");
+
+    chart.judgeLineList[0].notes[1] = { ...chart.judgeLineList[0].notes[1], positionX: 42 };
+    assert.notEqual(formKey(), focused, "an external value change reseeds the form");
+  } finally {
+    disposeProperties(state);
+  }
+});
+
 test("noteInspector invalid programmatic isFake.apply() restores canonical 0 or 1 for coerced values", () => {
   const cases = [
     [2, "0"],

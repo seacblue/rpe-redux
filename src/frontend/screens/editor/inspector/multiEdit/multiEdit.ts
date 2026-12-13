@@ -13,7 +13,7 @@ import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks
 import { captureSelection } from "../../../../../core/edit/selection/snapshot.ts";
 import type { SelectionSnapshot } from "../../../../../core/edit/selection/snapshot.ts";
 import { commitSelectionEdit } from "../../../../../core/edit/selection/edits.ts";
-import { previewMultiEdit } from "../../../../../core/edit/multiEdit/plan.ts";
+import { previewMultiEdit, sameBatchItem } from "../../../../../core/edit/multiEdit/plan.ts";
 import { eventTypesForSelection } from "../../../../../core/edit/multiEdit/eventTargets.ts";
 import { previewEventClone } from "../../../../../core/edit/multiEdit/clone.ts";
 import { EVENT_BATCH_FIELDS } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
@@ -604,8 +604,7 @@ export class MultiEditPanel {
           seed,
         });
         const changedSources = this.result.changes.filter(
-          (change) =>
-            !change.copy && JSON.stringify(change.before) !== JSON.stringify(change.after),
+          (change) => !change.copy && !sameBatchItem(change.before, change.after),
         );
         if (this.kind === "notes") {
           this.hiddenSourceNotes = new Set(
