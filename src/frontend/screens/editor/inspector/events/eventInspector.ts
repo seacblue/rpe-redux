@@ -14,13 +14,41 @@ import type { Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import { getLanguage } from "../../../../../i18n/index.ts";
 import { renderShaderInspector } from "./shader/shaderInspector.ts";
 import type { EventInspectorState } from "./model.ts";
-import type { InspectorEventEntry } from "./EventInspectorView.tsx";
+import type { EventInspectorViewProps, InspectorEventEntry } from "./EventInspectorView.tsx";
+import type { ComponentType } from "react";
 import type { EasingCurvePatch } from "../../../../../design/components/easing/EasingCurveEditor.tsx";
 import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
 import { eventCurvePreviewSession } from "./eventCurvePreview.ts";
 import { currentDocumentAssetNames } from "../../../../platform/documentStoreHandle.ts";
 import { shaderAssetPath } from "../../../../../core/global/chart/shader/shader.ts";
 export type { InspectorEventEntry } from "./EventInspectorView.tsx";
+
+/** The event view module once loaded; a loaded view publishes in the same commit. */
+let loadedEventView: ComponentType<EventInspectorViewProps> | null = null;
+/** The in-flight load of the event view module, cleared when it fails. */
+let eventViewLoad: Promise<ComponentType<EventInspectorViewProps>> | null = null;
+
+/**
+ * Loads the event view module and remembers its component.
+ *
+ * The view is its own chunk so the pane frame renders without it. Loading it as
+ * the pane registers means a selection normally finds the component on hand and
+ * publishes synchronously, instead of leaving the previous selection's form on
+ * screen while the chunk arrives.
+ */
+export function loadEventInspectorView(): Promise<ComponentType<EventInspectorViewProps>> {
+  eventViewLoad ??= import("./EventInspectorView.tsx").then(
+    ({ EventInspectorView }) => {
+      loadedEventView = EventInspectorView;
+      return EventInspectorView;
+    },
+    (error: unknown) => {
+      eventViewLoad = null;
+      throw error;
+    },
+  );
+  return eventViewLoad;
+}
 
 /** Collects the selected events from the single-line or multi-line selection. */
 function inspectorEntries(session: EditorSession): InspectorEventEntry[] {
@@ -179,11 +207,21 @@ export function renderEventInspector(
     },
     onNudge,
   };
-  void import("./EventInspectorView.tsx")
-    .then(({ EventInspectorView }) => {
-      if (state.isCurrentUpdate(revision)) {
-        state.inspector.set({ kind: "event", component: EventInspectorView, props });
-      }
-    })
-    .catch(reportError);
+  const publish = (component: ComponentType<EventInspectorViewProps>): void => {
+    if (state.isCurrentUpdate(revision)) {
+      state.inspector.set({ kind: "event", component, props });
+    }
+  };
+  if (loadedEventView) {
+    // The view is already on hand, so the pane's next frame carries the new
+    // selection instead of the previous one while a chunk loads.
+    publish(loadedEventView);
+    return;
+  }
+  // Without the view there is nothing to render for this selection: drop the
+  // previous event's form instead of showing another event's fields.
+  if (state.isCurrentUpdate(revision)) {
+    state.inspector.set(null);
+  }
+  void loadEventInspectorView().then(publish).catch(reportError);
 }

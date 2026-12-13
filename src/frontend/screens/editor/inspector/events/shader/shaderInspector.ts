@@ -17,11 +17,40 @@ import { shaderAssetPath } from "../../../../../../core/global/chart/shader/shad
 import { currentDocumentAssetNames } from "../../../../../platform/documentStoreHandle.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import type { ShaderDefinition, ShaderInspectorState } from "./ShaderInspectorView.tsx";
+import type { ShaderInspectorViewProps } from "./ShaderInspectorView.tsx";
 import type { EventInspectorState } from "../model.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
+import type { ComponentType } from "react";
 
 const sources = new Map<string, Promise<ShaderDefinition[]>>();
 const states = new WeakMap<EditorSession, ShaderInspectorState>();
+
+/** The shader view module once loaded; a loaded view publishes in the same commit. */
+let loadedShaderView: ComponentType<ShaderInspectorViewProps> | null = null;
+/** The in-flight load of the shader view module, cleared when it fails. */
+let shaderViewLoad: Promise<ComponentType<ShaderInspectorViewProps>> | null = null;
+
+/**
+ * Loads the shader view module and remembers its component.
+ *
+ * The view is its own chunk so the pane frame renders without it. Loading it as
+ * the pane registers means a selection normally finds the component on hand and
+ * publishes synchronously, instead of leaving the previous selection's form on
+ * screen while the chunk arrives.
+ */
+export function loadShaderInspectorView(): Promise<ComponentType<ShaderInspectorViewProps>> {
+  shaderViewLoad ??= import("./ShaderInspectorView.tsx").then(
+    ({ ShaderInspectorView }) => {
+      loadedShaderView = ShaderInspectorView;
+      return ShaderInspectorView;
+    },
+    (error: unknown) => {
+      shaderViewLoad = null;
+      throw error;
+    },
+  );
+  return shaderViewLoad;
+}
 
 /** Loads and caches a shader's parameter definitions by shader path. */
 export function parametersFor(
@@ -121,11 +150,21 @@ export function renderShaderInspector(
     },
     change,
   };
-  void import("./ShaderInspectorView.tsx")
-    .then(({ ShaderInspectorView }) => {
-      if (inspectorState.isCurrentUpdate(revision)) {
-        inspectorState.inspector.set({ kind: "shader", component: ShaderInspectorView, props });
-      }
-    })
-    .catch(reportError);
+  const publish = (component: ComponentType<ShaderInspectorViewProps>): void => {
+    if (inspectorState.isCurrentUpdate(revision)) {
+      inspectorState.inspector.set({ kind: "shader", component, props });
+    }
+  };
+  if (loadedShaderView) {
+    // The view is already on hand, so the pane's next frame carries the new
+    // selection instead of the previous one while a chunk loads.
+    publish(loadedShaderView);
+    return;
+  }
+  // Without the view there is nothing to render for this selection: drop the
+  // previous shader's form instead of showing another track's fields.
+  if (inspectorState.isCurrentUpdate(revision)) {
+    inspectorState.inspector.set(null);
+  }
+  void loadShaderInspectorView().then(publish).catch(reportError);
 }
