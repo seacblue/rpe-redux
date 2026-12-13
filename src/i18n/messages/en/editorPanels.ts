@@ -413,6 +413,7 @@ export default {
     "Cut multiplier must be an integer of at least 1 and at most 16.",
   "editorPanels.inspector.event.swap": "Swap start and end",
   "editorPanels.inspector.event.swapLabel": "Swap the event's start and end",
+  "editorPanels.inspector.event.tools": "Event tools",
 
   "editorPanels.curve.previewToggle": "Show the result ghost",
   "editorPanels.curve.quickTitle": "Curve notes",

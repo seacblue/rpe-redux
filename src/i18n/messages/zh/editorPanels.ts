@@ -392,6 +392,7 @@ export default {
   "editorPanels.inspector.event.cutDensityInvalid": "切割倍数必须是不小于 1 的整数。",
   "editorPanels.inspector.event.swap": "首尾交换",
   "editorPanels.inspector.event.swapLabel": "交换事件首尾",
+  "editorPanels.inspector.event.tools": "事件工具",
 
   "editorPanels.curve.previewToggle": "显示结果虚影",
   "editorPanels.curve.quickTitle": "曲线音符",

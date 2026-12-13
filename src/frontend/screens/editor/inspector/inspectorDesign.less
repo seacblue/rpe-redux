@@ -160,22 +160,6 @@
   }
 }
 
-// Event actions share one compact grid: sampling, both stick directions, cut,
-// and swap each keep a full cell instead of one wide command plus a three-up row.
-.redux-app-root .inspector .action-grid.event-tool-actions {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.redux-app-root .inspector .action-grid.event-tool-actions button {
-  min-width: 0;
-  padding-inline: var(--space-2);
-  justify-content: center;
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 // Raw feature buttons get a control silhouette. Shared buttons, numeric
 // steppers, segmented options, and line-selection rows own their surfaces and
 // dimensions in the design primitives.

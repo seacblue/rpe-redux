@@ -1,0 +1,42 @@
+// The selected-event tools float above the form as one icon-only pill.
+//
+// The dock is the last flow child of the page, so an automatic top margin rests
+// it on the page's bottom edge while a short form leaves slack, and the sticky
+// bottom offset holds it in place while a long form scrolls underneath. Every
+// visible label moves into the shared tooltip broker, which is why the dock can
+// keep one row of icon cells instead of a block of buttons.
+
+.event-tool-dock {
+  position: sticky;
+  // The page's own bottom inset, so the resting and the stuck positions meet at
+  // the same distance above the inspector edge.
+  bottom: var(--inspector-gutter);
+  z-index: var(--z-content-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  // The inline inset is larger than the block inset: the dock reads as a
+  // floating surface inside the page instead of a row stretched edge to edge.
+  margin: auto var(--space-3) 0;
+  padding: var(--space-1);
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-panel);
+}
+
+// Every tool owns an equal cell, so the hairlines divide the bar into even
+// targets instead of leaving a centred row of square buttons inside it.
+.redux-app-root .inspector .event-tool-dock .redux-icon-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+// The shared hairline is authored for one toolbar row; inside the pill it stays
+// shorter than the cells so it reads as a separator rather than a column edge.
+.event-tool-dock > .redux-divider-y {
+  height: var(--space-5);
+  margin: 0;
+}
