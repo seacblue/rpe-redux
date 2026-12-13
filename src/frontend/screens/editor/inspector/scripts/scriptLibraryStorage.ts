@@ -131,7 +131,13 @@ export function defaultLocalStorage(): KeyValueStorageLike | null {
     return null;
   }
   try {
-    return "localStorage" in globalThis ? globalThis.localStorage : null;
+    const candidate = "localStorage" in globalThis ? globalThis.localStorage : null;
+    // Node exposes a `localStorage` shell whose storage methods are absent unless
+    // persistent storage is enabled; treat that unusable shell as unavailable.
+    if (!candidate || typeof candidate.getItem !== "function" || typeof candidate.setItem !== "function") {
+      return null;
+    }
+    return candidate;
   } catch {
     return null;
   }
