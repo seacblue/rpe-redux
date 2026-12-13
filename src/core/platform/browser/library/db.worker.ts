@@ -66,6 +66,7 @@ const BACKUP_PORTABLE_SECTIONS = new Set([
 // chosen again on the destination host.
 const BACKUP_EXCLUDED_SETTINGS = new Set([
   "code-execution-enabled",
+  "code-cell-allow-script-write",
   "extensions-disclaimer-accepted",
   "window-display-mode",
   "window-resolution",

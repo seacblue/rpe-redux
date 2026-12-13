@@ -5,6 +5,7 @@
  * `cell.frame`, and `cell.frameData`). Chart reads, transaction writes, and
  * capability checks stay inside the sandbox facade owned by `core/codecell/`.
  */
+import type { Chart } from "../../global/chart/chart.ts";
 import type { DocumentRevisions } from "../../contracts/revisions.ts";
 import { revisionConflicts } from "../../contracts/revisions.ts";
 import type {
@@ -14,6 +15,7 @@ import type {
   CodeCellResult,
 } from "../../codecell/contract.ts";
 import { isCodeCellProfile } from "../../codecell/profiles.ts";
+import type { CodeCellAccessMode } from "../../codecell/enabled.ts";
 import {
   normalizePreviewFrameRequest,
   type PreviewFrameImage,
@@ -26,7 +28,14 @@ import {
   type PreviewFrameDataSpec,
 } from "../preview/frameData.ts";
 import { isRecord } from "../../utils/guards.ts";
+import type { EditorSession } from "../session/session.ts";
 import { getCodeCellGuide } from "./guide.ts";
+import {
+  authorizeWorkbenchScriptSave,
+  compileWorkbenchScript,
+  previewWorkbenchScript,
+  type WorkbenchScriptInteropInput,
+} from "./workbenchScriptInterop.ts";
 
 export type CodeCellRevisions = DocumentRevisions;
 
@@ -47,6 +56,12 @@ export interface CodeCellAdapterOptions {
   readonly code?: CodeCellHost;
   /** Present while the mounted editor can render chart frames. */
   readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
+  /** Present while the mounted editor can render a frame from a detached preview chart. */
+  readonly frameForChart?: (
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameImage>;
   /** Present while the mounted editor can sample structured chart frame data. */
   readonly frameData?: (
     request: PreviewFrameDataSpec,
@@ -54,6 +69,12 @@ export interface CodeCellAdapterOptions {
   ) => Promise<PreviewFrameDataResult>;
   /** Rechecks the user's code-execution consent for direct frame requests. */
   readonly enabled?: () => boolean;
+  /** Rechecks the user's AI access mode (`off` | `read` | `write`) for script writes. */
+  readonly accessMode?: () => CodeCellAccessMode;
+  /** Supplies the active editor session for detached workbench script previews. */
+  readonly session?: () => EditorSession | null;
+  /** Optional override for the `allowScriptWrite` policy gate. */
+  readonly allowScriptWrite?: () => boolean;
 }
 
 export interface CodeCellResponse<T> {
@@ -310,6 +331,64 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       return Object.freeze({
         ok: true,
         value: Object.freeze({ text: getCodeCellGuide() }),
+        revisions: current,
+      });
+    }
+    if (request.method === "workbench.compile") {
+      if (options.enabled && !options.enabled()) {
+        return failure("disabled", current, "Code execution is unavailable");
+      }
+      if (!isRecord(request.params)) {
+        return failure("invalid_request", current, "workbench.compile requires an object payload");
+      }
+      const compiled = compileWorkbenchScript(request.params as WorkbenchScriptInteropInput);
+      return Object.freeze({
+        ok: true,
+        value: Object.freeze(compiled),
+        revisions: current,
+      });
+    }
+    if (request.method === "workbench.authorizeSave") {
+      if (!isRecord(request.params)) {
+        return failure(
+          "invalid_request",
+          current,
+          "workbench.authorizeSave requires an object payload",
+        );
+      }
+      const auth = authorizeWorkbenchScriptSave(request.params as WorkbenchScriptInteropInput, {
+        codeEnabled: options.enabled,
+        accessMode: options.accessMode,
+        allowScriptWrite: options.allowScriptWrite,
+      });
+      if (!auth.ok) {
+        return failure(auth.error.code, current, auth.error.message, auth.error.details);
+      }
+      return Object.freeze({
+        ok: true,
+        value: Object.freeze(auth),
+        revisions: current,
+      });
+    }
+    if (request.method === "workbench.preview") {
+      if (options.enabled && !options.enabled()) {
+        return failure("disabled", current, "Code execution is unavailable");
+      }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
+      if (!isRecord(request.params)) {
+        return failure("invalid_request", current, "workbench.preview requires an object payload");
+      }
+      const preview = await previewWorkbenchScript(request.params as WorkbenchScriptInteropInput, {
+        session: options.session ? options.session() : undefined,
+        ...(options.frameForChart ? { captureFrameForChart: options.frameForChart } : {}),
+        ...(options.frame ? { captureFrame: options.frame } : {}),
+        signal,
+      });
+      return Object.freeze({
+        ok: true,
+        value: Object.freeze(preview),
         revisions: current,
       });
     }

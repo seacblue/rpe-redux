@@ -23,7 +23,17 @@ import {
   normalizeChartObjectIds,
   EVENT_TRACKS,
 } from "../../global/chart/chart.ts";
-import { createChartObjectId } from "../../global/chart/identity.ts";
+import {
+  createChartObjectId,
+  isChartObjectId,
+  type ChartObjectId,
+} from "../../global/chart/identity.ts";
+import {
+  combineMacroPayloads,
+  macroNoteMatcher,
+  snapshotMacroNote,
+  type MacroActionPayload,
+} from "./macroPayload.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
 import {
   selectionBeatRange,
@@ -1217,11 +1227,21 @@ export class EditorSession extends EventTarget {
     } else {
       this.selection = new Set(selected);
     }
+    const insertedIds = inserted
+      .map((note) => note.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id));
     this.commitChart(
       label,
       { ...this.chart, judgeLineList: lines },
       beforeSelection,
-      {},
+      {
+        affectedObjectIds: insertedIds,
+        macro: {
+          kind: "notes.create",
+          lineIndex,
+          notes: inserted.map((note) => snapshotMacroNote(note)),
+        },
+      },
       {
         normalized: true,
         placement: { notes: inserted.length, events: 0 },
@@ -1282,11 +1302,31 @@ export class EditorSession extends EventTarget {
     if (this.multiLineActive && this.multiLineMode === "notes") {
       this.multiLineSelection = new Map();
     }
+    const deletedIds = entries
+      .map((entry) => entry.note.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id));
+    const deletePayloads: MacroActionPayload[] = [...selectedByLine.entries()].map(
+      ([lineIndex, selected]) => ({
+        kind: "notes.delete",
+        lineIndex,
+        targets: [...selected]
+          .sort((left, right) => left - right)
+          .flatMap((index) => {
+            const note = this.chart.judgeLineList?.[lineIndex]?.notes?.[index];
+            return note ? [macroNoteMatcher(note, index)] : [];
+          }),
+        scope: "selection",
+      }),
+    );
+    const deleteMacro = combineMacroPayloads(deletePayloads);
     this.commitChart(
       t("editor.session.deleteNotes"),
       { ...this.chart, judgeLineList: lines },
       beforeSelection,
-      {},
+      {
+        affectedObjectIds: deletedIds,
+        ...(deleteMacro ? { macro: deleteMacro } : {}),
+      },
       { normalized: true },
     );
   }
@@ -1355,6 +1395,7 @@ export class EditorSession extends EventTarget {
   /** Appends a new default judge line and makes it active. */
   addLine(): void {
     const beforeSelection = this.selectionState();
+    const createdLine = createLine();
     this.lineIndex = this.chart.judgeLineList?.length ?? 0;
     this.selection.clear();
     this.eventSelection.clear();
@@ -1362,9 +1403,13 @@ export class EditorSession extends EventTarget {
       t("editor.session.addLine"),
       {
         ...this.chart,
-        judgeLineList: [...(this.chart.judgeLineList ?? []), createLine()],
+        judgeLineList: [...(this.chart.judgeLineList ?? []), createdLine],
       },
       beforeSelection,
+      {
+        ...(isChartObjectId(createdLine.id) ? { affectedObjectIds: [createdLine.id] } : {}),
+        macro: { kind: "lines.create", name: createdLine.Name ?? "Untitled" },
+      },
     );
   }
 

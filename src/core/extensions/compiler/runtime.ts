@@ -42,6 +42,10 @@ import { shaderTypeFields } from "../../global/chart/shader/shaderEvents.ts";
 import type { EditorFocus, EditorSession } from "../../edit/session/session.ts";
 import type { HistoryEntryMetadata } from "../../edit/session/history.ts";
 import {
+  aiTransactionIssues,
+  type AiTransactionPolicySnapshot,
+} from "../../edit/aiEditingPolicy.ts";
+import {
   applyRequest,
   fingerprint,
   transactionChart,
@@ -210,6 +214,13 @@ export interface RunProgramOptions {
   readonly trigger?: Partial<ScriptTriggerContext>;
   /** Called once for each notice, in order, after a commit or an unchanged plan. */
   readonly onNotice?: (message: ExtensionText) => void;
+  /** Optional AI policy snapshot enforced inside sync, chunked, and worker runs. */
+  readonly aiPolicy?: AiTransactionPolicySnapshot;
+  /** Optional policy validator invoked before applying each chart transaction. */
+  readonly validateTransaction?: (
+    request: ChartTransactionRequest,
+    chart: Chart,
+  ) => readonly TransactionIssue[];
 }
 
 /** The result of running a program through the editor. */
@@ -244,6 +255,7 @@ export interface ChartExecutionSnapshot {
   readonly captureIntermediate: boolean;
   readonly seed: string;
   readonly trigger: ScriptTriggerContext;
+  readonly aiPolicy?: AiTransactionPolicySnapshot;
 }
 
 /** Normalize optional trigger input into a frozen read-only runtime trigger context. */
@@ -335,6 +347,7 @@ export function createExecutionSnapshot(
     captureIntermediate,
     seed: options.seed ?? beforeFingerprint,
     trigger: normalizeScriptTriggerContext(options.trigger),
+    ...(options.aiPolicy ? { aiPolicy: options.aiPolicy } : {}),
   };
 }
 
@@ -374,16 +387,22 @@ export function runTypedProgram(
     return { ok: false, reason: "Editor is read-only", code: "readOnly" };
   }
   const snapshot = createExecutionSnapshot(session, typedProgram, options);
-  return runTypedProgramSnapshot(snapshot);
+  return runTypedProgramSnapshot(snapshot, options.validateTransaction);
 }
 
 /** Execute one detached snapshot synchronously; shared by sync callers and workers. */
-export function runTypedProgramSnapshot(snapshot: ChartExecutionSnapshot): RuntimePlanResult {
+export function runTypedProgramSnapshot(
+  snapshot: ChartExecutionSnapshot,
+  validateTransaction?: (
+    request: ChartTransactionRequest,
+    chart: Chart,
+  ) => readonly TransactionIssue[],
+): RuntimePlanResult {
   if (snapshot.readOnly && programMutatesChart(snapshot.typedProgram)) {
     return { ok: false, reason: "Editor is read-only", code: "readOnly" };
   }
   try {
-    const machine = createMachine(snapshot);
+    const machine = createMachine(snapshot, validateTransaction);
     for (const statement of snapshot.typedProgram.statements) {
       machine.statement(statement, 0);
       if (snapshot.captureIntermediate) {
@@ -416,6 +435,10 @@ export async function runTypedProgramSnapshotChunked(
     readonly timeoutMs?: number;
     readonly chunkStatements?: number;
     readonly chunkBudgetMs?: number;
+    readonly validateTransaction?: (
+      request: ChartTransactionRequest,
+      chart: Chart,
+    ) => readonly TransactionIssue[];
   } = {},
 ): Promise<RuntimePlanResult> {
   if (snapshot.readOnly && programMutatesChart(snapshot.typedProgram)) {
@@ -446,7 +469,7 @@ export async function runTypedProgramSnapshotChunked(
 
   try {
     checkPreempt();
-    const machine = createMachine(snapshot);
+    const machine = createMachine(snapshot, options.validateTransaction);
     let sinceYield = 0;
     let sliceStart = Date.now();
     const maybeYield = async (): Promise<void> => {
@@ -537,10 +560,27 @@ export function commitPlanned(
 }
 
 /** Build a fresh execution machine from one detached snapshot. */
-function createMachine(snapshot: ChartExecutionSnapshot): Machine {
+function createMachine(
+  snapshot: ChartExecutionSnapshot,
+  validateTransaction?: (
+    request: ChartTransactionRequest,
+    chart: Chart,
+  ) => readonly TransactionIssue[],
+): Machine {
   const chart = snapshot.chart;
   normalizeChartObjectIds(chart);
   const index = new ChartEntityIndex(chart);
+  const aiPolicy = snapshot.aiPolicy;
+  const effectiveValidator =
+    aiPolicy && validateTransaction
+      ? (request: ChartTransactionRequest, currentChart: Chart) => [
+          ...aiTransactionIssues(request, currentChart, aiPolicy),
+          ...validateTransaction(request, currentChart),
+        ]
+      : aiPolicy
+        ? (request: ChartTransactionRequest, currentChart: Chart) =>
+            aiTransactionIssues(request, currentChart, aiPolicy)
+        : validateTransaction;
   return new Machine(
     {
       chart,
@@ -566,6 +606,7 @@ function createMachine(snapshot: ChartExecutionSnapshot): Machine {
       mutated: false,
     },
     snapshot.limits,
+    effectiveValidator,
   );
 }
 
@@ -700,10 +741,22 @@ interface MachineState {
 class Machine {
   readonly state: MachineState;
   private readonly limits: RuntimeLimits;
+  private readonly validateTransaction?: (
+    request: ChartTransactionRequest,
+    chart: Chart,
+  ) => readonly TransactionIssue[];
 
-  constructor(state: MachineState, limits: RuntimeLimits) {
+  constructor(
+    state: MachineState,
+    limits: RuntimeLimits,
+    validateTransaction?: (
+      request: ChartTransactionRequest,
+      chart: Chart,
+    ) => readonly TransactionIssue[],
+  ) {
     this.state = state;
     this.limits = limits;
+    this.validateTransaction = validateTransaction;
   }
 
   /** Increment executed-statement count and enforce the safety cap. */
@@ -3403,6 +3456,12 @@ class Machine {
     }
     if (!isChartTransactionRequest(request)) {
       throw new RuntimeRefusal("Script write is not a valid chart transaction");
+    }
+    if (this.validateTransaction) {
+      const policyIssues = this.validateTransaction(request, this.state.chart);
+      if (policyIssues.length > 0) {
+        throw new RuntimeRefusal(issueReason(policyIssues[0]), policyIssues);
+      }
     }
     const beforeIds = structural ? new Set(this.state.index.usedIds) : undefined;
     const chart = transactionChart(this.state.chart);
