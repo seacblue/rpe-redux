@@ -15,7 +15,7 @@ import {
   selectionHighlightColor,
   type CanvasPalette,
 } from "../../../canvas/palette.ts";
-import { noteIsAbove } from "../../../../../../core/global/chart/chart.ts";
+import { noteIsAbove } from "../../../../../../core/global/chart/noteDirection.ts";
 import { drawLine, drawLineLyrics } from "./previewGuides.ts";
 import { preparedLineCache, type PreparedPreviewLine } from "./preparedLineCache.ts";
 import { passesForSampling } from "./previewPassOrder.ts";

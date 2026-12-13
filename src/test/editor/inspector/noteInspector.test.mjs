@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createChart, createNote, noteIsAbove } from "../../../core/global/chart/chart.ts";
+import { createChart, createNote } from "../../../core/global/chart/chart.ts";
+import { noteIsAbove } from "../../../core/global/chart/noteDirection.ts";
 import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";

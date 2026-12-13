@@ -6,6 +6,7 @@
  * overlay follows note rotation and zero-length static Holds.
  */
 import type { PreviewObject, PreviewPoint } from "../../../../../../core/edit/preview/api.ts";
+import { isAboveFlag } from "../../../../../../core/global/chart/noteDirection.ts";
 
 /** Which part of a preview object one polygon describes. */
 export type NoteBorderPart = "note" | "hold-head" | "hold-body" | "hold-tail";
@@ -57,7 +58,7 @@ function holdSegment(
  * is only an approximation that fails once the span reverses.
  */
 function holdAxisDirection(object: PreviewObject): PreviewPoint {
-  const above = Number(object.debug?.above ?? 1) === 1;
+  const above = isAboveFlag(object.debug?.above);
   const radians = ((object.rotation + (above ? 180 : 0)) * Math.PI) / 180;
   return { x: -Math.sin(radians), y: Math.cos(radians) };
 }

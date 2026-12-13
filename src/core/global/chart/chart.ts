@@ -21,6 +21,7 @@ import { isRecord } from "../../utils/guards.ts";
 import { yieldToHost } from "../../utils/yieldToHost.ts";
 import { extensionRegistry } from "../../extensions/runtime.ts";
 import { EVENT_TYPES, EVENT_TRACKS } from "./chartVocabulary.ts";
+import { NOTE_ABOVE } from "./noteDirection.ts";
 import { containsCycle } from "./cycles.ts";
 import { assertChartStructure } from "./chartValidation.ts";
 import type { BlockArea } from "./noise/blockArea.ts";
@@ -31,6 +32,7 @@ export {
   EXTENDED_TYPES,
   EVENT_TRACKS,
   NOTE_TYPES,
+  NOTE_TYPE_HOLD,
   isEventTrack,
   isNoteType,
   type EventTrackName,
@@ -428,7 +430,7 @@ export function createNote(
     startTime,
     endTime,
     positionX,
-    above: 1,
+    above: NOTE_ABOVE,
     isFake: 0,
     speed: 1,
     size: 1,
@@ -927,11 +929,6 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
   normalizedObjects.add(chart);
   normalizedCharts.add(chart);
   return chart;
-}
-
-/** Read the RPE above/below flag in either boolean or numeric form. */
-export function noteIsAbove(note: { above?: unknown }): boolean {
-  return Number(note.above ?? 1) === 1;
 }
 
 /** Whether a value is a dense beat tuple with no sparse array holes. */

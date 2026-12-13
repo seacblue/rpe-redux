@@ -3,6 +3,7 @@
  * writes and reads, keeping malformed external text out of an edit session.
  */
 import { beatValue, toBeat } from "../../global/chart/timing/beat.ts";
+import { NOTE_ABOVE } from "../../global/chart/noteDirection.ts";
 import type { ClippedEvent, EditorSession } from "../session/session.ts";
 import type { JudgeLineEvent, JudgeLineNote, LineEventValue } from "../../global/chart/chart.ts";
 
@@ -134,7 +135,7 @@ function toRpeNote(note: JudgeLineNote, line: number): RpeNote {
       ? note.color.slice(0, 3)
       : [255, 255, 255];
   return {
-    above: note.above ?? 1,
+    above: note.above ?? NOTE_ABOVE,
     alpha: note.alpha ?? 255,
     color,
     endTime: [...note.endTime] as [number, number, number],
@@ -313,7 +314,7 @@ export function parseClipboardSnapshot(text: string): ClipboardSnapshot | null {
           typeof source.above === "string" ||
           source.above === null
             ? source.above
-            : 1,
+            : NOTE_ABOVE,
         isFake: typeof source.isFake === "number" ? source.isFake : 0,
         speed: typeof source.speed === "number" ? source.speed : 1,
         size: typeof source.size === "number" ? source.size : 1,
