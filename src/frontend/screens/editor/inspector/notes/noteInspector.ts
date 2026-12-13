@@ -74,7 +74,29 @@ type FieldName =
 type FieldKind = NotePropertyField["kind"];
 type FieldOptions = object | number;
 
-let revision = 0;
+/**
+ * Identity and displayed values the property form seeds its drafts from.
+ *
+ * Every publication rebuilds the descriptors, but only a new focus note or an
+ * external value change makes the mounted controls stale: their uncontrolled
+ * inputs and local drafts were seeded at mount. Changing how many notes are
+ * selected does not, so a sweep over one note keeps its form mounted.
+ */
+function noteFormKey(
+  entry: NoteCaptureEntry | undefined,
+  fields: readonly NotePropertyField[],
+): string {
+  if (!entry) {
+    return "empty";
+  }
+  const values = fields
+    .map((field) => {
+      const beat = field.beat ? `@${field.beat.join("/")}` : "";
+      return `${field.key}=${field.value}${field.present ? "!" : ""}${beat}`;
+    })
+    .join("\u0000");
+  return `${entry.lineIndex}:${entry.index}\u0000${values}`;
+}
 
 /** Present an authored RGB triple as the hex value the text control edits. */
 function colorHex(value: unknown): string {
@@ -697,7 +719,7 @@ export function renderProperties(
   }
 
   state.properties.set({
-    revision: ++revision,
+    formKey: noteFormKey(selectedEntry, fields),
     fields,
     empty: !note,
     emptyHint: t("editorPanels.inspector.emptyHint"),
