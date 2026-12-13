@@ -79,3 +79,32 @@ func TestCORSRejectsMalformedAndForeignOrigins(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopbackRejectsDNSRebindingHostHeaders(t *testing.T) {
+	handler := NewAPI(testStore(t))
+
+	for _, badHost := range []string{"evil.example", "evil.example:47821", "localhost.evil.com:47821", "127.0.0.2:47821"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		request.RemoteAddr = "127.0.0.1:54321"
+		request.Host = badHost
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusForbidden {
+			t.Fatalf("Host %q status = %d, want 403", badHost, recorder.Code)
+		}
+		if code := errorCode(t, recorder.Result()); code != "host_denied" {
+			t.Fatalf("Host %q code = %q, want host_denied", badHost, code)
+		}
+	}
+
+	for _, goodHost := range []string{"127.0.0.1:47821", "localhost:47821", "LOCALHOST", "[::1]:47821"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		request.RemoteAddr = "127.0.0.1:54321"
+		request.Host = goodHost
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("Host %q status = %d, want 200: %s", goodHost, recorder.Code, recorder.Body)
+		}
+	}
+}

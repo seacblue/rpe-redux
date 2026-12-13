@@ -76,6 +76,15 @@ type Config struct {
 	// DocsDir is the static documentation directory served under /docs/. An
 	// empty value disables the route.
 	DocsDir string
+	// MCPStdio runs the binary as a stdio-to-HTTP MCP bridge without opening the
+	// database or binding TCP ports.
+	MCPStdio bool
+	// MCPURL explicitly overrides the target Streamable HTTP MCP endpoint in
+	// --mcp-stdio mode.
+	MCPURL string
+	// EndpointsFile overrides the runtime-endpoints.json discovery path in
+	// --mcp-stdio mode.
+	EndpointsFile string
 }
 
 // defaultDBPath resolves the platform-appropriate database location.
@@ -127,21 +136,27 @@ func Resolve(args []string) (*Config, error) {
 	collabData := fs.String("collab-data", "", "directory for persisted rooms and assets")
 	noCollab := fs.Bool("no-collab", false, "disable the embedded collaboration server")
 	docsDir := fs.String("docs-dir", "", "static documentation directory served under /docs/ (empty disables it)")
+	mcpStdio := fs.Bool("mcp-stdio", envFlag("REDUX_MCP_STDIO"), "run as a stdio-to-HTTP MCP bridge without opening the database or listening")
+	mcpURL := fs.String("mcp-url", "", "override the target /mcp endpoint URL in --mcp-stdio mode")
+	endpointsFile := fs.String("endpoints-file", "", "override the runtime-endpoints.json path in --mcp-stdio mode")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
 
 	cfg := &Config{
-		Port:       *port,
-		AIPort:     *aiPort,
-		Host:       *host,
-		DB:         *db,
-		Dev:        *dev,
-		CollabPort: *collabPort,
-		CollabHost: *collabHost,
-		CollabData: *collabData,
-		DocsDir:    *docsDir,
+		Port:          *port,
+		AIPort:        *aiPort,
+		Host:          *host,
+		DB:            *db,
+		Dev:           *dev,
+		CollabPort:    *collabPort,
+		CollabHost:    *collabHost,
+		CollabData:    *collabData,
+		DocsDir:       *docsDir,
+		MCPStdio:      *mcpStdio,
+		MCPURL:        strings.TrimSpace(*mcpURL),
+		EndpointsFile: strings.TrimSpace(*endpointsFile),
 	}
 
 	// Environment variables apply only where the flag was not given explicitly.
@@ -200,6 +215,16 @@ func Resolve(args []string) (*Config, error) {
 	}
 	if *noCollab {
 		cfg.CollabDisabled = true
+	}
+	if !set["mcp-url"] {
+		if raw := strings.TrimSpace(os.Getenv("REDUX_MCP_URL")); raw != "" {
+			cfg.MCPURL = raw
+		}
+	}
+	if !set["endpoints-file"] {
+		if raw := strings.TrimSpace(os.Getenv("REDUX_ENDPOINTS_FILE")); raw != "" {
+			cfg.EndpointsFile = raw
+		}
 	}
 	if cfg.CollabData == "" {
 		cfg.CollabData = filepath.Join(filepath.Dir(cfg.DB), "collaboration")

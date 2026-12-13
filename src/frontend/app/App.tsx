@@ -13,7 +13,10 @@ import { applyTheme } from "../../core/theme/applyTheme.ts";
 import { refreshExternalThemes } from "./externalThemeCatalog.ts";
 import { syncNativeWindowTheme } from "../platform/desktop/windowTheme.ts";
 import { waitForLocalService } from "../../core/global/library/service.ts";
-import { createDesktopPreferenceClient } from "../platform/preferencesClient.ts";
+import {
+  createDesktopPreferenceClient,
+  installDesktopLibraryAuth,
+} from "../platform/preferencesClient.ts";
 import {
   adoptRuntimePortSettings,
   initializeRuntimePorts,
@@ -142,6 +145,7 @@ function AppContent() {
     let cancelled = false;
 
     // Construct the provider tree only after the owned backend is healthy.
+    const uninstallLibraryAuth = installDesktopLibraryAuth();
     initializeRuntimePorts()
       .then(() => startBackend())
       .then(async () => {
@@ -194,6 +198,7 @@ function AppContent() {
 
     return () => {
       document.removeEventListener("contextmenu", suppressNativeMenus, true);
+      uninstallLibraryAuth();
       cancelled = true;
     };
   }, [attempt]);

@@ -13,9 +13,11 @@ import { browserDevPorts, getRuntimePorts } from "../../platform/runtimePorts.ts
 import { isDesktop } from "../../platform/environment.ts";
 import { cachedProjectAssetUrl } from "./assetUrlCache.ts";
 import {
+  hasUpdatedLibraryWriteHeaders,
   libraryErrorFromResponse,
   LocalLibraryError,
   request,
+  resolveLibraryWriteHeaders,
   type RequestOptions,
 } from "./http.ts";
 import { ChartFrameDecoder, decodeLinesFrame } from "../chart/streaming/chartStreamCodec.ts";
@@ -815,21 +817,34 @@ export class LocalLibrary {
   ): Promise<{ asset: LibraryAssetSummary; staged: boolean }> {
     const path = `/api/projects/${encodeURIComponent(id)}/assets?name=${encodeURIComponent(name)}`;
     const trace = beginBackendTrace("POST", path);
-    const signal =
-      typeof globalThis.AbortSignal?.timeout === "function"
-        ? AbortSignal.timeout(options.timeoutMs ?? 60_000)
-        : undefined;
-    let response: Response;
-    try {
-      response = await fetch(`${this.origin}${path}`, {
+    const baseHeaders: Record<string, string> = {
+      "content-type": "application/octet-stream",
+      "x-redux-client": "1",
+      ...options.headers,
+    };
+    const send = (headers: Record<string, string>) => {
+      const signal =
+        typeof globalThis.AbortSignal?.timeout === "function"
+          ? AbortSignal.timeout(options.timeoutMs ?? 60_000)
+          : undefined;
+      return fetch(`${this.origin}${path}`, {
         method: "POST",
         signal,
-        headers: {
-          "content-type": "application/octet-stream",
-          "x-redux-client": "1",
-        },
+        headers,
         body: bytes.slice().buffer as ArrayBuffer,
       });
+    };
+    let response: Response;
+    try {
+      const initialHeaders = await resolveLibraryWriteHeaders(this.origin, baseHeaders, false);
+      response = await send(initialHeaders);
+      if (response.status === 401) {
+        const refreshedHeaders = await resolveLibraryWriteHeaders(this.origin, baseHeaders, true);
+        if (hasUpdatedLibraryWriteHeaders(initialHeaders, refreshedHeaders, baseHeaders)) {
+          await response.body?.cancel().catch(() => undefined);
+          response = await send(refreshedHeaders);
+        }
+      }
     } catch (error) {
       trace.finish({ status: null, outcome: "error", errorCode: "transport" });
       throw new LocalLibraryError(
@@ -1016,12 +1031,31 @@ export class LocalLibrary {
     const sessionPath = `/api/projects/${encodeURIComponent(id)}/commit/${encodeURIComponent(
       begin.sessionId,
     )}/chart`;
+    const chunkBaseHeaders: Record<string, string> = {
+      "content-type": "application/octet-stream",
+      "x-redux-client": "1",
+      ...options.headers,
+    };
     for await (const chunk of chunks) {
-      const response = await fetch(`${this.origin}${sessionPath}`, {
-        method: "PUT",
-        headers: { "content-type": "application/octet-stream", "x-redux-client": "1" },
-        body: chunk,
-      });
+      const sendChunk = (headers: Record<string, string>) =>
+        fetch(`${this.origin}${sessionPath}`, {
+          method: "PUT",
+          headers,
+          body: chunk,
+        });
+      const initialHeaders = await resolveLibraryWriteHeaders(this.origin, chunkBaseHeaders, false);
+      let response = await sendChunk(initialHeaders);
+      if (response.status === 401) {
+        const refreshedHeaders = await resolveLibraryWriteHeaders(
+          this.origin,
+          chunkBaseHeaders,
+          true,
+        );
+        if (hasUpdatedLibraryWriteHeaders(initialHeaders, refreshedHeaders, chunkBaseHeaders)) {
+          await response.body?.cancel().catch(() => undefined);
+          response = await sendChunk(refreshedHeaders);
+        }
+      }
       if (!response.ok) {
         throw await libraryErrorFromResponse(response, "commit_chunk");
       }

@@ -73,8 +73,9 @@ func TestShutdownRouteSignalsHostAndRejectsRemotePeers(t *testing.T) {
 		func() { signals <- struct{}{} },
 	)
 
-	request := httptest.NewRequest(http.MethodPost, "/api/shutdown", nil)
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47821/api/shutdown", nil)
 	request.Header.Set(ClientHeader, "1")
+	attachInternalWriteToken(t, request)
 	request.RemoteAddr = "127.0.0.1:53000"
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -87,8 +88,9 @@ func TestShutdownRouteSignalsHostAndRejectsRemotePeers(t *testing.T) {
 		t.Fatal("loopback shutdown did not signal the host")
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/api/shutdown", nil)
+	request = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47821/api/shutdown", nil)
 	request.Header.Set(ClientHeader, "1")
+	attachInternalWriteToken(t, request)
 	request.RemoteAddr = "192.0.2.10:53000"
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -99,5 +101,30 @@ func TestShutdownRouteSignalsHostAndRejectsRemotePeers(t *testing.T) {
 	case <-signals:
 		t.Fatal("remote shutdown reached the host")
 	default:
+	}
+}
+
+func TestHealthReportsBoundAIPortWhenConfigured(t *testing.T) {
+	store := testStore(t)
+	server := httptest.NewServer(NewAPIWithFullRuntime(
+		store,
+		instances.NewHub(),
+		CollabHealth{Enabled: true, OK: true, Port: 47830},
+		nil,
+		"",
+		47822,
+	))
+	defer server.Close()
+
+	body := decodeHealth(t, server)
+	if body["aiPort"] != float64(47822) {
+		t.Fatalf("aiPort = %#v, want 47822", body["aiPort"])
+	}
+
+	legacy := httptest.NewServer(NewAPI(store))
+	defer legacy.Close()
+	legacyBody := decodeHealth(t, legacy)
+	if _, exists := legacyBody["aiPort"]; exists {
+		t.Fatalf("legacy health unexpectedly reported aiPort: %#v", legacyBody["aiPort"])
 	}
 }

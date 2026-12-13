@@ -10,14 +10,15 @@ import (
 	"rperedux/server/internal/preferences"
 )
 
-// preferenceWriteAllowed accepts the write token, or a local Vite origin while
-// the sidecar is running in development. Production never adds those origins to
-// the allowlist, so the second path is unreachable there.
-func (a *API) preferenceWriteAllowed(r *http.Request) bool {
+// internalWriteAllowedForOrigins accepts the per-process write token, or a
+// local Vite origin while the sidecar is running in development. Production
+// never adds those origins to the allowlist, so the second path is unreachable
+// there.
+func internalWriteAllowedForOrigins(r *http.Request, origins map[string]bool) bool {
 	if preferences.TokenValid(r) {
 		return true
 	}
-	origin, ok := originInSet(r.Header.Get("Origin"), a.origins)
+	origin, ok := originInSet(r.Header.Get("Origin"), origins)
 	if !ok || origin == "" {
 		return false
 	}
@@ -27,6 +28,28 @@ func (a *API) preferenceWriteAllowed(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// internalWriteAllowed reports whether r carries the process write token or an
+// explicitly allowed development origin.
+func (a *API) internalWriteAllowed(r *http.Request) bool {
+	return internalWriteAllowedForOrigins(r, a.origins)
+}
+
+// requireInternalWrite rejects unauthorized destructive or privileged write
+// requests with 401 token_required.
+func (a *API) requireInternalWrite(w http.ResponseWriter, r *http.Request) bool {
+	if a.internalWriteAllowed(r) {
+		return true
+	}
+	writeError(w, http.StatusUnauthorized, "token_required", "an internal write token is required")
+	return false
+}
+
+// preferenceWriteAllowed accepts the write token, or a local Vite origin while
+// the sidecar is running in development.
+func (a *API) preferenceWriteAllowed(r *http.Request) bool {
+	return a.internalWriteAllowed(r)
 }
 
 // handlePreferencesEndpoint reports the handshake-file path and header name

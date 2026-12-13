@@ -56,6 +56,7 @@ type API struct {
 	store             *store.Store
 	instances         *instances.Hub
 	collab            CollabHealth
+	aiPort            int
 	shutdown          func()
 	origins           map[string]bool
 	docs              *docsHandler
@@ -67,13 +68,13 @@ type API struct {
 // NewAPI builds the HTTP handler tree. extraOrigins adds CORS origins on top of
 // the built-in application origins.
 func NewAPI(data *store.Store, extraOrigins ...string) http.Handler {
-	return newAPI(data, instances.NewHub(), CollabHealth{}, nil, "", extraOrigins...)
+	return newAPI(data, instances.NewHub(), CollabHealth{}, nil, "", 0, extraOrigins...)
 }
 
 // NewAPIWithInstances builds the same tree with a hub the host can inspect for
 // idle shutdown decisions.
 func NewAPIWithInstances(data *store.Store, hub *instances.Hub, extraOrigins ...string) http.Handler {
-	return newAPI(data, hub, CollabHealth{}, nil, "", extraOrigins...)
+	return newAPI(data, hub, CollabHealth{}, nil, "", 0, extraOrigins...)
 }
 
 // NewAPIWithRuntime adds the desktop-owned collaboration status and the
@@ -85,7 +86,7 @@ func NewAPIWithRuntime(
 	shutdown func(),
 	extraOrigins ...string,
 ) http.Handler {
-	return newAPI(data, hub, collab, shutdown, "", extraOrigins...)
+	return newAPI(data, hub, collab, shutdown, "", 0, extraOrigins...)
 }
 
 // NewAPIWithRuntimeAndDocs adds the read-only documentation directory served
@@ -98,7 +99,21 @@ func NewAPIWithRuntimeAndDocs(
 	docsDir string,
 	extraOrigins ...string,
 ) http.Handler {
-	return newAPI(data, hub, collab, shutdown, docsDir, extraOrigins...)
+	return newAPI(data, hub, collab, shutdown, docsDir, 0, extraOrigins...)
+}
+
+// NewAPIWithFullRuntime adds the collaboration status, graceful shutdown hook,
+// static documentation directory, and bound AI bridge port reported in health.
+func NewAPIWithFullRuntime(
+	data *store.Store,
+	hub *instances.Hub,
+	collab CollabHealth,
+	shutdown func(),
+	docsDir string,
+	aiPort int,
+	extraOrigins ...string,
+) http.Handler {
+	return newAPI(data, hub, collab, shutdown, docsDir, aiPort, extraOrigins...)
 }
 
 // newAPI assembles the route table shared by the public constructors.
@@ -108,12 +123,14 @@ func newAPI(
 	collab CollabHealth,
 	shutdown func(),
 	docsDir string,
+	aiPort int,
 	extraOrigins ...string,
 ) http.Handler {
 	a := &API{
 		store:             data,
 		instances:         hub,
 		collab:            collab,
+		aiPort:            aiPort,
 		shutdown:          shutdown,
 		origins:           originSet(extraOrigins),
 		docs:              newDocsHandler(docsDir),
@@ -423,7 +440,7 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 	collab := a.collab
 	collab.Degraded = collab.Enabled && !collab.OK
 	degraded := collab.Degraded
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"name":       Name,
 		"api":        APIVersion,
 		"ok":         !degraded,
@@ -436,7 +453,11 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"collabPort": collab.Port,
 		"collab":     collab,
 		"docs":       a.docs.available(),
-	})
+	}
+	if a.aiPort > 0 {
+		payload["aiPort"] = a.aiPort
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // handleCodeCellEndpoint reports the path of the bridge handshake file without
@@ -447,8 +468,8 @@ func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "loopback_required", "the Code Cell endpoint is only available on loopback")
 		return
 	}
-	if !codecell.OriginAllowed(r) {
-		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects browser origins")
+	if _, ok := originInSet(r.Header.Get("Origin"), a.origins); !ok {
+		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects this origin")
 		return
 	}
 	path, err := codecell.EnsureEndpoint(a.store.Path)
@@ -460,10 +481,14 @@ func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleShutdown asks the desktop-owned sidecar to stop gracefully. The route
-// stays loopback-only because the main listener may be exposed for rooms.
+// stays loopback-only and requires the internal write token because the main
+// listener may be exposed for rooms.
 func (a *API) handleShutdown(w http.ResponseWriter, r *http.Request) {
 	if !codecell.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "shutdown is only available on loopback")
+		return
+	}
+	if !a.requireInternalWrite(w, r) {
 		return
 	}
 	if a.shutdown == nil {
@@ -544,6 +569,9 @@ type createProjectRequest struct {
 
 // handleCreateProject creates a project from a minimal descriptor.
 func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -606,6 +634,9 @@ type patchProjectRequest struct {
 
 // handlePatchProject applies a partial update.
 func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req patchProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -642,6 +673,9 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteProject deletes a project and its revisions.
 func (a *API) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.DeleteProject(r.Context(), r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
 		return
@@ -666,6 +700,9 @@ type commitProjectRequest struct {
 // handleCommitProject saves a chart and its complete asset manifest in one
 // transaction, refusing a stale base revision.
 func (a *API) handleCommitProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req commitProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -710,6 +747,9 @@ type duplicateProjectRequest struct {
 
 // handleDuplicateProject copies a project's chart and asset manifest.
 func (a *API) handleDuplicateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req duplicateProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -744,6 +784,9 @@ func (a *API) handleListAssets(w http.ResponseWriter, r *http.Request) {
 // handleStageAsset stores one blob without attaching it; the following commit
 // replaces the manifest atomically.
 func (a *API) handleStageAsset(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "missing_name", "asset name is required")
@@ -881,6 +924,9 @@ type createRevisionRequest struct {
 
 // handleCreateRevision stores a new chart snapshot.
 func (a *API) handleCreateRevision(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createRevisionRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -914,6 +960,9 @@ func (a *API) handleGetRevision(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteRevision removes one snapshot.
 func (a *API) handleDeleteRevision(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.DeleteRevision(r.Context(), r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
 		return
@@ -966,6 +1015,9 @@ func (a *API) handlePutPreferences(w http.ResponseWriter, r *http.Request) {
 
 // handleCheckpoint makes the SQLite file safe for the native backup command.
 func (a *API) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.Checkpoint(r.Context()); err != nil {
 		writeStoreError(w, err)
 		return

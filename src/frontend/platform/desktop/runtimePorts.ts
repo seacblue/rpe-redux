@@ -3,12 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "../../../core/platform/environment.ts";
 import {
   DEFAULT_RUNTIME_PORTS,
+  getConfiguredRuntimePorts,
   getRuntimePorts,
+  setConfiguredRuntimePorts,
   setRuntimePorts,
   type RuntimePorts,
 } from "../../../core/platform/runtimePorts.ts";
 import { values } from "../../../core/state/values.ts";
 
+/** Named user-editable runtime ports in Settings. */
 export type RuntimePortName = "frontend" | "backend" | "ai";
 
 let ready = false;
@@ -23,8 +26,11 @@ function publish(): void {
 
 /** Load the native port file before the first backend client is constructed. */
 export async function initializeRuntimePorts(): Promise<RuntimePorts> {
+  pending.clear();
   if (!isDesktop()) {
+    setConfiguredRuntimePorts(getRuntimePorts());
     ready = true;
+    publish();
     return getRuntimePorts();
   }
   try {
@@ -42,7 +48,7 @@ export async function initializeRuntimePorts(): Promise<RuntimePorts> {
 
 /** Read the cached next-launch ports. */
 export function runtimePorts(): RuntimePorts {
-  return getRuntimePorts();
+  return getConfiguredRuntimePorts();
 }
 
 /** Whether the native port configuration has finished loading. */
@@ -50,22 +56,48 @@ export function runtimePortsReady(): boolean {
   return ready;
 }
 
-/** Write one port and mark its setting as requiring a restart. */
+/**
+ * Persist one next-launch port and mark its setting as requiring a restart.
+ *
+ * This never mutates `getRuntimePorts()`, so active service origins and the
+ * live Code Cell bridge stay pointed at the running sidecar until restart.
+ */
 export async function writeRuntimePort(name: RuntimePortName, port: number): Promise<void> {
-  pending.add(name);
+  const key = `${name}Port` as const;
+  const previousConfigured = getConfiguredRuntimePorts();
+  const hadPending = pending.has(name);
+  const nextLocal: RuntimePorts = {
+    ...previousConfigured,
+    [key]: port,
+  };
+  const updatePending = (targetPort: number): void => {
+    if (targetPort !== getRuntimePorts()[key]) {
+      pending.add(name);
+    } else {
+      pending.delete(name);
+    }
+  };
+  updatePending(port);
   publish();
-  if (isDesktop()) {
-    setRuntimePorts({
-      ...getRuntimePorts(),
-      ...(await invoke<Partial<RuntimePorts>>("write_runtime_port", { name, port })),
-    });
-  } else {
-    setRuntimePorts({
-      ...getRuntimePorts(),
-      [`${name}Port`]: port,
-    } as RuntimePorts);
+  try {
+    const persisted = isDesktop()
+      ? {
+          ...nextLocal,
+          ...(await invoke<Partial<RuntimePorts>>("write_runtime_port", { name, port })),
+        }
+      : nextLocal;
+    setConfiguredRuntimePorts(persisted);
+    updatePending(persisted[key]);
+    publish();
+  } catch (error) {
+    if (hadPending) {
+      pending.add(name);
+    } else {
+      pending.delete(name);
+    }
+    publish();
+    throw error;
   }
-  publish();
 }
 
 /** Persist the port represented by one settings field after its value changes. */
@@ -95,9 +127,9 @@ export function subscribeRuntimePorts(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Read the current value for a runtime port setting. */
+/** Read the configured next-launch value for a runtime port setting. */
 export function runtimePortFor(name: RuntimePortName): number {
-  return getRuntimePorts()[`${name}Port`];
+  return getConfiguredRuntimePorts()[`${name}Port`];
 }
 
 /** Keep the settings value store aligned with the native file after startup. */

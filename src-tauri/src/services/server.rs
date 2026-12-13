@@ -15,9 +15,6 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-/// Loopback port of the local service.
-const SERVER_PORT: &str = "47821";
-
 /// The room server rides in the same sidecar; the default matches the
 /// standalone `npm run dev:collab` contract.
 pub(crate) const DEFAULT_COLLAB_PORT: u16 = 47830;
@@ -260,12 +257,22 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(15);
 /// Poll interval while waiting for the sidecar to exit.
 const SHUTDOWN_POLL: Duration = Duration::from_millis(50);
 
+/// Default header name carrying the sidecar's per-process internal write token.
+const DEFAULT_INTERNAL_WRITE_TOKEN_HEADER: &str = "X-Redux-Preference-Token";
+
+/// Endpoint file written beside `redux.db` with the per-process write token.
+const PREFERENCES_ENDPOINT_FILE: &str = "preferences-endpoint.json";
+
 /// Holds the child so the app can request its graceful stop before exiting.
 pub struct ServerProcess {
     child: Mutex<Option<Child>>,
     /// Set when another frontend still owns the shared backend at exit.
     keep_alive: Mutex<bool>,
     instance_id: Mutex<Option<String>>,
+    /// Ports bound to the sidecar started or reused by this process.
+    active_ports: Mutex<Option<RuntimePorts>>,
+    /// Data directory used by the sidecar started or reused by this process.
+    data_dir: Mutex<Option<PathBuf>>,
 }
 
 impl Default for ServerProcess {
@@ -274,7 +281,35 @@ impl Default for ServerProcess {
             child: Mutex::new(None),
             keep_alive: Mutex::new(false),
             instance_id: Mutex::new(None),
+            active_ports: Mutex::new(None),
+            data_dir: Mutex::new(None),
         }
+    }
+}
+
+impl ServerProcess {
+    /// Remember the ports and data directory of the running sidecar so shutdown
+    /// and drop never read a mutated next-launch `runtime-ports.json`.
+    fn record_active_runtime(&self, ports: &RuntimePorts, data_dir: &Path) {
+        if let Ok(mut guard) = self.active_ports.lock() {
+            *guard = Some(ports.clone());
+        }
+        if let Ok(mut guard) = self.data_dir.lock() {
+            *guard = Some(data_dir.to_path_buf());
+        }
+    }
+
+    /// Return the backend port currently owned or reused by this process.
+    fn active_backend_port(&self) -> Option<u16> {
+        self.active_ports
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|ports| ports.backend_port))
+    }
+
+    /// Return the data directory recorded when this process attached to the sidecar.
+    fn active_data_dir(&self) -> Option<PathBuf> {
+        self.data_dir.lock().ok().and_then(|guard| guard.clone())
     }
 }
 
@@ -343,6 +378,24 @@ pub(crate) fn expected_db_path(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(explicit));
     }
     Ok(crate::storage::data_dir(app)?.join("redux.db"))
+}
+
+/// Resolve the directory containing the sidecar's endpoint files (such as
+/// `preferences-endpoint.json`), which the Go service writes beside the active
+/// SQLite database rather than always inside the default app data directory.
+fn token_dir_for_db(expected_db: &Path, fallback_data_dir: &Path) -> PathBuf {
+    let resolved_db = if expected_db.is_absolute() {
+        expected_db.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(expected_db)
+    } else {
+        expected_db.to_path_buf()
+    };
+    resolved_db
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| fallback_data_dir.to_path_buf())
 }
 
 /// A documentation candidate is usable when it carries the SPA shell.
@@ -474,6 +527,21 @@ fn health_version(health: &serde_json::Value) -> &str {
         .unwrap_or("unknown")
 }
 
+/// Bound AI / Code Cell port reported by a health payload.
+fn health_ai_port(health: &serde_json::Value) -> Option<u16> {
+    health["aiPort"]
+        .as_u64()
+        .and_then(|port| u16::try_from(port).ok())
+}
+
+/// Whether a health payload reports the AI / Code Cell port this host expects.
+fn health_matches_ai_port(health: &serde_json::Value, expected: u16) -> bool {
+    if expected == 0 {
+        return true;
+    }
+    health_ai_port(health) == Some(expected)
+}
+
 /// Bound room port reported by a health payload, preferring the top-level field
 /// and falling back to the nested collaboration object.
 fn health_collab_port(health: &serde_json::Value) -> Option<u16> {
@@ -577,10 +645,35 @@ fn append_log(data_dir: &Path, message: &str) {
     }
 }
 
+/// Read the sidecar's per-process write token and header from
+/// `preferences-endpoint.json` inside `data_dir`.
+fn read_internal_write_token(data_dir: &Path) -> Option<(String, String)> {
+    let raw = std::fs::read_to_string(data_dir.join(PREFERENCES_ENDPOINT_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let token = value["token"].as_str()?.trim();
+    if token.is_empty() || token.contains('\r') || token.contains('\n') {
+        return None;
+    }
+    let header = value["header"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(DEFAULT_INTERNAL_WRITE_TOKEN_HEADER);
+    if header.contains('\r') || header.contains('\n') || header.contains(':') {
+        return None;
+    }
+    Some((header.to_owned(), token.to_owned()))
+}
+
 /// Ask the sidecar to run its graceful shutdown path through the loopback
 /// control route. Returns false when the request was not accepted.
-fn request_shutdown(addr: SocketAddr) -> bool {
-    post_json(addr, "/api/shutdown", &serde_json::json!({}))
+fn request_shutdown(addr: SocketAddr, data_dir: Option<&Path>) -> bool {
+    let auth = data_dir.and_then(read_internal_write_token);
+    let headers: Vec<(&str, &str)> = auth
+        .as_ref()
+        .map(|(header, token)| vec![(header.as_str(), token.as_str())])
+        .unwrap_or_default();
+    post_json_with_headers(addr, "/api/shutdown", &serde_json::json!({}), &headers)
         .is_some_and(|value| value["ok"] == true && value["shuttingDown"] == true)
 }
 
@@ -615,13 +708,13 @@ fn wait_for_child_exit(child: &mut Child, timeout: Duration) -> bool {
 }
 
 /// Request a graceful stop, wait for it, and terminate only after a timeout.
-fn stop_child(addr: SocketAddr, child: &mut Child) {
-    let requested = request_shutdown(addr);
+fn stop_child(addr: SocketAddr, data_dir: Option<&Path>, child: &mut Child) {
+    let requested = request_shutdown(addr, data_dir);
     if wait_for_child_exit(child, SHUTDOWN_TIMEOUT) {
         return;
     }
     if !requested {
-        let _ = request_shutdown(addr);
+        let _ = request_shutdown(addr, data_dir);
         if wait_for_child_exit(child, Duration::from_millis(500)) {
             return;
         }
@@ -632,11 +725,13 @@ fn stop_child(addr: SocketAddr, child: &mut Child) {
 
 /// Reuse a matching sidecar, or stop a stale version so the caller can spawn
 /// the current one. Returns true when the existing process should be reused.
+#[allow(clippy::too_many_arguments)]
 fn reuse_existing_backend(
     health: &serde_json::Value,
     expected_db: &Path,
     expected_version: &str,
     expected_port: u16,
+    expected_ai_port: u16,
     expected_collab_port: u16,
     docs_requested: bool,
     addr: SocketAddr,
@@ -648,9 +743,10 @@ fn reuse_existing_backend(
         ));
     }
     let version_matches = health_matches_version(health, expected_version);
+    let ai_matches = health_matches_ai_port(health, expected_ai_port);
     let collab_matches = health_matches_collab_port(health, expected_collab_port);
     let docs_matches = docs_reuse_matches(health, docs_requested);
-    if version_matches && collab_matches && docs_matches {
+    if version_matches && ai_matches && collab_matches && docs_matches {
         if health_collab_degraded(health) {
             append_log(
                 data_dir,
@@ -660,20 +756,26 @@ fn reuse_existing_backend(
         return Ok(true);
     }
     let actual_version = health_version(health);
+    let actual_ai = health_ai_port(health)
+        .map(|port| port.to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
     let actual_collab = health_collab_port(health)
         .map(|port| port.to_string())
         .unwrap_or_else(|| "unknown".to_owned());
     let reason = if !version_matches {
         format!("version {actual_version:?} does not match app {expected_version:?}")
+    } else if !ai_matches {
+        format!("AI port {actual_ai} does not match app {expected_ai_port}")
     } else if !collab_matches {
         format!("collaboration port {actual_collab} does not match app {expected_collab_port}")
     } else {
         "the running backend does not serve the documentation site".to_owned()
     };
+    let token_dir = token_dir_for_db(expected_db, data_dir);
     append_log(data_dir, &format!("restarting backend: {reason}"));
-    if !request_shutdown(addr) {
+    if !request_shutdown(addr, Some(&token_dir)) {
         return Err(format!(
-            "Backend {actual_version} (collaboration port {actual_collab}) cannot be reused by this app ({expected_version}, collaboration port {expected_collab_port}): {reason}. It did not accept a shutdown request. Close every Redux window and retry."
+            "Backend {actual_version} (AI port {actual_ai}, collaboration port {actual_collab}) cannot be reused by this app ({expected_version}, AI port {expected_ai_port}, collaboration port {expected_collab_port}): {reason}. It did not accept a shutdown request. Close every Redux window and retry."
         ));
     }
     if !wait_for_listener_close(addr, SHUTDOWN_TIMEOUT) {
@@ -726,6 +828,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let data_dir = crate::storage::data_dir(app)?;
     let ports = read_runtime_ports_file(app)?;
     let expected_db = expected_db_path(app)?;
+    let token_dir = token_dir_for_db(&expected_db, &data_dir);
     let expected_version = app.package_info().version.to_string();
     let expected_port = ports.backend_port;
     let expected_ai_port = ports.ai_port;
@@ -739,11 +842,13 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             &expected_db,
             &expected_version,
             expected_port,
+            expected_ai_port,
             expected_collab_port,
             docs_requested,
             addr,
             &data_dir,
         )? {
+            state.record_active_runtime(&ports, &token_dir);
             return Ok(());
         }
     } else if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
@@ -756,11 +861,13 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
                     &expected_db,
                     &expected_version,
                     expected_port,
+                    expected_ai_port,
                     expected_collab_port,
                     docs_requested,
                     addr,
                     &data_dir,
                 )? {
+                    state.record_active_runtime(&ports, &token_dir);
                     return Ok(());
                 }
                 settled = true;
@@ -809,7 +916,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         Ok(readiness) => readiness,
         Err(error) => {
             append_log(&data_dir, &format!("backend startup failed: {error}"));
-            stop_child(addr, &mut child);
+            stop_child(addr, Some(&token_dir), &mut child);
             return Err(error);
         }
     };
@@ -824,7 +931,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         Ok(degraded) => degraded,
         Err(error) => {
             append_log(&data_dir, &format!("backend startup rejected: {error}"));
-            stop_child(addr, &mut child);
+            stop_child(addr, Some(&token_dir), &mut child);
             return Err(error);
         }
     };
@@ -834,6 +941,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
             "backend started with a degraded collaboration listener",
         );
     }
+    state.record_active_runtime(&ports, &token_dir);
     *guard = Some(child);
     Ok(())
 }
@@ -911,11 +1019,23 @@ fn active_instance_count(addr: SocketAddr) -> usize {
         .unwrap_or(0) as usize
 }
 
-/// Send one small JSON request over loopback and decode a 200 response.
-fn post_json(addr: SocketAddr, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
+/// Send one small JSON request over loopback with optional headers and decode a 200 response.
+fn post_json_with_headers(
+    addr: SocketAddr,
+    path: &str,
+    body: &serde_json::Value,
+    extra_headers: &[(&str, &str)],
+) -> Option<serde_json::Value> {
     let payload = body.to_string();
+    let mut header_lines = String::new();
+    for (name, value) in extra_headers {
+        header_lines.push_str(name);
+        header_lines.push_str(": ");
+        header_lines.push_str(value);
+        header_lines.push_str("\r\n");
+    }
     let request = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nx-redux-client: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nx-redux-client: 1\r\n{header_lines}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
     let mut socket = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
@@ -931,12 +1051,24 @@ fn post_json(addr: SocketAddr, path: &str, body: &serde_json::Value) -> Option<s
     serde_json::from_str(body).ok()
 }
 
+/// Send one small JSON request over loopback and decode a 200 response.
+fn post_json(addr: SocketAddr, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
+    post_json_with_headers(addr, path, body, &[])
+}
+
 /// The loading screen awaits this command. Retrying restarts an exited sidecar.
 #[tauri::command]
 pub async fn start_backend(app: AppHandle) -> Result<(), BackendStartupFailure> {
     let result = tauri::async_runtime::spawn_blocking(move || {
         start(&app)?;
-        let port = read_runtime_ports_file(&app)?.backend_port;
+        let port = app
+            .state::<ServerProcess>()
+            .active_backend_port()
+            .unwrap_or_else(|| {
+                read_runtime_ports_file(&app)
+                    .map(|ports| ports.backend_port)
+                    .unwrap_or(DEFAULT_BACKEND_PORT)
+            });
         let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
@@ -972,12 +1104,30 @@ pub async fn start_backend(app: AppHandle) -> Result<(), BackendStartupFailure> 
 /// shutdown request drains the HTTP server, collaboration flush, and SQLite
 /// close before the host falls back to terminating the process.
 pub fn stop(app: &AppHandle) {
-    let port = read_runtime_ports_file(app)
-        .map(|value| value.backend_port)
-        .unwrap_or_else(|_| SERVER_PORT.parse().unwrap());
+    let state = app.try_state::<ServerProcess>();
+    let port = state
+        .as_ref()
+        .and_then(|process| process.active_backend_port())
+        .or_else(|| {
+            read_runtime_ports_file(app)
+                .ok()
+                .map(|value| value.backend_port)
+        })
+        .unwrap_or(DEFAULT_BACKEND_PORT);
+    let data_dir = state
+        .as_ref()
+        .and_then(|process| process.active_data_dir())
+        .or_else(|| {
+            let fallback = crate::storage::data_dir(app).ok();
+            match (expected_db_path(app).ok(), fallback) {
+                (Some(db), Some(dir)) => Some(token_dir_for_db(&db, &dir)),
+                (Some(db), None) => token_dir_for_db(&db, Path::new(".")).into(),
+                (None, dir) => dir,
+            }
+        });
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let mut remaining = None;
-    if let Some(state) = app.try_state::<ServerProcess>() {
+    if let Some(state) = state.as_ref() {
         if let Ok(guard) = state.instance_id.lock() {
             if let Some(id) = guard.as_ref() {
                 remaining = post_json(
@@ -991,7 +1141,7 @@ pub fn stop(app: &AppHandle) {
         }
     }
     let shared = remaining.unwrap_or_else(|| active_instance_count(addr)) > 0;
-    if let Some(state) = app.try_state::<ServerProcess>() {
+    if let Some(state) = state {
         if shared {
             if let Ok(mut keep) = state.keep_alive.lock() {
                 *keep = true;
@@ -1000,7 +1150,7 @@ pub fn stop(app: &AppHandle) {
         }
         if let Ok(mut guard) = state.child.lock() {
             if let Some(mut child) = guard.take() {
-                stop_child(addr, &mut child);
+                stop_child(addr, data_dir.as_deref(), &mut child);
             }
         }
     }
@@ -1011,10 +1161,17 @@ impl Drop for ServerProcess {
         if self.keep_alive.get_mut().map(|keep| *keep).unwrap_or(false) {
             return;
         }
-        let addr: SocketAddr = format!("127.0.0.1:{SERVER_PORT}").parse().unwrap();
+        let port = self
+            .active_ports
+            .get_mut()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|ports| ports.backend_port))
+            .unwrap_or(DEFAULT_BACKEND_PORT);
+        let data_dir = self.data_dir.get_mut().ok().and_then(|guard| guard.clone());
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
         if let Ok(guard) = self.child.get_mut() {
             if let Some(mut child) = guard.take() {
-                stop_child(addr, &mut child);
+                stop_child(addr, data_dir.as_deref(), &mut child);
             }
         }
     }
@@ -1264,7 +1421,7 @@ mod tests {
             .any(|pair| pair[0] == "--docs-dir" && pair[1] == "bundle/docs-site-dist"));
         assert!(args
             .windows(2)
-            .any(|pair| pair[0] == "--port" && pair[1] == SERVER_PORT));
+            .any(|pair| pair[0] == "--port" && pair[1] == ports.backend_port.to_string()));
         assert!(args.windows(2).any(|pair| {
             pair[0] == "--collab-port" && pair[1] == ports.collab_port.to_string()
         }));
@@ -1285,5 +1442,215 @@ mod tests {
         assert!(!docs_reuse_matches(&disabled, true));
         assert!(docs_reuse_matches(&missing, false));
         assert!(docs_reuse_matches(&available, false));
+    }
+
+    #[test]
+    fn health_ai_port_requires_the_expected_binding() {
+        let matching = serde_json::json!({ "aiPort": 47822 });
+        let mismatched = serde_json::json!({ "aiPort": 47825 });
+        let zero = serde_json::json!({ "aiPort": 0 });
+        let missing = serde_json::json!({});
+
+        assert_eq!(health_ai_port(&matching), Some(47822));
+        assert_eq!(health_ai_port(&missing), None);
+        assert!(health_matches_ai_port(&matching, 47822));
+        assert!(!health_matches_ai_port(&mismatched, 47822));
+        assert!(!health_matches_ai_port(&zero, 47822));
+        assert!(!health_matches_ai_port(&missing, 47822));
+        assert!(health_matches_ai_port(&missing, 0));
+    }
+
+    #[test]
+    fn read_internal_write_token_reads_header_and_defaults() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"secret-token","header":"X-Custom-Token"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_internal_write_token(temp.path()),
+            Some(("X-Custom-Token".to_owned(), "secret-token".to_owned()))
+        );
+
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"  default-header-token  ","header":""}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_internal_write_token(temp.path()),
+            Some((
+                DEFAULT_INTERNAL_WRITE_TOKEN_HEADER.to_owned(),
+                "default-header-token".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn read_internal_write_token_rejects_malformed_or_unsafe_files() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(read_internal_write_token(temp.path()), None);
+
+        std::fs::write(temp.path().join(PREFERENCES_ENDPOINT_FILE), "not json").unwrap();
+        assert_eq!(read_internal_write_token(temp.path()), None);
+
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"   "}"#,
+        )
+        .unwrap();
+        assert_eq!(read_internal_write_token(temp.path()), None);
+
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"bad\r\ntoken"}"#,
+        )
+        .unwrap();
+        assert_eq!(read_internal_write_token(temp.path()), None);
+
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"ok","header":"Bad:Header"}"#,
+        )
+        .unwrap();
+        assert_eq!(read_internal_write_token(temp.path()), None);
+    }
+
+    #[test]
+    fn server_process_records_active_runtime_ports_and_data_dir() {
+        let process = ServerProcess::default();
+        assert_eq!(process.active_backend_port(), None);
+        assert_eq!(process.active_data_dir(), None);
+
+        let ports = RuntimePorts {
+            frontend_port: 4180,
+            backend_port: 48821,
+            ai_port: 48822,
+            collab_port: 48830,
+        };
+        let dir = PathBuf::from("custom-data-dir");
+        process.record_active_runtime(&ports, &dir);
+        assert_eq!(process.active_backend_port(), Some(48821));
+        assert_eq!(process.active_data_dir(), Some(dir));
+    }
+
+    #[test]
+    fn request_shutdown_sends_internal_write_token_header() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"shutdown-secret","header":"X-Redux-Preference-Token"}"#,
+        )
+        .unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let read = stream.read(&mut buf).unwrap();
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            let body = r#"{"ok":true,"shuttingDown":true}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            request
+        });
+
+        assert!(request_shutdown(addr, Some(temp.path())));
+        let captured = handle.join().unwrap();
+        assert!(captured.starts_with("POST /api/shutdown HTTP/1.1\r\n"));
+        assert!(captured.contains("X-Redux-Preference-Token: shutdown-secret\r\n"));
+    }
+
+    #[test]
+    fn token_dir_for_db_prefers_external_db_parent_over_data_dir() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("app-data");
+        let external_dir = temp.path().join("external-profile");
+        let external_db = external_dir.join("custom.db");
+
+        assert_eq!(token_dir_for_db(&external_db, &data_dir), external_dir);
+        assert_eq!(
+            token_dir_for_db(&data_dir.join("redux.db"), &data_dir),
+            data_dir
+        );
+    }
+
+    #[test]
+    fn reuse_existing_backend_reads_shutdown_token_beside_external_db() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("app-data");
+        let external_dir = temp.path().join("external-db");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&external_dir).unwrap();
+        let expected_db = external_dir.join("redux.db");
+        std::fs::write(&expected_db, b"").unwrap();
+
+        // Put a stale/wrong token in data_dir and the real token beside expected_db.
+        std::fs::write(
+            data_dir.join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"wrong-data-dir-token","header":"X-Redux-Preference-Token"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            external_dir.join(PREFERENCES_ENDPOINT_FILE),
+            r#"{"version":1,"token":"external-db-secret","header":"X-Redux-Preference-Token"}"#,
+        )
+        .unwrap();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let read = stream.read(&mut buf).unwrap();
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            let authorized = request.contains("X-Redux-Preference-Token: external-db-secret\r\n");
+            let (status, body) = if authorized {
+                ("200 OK", r#"{"ok":true,"shuttingDown":true}"#)
+            } else {
+                (
+                    "401 Unauthorized",
+                    r#"{"error":{"code":"token_required","message":"token required"}}"#,
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            // Drop the listener immediately so wait_for_listener_close succeeds.
+            drop(stream);
+            drop(listener);
+            request
+        });
+
+        let stale_health = serde_json::json!({
+            "db": expected_db.to_string_lossy(),
+            "version": "1.0.0-old",
+            "aiPort": 47822,
+            "collabPort": 47830,
+            "collab": { "enabled": true, "ok": true, "port": 47830 },
+            "docs": true,
+        });
+
+        let reused = reuse_existing_backend(
+            &stale_health,
+            &expected_db,
+            "1.0.0-new",
+            addr.port(),
+            47822,
+            47830,
+            false,
+            addr,
+            &data_dir,
+        )
+        .expect("stale sidecar with external DB should accept authenticated shutdown");
+        assert!(!reused);
+        let captured = handle.join().unwrap();
+        assert!(captured.contains("X-Redux-Preference-Token: external-db-secret\r\n"));
     }
 }

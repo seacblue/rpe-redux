@@ -58,6 +58,17 @@ test("exactly one of seconds and beat is required", () => {
   assert.throws(() => normalizePreviewFrameRequest({ seconds: 1, beat: 2 }), /exactly one/);
 });
 
+test("full-HD 1920x1080 frames are accepted while larger areas are rejected", () => {
+  const fullHd = normalizePreviewFrameRequest({ seconds: 1, width: 1920, height: 1080 });
+  assert.equal(fullHd.width, 1920);
+  assert.equal(fullHd.height, 1080);
+
+  assert.throws(
+    () => normalizePreviewFrameRequest({ seconds: 1, width: 1920, height: 1200 }),
+    /area/,
+  );
+});
+
 test("unsupported geometry and formats are rejected", () => {
   assert.throws(() => normalizePreviewFrameRequest({ seconds: 1, width: 15, height: 15 }), /width/);
   assert.throws(
@@ -65,7 +76,7 @@ test("unsupported geometry and formats are rejected", () => {
     /format/,
   );
   assert.throws(
-    () => normalizePreviewFrameRequest({ seconds: 1, width: 1920, height: 1080 }),
+    () => normalizePreviewFrameRequest({ seconds: 1, width: 1920, height: 1200 }),
     /area/,
   );
 });

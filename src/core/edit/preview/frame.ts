@@ -19,8 +19,8 @@ export type PreviewFrameFormat = "png" | "jpeg" | "webp";
 /** The largest accepted output edge, in pixels. */
 export const PREVIEW_FRAME_MAX_EDGE = 1920;
 
-/** The largest accepted output area, in pixels. */
-export const PREVIEW_FRAME_MAX_PIXELS = 1_000_000;
+/** The largest accepted output area, in pixels (covers 1920x1080). */
+export const PREVIEW_FRAME_MAX_PIXELS = 2_100_000;
 
 /** Default output geometry when the caller names neither edge. */
 const DEFAULT_WIDTH = 960;

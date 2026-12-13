@@ -28,6 +28,7 @@ export type CodeCellErrorCode =
   | "busy"
   | "stale_read"
   | "invalid_request"
+  | "too_large"
   | "timeout"
   | "cancelled"
   | "syntax"

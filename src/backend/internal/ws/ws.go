@@ -15,9 +15,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// BridgeSubprotocol is the negotiated WebSocket subprotocol for the editor bridge.
+const BridgeSubprotocol = "redux-bridge.v1"
 
 // Message limits, handshake constant, and frame opcodes for the room socket.
 const (
@@ -51,11 +56,13 @@ type frame struct {
 
 // Conn is one upgraded connection with a bounded outgoing queue.
 type Conn struct {
-	conn      net.Conn
-	reader    *bufio.Reader
-	out       chan frame
-	done      chan struct{}
-	closeOnce sync.Once
+	conn          net.Conn
+	reader        *bufio.Reader
+	out           chan frame
+	done          chan struct{}
+	closeOnce     sync.Once
+	readTimeout   atomic.Int64
+	deadlineArmed atomic.Bool
 }
 
 // newConn wraps an upgraded connection, starts its writer, and returns it.
@@ -66,8 +73,22 @@ func newConn(conn net.Conn, reader *bufio.Reader) *Conn {
 		out:    make(chan frame, queueSize),
 		done:   make(chan struct{}),
 	}
+	socket.readTimeout.Store(int64(readTimeout))
 	go socket.writeLoop()
 	return socket
+}
+
+// negotiatedSubprotocol selects the safe bridge subprotocol when the client
+// offers it. Auth-bearing subprotocol tokens are never echoed back.
+func negotiatedSubprotocol(r *http.Request) string {
+	for _, header := range r.Header.Values("Sec-WebSocket-Protocol") {
+		for _, candidate := range strings.Split(header, ",") {
+			if strings.TrimSpace(candidate) == BridgeSubprotocol {
+				return BridgeSubprotocol
+			}
+		}
+	}
+	return ""
 }
 
 // Upgrade performs the HTTP upgrade and returns the framed connection.
@@ -88,13 +109,19 @@ func Upgrade(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 	}
 	sum := sha1.Sum([]byte(key + wsGUID))
 	accept := base64.StdEncoding.EncodeToString(sum[:])
+	protocolHeader := ""
+	if proto := negotiatedSubprotocol(r); proto != "" {
+		protocolHeader = "Sec-WebSocket-Protocol: " + proto + "\r\n"
+	}
 	if _, err := fmt.Fprintf(
 		buffered,
 		"HTTP/1.1 101 Switching Protocols\r\n"+
 			"Upgrade: websocket\r\n"+
 			"Connection: Upgrade\r\n"+
-			"Sec-WebSocket-Accept: %s\r\n\r\n",
+			"Sec-WebSocket-Accept: %s\r\n"+
+			"%s\r\n",
 		accept,
+		protocolHeader,
 	); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -154,6 +181,7 @@ func (w *Conn) readFrame() (bool, byte, []byte, error) {
 	for index := range payload {
 		payload[index] ^= mask[index%4]
 	}
+	w.refreshReadDeadline()
 	return fin, opcode, payload, nil
 }
 
@@ -185,19 +213,23 @@ func (w *Conn) ReadFrameMessage() (byte, []byte, error) {
 			_ = w.writeControl(opcodeClose, payload)
 			return 0, nil, ErrClosed
 		case opcodePing:
+			w.refreshReadDeadline()
 			if err := w.writeControl(opcodePong, payload); err != nil {
 				return 0, nil, err
 			}
 			continue
 		case opcodePong:
+			w.refreshReadDeadline()
 			continue
 		case opcodeText, opcodeBinary:
+			w.refreshReadDeadline()
 			if messageOpcode != 0 {
 				return 0, nil, errors.New("interleaved websocket frames")
 			}
 			messageOpcode = opcode
 			fragments = append(fragments, payload...)
 		case opcodeContinue:
+			w.refreshReadDeadline()
 			if messageOpcode == 0 {
 				return 0, nil, errors.New("unexpected websocket continuation")
 			}
@@ -323,6 +355,11 @@ func (w *Conn) enqueueWait(opcode byte, payload []byte) error {
 	}
 }
 
+// WritePing queues an RFC 6455 ping control frame.
+func (w *Conn) WritePing(payload []byte) error {
+	return w.writeControl(opcodePing, payload)
+}
+
 // writeControl queues a control frame, truncating its payload to 125 bytes.
 func (w *Conn) writeControl(opcode byte, payload []byte) error {
 	if len(payload) > 125 {
@@ -331,10 +368,45 @@ func (w *Conn) writeControl(opcode byte, payload []byte) error {
 	return w.enqueue(opcode, payload)
 }
 
+// SetReadTimeout configures the per-frame read deadline for this connection.
+// A positive duration arms the read deadline immediately and refreshes it after
+// every inbound ping, pong, or data frame. A non-positive duration disables
+// automatic read deadlines.
+func (w *Conn) SetReadTimeout(d time.Duration) {
+	if d <= 0 {
+		w.readTimeout.Store(0)
+		w.deadlineArmed.Store(false)
+		_ = w.conn.SetReadDeadline(time.Time{})
+		return
+	}
+	w.readTimeout.Store(int64(d))
+	w.ArmReadDeadline()
+}
+
 // ArmReadDeadline bounds one inbound message so a half-open peer becomes
 // offline instead of occupying a slot forever.
 func (w *Conn) ArmReadDeadline() {
-	_ = w.conn.SetReadDeadline(time.Now().Add(readTimeout))
+	timeout := time.Duration(w.readTimeout.Load())
+	if timeout <= 0 {
+		w.deadlineArmed.Store(false)
+		_ = w.conn.SetReadDeadline(time.Time{})
+		return
+	}
+	w.deadlineArmed.Store(true)
+	_ = w.conn.SetReadDeadline(time.Now().Add(timeout))
+}
+
+// refreshReadDeadline extends an active read deadline after receiving a valid
+// frame so RFC 6455 pings and pongs keep an idle connection alive.
+func (w *Conn) refreshReadDeadline() {
+	if !w.deadlineArmed.Load() {
+		return
+	}
+	timeout := time.Duration(w.readTimeout.Load())
+	if timeout <= 0 {
+		return
+	}
+	_ = w.conn.SetReadDeadline(time.Now().Add(timeout))
 }
 
 // CloseAfterFlush queues a close frame behind every message already accepted

@@ -25,6 +25,7 @@ func snapshotHTTPChange(
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)

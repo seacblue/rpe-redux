@@ -57,14 +57,37 @@ test(
       const endpointFile = JSON.parse(readFileSync(endpointBody.path, "utf8"));
       assert.equal(typeof endpointFile.token, "string");
 
+      const status = await fetch(`http://127.0.0.1:${ready.aiPort}/api/cell/status`);
+      assert.equal(status.status, 200);
+      const statusBody = await status.json();
+      assert.equal(statusBody.ok, true);
+      assert.equal(statusBody.aiPort, ready.aiPort);
+      assert.equal(statusBody.connected, false);
+
       const guide = await fetch(`http://127.0.0.1:${ready.aiPort}/api/cell/guide`);
       assert.equal(guide.status, 503);
 
+      // Query-string tokens must be rejected in favor of header/subprotocol auth.
       await assert.rejects(
         new Promise((resolve, reject) => {
           const socket = new WebSocket(
-            `ws://127.0.0.1:${ready.aiPort}/api/cell/bridge?token=wrong`,
+            `ws://127.0.0.1:${ready.aiPort}/api/cell/bridge?token=${endpointFile.token}`,
           );
+          socket.addEventListener("open", () => resolve(socket), { once: true });
+          socket.addEventListener("error", () => reject(new Error("bridge rejected")), {
+            once: true,
+          });
+        }),
+        /bridge rejected/,
+      );
+
+      // Wrong subprotocol token must also be rejected.
+      await assert.rejects(
+        new Promise((resolve, reject) => {
+          const socket = new WebSocket(`ws://127.0.0.1:${ready.aiPort}/api/cell/bridge`, [
+            "redux-bridge.v1",
+            "redux-auth.wrong",
+          ]);
           socket.addEventListener("open", () => resolve(socket), { once: true });
           socket.addEventListener("error", () => reject(new Error("bridge rejected")), {
             once: true,
