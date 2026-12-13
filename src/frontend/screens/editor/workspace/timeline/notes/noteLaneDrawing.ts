@@ -140,14 +140,16 @@ function drawNoteLanesInto(
     };
     const panelLeft = panel * panelStride - panelOffset;
     const panelRight = panelLeft + panelWidth;
-    const guides: Array<{ lane: number; horizontal: number }> = [];
+    const guides: Array<{ horizontal: number; center: boolean }> = [];
     for (let index = firstGrid; index <= lastGrid; index++) {
       const lane = (index + grid.first) * grid.spacing;
       const horizontal = horizontalForLane(lane);
       if (horizontal <= panelLeft || horizontal >= panelRight) {
         continue;
       }
-      guides.push({ lane, horizontal });
+      // The lattice is centred on x = 0, so the centre guide is styled from its
+      // own lane instead of being added as a separate reference line.
+      guides.push({ horizontal, center: Math.abs(lane) < 1e-7 });
     }
     const panelPointer =
       mergedNotes || hover?.lineIndex === lineIndex ? (hover?.pointer ?? null) : null;
@@ -158,8 +160,7 @@ function drawNoteLanesInto(
             panelPointer.x,
           )
         : null;
-    for (const { lane, horizontal } of guides) {
-      const center = Math.abs(lane) < 1e-7;
+    for (const { horizontal, center } of guides) {
       const baseColor = center
         ? receiver.appearance.verticalGridCenterColor
         : receiver.appearance.verticalGridColor;

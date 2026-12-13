@@ -8,7 +8,6 @@
  */
 import type { TimelineGridReceiver } from "./timelineReceiver.ts";
 import type { TimelineArea } from "../../../../../../core/edit/timeline/types.ts";
-import { verticalGrid } from "../../../../../../core/global/chart/editing/editGrid.ts";
 import { readCanvasPalette } from "../../../canvas/palette.ts";
 import { canvasFont } from "../../../canvas/text.ts";
 import type { TimelineAppearance } from "./timelineAppearance.ts";
@@ -352,16 +351,6 @@ export function strokeVerticalGrid(
   context.moveTo(horizontal, 0);
   context.lineTo(horizontal, height);
   context.stroke();
-}
-
-/** Snap a chart x position to the nearest lane. */
-export function nearestVerticalPosition(value: number, count: number): number {
-  const grid = verticalGrid(count);
-  const index = Math.min(
-    grid.lineCount - 1,
-    Math.max(0, Math.round(value / grid.spacing - grid.first)),
-  );
-  return (index + grid.first) * grid.spacing;
 }
 
 /** Keep the configured thickness in CSS pixels even in narrow timeline panels. */
