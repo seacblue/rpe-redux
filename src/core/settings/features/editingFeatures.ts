@@ -13,12 +13,38 @@ import { declarePersistedValue, settingsRegistry } from "../settings.ts";
 import { values } from "../../state/values.ts";
 import { workspaceShaderPasses } from "../../global/chart/shader/workspacePasses.ts";
 import type { SettingDefinition, SettingsNavigation } from "../types.ts";
+import { CODE_EXECUTION_KEY } from "../../codecell/enabled.ts";
 import {
   EDITING_FEATURE_AI_KEYS,
   EDITING_FEATURE_KEYS,
   EDITING_FEATURES,
+  type EditingFeature,
 } from "../editingFeatureKeys.ts";
 import { installEditingAiAccess } from "../editingAiAccess.ts";
+import type { MessageKey } from "../../../i18n/index.ts";
+
+/** Build one optional editing-feature toggle paired with its AI-permission value. */
+function editingFeatureToggle(
+  feature: EditingFeature,
+  group: MessageKey,
+  label: MessageKey,
+  description?: MessageKey,
+): SettingDefinition {
+  return {
+    key: EDITING_FEATURE_KEYS[feature],
+    navigation: "editor.features",
+    group,
+    label,
+    ...(description ? { description } : {}),
+    control: "toggle",
+    default: true,
+    pairedReset: {
+      key: EDITING_FEATURE_AI_KEYS[feature],
+      default: true,
+      activeWhen: { key: CODE_EXECUTION_KEY, equals: true },
+    },
+  };
+}
 
 const EditingFeaturesNavigation: SettingsNavigation = {
   key: "editor.features",
@@ -51,144 +77,93 @@ const EditingFeaturesSchema: SettingDefinition[] = [
       },
     ],
   },
-  {
-    key: EDITING_FEATURE_KEYS.noteSpeed,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-speed-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteYOffset,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-y-offset-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteVisibleTime,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-visible-time-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.fakeNotes,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-fake-notes-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteSize,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-size-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteAlpha,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-alpha-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteColor,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-color-enabled.label",
-    description: "settings.field.editing-note-color-enabled.description",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.noteHitSound,
-    navigation: "editor.features",
-    group: "settings.group.editingNoteFeatures",
-    label: "settings.field.editing-note-hitsound-enabled.label",
-    description: "settings.field.editing-note-hitsound-enabled.description",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.eventLayers,
-    navigation: "editor.features",
-    group: "settings.group.editingEventFeatures",
-    label: "settings.field.editing-event-layers-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.extendedEvents,
-    navigation: "editor.features",
-    group: "settings.group.editingEventFeatures",
-    label: "settings.field.editing-extended-events-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.linkgroup,
-    navigation: "editor.features",
-    group: "settings.group.editingEventFeatures",
-    label: "settings.field.editing-linkgroup-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.easingRange,
-    navigation: "editor.features",
-    group: "settings.group.editingEventFeatures",
-    label: "settings.field.editing-easing-range-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.bezier,
-    navigation: "editor.features",
-    group: "settings.group.editingEventFeatures",
-    label: "settings.field.editing-bezier-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.lineExtended,
-    navigation: "editor.features",
-    group: "settings.group.editingLineFeatures",
-    label: "settings.field.editing-line-extended-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.parentLines,
-    navigation: "editor.features",
-    group: "settings.group.editingLineFeatures",
-    label: "settings.field.editing-parent-lines-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.lineBpmFactor,
-    navigation: "editor.features",
-    group: "settings.group.editingLineFeatures",
-    label: "settings.field.editing-line-bpmfactor-enabled.label",
-    control: "toggle",
-    default: true,
-  },
-  {
-    key: EDITING_FEATURE_KEYS.lineAnchor,
-    navigation: "editor.features",
-    group: "settings.group.editingLineFeatures",
-    label: "settings.field.editing-line-anchor-enabled.label",
-    control: "toggle",
-    default: true,
-  },
+  editingFeatureToggle(
+    "noteSpeed",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-speed-enabled.label",
+  ),
+  editingFeatureToggle(
+    "noteYOffset",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-y-offset-enabled.label",
+  ),
+  editingFeatureToggle(
+    "noteVisibleTime",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-visible-time-enabled.label",
+  ),
+  editingFeatureToggle(
+    "fakeNotes",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-fake-notes-enabled.label",
+  ),
+  editingFeatureToggle(
+    "noteSize",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-size-enabled.label",
+  ),
+  editingFeatureToggle(
+    "noteAlpha",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-alpha-enabled.label",
+  ),
+  editingFeatureToggle(
+    "noteColor",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-color-enabled.label",
+    "settings.field.editing-note-color-enabled.description",
+  ),
+  editingFeatureToggle(
+    "noteHitSound",
+    "settings.group.editingNoteFeatures",
+    "settings.field.editing-note-hitsound-enabled.label",
+    "settings.field.editing-note-hitsound-enabled.description",
+  ),
+  editingFeatureToggle(
+    "eventLayers",
+    "settings.group.editingEventFeatures",
+    "settings.field.editing-event-layers-enabled.label",
+  ),
+  editingFeatureToggle(
+    "extendedEvents",
+    "settings.group.editingEventFeatures",
+    "settings.field.editing-extended-events-enabled.label",
+  ),
+  editingFeatureToggle(
+    "linkgroup",
+    "settings.group.editingEventFeatures",
+    "settings.field.editing-linkgroup-enabled.label",
+  ),
+  editingFeatureToggle(
+    "easingRange",
+    "settings.group.editingEventFeatures",
+    "settings.field.editing-easing-range-enabled.label",
+  ),
+  editingFeatureToggle(
+    "bezier",
+    "settings.group.editingEventFeatures",
+    "settings.field.editing-bezier-enabled.label",
+  ),
+  editingFeatureToggle(
+    "lineExtended",
+    "settings.group.editingLineFeatures",
+    "settings.field.editing-line-extended-enabled.label",
+  ),
+  editingFeatureToggle(
+    "parentLines",
+    "settings.group.editingLineFeatures",
+    "settings.field.editing-parent-lines-enabled.label",
+  ),
+  editingFeatureToggle(
+    "lineBpmFactor",
+    "settings.group.editingLineFeatures",
+    "settings.field.editing-line-bpmfactor-enabled.label",
+  ),
+  editingFeatureToggle(
+    "lineAnchor",
+    "settings.group.editingLineFeatures",
+    "settings.field.editing-line-anchor-enabled.label",
+  ),
 ];
 
 settingsRegistry.registerNavigation(EditingFeaturesNavigation);

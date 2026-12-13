@@ -1,15 +1,57 @@
 /*
- * The AI activity pane lists the bridge requests an AI client sent and the
- * responses it received. The inspector frame, status bar, and meta row are
- * shared; this sheet owns the row disclosure and the request/response code
- * blocks.
+ * The AI activity pane lists bridge and direct runtime requests with live
+ * emergency stop, filters, streaming logs, readable transaction diffs, asset
+ * changes, per-entry rollback actions, and collapsible raw JSON payloads.
  */
 
 .redux-ai-activity-panel {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
+  gap: var(--space-2);
   min-height: 0;
+}
+
+.redux-ai-activity-running {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--danger) 48%, var(--edge-emphasis));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface-muted));
+}
+
+.redux-ai-activity-running-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.redux-ai-activity-running-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 999px;
+  background: var(--danger);
+}
+
+.redux-ai-activity-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.redux-ai-activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .redux-ai-activity-clear {
@@ -33,15 +75,25 @@
   padding: var(--space-2);
 }
 
-.redux-ai-activity-disabled p {
+.redux-ai-activity-disabled p,
+.redux-ai-activity-filter-empty {
   .meta-text();
   line-height: var(--line-body);
   margin: 0;
 }
 
+.redux-ai-activity-discarded {
+  .meta-text();
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--warning) 36%, var(--edge-divider));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+
 .redux-ai-activity-list {
   display: grid;
-  gap: var(--space-1-5);
+  gap: var(--space-2);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -51,53 +103,25 @@
   min-width: 0;
 }
 
-// The shared inspector sheet paints every `details` element as a raised card.
-// A log row is quieter: its border carries the row and its open state reveals
-// the body without changing the outer rhythm.
-.inspector .redux-ai-activity-entry {
-  background: transparent;
+.redux-ai-activity-card {
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
+  background: var(--surface-muted);
   overflow: hidden;
 }
 
-.inspector .redux-ai-activity-entry[open] {
-  background: var(--surface-muted);
-  border-color: var(--edge-emphasis);
-}
-
-.inspector .redux-ai-activity-summary {
+.redux-ai-activity-header {
+  display: flex;
   align-items: center;
-  background: transparent;
-  cursor: pointer;
-  display: grid;
+  flex-wrap: wrap;
   gap: var(--space-1-5);
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  list-style: none;
   padding: var(--space-1-5) var(--space-2);
-}
-
-.inspector .redux-ai-activity-summary::-webkit-details-marker {
-  display: none;
-}
-
-.inspector .redux-ai-activity-summary:hover {
-  background: var(--surface-hover);
-}
-
-.redux-ai-activity-chevron {
-  --icon-color: var(--foreground-muted);
-  color: var(--foreground-muted);
-  transition: transform var(--design-dur-tint) ease;
-}
-
-.redux-ai-activity-entry[open] .redux-ai-activity-chevron {
-  transform: rotate(90deg);
 }
 
 .redux-ai-activity-status {
   background: var(--foreground-muted);
   border-radius: 50%;
+  flex: none;
   height: var(--space-1-5);
   width: var(--space-1-5);
 }
@@ -117,15 +141,287 @@
 .redux-ai-activity-method {
   font-family: var(--font-mono);
   font-size: var(--type-caption);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.redux-ai-activity-profile,
+.redux-ai-activity-outcome,
+.redux-ai-activity-badge,
+.redux-ai-activity-tx-status {
+  padding: 1px var(--space-1-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  line-height: var(--line-label);
+  white-space: nowrap;
+}
+
+.redux-ai-activity-profile[data-profile="write"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--edge-divider));
+  color: var(--foreground);
+}
+
+.redux-ai-activity-outcome[data-outcome="rejected"],
+.redux-ai-activity-tx-status[data-status="rejected"],
+.redux-ai-activity-tx-status[data-status="conflict"],
+.redux-ai-activity-tx-status[data-status="unavailable"] {
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--edge-divider));
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.redux-ai-activity-tx-status[data-status="committed"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--edge-divider));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
 .redux-ai-activity-meta {
   .meta-text();
+  margin-left: auto;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.redux-ai-activity-summary-body {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
+  border-top: 1px solid var(--edge-divider);
+}
+
+.redux-ai-activity-log-list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 140px;
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-activity-log-line {
+  display: flex;
+  gap: var(--space-1-5);
+  overflow-wrap: anywhere;
+}
+
+.redux-ai-activity-log-line[data-level="warn"] {
+  color: var(--warning);
+}
+
+.redux-ai-activity-log-line[data-level="error"] {
+  color: var(--danger);
+}
+
+.redux-ai-activity-log-level {
+  flex: none;
+  color: var(--foreground-muted);
+  text-transform: uppercase;
+}
+
+.redux-ai-activity-tx-list,
+.redux-ai-activity-asset-list,
+.redux-ai-activity-issue-list,
+.redux-ai-activity-change-list {
+  display: grid;
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.redux-ai-activity-tx {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.redux-ai-activity-tx-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.redux-ai-activity-tx-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  font-size: var(--type-caption);
+}
+
+.redux-ai-activity-tx-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-ai-activity-diff {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-ai-activity-diff-chips,
+.redux-ai-activity-diff-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.redux-ai-activity-chip {
+  padding: 1px var(--space-1-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-ai-activity-diff-meta {
+  .meta-text();
+  font-size: var(--type-micro);
+}
+
+.redux-ai-activity-change-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-activity-change-action {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.redux-ai-activity-change-fields {
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.redux-ai-activity-change-more {
+  color: var(--foreground-muted);
+}
+
+.redux-ai-activity-issues {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1-5);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--edge-divider));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.redux-ai-activity-issue-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--foreground);
+  font-size: var(--type-micro);
+  overflow-wrap: anywhere;
+}
+
+.redux-ai-activity-issue-list code {
+  color: var(--danger);
+  font-family: var(--font-mono);
+}
+
+.redux-ai-activity-issue-path {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+}
+
+.redux-ai-activity-tx-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.redux-ai-activity-asset {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-1-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-activity-asset[data-asset-ok="false"] {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--edge-divider));
+}
+
+.redux-ai-activity-asset-name {
+  font-family: var(--font-mono);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.redux-ai-activity-asset-status {
+  margin-left: auto;
+  color: var(--foreground-muted);
+}
+
+.redux-ai-activity-asset[data-asset-ok="false"] .redux-ai-activity-asset-status {
+  color: var(--danger);
+}
+
+.inspector .redux-ai-activity-raw {
+  border-top: 1px solid var(--edge-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+.inspector .redux-ai-activity-raw-summary {
+  align-items: center;
+  background: transparent;
+  color: var(--foreground-muted);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-1-5);
+  font-size: var(--type-micro);
+  list-style: none;
+  padding: var(--space-1-5) var(--space-2);
+}
+
+.inspector .redux-ai-activity-raw-summary::-webkit-details-marker {
+  display: none;
+}
+
+.inspector .redux-ai-activity-raw-summary:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-ai-activity-chevron {
+  --icon-color: var(--foreground-muted);
+  color: var(--foreground-muted);
+  transition: transform var(--design-dur-tint) ease;
+}
+
+.redux-ai-activity-raw[open] .redux-ai-activity-chevron {
+  transform: rotate(90deg);
 }
 
 .redux-ai-activity-detail {
@@ -139,6 +435,7 @@
   display: grid;
   gap: var(--space-1-5);
   min-width: 0;
+  padding-top: var(--space-1-5);
 }
 
 .redux-ai-activity-section-heading {
@@ -177,8 +474,6 @@
   white-space: pre-wrap;
 }
 
-// Cell source keeps its authored line breaks; the request JSON above may wrap
-// because escaped newlines make its strings one long run.
 .redux-ai-activity-source {
   overflow-wrap: normal;
   white-space: pre;

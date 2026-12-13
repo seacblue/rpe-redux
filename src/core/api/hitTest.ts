@@ -61,11 +61,6 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     includes === undefined ||
     (Array.isArray(includes) &&
       includes.every((kind) => kind === "note" || kind === "judgeLine" || kind === "event"));
-  const includedKinds = Array.isArray(includes)
-    ? includes
-    : includes === undefined
-      ? ["note", "judgeLine", "event"]
-      : [];
   const validIndex = (value: number | undefined): boolean =>
     value === undefined || (Number.isSafeInteger(value) && value >= 0);
   const validLimit =
@@ -75,7 +70,6 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     (Array.isArray(request.eventTypes) &&
       request.eventTypes.length > 0 &&
       request.eventTypes.every((type) => type === "noiseActiveEvents" || isEventTrack(type)));
-  const requiresEventLayer = includedKinds.includes("event");
   return Boolean(
     request &&
     (request.surface === "preview" || request.surface === "timeline") &&
@@ -88,10 +82,8 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     validLimit &&
     validEventTypes &&
     (request.coordinateSpace === undefined || request.coordinateSpace === "chart-time") &&
-    (!requiresEventLayer || request.eventLayer !== undefined) &&
     (request.surface !== "timeline" ||
       ((request.lineIndex !== undefined || request.lineId !== undefined) &&
-        request.eventLayer !== undefined &&
         request.coordinateSpace === "chart-time")),
   );
 }

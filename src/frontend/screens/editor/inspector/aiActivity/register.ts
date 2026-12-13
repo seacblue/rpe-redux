@@ -28,7 +28,7 @@ const disposePanel = registerInspectorPanel({
   label: "editorPanels.aiActivity.title",
   icon: "bot",
   tutorial: INSPECTOR_TUTORIALS["code-cell"],
-  editsChart: true,
+  editsChart: false,
 });
 const disposeTool = registerInspectorTool({
   panelId: "code-cell",

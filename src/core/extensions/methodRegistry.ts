@@ -135,6 +135,7 @@ const HANDLE_METHODS = {
     ["range", "chart.read", "read", false],
     ["read", "chart.read", "read", false],
     ["readAll", "chart.read", "read", false],
+    ["lineSummaries", "chart.read", "read", false],
     ["resources", "chart.read", "read", false],
     ["lines", "chart.read", "read", false],
     ["lineGroups", "chart.read", "read", false],
@@ -156,6 +157,7 @@ const HANDLE_METHODS = {
     ["history", "chart.write", "read", false],
     ["undo", "chart.write", "write", true],
     ["redo", "chart.write", "write", true],
+    ["undoSelf", "chart.write", "write", true],
   ],
   selection: [
     ["availability", "selection.read", "read", false],
@@ -405,6 +407,42 @@ export const EXTENSION_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
   ...CONTEXT_ENTRIES,
 ]);
 
+/**
+ * Extra host-inspection entries reachable only from CodeCell runs.
+ *
+ * These stay outside `EXTENSION_METHODS` and `lookupMethod` so installed
+ * Extension packages keep their narrower surface, while CodeCell mode resolves
+ * them through `lookupCellMethod` without bypassing registration checks.
+ */
+const CODE_CELL_EXTRA_SEEDS: readonly (readonly [
+  handle: string,
+  method: string,
+  capability: ExtensionCapability,
+  risk: ExtensionMethodRisk,
+  writesHostState: boolean,
+])[] = [
+  ["", "capabilities", "document.read", "read", false],
+  ["chart", "snapshot", "chart.read", "read", false],
+  ["chart", "metadata", "chart.read", "read", false],
+  ["preview", "frame", "preview.read", "read", false],
+  ["preview", "frameData", "preview.read", "read", false],
+  ["hitTest", "geometry", "preview.read", "read", false],
+];
+
+/** CodeCell-only method registrations that supplement `EXTENSION_METHODS`. */
+export const CODE_CELL_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
+  CODE_CELL_EXTRA_SEEDS.map(([handle, method, capability, risk, writesHostState]) =>
+    Object.freeze({
+      capability,
+      handle,
+      method,
+      risk,
+      since: REGISTRY_SINCE,
+      writesHostState,
+    }),
+  ),
+);
+
 /** Method names that would create a universal entry point or escape the sandbox. */
 const FORBIDDEN_PATH =
   /(^|[._])(?:host|patch|eval|exec|raw|internal|shell|fs|ipc|network)([._]|$)/u;
@@ -434,10 +472,16 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
 }
 
 assertRegistryInvariants(EXTENSION_METHODS);
+assertRegistryInvariants([...EXTENSION_METHODS, ...CODE_CELL_METHODS]);
 
 const METHOD_INDEX: ReadonlyMap<string, ExtensionMethodEntry> = new Map(
   EXTENSION_METHODS.map((entry) => [methodKey(entry.handle, entry.method), entry]),
 );
+
+const CELL_METHOD_INDEX: ReadonlyMap<string, ExtensionMethodEntry> = new Map([
+  ...METHOD_INDEX,
+  ...CODE_CELL_METHODS.map((entry) => [methodKey(entry.handle, entry.method), entry] as const),
+]);
 
 /**
  * Build the stable lookup key for one method.
@@ -452,6 +496,17 @@ export function methodKey(handle: string, method: string): string {
 /** Look up one registered method, or undefined when the host forgot to register it. */
 export function lookupMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
   return METHOD_INDEX.get(methodKey(handle, method));
+}
+
+/**
+ * Look up one method registered for CodeCell execution.
+ *
+ * Includes every package method plus the CodeCell inspection entries
+ * (`capabilities`, `chart.snapshot`, `chart.metadata`, `preview.frame`,
+ * `preview.frameData`, and `hitTest.geometry`).
+ */
+export function lookupCellMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
+  return CELL_METHOD_INDEX.get(methodKey(handle, method));
 }
 
 /** Every method granted by one capability, in registry order. */

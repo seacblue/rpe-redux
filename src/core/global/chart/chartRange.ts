@@ -5,12 +5,14 @@ import { TempoMap } from "./timing/tempo.ts";
 import { shaderEvents } from "./shader/shaderEvents.ts";
 import type { Chart } from "./chart.ts";
 
-/** The authored content range; it is not the audio file duration. */
+/** The authored content range; optionally accompanied by playback audio duration. */
 export interface ChartContentRange {
   readonly startBeat: number | null;
   readonly endBeat: number | null;
   readonly startSeconds: number | null;
   readonly endSeconds: number | null;
+  /** Loaded audio duration in seconds when a playback runtime is connected, otherwise null. */
+  readonly audioDuration?: number | null;
 }
 
 /** Read a beat tuple or scalar without allowing malformed chart data to abort a read. */

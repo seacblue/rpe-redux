@@ -1,6 +1,6 @@
 /** Resolves time-aware hit-test requests against chart data without editor state. */
 import type { Chart, JudgeLineEvent } from "../../global/chart/chart.ts";
-import { EVENT_TYPES } from "../../global/chart/chartVocabulary.ts";
+import { EVENT_TYPES, MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import { beatValue, fromNumber, isBeat, normalizeBeat } from "../../global/chart/timing/beat.ts";
 import { EventTrack } from "../../global/chart/timing/events.ts";
 import type { TempoMap } from "../../global/chart/timing/tempo.ts";
@@ -133,9 +133,6 @@ export function queryChartAtTime({ chart, tempo, request }: QueryOptions): HitTe
   const time = resolveTime(request.time, tempo);
   const include = includedKinds(request);
   const eventLayer = request.eventLayer;
-  if (include.has("event") && eventLayer === undefined) {
-    throw new RangeError("Hit-test event queries require an explicit event layer");
-  }
   const lineIndices = lineIndicesFor(chart, request);
   const results: HitTestAtResult[] = [];
   const limit = queryLimit(request);
@@ -184,40 +181,54 @@ export function queryChartAtTime({ chart, tempo, request }: QueryOptions): HitTe
       });
     }
     if (include.has("event")) {
-      const queryEventLayer = eventLayer as number;
+      const baseLayerCount = Math.min(
+        MAX_BASE_EVENT_LAYERS,
+        Math.max(line.eventLayers?.length ?? 0, 1),
+      );
       for (const type of QUERYABLE_EVENT_TRACKS) {
         if (eventTypes && !eventTypes.has(type)) {
           continue;
         }
-        const events = eventListAt(
-          { chart, lineIndex, eventLayer: queryEventLayer },
-          lineIndex,
-          type,
-          queryEventLayer,
-        );
-        for (const [eventIndex, event] of events.entries()) {
-          if (!activeAt(time.beat, event.startTime, event.endTime)) {
-            continue;
-          }
-          addHit({
-            kind: "event",
-            objectId: event.id ?? `line:${lineIndex}:event:${type}:${eventIndex}`,
-            lineId,
+        const isBaseTrack = (EVENT_TYPES as readonly string[]).includes(type);
+        const layersToQuery =
+          eventLayer !== undefined
+            ? [eventLayer]
+            : isBaseTrack
+              ? Array.from({ length: baseLayerCount }, (_unused, index) => index)
+              : [0];
+        for (const queryEventLayer of layersToQuery) {
+          const events = eventListAt(
+            { chart, lineIndex, eventLayer: queryEventLayer },
             lineIndex,
-            coordinateSpace: request.coordinateSpace ?? "chart-time",
-            time,
-            eventLayer: eventLayerFor(type, queryEventLayer),
-            eventType: type,
-            eventIndex,
-            eventValue: eventValueAt(event, time.seconds, tempo, line.bpmfactor ?? 1),
-            eventStart: copiedValue(event.start),
-            eventEnd: copiedValue(event.end),
-            easingType: event.easingType ?? 1,
-            easingLeft: event.easingLeft ?? 0,
-            easingRight: event.easingRight ?? 1,
-            startTime: copiedBeat(event.startTime),
-            endTime: copiedBeat(event.endTime),
-          });
+            type,
+            queryEventLayer,
+          );
+          for (const [eventIndex, event] of events.entries()) {
+            if (!activeAt(time.beat, event.startTime, event.endTime)) {
+              continue;
+            }
+            const resolvedEventLayer = eventLayerFor(type, queryEventLayer);
+            addHit({
+              kind: "event",
+              objectId:
+                event.id ?? `line:${lineIndex}:event:${type}:${resolvedEventLayer}:${eventIndex}`,
+              lineId,
+              lineIndex,
+              coordinateSpace: request.coordinateSpace ?? "chart-time",
+              time,
+              eventLayer: resolvedEventLayer,
+              eventType: type,
+              eventIndex,
+              eventValue: eventValueAt(event, time.seconds, tempo, line.bpmfactor ?? 1),
+              eventStart: copiedValue(event.start),
+              eventEnd: copiedValue(event.end),
+              easingType: event.easingType ?? 1,
+              easingLeft: event.easingLeft ?? 0,
+              easingRight: event.easingRight ?? 1,
+              startTime: copiedBeat(event.startTime),
+              endTime: copiedBeat(event.endTime),
+            });
+          }
         }
       }
     }

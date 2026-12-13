@@ -20,6 +20,23 @@ import { chartFingerprint } from "../document/chartRevision.ts";
 import type { ChartContentRange } from "../../global/chart/chartRange.ts";
 import { chartRange } from "./chartRangeRead.ts";
 import { readLineGroups } from "./lineGroupsRead.ts";
+import {
+  decodeCursor,
+  drainChartPages,
+  encodeCursor,
+  matchesBeatWindow,
+  matchesLineFilter,
+  normalizeReadFilter,
+  pageOffset,
+  pageSize,
+  readLineSummaries,
+  sameReadFilter,
+  type ChartReadFilterOptions,
+  type ChartReadLineSummary,
+  type NormalizedChartReadFilter,
+} from "./readFilter.ts";
+
+export type { ChartReadFilterOptions, ChartReadLineSummary } from "./readFilter.ts";
 
 export type ReadonlyChart<T> = T extends (...args: never[]) => unknown
   ? T
@@ -63,7 +80,7 @@ export interface ChartReadState {
 
 export type ChartReadRange = ChartContentRange;
 
-export interface ChartReadPageOptions {
+export interface ChartReadPageOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
   readonly cursor?: string | null;
   /** Zero-based first item of the page. Ignored when `cursor` is supplied. */
@@ -74,7 +91,7 @@ export interface ChartReadPageOptions {
 
 /** Stable reasons a paged read rejected its request. */
 export type ChartReadPageIssue =
-  "invalid_cursor" | "invalid_limit" | "invalid_offset" | "conflicting_paging";
+  "invalid_cursor" | "invalid_limit" | "invalid_offset" | "invalid_filter" | "conflicting_paging";
 
 export type ChartReadPage<T> =
   | {
@@ -127,7 +144,7 @@ export interface ChartResourceReference {
 }
 
 /** Options for reading a whole collection in one call. */
-export interface ChartReadAllOptions {
+export interface ChartReadAllOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
   /** Page size fetched internally; defaults to the host maximum. */
   readonly limit?: number;
@@ -170,6 +187,7 @@ export interface ChartApi {
   resources(): readonly ChartResourceReference[];
   lines(): readonly ChartReadLine[];
   lineGroups(): readonly ChartReadLineGroup[];
+  lineSummaries(): readonly ChartReadLineSummary[];
   line(id: ChartObjectId): ChartReadLine | null;
   parentId(id: ChartObjectId): ChartObjectId | null;
   notes(): readonly ChartNoteReadRef[];
@@ -261,70 +279,9 @@ function detachedChart(chart: Chart | null, fingerprint: string | null): ChartRe
   return snapshot;
 }
 
-interface ChartReadCursor {
-  readonly collection: ChartReadCollection;
-  readonly chartFingerprint: string | null;
-  readonly generation: number;
-  readonly offset: number;
-  /** Page size captured when the cursor was issued, so continuation keeps it. */
-  readonly limit?: number;
-}
-
 interface ChartCapture {
   readonly source: Chart | null;
   readonly revision: ChartReadState;
-}
-
-const DEFAULT_PAGE_SIZE = 50;
-const MAX_PAGE_SIZE = 100;
-
-/** Encodes a read cursor as an opaque, URL-safe string. */
-function encodeCursor(cursor: ChartReadCursor): string {
-  return `chart-read-v1.${encodeURIComponent(JSON.stringify(cursor))}`;
-}
-
-/** Returns the requested page size, or null when it is not a positive integer. */
-function pageSize(value: number | undefined): number | null {
-  if (value === undefined) {
-    return DEFAULT_PAGE_SIZE;
-  }
-  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, MAX_PAGE_SIZE) : null;
-}
-
-/** Returns the requested start offset, or null when it is not a non-negative integer. */
-function pageOffset(value: number | undefined): number | null {
-  if (value === undefined) {
-    return 0;
-  }
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-/** Decodes a read cursor; null means malformed or unsupported input. */
-function decodeCursor(value: string): ChartReadCursor | null {
-  if (!value.startsWith("chart-read-v1.")) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(decodeURIComponent(value.slice("chart-read-v1.".length)));
-    if (!parsed || typeof parsed !== "object") {
-      return null;
-    }
-    const cursor = parsed as Partial<ChartReadCursor>;
-    if (
-      !["metadata", "timing", "lines", "notes", "events"].includes(cursor.collection ?? "") ||
-      (cursor.chartFingerprint !== null && typeof cursor.chartFingerprint !== "string") ||
-      !Number.isSafeInteger(cursor.generation) ||
-      !Number.isSafeInteger(cursor.offset) ||
-      (cursor.offset ?? -1) < 0 ||
-      (cursor.limit !== undefined &&
-        (!Number.isSafeInteger(cursor.limit) || cursor.limit < 1 || cursor.limit > MAX_PAGE_SIZE))
-    ) {
-      return null;
-    }
-    return cursor as ChartReadCursor;
-  } catch {
-    return null;
-  }
 }
 
 type SourceItem = ChartNoteReadRef | ChartEventReadRef;
@@ -335,9 +292,10 @@ function visitSourceItems(
   source: Chart | null,
   collection: "notes" | "events",
   visit: (id: ChartObjectId, create: SourceItemFactory) => boolean,
+  filter: NormalizedChartReadFilter | null = null,
 ): void {
   for (const [lineIndex, line] of (source?.judgeLineList ?? []).entries()) {
-    if (!line.id) {
+    if (!line.id || !matchesLineFilter(line, lineIndex, filter)) {
       continue;
     }
     const lineId = line.id;
@@ -345,6 +303,14 @@ function visitSourceItems(
       for (const [index, note] of (line.notes ?? []).entries()) {
         if (!note?.id) {
           continue;
+        }
+        if (filter) {
+          if (filter.noteType !== undefined && note.type !== filter.noteType) {
+            continue;
+          }
+          if (!matchesBeatWindow(note.startTime, note.endTime, filter)) {
+            continue;
+          }
         }
         const id = note.id;
         if (
@@ -373,12 +339,21 @@ function visitSourceItems(
       if (!layer) {
         continue;
       }
+      if (filter?.layer !== undefined && layerIndex !== filter.layer) {
+        continue;
+      }
       for (const [eventType, events] of Object.entries(layer)) {
         if (!eventType.endsWith("Events") || !Array.isArray(events)) {
           continue;
         }
+        if (filter?.eventType !== undefined && eventType !== filter.eventType) {
+          continue;
+        }
         for (const [index, event] of events.entries()) {
           if (!event || typeof event !== "object" || !event.id) {
+            continue;
+          }
+          if (filter && !matchesBeatWindow(event.startTime, event.endTime, filter)) {
             continue;
           }
           const id = event.id as ChartObjectId;
@@ -459,6 +434,7 @@ function readPageFromSource(
   collection: ChartReadCollection,
   offset: number,
   size: number,
+  filter: NormalizedChartReadFilter | null = null,
 ): readonly unknown[] {
   if (!source) {
     return Object.freeze([]);
@@ -467,28 +443,43 @@ function readPageFromSource(
     return offset === 0 ? Object.freeze([detachedMeta(source.META)]) : Object.freeze([]);
   }
   if (collection === "timing") {
-    const page = (source.BPMList ?? []).slice(offset, offset + size).map(detachedTiming);
+    const entries = filter
+      ? (source.BPMList ?? []).filter((entry) =>
+          matchesBeatWindow(entry.startTime, entry.startTime, filter),
+        )
+      : (source.BPMList ?? []);
+    const page = entries.slice(offset, offset + size).map(detachedTiming);
     return Object.freeze(page);
   }
   if (collection === "lines") {
-    const page = (source.judgeLineList ?? []).slice(offset, offset + size).map(detachedLine);
+    const lines = filter
+      ? (source.judgeLineList ?? []).filter((line, lineIndex) =>
+          matchesLineFilter(line, lineIndex, filter),
+        )
+      : (source.judgeLineList ?? []);
+    const page = lines.slice(offset, offset + size).map(detachedLine);
     return Object.freeze(page);
   }
 
   const items: SourceItem[] = [];
   let seen = 0;
-  visitSourceItems(source, collection, (_id, create) => {
-    if (seen < offset) {
+  visitSourceItems(
+    source,
+    collection,
+    (_id, create) => {
+      if (seen < offset) {
+        seen += 1;
+        return false;
+      }
+      if (items.length >= size) {
+        return true;
+      }
       seen += 1;
+      items.push(create());
       return false;
-    }
-    if (items.length >= size) {
-      return true;
-    }
-    seen += 1;
-    items.push(create());
-    return false;
-  });
+    },
+    filter,
+  );
   return Object.freeze(items);
 }
 
@@ -500,20 +491,30 @@ interface CollectionCount {
 const collectionCounts = new WeakMap<Chart, Partial<Record<"notes" | "events", CollectionCount>>>();
 
 /** Count one item collection without cloning or freezing its payloads. */
-function countSourceItems(source: Chart, collection: "notes" | "events"): number {
+function countSourceItems(
+  source: Chart,
+  collection: "notes" | "events",
+  filter: NormalizedChartReadFilter | null = null,
+): number {
   let total = 0;
-  visitSourceItems(source, collection, () => {
-    total += 1;
-    return false;
-  });
+  visitSourceItems(
+    source,
+    collection,
+    () => {
+      total += 1;
+      return false;
+    },
+    filter,
+  );
   return total;
 }
 
-/** Collection length for one revision, cached per chart identity and fingerprint. */
+/** Collection length for one revision, cached per chart identity and fingerprint when unfiltered. */
 function collectionTotal(
   source: Chart | null,
   collection: ChartReadCollection,
   fingerprint: string | null,
+  filter: NormalizedChartReadFilter | null = null,
 ): number {
   if (!source) {
     return 0;
@@ -522,10 +523,21 @@ function collectionTotal(
     return 1;
   }
   if (collection === "timing") {
-    return source.BPMList?.length ?? 0;
+    return filter
+      ? (source.BPMList ?? []).filter((entry) =>
+          matchesBeatWindow(entry.startTime, entry.startTime, filter),
+        ).length
+      : (source.BPMList?.length ?? 0);
   }
   if (collection === "lines") {
-    return source.judgeLineList?.length ?? 0;
+    return filter
+      ? (source.judgeLineList ?? []).filter((line, lineIndex) =>
+          matchesLineFilter(line, lineIndex, filter),
+        ).length
+      : (source.judgeLineList?.length ?? 0);
+  }
+  if (filter) {
+    return countSourceItems(source, collection, filter);
   }
   const cached = collectionCounts.get(source)?.[collection];
   if (cached && cached.fingerprint === fingerprint) {
@@ -556,39 +568,7 @@ export function readAllChartItems<Collection extends ChartReadCollection>(
   collection: Collection,
   options: ChartReadAllOptions = {},
 ): ChartReadAllResult<ChartReadItem<Collection>> {
-  const items: ChartReadItem<Collection>[] = [];
-  const limit = options.limit ?? MAX_PAGE_SIZE;
-  let cursor: string | null = null;
-  for (;;) {
-    const page = read(collection, {
-      ...(cursor ? { cursor } : { offset: 0 }),
-      limit,
-      ...(options.chartFingerprint === undefined
-        ? {}
-        : { chartFingerprint: options.chartFingerprint }),
-    });
-    if (page.status === "invalid_request") {
-      return page;
-    }
-    if (page.status === "stale_read") {
-      return {
-        status: "stale_read",
-        requestedFingerprint: page.requestedFingerprint,
-        currentFingerprint: page.currentFingerprint,
-      };
-    }
-    items.push(...page.items);
-    if (!page.nextCursor) {
-      return {
-        status: "ok",
-        chartFingerprint: page.chartFingerprint,
-        generation: page.generation,
-        items: Object.freeze(items),
-        total: page.total,
-      };
-    }
-    cursor = page.nextCursor;
-  }
+  return drainChartPages(read, collection, options);
 }
 
 /** Builds the detached chart read model over one host. */
@@ -638,6 +618,14 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     if (size === null) {
       return { status: "invalid_request", reason: "invalid_limit" };
     }
+    const requestedFilter = normalizeReadFilter(options);
+    if (requestedFilter === "invalid") {
+      return { status: "invalid_request", reason: "invalid_filter" };
+    }
+    if (cursor && requestedFilter && !sameReadFilter(cursor.filter, requestedFilter)) {
+      return { status: "invalid_request", reason: "conflicting_paging" };
+    }
+    const filter = cursor ? (cursor.filter ?? null) : requestedFilter;
 
     const captureResult = capture();
     const requestedFingerprint = cursor?.chartFingerprint ?? options.chartFingerprint ?? null;
@@ -673,12 +661,14 @@ export function createChartApi(host: ChartApiHost): ChartApi {
       captureResult.source,
       collection,
       captureResult.revision.chartFingerprint,
+      filter,
     );
     const items = readPageFromSource(
       captureResult.source,
       collection,
       offset,
       size,
+      filter,
     ) as readonly ChartReadItem<Collection>[];
     const nextOffset = offset + items.length;
     const hasMore = nextOffset < total;
@@ -689,6 +679,7 @@ export function createChartApi(host: ChartApiHost): ChartApi {
           generation: captureResult.revision.generation,
           offset: nextOffset,
           limit: size,
+          ...(filter ? { filter } : {}),
         })
       : null;
     return {
@@ -727,6 +718,10 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     },
     lineGroups(): readonly ChartReadLineGroup[] {
       return readLineGroups(capture().source);
+    },
+    lineSummaries(): readonly ChartReadLineSummary[] {
+      const captured = capture();
+      return readLineSummaries(captured.source, captured.revision.chartFingerprint);
     },
     line(id: ChartObjectId): ChartReadLine | null {
       const line = capture().source?.judgeLineList?.find((candidate) => candidate.id === id);

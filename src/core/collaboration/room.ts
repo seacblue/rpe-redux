@@ -133,6 +133,8 @@ export interface CommittedTransaction {
   /** The encrypted plaintext was gzipped before encryption. */
   readonly changesEncoding?: "gzip";
   readonly undoOf?: string;
+  /** Originating subsystem marker echoed from the submitting client. */
+  readonly originKind?: string;
   readonly fingerprint: string;
   /** A deduplicated retry that must not be broadcast again. */
   readonly replayed?: boolean;
@@ -666,6 +668,7 @@ export class CollaborationRooms {
     undoOf?: string,
     lockIds: readonly string[] = [],
     changesEncoding?: "gzip",
+    originKind?: string,
   ): RoomResult<CommittedTransaction> {
     const room = this.roomForMember(actorId);
     if (!room) {
@@ -769,6 +772,7 @@ export class CollaborationRooms {
       changes,
       ...(changesEncoding ? { changesEncoding } : {}),
       ...(undoOf ? { undoOf } : {}),
+      ...(originKind ? { originKind } : {}),
       fingerprint: room.fingerprint,
     });
     room.transactions.set(key, committed);

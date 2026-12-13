@@ -352,3 +352,47 @@ test("the iframe forwards worker RPCs and maps callbacks to the host", async () 
     args: ["payload"],
   });
 });
+
+test("the iframe passes chunked binary payloads without flattening and preserves error.code", async () => {
+  const sandbox = await createSandbox();
+  sandbox.load(cellLoad({ timeoutMs: 5_000 }));
+  const worker = sandbox.workers.at(-1);
+
+  const chunkA = new Uint8Array(512 * 1024);
+  const chunkB = new Uint8Array(128 * 1024);
+  chunkA[0] = 42;
+  chunkB[chunkB.length - 1] = 77;
+  worker.onmessage({
+    data: {
+      type: "cell-rpc",
+      id: 11,
+      method: "libraryProject.call",
+      args: ["library-project:1", "addAsset", ["song.ogg", { __bytesChunks: [chunkA, chunkB] }]],
+    },
+  });
+  const forwarded = sandbox.toHost.at(-1);
+  assert.equal(forwarded.type, "rpc");
+  assert.equal(forwarded.method, "libraryProject.call");
+  assert.equal(forwarded.args[2][1].__bytesChunks.length, 2);
+  assert.equal(forwarded.args[2][1].__bytesChunks[0], chunkA);
+  assert.equal(forwarded.args[2][1].__bytesChunks[1], chunkB);
+
+  worker.onmessage({
+    data: {
+      type: "cell-result",
+      ok: false,
+      logs: [],
+      error: {
+        code: "result_too_large",
+        name: "RangeError",
+        message: "Code cell result exceeds 1000000 bytes",
+      },
+      durationMs: 12,
+      truncated: true,
+    },
+  });
+  const settled = sandbox.toHost.findLast((message) => message.type === "cell-result");
+  assert.equal(settled.ok, false);
+  assert.equal(settled.error.code, "result_too_large");
+  assert.equal(settled.error.name, "RangeError");
+});
