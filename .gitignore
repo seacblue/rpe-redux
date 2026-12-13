@@ -11,6 +11,8 @@ node_modules/
 .env.*
 *.pem
 *.key
+# Keep the disposable public key used by Rust local-update unit tests.
+!src/test/fixtures/signed-update/test-public.key
 *.pfx
 *.p12
 .DS_Store

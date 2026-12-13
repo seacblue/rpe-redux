@@ -130,11 +130,12 @@ fn sanitize_log(bytes: &[u8]) -> Vec<u8> {
     text.into_owned().into_bytes()
 }
 
-/// Extract warning/error lines after redaction, without retaining normal logs.
+/// Redact one log payload and extract warning/error lines, without retaining normal logs.
 fn extract_log_issues(name: &str, bytes: &[u8], issues: &mut Vec<Value>) {
     if issues.len() >= MAX_LOG_ISSUES {
         return;
     }
+    let sanitized = sanitize_log(bytes);
     let source = if name.eq_ignore_ascii_case("backend.log") {
         "backend"
     } else if name.to_ascii_lowercase().contains("frontend") {
@@ -142,7 +143,7 @@ fn extract_log_issues(name: &str, bytes: &[u8], issues: &mut Vec<Value>) {
     } else {
         "host"
     };
-    for line in String::from_utf8_lossy(bytes).lines() {
+    for line in String::from_utf8_lossy(&sanitized).lines() {
         let upper = line.to_ascii_uppercase();
         let severity =
             if upper.contains("ERROR") || upper.contains("FATAL") || upper.contains("PANIC") {
@@ -379,10 +380,10 @@ mod tests {
 
     #[test]
     fn logs_redact_paths_secrets_and_emails() {
-        let source = b"path=C:\\Users\\Alice\\chart.json token=SECRET alice@example.com";
+        let source = b"path=C:\\Users\\Alice\\chart.json token=top_s3cr3t_value alice@example.com";
         let result = String::from_utf8(sanitize_log(source)).unwrap();
         assert!(!result.contains("Alice"));
-        assert!(!result.contains("SECRET"));
+        assert!(!result.contains("top_s3cr3t_value"));
         assert!(!result.contains("alice@example.com"));
         assert!(result.contains("[REDACTED_PATH]"));
         assert!(result.contains("[REDACTED_SECRET]"));
@@ -421,15 +422,19 @@ mod tests {
         assert!(names.contains(&"renderer.json".to_owned()));
         assert!(names.contains(&"frame.json".to_owned()));
         assert!(!names.iter().any(|name| name.starts_with("frame/")));
-        let mut renderer = archive.by_name("renderer.json").unwrap();
-        let mut contents = String::new();
-        renderer.read_to_string(&mut contents).unwrap();
-        assert!(contents.contains("ok"));
-        let mut frame = archive.by_name("frame.json").unwrap();
-        let mut frame_contents = String::new();
-        frame.read_to_string(&mut frame_contents).unwrap();
-        assert!(!frame_contents.contains("dataUrl"));
-        assert!(!frame_contents.contains("image"));
+        {
+            let mut renderer = archive.by_name("renderer.json").unwrap();
+            let mut contents = String::new();
+            renderer.read_to_string(&mut contents).unwrap();
+            assert!(contents.contains("ok"));
+        }
+        {
+            let mut frame = archive.by_name("frame.json").unwrap();
+            let mut frame_contents = String::new();
+            frame.read_to_string(&mut frame_contents).unwrap();
+            assert!(!frame_contents.contains("dataUrl"));
+            assert!(!frame_contents.contains("image"));
+        }
     }
 
     #[test]
@@ -437,13 +442,24 @@ mod tests {
         let mut issues = Vec::new();
         extract_log_issues(
             "backend.log",
-            b"info ok\nWARNING: path=C:\\Users\\Alice\\chart.json\nERROR: token=SECRET\n",
+            b"info ok\nWARNING: path=C:\\Users\\Alice\\chart.json\nERROR: token=top_s3cr3t_value\n",
             &mut issues,
         );
         assert_eq!(issues.len(), 2);
         assert_eq!(issues[0]["source"], "backend");
         assert_eq!(issues[0]["severity"], "warning");
         assert!(!issues[0]["message"].as_str().unwrap().contains("Alice"));
-        assert!(!issues[1]["message"].as_str().unwrap().contains("SECRET"));
+        assert!(issues[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED_PATH]"));
+        assert!(!issues[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("top_s3cr3t_value"));
+        assert!(issues[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED_SECRET]"));
     }
 }

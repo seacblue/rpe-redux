@@ -28,7 +28,7 @@ Each changeset must include the package bump in its frontmatter and both release
 - English description.
 ```
 
-The PR gate checks the file and requires at least one changeset on every non-release pull request. `npm run release:prepare` consumes the active files: it generates the bilingual root `CHANGELOG.md`, bumps every product version input, and deletes the files it consumed.
+The PR gate validates every active file's bilingual structure and category headings (`新增`/`改进`/`修复` for Chinese; `Added`/`Improvements`/`Fixes` for English), and requires every non-release pull request to add at most one changeset file. `npm run release:prepare` consumes the active files: it generates the bilingual root `CHANGELOG.md`, bumps every product version input, and deletes the files it consumed.
 
 ## Contributors
 

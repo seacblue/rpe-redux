@@ -727,6 +727,17 @@ enum DirectoryCommitFailure {
     Error(String),
 }
 
+/// Whether an I/O error means the target file cannot exist on this host.
+///
+/// Linux reports `ENOTDIR` (`NotADirectory`) when a regular file occupies an
+/// ancestor path component where Windows reports `NotFound`.
+fn is_missing_directory_entry(io_error: &std::io::Error) -> bool {
+    matches!(
+        io_error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// Read a target file, treating a missing file as an empty baseline.
 fn read_directory_file(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::metadata(path) {
@@ -735,10 +746,10 @@ fn read_directory_file(path: &Path) -> Result<Option<Vec<u8>>> {
         }
         Ok(_) => match fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(io_error) if is_missing_directory_entry(&io_error) => Ok(None),
             Err(io_error) => Err(error(io_error)),
         },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(io_error) if is_missing_directory_entry(&io_error) => Ok(None),
         Err(io_error) => Err(error(io_error)),
     }
 }
@@ -817,7 +828,7 @@ fn rollback_directory_files(
             Some(bytes) => atomic_write(&baseline.path, bytes)?,
             None => match fs::remove_file(&baseline.path) {
                 Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(io_error) if is_missing_directory_entry(&io_error) => {}
                 Err(io_error) => return Err(error(io_error)),
             },
         }

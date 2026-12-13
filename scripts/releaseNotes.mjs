@@ -16,6 +16,16 @@ import { mentionsLogin, normalizeLogin } from "./contributors.mjs";
 const BUMPS = { patch: 1, minor: 2, major: 3 };
 
 /**
+ * Allowed Changeset category headings per language, matching `CHANGELOG.md`.
+ * Keeping one closed set prevents a release from splitting bullets across
+ * synonymous headings such as `Fixes` and `Fixed`.
+ */
+export const ALLOWED_CHANGESET_CATEGORIES = Object.freeze({
+  zh: Object.freeze(["新增", "改进", "修复"]),
+  en: Object.freeze(["Added", "Improvements", "Fixes"]),
+});
+
+/**
  * Return the active Changeset files below `<root>/.changeset`, sorted by name.
  * The directory guide is documentation, not a Changeset.
  */
@@ -108,6 +118,60 @@ function splitContributors(body, label) {
   return { body: kept.join("\n"), contributors };
 }
 
+/** Validate the category headings and bullet structure of one language section. */
+function validateLanguageCategories(content, languageKey, languageName, label) {
+  if (!content) {
+    throw new Error(
+      `${label} must contain a non-empty ${languageName} section with a category and bullet.`,
+    );
+  }
+  const allowed = ALLOWED_CHANGESET_CATEGORIES[languageKey];
+  let currentCategory = null;
+  let currentBulletCount = 0;
+  let categoryCount = 0;
+  for (const rawLine of content.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    const category = /^\*\*(.+)\*\*$/u.exec(line)?.[1]?.trim();
+    if (category) {
+      if (!allowed.includes(category)) {
+        throw new Error(
+          `${label} uses unsupported ${languageName} category "**${category}**"; allowed categories are ${allowed.map((entry) => `**${entry}**`).join(", ")}.`,
+        );
+      }
+      if (currentCategory && currentBulletCount === 0) {
+        throw new Error(
+          `${label} ${languageName} category "**${currentCategory}**" must contain at least one bullet.`,
+        );
+      }
+      currentCategory = category;
+      currentBulletCount = 0;
+      categoryCount += 1;
+      continue;
+    }
+    if (line.startsWith("- ")) {
+      if (!currentCategory) {
+        throw new Error(
+          `${label} ${languageName} section has a bullet before any category heading.`,
+        );
+      }
+      currentBulletCount += 1;
+    }
+  }
+  if (categoryCount === 0) {
+    throw new Error(
+      `${label} must contain a non-empty ${languageName} section with a category and bullet.`,
+    );
+  }
+  if (currentBulletCount === 0) {
+    throw new Error(
+      `${label} ${languageName} category "**${currentCategory}**" must contain at least one bullet.`,
+    );
+  }
+}
+
 /**
  * Parse one Changeset source into its `rpe-redux` bump and bilingual sections.
  *
@@ -128,16 +192,8 @@ export function parseChangesetSource(source, label = "Changeset") {
   const { body, contributors } = splitContributors(match[2] ?? "", label);
   const chinese = languageSection(body, "中文");
   const english = languageSection(body, "English");
-  for (const [name, content] of [
-    ["中文", chinese],
-    ["English", english],
-  ]) {
-    if (!content || !/^\*\*.+\*\*$/mu.test(content) || !/^- .+$/mu.test(content)) {
-      throw new Error(
-        `${label} must contain a non-empty ${name} section with a category and bullet.`,
-      );
-    }
-  }
+  validateLanguageCategories(chinese, "zh", "中文", label);
+  validateLanguageCategories(english, "en", "English", label);
   return { label, bump, chinese, english, contributors };
 }
 
