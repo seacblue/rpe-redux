@@ -165,9 +165,10 @@ export function createEditorHomeRuntime(deps: {
         return;
       }
       await installOpenedProject(id, opened.candidate, opened.assets, task);
-      if (loadingProgress.getSnapshot()?.id === task.id) {
-        loadingProgress.dismiss();
-      }
+      // The overlay keeps its own exit. A completed load stays up for its
+      // entrance grace, which covers the workspace's entrance animation;
+      // closing it here exposes that animation from its first, transparent
+      // frame, so the editor area flashes empty before the layout arrives.
     } catch (error) {
       if (requestId !== latestOpenRequest) {
         return;
