@@ -23,8 +23,8 @@ import {
   inheritsParentRotation,
   isPlayableNoteRange,
   lineParentIndex,
-  noteIsAbove,
 } from "../chart.ts";
+import { noteIsAbove } from "../noteDirection.ts";
 import { CONTROL_TRACKS, type ControlTrackProperty } from "../chartTracks.ts";
 import { trajectoryHasRotation } from "../trajectory/curveTrajectory.ts";
 import { beatValue, compareBeats } from "../timing/beat.ts";

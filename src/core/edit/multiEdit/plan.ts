@@ -18,6 +18,11 @@ import {
 import { countScoringNotes, HOOK_TAIL_FIELD, pinHookedEvent } from "../../global/chart/chart.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
+import {
+  NOTE_ABOVE,
+  NOTE_DIRECTION_VALUES,
+  noteDirectionValue,
+} from "../../global/chart/noteDirection.ts";
 import { noteFields } from "../../global/chart/noteFields.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
@@ -93,7 +98,7 @@ export function scopeFor(
       blue: (tint?.[2] ?? 255) as number,
       type: item.type as number,
       isFake: (item.isFake ?? 0) as number,
-      above: (item.above ?? 1) as number,
+      above: (item.above ?? NOTE_ABOVE) as number,
       v: (item.speed ?? 1) as number,
       w: (item.size ?? 1) as number,
       width: (item.size ?? 1) as number,
@@ -126,7 +131,7 @@ const EXPRESSION_SCOPE_PROBE: BatchItem = {
   judgeArea: 1,
   type: 1,
   isFake: 0,
-  above: 1,
+  above: NOTE_ABOVE,
   start: 1,
   end: 2,
   easingType: 1,
@@ -240,17 +245,17 @@ export function validateChange(
     if (typeof after.type !== "number" || ![1, 2, 3, 4].includes(after.type)) {
       throw new Error(t("editor.commands.multiEdit.error.noteType"));
     }
-    const above = after.above ?? 1;
+    const above = after.above ?? NOTE_ABOVE;
     const isFake = after.isFake ?? 0;
     if (
       typeof above !== "number" ||
-      ![0, 1, 2].includes(above) ||
+      !(NOTE_DIRECTION_VALUES as readonly number[]).includes(above) ||
       typeof isFake !== "number" ||
       ![0, 1].includes(isFake)
     ) {
       throw new Error(t("editor.commands.multiEdit.error.aboveIsFake"));
     }
-    after.above = above === 1 ? 1 : after.type === 2 ? 0 : 2;
+    after.above = noteDirectionValue(after.type, above === NOTE_ABOVE);
     if (
       after.type === 2 &&
       change.before.type !== 2 &&

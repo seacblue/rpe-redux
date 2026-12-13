@@ -14,8 +14,8 @@ import {
   type JudgeLineEvent,
   type JudgeLineNote,
   lineParentIndex,
-  noteIsAbove,
 } from "../chart.ts";
+import { noteIsAbove, NOTE_ABOVE, NOTE_BELOW } from "../noteDirection.ts";
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
@@ -180,7 +180,7 @@ function officialYToRpe(value: number): number {
 /** Parse the notes from one official note list. */
 function parseNotes(
   rawNotes: unknown,
-  above: 1 | 2,
+  above: typeof NOTE_ABOVE | typeof NOTE_BELOW,
   center: number,
   timeToBeat: (time: number) => number,
   warnings: WarningLog,
@@ -297,8 +297,8 @@ function parseLine(
   }
 
   const notes = [
-    ...parseNotes(raw.notesAbove, 1, center, toBeat, warnings),
-    ...parseNotes(raw.notesBelow, 2, center, toBeat, warnings),
+    ...parseNotes(raw.notesAbove, NOTE_ABOVE, center, toBeat, warnings),
+    ...parseNotes(raw.notesBelow, NOTE_BELOW, center, toBeat, warnings),
   ];
   return { bpm, notes, layer };
 }

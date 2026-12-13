@@ -9,6 +9,7 @@ import { lineParentIndex, type Chart, type JudgeLine, type JudgeLineNote } from 
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
+import { NOTE_ABOVE, NOTE_BELOW, noteIsAbove } from "../noteDirection.ts";
 import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
 import { beatValue, isBeat, type Beat } from "../timing/beat.ts";
@@ -443,7 +444,7 @@ export function serializePecChart(chart: Chart): SerializedExternalChart {
       const isHold = noteType === 2;
       const startBeat = tempo.beat(span.start);
       const x = (finiteNumber(note.positionX, 0) * PEC_LINE_HALF_WIDTH) / RPE_LINE_HALF_WIDTH;
-      const above = Number(note.above ?? 1) === 1 ? 1 : 2;
+      const above = noteIsAbove(note) ? NOTE_ABOVE : NOTE_BELOW;
       const fake = noteIsFake(note) ? 1 : 0;
       if (isHold) {
         const endTime = note.endTime;

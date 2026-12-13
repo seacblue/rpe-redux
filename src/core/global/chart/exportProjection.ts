@@ -24,6 +24,7 @@ import {
   type LineEventLayer,
 } from "./chart.ts";
 import { CONTROL_TRACKS, type ControlTrackField } from "./chartTracks.ts";
+import { NOTE_ABOVE } from "./noteDirection.ts";
 import { projectNoiseLinesForExport } from "./noise/noiseLine.ts";
 import { prepareChartForPersistence, type PersistenceWarning } from "./persistence.ts";
 
@@ -198,7 +199,7 @@ function withNoteDefaults(note: JudgeLineNote): { note: JudgeLineNote; added: bo
   const next: JudgeLineNote = { ...note };
   let added = false;
   if (next.above == null) {
-    next.above = 1;
+    next.above = NOTE_ABOVE;
     added = true;
   }
   if (next.isFake == null) {

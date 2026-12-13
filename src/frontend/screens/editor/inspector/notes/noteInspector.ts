@@ -14,7 +14,13 @@ import {
   subtractBeats,
   type Beat,
 } from "../../../../../core/global/chart/timing/beat.ts";
-import { noteIsAbove, type JudgeLineNote } from "../../../../../core/global/chart/chart.ts";
+import type { JudgeLineNote } from "../../../../../core/global/chart/chart.ts";
+import {
+  NOTE_ABOVE,
+  noteBelowValue,
+  noteDirectionValue,
+  noteIsAbove,
+} from "../../../../../core/global/chart/noteDirection.ts";
 import {
   noteHasColor,
   noteHasCustomAlpha,
@@ -285,16 +291,10 @@ export function renderProperties(
       ["2", t("editorPanels.inspector.noteType.hold")],
     ];
     // Above precedes below in both value domains so the opened list follows the canvas axis.
-    const directionOptions: [string, string][] =
-      note.type === 2
-        ? [
-            ["1", above],
-            ["0", below],
-          ]
-        : [
-            ["1", above],
-            ["2", below],
-          ];
+    const directionOptions: [string, string][] = [
+      [String(NOTE_ABOVE), above],
+      [String(noteBelowValue(note.type)), below],
+    ];
     const selectedLine = session.chart.judgeLineList?.[selectedLineIndex] ?? session.line;
     void selectedLine;
     const definitions: [FieldName, string, FieldKind, FieldOptions?][] = [
@@ -511,7 +511,7 @@ export function renderProperties(
         value = noteIsFake(note) ? "1" : "0";
       }
       if (key === "above") {
-        value = String(noteIsAbove(note) ? 1 : note.type === 2 ? 0 : 2);
+        value = String(noteDirectionValue(note.type, noteIsAbove(note)));
       }
       // Visible time is always seconds: display and parse share the chart's unit.
       const apply = (control: PropertyControl) => {
@@ -532,14 +532,14 @@ export function renderProperties(
                 [key]: duration ? Math.max(0, numberValue) : numberValue,
               };
               if (key === "above") {
-                next.above = numberValue === 1 ? 1 : current.type === 2 ? 0 : 2;
+                next.above = noteDirectionValue(current.type, numberValue === NOTE_ABOVE);
               }
               if (key === "type") {
                 next.endTime =
                   numberValue === 2
                     ? maxBeat(current.endTime, addBeatFraction(current.startTime, 1, 1))
                     : beatCopy(current.startTime);
-                next.above = noteIsAbove(current) ? 1 : numberValue === 2 ? 0 : 2;
+                next.above = noteDirectionValue(numberValue, noteIsAbove(current));
                 // A built-in sound already follows the type; drop a stale
                 // keyword so the new type selects its own sound. Custom sound
                 // files stay attached to the note.
@@ -592,7 +592,13 @@ export function renderProperties(
                 ? !noteIsAbove(note)
                 : false;
       const defaultText =
-        key === "type" ? "1" : key === "positionX" ? "0" : key === "above" ? "1" : "0";
+        key === "type"
+          ? "1"
+          : key === "positionX"
+            ? "0"
+            : key === "above"
+              ? String(NOTE_ABOVE)
+              : "0";
       const reset = optional
         ? () => {
             try {

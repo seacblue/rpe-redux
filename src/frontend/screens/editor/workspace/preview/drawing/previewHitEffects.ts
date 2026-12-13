@@ -4,7 +4,8 @@
  * `hitParticles` readers; this module owns only the canvas pass.
  */
 import { HIT_FX_DURATION_DEFAULT, HIT_FRAME_COUNT, hitFrame } from "../../../canvas/hitFrame.ts";
-import { isPlayableNoteRange, noteIsAbove } from "../../../../../../core/global/chart/chart.ts";
+import { isPlayableNoteRange } from "../../../../../../core/global/chart/chart.ts";
+import { noteIsAbove } from "../../../../../../core/global/chart/noteDirection.ts";
 import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import { PHIRA_HIT_FX_WIDTH_RATIO, previewNoteWidth } from "../scene/constants.ts";
