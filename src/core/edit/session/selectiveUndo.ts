@@ -1,5 +1,8 @@
 /** Three-way compensation of a retained chart revision without overwriting later edits. */
+import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
 import { assertChart, countScoringNotes, type Chart } from "../../global/chart/chart.ts";
+import { checkSessionCollaborationLocks } from "./collaborationLockSeam.ts";
+import type { HistorySideEffect } from "./history.ts";
 import { remapSelection } from "./selectionHistory.ts";
 import type { EditorSession } from "./session.ts";
 
@@ -210,6 +213,7 @@ export function selectiveUndoLatest(session: EditorSession, label: string): Sele
     // walking back through this member's original transactions.
     if (
       entry.origin?.kind === "collaboration-remote" ||
+      entry.origin?.remote === true ||
       entry.origin?.kind === "collaborative-undo" ||
       entry.origin?.compensated
     ) {
@@ -231,11 +235,13 @@ export function selectiveUndo(
 ): SelectiveUndoResult {
   return session.runHistoryMutation(() => {
     const entry = session.history.undoStack.find((item) => item.id === id);
+    const hasSideEffect = Boolean(entry?.sideEffect);
     if (
       !entry ||
-      entry.before === entry.after ||
+      (entry.before === entry.after && !hasSideEffect) ||
       !session.editable ||
       entry.origin?.kind === "collaboration-remote" ||
+      entry.origin?.remote === true ||
       entry.origin?.kind === "collaborative-undo" ||
       entry.origin?.compensated
     ) {
@@ -250,25 +256,48 @@ export function selectiveUndo(
       return { status: "unavailable" };
     }
     const source = session.chart;
-    const merged = merge(entry.before, entry.after, source, "");
-    if (merged.conflicts.length) {
-      return { status: "conflict", paths: merged.conflicts };
-    }
-    const mergedChart = merged.value as Chart;
-    const chart: Chart = {
-      ...mergedChart,
-      judgeLineList: mergedChart.judgeLineList?.map((line) => {
-        const count = countScoringNotes(line.notes ?? []);
-        return line.numOfNotes === count ? line : { ...line, numOfNotes: count };
-      }),
-    };
-    try {
-      assertChart(chart);
-    } catch {
-      return { status: "rejected" };
+    let chart = source;
+    if (entry.before !== entry.after) {
+      const merged = merge(entry.before, entry.after, source, "");
+      if (merged.conflicts.length) {
+        return { status: "conflict", paths: merged.conflicts };
+      }
+      const mergedChart = merged.value as Chart;
+      chart = {
+        ...mergedChart,
+        judgeLineList: mergedChart.judgeLineList?.map((line) => {
+          const count = countScoringNotes(line.notes ?? []);
+          return line.numOfNotes === count ? line : { ...line, numOfNotes: count };
+        }),
+      };
+      try {
+        assertChart(chart);
+      } catch {
+        return { status: "rejected" };
+      }
+      const lockConflicts = checkSessionCollaborationLocks(
+        session,
+        source,
+        chart,
+        entry.affectedObjectIds,
+      );
+      if (lockConflicts.length > 0) {
+        return { status: "rejected" };
+      }
     }
     const selection = session.selectionState();
-    const nextSelection = remapSelection(source, chart, selection);
+    const nextSelection = chart === source ? selection : remapSelection(source, chart, selection);
+    const preserveRedo =
+      !session.collaborationActive && entry.origin?.kind === CODE_CELL_HISTORY_ORIGIN;
+    const entrySideEffect = entry.sideEffect;
+    let compensationSideEffect: HistorySideEffect | undefined;
+    if (entrySideEffect) {
+      entrySideEffect.undo();
+      compensationSideEffect = {
+        undo: () => entrySideEffect.redo(),
+        redo: () => entrySideEffect.undo(),
+      };
+    }
     const committed = session.commitChart(
       label,
       chart,
@@ -284,13 +313,25 @@ export function selectiveUndo(
             }
           : { kind: "selective-undo", requestId: String(id) },
       },
-      { afterSelection: nextSelection, beatRange: entry.beatRange },
+      {
+        afterSelection: nextSelection,
+        beatRange: entry.beatRange,
+        preserveRedo,
+        ...(compensationSideEffect
+          ? {
+              sideEffect: compensationSideEffect,
+              allowUnchangedChart: chart === source,
+            }
+          : {}),
+        ...(!session.collaborationActive && entry.origin ? { compensatedEntryId: entry.id } : {}),
+      },
     );
     if (!committed) {
+      entrySideEffect?.redo();
       return { status: "rejected" };
     }
     if (entry.origin) {
-      entry.origin = { ...entry.origin, compensated: true };
+      session.history.markEntryCompensated(entry.id);
       session.notify();
     }
     const committedEntry = session.history.undoStack.at(-1);

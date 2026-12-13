@@ -29,6 +29,7 @@ import type {
   LocalLibrary,
 } from "../global/library/client.ts";
 import { localService, localServiceStatus } from "../global/library/service.ts";
+import { emitLibraryAssetMutation } from "./libraryAssetEvents.ts";
 import { apiCallAsync, availabilityFor, unavailableResult } from "./support.ts";
 import type { ApiAvailability, ApiResult } from "./contract.ts";
 
@@ -164,8 +165,46 @@ export function libraryProject(id: string): LibraryProjectHandle {
     duplicate: (name, options) => call((project) => project.duplicate(name, options)),
     assets: (options) => call((project) => project.assets(options)),
     asset: (name, options) => call((project) => project.asset(name, options)),
-    addAsset: (name, bytes, options) => call((project) => project.addAsset(name, bytes, options)),
-    removeAsset: (name, options) => call((project) => project.removeAsset(name, options)),
+    addAsset: async (name, bytes, options) => {
+      const result = await call((project) => project.addAsset(name, bytes, options));
+      if (result.ok) {
+        const rawPayload: unknown = bytes;
+        const rawBytes =
+          rawPayload instanceof Uint8Array
+            ? rawPayload
+            : rawPayload instanceof ArrayBuffer
+              ? new Uint8Array(rawPayload)
+              : ArrayBuffer.isView(rawPayload)
+                ? new Uint8Array(rawPayload.buffer, rawPayload.byteOffset, rawPayload.byteLength)
+                : undefined;
+        const contentType =
+          options &&
+          typeof options === "object" &&
+          "contentType" in options &&
+          typeof (options as { contentType?: unknown }).contentType === "string"
+            ? (options as { contentType: string }).contentType
+            : undefined;
+        emitLibraryAssetMutation({
+          projectId: id,
+          action: "add",
+          name,
+          ...(rawBytes ? { bytes: rawBytes } : {}),
+          ...(contentType ? { contentType } : {}),
+        });
+      }
+      return result;
+    },
+    removeAsset: async (name, options) => {
+      const result = await call((project) => project.removeAsset(name, options));
+      if (result.ok) {
+        emitLibraryAssetMutation({
+          projectId: id,
+          action: "remove",
+          name,
+        });
+      }
+      return result;
+    },
     revisions: (query, options) => call((project) => project.revisions(query, options)),
     revisionsAll: (query, options) =>
       call(async (project) => {

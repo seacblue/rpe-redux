@@ -102,7 +102,7 @@ test("queryChartAtTime resolves seconds and returns active notes, lines, and eve
       },
       {
         kind: "event",
-        objectId: "line:0:event:noiseActiveEvents:0",
+        objectId: "line:0:event:noiseActiveEvents:0:0",
         lineIndex: 0,
         eventType: "noiseActiveEvents",
         eventIndex: 0,
@@ -119,6 +119,37 @@ test("queryChartAtTime resolves seconds and returns active notes, lines, and eve
   assert.equal(query.totalHits, 6);
   assert.equal(query.truncated, false);
   assert.equal(query.ordering, "lineIndex,notes,judgeLine,eventTrack,eventIndex");
+});
+
+test("queryChartAtTime assigns distinct fallback objectIds to id-less events across base layers", () => {
+  const chart = chartFixture();
+  chart.judgeLineList[0].eventLayers = [
+    {
+      moveXEvents: [
+        { startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: 100, easingType: 1 },
+      ],
+    },
+    {
+      moveXEvents: [
+        { startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: -50, easingType: 1 },
+      ],
+    },
+  ];
+  const query = queryChartAtTime({
+    chart,
+    tempo: new TempoMap(chart.BPMList),
+    request: {
+      surface: "timeline",
+      time: { beat: [1, 0, 1] },
+      lineIndex: 0,
+      include: ["event"],
+      eventTypes: ["moveXEvents"],
+    },
+  });
+  assert.deepEqual(
+    query.hits.map((hit) => hit.objectId),
+    ["line:0:event:moveXEvents:0:0", "line:0:event:moveXEvents:1:0"],
+  );
 });
 
 test("queryChartAtTime can restrict preview results to one line and one kind", () => {
@@ -263,13 +294,15 @@ test("the mounted time-query adapter does not change editor interaction state", 
   assert.equal(results.generation, 1);
   assert.deepEqual(state, before);
 
-  assert.throws(
-    () =>
-      queryAt({
-        surface: "preview",
-        time: { seconds: 0.5 },
-        include: ["event"],
-      }),
-    /explicit event layer/,
+  const previewEvents = queryAt({
+    surface: "preview",
+    time: { seconds: 0.5 },
+    include: ["event"],
+  });
+  assert.ok(previewEvents.hits.length > 0);
+  assert.equal(
+    previewEvents.hits.every((hit) => hit.kind === "event"),
+    true,
   );
+  assert.deepEqual(state, before);
 });

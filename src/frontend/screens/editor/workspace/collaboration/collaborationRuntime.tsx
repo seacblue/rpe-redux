@@ -94,7 +94,11 @@ import {
   subscribeToEditorRegions,
 } from "../runtime/commands/viewControls.ts";
 import { BUILD_APP_VERSION } from "../../../../../core/platform/buildInfo.ts";
+import { CODE_CELL_HISTORY_ORIGIN } from "../../../../../core/codecell/contract.ts";
 import { changeLockKeys } from "../../../../../core/collaboration/changes.ts";
+import { bindCollaborationLockChecker } from "../../../../../core/collaboration/lockCheck.ts";
+import { bindLibraryAssetSync } from "../../../../../core/collaboration/libraryAssetSync.ts";
+import { editorProjectId } from "../../../../../core/edit/state/publishedValues.ts";
 import { randomToken, sha256Hex } from "../../../../../core/collaboration/digest.ts";
 import type {
   CollaborationProfile,
@@ -831,6 +835,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
                 affectedObjectIds: pending.affectedObjectIds,
                 ...(pending.undoOf ? { undoOf: pending.undoOf } : {}),
                 ...(pending.lockIds?.length ? { lockIds: pending.lockIds } : {}),
+                ...(pending.originKind ? { originKind: pending.originKind } : {}),
                 message,
                 code,
               },
@@ -1712,6 +1717,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
                   clientId: message.actorId,
                   requestId: message.transactionId,
                   ...(message.undoOf ? { undoOf: message.undoOf } : {}),
+                  ...(message.originKind ? { kind: message.originKind } : {}),
                 })
               ) {
                 showNotice(t("workspace.collaboration.applyFailed"), "error");
@@ -1916,7 +1922,11 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           continue;
         }
         lastId = entry.id;
-        if (entry.origin?.kind === "collaboration-remote" || !stateNow.roomId) {
+        if (
+          entry.origin?.kind === "collaboration-remote" ||
+          entry.origin?.remote === true ||
+          !stateNow.roomId
+        ) {
           continue;
         }
         const changes = diffCharts(entry.before, entry.after);
@@ -1929,6 +1939,9 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           affectedObjectIds: entry.affectedObjectIds.map((id) => String(id)),
           transactionId: historyTransactionId(entry),
           ...(entry.origin?.undoOf ? { undoOf: entry.origin.undoOf } : {}),
+          ...(entry.origin?.kind === CODE_CELL_HISTORY_ORIGIN
+            ? { originKind: entry.origin.kind }
+            : {}),
         };
         const publish = chartChangesMayAffectAssets(changes)
           ? publishChartAssets(
@@ -1972,20 +1985,76 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         });
       }
     };
+    const bindLockCheck = (target: EditorSession) =>
+      bindCollaborationLockChecker(target, () => clientRef.current?.state.get() ?? stateCell.get());
     let unsubscribeHistory = session.history.subscribe(onHistory);
+    let unsubscribeLockCheck = bindLockCheck(session);
     const unsubscribeSession = sessionRuntime.subscribe(() => {
       unsubscribeHistory();
+      unsubscribeLockCheck();
       session = sessionRuntime.current;
       lastId = baselineId(session);
       unsubscribeHistory = session.history.subscribe(onHistory);
+      unsubscribeLockCheck = bindLockCheck(session);
       applyRole(session, clientRef.current?.state.get() ?? stateCell.get());
     });
     applyRole(session, stateCell.get());
     return () => {
       unsubscribeHistory();
+      unsubscribeLockCheck();
       unsubscribeSession();
     };
   }, [sessionRuntime, stateCell, rememberUnsent]);
+
+  // Publish AI-initiated library asset additions to an active collaboration
+  // room even before a chart transaction references the new resource.
+  useEffect(() => {
+    return bindLibraryAssetSync({
+      activeProjectId: () => editorProjectId.get(),
+      uploadRoomAsset: async (name, bytes) => {
+        const client = clientRef.current;
+        if (!client) {
+          return;
+        }
+        const stateNow = client.state.get();
+        if (
+          stateNow.status !== "connected" ||
+          !stateNow.roomId ||
+          !canPerform(stateNow.role, "upload-asset")
+        ) {
+          return;
+        }
+        const existing = stateNow.assets.find((asset) => asset.name === name);
+        if (!canPublishAsset(stateNow.role, existing !== undefined)) {
+          return;
+        }
+        const inFlight = uploading.current.get(name);
+        if (inFlight) {
+          await inFlight;
+          return;
+        }
+        const task = (async () => {
+          try {
+            await client.uploadAsset(name, bytes);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            uploading.current.delete(name);
+          }
+        })();
+        uploading.current.set(name, task);
+        const ok = await task;
+        if (!ok) {
+          showToast({
+            message: t("workspace.collaboration.assetUploadFailed"),
+            level: "error",
+            source: "collaboration",
+          });
+        }
+      },
+    });
+  }, []);
 
   useEffect(() => {
     applyRole(sessionRuntime.current, stateCell.get());
@@ -2518,6 +2587,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         affectedObjectIds: item.affectedObjectIds,
         transactionId: item.transactionId,
         ...(item.undoOf ? { undoOf: item.undoOf } : {}),
+        ...(item.originKind ? { originKind: item.originKind } : {}),
         ...(lockIds.length ? { lockIds } : {}),
       },
       { locksHeld: connected },

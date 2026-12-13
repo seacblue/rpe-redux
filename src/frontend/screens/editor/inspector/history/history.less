@@ -72,12 +72,20 @@
   color: var(--danger);
 }
 
-.redux-history-origin {
+.redux-history-origin,
+.redux-history-compensated {
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
   color: var(--foreground-muted);
   flex: none;
   padding: 0 var(--space-1);
+}
+
+.redux-history-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
 }
 
 // The action is reserved in layout but transparent until the row is hovered or
