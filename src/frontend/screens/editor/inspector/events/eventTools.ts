@@ -45,7 +45,6 @@ export function runEventTool(
               density: options.density ?? session.cutDensity,
               beat,
               tempo,
-              factor: session.line?.bpmfactor ?? 1,
             }),
           }
         : { ...stickSelectedEvents(session, "next"), generated: 0 };
