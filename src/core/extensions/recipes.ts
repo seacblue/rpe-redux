@@ -1,13 +1,20 @@
 /** Builds the host recipe view from declarative scripts contributed by enabled Extensions. */
 import { getSelectionSession } from "../edit/selection/api.ts";
-import type { RuntimeApplyResult, RuntimePlan, RuntimePlanResult } from "./compiler/runtime.ts";
+import { declarationsFromExpressionRegistry } from "./compiler/chartAccess.ts";
+import { summarizeRuntimePlan } from "./compiler/planPreview.ts";
+import type {
+  RunProgramOptions,
+  RuntimeApplyResult,
+  RuntimePlan,
+  RuntimePlanResult,
+} from "./compiler/runtime.ts";
 import { applyProgram, executeProgram } from "./compiler/runtime.ts";
+import { executeProgramAsync, type AsyncRuntimePlanResult } from "./compiler/workerEngine.ts";
 import type { ScriptProgram } from "./scriptProgram.ts";
 import type { CompileEnvironment } from "./compiler/compile.ts";
-import { BOOLEAN, NUMBER, STRING, type Type } from "./compiler/types.ts";
-import type { ExtensionParameter } from "./parameters.ts";
+import type { Type } from "./compiler/types.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
-import { scriptRegistry, type ExtensionScriptSnapshot } from "./scripts.ts";
+import { parameterType, scriptRegistry, type ExtensionScriptSnapshot } from "./scripts.ts";
 import type { ExtensionParameterSchema, ExtensionParameterValue } from "./parameters.ts";
 import { tRaw } from "../../i18n/index.ts";
 import { resolveExtensionText, type ExtensionText, type ExtensionTranslations } from "./i18n.ts";
@@ -116,7 +123,7 @@ export function recipeText(recipe: RecipeSnapshot, value: ExtensionText | undefi
     ? tRaw(value)
     : resolveExtensionText(recipe.owner, recipe.translations, value);
 }
-/** Plan a recipe against the live selection session without mutating it. */
+/** Plan a recipe synchronously against the live selection session without mutating it. */
 export function planRecipe(
   recipe: RecipeSnapshot,
   params: Readonly<Record<string, ExtensionParameterValue>> = {},
@@ -133,35 +140,36 @@ export function planRecipe(
   );
 }
 
+/** Plan a recipe asynchronously off the main thread with optional timeout and cancellation. */
+export function planRecipeAsync(
+  recipe: RecipeSnapshot,
+  params: Readonly<Record<string, ExtensionParameterValue>> = {},
+  options: Omit<RunProgramOptions, "params"> = {},
+): Promise<AsyncRuntimePlanResult> {
+  return executeProgramAsync(
+    getSelectionSession(),
+    {
+      name: recipe.id,
+      source: recipe.program.source,
+      statements: recipe.program.statements,
+    },
+    environmentFor(recipe),
+    { ...options, params },
+  );
+}
+
 /**
  * The compile environment a recipe's program is checked against.
  *
  * A recipe's parameters are the ones its package declared, so the environment is
- * built from that schema rather than from anything the recipe says itself.
+ * built from that schema plus active Extension expression declarations.
  */
 function environmentFor(recipe: RecipeSnapshot): CompileEnvironment {
   const parameters = new Map<string, Type>();
   for (const [name, parameter] of Object.entries(recipe.parameters?.parameters ?? {})) {
     parameters.set(name, parameterType(parameter));
   }
-  return { declarations: { properties: [], methods: [] }, parameters };
-}
-
-/** The declared type of one parameter, from the kind its package chose. */
-function parameterType(parameter: ExtensionParameter): Type {
-  switch (parameter.kind) {
-    case "number":
-    case "beat":
-      return NUMBER;
-    case "boolean":
-      return BOOLEAN;
-    case "text":
-    case "select":
-    case "color":
-      return STRING;
-    default:
-      return { kind: "unknown", reason: "the caller supplies this value" };
-  }
+  return { declarations: declarationsFromExpressionRegistry(), parameters };
 }
 
 /** Map an apply result to the persisted run status. */
@@ -173,25 +181,45 @@ function runStatus(result: RuntimeApplyResult): ScriptRunStatus {
       : "failed";
 }
 
-/** Apply a planned recipe and record the run for recency ranking. */
-export function applyRecipe(recipe: RecipeSnapshot, plan: RuntimePlan): RuntimeApplyResult {
+/** Apply a planned recipe and record the run with its actual parameter values and chart metadata. */
+export function applyRecipe(
+  recipe: RecipeSnapshot,
+  plan: RuntimePlan,
+  params: Readonly<Record<string, ExtensionParameterValue>> = {},
+): RuntimeApplyResult {
   const session = getSelectionSession();
+  const beforeChart = session?.chart;
   const result: RuntimeApplyResult = session
     ? applyProgram(session, plan, recipeText(recipe, recipe.label), {
         recipe: {
           id: recipe.key,
           name: recipeText(recipe, recipe.label),
           version: Number.parseInt(recipe.manifest?.version ?? "1", 10) || 1,
-          params: {},
+          params,
         },
       })
     : { status: "rejected", reason: "Editor runtime is unavailable", plan };
+  const summary = beforeChart ? summarizeRuntimePlan(beforeChart, result.plan) : undefined;
+  const chartId = typeof beforeChart?.META?.id === "string" ? beforeChart.META.id : undefined;
+  const chartName = typeof beforeChart?.META?.name === "string" ? beforeChart.META.name : undefined;
   appendScriptRun({
     owner: recipe.owner,
     scriptId: recipe.id,
-    params: {},
+    params,
     affectedCount: result.plan.affectedObjectIds.length,
     status: runStatus(result),
+    ...(chartId ? { chartId } : {}),
+    ...(chartName ? { chartName } : {}),
+    ...(result.status === "rejected" ? { error: result.reason } : {}),
+    ...(summary
+      ? {
+          counts: {
+            lines: summary.lines.added + summary.lines.updated + summary.lines.deleted,
+            notes: summary.notes.added + summary.notes.updated + summary.notes.deleted,
+            events: summary.events.added + summary.events.updated + summary.events.deleted,
+          },
+        }
+      : {}),
   });
   return result;
 }

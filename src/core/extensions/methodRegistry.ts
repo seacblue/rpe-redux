@@ -18,8 +18,10 @@ export type ExtensionMethodRisk = "read" | "write" | "sensitive";
 
 /** One externally callable Extension API method. */
 export interface ExtensionMethodEntry {
-  /** Capability that grants the handle (and thus the method). */
+  /** Primary capability that grants the method in catalog and consent views. */
   readonly capability: ExtensionCapability;
+  /** Complete list of capabilities checked by the host gate when invoking the method. */
+  readonly requiredCapabilities: readonly ExtensionCapability[];
   /** Facade handle name, or an empty string for a `context.*` method. */
   readonly handle: string;
   /** Method name on the handle; nested namespaces use dot-separated paths. */
@@ -102,12 +104,13 @@ type FacadeMethodPath<H extends FacadeHandle> = H extends keyof ReduxApi
   ? FunctionMethod<ReduxApi[H]> | NamespaceMethodPath<ReduxApi[H]>
   : never;
 
-/** One seed tuple: method path, capability, risk, and host-state effect. */
+/** One seed tuple: method path, capability, risk, host-state effect, and optional full capability set. */
 type MethodSeed = readonly [
   method: string,
   capability: ExtensionCapability,
   risk: ExtensionMethodRisk,
   writesHostState: boolean,
+  requiredCapabilities?: readonly ExtensionCapability[],
 ];
 
 /** The handle table is checked against the public facade types at compile time. */
@@ -117,6 +120,7 @@ type HandleSeedTable = {
     capability: ExtensionCapability,
     risk: ExtensionMethodRisk,
     writesHostState: boolean,
+    requiredCapabilities?: readonly ExtensionCapability[],
   ])[];
 };
 
@@ -184,7 +188,8 @@ const HANDLE_METHODS = {
   ],
   recipe: [
     ["availability", "chart.read", "read", false],
-    ["plan", "chart.write", "write", false],
+    ["plan", "chart.write", "write", false, ["chart.read", "selection.read", "chart.write"]],
+    ["previewFrame", "preview.read", "read", false, ["chart.read", "preview.read"]],
     ["apply", "chart.write", "write", true],
     ["cancel", "chart.write", "write", false],
   ],
@@ -383,16 +388,20 @@ const CONTEXT_METHODS = [
 
 /** Build registry entries for one handle from compact seed tuples. */
 function toEntries(handle: string, seeds: readonly MethodSeed[]): ExtensionMethodEntry[] {
-  return seeds.map(([method, capability, risk, writesHostState]) =>
-    Object.freeze({
+  return seeds.map(([method, capability, risk, writesHostState, requiredCapabilities]) => {
+    const required = requiredCapabilities?.length
+      ? Object.freeze(Array.from(new Set(requiredCapabilities)))
+      : Object.freeze([capability]);
+    return Object.freeze({
       capability,
+      requiredCapabilities: required,
       handle,
       method,
       risk,
       since: REGISTRY_SINCE,
       writesHostState,
-    }),
-  );
+    });
+  });
 }
 
 const HANDLE_ENTRIES = (Object.keys(HANDLE_METHODS) as FacadeHandle[]).flatMap((handle) =>
@@ -434,6 +443,7 @@ export const CODE_CELL_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
   CODE_CELL_EXTRA_SEEDS.map(([handle, method, capability, risk, writesHostState]) =>
     Object.freeze({
       capability,
+      requiredCapabilities: Object.freeze([capability]),
       handle,
       method,
       risk,
@@ -458,6 +468,15 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
     keys.add(key);
     if (!isExtensionCapability(entry.capability) || entry.capability === "host.patch") {
       throw new Error(`Extension method has an ungrantable capability: ${key}`);
+    }
+    if (
+      !entry.requiredCapabilities.length ||
+      !entry.requiredCapabilities.includes(entry.capability) ||
+      entry.requiredCapabilities.some(
+        (capability) => !isExtensionCapability(capability) || capability === "host.patch",
+      )
+    ) {
+      throw new Error(`Extension method has invalid requiredCapabilities: ${key}`);
     }
     if (FORBIDDEN_PATH.test(key)) {
       throw new Error(`Extension method name is forbidden: ${key}`);

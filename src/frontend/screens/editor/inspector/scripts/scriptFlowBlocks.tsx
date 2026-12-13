@@ -53,11 +53,21 @@ function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory 
     case "create":
     case "update":
     case "delete":
+    case "move":
+    case "clone":
+    case "setBpm":
+    case "timing":
+    case "lineGroup":
+    case "marker":
+    case "shaderEvent":
+    case "effect":
       return "objects";
     case "define":
     case "set":
       return "data";
     case "notice":
+    case "setSelection":
+    case "switchLine":
       return "advanced";
   }
 }

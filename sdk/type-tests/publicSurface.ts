@@ -14,6 +14,7 @@ import type {
   ChartReadLineSummary,
   ChartReadState,
   CodeCellApi,
+  EntityDeltaStats,
   ExtensionDesignCatalog,
   ExtensionDesignNode,
   ExtensionDesignPanelDefinition,
@@ -29,6 +30,7 @@ import type {
   PreviewFrameDataResult,
   PreviewFrameImage,
   PreviewFrameRequest,
+  RecipePlanDelta,
   ReduxApi,
   ScriptUiContext,
   SelectedEventRef,
@@ -46,6 +48,8 @@ import type {
   SandboxSurfaceResult,
   TransactionConflict,
   TransactionDiffSummary,
+  TransactionEventMove,
+  TransactionNoteMove,
   TransactionPreviewStatus,
   TransactionUndoSelfOptions,
 } from "@rpe-redux/extension-sdk";
@@ -76,6 +80,10 @@ interface PublishedSurface {
   readonly frameDataNote: PreviewFrameDataNote;
   readonly frameDataEvent: PreviewFrameDataEvent;
   readonly frameDataInclude: PreviewFrameDataInclude;
+  readonly entityDeltaStats: EntityDeltaStats;
+  readonly recipePlanDelta: RecipePlanDelta;
+  readonly noteMove: TransactionNoteMove;
+  readonly eventMove: TransactionEventMove;
   readonly designCatalog: ExtensionDesignCatalog;
   readonly designNode: ExtensionDesignNode;
   readonly designPanel: ExtensionDesignPanelDefinition;
@@ -122,6 +130,29 @@ const designPanel: ExtensionDesignPanelDefinition = {
   id: "panel",
   slot: "inspector.panel",
   component: designNode,
+};
+const entityDeltaStats: EntityDeltaStats = {
+  added: 1,
+  updated: 2,
+  deleted: 0,
+  totalAfter: 3,
+};
+const recipePlanDelta: RecipePlanDelta = {
+  lines: entityDeltaStats,
+  notes: entityDeltaStats,
+  events: entityDeltaStats,
+};
+const noteMove: TransactionNoteMove = {
+  id: "note-id" as ChartObjectId,
+  lineId,
+  patch: { positionX: 120 },
+};
+const eventMove: TransactionEventMove = {
+  id: "event-id" as ChartObjectId,
+  lineId,
+  eventType: "moveYEvents",
+  layer: 0,
+  patch: { start: 0, end: 100 },
 };
 const designCatalog: ExtensionDesignCatalog = {
   sdkVersion: "1.0.0",
@@ -215,10 +246,13 @@ type RemovedPackageMethod =
   | Extract<"subscribeAll" | "snapshot", keyof ReduxApi["values"]["byId"]>
   | Extract<"trace", keyof ReduxApi["diagnostics"]>
   | Extract<"geometry", keyof ReduxApi["hitTest"]>
-  | Extract<"frame" | "frameData", keyof ReduxApi["preview"]>
+  | Extract<"frame" | "frameData" | "frameForChart", keyof ReduxApi["preview"]>
   | Extract<"layout", keyof ReduxApi>
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;
+type AssertRemovedCellPreviewMethods = AssertNever<
+  Extract<"frameForChart", keyof CodeCellApi["preview"]>
+>;
 
 /** A whole-collection read resolves to one array without any page fields. */
 declare const api: ReduxApi;
@@ -277,6 +311,13 @@ async function planRecipe(): Promise<void> {
   if (planned.ok) {
     void planned.value.planId;
     void planned.value.counts.notes;
+    void planned.value.delta?.notes.updated;
+    void planned.value.sampleBeats;
+    const frame = await api.recipe.previewFrame(planned.value.planId ?? "", { beat: 0 });
+    if (frame.ok) {
+      const image: PreviewFrameImage = frame.value;
+      void image.dataUrl;
+    }
     await api.recipe.apply(planned.value.planId ?? "");
   }
   await api.recipe.cancel("plan");
@@ -400,3 +441,7 @@ void sidebar;
 void designCatalog;
 void designNode;
 void designPanel;
+void entityDeltaStats;
+void recipePlanDelta;
+void noteMove;
+void eventMove;

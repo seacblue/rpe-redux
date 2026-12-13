@@ -103,6 +103,16 @@ test("the completeness check accepts a facade built from the registry", () => {
   assert.equal(lookupMethod("chart", "events")?.capability, "chart.read");
   assert.equal(lookupMethod("chart", "beats.addFraction")?.capability, "chart.read");
   assert.equal(lookupMethod("recipe", "plan")?.capability, "chart.write");
+  assert.deepEqual(lookupMethod("recipe", "plan")?.requiredCapabilities, [
+    "chart.read",
+    "selection.read",
+    "chart.write",
+  ]);
+  assert.equal(lookupMethod("recipe", "previewFrame")?.capability, "preview.read");
+  assert.deepEqual(lookupMethod("recipe", "previewFrame")?.requiredCapabilities, [
+    "chart.read",
+    "preview.read",
+  ]);
   assert.equal(lookupMethod("library", "current.createRevision")?.capability, "library.write");
   assert.equal(lookupMethod("", "ui.notice")?.capability, "ui.notice");
 });
@@ -133,6 +143,7 @@ test("host-only operations stay out of the package registry", () => {
     ["hitTest", "geometry"],
     ["preview", "frame"],
     ["preview", "frameData"],
+    ["preview", "frameForChart"],
     ["layout", "availability"],
     ["layout", "anchors"],
     ["help", "openChangelog"],

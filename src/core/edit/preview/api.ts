@@ -6,6 +6,7 @@
  * points are CSS pixels: `client` is relative to the application viewport,
  * while `surface` is relative to the preview canvas's top-left corner.
  */
+import type { Chart } from "../../global/chart/chart.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import { isRecord } from "../../utils/guards.ts";
 import type { PreviewFrameImage, PreviewFrameSpec } from "./frame.ts";
@@ -147,6 +148,12 @@ export interface PreviewApiHost {
    * without changing the live preview or playback position.
    */
   frameData(request: PreviewFrameDataSpec): Promise<PreviewFrameDataResult>;
+  /**
+   * Render one frame of a caller-supplied detached chart into an encoded image
+   * without changing the live preview, active document, or playback position.
+   * The request is already normalized.
+   */
+  frameForChart?(chart: Chart, request: PreviewFrameSpec): Promise<PreviewFrameImage>;
 }
 
 const previewApiBinding = createLateBound<PreviewApiHost>();

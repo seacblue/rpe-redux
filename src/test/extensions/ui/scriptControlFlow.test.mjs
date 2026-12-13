@@ -1,6 +1,7 @@
 /** Verifies bounded if/repeat steps execute and project as editable blocks. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { RUNTIME_LIMITS } from "../../../core/extensions/compiler/runtime.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { projectScript } from "../../../core/extensions/scriptProjection.ts";
@@ -88,8 +89,13 @@ test("repeat steps execute their body with a hard bounded count", () => {
   assert.equal(planned.ok, true);
   assert.deepEqual(planned.plan.notices, ["tick", "tick", "tick"]);
   assert.equal(
-    planSteps(session, [{ op: "repeat", count: 65, steps: [{ op: "notice", message: "tick" }] }])
-      .ok,
+    planSteps(session, [
+      {
+        op: "repeat",
+        count: RUNTIME_LIMITS.repeatCount + 1,
+        steps: [{ op: "notice", message: "tick" }],
+      },
+    ]).ok,
     false,
   );
 });
