@@ -8,10 +8,14 @@ Read the actual values instead of copying a palette into the package:
 
 ```js
 const tokens = await context.api.theme.tokens();
-const stop = context.api.theme.subscribe((next) => {
-  console.log(next.colors, next.spacing);
+await context.api.theme.subscribe(() => {
+  void context.api.theme.tokens().then((next) => {
+    console.log(next.colors, next.spacing);
+  });
 });
 ```
+
+`theme.subscribe` takes a zero-argument listener, resolves to `void` (no disposer is returned), and is released automatically when the package is deactivated.
 
 {{DESIGN_TOKEN_TABLES}}
 

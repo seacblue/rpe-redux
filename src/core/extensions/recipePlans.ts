@@ -5,6 +5,8 @@
  * the API facade, lets the runtime clear one owner's plans during teardown and
  * prevents one package from consuming another package's plan by id.
  */
+import type { HistoryEntryOrigin } from "../edit/session/history.ts";
+import type { TransactionDiffSummary } from "../edit/transaction/contract.ts";
 import type { ParamValue } from "./scriptUi.ts";
 import type { RuntimePlan } from "./compiler/runtime.ts";
 
@@ -15,6 +17,8 @@ export interface StoredRecipePlan {
   readonly params: Readonly<Record<string, ParamValue>>;
   readonly plan: RuntimePlan;
   readonly createdAt: number;
+  readonly origin?: HistoryEntryOrigin;
+  readonly diff?: TransactionDiffSummary;
 }
 
 const MAX_PLANS = 16;
@@ -44,6 +48,10 @@ export function storeRecipePlan(
   plan: RuntimePlan,
   label: string,
   params: Readonly<Record<string, ParamValue>>,
+  options: {
+    readonly origin?: HistoryEntryOrigin;
+    readonly diff?: TransactionDiffSummary;
+  } = {},
 ): string {
   prunePlans();
   sequence += 1;
@@ -55,6 +63,8 @@ export function storeRecipePlan(
     params: Object.freeze({ ...params }),
     plan,
     createdAt: Date.now(),
+    ...(options.origin ? { origin: Object.freeze({ ...options.origin }) } : {}),
+    ...(options.diff ? { diff: options.diff } : {}),
   });
   return id;
 }

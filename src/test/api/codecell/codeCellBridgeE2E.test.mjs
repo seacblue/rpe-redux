@@ -8,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
 import { parseCodeCellEndpoint } from "../../../core/edit/codecell/bridgeEndpoint.ts";
+import { evaluatePreviewFrameData } from "../../../core/edit/preview/frameData.ts";
 import { createCodeCellBridge } from "../../../frontend/platform/codeCellBridge.ts";
 import {
   cleanupBuiltBinary,
@@ -33,6 +34,56 @@ test(
     let hasDoc = true;
     let slowRunStarted = false;
     let resolveCancelled = null;
+    let frameDataStarted = false;
+    let resolveFrameDataAborted = null;
+    const frameDataAbortedPromise = new Promise((resolve) => {
+      resolveFrameDataAborted = resolve;
+    });
+    const activityEntries = [];
+    const sampleChart = {
+      META: { name: "TS Live Chart", offset: 0 },
+      BPMList: [{ startTime: [0, 0, 1], bpm: 120 }],
+      judgeLineList: [
+        {
+          id: "line-main",
+          Name: "Main Line",
+          eventLayers: [
+            {
+              moveXEvents: [
+                { startTime: [0, 0, 1], endTime: [8, 0, 1], start: 0, end: 0, easingType: 1 },
+              ],
+              moveYEvents: [
+                { startTime: [0, 0, 1], endTime: [8, 0, 1], start: 0, end: 0, easingType: 1 },
+              ],
+              rotateEvents: [
+                { startTime: [0, 0, 1], endTime: [8, 0, 1], start: 0, end: 0, easingType: 1 },
+              ],
+              alphaEvents: [
+                { startTime: [0, 0, 1], endTime: [8, 0, 1], start: 255, end: 255, easingType: 1 },
+              ],
+              speedEvents: [
+                { startTime: [0, 0, 1], endTime: [8, 0, 1], start: 10, end: 10, easingType: 1 },
+              ],
+            },
+          ],
+          notes: [
+            {
+              id: "note-1",
+              type: 1,
+              startTime: [2, 0, 1],
+              endTime: [2, 0, 1],
+              positionX: 0,
+              above: 1,
+              isFake: 0,
+              speed: 1,
+              alpha: 255,
+              size: 1,
+              visibleTime: 999999,
+            },
+          ],
+        },
+      ],
+    };
     const cancelledPromise = new Promise((resolve) => {
       resolveCancelled = resolve;
     });
@@ -121,6 +172,25 @@ test(
         byteLength: SAMPLE_PNG_BYTES.length,
         chartFingerprint: "fp-live",
       }),
+      frameData: async (spec, signal) => {
+        if (spec.previewId === "slow-cancel") {
+          frameDataStarted = true;
+          await new Promise((_resolve, reject) => {
+            const onAbort = () => {
+              resolveFrameDataAborted?.();
+              const error = new Error("frameData aborted");
+              error.name = "AbortError";
+              reject(error);
+            };
+            if (signal?.aborted) {
+              onAbort();
+              return;
+            }
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+        }
+        return evaluatePreviewFrameData(spec, { chart: sampleChart, signal });
+      },
     });
 
     const bridge = createCodeCellBridge({
@@ -140,7 +210,13 @@ test(
       isFocused: () => true,
       windowTarget: null,
       documentTarget: null,
-      activityLog: { begin: () => ({ finish: () => {} }) },
+      activityLog: {
+        begin: (entry) => ({
+          finish: (result) => {
+            activityEntries.push({ entry, result });
+          },
+        }),
+      },
     });
 
     try {
@@ -195,7 +271,7 @@ test(
       assert.equal((await frameClosed.json()).error.code, "unavailable");
       hasDoc = true;
 
-      // MCP notifications/cancelled propagates through session-scoped cancel into runCell's AbortSignal.
+      // Initialize an MCP session for structured frame-data & session-scoped cancellation checks.
       const initRes = await fetch(`${aiBase}/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -205,6 +281,100 @@ test(
       const mcpSessionId = initRes.headers.get("mcp-session-id");
       assert.ok(mcpSessionId);
 
+      // Structured frame-data route succeeds over HTTP and MCP with real headless evaluation,
+      // summarizes large payloads in the activity log, and aborts cleanly on MCP cancel.
+      const frameDataOk = await fetch(`${aiBase}/api/cell/frame-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds: 1, include: ["lines", "notes", "timing"] }),
+      });
+      assert.equal(frameDataOk.status, 200);
+      const frameDataJson = await frameDataOk.json();
+      assert.equal(frameDataJson.ok, true);
+      assert.deepEqual(frameDataJson.value.viewport, { width: 1350, height: 900 });
+      assert.equal(frameDataJson.value.frames.length, 1);
+      assert.equal(frameDataJson.value.frames[0].seconds, 1);
+      assert.equal(frameDataJson.value.frames[0].bpm, 120);
+      assert.equal(frameDataJson.value.frames[0].lines.length, 1);
+      assert.equal(frameDataJson.value.frames[0].lines[0].screenX, 0.5);
+      assert.equal(frameDataJson.value.frames[0].lines[0].screenY, 0.5);
+      assert.equal(frameDataJson.value.frames[0].notes.length, 1);
+      assert.equal(frameDataJson.value.frames[0].notes[0].deltaSeconds, 0);
+      const lastFrameDataLog = activityEntries
+        .filter((item) => item.entry.method === "cell.frameData")
+        .at(-1);
+      assert.equal(lastFrameDataLog?.result?.value?.frames, "[frame data: 1 frames]");
+
+      const mcpFrameDataRes = await fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Mcp-Session-Id": mcpSessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "fd-range-1",
+          method: "tools/call",
+          params: {
+            name: "preview_frame_data",
+            arguments: {
+              fromBeat: [0, 0, 1],
+              toBeat: [1, 0, 1],
+              stepBeats: [0, 1, 2],
+              include: ["timing"],
+            },
+          },
+        }),
+      });
+      assert.equal(mcpFrameDataRes.status, 200);
+      const mcpFrameDataBody = await mcpFrameDataRes.json();
+      assert.equal(mcpFrameDataBody.result.isError ?? false, false);
+      assert.equal("structuredContent" in mcpFrameDataBody.result, false);
+      const parsedMcpFrameData = JSON.parse(mcpFrameDataBody.result.content[0].text);
+      assert.deepEqual(
+        parsedMcpFrameData.frames.map((frame) => frame.beat),
+        [
+          [0, 0, 1],
+          [0, 1, 2],
+          [1, 0, 1],
+        ],
+      );
+
+      const slowFrameDataCall = fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Mcp-Session-Id": mcpSessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "cancel-fd-1",
+          method: "tools/call",
+          params: {
+            name: "preview_frame_data",
+            arguments: { seconds: 1, previewId: "slow-cancel" },
+          },
+        }),
+      });
+      for (let attempt = 0; attempt < 40 && !frameDataStarted; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.equal(frameDataStarted, true, "slow-cancel frameData did not reach adapter");
+      const cancelFdNotif = await fetch(`${aiBase}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Mcp-Session-Id": mcpSessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: "cancel-fd-1", reason: "user_stop" },
+        }),
+      });
+      assert.equal(cancelFdNotif.status, 202);
+      await Promise.all([
+        slowFrameDataCall,
+        Promise.race([
+          frameDataAbortedPromise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("frameData AbortSignal was not aborted")), 2_000),
+          ),
+        ]),
+      ]);
+
+      // MCP notifications/cancelled propagates through session-scoped cancel into runCell's AbortSignal.
       const slowCall = fetch(`${aiBase}/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Mcp-Session-Id": mcpSessionId },

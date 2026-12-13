@@ -6,26 +6,43 @@ This is the runtime guide for one-shot code cells. A cell is an async JavaScript
 
 - The RPE Redux desktop application must be running.
 - A chart must already be open. Cells can edit the open chart, but they cannot create, open, save, close, or delete a document or project. If the user wants a new chart, ask them to create it in the application first.
-- Use `{ "profile": "read" }` when the task only inspects the document or chart. The default is `write`; read cells cannot reach transactions or any write handle.
-- Enable **Settings → General → AI-assisted development → Allow AI code cells**. The guide stays readable when that setting is off, but `POST /api/cell/run` returns `403` until it is enabled.
-- Asset writes update the stored library copy. Ask the user to save the open document before changing assets, then patch any metadata or texture path that points at them.
+- Enable **Settings → General → AI-assisted development → Allow AI code cells** and choose an access mode ceiling:
+  - `off` — disables `POST /api/cell/run`, `POST /api/cell/frame`, and `POST /api/cell/frame-data` (`403 disabled`). `GET /api/cell/guide` stays readable.
+  - `read` — allows read-only inspection only; omitted `profile` defaults to `"read"` and explicit `profile: "write"` is rejected with `capabilityDenied`.
+  - `write` — allows both `"read"` and `"write"` profiles; omitted `profile` defaults to `"write"`.
+- Two independent high-risk toggles default to **off** even in `write` mode:
+  - `allowLineDeletion` — required for `lines.delete` in chart transactions and recipes (otherwise rejected with `ai.feature.restricted` at `lines.delete`).
+  - `allowAssetMutation` — required for `assets.write` (`library.current.addAsset/removeAsset` and `addAsset/removeAsset` on `library.scope(id)`); when off, `assets.write` is omitted from the capability list.
+- Use `{ "profile": "read" }` when the task only inspects the document, chart, preview, or playback state; read cells cannot reach transactions, recipes, library, or any write handle.
 
-## HTTP access
+<!-- ai-block:allowAssetMutation -->
 
-The local service exposes the cell API over HTTP:
+- Asset writes update the stored library copy and sync with the open session. Ask the user to save the open document before changing assets, then patch any metadata or texture path that points at them.
 
-- `GET {base}/api/cell/guide` returns this document.
-- `POST {base}/api/cell/run` accepts `{ "source": "...", "profile": "read" | "write", "args": {...}, "expected": {...}, "timeoutMs": 10000 }` with `Content-Type: application/json`; `profile` defaults to `write`.
-- `POST {base}/api/cell/frame` accepts a frame request (`seconds` or `beat`, optional `width`, `height`, `format`, `quality`) and returns the encoded image. Add `Accept: application/json` to receive the same image as a data URL instead of raw bytes.
+<!-- /ai-block:allowAssetMutation -->
 
-`{base}` is the origin of the guide URL you fetched. The routes require the service to be bound to a loopback address and the peer to be loopback. Post to `/api/cell/run` or `/api/cell/frame` directly; the server root `/` is the library API and rejects a bare POST with `403 client_header_required`.
+## HTTP access and MCP
+
+The local service exposes two loopback ports with clear roles:
+
+- **AI port `47822` (default for AI clients and MCP)** — dedicated loopback-only AI/MCP server requiring no token header on loopback (protected by loopback binding, `Host` allowlist, `Origin` checks, and Settings consent):
+  - `GET {base}/api/cell/guide` returns this document. Pass `?section=index`, `?section=toc`, or `?section=<slug>` to fetch a table of contents or a single section (unknown slugs return `404 not_found` with the available sections).
+  - `GET {base}/api/cell/status` reports bridge connection status and active instance summary.
+  - `GET {base}/api/cell/instances` lists connected editor windows and their `instanceId` values.
+  - `POST {base}/api/cell/run` accepts `{ "source": "...", "profile"?: "read" | "write", "args"?: {...}, "expected"?: {...}, "timeoutMs"?: 10000, "instanceId"?: "..." }` with `Content-Type: application/json`. When `profile` is omitted, the runtime applies the user's configured mode ceiling (`read` or `write`).
+  - `POST {base}/api/cell/frame` accepts a frame request (`seconds` or `beat`, optional `previewId`, `width`, `height`, `format`, `quality`, `instanceId`) and returns the encoded image bytes. Add `Accept: application/json` to receive `{ "ok": true, "value": PreviewFrameImage }` with a `dataUrl` instead of raw bytes.
+  - `POST {base}/api/cell/frame-data` accepts a structured frame-data request (`seconds`/`beat` or `fromSeconds`/`toSeconds` or `fromBeat`/`toBeat`, optional `fps`/`stepSeconds`/`stepBeats`, `maxFrames`, `visibleOnly`, `lineIndices`, `lineIds`, `include`, `previewId`, `instanceId`) and returns `{ "ok": true, "value": PreviewFrameDataResult }` with world coordinates, normalized 1350×900 screen coordinates, time-to-judgement deltas, and optional active events.
+  - `POST {base}/mcp` serves the built-in MCP (`2025-03-26`) Streamable HTTP endpoint (tools `codecell_status`, `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`, `preview_frame_data`, and resources `redux://status`, `redux://instances`, `redux://guide/{section}`). For stdio MCP clients, launch `redux-service --mcp-stdio`, which discovers the active `mcpUrl` from `runtime-endpoints.json` and forwards JSON-RPC over stdin/stdout.
+- **Main service port `47821`** — owns the local library REST API (whose destructive endpoints require the internal token header) and also forwards `/api/cell/guide`, `/api/cell/status`, `/api/cell/instances`, `/api/cell/run`, `/api/cell/frame`, and `/api/cell/frame-data` on loopback for backwards compatibility. Bare `POST /` belongs to the library API and rejects with `403 client_header_required`.
+
+`{base}` is the origin of the guide URL you fetched (typically `http://127.0.0.1:47822`). The routes require the service listener and client peer to be loopback and the `Host` header to be `127.0.0.1`, `localhost`, or `[::1]`.
 
 ```sh
-curl "{base}/api/cell/guide"
-curl -X POST "{base}/api/cell/run" \
+curl "http://127.0.0.1:47822/api/cell/guide"
+curl -X POST "http://127.0.0.1:47822/api/cell/run" \
   -H "Content-Type: application/json" \
   -d '{"source":"const s = await redux.document.state(); return { name: s.name };"}'
-curl -X POST "{base}/api/cell/frame" \
+curl -X POST "http://127.0.0.1:47822/api/cell/frame" \
   -H "Content-Type: application/json" \
   -d '{"beat":[32,0,1],"width":960,"height":540}' \
   --output frame-32.png
@@ -34,15 +51,29 @@ curl -X POST "{base}/api/cell/frame" \
 On Windows PowerShell:
 
 ```powershell
-$base = "http://127.0.0.1:47821"
+$base = "http://127.0.0.1:47822"
 $body = @{ source = 'return (await redux.document.state()).name;' } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "$base/api/cell/run" `
   -ContentType 'application/json' -Body $body
 ```
 
-HTTP status `200` means the cell finished; inspect `ok` inside the result. `400` is an invalid request, `403` means code cells are disabled, the service is not loopback-only, or the request carries a foreign browser `Origin`, `409` means `expected` is stale, `503` means no editor is connected, and `500` is an internal failure. The adapter promotes `disabled`, `invalid_request`, and `stale_read` to those HTTP errors; other cell error codes arrive inside a `200` result with `ok: false`. `POST /api/cell/frame` uses the same status mapping and returns the encoded image on success, or `{ "ok": true, "value": { ... } }` when the request asks for JSON.
+### HTTP status codes and error envelopes
 
-`expected` may pin `chartFingerprint`, `diskSnapshot`, or `generation`; a mismatch returns `stale_read`. The same start snapshot is checked again before every `transaction.preview` and `transaction.apply`: if the user edits the chart, switches documents, or the disk snapshot changes during the run, the write returns `rejected` with issue `stale_read` and is not committed. The request may also set `timeoutMs` within the limit below.
+- **HTTP `200`** returns the `CodeCellResult` JSON payload directly (`{ id, ok, value?, logs, error?, durationMs, startRevisions, endRevisions, capabilities, truncated }`). Always inspect `ok`: script and execution outcomes (`syntax`, `exception`, `capabilityDenied`, `timeout`, `cancelled`, `runtime`) return `200` with `ok: false`, top-level `logs`, and `error`.
+- **Non-2xx HTTP responses** always use a structured JSON error envelope `{ "ok": false, "error": { "code", "message", "details"? }, "revisions"? }`:
+  - `400` (`invalid_request`) — malformed JSON, non-object body, empty/oversized source, or invalid `profile`/`args`/`expected`/`timeoutMs`.
+  - `403` (`disabled` | `loopback_required` | `host_denied`) — code cells are off (`mode: "off"`), listener/peer is not loopback, or `Host`/`Origin` is rejected.
+  - `404` (`unknown_instance` | `not_found`) — requested `instanceId` is not connected, or `?section=` slug does not exist.
+  - `409` (`busy` | `stale_read` | `cancelled`) — another cell is already running, `expected` / base revisions are stale, or a transport-level request was cancelled before settling.
+  - `413` (`too_large` | `invalid_request`) — request body exceeds 4 MiB or the serialized result exceeds 1,000,000 bytes.
+  - `503` (`unavailable`) — no editor bridge is connected or no chart document is open.
+  - `504` (`timeout`) — the local bridge timed out waiting for the editor to answer.
+  - `500` (`failed`) — unexpected internal error.
+- When a transport-level failure (`409 busy|stale_read`, `413 too_large`, `503 unavailable`, or `504 timeout`) occurs after a cell started, any partial `CodeCellResult` (including streamed `logs`) may be attached under `error.details`. Clients such as PowerShell `Invoke-RestMethod` throw on non-2xx responses; read the JSON error response body so `logs` and `error.details` are not lost.
+- `POST /api/cell/frame` uses the same status mapping and returns encoded image bytes on `200`, or `{ "ok": true, "value": PreviewFrameImage }` when `Accept: application/json` is sent.
+- `POST /api/cell/frame-data` uses the same status mapping and returns `{ "ok": true, "value": PreviewFrameDataResult }` JSON on `200`.
+
+`expected` may pin `chartFingerprint`, `diskSnapshot`, or `generation`; a mismatch returns `stale_read` before the sandbox starts. Inside a running cell, the runtime checks its current baseline revisions before every `transaction.preview`, `transaction.apply`, `recipe.plan`, and `recipe.apply`. When a cell commits its own `transaction.apply`, `recipe.apply`, or `transaction.undoSelf`, the cell's internal baseline advances to the new committed revisions automatically, so serial multi-transaction workflows inside one cell succeed without self-triggering `stale_read`. External concurrent edits (user edits, collaboration commits, document switches, or disk changes) still cause a mismatch and reject the write with `stale_read` without committing. The request may also set `timeoutMs` within the limit below.
 
 ## What a cell is
 
@@ -57,16 +88,16 @@ return { summary: state.name || "untitled" };
 - `input` is the request's `args` value (normally an object or array), or `undefined` when omitted. The HTTP adapter accepts `null` and objects; primitives are rejected with `invalid_request`.
 - `console.log/info/warn/error` is captured and returned in `logs` (bounded); `console.debug` is captured at level `log`. `atMs` is milliseconds since the cell started.
 - `return` a JSON-safe value. `BigInt` becomes a string with an `n` suffix (`1n` becomes `"1n"`); `Uint8Array` becomes a number array; functions and symbols are omitted.
-- The request `profile` is `"write"` by default or `"read"`; any other value is rejected before the sandbox starts. `read` can only read the document, chart, and selection; it cannot reach transactions, library, playback, or any write handle.
+- The request `profile` is `"read"` or `"write"` (omitting it applies the user's configured mode ceiling: `"write"` in `write` mode, `"read"` in `read` mode); any other value is rejected with `invalid_request`, and requesting `"write"` while the user's mode is `"read"` returns `capabilityDenied`. `read` grants `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, and `playback.read` (read-only playback clock and audio duration; no `playback.control`); it cannot reach transactions, recipes, library, or any write handle.
 - `await redux.capabilities()` returns the exact capability list for the run. The same list is in `result.capabilities`. Use it instead of probing write methods to discover permissions.
-- The default `write` profile can apply atomic chart transactions and add or remove project assets. It cannot save, open, close, create, or delete documents, use the network, access the host DOM, start nested workers, or read the host window.
+- The `write` profile adds `chart.write` and `library.read`, plus `assets.write` only when **Allow AI asset mutation** (`allowAssetMutation`) is enabled in Settings. It still cannot save, open, close, create, or delete documents, mutate projects via `library.write`, control playback, use the network, access the host DOM, start nested workers, or read the host window.
 - Do not use `import`, `require`, `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, `document`, `window`, `localStorage`, `setTimeout`, or `setInterval`; they are outside the cell profile or blocked by the sandbox policy.
 
 ## Execution model and timeout
 
 Each cell runs in a fresh dedicated Web Worker owned by the opaque-origin sandbox iframe. The iframe never executes submitted code; it only relays bridge calls to the capability-gated host facade and enforces the deadline. The worker has no host DOM, Tauri IPC, or network. The submitted body is wrapped as an async function and receives the gated `redux` facade, `input`, and the captured `console`.
 
-`timeoutMs` is `1000`–`20000` milliseconds and defaults to `10000`. At the deadline the iframe calls `worker.terminate()`. The run resolves as a normal `ok: false` result, not a transport error:
+`timeoutMs` is `1000`–`20000` milliseconds and defaults to `10000`. At the deadline the iframe calls `worker.terminate()`. The runtime produces an `ok: false` `CodeCellResult` (returned on HTTP `200` with top-level `logs`; only a bridge-level deadline without an editor reply returns `504 timeout`):
 
 ```json
 {
@@ -106,9 +137,11 @@ A successful HTTP run returns the cell result:
     "document.read",
     "chart.read",
     "selection.read",
+    "hitTest.read",
+    "preview.read",
+    "playback.read",
     "chart.write",
-    "library.read",
-    "assets.write"
+    "library.read"
   ],
   "truncated": false
 }
@@ -134,7 +167,14 @@ A failed cell has this shape:
   "durationMs": 3,
   "startRevisions": { "chartFingerprint": "…", "diskSnapshot": null, "generation": 1 },
   "endRevisions": { "chartFingerprint": "…", "diskSnapshot": null, "generation": 1 },
-  "capabilities": ["document.read", "chart.read", "selection.read"],
+  "capabilities": [
+    "document.read",
+    "chart.read",
+    "selection.read",
+    "hitTest.read",
+    "preview.read",
+    "playback.read"
+  ],
   "truncated": false
 }
 ```
@@ -164,6 +204,7 @@ interface ApiError {
     | "unchanged"
     | "rejected"
     | "conflict"
+    | "stale_read"
     | "unsaved_changes"
     | "multiple_candidates"
     | "save_conflict"
@@ -173,7 +214,7 @@ interface ApiError {
 }
 ```
 
-`ok: true` only means the call completed. For `chart.read` and transaction calls, also inspect `value.status`. `redux.document.state()`, `redux.chart.snapshot()`, and `redux.capabilities()` resolve to their values directly through the bridge.
+`ok: true` only means the call completed. For `chart.read` and transaction calls, also inspect `value.status`. Only `redux.document.state()` and `redux.capabilities()` resolve to their values directly through the bridge; `redux.chart.snapshot()` returns `ApiResult<Chart | null>` and must be unwrapped with `unwrap(...)`.
 
 The request and result types are exported by the SDK as `CodeCellRequest`, `CodeCellResult`, `CodeCellError`, `CodeCellErrorCode`, `CodeCellLog`, `CodeCellProfile`, and `CodeCellRevisions`:
 
@@ -182,7 +223,7 @@ type CodeCellProfile = "read" | "write";
 
 interface CodeCellRequest {
   readonly source: string;
-  readonly profile?: CodeCellProfile; // default: "write"
+  readonly profile?: CodeCellProfile; // defaults to user access mode ceiling ("read" or "write")
   readonly args?: unknown; // exposed as input
   readonly expected?: Partial<CodeCellRevisions>; // checked before the cell starts
   readonly timeoutMs?: number; // default 10000; runtime clamps to 1000..20000
@@ -243,28 +284,35 @@ interface CodeCellResult {
 
 | profile | exact capabilities |
 | --- | --- |
-| `read` | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read` |
-| `write` (default) | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `chart.write`, `library.read`, `assets.write` |
+| `read` | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `playback.read` |
+| `write` (when mode is `write`) | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `playback.read`, `chart.write`, `library.read` (+ `assets.write` only when `allowAssetMutation` is enabled) |
 
 `read` can call:
 
 - `redux.document.availability/state`
-- `redux.chart.availability/state/read/snapshot/metadata/resources/lines/line/parentId/notes/note/events/event`
+- `redux.chart.availability/state/range/read/readAll/snapshot/metadata/resources/lines/lineGroups/lineSummaries/line/parentId/notes/note/events/event/beats.{add,addFraction,subtract}`
 - `redux.selection.availability/state/subscribe`
 - `redux.hitTest.availability/queryAt` (temporal queries), plus `pick/geometry` through `preview.read`
-- `redux.preview.availability/snapshot/frame`
+- `redux.preview.availability/snapshot/frame/frameData`
+- `redux.playback.availability/state` (read-only playhead position and audio duration via `playback.read`; `playback.control` is never granted to code cells)
 - `redux.capabilities()`
 
-`read` cannot call or even access `redux.transaction`, `redux.recipe`, `redux.library`, `redux.playback`, `redux.layout`, `redux.settings`, `redux.values`, `redux.toolbar`, `redux.sidebar`, `redux.help`, or any document write method. Those accesses return `capabilityDenied` and never partially write.
+`read` cannot call or even access `redux.transaction`, `redux.recipe`, `redux.library`, `redux.layout`, `redux.settings`, `redux.values`, `redux.toolbar`, `redux.sidebar`, `redux.help`, playback transport controls (`play`, `pause`, `stop`, `seek`, `seekBeat`, `setRate`), or any document write method. Those accesses return `capabilityDenied` and never partially write.
 
 `write` adds:
 
-- `redux.transaction.availability/preview/apply/cancel/history`
+- `redux.transaction.availability/preview/apply/cancel/history/undoSelf` (`undoSelf` reverts only AI-authored `code-cell` history entries)
+- `redux.recipe.availability/plan/apply/cancel` (subject to the same 17 AI editing feature switches, `allowLineDeletion`, revision lock, collaboration lock checks, and `code-cell` audit origin as `redux.transaction`)
 - `redux.library.availability/list/scope/current`
-- `redux.library.current.get/assets/asset/revisions/revisionsAll/revision`
-- `redux.library.current.addAsset/removeAsset` (`assets.write`)
+- `redux.library.current.get/assets/asset/revisions/revisionsAll/revision` (and the same read methods on `await redux.library.scope(id)`)
 
-`write` still cannot use `redux.transaction.undo`, `redux.transaction.redo`, document writes, `redux.library.create/createRaw/current.update/current.remove/current.duplicate/current.createRevision/current.removeRevision`, playback, layout, settings, values, toolbar, sidebar, help, or extensions. Use `redux.transaction.apply` for every chart edit.
+<!-- ai-block:allowAssetMutation -->
+
+- `redux.library.current.addAsset/removeAsset` and `addAsset/removeAsset` on `await redux.library.scope(id)` (`assets.write`, enabled only when `allowAssetMutation` is turned on in Settings)
+
+<!-- /ai-block:allowAssetMutation -->
+
+`write` still cannot use `redux.transaction.undo`, `redux.transaction.redo`, document writes, `playback.control` methods (`play`/`pause`/`stop`/`seek`/`seekBeat`/`setRate`), `library.write` methods (`redux.library.create/createRaw` or `update/remove/duplicate/createRevision/removeRevision` on `library.current` / `library.scope(id)`), layout, settings, values, toolbar, sidebar, help, or extensions. Use `redux.transaction.apply` (or `redux.recipe`) for every chart edit.
 
 The types below describe the full chart and transaction format. They do not grant permission: a field present in a type can still be rejected with `ai.feature.restricted` when its AI switch is off. The rejecting transaction returns `status: "rejected"`, `issues[].code: "ai.feature.restricted"`, and `issues[].path` naming the field.
 
@@ -280,7 +328,7 @@ A capability denial is a normal cell error:
 
 The host raises `ExtensionCapabilityError`, but the cell result usually reports `name: "Error"` because the bridge carries the message and code rather than the host class. A bridged call can also prefix the message with its path, for example `document.save: Extension capability is not granted: document.write (document.save)`. Always test `error.code === "capabilityDenied"`; never match the full message or the name.
 
-The source receives exactly `redux`, `input`, and `console`. There is no `ui`, `timers`, `values`, `settings`, `storage`, `events`, `scripts`, `styles`, `context`, `window`, or `document`. `redux.diagnostics`, `redux.help`, and `redux.extensions` throw `capabilityDenied` on property access in both profiles. `redux.hitTest` is available because both profiles hold `hitTest.read`; its geometric `pick` and `geometry` methods additionally use `preview.read`. `redux.preview` is available because both profiles hold `preview.read`; use it to inspect visible objects or render a frame.
+The source receives exactly `redux`, `input`, and `console`. There is no `ui`, `timers`, `values`, `settings`, `storage`, `events`, `scripts`, `styles`, `context`, `window`, or `document`. `redux.diagnostics`, `redux.help`, and `redux.extensions` throw `capabilityDenied` on property access in both profiles. `redux.hitTest` is available because both profiles hold `hitTest.read`; its geometric `pick` and `geometry` methods additionally use `preview.read`. `redux.preview` is available because both profiles hold `preview.read`; use it to inspect visible objects, render a frame image, or sample structured frame data.
 
 ### Exact signatures
 
@@ -311,14 +359,48 @@ interface ApiAvailability {
 }
 
 // Chart reads.
-type ChartReadCollection = "metadata" | "lines" | "notes" | "events";
+type ChartReadCollection = "metadata" | "timing" | "lines" | "notes" | "events";
 type ChartReadItem<C extends ChartReadCollection> = C extends "metadata"
   ? ChartMeta
-  : C extends "lines"
-    ? JudgeLine
-    : C extends "notes"
-      ? ChartNoteReadRef
-      : ChartEventReadRef;
+  : C extends "timing"
+    ? BpmEntry
+    : C extends "lines"
+      ? JudgeLine
+      : C extends "notes"
+        ? ChartNoteReadRef
+        : ChartEventReadRef;
+
+interface ChartReadFilterOptions {
+  lineId?: string;
+  lineIndex?: number;
+  fromBeat?: number | Beat;
+  toBeat?: number | Beat;
+  eventType?: string;
+  layer?: number | "extended";
+  noteType?: number;
+}
+
+interface ChartReadLineGroup {
+  index: number;
+  name: string;
+  lineIndices: readonly number[];
+}
+
+interface ChartReadLineSummary {
+  id: string;
+  index: number;
+  name: string;
+  group: number | string;
+  father: number | string | null;
+  parentId: string | null;
+  noteCount: number;
+  eventCount: number;
+  speedEventCount: number;
+  startSeconds: number | null;
+  endSeconds: number | null;
+  hasShader: boolean;
+  isNoise: boolean;
+}
 
 redux.chart.availability(): Promise<ApiAvailability>;
 redux.chart.state(): Promise<ApiResult<{ chartFingerprint: string | null; generation: number }>>;
@@ -327,10 +409,11 @@ redux.chart.range(): Promise<ApiResult<{
   endBeat: number | null;
   startSeconds: number | null;
   endSeconds: number | null;
+  audioDuration: number | null; // loaded audio duration in seconds, or null
 }>>;
 redux.chart.read<C extends ChartReadCollection>(
   collection: C,
-  options?: {
+  options?: ChartReadFilterOptions & {
     chartFingerprint?: string | null;
     cursor?: string | null;
     offset?: number; // default 0; must be a non-negative integer
@@ -339,18 +422,30 @@ redux.chart.read<C extends ChartReadCollection>(
 ): Promise<ApiResult<ChartReadPage<ChartReadItem<C>>>>;
 redux.chart.readAll<C extends ChartReadCollection>(
   collection: C,
-  options?: { chartFingerprint?: string | null; limit?: number },
-): Promise<ApiResult<readonly ChartReadItem<C>[]>>;
+  options?: ChartReadFilterOptions & { chartFingerprint?: string | null; limit?: number },
+): Promise<ApiResult<readonly ChartReadItem<C>[]>>; // client-side auto-paginated across bridge
 redux.chart.snapshot(): Promise<ApiResult<Chart | null>>;
 redux.chart.metadata(): Promise<ApiResult<ChartMeta | null>>;
 redux.chart.resources(): Promise<ApiResult<readonly ChartResourceReference[]>>;
 redux.chart.lines(): Promise<ApiResult<readonly JudgeLine[]>>;
+redux.chart.lineGroups(): Promise<ApiResult<readonly ChartReadLineGroup[]>>;
+redux.chart.lineSummaries(): Promise<ApiResult<readonly ChartReadLineSummary[]>>;
 redux.chart.line(id: string): Promise<ApiResult<JudgeLine | null>>;
 redux.chart.parentId(id: string): Promise<ApiResult<string | null>>;
-redux.chart.notes(): Promise<ApiResult<readonly ChartNoteReadRef[]>>;
+redux.chart.notes(): Promise<ApiResult<readonly ChartNoteReadRef[]>>; // deprecated; prefer readAll("notes")
 redux.chart.note(id: string): Promise<ApiResult<ChartNoteReadRef | null>>;
-redux.chart.events(): Promise<ApiResult<readonly ChartEventReadRef[]>>;
+redux.chart.events(): Promise<ApiResult<readonly ChartEventReadRef[]>>; // deprecated; prefer readAll("events")
 redux.chart.event(id: string): Promise<ApiResult<ChartEventReadRef | null>>;
+redux.chart.beats.add(left: readonly number[], right: readonly number[]): Promise<ApiResult<Beat>>;
+redux.chart.beats.addFraction(
+  beat: readonly number[],
+  numerator: number,
+  denominator: number,
+): Promise<ApiResult<Beat>>;
+redux.chart.beats.subtract(
+  left: readonly number[],
+  right: readonly number[],
+): Promise<ApiResult<Beat>>;
 
 type ChartReadPage<T> =
   | {
@@ -420,19 +515,23 @@ interface SelectionApiSnapshot {
   }[];
 }
 
-// Preview reads and frame images (both profiles).
+// Preview reads, rendered frame images, and structured frame data (both profiles).
 redux.preview.availability(): Promise<ApiAvailability>;
 redux.preview.snapshot(): Promise<ApiResult<PreviewSnapshot>>;
 redux.preview.frame(
   request: {
     seconds?: number;
     beat?: number | readonly number[];
+    previewId?: string; // optional uncommitted transaction preview id to render offscreen
     width?: number;
     height?: number;
     format?: "png" | "jpeg" | "webp";
     quality?: number;
   },
 ): Promise<ApiResult<PreviewFrameImage>>;
+redux.preview.frameData(
+  request: PreviewFrameDataRequest,
+): Promise<ApiResult<PreviewFrameDataResult>>;
 
 interface PreviewFrameImage {
   seconds: number;
@@ -448,7 +547,108 @@ interface PreviewFrameImage {
   chartFingerprint: string;
 }
 
+interface PreviewFrameDataRequest {
+  seconds?: number;
+  beat?: number | readonly number[];
+  fromSeconds?: number;
+  toSeconds?: number;
+  fromBeat?: number | readonly number[];
+  toBeat?: number | readonly number[];
+  fps?: number; // default 10, clamped to 1..60
+  stepSeconds?: number;
+  stepBeats?: number | readonly number[];
+  maxFrames?: number; // default 60, capped at 240
+  visibleOnly?: boolean; // default true
+  lineIndices?: readonly number[];
+  lineIds?: readonly string[];
+  include?: readonly ("lines" | "notes" | "events" | "timing")[]; // default ["lines", "notes", "timing"]
+  previewId?: string; // optional uncommitted transaction preview id
+}
+
+interface PreviewFrameDataResult {
+  chartFingerprint: string;
+  viewport: { width: 1350; height: 900 };
+  mode: "single" | "range";
+  sampling: {
+    fromSeconds: number;
+    toSeconds: number;
+    fps: number | null;
+    stepSeconds: number | null;
+    stepBeats: number | null;
+    maxFrames: number;
+    requestedFrames: number;
+  };
+  truncated: boolean;
+  visibleOnly: boolean;
+  include: readonly ("lines" | "notes" | "events" | "timing")[];
+  frames: readonly {
+    seconds: number;
+    beat?: readonly [number, number, number];
+    beatValue?: number;
+    bpm?: number;
+    lines?: readonly {
+      id: string;
+      lineIndex: number;
+      name: string;
+      parentId: string | null;
+      x: number;
+      y: number;
+      screenX: number; // normalized to 1350x900 stage: 0 left, 0.5 center, 1 right
+      screenY: number; // normalized to 1350x900 stage: 0 top, 0.5 center, 1 bottom
+      rotation: number;
+      alpha: number;
+      speed: number;
+      scaleX: number;
+      scaleY: number;
+      color: readonly number[];
+      text: string;
+      floor: number;
+      visible: boolean;
+    }[];
+    notes?: readonly {
+      id: string;
+      lineId: string;
+      lineIndex: number;
+      noteIndex: number;
+      type: number;
+      above: boolean;
+      isFake: boolean;
+      startSeconds: number;
+      endSeconds: number;
+      deltaSeconds: number; // startSeconds - frame.seconds
+      positionX: number;
+      worldHead: { x: number; y: number };
+      worldTail: { x: number; y: number };
+      screenHead: { x: number; y: number };
+      screenTail: { x: number; y: number };
+      alpha: number;
+      size: number;
+      visible: boolean;
+    }[];
+    events?: readonly {
+      id: string;
+      lineId: string;
+      lineIndex: number;
+      eventLayer: number | "extended";
+      eventType: string;
+      eventIndex: number;
+      startSeconds: number;
+      endSeconds: number;
+      startTime: readonly [number, number, number];
+      endTime: readonly [number, number, number];
+      start: number | readonly number[] | string | null;
+      end: number | readonly number[] | string | null;
+      value: number | readonly number[] | string | null;
+      easingType: number;
+      easingLeft: number;
+      easingRight: number;
+    }[];
+  }[];
+}
+
 // Read-only temporal and geometric hit tests (both profiles).
+// `queryAt` allows omitting `eventLayer` even when `include` contains `"event"`
+// (queries all base layers `0..3` plus `"extended"`).
 redux.hitTest.availability(): Promise<ApiAvailability>;
 redux.hitTest.pick(
   request: HitTestRequest,
@@ -458,7 +658,8 @@ redux.hitTest.queryAt(
 ): Promise<ApiResult<HitTestAtSnapshot>>;
 redux.hitTest.geometry(): Promise<ApiResult<HitTestPreviewGeometry>>;
 
-// Transactions (write profile only).
+// Transactions (write profile only). `undo` and `redo` are never granted to cells;
+// `undoSelf` reverts only AI-authored `code-cell` history entries.
 redux.transaction.availability(): Promise<ApiAvailability>;
 redux.transaction.preview(
   request: ChartTransactionRequest,
@@ -469,11 +670,18 @@ redux.transaction.apply(
 ): Promise<ApiResult<ChartTransactionResult>>;
 redux.transaction.cancel(previewId: string): Promise<ApiResult<boolean>>;
 redux.transaction.history(): Promise<ApiResult<TransactionHistoryState>>;
+redux.transaction.undoSelf(options?: {
+  entryId?: number;
+  requestId?: string;
+}): Promise<ApiResult<TransactionHistoryResult>>;
 
-// Recipe planning (write profile only). A plan is consumed once by apply.
+// Recipe planning (write profile only). A plan wraps one ChartTransactionRequest
+// with optional parameter substitution, is consumed once by apply, and enforces
+// the exact same AI feature policy, allowLineDeletion, revision lock, and
+// `code-cell` audit origin as `redux.transaction`.
 redux.recipe.availability(): Promise<ApiAvailability>;
 redux.recipe.plan(request: {
-  steps: readonly ExtensionScriptStep[];
+  request: ChartTransactionRequest;
   params?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
   chartFingerprint?: string | null;
   label?: string;
@@ -495,23 +703,27 @@ interface RecipeApplyResult {
   affectedObjectIds: readonly ChartObjectId[];
 }
 
-// Playback clock (playback.read).
+// Read-only playback clock and audio duration (both profiles via `playback.read`).
+// `playback.control` (`play`, `pause`, `stop`, `seek`, `seekBeat`, `setRate`) is NOT granted.
 redux.playback.availability(): Promise<ApiAvailability>;
 redux.playback.state(): Promise<ApiResult<PlaybackState>>;
-redux.playback.subscribe(
-  listener: (tick: PlaybackTick) => void,
-  options?: { maxHz?: number },
-): Promise<() => void>;
 
-interface PlaybackTick {
-  chartSeconds: number;
-  beat: number;
+interface PlaybackState {
+  loaded: boolean;
   playing: boolean;
+  pending: boolean;
+  audioSeconds: number;
+  chartSeconds: number;
+  beat?: number;
+  duration: number;
   rate: number;
+  offsetSeconds: number;
   lineIndex: number;
 }
 
-// Library reads and assets (write profile only).
+// Library reads and optional asset mutations (write profile only).
+// `library.write` methods (`create`, `createRaw`, `update`, `remove`, `duplicate`,
+// `createRevision`, `removeRevision`) are NOT granted to code cells and fail with `capabilityDenied`.
 type RequestOptions = { timeoutMs?: number };
 
 redux.library.availability(): Promise<ApiAvailability>;
@@ -527,36 +739,16 @@ redux.library.list(
   },
   options?: RequestOptions,
 ): Promise<ApiResult<{ projects: LibraryProjectSummary[]; total: number }>>;
-redux.library.create(
-  input: { name: string; group?: string; chart: Chart },
-  options?: RequestOptions,
-): Promise<ApiResult<{ project: LibraryProjectSummary }>>;
-redux.library.scope(id: string): Promise<LibraryProjectHandle>;
-redux.library.current: LibraryProjectHandle;
+redux.library.scope(id: string): Promise<CodeCellLibraryProjectHandle>;
+redux.library.current: Omit<CodeCellLibraryProjectHandle, "id">;
 
-interface LibraryProjectHandle {
+interface CodeCellLibraryProjectHandle {
   readonly id: string;
   get(options?: RequestOptions): Promise<ApiResult<{ project: LibraryProject }>>;
-  update(
-    patch: { name?: string; group?: string; archived?: boolean; chart?: Chart },
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ project: LibraryProject }>>;
-  remove(options?: RequestOptions): Promise<ApiResult<{ deleted: boolean }>>;
-  duplicate(
-    name: string,
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ project: LibraryProject }>>;
   assets(options?: RequestOptions): Promise<ApiResult<{ assets: LibraryAssetSummary[] }>>;
   asset(name: string, options?: RequestOptions): Promise<ApiResult<Uint8Array>>;
-  addAsset(
-    name: string,
-    bytes: Uint8Array,
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ asset: LibraryAssetSummary; project: LibraryProjectSummary }>>;
-  removeAsset(
-    name: string,
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ removed: boolean; project: LibraryProjectSummary }>>;
+  addAsset(name: string, bytes: Uint8Array, options?: RequestOptions): Promise<ApiResult<{ asset: LibraryAssetSummary; project: LibraryProjectSummary }>>; // requires allowAssetMutation <!-- ai-line:allowAssetMutation -->
+  removeAsset(name: string, options?: RequestOptions): Promise<ApiResult<{ removed: boolean; project: LibraryProjectSummary }>>; // requires allowAssetMutation <!-- ai-line:allowAssetMutation -->
   revisions(
     query?: { limit?: number; offset?: number; snapshotToken?: string },
     options?: RequestOptions,
@@ -567,18 +759,10 @@ interface LibraryProjectHandle {
   ): Promise<
     ApiResult<{ revisions: LibraryRevisionSummary[]; total: number; snapshotToken: string }>
   >;
-  createRevision(
-    input: { chart: Chart; label: string },
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ revision: LibraryRevisionSummary }>>;
   revision(
     revisionId: string,
     options?: RequestOptions,
   ): Promise<ApiResult<{ revision: LibraryRevision }>>;
-  removeRevision(
-    revisionId: string,
-    options?: RequestOptions,
-  ): Promise<ApiResult<{ deleted: boolean }>>;
 }
 ```
 
@@ -703,16 +887,16 @@ const notes = unwrap(await redux.chart.notes());
 const events = unwrap(await redux.chart.events());
 ```
 
-For a large chart, use `redux.chart.readAll` instead of copying the whole chart. The host drains pages internally and resolves to one array:
+For a large chart, start with `redux.chart.lineSummaries()` (returns lightweight per-line metadata and counts without deep-cloning every note and event) and use `redux.chart.readAll` with filters (`lineId`, `lineIndex`, `fromBeat`, `toBeat`, `eventType`, `layer`, `noteType`) instead of copying the whole chart. In both Extensions and Code Cells, `chart.readAll` automatically paginates across the sandbox bridge so large collections do not exceed the single-message bridge budget:
 
 ```js
 const notes = unwrap(await redux.chart.readAll("notes"));
 return { summary: `${notes.length} notes` };
 ```
 
-A chart edit during the read returns `stale_read` and no partial array; retry against the new revision. `readAll` accepts `limit` as the internal page size and `chartFingerprint` to pin a revision. Packages read whole collections with `readAll`; code cells may also use `chart.notes()`, `chart.events()`, and `chart.lines()`.
+A chart edit during the read returns `stale_read` and no partial array; retry against the new revision. `readAll` accepts `limit` as the internal page size, `chartFingerprint` to pin a revision, and server-side filters (`lineId`, `lineIndex`, `fromBeat`, `toBeat`, `eventType`, `layer`, `noteType`). Prefer `readAll("notes")` and `readAll("events")` over the deprecated `chart.notes()` and `chart.events()` helpers.
 
-When you need explicit page boundaries, `redux.chart.read` returns pages:
+When you need explicit page boundaries, `redux.chart.read` returns pages (and accepts the same filter options):
 
 ```js
 let cursor;
@@ -733,7 +917,7 @@ A chart cursor pins the fingerprint and generation, so an edit invalidates it. W
 
 The `cursor` is an opaque token. Only pass back a `nextCursor` you received; never parse, construct, or reuse it across fingerprints. If a cursor is malformed, the page status is `invalid_request` with `reason: "invalid_cursor"`.
 
-`chart.range()` reports the authored note/event/Shader content boundary. It is not the audio file duration; add an explicit beat padding when placing a terminal object near the end of a chart. `chart.snapshot()` materializes the whole chart in one result and can exceed the bridge limit. Prefer `chart.readAll` when a package needs chart data; it assembles pages internally. `chart.lineGroups()` is the small read helper for judge-line folders. It returns `{ index, name, lineIndices }[]`; prefer its stable `name` when building a later `lineGroups.assign` request.
+`chart.range()` reports the authored note/event/shader content boundary (`startBeat`, `endBeat`, `startSeconds`, `endSeconds`) together with `audioDuration` (loaded audio duration in seconds, or `null` when unavailable). Pair it with `redux.playback.state()` to inspect the current playhead (`chartSeconds`, `beat`, `duration`, `playing`) without modifying playback. `chart.snapshot()` materializes the whole chart in one result and can exceed the bridge limit; prefer `chart.lineSummaries()`, `chart.lineGroups()`, and filtered `chart.readAll(...)` for large charts. `chart.lineGroups()` returns `{ index, name, lineIndices }[]`; prefer its stable `name` when building a later `lineGroups.assign` request. Use `chart.beats.{add, addFraction, subtract}` for exact reduced beat arithmetic without floating-point drift.
 
 `redux.chart.resources()` lists resource names referenced by the chart. Use it before replacing a song, background, line texture, or attached UI. `META.illustration` is the illustrator credit text, not an asset name.
 
@@ -775,21 +959,32 @@ interface BpmEntry {
   [extra: string]: unknown;
 }
 
+interface ControlPoint {
+  x?: number; // note distance along the line's travel axis
+  alpha?: number; // used in alphaControl
+  pos?: number; // used in posControl
+  size?: number; // used in sizeControl
+  skew?: number; // used in skewControl
+  y?: number; // used in yControl
+  easing?: number; // RPE easing id (1 = linear)
+  [extra: string]: unknown;
+}
+
 interface JudgeLine {
   id?: string;
   Name?: string;
   Group?: number | string;
   Texture?: string;
-  bpmfactor?: number;
-  father?: number | string | null;
-  rotateWithFather?: boolean;
-  isCover?: number;
-  zOrder?: number;
-  anchor?: number[];
-  isGif?: boolean;
-  attachUI?: string;
+  bpmfactor?: number; // <!-- ai-line:lineBpmFactor -->
+  father?: number | string | null; // <!-- ai-line:parentLines -->
+  rotateWithFather?: boolean; // <!-- ai-line:parentLines -->
+  isCover?: number; // <!-- ai-line:lineExtended -->
+  zOrder?: number; // <!-- ai-line:lineExtended -->
+  anchor?: number[]; // <!-- ai-line:lineAnchor -->
+  isGif?: boolean; // <!-- ai-line:lineExtended -->
+  attachUI?: string; // <!-- ai-line:lineExtended -->
   eventLayers?: (LineEventLayer | null)[];
-  extended?: LineEventLayer;
+  extended?: LineEventLayer; // <!-- ai-line:extendedEvents -->
   notes?: JudgeLineNote[];
   numOfNotes?: number;
   alphaControl?: ControlPoint[];
@@ -807,13 +1002,14 @@ interface JudgeLineNote {
   endTime: Beat;
   positionX?: number;
   above?: number | string | null;
-  isFake?: number;
-  speed?: number;
-  size?: number;
-  yOffset?: number;
-  visibleTime?: number;
-  alpha?: number;
-  color?: number[];
+  isFake?: number; // <!-- ai-line:fakeNotes -->
+  speed?: number; // <!-- ai-line:noteSpeed -->
+  size?: number; // <!-- ai-line:noteSize -->
+  yOffset?: number; // <!-- ai-line:noteYOffset -->
+  visibleTime?: number; // <!-- ai-line:noteVisibleTime -->
+  alpha?: number; // <!-- ai-line:noteAlpha -->
+  color?: number[]; // <!-- ai-line:noteColor -->
+  hitSound?: string; // <!-- ai-line:noteHitSound -->
   [extra: string]: unknown;
 }
 
@@ -824,12 +1020,12 @@ interface JudgeLineEvent {
   start: number | number[] | string | null;
   end: number | number[] | string | null;
   easingType?: number;
-  easingLeft?: number;
-  easingRight?: number;
-  bezier?: number | boolean;
-  bezierPoints?: number[];
-  linkgroup?: number;
-  font?: string;
+  easingLeft?: number; // <!-- ai-line:easingRange -->
+  easingRight?: number; // <!-- ai-line:easingRange -->
+  bezier?: number | boolean; // <!-- ai-line:bezier -->
+  bezierPoints?: number[]; // <!-- ai-line:bezier -->
+  linkgroup?: number; // <!-- ai-line:linkgroup -->
+  font?: string; // <!-- ai-line:extendedEvents -->
   [extra: string]: unknown;
 }
 ```
@@ -839,10 +1035,10 @@ interface JudgeLineEvent {
 ## Authoring workflow
 
 1. Call `redux.document.state()` and check that a chart is open. Save the fingerprint for the revision you are about to inspect.
-2. Read `BPMList` and `META.offset` from a snapshot. Read the lines and any notes/events you plan to update. Reuse their exact beat triples when possible.
-3. Build one transaction that expresses the whole change. Prefer one transaction per cell; it commits atomically and appears as one undo entry.
-4. Call `redux.transaction.apply(request)` and inspect `value.status`, `value.issues`, and `value.affectedObjectIds`.
-5. Read the changed line/notes/events back and summarize the result. If the status is `conflict`, read the document again and rebuild the request; do not retry the same stale write.
+2. Read `chart.readAll("timing")`, `chart.metadata()`, `chart.range()` (including `audioDuration`), `playback.state()`, and `chart.lineSummaries()` to orient quickly without copying the entire chart. Then drill into specific lines or beat ranges with filtered `chart.readAll("notes", ...)` / `chart.readAll("events", ...)`. Reuse existing beat triples when possible.
+3. Build a transaction that expresses the change. Prefer one atomic transaction per cell so it appears as one undo entry; when a multi-step flow needs serial commits in the same cell (for example, inserting a line, reading its assigned id, and then writing notes), each successful commit automatically advances that cell's baseline revisions.
+4. Preview with `redux.transaction.preview(request)` to inspect `value.diff`, `value.issues`, and optionally inspect the uncommitted plan with `redux.preview.frame({ beat, previewId: preview.previewId })` or `redux.preview.frameData({ beat, previewId: preview.previewId })`, then commit with `redux.transaction.apply(preview.previewId)` (or `apply(request)` directly).
+5. Read the changed objects back and summarize the result. If a commit needs to be reverted by the agent, call `redux.transaction.undoSelf()` (reverts only AI `code-cell` entries). If the status is `conflict` or `stale_read`, read the document again and rebuild the request; do not retry the same stale write.
 
 ## Beats, tempo, and time
 
@@ -935,11 +1131,11 @@ Set `bezier: true` and `bezierPoints: [x1, y1, x2, y2]` to use a Bézier instead
 `easingLeft` and `easingRight` select a sub-range of the easing curve, normally `0` and `1`.
 <!-- /ai-block:easingRange -->
 
-Line control curves are separate from events. `alphaControl`, `posControl`, `sizeControl`, `skewControl`, and `yControl` are arrays of `{ x, alpha|pos| size|skew|y, easing }` points. They sample by note distance from the line, not by time. Leave them out unless the effect needs them.
+Line control curves are separate from events. `alphaControl`, `posControl`, `sizeControl`, `skewControl`, and `yControl` are arrays of `ControlPoint` objects (`{ x, alpha | pos | size | skew | y, easing }`). Each point's `x` is the note distance along the travel axis and `easing` is an RPE easing id (`1` for linear); curves sample by note distance from the line rather than by time. Leave them out unless the effect needs them.
 
 ## Frame images
 
-`redux.preview.frame(request)` renders the chart at one position and returns an encoded image. Use it when a numeric chart read is not enough and you need to see the stage, judge-line layout, note placement, or a shader result. The renderer uses its own offscreen preview: it does not seek playback, change the live preview, or modify the chart.
+`redux.preview.frame(request)` renders the chart at one position and returns an encoded image. Use it when a numeric chart read is not enough and you need to see the stage, judge-line layout, note placement, or a shader result. Pass `previewId` from `redux.transaction.preview(request)` to inspect an uncommitted transaction offscreen before deciding whether to commit it. The renderer uses its own offscreen preview: it does not seek playback, change the live preview, or modify the chart.
 
 Select the frame with exactly one of:
 
@@ -952,7 +1148,8 @@ Optional fields:
 
 | field | meaning |
 | --- | --- |
-| `width`, `height` | Pixel output. Defaults to `960 × 540`; naming one edge derives the other at 16:9. Each edge is 16–1920 and the area must not exceed 1,000,000 pixels. |
+| `previewId` | Optional uncommitted preview id returned by `redux.transaction.preview(request)`. Renders the previewed chart state offscreen without committing. Unknown or expired ids fail with an error. |
+| `width`, `height` | Pixel output. Defaults to `960 × 540`; naming one edge derives the other at 16:9. Each edge is 16–1920 and the area covers up to 1080p (`2,100,000` pixels on the HTTP route). |
 | `format` | `"png"` (default), `"jpeg"`, or `"webp"`. PNG preserves transparency; JPEG and WebP are smaller for visual checks. |
 | `quality` | Lossy encoder quality from `0` to `1`; defaults to `0.92`. Ignored for PNG. |
 
@@ -970,11 +1167,69 @@ return {
 
 The cell result is capped at 1,000,000 bytes, so a large PNG can fail the whole result. For visual checks prefer a smaller frame such as `640 × 360`, or use `jpeg`/`webp`. When the caller needs a full-size image or a saved file, use the `POST /api/cell/frame` HTTP route instead: it returns the encoded bytes directly and adds `X-Redux-Frame-Seconds`, `X-Redux-Frame-Beat`, `X-Redux-Frame-Width`, `X-Redux-Frame-Height`, `X-Redux-Frame-Format`, and `X-Redux-Chart-Fingerprint` headers.
 
+## Structured frame data
+
+`redux.preview.frameData(request)` evaluates the chart headlessly at a single timestamp or across a sampled range and returns structured judge-line, note, timing, and active-event state without rendering pixels or moving the live preview. Use it when aligning chart geometry with audio/video analysis, verifying note approach trajectories, checking screen coverage, or inspecting an uncommitted `previewId` numerically.
+
+Time selector (supply exactly one mode):
+
+| mode | fields | meaning |
+| --- | --- | --- |
+| single point | `seconds` or `beat` | Sample one exact timestamp (seconds on the tempo map, or beat number / reduced triple). |
+| range | `fromSeconds` + `toSeconds`, or `fromBeat` + `toBeat` | Sample inclusively across a window in chronological order. |
+
+Range sampling and filtering options:
+
+| field | default | meaning |
+| --- | --- | --- |
+| `fps` | `10` | Frames per second for range sampling (clamped to `1..60`). Mutually exclusive with `stepSeconds` and `stepBeats`. |
+| `stepSeconds` | — | Explicit fixed time step in seconds (`> 0`). |
+| `stepBeats` | — | Explicit fixed musical step in beats (number or positive beat triple); stays beat-aligned across BPM changes. |
+| `maxFrames` | `60` | Maximum frames returned (hard cap `240`). When the window produces more samples, `truncated` is `true` and `sampling.requestedFrames` reports the uncapped count. |
+| `visibleOnly` | `true` | Filter `lines` and `notes` to visible objects at each frame. Notes on an `alpha === 0` line still appear when visible; lines with negative `alpha` hide both the line and its notes. |
+| `lineIndices`, `lineIds` | all lines | Restrict sampling to specific judge lines (applied conjunctively when both are provided). |
+| `include` | `["lines", "notes", "timing"]` | Choose any non-empty subset of `"lines"`, `"notes"`, `"events"`, and `"timing"`. `"events"` emits active events across base layers `0..3` plus `"extended"` with their evaluated `value` at each frame. |
+| `previewId` | — | Optional uncommitted preview id returned by `redux.transaction.preview(request)`. Evaluates the previewed chart state without committing. |
+
+Coordinate conventions:
+
+- World coordinates (`x`, `y`, `worldHead`, `worldTail`) use RPE stage space (`-675` to `675` horizontally, `-450` to `450` vertically with `+y` up and `(0, 0)` at center).
+- Normalized screen coordinates (`screenX`, `screenY`, `screenHead`, `screenTail`) map the canonical 1350×900 RPE stage onto `[0, 1]` with `(0, 0)` at top-left, `(0.5, 0.5)` at center, and `(1, 1)` at bottom-right; off-stage objects report unclamped values outside `[0, 1]`.
+- `deltaSeconds` on every note is `startSeconds - frame.seconds` (positive while approaching judgement, `0` at hit time, negative while an active Hold continues past its head).
+
+```js
+const data = unwrap(
+  await redux.preview.frameData({
+    fromBeat: [16, 0, 1],
+    toBeat: [18, 0, 1],
+    fps: 10,
+    visibleOnly: true,
+    include: ["lines", "notes", "events", "timing"],
+  }),
+);
+return {
+  fingerprint: data.chartFingerprint,
+  count: data.frames.length,
+  truncated: data.truncated,
+  firstFrame: data.frames[0]
+    ? {
+        seconds: data.frames[0].seconds,
+        bpm: data.frames[0].bpm,
+        visibleLines: data.frames[0].lines?.length ?? 0,
+        visibleNotes: data.frames[0].notes?.length ?? 0,
+        activeEvents: data.frames[0].events?.length ?? 0,
+      }
+    : null,
+};
+```
+
+Outside a code cell, the same request shape is accepted by `POST /api/cell/frame-data` and the MCP `preview_frame_data` tool.
+
 ## Transactions
 
-`redux.transaction.apply(request)` commits one transaction to the open chart. `redux.transaction.preview(request)` validates it without committing and returns a preview id; pass that id to `apply(previewId)` when the same plan should be committed. A preview id belongs to the cell that created it; a later cell cannot apply or cancel it.
+`redux.transaction.apply(request)` commits one transaction to the open chart. `redux.transaction.preview(request)` validates it without committing, returns a structured `diff` summary (`TransactionDiffSummary`) and a `previewId`; you can inspect that uncommitted plan visually with `redux.preview.frame({ beat, previewId })` or numerically with `redux.preview.frameData({ beat, previewId })` and then pass `previewId` to `apply(previewId)` when ready to commit. A preview id belongs to the cell that created it; a later cell cannot apply or cancel it.
 
-`redux.transaction.undo` and `redux.transaction.redo` are withheld; accessing either property returns `capabilityDenied`. Every write must go through `preview`/`apply`.
+`redux.transaction.undo` and `redux.transaction.redo` remain withheld (`capabilityDenied`) so AI cells cannot revert human editing history. To roll back an AI-authored commit, call `redux.transaction.undoSelf({ entryId?, requestId? })`, which selectively reverts only history entries stamped with `origin.kind === "code-cell"` and refuses human history entries.
 
 The exact result contracts are:
 
@@ -986,11 +1241,50 @@ interface TransactionIssue {
   message?: string;
 }
 
+interface TransactionCollectionCounts {
+  inserted: number;
+  updated: number;
+  deleted: number;
+}
+
+interface TransactionFieldChange {
+  objectId?: string;
+  kind:
+    | "metadata"
+    | "timing"
+    | "line"
+    | "lineGroup"
+    | "note"
+    | "event"
+    | "shaderEvent"
+    | "blockArea"
+    | "marker";
+  action: "insert" | "update" | "delete";
+  lineIndex?: number;
+  fields?: readonly string[];
+}
+
+interface TransactionDiffSummary {
+  lines: TransactionCollectionCounts;
+  notes: TransactionCollectionCounts;
+  events: TransactionCollectionCounts;
+  shaderEvents?: TransactionCollectionCounts;
+  blockAreas?: TransactionCollectionCounts;
+  markers?: TransactionCollectionCounts;
+  metadataFields: readonly string[];
+  timingChanged: boolean;
+  lineGroupsChanged: boolean;
+  affectedLineIndices: readonly number[];
+  beatRange: { start: number; end: number } | null;
+  changes: readonly TransactionFieldChange[];
+}
+
 interface ChartTransactionPreviewResult {
   status: "previewed" | "unchanged" | "rejected" | "unavailable";
   affectedObjectIds: readonly string[];
   issues: readonly TransactionIssue[];
   previewId: string | null; // non-null for previewed and unchanged; null otherwise
+  diff?: TransactionDiffSummary; // structured entity/field diff summary when planned
 }
 
 interface ChartTransactionResult {
@@ -1027,29 +1321,37 @@ interface TransactionHistoryState {
   undoLabel?: string;
   redoLabel?: string;
 }
+
+interface TransactionHistoryResult {
+  changed: boolean;
+  beforeFingerprint: string;
+  afterFingerprint: string;
+  history: TransactionHistoryState;
+}
 ```
 
-A committed cell transaction records `origin: { kind: "code-cell", requestId: result.id }`; the runtime stamps it and the cell cannot supply a different origin. `cancel(previewId)` returns `{ ok: true, value: boolean }`; an unknown or other-cell id returns `value: false`. Any preview left unconsumed is cancelled when the cell ends, times out, or is cancelled.
+A committed cell transaction (or `recipe.apply`) records `origin: { kind: "code-cell", requestId: result.id }`; the runtime stamps it and the cell cannot supply a different origin. `cancel(previewId)` returns `{ ok: true, value: boolean }`; an unknown or other-cell id returns `value: false`. Any preview left unconsumed is cancelled when the cell ends, times out, or is cancelled.
 
 Preview lifecycle:
 
-- `preview(request)` returns `status: "previewed"` with an id when the request changes the chart, and `status: "unchanged"` with an id when it does not. `rejected` and `unavailable` return `previewId: null`.
+- `preview(request)` returns `status: "previewed"` with an id and `diff` when the request changes the chart, and `status: "unchanged"` with an id when it does not. `rejected` and `unavailable` return `previewId: null`.
 - The editor keeps at most one unused preview per editor session. A newer `preview` replaces the older one; applying the older id then returns `status: "rejected"` with `preview.notFound` (it was still created by this cell, so it is not `ai.preview.unknown`). `cancel` on the replaced id returns `{ ok: true, value: false }`.
 - A preview id is valid only inside the cell that created it and only for that run. It is not persisted and cannot be sent from a later cell.
-- `preview` and `apply` both compare the document with the revision snapshot captured when the cell started. After a user edit, document switch, or disk change, the preview is invalid: `apply` returns `rejected` with `stale_read` and does not write, and a new `preview` is rejected the same way.
-- `apply(previewId)` consumes the preview exactly once. A second apply of the same id from the same cell returns `rejected` with `ai.preview.unknown` because the cell no longer owns an unconsumed preview. If the chart changed before the first apply, the result is `rejected` with `preview.stale`.
+- `preview`, `apply`, `recipe.plan`, and `recipe.apply` compare the document against the cell's current baseline revisions. Each successful commit made by this cell (`transaction.apply`, `recipe.apply`, or `transaction.undoSelf`) advances the cell's baseline automatically, so serial transactions in one cell do not self-reject. After an external edit (user edit, collaboration commit, document switch, or disk change), the baseline is stale: `preview` and `apply` return `rejected` with `stale_read` and do not write.
+- `apply(previewId)` consumes the preview exactly once. A second apply of the same id from the same cell returns `rejected` with `ai.preview.unknown` because the cell no longer owns an unconsumed preview. If the chart changed externally before the first apply, the result is `rejected` with `preview.stale` or `stale_read`.
 - Use either `apply(request)` or `apply(previewId)`, not both. The implementation treats the first argument as an id when it is a string; a second `previewId` argument has no effect.
 - `apply()` with no argument is rejected with `ai.preview.unknown`; it does not apply the most recent preview implicitly.
-- `preview` checks the AI field policy before planning. `apply(previewId)` re-checks the current policy before committing; if a field was disabled since the preview, the preview is cancelled and the result is `rejected` with `ai.feature.restricted`.
-- In a read-only document, planning returns `rejected` with `editor.readOnly`. A collaboration viewer can plan a preview but the commit is rejected with `commit.rejected` because the room role blocks the history commit.
+- `preview` checks the AI field policy (including `allowLineDeletion`) before planning. `apply(previewId)` re-checks the current policy before committing; if a field was disabled since the preview, the preview is cancelled and the result is `rejected` with `ai.feature.restricted`.
+- In a read-only document, planning returns `rejected` with `editor.readOnly`. In a collaboration room, if another peer holds a lock on any target line or object, planning rejects up front with `collaboration.locked` instead of committing locally; a collaboration viewer is blocked from committing with `commit.rejected`.
 
 Common issue codes (not exhaustive; new validation codes may be added):
 
 | issue code | meaning |
 | --- | --- |
-| `ai.feature.restricted` | a field disabled in the user's AI settings; inspect `path` |
+| `ai.feature.restricted` | a field or high-risk action (`lines.delete`) disabled in the user's AI settings; inspect `path` |
 | `ai.preview.unknown` | apply used an id this cell does not currently own (another cell, consumed, or never created) |
-| `stale_read` | the start revision changed (user edit, document switch, or disk snapshot); no write occurs |
+| `stale_read` | the baseline revision changed externally (user edit, document switch, or disk snapshot), or `expectedGeneration` mismatched; no write occurs |
+| `collaboration.locked` | another collaboration room member holds a lock on the targeted chart region |
 | `editor.readOnly` | the open document is read-only |
 | `preview.notFound` / `preview.stale` | the preview was replaced/cleared, or the chart changed |
 | `request.object.required` / `request.unserializable` | the request is not a JSON object |
@@ -1057,7 +1359,7 @@ Common issue codes (not exhaustive; new validation codes may be added):
 | `object.operation.conflict` | the same object is changed by conflicting operations |
 | `line.target.required` / `line.target.mismatch` | a note/event target line is missing or mismatched |
 | `line.index.invalid` / `line.id.invalid` | a line index or id is invalid |
-| `event.type.required` / `event.type.unsupported` / `event.layer.invalid` | an event type or layer is invalid |
+| `event.type.required` / `event.type.unsupported` / `event.layer.invalid` | an event type or layer (must be integer `0..3` or `"extended"`) is invalid |
 | `timing.*` / `notes.*` / `events.*` / `lines.*` | that section failed shape validation |
 | `commit.rejected` / `history.record.missing` | a commit hook rejected the write or history was not recorded |
 
@@ -1065,12 +1367,14 @@ The request shape is:
 
 ```ts
 interface ChartTransactionRequest {
+  expectedGeneration?: number; // reject with stale_read if chart generation changed
   label?: string;
   metadata?: Partial<ChartMeta> & Record<string, unknown>;
   timing?: { bpmList: readonly BpmEntry[] };
   lines?: {
     insert?: readonly { line: Partial<JudgeLine> & { id?: string } }[];
     update?: readonly { id: string; patch: JudgeLinePatch }[];
+    delete?: readonly string[]; // requires allowLineDeletion <!-- ai-line:allowLineDeletion -->
   };
   lineGroups?: {
     create?: readonly { name: string }[];
@@ -1095,11 +1399,58 @@ interface ChartTransactionRequest {
       lineId?: string;
       lineIndex?: number;
       eventType: string;
-      layer?: number | "extended";
+      layer?: number | "extended"; // base layers are 0..3; extended tracks use "extended"
       event: Partial<JudgeLineEvent> & Pick<JudgeLineEvent, "startTime" | "endTime">;
     }[];
     update?: readonly { id: string; patch: Partial<JudgeLineEvent> & Record<string, unknown> }[];
     delete?: readonly string[];
+  };
+  shaderEvents?: {
+    insert?: readonly Record<string, unknown>[];
+    update?: readonly { id: string; patch: Record<string, unknown> }[];
+    delete?: readonly string[];
+  };
+  effects?: {
+    insert?: readonly Record<string, unknown>[];
+    update?: readonly { id: string; patch: Record<string, unknown> }[];
+    delete?: readonly string[];
+  };
+  blockAreas?: {
+    insert?: readonly Record<string, unknown>[];
+    update?: readonly { id?: string; index?: number; patch: Record<string, unknown> }[];
+    delete?: readonly (string | number)[];
+  };
+  markers?: {
+    insert?: readonly { beat: number; name: string; color?: string; id?: string }[];
+    update?: readonly { id: string; patch: { beat?: number; name?: string; color?: string } }[];
+    delete?: readonly string[];
+  };
+  curveNotes?: readonly {
+    lineId?: string;
+    lineIndex?: number;
+    startTime: Beat;
+    endTime: Beat;
+    startX: number;
+    endX: number;
+    type?: number;
+    division?: number;
+    density?: number;
+    easingType?: number;
+    above?: number;
+    isFake?: number; // <!-- ai-line:fakeNotes -->
+    speed?: number; // <!-- ai-line:noteSpeed -->
+    size?: number; // <!-- ai-line:noteSize -->
+    yOffset?: number; // <!-- ai-line:noteYOffset -->
+    visibleTime?: number; // <!-- ai-line:noteVisibleTime -->
+    alpha?: number; // <!-- ai-line:noteAlpha -->
+    color?: number[]; // <!-- ai-line:noteColor -->
+    hitSound?: string; // <!-- ai-line:noteHitSound -->
+  }[];
+  workspaceShaders?: {
+    register?: readonly Record<string, unknown>[];
+    enable?: readonly string[];
+    disable?: readonly string[];
+    unregister?: readonly string[];
   };
 }
 
@@ -1109,14 +1460,14 @@ type JudgeLinePatch = Partial<
     | "Name"
     | "Group"
     | "Texture"
-    | "bpmfactor"
-    | "father"
-    | "rotateWithFather"
-    | "isCover"
-    | "zOrder"
-    | "anchor"
-    | "isGif"
-    | "attachUI"
+    | "bpmfactor" // <!-- ai-line:lineBpmFactor -->
+    | "father" // <!-- ai-line:parentLines -->
+    | "rotateWithFather" // <!-- ai-line:parentLines -->
+    | "isCover" // <!-- ai-line:lineExtended -->
+    | "zOrder" // <!-- ai-line:lineExtended -->
+    | "anchor" // <!-- ai-line:lineAnchor -->
+    | "isGif" // <!-- ai-line:lineExtended -->
+    | "attachUI" // <!-- ai-line:lineExtended -->
     | "alphaControl"
     | "posControl"
     | "sizeControl"
@@ -1124,7 +1475,7 @@ type JudgeLinePatch = Partial<
     | "yControl"
   >
 > & {
-  parentId?: string | null;
+  parentId?: string | null; // <!-- ai-line:parentLines -->
 } & Record<string, unknown>;
 ```
 
@@ -1247,7 +1598,11 @@ Rules:
 - Every section is optional; omitted sections leave the chart unchanged.
 - `metadata` is a partial `META` patch. It accepts `name`, `composer`, `charter`, `illustration`, `level`, `song`, `background`, `offset`, `RPEVersion`, `ReduxVersion`, and extra format fields. Do not use `BPMList` here; use `timing`.
 - `timing.bpmList` replaces the whole tempo map. It must be non-empty; entries are sorted by `startTime` on apply.
-- `lines.insert` appends a judge line. `line` accepts the same editable fields as `lines.update`; the editor assigns the id and a default event layer. The new line's index is the previous line count plus its position in `insert`, so later notes/events in the same transaction can target it with `lineIndex`. `lines.delete` removes lines by id; line-owned notes/events go with them, child lines are re-parented to the root, shader line references are remapped, and at least one line must remain. Deletion runs before inserts and updates, so later `lineIndex` targets use the post-delete order. Line patches accept `Name`, `Group`, `Texture`, and the `alphaControl`, `posControl`, `sizeControl`, `skewControl`, and `yControl` point arrays.
+- `lines.insert` appends a judge line. `line` accepts the same editable fields as `lines.update`; the editor assigns the id and a default event layer. The new line's index is the previous line count plus its position in `insert`, so later notes/events in the same transaction can target it with `lineIndex`.
+  <!-- ai-block:allowLineDeletion -->
+  `lines.delete` removes lines by id (requires the independent `allowLineDeletion` setting in Settings; otherwise rejected with `ai.feature.restricted` at `lines.delete`). Line-owned notes and events go with deleted lines, child lines are re-parented to the root, shader line references are remapped, and at least one line must remain. Deletion runs before inserts and updates, so later `lineIndex` targets use the post-delete order.
+  <!-- /ai-block:allowLineDeletion -->
+  Line patches accept `Name`, `Group`, `Texture`, and the `alphaControl`, `posControl`, `sizeControl`, `skewControl`, and `yControl` point arrays.
 - `lineGroups.create` appends named judge-line folders. `lineGroups.assign` switches lines to a folder by name or index, using `lineIndices` and/or `lineIds`. Creation happens before assignment, so a single transaction can create a folder and move lines into it. Names are trimmed and commas/parentheses are removed so the result can be used as a line-selection token; assigning one line twice in the same request is rejected as ambiguous.
   <!-- ai-block:lineBpmFactor -->
   Add `bpmfactor` to change how often a line's Holds emit hit-effect pulses; it does not move notes or events.
@@ -1269,70 +1624,33 @@ Rules:
   <!-- /ai-block:extendedEvents -->
   Base tracks default to `layer: 0`.
   <!-- ai-block:eventLayers -->
-  Base layers are `0..4`; set `layer` to author another layer.
+  Base layers are `0..3` (`MAX_BASE_EVENT_LAYERS = 4`); set `layer` to `1`, `2`, or `3` to author another base layer. Any integer outside `0..3` is rejected with `event.layer.invalid`.
   <!-- /ai-block:eventLayers -->
   <!-- ai-block:extendedEvents -->
   Extended tracks use `layer: "extended"`.
   <!-- /ai-block:extendedEvents -->
   `events.update` and `events.delete` address existing events by id; the id, owning line, `eventType`, and layer are immutable on an update.
-- A transaction request is a patch, not a replacement. Every operation is applied to a copy of the current chart; unknown fields are preserved, and unknown top-level sections are ignored. A request containing only unknown keys can report `unchanged`; always inspect `status` and `issues`. Chart-wide fields outside `metadata` and `timing` (`judgeLineGroup`, `blockAreaList`, `effects`, and `shaderEvents`) are not editable through this grammar; ask the user to edit those in the application.
+- Advanced chart collections are also writable through `ChartTransactionRequest`:
+  - `shaderEvents` and `effects` insert, update, or delete root-level chart shader events and effects.
+  - `blockAreas` inserts, updates, or deletes noise block areas (`chart.blockAreaList`).
+  - `markers` inserts, updates, or deletes timeline markers (`{ id?, beat, name, color? }` in `chart.markers`).
+  - `curveNotes` generates and inserts curved note runs on a target line (`lineId` or `lineIndex`, `startTime`, `endTime`, `startX`, `endX`, optional `type`, `division`, `density`, `easingType`, plus gated optional note fields checked by the AI editing policy).
+  - `workspaceShaders` registers, enables, disables, or unregisters workspace shader passes.
+- `expectedGeneration` pins the chart generation inside the request itself and rejects with `stale_read` if the chart changed.
+- A transaction request is a patch, not a replacement. Every operation is applied to a copy of the current chart; unknown fields are preserved, and unknown top-level sections are ignored. A request containing only unknown keys can report `unchanged`; always inspect `status` and `issues`.
 - `numOfNotes` is derived from the note list and excludes Holds (type `2`), so it is not the length of the notes array. Do not try to patch it.
-- `redux.transaction.preview(request)` validates without committing. `redux.transaction.apply(request)` commits; `apply(previewId)` commits a previewed plan. Both return `{ ok, value }`; check `value.status` and `value.issues`. `value.status` is `committed`, `unchanged`, `rejected`, `conflict`, or `unavailable`. A committed result also has `value.history` with the cell audit origin; the runtime owns that field.
+- `redux.transaction.preview(request)` validates without committing and returns `diff` + `previewId`. `redux.transaction.apply(request)` commits; `apply(previewId)` commits a previewed plan. Both return `{ ok, value }`; check `value.status` and `value.issues`. `value.status` is `committed`, `unchanged`, `rejected`, `conflict`, or `unavailable`. A committed result also has `value.history` with the cell audit origin; the runtime owns that field.
 - A `conflict` means the chart changed after the request was planned. Read the document again and rebuild the request. A `rejected` result is not a conflict; inspect `issues` and correct the request.
-
-## Source-free AI authoring audit
-
-结论：**外部 AI 不需要读取 RPE Redux 源代码，就可以在一个已经打开的谱面文档里完成从节拍、判定线、音符到事件的批量编写；它不需要设计 React、插件 UI 或宿主 DOM。**本指南、`/api/cell/guide` 返回的同一份内容和 `chart`/`transaction` 的公开类型就是执行契约。
-
-边界也要说清楚：Code Cell 不能创建、打开、保存或关闭文档；用户必须先在应用中准备一个目标文档。它也不会替 AI 决定音乐意图、BPM、音符密度或谱面风格——这些是输入规格，不是编辑器 API 能凭空推断的设计。对于“已有音乐规格，快速生成结构化谱面”，下面的固定协议足够；对于“只给一首歌，让 AI 自己判断怎么谱”，仍然需要外部音频分析或人工确认。
-
-无源代码编写协议：
-
-1. `GET /api/cell/guide`，读取本指南和当前能力/字段约束。
-2. 用 `redux.document.state()` 确认有打开文档，用 `redux.chart.lines()` 确认已有判定线；按需用 `redux.chart.read` 分页，而不是猜 id。
-3. 将输入规格规范成 JSON：BPM、`META`、判定线列表、`[whole, numerator, denominator]` 拍坐标、音符类型和事件轨道。
-4. 一次构造 `transaction` 请求；新线放在 `lines.insert`，音符和事件用同一事务里的 `lineIndex` 或已有 `lineId`。
-5. 先 `transaction.preview(request)`，检查 `status` 和 `issues`；只有 `previewId` 有效时才 `transaction.apply(previewId)`。
-6. 返回提交状态、受影响对象数量和下一步；遇到 `stale_read` 或 `conflict`，重新读取并重建请求，不重放旧 id。
-
-这使“写谱面”成为一个无 UI 的 JSON 规划问题。可直接把用户输入映射成下面的最小模板，AI 只需要替换 `input`，不需要重新设计调用方式：
-
-```js
-const unwrap = (result) => {
-  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
-  return result.value;
-};
-const state = await redux.document.state();
-if (!state.fingerprint) return { status: "no-document" };
-const request = {
-  label: input.label ?? "AI chart composition",
-  timing: { bpmList: input.bpmList },
-  metadata: input.metadata ?? {},
-  lines: { insert: (input.lines ?? []).map((line) => ({ line })) },
-  notes: { insert: (input.notes ?? []).map((note) => ({ ...note })) },
-  events: { insert: (input.events ?? []).map((event) => ({ ...event })) },
-};
-const preview = unwrap(await redux.transaction.preview(request));
-if (!preview.previewId || !["previewed", "unchanged"].includes(preview.status)) {
-  return { status: preview.status, issues: preview.issues };
-}
-const applied = unwrap(await redux.transaction.apply(preview.previewId));
-return {
-  status: applied.status,
-  affectedObjectIds: applied.affectedObjectIds,
-  issues: applied.issues,
-};
-```
-
-模板仍然要求 `input.notes` 和 `input.events` 使用本指南定义的目标字段；它不会替 AI 猜测事件轨道或绕过 chart policy。这样既保证外部 AI 能快速执行，也把“数据规格”和“宿主安全写入”分在了两个可审计的层次。
 
 ## Worked example: write a short opening section
 
-This assumes a chart is already open. It replaces the tempo map, sets the header, adds a line, and puts four taps and a moving line on it.
+This assumes a chart is already open. It reads the existing line count first (so it never overwrites an existing line on multi-line charts), replaces the tempo map, sets the header, appends a new line, and puts four taps and a moving event on that newly appended line.
 
 ```js
 const state = await redux.document.state();
 if (!state.fingerprint) return { summary: "open a chart first" };
+const existingLines = unwrap(await redux.chart.lines());
+const newLineIndex = existingLines.length;
 
 const result = unwrap(
   await redux.transaction.apply({
@@ -1343,19 +1661,19 @@ const result = unwrap(
     notes: {
       insert: [
         {
-          lineIndex: 1,
+          lineIndex: newLineIndex,
           note: { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: -300, above: 1 },
         },
         {
-          lineIndex: 1,
+          lineIndex: newLineIndex,
           note: { type: 1, startTime: [0, 1, 2], endTime: [0, 1, 2], positionX: -100, above: 1 },
         },
         {
-          lineIndex: 1,
+          lineIndex: newLineIndex,
           note: { type: 1, startTime: [0, 1, 1], endTime: [0, 1, 1], positionX: 100, above: 1 },
         },
         {
-          lineIndex: 1,
+          lineIndex: newLineIndex,
           note: { type: 1, startTime: [0, 3, 2], endTime: [0, 3, 2], positionX: 300, above: 1 },
         },
       ],
@@ -1363,7 +1681,7 @@ const result = unwrap(
     events: {
       insert: [
         {
-          lineIndex: 1,
+          lineIndex: newLineIndex,
           eventType: "moveXEvents",
           layer: 0,
           event: { startTime: [2, 0, 1], endTime: [4, 0, 1], start: -200, end: 200, easingType: 6 },
@@ -1375,7 +1693,7 @@ const result = unwrap(
 return { summary: result.status, status: result.status, issues: result.issues };
 ```
 
-`lineIndex: 1` targets the newly inserted line because the existing chart in this example had one line at index 0. In a real chart, read `redux.chart.lines()` first and use the actual index, or insert the line and then read its id.
+`newLineIndex` equals `existingLines.length` because `lines.insert` appends after the current lines (or after any `lines.delete` in the same request). You can also split line creation and follow-up edits across serial `transaction.apply` calls in the same cell: after the first commit succeeds, the cell's baseline revisions advance automatically so you can read the new line's assigned `id` and submit the next transaction.
 
 ## Worked example: add notes from input
 
@@ -1421,7 +1739,11 @@ Run it with:
 
 ## Assets
 
-Asset bytes live in the local library, not in the transaction. Find the project id with `redux.library.list`, then upload or remove one named asset:
+Asset bytes live in the local library, not in the chart transaction. In the `write` profile, `redux.library.current` and `await redux.library.scope(id)` both expose bridged `LibraryProjectHandle` read methods (`get`, `assets`, `asset`, `revisions`, `revisionsAll`, `revision`). Binary asset payloads (`Uint8Array`) are chunked across the sandbox bridge so assets larger than 2 MB transfer without hitting the ordinary array-length cap.
+
+<!-- ai-block:allowAssetMutation -->
+
+Adding or removing assets (`addAsset` / `removeAsset`) requires `assets.write`, which is only granted when the user enables **Allow AI asset mutation** (`allowAssetMutation`) in Settings. Without that switch, both methods fail with `capabilityDenied`.
 
 ```js
 const listed = unwrap(await redux.library.list({ search: input?.project ?? "" }));
@@ -1434,7 +1756,8 @@ const removed = unwrap(await projectHandle.removeAsset("old.png"));
 return { summary: "assets updated", added: added.asset.name, removed };
 ```
 
-`addAsset` and `removeAsset` commit the project's stored library copy. Ask the user to save open editor changes before using them, and update metadata or line texture references with a transaction when an asset is renamed or removed. To attach a song, background, or line texture, upload the asset and then patch `metadata.song`, `metadata.background`, or the line's `Texture` to the exact asset name. Patch `metadata.illustration` only to change the illustrator credit. Project deletion is not available to cells.
+`addAsset` and `removeAsset` commit the project's stored library copy and synchronize with the active session. Ask the user to save open editor changes before using them, and update metadata or line texture references with a transaction when an asset is renamed or removed. To attach a song, background, or line texture, upload the asset and then patch `metadata.song`, `metadata.background`, or the line's `Texture` to the exact asset name. Patch `metadata.illustration` only to change the illustrator credit. Project creation, update, and deletion (`library.write`) are not available to cells.
+<!-- /ai-block:allowAssetMutation -->
 
 ## Limits and errors
 
@@ -1466,7 +1789,7 @@ return { summary: "assets updated", added: added.asset.name, removed };
 | --- | --- | --- |
 | `disabled` | code execution is off, or the Code Cell host is absent | `Code execution is disabled` |
 | `busy` | another cell is running; not queued | `A code cell is already running` |
-| `stale_read` | an `expected` field no longer matches the start revision, or preview/apply ran after the start snapshot moved on | `Code cell base revision is stale: chartFingerprint` |
+| `stale_read` | an `expected` field no longer matches the start revision, or an external edit moved the baseline before preview/apply/recipe | `Code cell base revision is stale: chartFingerprint` |
 | `invalid_request` | source empty/whitespace/non-string or over 100,000 UTF-8 bytes; unknown profile; invalid args/timeout at the adapter | `Unknown code cell profile: admin` |
 | `timeout` | execution budget exceeded; the worker is terminated | `Code cell execution timed out after 10000 ms` |
 | `cancelled` | user cancel or sandbox disposal | `Code cell was cancelled` / `Code cell sandbox was disposed` |
@@ -1497,7 +1820,7 @@ try {
 ### Format-defined or opaque behavior
 
 - `chart.read` cursors are opaque. Only pass back a `nextCursor`; never parse, construct, or reuse it across fingerprints. Re-read `chart.state()` for a new cursor.
-- `paintEvents`, shader events, and unknown extension fields are defined by the chart format. This guide guarantees they are preserved, not that their payload is constructible. Reuse an existing value or ask the user to edit it in the application.
+- `paintEvents` and unknown extension fields are defined by the chart format. This guide guarantees they are preserved, not that an unknown paint payload is constructible. Reuse an existing value or ask the user to edit it in the application. Root-level `shaderEvents`, `effects`, `blockAreas`, `markers`, `curveNotes`, and `workspaceShaders` can be authored through `ChartTransactionRequest`.
 - Transaction `issues[].code` is an open set. Inspect `status`, `issues[].path`, and `issues[].message`; do not enumerate a fixed list.
 - Full chart and library objects can gain fields. The stable fields and TypeScript types are defined in this guide and the public SDK declarations.
 - `redux.capabilities()` and `result.capabilities` are the only dynamic capability source. Do not test permissions by calling write methods.

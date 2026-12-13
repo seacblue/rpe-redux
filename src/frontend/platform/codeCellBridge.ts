@@ -116,24 +116,42 @@ let latestBridgeState: CodeCellBridgeState = {
 const activeBridges = new Set<CodeCellBridgeHandle>();
 
 /**
- * Keep a frame response readable in the activity pane without retaining its
- * base64 payload. The HTTP route still receives the full response.
+ * Keep frame and structured frame-data responses readable in the activity pane
+ * without retaining megabytes of base64 image or per-frame geometry payloads.
+ * The HTTP and MCP callers still receive the full response.
  */
 function activityResponse(method: unknown, response: unknown): unknown {
-  if (method !== "cell.frame" || !isRecord(response) || !isRecord(response.value)) {
+  if (!isRecord(response) || !isRecord(response.value)) {
     return response;
   }
-  const dataUrl = response.value.dataUrl;
-  if (typeof dataUrl !== "string") {
-    return response;
+  if (method === "cell.frame") {
+    const dataUrl = response.value.dataUrl;
+    if (typeof dataUrl !== "string") {
+      return response;
+    }
+    return {
+      ...response,
+      value: {
+        ...response.value,
+        dataUrl: `[image data: ${dataUrl.length} characters]`,
+      },
+    };
   }
-  return {
-    ...response,
-    value: {
-      ...response.value,
-      dataUrl: `[image data: ${dataUrl.length} characters]`,
-    },
-  };
+  if (method === "cell.frameData") {
+    const frames = response.value.frames;
+    if (!Array.isArray(frames)) {
+      return response;
+    }
+    return {
+      ...response,
+      value: {
+        ...response.value,
+        frameCount: frames.length,
+        frames: `[frame data: ${frames.length} frames]`,
+      },
+    };
+  }
+  return response;
 }
 
 /** Normalize a bridge path returned by the sidecar or dev runtime. */

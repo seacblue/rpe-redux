@@ -14,6 +14,8 @@ import { chartFingerprint } from "../document/chartRevision.ts";
 import type { SelectionClipboardMode } from "../clipboard/selectionClipboard.ts";
 import { extensionRegistry } from "../../extensions/runtime.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
+import { bindSelectionSession } from "./sessionBinding.ts";
+export { getSelectionSession, subscribeSelectionSession } from "./sessionBinding.ts";
 import {
   clearEventSelectionAnchor,
   rememberEventSelection,
@@ -121,6 +123,8 @@ export interface SelectionPasteRequest {
 
 export interface SelectionApiHost {
   session(): EditorSession;
+  /** Optional subscription notified whenever the active `EditorSession` instance is replaced. */
+  subscribeSession?(listener: () => void): () => void;
   clipboard?: {
     copy(): number;
     cut(): number;
@@ -751,13 +755,12 @@ export function createSelectionApi(host: SelectionApiHost) {
 export type SelectionApi = ReturnType<typeof createSelectionApi>;
 
 const selectionApiBinding = createLateBound<SelectionApi>();
-const selectionSessionBinding = createLateBound<() => EditorSession>();
 
 /** Binds a selection host and disposes its facade on teardown. */
 export function connectSelectionApi(host: SelectionApiHost): () => void {
   const api = createSelectionApi(host);
   const disconnect = selectionApiBinding.bind(api);
-  const disconnectSession = selectionSessionBinding.bind(() => host.session());
+  const disconnectSession = bindSelectionSession(() => host.session(), host.subscribeSession);
   return () => {
     disconnectSession();
     disconnect();
@@ -777,9 +780,4 @@ export function requireSelectionApi(): SelectionApi {
 /** Read the mounted selection capability without turning absence into an exception. */
 export function getSelectionApi(): SelectionApi | null {
   return selectionApiBinding.value();
-}
-
-/** Internal editor seam for host-owned declarative steps; not part of the plugin facade. */
-export function getSelectionSession(): EditorSession | null {
-  return selectionSessionBinding.value()?.() ?? null;
 }

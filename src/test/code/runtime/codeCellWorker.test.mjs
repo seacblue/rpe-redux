@@ -311,3 +311,233 @@ test("the cell worker removes timers, nested workers, and the raw bridge", async
     await host.terminate();
   }
 });
+
+test("the cell worker shields network globals including fetch, XHR, WebSocket, and WebTransport", async () => {
+  const host = new CellWorkerHost();
+  try {
+    const result = await withDeadline(
+      host.run(`
+        const attempt = (fn) => {
+          try {
+            fn();
+            return "allowed";
+          } catch (error) {
+            return error.message;
+          }
+        };
+        return {
+          fetch: attempt(() => fetch("https://example.test")),
+          xhr: attempt(() => new XMLHttpRequest()),
+          ws: attempt(() => new WebSocket("wss://example.test")),
+          wt: attempt(() => new WebTransport("https://example.test")),
+        };
+      `),
+      5_000,
+      "network shield",
+    );
+
+    assert.equal(result.ok, true);
+    assert.match(result.value.fetch, /Network access is not available/);
+    assert.match(result.value.xhr, /Network access is not available/);
+    assert.match(result.value.ws, /Network access is not available/);
+    assert.match(result.value.wt, /Network access is not available/);
+  } finally {
+    await host.terminate();
+  }
+});
+
+test("the cell worker rejects oversized (>1MB) and circular return values with explicit error codes", async () => {
+  const host = new CellWorkerHost();
+  try {
+    const oversized = await withDeadline(
+      host.run('return { blob: "a".repeat(1_050_000) };'),
+      5_000,
+      "oversized result",
+    );
+    assert.equal(oversized.ok, false);
+    assert.equal(oversized.truncated, true);
+    assert.equal(oversized.error.code, "result_too_large");
+    assert.equal(oversized.error.name, "RangeError");
+
+    await host.terminate();
+    host.spawn();
+    const circular = await withDeadline(
+      host.run("const a = {}; a.self = a; return a;"),
+      5_000,
+      "circular result",
+    );
+    assert.equal(circular.ok, false);
+    assert.equal(circular.truncated, true);
+    assert.equal(circular.error.code, "unserializable_result");
+    assert.equal(circular.error.name, "TypeError");
+  } finally {
+    await host.terminate();
+  }
+});
+
+test("the cell worker pages chart.readAll locally and forwards all filter parameters", async () => {
+  const seenRequests = [];
+  const host = new CellWorkerHost((message, workerHost) => {
+    assert.equal(message.method, "api.call");
+    assert.deepEqual(message.args[0], ["chart", "read"]);
+    const [collection, options] = message.args[1];
+    seenRequests.push({ collection, options });
+    if (!options.cursor) {
+      workerHost.worker.postMessage({
+        type: "cell-rpc-result",
+        id: message.id,
+        ok: true,
+        value: {
+          ok: true,
+          value: {
+            status: "ok",
+            items: [{ id: "n1" }],
+            nextCursor: "page-2",
+          },
+        },
+      });
+      return;
+    }
+    workerHost.worker.postMessage({
+      type: "cell-rpc-result",
+      id: message.id,
+      ok: true,
+      value: {
+        ok: true,
+        value: {
+          status: "ok",
+          items: [{ id: "n2" }],
+          nextCursor: null,
+        },
+      },
+    });
+  });
+  try {
+    const result = await withDeadline(
+      host.run(`
+        return await redux.chart.readAll("notes", {
+          limit: 1,
+          lineId: "line-a",
+          lineIndex: 0,
+          fromBeat: [1, 0, 1],
+          toBeat: [4, 0, 1],
+          eventType: "moveXEvents",
+          layer: 1,
+          noteType: 2,
+        });
+      `),
+      5_000,
+      "readAll filter forwarding",
+    );
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.value, { ok: true, value: [{ id: "n1" }, { id: "n2" }] });
+    assert.equal(seenRequests.length, 2);
+    assert.deepEqual(seenRequests[0].options, {
+      offset: 0,
+      limit: 1,
+      lineId: "line-a",
+      lineIndex: 0,
+      fromBeat: [1, 0, 1],
+      toBeat: [4, 0, 1],
+      eventType: "moveXEvents",
+      layer: 1,
+      noteType: 2,
+    });
+    assert.deepEqual(seenRequests[1].options, {
+      cursor: "page-2",
+      limit: 1,
+    });
+  } finally {
+    await host.terminate();
+  }
+});
+
+test("the cell worker preserves error.code and attaches cell call-site stack on RPC failure", async () => {
+  const host = new CellWorkerHost((message, workerHost) => {
+    workerHost.worker.postMessage({
+      type: "cell-rpc-result",
+      id: message.id,
+      ok: false,
+      error: {
+        name: "ExtensionCapabilityError",
+        code: "capabilityDenied",
+        message: "Extension capability is not granted: document.write",
+      },
+    });
+  });
+  try {
+    const result = await withDeadline(
+      host.run(`
+        async function triggerFailure() {
+          return await redux.document.save();
+        }
+        return await triggerFailure();
+      `),
+      5_000,
+      "rpc error stack",
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, "capabilityDenied");
+    assert.equal(result.error.name, "ExtensionCapabilityError");
+    assert.match(result.error.stack ?? "", /triggerFailure|redux-cell-test\.js/);
+  } finally {
+    await host.terminate();
+  }
+});
+
+test("the cell worker decodes LibraryProjectHandle proxies and chunks >2MB binary arguments", async () => {
+  const calls = [];
+  const host = new CellWorkerHost((message, workerHost) => {
+    calls.push({ method: message.method, args: message.args });
+    if (message.method === "api.call") {
+      workerHost.worker.postMessage({
+        type: "cell-rpc-result",
+        id: message.id,
+        ok: true,
+        value: { __libraryProjectHandle: "library-project:9", id: "proj-9" },
+      });
+      return;
+    }
+    if (message.method === "libraryProject.call") {
+      const [bridgeId, methodName, callArgs] = message.args;
+      assert.equal(bridgeId, "library-project:9");
+      assert.equal(methodName, "addAsset");
+      assert.equal(callArgs[0], "audio.ogg");
+      assert.ok(Array.isArray(callArgs[1].__bytesChunks));
+      const total = callArgs[1].__bytesChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+      workerHost.worker.postMessage({
+        type: "cell-rpc-result",
+        id: message.id,
+        ok: true,
+        value: {
+          ok: true,
+          value: { bytesReceived: total, chunkCount: callArgs[1].__bytesChunks.length },
+        },
+      });
+    }
+  });
+  try {
+    const result = await withDeadline(
+      host.run(`
+        const project = await redux.library.scope("proj-9");
+        const payload = new Uint8Array(2_200_000);
+        payload[0] = 7;
+        payload[payload.length - 1] = 99;
+        const added = await project.addAsset("audio.ogg", payload);
+        return { projectId: project.id, added };
+      `),
+      5_000,
+      "library project proxy and large bytes",
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(result.value.projectId, "proj-9");
+    assert.equal(result.value.added.ok, true);
+    assert.equal(result.value.added.value.bytesReceived, 2_200_000);
+    assert.ok(result.value.added.value.chunkCount >= 5);
+  } finally {
+    await host.terminate();
+  }
+});

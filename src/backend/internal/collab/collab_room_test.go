@@ -872,3 +872,91 @@ func TestCollabHostClosesRoom(t *testing.T) {
 		t.Fatalf("resume closed room = %v", failure)
 	}
 }
+
+func TestCollabCommitPreservesAndBoundsOriginKind(t *testing.T) {
+	rooms, room, host := collabSetup(t)
+	committed, failure := rooms.commitWithOrigin(
+		host.ID,
+		"ai-tx-1",
+		"AI edit",
+		[]collabChange{{Op: "set", Path: "/META/name", Before: "room", After: "ai-named"}},
+		"",
+		"  code-cell  ",
+	)
+	if failure != nil {
+		t.Fatalf("commitWithOrigin: %v", failure)
+	}
+	if committed.OriginKind != "code-cell" {
+		t.Fatalf("originKind = %q, want %q", committed.OriginKind, "code-cell")
+	}
+	log := rooms.transactionLog(room)
+	if len(log) != 1 || log[0].OriginKind != "code-cell" {
+		t.Fatalf("transactionLog = %+v", log)
+	}
+
+	// Oversized originKind tags are bounded to 64 bytes.
+	longTag := "0123456789012345678901234567890123456789012345678901234567890123456789"
+	bounded, failure := rooms.commitWithOrigin(
+		host.ID,
+		"ai-tx-2",
+		"AI edit 2",
+		[]collabChange{{Op: "set", Path: "/META/name", Before: "ai-named", After: "ai-named-2"}},
+		"",
+		longTag,
+	)
+	if failure != nil {
+		t.Fatalf("bounded commitWithOrigin: %v", failure)
+	}
+	if len(bounded.OriginKind) != 64 {
+		t.Fatalf("bounded originKind len = %d, want 64", len(bounded.OriginKind))
+	}
+
+	// Encrypted room export/import keeps originKind on persisted log entries.
+	encRooms := NewRooms()
+	encChart := map[string]any{
+		"v":    1.0,
+		"alg":  "AES-GCM",
+		"iv":   "0123456789abcdef",
+		"data": "encrypted-chart",
+	}
+	encDelta := map[string]any{
+		"v":    1.0,
+		"alg":  "AES-GCM",
+		"iv":   "fedcba9876543210",
+		"data": "encrypted-delta",
+	}
+	encRoom, encHost, failure := encRooms.create(
+		collabProfile{Name: "Host", Color: "#ffffff"},
+		encChart,
+		"",
+		collabCreateOptions{Encrypted: true},
+	)
+	if failure != nil {
+		t.Fatalf("create encrypted room: %v", failure)
+	}
+	if _, failure := encRooms.acquireLocks(encHost.ID, []string{"chart"}, 15000); failure != nil {
+		t.Fatalf("acquire encrypted lock: %v", failure)
+	}
+	if _, failure := encRooms.commitWithOrigin(
+		encHost.ID,
+		"enc-ai-1",
+		"Encrypted AI edit",
+		encDelta,
+		"",
+		"code-cell",
+		[]string{"chart"},
+	); failure != nil {
+		t.Fatalf("encrypted commitWithOrigin: %v", failure)
+	}
+	exported := encRooms.exportState()
+	restored := NewRooms()
+	restored.importState(exported, map[string][]byte{})
+	restoredRoom, _, failure := restored.resume(encRoom.ID, encHost.Token)
+	if failure != nil {
+		t.Fatalf("restored encrypted room resume: %v", failure)
+	}
+	restoredLog := restored.transactionLog(restoredRoom)
+	if len(restoredLog) != 1 || restoredLog[0].OriginKind != "code-cell" {
+		t.Fatalf("restored encrypted log = %+v", restoredLog)
+	}
+}

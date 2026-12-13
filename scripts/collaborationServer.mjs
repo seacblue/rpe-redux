@@ -1486,6 +1486,7 @@ function handleMessage(socket, message) {
       typeof message.undoOf === "string" ? message.undoOf : undefined,
       stringList(message.lockIds),
       room.encrypted ? changesEncoding : undefined,
+      stringField(message, "originKind") || undefined,
     );
     if (!committed.ok) {
       if (committed.code === "conflict") {

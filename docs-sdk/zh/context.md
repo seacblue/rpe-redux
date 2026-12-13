@@ -43,12 +43,12 @@
 
 简单说：**values 是“有名字、可观察、可出现在设置页的值”；storage 是“包私有的一袋 JSON”**。只有后者时才用 `context.storage`。
 
-## 为什么 hitTest、preview、layout 没有合并
+## 为什么 hitTest 与 preview 没有合并
 
-- `preview` 是“最后一帧已经绘制出来的对象快照”，可订阅帧更新。
-- `hitTest` 是“给定表面坐标，查询命中了哪些对象”，还包含碰撞几何；它是一次性查询，不拥有帧生命周期。
-- `layout` 是“宿主面板、工具栏和控件的安全矩形锚点”，只给位置和标签，不给 DOM 或输入值。
-- 三者共享 `preview.read` capability，因为它们都只读视觉运行时；但数据源、更新频率和失败语义不同。合并成一个平面 handle 会让 `snapshot`、`pick`、`anchors` 看起来像同一类数据，反而误导调用方。
+- `preview` 是“最后一帧已经绘制出来的对象快照”，通过 `snapshot()` 和 `subscribe()` 提供实时预览帧生命周期。
+- `hitTest` 是“按坐标拾取（`pick`）或按谱面时间查询（`queryAt`）命中了哪些对象”；它是一次性查询，不拥有帧生命周期。
+- 宿主区域的 `layout` 锚点属于宿主内部检查面，不通过 `context.api` 向扩展包暴露。
+- `preview` 与几何 `pick` 共享 `preview.read` capability，按时间的 `queryAt` 使用 `hitTest.read`，因为它们的数据源、更新频率和失败语义不同。合并成一个平面 handle 会让帧快照与一次性命中查询混在一起，反而误导调用方。
 
 ## 为什么 theme 没有放进 values
 
@@ -56,9 +56,9 @@
 - `theme.tokens()` 是宿主已经应用到文档的只读派生快照，来源是当前 CSS token surface；它没有 `set`、没有持久化 key，也不能被扩展声明覆盖。
 - `theme.subscribe()` 监听的是主题变化，不能替代某个值的变更订阅。把它伪装成 `values` 会让扩展误以为能写主题或把主题 token 当成用户设置。
 
-## 为什么 layout、theme、ui 没有合并
+## 为什么 theme 与 ui 没有合并
 
-- `layout` 和 `theme` 是只读快照 handle，和谱面、播放一样属于 `context.api`。
+- `theme` 是只读快照 handle，和谱面、播放一样属于 `context.api`。
 - `ui` 是扩展运行时里的界面辅助，不是 `context.api` 的成员。合并它会让所有已有的 `context.ui.notice(...)` 失效。
 - `scripts` 是注册命令的入口；`storage` 是数据存储。把它们塞进同一个 handle 只会让每个扩展都多背一层不相关的 API。
 

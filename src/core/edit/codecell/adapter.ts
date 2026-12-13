@@ -1,9 +1,9 @@
 /**
  * Adapts the mounted editor's code-cell runtime to the local HTTP bridge.
  *
- * The bridge accepts only the Code Cell methods (`cell.guide`, `cell.run`, and
- * `cell.frame`). Chart reads, transaction writes, and capability checks stay
- * inside the sandbox facade owned by `core/codecell/`.
+ * The bridge accepts only the Code Cell methods (`cell.guide`, `cell.run`,
+ * `cell.frame`, and `cell.frameData`). Chart reads, transaction writes, and
+ * capability checks stay inside the sandbox facade owned by `core/codecell/`.
  */
 import type { DocumentRevisions } from "../../contracts/revisions.ts";
 import { revisionConflicts } from "../../contracts/revisions.ts";
@@ -19,6 +19,12 @@ import {
   type PreviewFrameImage,
   type PreviewFrameSpec,
 } from "../preview/frame.ts";
+import {
+  frozenPreviewFrameDataResult,
+  normalizePreviewFrameDataRequest,
+  type PreviewFrameDataResult,
+  type PreviewFrameDataSpec,
+} from "../preview/frameData.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { getCodeCellGuide } from "./guide.ts";
 
@@ -41,6 +47,11 @@ export interface CodeCellAdapterOptions {
   readonly code?: CodeCellHost;
   /** Present while the mounted editor can render chart frames. */
   readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
+  /** Present while the mounted editor can sample structured chart frame data. */
+  readonly frameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
   /** Rechecks the user's code-execution consent for direct frame requests. */
   readonly enabled?: () => boolean;
 }
@@ -151,6 +162,21 @@ const CELL_RUN_TRANSPORT_CODES: Partial<Record<CodeCellErrorCode, string>> = Obj
   too_large: "too_large",
 });
 
+/** Error codes preserved verbatim when a `cell.frameData` callback rejects. */
+const FRAME_DATA_ERROR_CODES = new Set([
+  "disabled",
+  "invalid_request",
+  "stale_read",
+  "busy",
+  "cancelled",
+  "too_large",
+  "unavailable",
+  "runtime",
+  "not_found",
+  "timeout",
+  "failed",
+]);
+
 /** Whether a rejection represents an abort from any realm or structured object. */
 function isAbortError(error: unknown): boolean {
   return (
@@ -180,6 +206,17 @@ function safeRevisions(
   } catch {
     return fallback;
   }
+}
+
+/** Map a thrown frame-data error onto a Code Cell transport error code. */
+function frameDataErrorCode(error: unknown): string {
+  if (isRecord(error) && typeof error.code === "string" && FRAME_DATA_ERROR_CODES.has(error.code)) {
+    return error.code;
+  }
+  if (error instanceof RangeError || (isRecord(error) && error.name === "RangeError")) {
+    return "invalid_request";
+  }
+  return "runtime";
 }
 
 /** Build a failed response with the current editor revisions. */
@@ -225,7 +262,7 @@ async function runCell(
     const result = await options.code.run(
       {
         source: params.source,
-        profile: params.profile ?? "write",
+        ...(params.profile !== undefined ? { profile: params.profile } : {}),
         ...(params.args !== undefined ? { args: params.args } : {}),
         ...(params.expected !== undefined ? { expected: params.expected } : {}),
         ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
@@ -310,6 +347,55 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
           return failure("cancelled", after, errorMessage(error, "Frame capture was cancelled"));
         }
         return failure("runtime", after, errorMessage(error));
+      }
+    }
+    if (request.method === "cell.frameData") {
+      if (options.enabled && !options.enabled()) {
+        return failure("disabled", current, "Code execution is unavailable");
+      }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
+      if (!options.frameData) {
+        return failure("unavailable", current, "Frame data sampling is unavailable");
+      }
+      let spec: PreviewFrameDataSpec;
+      try {
+        spec = normalizePreviewFrameDataRequest(request.params);
+      } catch (error) {
+        return failure("invalid_request", current, errorMessage(error));
+      }
+      if (signal?.aborted) {
+        return failure("cancelled", current, "Frame data request was cancelled");
+      }
+      try {
+        const data = await options.frameData(spec, signal);
+        const after = safeRevisions(options, current);
+        if (signal?.aborted) {
+          return failure("cancelled", after, "Frame data request was cancelled");
+        }
+        if (options.hasDocument && !options.hasDocument()) {
+          return failure("unavailable", after, "No chart document is open");
+        }
+        if (!isRecord(data)) {
+          return failure("runtime", after, "Frame data sampler returned an invalid payload");
+        }
+        return Object.freeze({
+          ok: true,
+          value: frozenPreviewFrameDataResult(data),
+          revisions: after,
+        });
+      } catch (error) {
+        const after = safeRevisions(options, current);
+        if (signal?.aborted || isAbortError(error)) {
+          return failure(
+            "cancelled",
+            after,
+            errorMessage(error, "Frame data request was cancelled"),
+          );
+        }
+        const details = isRecord(error) && "details" in error ? error.details : undefined;
+        return failure(frameDataErrorCode(error), after, errorMessage(error), details);
       }
     }
     if (request.method !== "cell.run") {

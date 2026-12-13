@@ -8,11 +8,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { redux } from "../../../core/api/index.ts";
-import { CodeCellRuntime } from "../../../core/codecell/runtime.ts";
+import { adjustCodeCellError, CodeCellRuntime } from "../../../core/codecell/runtime.ts";
+import { subscribeCodeCellRuntimeEvents } from "../../../core/codecell/runtimeEvents.ts";
 import { releaseCodeCellApi, restrictCodeCellApi } from "../../../core/codecell/restrictedApi.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
+import { createRecipeHandle } from "../../../core/api/recipe.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
+import { connectChartApi } from "../../../core/edit/chart/api.ts";
+import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
+import {
+  PREFERENCE_SECTIONS,
+  readPreference,
+  writePreference,
+} from "../../../core/state/preferences.ts";
 
 const revisions = Object.freeze({
   chartFingerprint: "fp",
@@ -366,4 +375,307 @@ test("the policy snapshot is reused until the chart revision changes", () => {
   } finally {
     releaseCodeCellApi(restricted);
   }
+});
+
+test("recipe.plan enforces AI editing policy after resolving params and blocks allowLineDeletion bypass", async () => {
+  const section = PREFERENCE_SECTIONS.settings;
+  const previous = readPreference(section, {});
+  const chart = createChart();
+  const session = new EditorSession(chart);
+  const disconnectChart = connectChartApi({ chart: () => session.chart });
+  const disconnectSelection = connectSelectionApi({ session: () => session });
+  const disconnectTx = connectTransactionApi({ session: () => session });
+  writePreference(section, {
+    "code-execution-enabled": true,
+    "editing-note-speed-ai-enabled": false,
+  });
+  try {
+    const lineId = session.chart.judgeLineList[0].id;
+    const api = {
+      ...redux,
+      recipe: createRecipeHandle("cell.recipe.policy"),
+    };
+    const runtime = runtimeFor(
+      (input) => ({
+        start: async () => {},
+        runCell: async () => {
+          const indirectNoteSpeed = input.context.api.recipe.plan({
+            params: { speedVal: 2.5 },
+            request: {
+              label: "param-speed",
+              notes: {
+                insert: [
+                  {
+                    lineIndex: 0,
+                    note: {
+                      type: 1,
+                      startTime: [0, 0, 1],
+                      endTime: [0, 0, 1],
+                      positionX: 0,
+                      speed: { param: "speedVal" },
+                    },
+                  },
+                ],
+              },
+            },
+          });
+          const blockedLineDelete = input.context.api.recipe.plan({
+            request: {
+              label: "delete-line",
+              lines: { delete: [lineId] },
+            },
+          });
+          const leakedPlan = input.context.api.recipe.plan({
+            request: {
+              label: "leftover-rename",
+              metadata: { name: "Should Be Cleaned" },
+            },
+          });
+          return {
+            ok: true,
+            value: {
+              indirectNoteSpeed,
+              blockedLineDelete,
+              leakedPlanId: leakedPlan.ok ? leakedPlan.value.planId : null,
+            },
+            logs: [],
+            durationMs: 1,
+            truncated: false,
+          };
+        },
+        dispose: () => {},
+      }),
+      {
+        api: () => api,
+        allowLineDeletion: () => false,
+        revisions: () => ({
+          chartFingerprint: session.history.fingerprint(),
+          diskSnapshot: null,
+          generation: 1,
+        }),
+      },
+    );
+
+    const result = await runtime.run({ source: "return 1;" });
+    assert.equal(result.ok, true);
+    assert.equal(result.value.indirectNoteSpeed.ok, true);
+    assert.equal(result.value.indirectNoteSpeed.value.status, "rejected");
+    assert.equal(result.value.indirectNoteSpeed.value.issues[0].code, "ai.feature.restricted");
+    assert.equal(result.value.indirectNoteSpeed.value.issues[0].path, "notes.insert[0].note.speed");
+    assert.equal(result.value.blockedLineDelete.ok, true);
+    assert.equal(result.value.blockedLineDelete.value.status, "rejected");
+    assert.equal(result.value.blockedLineDelete.value.issues[0].code, "ai.feature.restricted");
+    assert.equal(result.value.blockedLineDelete.value.issues[0].path, "lines.delete");
+    assert.ok(result.value.leakedPlanId);
+
+    // Unapplied recipe plans are purged when the cell finishes.
+    const replay = api.recipe.apply(result.value.leakedPlanId);
+    assert.equal(replay.ok, false);
+    assert.equal(session.chart.META.name, chart.META.name);
+  } finally {
+    writePreference(section, previous);
+    disconnectTx();
+    disconnectSelection();
+    disconnectChart();
+  }
+});
+
+test("serial multi-transactions in one cell advance expectedRevisions while external edits still trigger stale_read", async () => {
+  const session = new EditorSession(createChart());
+  const disconnectChart = connectChartApi({ chart: () => session.chart });
+  const disconnectTx = connectTransactionApi({ session: () => session });
+  try {
+    const runtime = runtimeFor(
+      (input) => ({
+        start: async () => {},
+        runCell: async () => {
+          const first = input.context.api.transaction.apply({
+            label: "step 1",
+            metadata: { name: "Step 1" },
+          });
+          const second = input.context.api.transaction.apply({
+            label: "step 2",
+            metadata: { name: "Step 2" },
+          });
+          // Simulate an external user edit mutating the session outside the cell.
+          session.commitChart("human edit", {
+            ...session.chart,
+            META: { ...session.chart.META, composer: "Human" },
+          });
+          const thirdAfterExternal = input.context.api.transaction.apply({
+            label: "step 3",
+            metadata: { name: "Step 3" },
+          });
+          return {
+            ok: true,
+            value: { first, second, thirdAfterExternal },
+            logs: [],
+            durationMs: 1,
+            truncated: false,
+          };
+        },
+        dispose: () => {},
+      }),
+      {
+        revisions: () => ({
+          chartFingerprint: session.history.fingerprint(),
+          diskSnapshot: null,
+          generation: 1,
+        }),
+      },
+    );
+
+    const result = await runtime.run({ source: "return 1;" });
+    assert.equal(result.ok, true);
+    assert.equal(result.value.first.value.status, "committed");
+    assert.equal(result.value.second.value.status, "committed");
+    assert.equal(result.value.thirdAfterExternal.value.status, "rejected");
+    assert.equal(result.value.thirdAfterExternal.value.issues[0].code, "stale_read");
+    assert.equal(session.chart.META.name, "Step 2");
+    assert.equal(session.chart.META.composer, "Human");
+  } finally {
+    disconnectTx();
+    disconnectChart();
+  }
+});
+
+test("accessMode ceiling blocks write requests in read mode and allows assets.write only when opted in", async () => {
+  const capture = {};
+  const readOnlyRuntime = runtimeFor(
+    factoryFor({ ok: true, value: "ok", logs: [], durationMs: 1, truncated: false }, capture),
+    { accessMode: () => "read" },
+  );
+  const deniedWrite = await readOnlyRuntime.run({ source: "return 1;", profile: "write" });
+  assert.equal(deniedWrite.ok, false);
+  assert.equal(deniedWrite.error.code, "capabilityDenied");
+  assert.equal(capture.input, undefined);
+
+  const allowedRead = await readOnlyRuntime.run({ source: "return 1;", profile: "read" });
+  assert.equal(allowedRead.ok, true);
+  assert.equal(allowedRead.capabilities.includes("playback.read"), true);
+  assert.equal(allowedRead.capabilities.includes("chart.write"), false);
+
+  const offRuntime = runtimeFor(
+    factoryFor({ ok: true, value: "ok", logs: [], durationMs: 1, truncated: false }, {}),
+    { accessMode: () => "off" },
+  );
+  const deniedOff = await offRuntime.run({ source: "return 1;", profile: "read" });
+  assert.equal(deniedOff.ok, false);
+  assert.equal(deniedOff.error.code, "disabled");
+
+  const assetCapture = {};
+  const assetRuntime = runtimeFor(
+    factoryFor({ ok: true, value: "ok", logs: [], durationMs: 1, truncated: false }, assetCapture),
+    { allowAssetMutation: () => true },
+  );
+  const withAssets = await assetRuntime.run({ source: "return 1;", profile: "write" });
+  assert.equal(withAssets.ok, true);
+  assert.equal(withAssets.capabilities.includes("assets.write"), true);
+  assert.equal(assetCapture.input.manifest.capabilities.includes("assets.write"), true);
+});
+
+test("runtime emits start, log, transaction, asset, and finish events and preserves logs on throw", async () => {
+  const events = [];
+  const unsubscribe = subscribeCodeCellRuntimeEvents((event) => events.push(event));
+  const session = new EditorSession(createChart());
+  const disconnect = connectTransactionApi({ session: () => session });
+  try {
+    const runtime = runtimeFor(
+      (input) => ({
+        start: async () => {},
+        runCell: async () => {
+          input.onCellLog?.({ level: "info", text: "streamed log", atMs: 2 });
+          input.context.api.transaction.apply({
+            label: "Rename via cell",
+            metadata: { name: "Renamed" },
+          });
+          return {
+            ok: true,
+            value: { renamed: true },
+            logs: [{ level: "info", text: "streamed log", atMs: 2 }],
+            durationMs: 4,
+            truncated: false,
+          };
+        },
+        dispose: () => {},
+      }),
+      {
+        revisions: () => ({
+          chartFingerprint: session.history.fingerprint(),
+          diskSnapshot: null,
+          generation: 1,
+        }),
+      },
+    );
+
+    const result = await runtime.run({ source: "return true;" });
+    assert.equal(result.ok, true);
+    assert.equal(result.transactions?.length, 1);
+    assert.equal(result.transactions[0].source, "transaction");
+    assert.equal(result.transactions[0].status, "committed");
+    assert.equal(result.transactions[0].diff?.metadataFields.includes("name"), true);
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["start", "log", "transaction", "finish"],
+    );
+    assert.equal(events[0].run.id, result.id);
+    assert.equal(events[3].runId, result.id);
+
+    events.length = 0;
+    const crashingRuntime = runtimeFor((input) => ({
+      start: async () => {},
+      runCell: async () => {
+        input.onCellLog?.({ level: "warn", text: "before crash", atMs: 3 });
+        throw new Error("sandbox crashed mid-run");
+      },
+      dispose: () => {},
+    }));
+    const crashed = await crashingRuntime.run({ source: "return 0;" });
+    assert.equal(crashed.ok, false);
+    assert.match(crashed.id, /^[a-f0-9]+$/);
+    assert.equal(crashed.logs.length, 1);
+    assert.equal(crashed.logs[0].text, "before crash");
+    assert.equal(events[0].type, "start");
+    assert.equal(events.at(-1)?.type, "finish");
+    assert.equal(events[0].run.id, crashed.id);
+    assert.equal(events.at(-1)?.runId, crashed.id);
+  } finally {
+    disconnect();
+    unsubscribe();
+  }
+});
+
+test("adjustCodeCellError preserves structured worker and bridge error codes", () => {
+  const tooLarge = adjustCodeCellError({
+    code: "result_too_large",
+    name: "RangeError",
+    message: "Code cell result exceeds 1000000 bytes",
+  });
+  assert.equal(tooLarge.code, "too_large");
+  assert.equal(tooLarge.name, "RangeError");
+
+  const unserializable = adjustCodeCellError({
+    code: "unserializable_result",
+    name: "TypeError",
+    message: "Converting circular structure to JSON",
+  });
+  assert.equal(unserializable.code, "runtime");
+  assert.equal(unserializable.name, "TypeError");
+
+  assert.equal(
+    adjustCodeCellError({
+      code: "capabilityDenied",
+      name: "Error",
+      message: "Denied without keyword",
+    }).code,
+    "capabilityDenied",
+  );
+  assert.equal(
+    adjustCodeCellError({
+      code: "stale_read",
+      name: "Error",
+      message: "Revision mismatch",
+    }).code,
+    "stale_read",
+  );
 });

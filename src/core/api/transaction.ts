@@ -8,7 +8,16 @@ import type {
   ChartTransactionRequest,
   ChartTransactionResult,
   JudgeLinePatch,
+  TransactionBlockAreaInsert,
+  TransactionBlockAreaOperations,
+  TransactionBlockAreaUpdate,
+  TransactionCollectionCounts,
   TransactionConflict,
+  TransactionCurveNotesInsert,
+  TransactionDiffSummary,
+  TransactionEffectInsert,
+  TransactionEffectOperations,
+  TransactionFieldChange,
   TransactionHistoryResult,
   TransactionHistoryState,
   TransactionLineInsert,
@@ -20,12 +29,19 @@ import type {
   TransactionIssue,
   TransactionLineOperations,
   TransactionLineGroupOperations,
+  TransactionMarkerInsert,
+  TransactionMarkerOperations,
+  TransactionMarkerUpdate,
   TransactionNoteInsert,
   TransactionNoteOperations,
   TransactionObjectUpdate,
   TransactionPreviewStatus,
+  TransactionShaderEventInsert,
+  TransactionShaderEventOperations,
   TransactionStatus,
   TransactionTimingOperations,
+  TransactionUndoSelfOptions,
+  TransactionWorkspaceShaderOperations,
 } from "../edit/transaction/contract.ts";
 
 type TransactionRuntime = NonNullable<ReturnType<typeof getTransactionApi>>;
@@ -71,6 +87,10 @@ export const transaction = Object.freeze({
   redo(): ApiResult<TransactionHistoryResult> {
     return withTransaction((api) => api.redo());
   },
+  /** Roll back one AI-authored history entry without reverting human edits. */
+  undoSelf(options?: TransactionUndoSelfOptions): ApiResult<TransactionHistoryResult> {
+    return withTransaction((api) => api.undoSelf(options));
+  },
 });
 
 export type TransactionHandle = typeof transaction;
@@ -81,7 +101,16 @@ export type {
   ChartTransactionRequest,
   ChartTransactionResult,
   JudgeLinePatch,
+  TransactionBlockAreaInsert,
+  TransactionBlockAreaOperations,
+  TransactionBlockAreaUpdate,
+  TransactionCollectionCounts,
   TransactionConflict,
+  TransactionCurveNotesInsert,
+  TransactionDiffSummary,
+  TransactionEffectInsert,
+  TransactionEffectOperations,
+  TransactionFieldChange,
   TransactionHistoryResult,
   TransactionHistoryState,
   TransactionLineInsert,
@@ -93,12 +122,19 @@ export type {
   TransactionIssue,
   TransactionLineOperations,
   TransactionLineGroupOperations,
+  TransactionMarkerInsert,
+  TransactionMarkerOperations,
+  TransactionMarkerUpdate,
   TransactionNoteInsert,
   TransactionNoteOperations,
   TransactionObjectUpdate,
   TransactionPreviewStatus,
+  TransactionShaderEventInsert,
+  TransactionShaderEventOperations,
   TransactionStatus,
   TransactionTimingOperations,
+  TransactionUndoSelfOptions,
+  TransactionWorkspaceShaderOperations,
 };
 
 export { JUDGE_LINE_STRUCTURAL_FIELDS } from "../edit/transaction/contract.ts";

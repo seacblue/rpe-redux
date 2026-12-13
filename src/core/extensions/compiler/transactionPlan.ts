@@ -18,11 +18,14 @@ import { isChartTransactionRequest } from "../../edit/transaction/contract.ts";
 import {
   applyRequest,
   fingerprint,
+  issue,
   transactionChart,
   type MutableTransactionState,
 } from "../../edit/transaction/service.ts";
 import { collectChartObjectIds } from "../../edit/transaction/locations.ts";
 import { assertChart, normalizeChartObjectIds } from "../../global/chart/chart.ts";
+import type { ChartObjectId } from "../../global/chart/identity.ts";
+import { checkSessionCollaborationLocks } from "../../edit/session/collaborationLockSeam.ts";
 import type { EditorSession } from "../../edit/session/session.ts";
 import type { ParamValue } from "../scriptUi.ts";
 import { isRecord } from "../../utils/guards.ts";
@@ -49,14 +52,27 @@ export function planChartTransaction(
   if (!session) {
     return { ok: false, reason: "Editor runtime is unavailable" };
   }
-  if (session.readOnly) {
-    return { ok: false, reason: "Editor is read-only" };
+  if (session.readOnly || session.collaborationReadOnly) {
+    return { ok: false, reason: "Editor is read-only", issues: [issue("editor.readOnly")] };
   }
   const beforeFingerprint = fingerprint(session.chart);
   try {
     const resolved = resolveValue(request, options.params ?? {});
     if (!isChartTransactionRequest(resolved)) {
       return { ok: false, reason: "Recipe step is not a valid chart transaction" };
+    }
+    if (resolved.workspaceShaders !== undefined) {
+      const unsupported = issue(
+        "workspaceShaders.unsupportedInRecipe",
+        "workspaceShaders",
+        undefined,
+        "Workspace shader passes cannot be modified inside a recipe plan",
+      );
+      return {
+        ok: false,
+        reason: unsupported.message ?? unsupported.code,
+        issues: [unsupported],
+      };
     }
     const chart = transactionChart(structuredClone(session.chart));
     const state: MutableTransactionState = {
@@ -78,12 +94,41 @@ export function planChartTransaction(
     }
     normalizeChartObjectIds(chart);
     assertChart(chart);
+    const affectedObjectIds = Object.freeze([...state.affected]);
+    const afterFingerprint = fingerprint(chart);
+    if (afterFingerprint !== beforeFingerprint) {
+      const lockConflicts = checkSessionCollaborationLocks(
+        session,
+        session.chart,
+        chart,
+        affectedObjectIds,
+      );
+      if (lockConflicts.length > 0) {
+        const lockIssues = Object.freeze(
+          lockConflicts.map((conflict) =>
+            issue(
+              "collaboration.locked",
+              undefined,
+              conflict.scope === "object" || conflict.scope === "line"
+                ? (conflict.id as ChartObjectId)
+                : undefined,
+              `Target ${conflict.id} is locked by collaborator ${conflict.ownerId}`,
+            ),
+          ),
+        );
+        return {
+          ok: false,
+          reason: lockIssues[0].message ?? "Target is locked by a collaborator",
+          issues: lockIssues,
+        };
+      }
+    }
     const plan: RuntimePlan = Object.freeze({
       beforeFingerprint,
-      afterFingerprint: fingerprint(chart),
+      afterFingerprint,
       chart,
-      affectedObjectIds: Object.freeze([...state.affected]),
-      changedObjectIds: Object.freeze([...state.affected]),
+      affectedObjectIds,
+      changedObjectIds: affectedObjectIds,
       currentObjectIds: Object.freeze([...originalObjectIds(session)]),
       focus: session.focus,
       lineIndex: session.lineIndex,

@@ -12,6 +12,7 @@ import { extensionRegistry } from "../../extensions/runtime.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { fingerprintJsonText } from "../../utils/fingerprint.ts";
 import { chartFingerprintWithLineChanges } from "../document/chartRevision.ts";
+import { checkSessionCollaborationLocks } from "../session/collaborationLockSeam.ts";
 import type { EditorSession } from "../session/session.ts";
 import type { NoteChangeHint } from "../../global/chart/runtime/noteChangeHints.ts";
 import type {
@@ -19,9 +20,13 @@ import type {
   ChartTransactionRequest,
   ChartTransactionResult,
   TransactionCommitOptions,
+  TransactionDiffSummary,
   TransactionIssue,
+  TransactionWorkspaceShaderOperations,
 } from "./contract.ts";
 import { isChartTransactionRequest } from "./contract.ts";
+import { computeTransactionDiff } from "./diff.ts";
+import { hasWorkspaceShaderOperations } from "./advancedOps.ts";
 import {
   NOISE_LINE_FIELD,
   noiseLineSettings,
@@ -34,6 +39,7 @@ import {
   fingerprint,
   freezeIds,
   freezeIssues,
+  getTransactionOwner,
   issue,
   result,
   transactionChart,
@@ -44,6 +50,7 @@ import {
 interface PlannedTransaction {
   readonly session: EditorSession;
   readonly previewId: string;
+  readonly owner?: string;
   readonly requestFingerprint: string;
   readonly beforeFingerprint: string;
   readonly afterFingerprint: string;
@@ -53,6 +60,8 @@ interface PlannedTransaction {
   readonly affectedObjectIds: readonly ChartObjectId[];
   readonly changedLineIndexes: readonly number[];
   readonly noteChangeHints: readonly NoteChangeHint[];
+  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
+  readonly diff: TransactionDiffSummary;
   readonly estimatedBytes: number;
   readonly status: "previewed" | "unchanged";
   readonly dispose: () => void;
@@ -106,9 +115,50 @@ type TransactionPlanOutcome =
   { readonly plan: PlannedTransactionDraft } | { readonly result: ChartTransactionResult };
 
 const previewPlans = new WeakMap<EditorSession, PlannedTransaction>();
+const previewPlansById = new Map<string, PlannedTransaction>();
 /** Charts whose complete noise-line state has already passed transaction validation. */
 const validatedNoiseCharts = new WeakSet<object>();
 let nextPreviewId = 1;
+
+/** Ownership constraints when resolving an uncommitted preview chart by id. */
+export interface PreviewTransactionLookupOptions {
+  /** Require the preview to belong to this mounted editor session. */
+  readonly session?: EditorSession | null;
+  /** Require the preview to belong to this Extension/Code Cell owner (or host when undefined). */
+  readonly owner?: string;
+}
+
+/**
+ * Look up the detached chart of an active, non-stale preview plan by id.
+ *
+ * Returns null when the preview id is unknown, expired, belongs to a different
+ * session or owner, or its session has moved past the fingerprint the preview
+ * was planned against.
+ */
+export function getPreviewTransactionChart(
+  previewId: string,
+  options?: PreviewTransactionLookupOptions,
+): Chart | null {
+  const plan = previewPlansById.get(previewId);
+  if (!plan) {
+    return null;
+  }
+  if (previewPlans.get(plan.session) !== plan) {
+    previewPlansById.delete(previewId);
+    return null;
+  }
+  if (options && Object.hasOwn(options, "session") && plan.session !== options.session) {
+    return null;
+  }
+  if (plan.owner !== options?.owner) {
+    return null;
+  }
+  if (fingerprint(plan.session.chart) !== plan.beforeFingerprint) {
+    clearPlan(plan.session, plan);
+    return null;
+  }
+  return plan.chart;
+}
 
 /** Report optional browser-only transaction timings without coupling the kernel to the UI. */
 function reportTransactionTiming(sample: {
@@ -149,6 +199,9 @@ function clearPlan(session: EditorSession, plan = previewPlans.get(session)): vo
     return;
   }
   previewPlans.delete(session);
+  if (previewPlansById.get(plan.previewId) === plan) {
+    previewPlansById.delete(plan.previewId);
+  }
   plan.dispose();
 }
 
@@ -162,6 +215,7 @@ function storePlan(plan: PlannedTransactionDraft): PlannedTransaction {
   const stored: PlannedTransaction = { ...plan, dispose: disposeSubscription };
   storedRef.value = stored;
   previewPlans.set(plan.session, stored);
+  previewPlansById.set(stored.previewId, stored);
   return stored;
 }
 
@@ -171,12 +225,14 @@ function previewResult(
   affectedObjectIds: readonly ChartObjectId[],
   issues: readonly TransactionIssue[],
   previewId: string | null,
+  diff?: TransactionDiffSummary,
 ): ChartTransactionPreviewResult {
   return Object.freeze({
     status,
     affectedObjectIds: freezeIds(affectedObjectIds),
     issues: freezeIssues(issues),
     previewId,
+    ...(diff ? { diff } : {}),
   });
 }
 
@@ -319,6 +375,7 @@ function planChartTransaction(
       ),
     };
   }
+  const owner = getTransactionOwner(request);
   const cloneStarted = performance.now();
   const chart = transactionChart(session.chart);
   reportTransactionTiming({ stage: "plan.clone", durationMs: performance.now() - cloneStarted });
@@ -336,6 +393,16 @@ function planChartTransaction(
   const applyStarted = performance.now();
   applyRequest(state, request);
   reportTransactionTiming({ stage: "plan.apply", durationMs: performance.now() - applyStarted });
+  if (session.collaborationActive && hasWorkspaceShaderOperations(state.workspaceShaders)) {
+    state.issues.push(
+      issue(
+        "workspaceShaders.collaboration.unsupported",
+        "workspaceShaders",
+        undefined,
+        "Workspace shader passes cannot be mutated during an active collaboration session",
+      ),
+    );
+  }
   const noiseStarted = performance.now();
   validateTransactionNoise(session, state);
   reportTransactionTiming({ stage: "plan.noise", durationMs: performance.now() - noiseStarted });
@@ -377,7 +444,40 @@ function planChartTransaction(
       stage: "plan.afterFingerprint",
       durationMs: performance.now() - afterFingerprintStarted,
     });
-    const changed = beforeFingerprint !== afterFingerprint;
+    const changed =
+      beforeFingerprint !== afterFingerprint ||
+      hasWorkspaceShaderOperations(state.workspaceShaders);
+    const affectedIds = freezeIds(changed ? state.affected : []);
+    if (changed) {
+      const lockConflicts = checkSessionCollaborationLocks(
+        session,
+        session.chart,
+        chart,
+        affectedIds,
+      );
+      if (lockConflicts.length > 0) {
+        return {
+          result: result(
+            "rejected",
+            beforeFingerprint,
+            beforeFingerprint,
+            [],
+            lockConflicts.map((conflict) =>
+              issue(
+                "collaboration.locked",
+                undefined,
+                conflict.scope === "object" || conflict.scope === "line"
+                  ? (conflict.id as ChartObjectId)
+                  : undefined,
+                `Target ${conflict.id} is locked by collaborator ${conflict.ownerId}`,
+              ),
+            ),
+            null,
+          ),
+        };
+      }
+    }
+    const diff = computeTransactionDiff(session.chart, chart);
     const requestFingerprintStarted = performance.now();
     const requestKey = requestFingerprint(request);
     reportTransactionTiming({
@@ -400,15 +500,18 @@ function planChartTransaction(
       plan: {
         session,
         previewId: `transaction-preview-${nextPreviewId++}`,
+        ...(owner !== undefined ? { owner } : {}),
         requestFingerprint: requestKey,
         beforeFingerprint,
         afterFingerprint,
         expectedGeneration: request.expectedGeneration,
         chart,
         label: transactionLabel(request),
-        affectedObjectIds: freezeIds(changed ? state.affected : []),
+        affectedObjectIds: affectedIds,
         changedLineIndexes: Object.freeze([...state.clonedLines]),
         noteChangeHints: freezeNoteChangeHints(state.noteChangeHints),
+        ...(state.workspaceShaders ? { workspaceShaders: state.workspaceShaders } : {}),
+        diff,
         estimatedBytes: state.retainedBytes ?? 64,
         status: changed ? "previewed" : "unchanged",
       },
@@ -436,7 +539,7 @@ function planChartTransaction(
 
 /** Converts a cached plan into its public preview result. */
 function previewResultFor(plan: PlannedTransaction): ChartTransactionPreviewResult {
-  return previewResult(plan.status, plan.affectedObjectIds, [], plan.previewId);
+  return previewResult(plan.status, plan.affectedObjectIds, [], plan.previewId, plan.diff);
 }
 
 /** Document replacement creates a new session; a changed chart also invalidates its old plan. */
@@ -449,9 +552,11 @@ export function previewChartTransaction(
     const active = previewPlans.get(session);
     const currentFingerprint = fingerprint(session.chart);
     const requestKey = requestFingerprint(request);
+    const requestOwner = getTransactionOwner(request);
     if (
       active &&
       active.beforeFingerprint === currentFingerprint &&
+      active.owner === requestOwner &&
       requestKey !== null &&
       active.requestFingerprint === requestKey
     ) {
@@ -497,7 +602,13 @@ export function validateChartTransaction(
       null,
     );
   }
-  return previewResult(outcome.plan.status, outcome.plan.affectedObjectIds, [], null);
+  return previewResult(
+    outcome.plan.status,
+    outcome.plan.affectedObjectIds,
+    [],
+    null,
+    outcome.plan.diff,
+  );
 }
 
 /** Consumes one cached preview after checking that its base chart is current. */
@@ -554,6 +665,31 @@ function applyPreviewTransaction(
       null,
     );
   }
+  const lockConflicts = checkSessionCollaborationLocks(
+    session,
+    session.chart,
+    plan.chart,
+    plan.affectedObjectIds,
+  );
+  if (lockConflicts.length > 0) {
+    return result(
+      "rejected",
+      currentFingerprint,
+      currentFingerprint,
+      [],
+      lockConflicts.map((conflict) =>
+        issue(
+          "collaboration.locked",
+          undefined,
+          conflict.scope === "object" || conflict.scope === "line"
+            ? (conflict.id as ChartObjectId)
+            : undefined,
+          `Target ${conflict.id} is locked by collaborator ${conflict.ownerId}`,
+        ),
+      ),
+      null,
+    );
+  }
   return commitTransaction(
     session,
     plan.chart,
@@ -567,6 +703,9 @@ function applyPreviewTransaction(
       estimatedBytes: plan.estimatedBytes,
       changedLineIndexes: plan.changedLineIndexes,
       noteChangeHints: plan.noteChangeHints,
+      ...(plan.workspaceShaders ? { workspaceShaders: plan.workspaceShaders } : {}),
+      ...(plan.owner !== undefined ? { workspaceShaderOwner: plan.owner } : {}),
+      diff: plan.diff,
     },
   );
 }
@@ -641,6 +780,9 @@ export function applyChartTransaction(
       estimatedBytes: outcome.plan.estimatedBytes,
       changedLineIndexes: outcome.plan.changedLineIndexes,
       noteChangeHints: outcome.plan.noteChangeHints,
+      ...(outcome.plan.workspaceShaders ? { workspaceShaders: outcome.plan.workspaceShaders } : {}),
+      ...(outcome.plan.owner !== undefined ? { workspaceShaderOwner: outcome.plan.owner } : {}),
+      diff: outcome.plan.diff,
     },
   );
   reportTransactionTiming({

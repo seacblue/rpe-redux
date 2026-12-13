@@ -73,7 +73,7 @@ Context-menu row fields:
 Register a panel, a sidebar entry that opens it, and a toolbar action that opens the same entry:
 
 ```js
-const disposePanel = context.ui.registerPanel({
+const panel = context.ui.registerPanel({
   id: "example.panel",
   tree: {
     kind: "element",
@@ -102,6 +102,12 @@ const disposeToolbar = await context.api.toolbar.register({
   tooltip: "Open the example panel",
   icon: "sliders",
   run: () => context.api.sidebar.open("open-example"),
+});
+
+context.addCleanup(() => {
+  disposeToolbar();
+  disposeSidebar();
+  panel.dispose();
 });
 ```
 

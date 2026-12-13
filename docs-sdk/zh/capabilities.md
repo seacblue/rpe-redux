@@ -68,34 +68,40 @@ export default {
 
 ### 按功能拆分能力
 
-| 功能                 | 需要的能力                               |
-| -------------------- | ---------------------------------------- |
-| 注册脚本             | `scripts`                                |
-| 读取谱面             | `chart.read`                             |
-| 写入谱面             | `chart.write`                            |
-| 读取选区             | `selection.read`                         |
-| 修改选区             | `selection.write`                        |
-| 读取文档             | `document.read`                          |
-| 新建/打开/保存/关闭  | `document.write`                         |
-| 读取曲库             | `library.read`                           |
-| 写入曲库             | `library.write`                          |
-| 写入资源             | `assets.write`                           |
-| 读取包内媒体         | `assets.read`                            |
-| 播放控制             | `playback.read` / `playback.control`     |
-| 通知与进度           | `ui.notice`                              |
-| 确认/输入/选择/引导  | `ui.dialog`                              |
-| 面板 / 侧栏 / 覆盖层 | `ui.panel` / `ui.sidebar` / `ui.overlay` |
-| 工具栏 / 右键菜单    | `ui.toolbar` / `ui.contextMenu`          |
-| 快捷键               | `shortcuts`                              |
-| 读取快捷键文本       | `shortcuts.read`                         |
-| 设置行               | `settings`                               |
-| 值                   | `values`                                 |
-| 私有存储             | `storage`                                |
-| 宿主事件             | `events`                                 |
-| 样式表               | `styles`                                 |
-| 计时器               | `timers`                                 |
-| 诊断                 | `diagnostics`                            |
-| 预览快照 / 命中测试  | `preview.read`                           |
+| 功能                           | 需要的能力                                               |
+| ------------------------------ | -------------------------------------------------------- |
+| 注册脚本与自定义表达式         | `scripts`                                                |
+| 读取谱面                       | `chart.read`                                             |
+| 写入谱面                       | `chart.write`                                            |
+| 谱面持久化投影                 | `chart.persistence`                                      |
+| 原生音符扩展字段               | `chart.note-fields`                                      |
+| 工作区 Shader Pass             | `workspace.shader`                                       |
+| 读取选区                       | `selection.read`                                         |
+| 修改选区                       | `selection.write`                                        |
+| 读取文档                       | `document.read`                                          |
+| 新建/打开/保存/关闭            | `document.write`                                         |
+| 读取曲库                       | `library.read`                                           |
+| 写入曲库                       | `library.write`                                          |
+| 写入项目资源                   | `assets.write`                                           |
+| 读取包内媒体                   | `assets.read`                                            |
+| 播放状态与控制                 | `playback.read` / `playback.control`                     |
+| 通知与进度                     | `ui.notice`                                              |
+| 确认/输入/选择/引导/文件对话框 | `ui.dialog`                                              |
+| 面板 / 侧栏 / 覆盖层           | `ui.panel` / `ui.sidebar` / `ui.overlay`                 |
+| 工具栏 / 右键菜单 / 分步教程   | `ui.toolbar` / `ui.contextMenu` / `ui.guide`             |
+| 快捷键                         | `shortcuts`                                              |
+| 保留快捷键只读能力             | `shortcuts.read`（增量保留项，当前包门面不额外暴露方法） |
+| 设置行                         | `settings`                                               |
+| 跨扩展公开 Hook                | `hooks`                                                  |
+| 命名值                         | `values`                                                 |
+| 私有存储                       | `storage`                                                |
+| 宿主只读事件                   | `events`                                                 |
+| 跨扩展服务与数据提供           | `services`                                               |
+| 样式表与主题 token             | `styles`                                                 |
+| 计时器                         | `timers`                                                 |
+| 诊断快照                       | `diagnostics`                                            |
+| 按时间命中测试                 | `hitTest.read`                                           |
+| 实时预览快照与几何拾取         | `preview.read`                                           |
 
 ### 读取能力使用情况
 
@@ -109,7 +115,7 @@ export default {
 
 ### 能力总表
 
-下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 30 项：29 项可授予，`host.patch` 已退役、不可授予。
+下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 38 项：37 项可授予，`host.patch` 已退役、不可授予。
 
 {{CAPABILITY_TABLE}}
 

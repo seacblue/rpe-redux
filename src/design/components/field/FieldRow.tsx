@@ -35,6 +35,8 @@ export interface FieldRowProps {
   disabled?: boolean;
   /** Keep a row active when only one compound-control part is disabled. */
   partialDisabled?: boolean;
+  /** Keep the control surface legible and interactive even while the row is disabled. */
+  interactiveWhenDisabled?: boolean;
   /** Draw a hairline under the row; the final row in a list drops it. */
   divided?: boolean;
   /** Tint alternating rows in a long form list. */
@@ -71,6 +73,7 @@ export function FieldRow({
   align = "center",
   disabled = false,
   partialDisabled = false,
+  interactiveWhenDisabled = false,
   divided = false,
   striped = false,
   hoverable = false,
@@ -92,6 +95,7 @@ export function FieldRow({
       data-align={align}
       data-disabled={disabled || undefined}
       data-partial-disabled={partialDisabled || undefined}
+      data-interactive-when-disabled={interactiveWhenDisabled || undefined}
       data-divided={divided || undefined}
       data-striped={striped || undefined}
       data-hoverable={hoverable || undefined}

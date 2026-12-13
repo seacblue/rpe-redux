@@ -40,13 +40,13 @@ export async function renameChart(redux: CodeCellApi, input: CodeCellInput) {
   return { summary: result.value.status, issues: result.value.issues };
 }
 
-/** Summarize the chart without returning every note. */
+/** Summarize note density per line using paginated reads instead of full snapshots. */
 export async function noteDensity(redux: CodeCellApi) {
-  const snapshot = unwrap(await redux.chart.snapshot());
-  if (!snapshot) {
+  const state = await redux.document.state();
+  if (!state.fingerprint) {
     return { summary: "no chart is open" };
   }
-  const lines = snapshot.judgeLineList ?? [];
+  const lines = unwrap(await redux.chart.readAll("lines"));
   return {
     summary: "note density by line",
     value: lines.map((line, index) => ({
@@ -58,8 +58,26 @@ export async function noteDensity(redux: CodeCellApi) {
   };
 }
 
-/** Count notes without returning the full chart. */
+/** Count notes through `chart.readAll` without using deprecated whole-collection helpers. */
 export async function countNotes(redux: CodeCellApi) {
-  const notes = unwrap(await redux.chart.notes());
+  const notes = unwrap(await redux.chart.readAll("notes"));
   return { summary: `${notes.length} notes` };
+}
+
+/** Read lightweight line summaries, groups, and authored range without full snapshots. */
+export async function chartOverview(redux: CodeCellApi) {
+  const [rangeResult, groupsResult, summariesResult] = await Promise.all([
+    redux.chart.range(),
+    redux.chart.lineGroups(),
+    redux.chart.lineSummaries(),
+  ]);
+  const range = unwrap(rangeResult);
+  const groups = unwrap(groupsResult);
+  const lineSummaries = unwrap(summariesResult);
+  return {
+    summary: `${lineSummaries.length} lines in ${groups.length} line groups`,
+    range,
+    groups,
+    lineSummaries,
+  };
 }

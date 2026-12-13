@@ -22,6 +22,10 @@ import type {
   PreviewFrameImage,
   PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
+import type {
+  PreviewFrameDataResult,
+  PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
 import type { Preview } from "../../preview/scene/preview.ts";
 
 /** A point in surface pixels. */
@@ -187,9 +191,11 @@ function buildSnapshot(preview: Preview, geometry: HitTestPreviewGeometry): Prev
 export function createPreviewApiHost({
   preview,
   captureFrame,
+  captureFrameData,
 }: {
   preview: Preview;
   captureFrame: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
+  captureFrameData: (request: PreviewFrameDataSpec) => Promise<PreviewFrameDataResult>;
 }): PreviewApiHost {
   return {
     snapshot() {
@@ -222,6 +228,9 @@ export function createPreviewApiHost({
     },
     frame(request) {
       return captureFrame(request);
+    },
+    frameData(request) {
+      return captureFrameData(request);
     },
   };
 }
