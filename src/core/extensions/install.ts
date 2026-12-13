@@ -534,3 +534,23 @@ export function manifestEngineRequirement(manifest: TrustedExtensionManifest): s
       ? declared
       : "";
 }
+
+/**
+ * Resolve both the repository download path and the package-relative staging
+ * path for an Extension's translation file.
+ *
+ * Monorepo packages live under a non-empty `packageDirectory`, so the GitHub
+ * blob path carries that prefix while the staged install entry must stay
+ * package-relative to pass the native install allowlist.
+ */
+export function resolveTranslationInstallPaths(
+  packageDirectory: string,
+  declared: string | null,
+): { readonly repoPath: string; readonly packagePath: string } {
+  const relative = declared ?? "i18n.json";
+  const prefix = packageDirectory.replace(/^\/+|\/+$/gu, "");
+  return {
+    repoPath: prefix ? `${prefix}/${relative}` : relative,
+    packagePath: relative,
+  };
+}

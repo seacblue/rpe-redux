@@ -268,7 +268,8 @@ export type ExtensionOperationErrorCode =
   | "invalidCapabilities"
   | "capabilityDenied"
   | "conflictEnabled"
-  | "dependentEnabled";
+  | "dependentEnabled"
+  | "builtinProtected";
 
 /** Read-only status of one loaded package for the manager and public facade. */
 export interface ExtensionStatusSnapshot {

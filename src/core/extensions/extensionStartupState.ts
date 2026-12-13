@@ -30,13 +30,23 @@ const EMPTY: ExtensionStartupState = Object.freeze({
 });
 
 let current: ExtensionStartupState = EMPTY;
+const listeners = new Set<() => void>();
 
 /** The latest published Extension startup evidence. */
 export function getExtensionStartupState(): ExtensionStartupState {
   return current;
 }
 
+/** Observe changes to the published Extension startup state. */
+export function subscribeExtensionStartupState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /** Replace the evidence after a startup, refresh, or safe-mode pass. */
 export function setExtensionStartupState(next: ExtensionStartupState): void {
   current = next;
+  for (const listener of [...listeners]) {
+    listener();
+  }
 }

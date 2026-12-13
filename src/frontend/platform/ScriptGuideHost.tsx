@@ -94,7 +94,7 @@ export function requestScriptGuide(
         request,
         options,
         step: 0,
-        values: Array.from({ length: options.steps.length }, () => null),
+        values: options.steps.map((step) => step.select?.defaultValue ?? null),
       },
     ]);
   });
@@ -113,11 +113,13 @@ function GuideStep({
   value,
   inputRef,
   choose,
+  submit,
 }: {
   step: ScriptUiGuideStep;
   value: string | null;
   inputRef: { current: HTMLInputElement | HTMLTextAreaElement | null };
   choose(value: string): void;
+  submit(): void;
 }) {
   return (
     <>
@@ -130,7 +132,7 @@ function GuideStep({
           defaultValue={value ?? step.input.defaultValue}
           placeholder={step.input.placeholder}
           multiline={step.input.multiline}
-          submit={() => {}}
+          submit={submit}
         />
       )}
       {step.select && (
@@ -159,8 +161,14 @@ function ScriptGuideCard({ guide }: { guide: ScriptGuideState }) {
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const step = guide.options.steps[guide.step];
 
+  const cardRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
-    inputRef.current?.focus();
+    if (inputRef.current) {
+      inputRef.current.focus();
+    } else {
+      cardRef.current?.focus();
+    }
   }, [guide.id, guide.step]);
 
   if (!step) {
@@ -187,7 +195,21 @@ function ScriptGuideCard({ guide }: { guide: ScriptGuideState }) {
   };
 
   return (
-    <article className="redux-script-guide" data-script-id={guide.request.source.id}>
+    <article
+      ref={cardRef}
+      role="dialog"
+      aria-label={guide.options.title}
+      tabIndex={-1}
+      className="redux-script-guide"
+      data-script-id={guide.request.source.id}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          cancel();
+        }
+      }}
+    >
       <header className="redux-script-guide-header">
         <div>
           <span className="redux-script-guide-source">{guide.request.source.name}</span>
@@ -213,6 +235,7 @@ function ScriptGuideCard({ guide }: { guide: ScriptGuideState }) {
           value={guide.values[guide.step]}
           inputRef={inputRef}
           choose={(value) => updateValue(guide.id, value)}
+          submit={next}
         />
       </div>
       <footer className="redux-script-guide-actions">

@@ -113,7 +113,7 @@ function execute(
   });
 }
 
-/** Toolbar entry for enabled Extensions whose scripts edit the current selection. */
+/** Toolbar entry for enabled Extension scripts. */
 export function ExtensionPicker() {
   const { t, tRaw } = useTranslation();
   const scripts = useSyncExternalStore(
@@ -136,9 +136,7 @@ export function ExtensionPicker() {
     focusTarget: toggle,
     closeOnScroll: true,
   });
-  const actions = scripts
-    .filter((script) => script.manifest.capabilities?.includes("chart.write") === true)
-    .map((script) => ({ script, label: tRaw(script.label) }));
+  const actions = scripts.map((script) => ({ script, label: tRaw(script.label) }));
   const selected = actions.find((action) => action.script.id === selectedId) ?? actions[0] ?? null;
   const listbox = useListbox({
     count: actions.length,

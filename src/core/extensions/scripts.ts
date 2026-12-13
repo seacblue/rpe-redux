@@ -705,20 +705,30 @@ function invalidParameterReason(
 
 let runHistoryFailureNotified = false;
 
+/** Deliver a host-owned script failure warning without requiring package `ui.notice`. */
+function notifyHostScriptIssue(
+  record: ScriptRecord,
+  message: string,
+  level: "warning" | "error",
+): void {
+  try {
+    getScriptUiHost()?.notice(
+      { source: sourceOf(record.manifest, record.translations), signal: record.signal },
+      message,
+      { level, timeoutMs: 8000 },
+    );
+  } catch {
+    // A missing UI host must not change the script result.
+  }
+}
+
 /** Warn once that the run log could not be saved; missing UI must not fail the script. */
 function reportRunHistoryFailure(record: ScriptRecord): void {
   if (runHistoryFailureNotified) {
     return;
   }
   runHistoryFailureNotified = true;
-  try {
-    createExtensionUiContext(record.manifest, record.translations, record.signal).notice(
-      tRaw("extensions.runLog.saveFailed"),
-      { level: "warning", timeoutMs: 8000 },
-    );
-  } catch {
-    // A missing UI host must not change the script result.
-  }
+  notifyHostScriptIssue(record, tRaw("extensions.runLog.saveFailed"), "warning");
 }
 
 /** Persist a run record when the script declares parameters. */
@@ -1072,16 +1082,7 @@ export const scriptRegistry = {
       rawValues = params.rawValues;
       if (!params.ok) {
         recordRun(record, rawValues, "failed", 0);
-        try {
-          createExtensionUiContext(
-            record.manifest,
-            record.translations,
-            record.signal,
-            granted,
-          ).notice(params.reason, { level: "error", timeoutMs: 8000 });
-        } catch {
-          // The script result remains useful to headless callers when no UI host exists.
-        }
+        notifyHostScriptIssue(record, params.reason, "error");
         return params;
       }
       let status: ScriptRunStatus = "committed";
@@ -1150,19 +1151,7 @@ export const scriptRegistry = {
       const reason = error instanceof Error ? error.message : String(error);
       record.onFailure?.(error, `script.${record.definition.id}`);
       recordRun(record, rawValues, "failed", failedAffectedCount);
-      try {
-        createExtensionUiContext(
-          record.manifest,
-          record.translations,
-          record.signal,
-          granted,
-        ).notice(reason, {
-          level: "error",
-          timeoutMs: 8000,
-        });
-      } catch {
-        // The script result remains useful to headless callers when no UI host exists.
-      }
+      notifyHostScriptIssue(record, reason, "error");
       return { ok: false, reason };
     }
   },

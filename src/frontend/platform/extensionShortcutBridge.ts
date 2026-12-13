@@ -9,8 +9,10 @@
 import { matches } from "../../core/shortcuts/keyMatching.ts";
 import type { Shortcut } from "../../core/shortcuts/types.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
+import { showToast } from "../../design/patterns/ToastHost.tsx";
+import { tRaw } from "../../i18n/index.ts";
 
-/** Hidden chord that disables every extension when ordinary input is broken. */
+/** Hidden chord that disables every third-party extension when ordinary input is broken. */
 const EXTENSION_EMERGENCY_BINDING: Shortcut = {
   key: "F11",
   modifiers: ["CTRL", "ALT", "SHIFT"],
@@ -28,9 +30,20 @@ export function installExtensionRecovery(): () => void {
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    extensionRuntime.disableAll();
+    const results = extensionRuntime.disableAll();
+    const disabledCount = results.filter((entry) => entry.ok).length;
     document.documentElement.dataset.extensionsDisabled = "emergency";
     window.dispatchEvent(new CustomEvent("redux:extensions-disabled", { detail: "emergency" }));
+    showToast({
+      level: "warning",
+      message: tRaw(
+        disabledCount > 0
+          ? "settings.extensions.recovery.disabledCount"
+          : "settings.extensions.recovery.noneActive",
+        disabledCount > 0 ? { count: disabledCount } : undefined,
+      ),
+      duration: 6000,
+    });
   };
   window.addEventListener("keydown", onKeyDown, true);
   return () => {
