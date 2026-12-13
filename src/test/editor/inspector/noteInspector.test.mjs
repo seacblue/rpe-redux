@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createChart, createNote } from "../../../core/global/chart/chart.ts";
+import { createChart, createNote, noteIsAbove } from "../../../core/global/chart/chart.ts";
 import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
@@ -13,6 +13,7 @@ import {
   disposeProperties,
   renderProperties,
 } from "../../../frontend/screens/editor/inspector/notes/noteInspector.ts";
+import { t } from "../../../i18n/index.ts";
 
 /** Render note properties for a prepared session and look up one field by key. */
 function renderField(session, state, tempo, key, errors = []) {
@@ -157,6 +158,41 @@ test("noteInspector keeps inverted non-Hold endTime read-only and supports zero-
     repaired.reset();
     assert.equal(revErrors.length, 1);
     assert.deepEqual(revSession.notes[0].endTime, [5, 0, 1]);
+  } finally {
+    disposeProperties(state);
+  }
+});
+
+test("noteInspector lists Above before Below for Hold and point notes and keeps each value domain", () => {
+  const cases = [
+    { note: createNote(2, 4, 0, 6), values: ["1", "0"] },
+    { note: createNote(1, 2, 0), values: ["1", "2"] },
+  ];
+  const state = createNotesInspectorState();
+  try {
+    for (const { note, values } of cases) {
+      const chart = createChart();
+      chart.judgeLineList[0].notes = [note];
+      const session = new EditorSession(chart);
+      session.selection = new Set([0]);
+      const tempo = new TempoMap(chart.BPMList);
+
+      const field = renderField(session, state, tempo, "above");
+      assert.deepEqual(
+        field.options.map(([value]) => value),
+        values,
+      );
+      assert.deepEqual(
+        field.options.map(([, label]) => label),
+        [t("editorPanels.inspector.direction.above"), t("editorPanels.inspector.direction.below")],
+      );
+      assert.equal(field.value, "1");
+
+      field.apply({ value: values[1] });
+      assert.equal(noteIsAbove(session.notes[0]), false);
+      field.apply({ value: "1" });
+      assert.equal(noteIsAbove(session.notes[0]), true);
+    }
   } finally {
     disposeProperties(state);
   }

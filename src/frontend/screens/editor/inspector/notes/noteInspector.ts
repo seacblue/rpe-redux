@@ -284,7 +284,17 @@ export function renderProperties(
       ["3", t("editorPanels.inspector.noteType.flick")],
       ["2", t("editorPanels.inspector.noteType.hold")],
     ];
-    const directionOptions = note.type === 2 ? { 0: below, 1: above } : { 1: above, 2: below };
+    // Above precedes below in both value domains so the opened list follows the canvas axis.
+    const directionOptions: [string, string][] =
+      note.type === 2
+        ? [
+            ["1", above],
+            ["0", below],
+          ]
+        : [
+            ["1", above],
+            ["2", below],
+          ];
     const selectedLine = session.chart.judgeLineList?.[selectedLineIndex] ?? session.line;
     void selectedLine;
     const definitions: [FieldName, string, FieldKind, FieldOptions?][] = [
