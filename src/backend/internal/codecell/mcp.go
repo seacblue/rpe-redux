@@ -339,6 +339,88 @@ func (s *Server) registerDefaultMCPTools() {
 		},
 		Handler: s.mcpToolPreviewFrame,
 	})
+	beatOrTripleSchema := func(description string) map[string]any {
+		return map[string]any{
+			"anyOf": []map[string]any{
+				{"type": "number"},
+				{
+					"type":     "array",
+					"items":    map[string]any{"type": "number"},
+					"minItems": 3,
+					"maxItems": 3,
+				},
+			},
+			"description": description,
+		}
+	}
+	s.RegisterMCPTool(MCPTool{
+		Name:        "preview_frame_data",
+		Description: "Sample structured chart frame data (lines, notes, events, timing) at a single time/beat or across a range and return JSON.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"seconds": map[string]any{
+					"type":        "number",
+					"description": "Single-frame timestamp in seconds.",
+				},
+				"beat": beatOrTripleSchema("Single-frame beat triple [measure, numerator, denominator] or numeric beat."),
+				"fromSeconds": map[string]any{
+					"type":        "number",
+					"description": "Range start timestamp in seconds.",
+				},
+				"toSeconds": map[string]any{
+					"type":        "number",
+					"description": "Range end timestamp in seconds.",
+				},
+				"fromBeat": beatOrTripleSchema("Range start beat triple [measure, numerator, denominator] or numeric beat."),
+				"toBeat":   beatOrTripleSchema("Range end beat triple [measure, numerator, denominator] or numeric beat."),
+				"fps": map[string]any{
+					"type":        "number",
+					"description": "Sampling rate in frames per second for range queries.",
+				},
+				"stepSeconds": map[string]any{
+					"type":        "number",
+					"description": "Fixed sampling step in seconds for range queries.",
+				},
+				"stepBeats": beatOrTripleSchema("Fixed sampling step in beats as a beat triple [measure, numerator, denominator] or positive number."),
+				"maxFrames": map[string]any{
+					"type":        "integer",
+					"description": "Maximum number of frames to sample.",
+				},
+				"visibleOnly": map[string]any{
+					"type":        "boolean",
+					"description": "When true, include only visible judge lines and notes.",
+				},
+				"lineIndices": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "integer"},
+					"description": "Optional zero-based judge line indices to include.",
+				},
+				"lineIds": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "Optional judge line identifiers to include.",
+				},
+				"include": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type": "string",
+						"enum": []string{"lines", "notes", "events", "timing"},
+					},
+					"description": "Optional data sections to include: lines, notes, events, timing.",
+				},
+				"previewId": map[string]any{
+					"type":        "string",
+					"description": "Optional script preview session ID to sample instead of the committed chart.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolPreviewFrameData,
+	})
 }
 
 func (s *Server) mcpToolStatus(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
@@ -471,6 +553,35 @@ func (s *Server) mcpToolPreviewFrame(ctx context.Context, args map[string]any) (
 			{Type: "image", Data: b64Data, MimeType: mimeType},
 			{Type: "text", Text: string(metaJSON)},
 		},
+	}, nil
+}
+
+func (s *Server) mcpToolPreviewFrameData(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": "cell.frameData", "params": params})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the frame-data request"), nil
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		return mcpToolErrorResult("runtime", "The editor returned an invalid frame-data response", nil), nil
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return mcpToolErrorResult("runtime", "Failed to encode frame-data response", nil), nil
+	}
+	return &MCPToolResult{
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
 	}, nil
 }
 
@@ -1538,7 +1649,7 @@ func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 		return true
 	}
 	switch strings.TrimSpace(params.Name) {
-	case "codecell_status", "codecell_instances", "codecell_guide", "preview_frame":
+	case "codecell_status", "codecell_instances", "codecell_guide", "preview_frame", "preview_frame_data":
 		return false
 	default:
 		return true

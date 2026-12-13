@@ -156,3 +156,51 @@ func TestCollabWebSocketNeedsNoProtocolVersionButRequiresSameProductVersion(t *t
 		t.Fatalf("older inspect mismatch = %v", rejected)
 	}
 }
+
+func TestCollabServerForwardsOriginKindOnCommittedBroadcast(t *testing.T) {
+	rooms := NewRooms()
+	server := NewServer(rooms, nil, nil)
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	host := dialTestWS(t, httpServer.URL)
+	defer host.close()
+	host.sendJSON(t, map[string]any{
+		"type":              "create",
+		"profile":           map[string]any{"name": "Host", "color": "#ffffff"},
+		"chart":             collabTestChart(),
+		"fingerprint":       "origin-kind-test",
+		"autoApproveEditor": true,
+	})
+	welcome := host.readUntil(t, "welcome")
+	roomID, _ := welcome["roomId"].(string)
+	invite, _ := welcome["invite"].(string)
+
+	peer := dialTestWS(t, httpServer.URL)
+	defer peer.close()
+	peer.sendJSON(t, map[string]any{
+		"type":    "join",
+		"roomId":  roomID,
+		"invite":  invite,
+		"profile": map[string]any{"name": "Peer", "color": "#00ff00"},
+	})
+	peer.readUntil(t, "welcome")
+
+	host.sendJSON(t, map[string]any{
+		"type":          "transaction",
+		"transactionId": "cell-run#1",
+		"label":         "AI commit",
+		"originKind":    "code-cell",
+		"changes": []map[string]any{
+			{"op": "set", "path": "/META/name", "before": "room", "after": "ai-chart"},
+		},
+	})
+	hostCommitted := host.readUntil(t, "committed")
+	peerCommitted := peer.readUntil(t, "committed")
+	if hostCommitted["originKind"] != "code-cell" {
+		t.Fatalf("host committed originKind = %v, want code-cell", hostCommitted["originKind"])
+	}
+	if peerCommitted["originKind"] != "code-cell" {
+		t.Fatalf("peer committed originKind = %v, want code-cell", peerCommitted["originKind"])
+	}
+}
