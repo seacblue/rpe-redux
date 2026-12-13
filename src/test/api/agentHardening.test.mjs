@@ -10,6 +10,8 @@
  * - `applyBlockAreas` negative-range update rejection
  * - `sandboxBridge.ts` binary chunk charge-before-allocate order
  * - `previewId` session/owner isolation and `library.current.id` proxy alignment
+ * - `aiEditingPolicy` gates for `notes.move` and `events.move`
+ * - `restrictedHandles` proxy for `recipe.previewFrame` and `frameForChart` exclusion
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,13 +19,14 @@ import { redux } from "../../core/api/index.ts";
 import { CollaborationRooms } from "../../core/collaboration/room.ts";
 import { CODE_CELL_HISTORY_ORIGIN } from "../../core/codecell/contract.ts";
 import { CODE_CELL_ACCESS_MODE_KEY, CODE_EXECUTION_KEY } from "../../core/codecell/enabled.ts";
-import { restrictCodeCellApi } from "../../core/codecell/restrictedApi.ts";
+import { releaseCodeCellApi, restrictCodeCellApi } from "../../core/codecell/restrictedApi.ts";
 import { CodeCellRuntime } from "../../core/codecell/runtime.ts";
 import { CELL_WORKER_SOURCE } from "../../core/codecell/workerSource.ts";
+import { aiTransactionIssues } from "../../core/edit/aiEditingPolicy.ts";
 import { createCodeCellAdapter } from "../../core/edit/codecell/adapter.ts";
 import { chartFingerprint } from "../../core/edit/document/chartRevision.ts";
 import { evaluatePreviewFrameData } from "../../core/edit/preview/frameData.ts";
-import { withPreviewRequestOwner } from "../../core/edit/preview/api.ts";
+import { connectPreviewApi, withPreviewRequestOwner } from "../../core/edit/preview/api.ts";
 import { connectSelectionApi } from "../../core/edit/selection/api.ts";
 import { registerSessionLockChecker } from "../../core/edit/session/collaborationLockSeam.ts";
 import { History } from "../../core/edit/session/history.ts";
@@ -36,6 +39,7 @@ import { gateExtensionApi } from "../../core/extensions/capabilityGate.ts";
 import { createChart } from "../../core/global/chart/chart.ts";
 import { createChartObjectId } from "../../core/global/chart/identity.ts";
 import { workspaceShaderPasses } from "../../core/global/chart/shader/workspacePasses.ts";
+import { EDITING_FEATURE_AI_KEYS } from "../../core/settings/editingFeatureKeys.ts";
 import {
   PREFERENCE_SECTIONS,
   readPreference,
@@ -572,4 +576,180 @@ test("previewId lookups isolate sessions and owners, and workerSource omits libr
     CELL_WORKER_SOURCE,
     /path\[0\] === "library"\s*&&\s*path\[1\] === "current"\s*&&\s*property === "id"/,
   );
+});
+
+test("aiEditingPolicy enforces gates on notes.move and events.move without eventLayers or extendedEvents bypass", async () => {
+  await withSettingsAsync(
+    {
+      [CODE_EXECUTION_KEY]: true,
+      [EDITING_FEATURE_AI_KEYS.noteSpeed]: false,
+      [EDITING_FEATURE_AI_KEYS.bezier]: false,
+      [EDITING_FEATURE_AI_KEYS.eventLayers]: false,
+      [EDITING_FEATURE_AI_KEYS.extendedEvents]: false,
+    },
+    () => {
+      const chart = {
+        judgeLineList: [
+          {
+            id: "line-0",
+            eventLayers: [
+              { moveXEvents: [{ id: "ev-base-0" }] },
+              { moveXEvents: [{ id: "ev-layer-1" }] },
+            ],
+            extended: {
+              colorEvents: [{ id: "ev-ext" }],
+            },
+          },
+          { id: "line-1", eventLayers: [{}], extended: {} },
+        ],
+      };
+
+      const issues = aiTransactionIssues(
+        {
+          notes: {
+            move: [
+              { id: "note-1", lineIndex: 1, patch: { speed: 2.5, positionX: 120 } },
+              { id: "note-2", lineIndex: 1, patch: { positionX: -60 } },
+            ],
+          },
+          events: {
+            move: [
+              // Moving a layer-0 event into restricted layer 1 with a restricted bezier patch.
+              { id: "ev-base-0", lineIndex: 1, layer: 1, patch: { bezier: 1 } },
+              // Moving a layer-0 event into restricted extended track.
+              { id: "ev-base-0", lineIndex: 1, eventType: "colorEvents", layer: "extended" },
+              // Moving an existing restricted layer-1 event out to layer 0.
+              { id: "ev-layer-1", lineIndex: 1, layer: 0 },
+              // Moving an existing extended event out to base layer 0.
+              { id: "ev-ext", lineIndex: 1, eventType: "moveXEvents", layer: 0 },
+            ],
+          },
+        },
+        chart,
+      );
+      const paths = issues.map((item) => item.path);
+      assert.ok(paths.includes("notes.move[0].patch.speed"));
+      assert.equal(
+        paths.some((path) => path?.startsWith("notes.move[1]")),
+        false,
+      );
+      assert.ok(paths.includes("events.move[0].layer"));
+      assert.ok(paths.includes("events.move[0].patch.bezier"));
+      assert.ok(paths.includes("events.move[1].eventType"));
+      assert.ok(paths.includes("events.move[1].layer"));
+      assert.ok(paths.includes("events.move[2].id"));
+      assert.ok(paths.includes("events.move[3].id"));
+
+      // Missing chart snapshot fails closed for events.move.
+      const unavailableIssues = aiTransactionIssues(
+        { events: { move: [{ id: "ev-base-0", lineIndex: 1 }] } },
+        undefined,
+      );
+      assert.deepEqual(
+        unavailableIssues.map((item) => [item.code, item.path]),
+        [["ai.policy.unavailable", "events.move[0].id"]],
+      );
+    },
+  );
+});
+
+test("restrictCodeCellApi proxies recipe.previewFrame with plan ownership and consent guards, and hides preview.frameForChart", async () => {
+  const session = new EditorSession(createChart());
+  const disconnectTx = connectTransactionApi({ session: () => session });
+  const disconnectSel = connectSelectionApi({ session: () => session });
+  let frameForChartCalls = 0;
+  const disconnectPreview = connectPreviewApi({
+    snapshot: () => null,
+    subscribe: () => () => {},
+    frame: async () => {
+      throw new Error("live frame should not be called");
+    },
+    frameData: async () => {
+      throw new Error("frameData should not be called");
+    },
+    frameForChart: async (chart, spec) => {
+      frameForChartCalls += 1;
+      return {
+        seconds: spec.seconds ?? 0,
+        beat: spec.beat ?? [0, 0, 1],
+        beatValue: 0,
+        width: spec.width,
+        height: spec.height,
+        format: spec.format,
+        mimeType: "image/png",
+        quality: spec.quality,
+        dataUrl: "data:image/png;base64,AA==",
+        byteLength: 1,
+        chartFingerprint: chartFingerprint(chart),
+      };
+    },
+  });
+  let enabled = true;
+  const gated = gateExtensionApi(
+    redux,
+    new Set(["chart.read", "chart.write", "selection.read", "preview.read"]),
+    "cell.preview-frame-test",
+  );
+  const restricted = restrictCodeCellApi(gated, {
+    requestId: "cell-pf-1",
+    capabilities: ["chart.read", "chart.write", "selection.read", "preview.read"],
+    baseRevisions: {
+      chartFingerprint: chartFingerprint(session.chart),
+      diskSnapshot: null,
+      generation: 1,
+    },
+    currentRevisions: () => ({
+      chartFingerprint: chartFingerprint(session.chart),
+      diskSnapshot: null,
+      generation: 1,
+    }),
+    enabled: () => enabled,
+  });
+  try {
+    assert.equal("frameForChart" in gated.preview, false);
+    assert.equal("frameForChart" in restricted.preview, false);
+
+    // A plan created outside this cell cannot be previewed by this cell.
+    const foreignPlan = redux.recipe.plan({
+      request: { label: "Foreign", metadata: { name: "Foreign Chart" } },
+    });
+    assert.equal(foreignPlan.ok, true);
+    const foreignFrame = await restricted.recipe.previewFrame(foreignPlan.value.planId, {
+      beat: 0,
+    });
+    assert.equal(foreignFrame.ok, false);
+    assert.equal(foreignFrame.error.code, "invalid_request");
+    assert.equal(frameForChartCalls, 0);
+    redux.recipe.cancel(foreignPlan.value.planId);
+
+    // Cell's own plan can be previewed without consuming it, then applied cleanly.
+    const ownPlan = restricted.recipe.plan({
+      request: { label: "Owned", metadata: { name: "Cell Previewed Chart" } },
+    });
+    assert.equal(ownPlan.ok, true);
+    const ownFrame = await restricted.recipe.previewFrame(ownPlan.value.planId, { beat: 0 });
+    assert.equal(ownFrame.ok, true);
+    assert.equal(ownFrame.value.dataUrl, "data:image/png;base64,AA==");
+    assert.equal(frameForChartCalls, 1);
+
+    // Turning consent off blocks previewFrame immediately.
+    enabled = false;
+    const disabledFrame = await restricted.recipe.previewFrame(ownPlan.value.planId, { beat: 0 });
+    assert.equal(disabledFrame.ok, false);
+    assert.equal(disabledFrame.error.code, "rejected");
+    assert.equal(frameForChartCalls, 1);
+
+    // Re-enabling lets the retained plan commit with the cell's origin.
+    enabled = true;
+    const applied = restricted.recipe.apply(ownPlan.value.planId);
+    assert.equal(applied.ok, true);
+    assert.equal(applied.value.status, "committed");
+    assert.equal(session.chart.META.name, "Cell Previewed Chart");
+    assert.equal(session.history.undoStack.at(-1)?.origin?.cellId, "cell-pf-1");
+  } finally {
+    releaseCodeCellApi(restricted);
+    disconnectPreview();
+    disconnectSel();
+    disconnectTx();
+  }
 });

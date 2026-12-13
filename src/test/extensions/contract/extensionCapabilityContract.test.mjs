@@ -486,3 +486,49 @@ test("a refused api.call writes one structured host log", () => {
     resetExtensionCapabilityUsage();
   }
 });
+
+test("preview.frameForChart stays off gated preview surfaces and recipe.previewFrame enforces chart.read + preview.read", async () => {
+  const hostPreview = {
+    availability: () => ({ status: "available" }),
+    snapshot: () => ({ ok: true, value: null }),
+    frame: async () => ({ ok: true, value: {} }),
+    frameForChart: async () => ({ ok: true, value: {} }),
+    subscribe: () => () => {},
+  };
+  const gatedPreview = gateExtensionApi(
+    fakeApi({ preview: hostPreview }),
+    new Set(["preview.read"]),
+    "preview-boundary-owner",
+  );
+  assert.equal("frameForChart" in gatedPreview.preview, false);
+  assert.equal(gatedPreview.preview.frameForChart, undefined);
+
+  const previewOnly = gateExtensionApi(
+    fakeApi({ preview: hostPreview }),
+    new Set(["preview.read"]),
+    "recipe-preview-missing-chart-read",
+  );
+  assert.throws(
+    () => previewOnly.recipe,
+    (error) => error?.code === "capabilityDenied" && error.capability === "chart.read",
+  );
+
+  const chartReadOnly = gateExtensionApi(
+    fakeApi({ preview: hostPreview }),
+    new Set(["chart.read"]),
+    "recipe-preview-missing-preview-read",
+  );
+  assert.throws(
+    () => chartReadOnly.recipe.previewFrame("missing-plan", { beat: 0 }),
+    (error) => error?.code === "capabilityDenied" && error.capability === "preview.read",
+  );
+
+  const allowed = gateExtensionApi(
+    fakeApi({ preview: hostPreview }),
+    new Set(["chart.read", "preview.read"]),
+    "recipe-preview-allowed",
+  );
+  const result = await allowed.recipe.previewFrame("missing-plan", { beat: 0 });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "invalid_request");
+});

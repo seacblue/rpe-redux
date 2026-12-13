@@ -1165,6 +1165,7 @@ export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedE
           ),
           ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
           ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
+          ...(script.triggers === undefined ? {} : { triggers: script.triggers }),
           parameters: script.parameters,
           steps: script.steps,
         });

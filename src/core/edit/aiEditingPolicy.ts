@@ -350,6 +350,17 @@ export function aiTransactionIssues(
         );
       }
     }
+    for (const [index, entry] of operations(request.notes.move).entries()) {
+      if (isRecord(entry)) {
+        checkFields(
+          entry.patch,
+          NOTE_FIELD_FEATURES,
+          `notes.move[${index}].patch`,
+          allowed,
+          issues,
+        );
+      }
+    }
   }
 
   if (isRecord(request.events)) {
@@ -367,6 +378,15 @@ export function aiTransactionIssues(
       }
       const path = `events.update[${index}]`;
       checkExistingEvent(chart, entry.id, `${path}.id`, allowed, issues);
+      checkFields(entry.patch, EVENT_FIELD_FEATURES, `${path}.patch`, allowed, issues);
+    }
+    for (const [index, entry] of operations(request.events.move).entries()) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      const path = `events.move[${index}]`;
+      checkExistingEvent(chart, entry.id, `${path}.id`, allowed, issues);
+      checkInsertedEvent(entry, path, allowed, issues);
       checkFields(entry.patch, EVENT_FIELD_FEATURES, `${path}.patch`, allowed, issues);
     }
     for (const [index, id] of operations(request.events.delete).entries()) {

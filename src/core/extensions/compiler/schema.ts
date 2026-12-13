@@ -17,10 +17,10 @@ import {
   NOTE_PROPERTIES,
   type PropertyEntry,
 } from "./catalog.ts";
-import { BOOLEAN, NUMBER, STRING, entityId, type Type } from "./types.ts";
+import { arrayOf, BOOLEAN, COLOR, NUMBER, STRING, entityId, type Type } from "./types.ts";
 
-/** A slot that says which object an insert belongs to instead of patching it. */
-export type AddressSlot = "line" | "eventType" | "layer";
+/** A slot that says which object an insert belongs to or moves to instead of patching it. */
+export type AddressSlot = "line" | "lineIndex" | "eventType" | "layer";
 
 /** One field an insert or a patch may fill. */
 export interface SchemaField {
@@ -45,15 +45,17 @@ const address = (
   slot: AddressSlot,
   type: Type,
   requiredOnCreate: boolean,
+  accepts: readonly Type[] = [],
+  patchable = true,
 ): SchemaField =>
   Object.freeze({
     name,
     hostKey: undefined,
     address: slot,
     type,
-    accepts: Object.freeze([]) as readonly Type[],
+    accepts: Object.freeze([...accepts]) as readonly Type[],
     requiredOnCreate,
-    patchable: false,
+    patchable,
   });
 
 const patch = (entry: PropertyEntry, requiredOnCreate: boolean): SchemaField =>
@@ -78,24 +80,30 @@ const REQUIRED_NOTE_FIELDS: ReadonlySet<string> = new Set([
 /** The patch fields one event insert must fill, per the transaction contract. */
 const REQUIRED_EVENT_FIELDS: ReadonlySet<string> = new Set(["startTime", "endTime"]);
 
-/** The event fields a script may not fill, because the chart derives them. */
-const EVENT_OMITTED: ReadonlySet<string> = new Set(["start", "end"]);
-
-// Event values are distinct from the legacy start/end time spellings.
+// Event values support both `start`/`end` and the explicit `startValue`/`endValue`
+// aliases on create and update for numeric, colour, and text event tracks.
 const eventValueFields: readonly SchemaField[] = ["start", "end"].map((key) =>
   Object.freeze({
     ...patch(
-      { name: `${key}Value`, type: NUMBER, writeType: NUMBER, writeAccepts: [STRING] },
+      {
+        name: `${key}Value`,
+        type: NUMBER,
+        writeType: NUMBER,
+        writeAccepts: [STRING, COLOR, arrayOf(NUMBER)],
+      },
       false,
     ),
     hostKey: key,
-    patchable: false,
+    patchable: true,
   }),
 );
 
 const eventValueOptions = ["startFromTrack", "endValueIsOffset"].map((name) =>
   Object.freeze({ ...patch({ name, type: BOOLEAN, writeType: BOOLEAN }, false), patchable: false }),
 );
+
+const NOTE_ADDRESS_FIELDS = new Set(["lineId", "lineIndex"]);
+const EVENT_ADDRESS_FIELDS = new Set(["lineId", "lineIndex", "eventType", "layer"]);
 
 /** The schema of one chart family, addressing fields first. */
 function schemaOf(object: MutableObjectName): readonly SchemaField[] {
@@ -106,21 +114,29 @@ function schemaOf(object: MutableObjectName): readonly SchemaField[] {
       ),
     );
   }
-  const line = address("lineId", "line", entityId("line"), true);
+  const line = address("lineId", "line", entityId("line"), true, [STRING, NUMBER], true);
+  const lineIndex = address("lineIndex", "lineIndex", NUMBER, false, [], true);
   if (object === "notes") {
-    const fields = NOTE_PROPERTIES.filter((entry) => entry.writeType !== undefined).map((entry) =>
-      patch(entry, REQUIRED_NOTE_FIELDS.has(entry.name)),
-    );
-    return Object.freeze([line, ...fields]);
+    const fields = NOTE_PROPERTIES.filter(
+      (entry) => entry.writeType !== undefined && !NOTE_ADDRESS_FIELDS.has(entry.name),
+    ).map((entry) => patch(entry, REQUIRED_NOTE_FIELDS.has(entry.name)));
+    return Object.freeze([line, lineIndex, ...fields]);
   }
   const track = [
-    address("eventType", "eventType", STRING, true),
-    address("layer", "layer", NUMBER, false),
+    address("eventType", "eventType", STRING, true, [], true),
+    address("layer", "layer", NUMBER, false, [STRING], true),
   ];
   const fields = EVENT_PROPERTIES.filter(
-    (entry) => entry.writeType !== undefined && !EVENT_OMITTED.has(entry.name),
+    (entry) => entry.writeType !== undefined && !EVENT_ADDRESS_FIELDS.has(entry.name),
   ).map((entry) => patch(entry, REQUIRED_EVENT_FIELDS.has(entry.name)));
-  return Object.freeze([line, ...track, ...fields, ...eventValueFields, ...eventValueOptions]);
+  return Object.freeze([
+    line,
+    lineIndex,
+    ...track,
+    ...fields,
+    ...eventValueFields,
+    ...eventValueOptions,
+  ]);
 }
 
 const SCHEMAS: ReadonlyMap<MutableObjectName, readonly SchemaField[]> = new Map([

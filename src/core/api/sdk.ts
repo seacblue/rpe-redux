@@ -95,9 +95,11 @@ export type {
 export type {
   RecipeApplyResult,
   RecipeParameterValues,
+  RecipePlanDelta,
   RecipePlanRequest,
   RecipePlanSummary,
 } from "./recipe.ts";
+export type { EntityDeltaStats } from "../extensions/compiler/planPreview.ts";
 export type {
   EventLayerRef,
   EventSelectionRangeRequest,
@@ -170,6 +172,7 @@ export type {
   TransactionEffectInsert,
   TransactionEffectOperations,
   TransactionEventInsert,
+  TransactionEventMove,
   TransactionEventOperations,
   TransactionFieldChange,
   TransactionHistoryResult,
@@ -185,6 +188,7 @@ export type {
   TransactionMarkerOperations,
   TransactionMarkerUpdate,
   TransactionNoteInsert,
+  TransactionNoteMove,
   TransactionNoteOperations,
   TransactionObjectUpdate,
   TransactionPreviewStatus,

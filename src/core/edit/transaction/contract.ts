@@ -99,15 +99,31 @@ export interface TransactionJudgeLineUpdate {
   readonly patch: JudgeLinePatch;
 }
 
+/** Move one existing note to a target judge line while preserving its original id. */
+export interface TransactionNoteMove extends TransactionLineTarget {
+  readonly id: ChartObjectId;
+  readonly patch?: Partial<JudgeLineNote> & ChartPatch;
+}
+
+/** Move one existing event to a target judge line, layer, or track while preserving its original id. */
+export interface TransactionEventMove extends TransactionLineTarget {
+  readonly id: ChartObjectId;
+  readonly eventType?: string;
+  readonly layer?: number | "extended";
+  readonly patch?: Partial<JudgeLineEvent> & ChartPatch;
+}
+
 export interface TransactionNoteOperations {
   readonly insert?: readonly TransactionNoteInsert[];
   readonly update?: readonly TransactionObjectUpdate<Partial<JudgeLineNote> & ChartPatch>[];
+  readonly move?: readonly TransactionNoteMove[];
   readonly delete?: readonly ChartObjectId[];
 }
 
 export interface TransactionEventOperations {
   readonly insert?: readonly TransactionEventInsert[];
   readonly update?: readonly TransactionObjectUpdate<Partial<JudgeLineEvent> & ChartPatch>[];
+  readonly move?: readonly TransactionEventMove[];
   readonly delete?: readonly ChartObjectId[];
 }
 

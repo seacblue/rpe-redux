@@ -5,6 +5,7 @@
  * placement in the window. This adapter joins those facts, so the public
  * snapshot carries stable object ids and both client and surface coordinates.
  */
+import type { Chart } from "../../../../../../core/global/chart/chart.ts";
 import type {
   PreviewApiHost,
   PreviewObject,
@@ -192,10 +193,12 @@ export function createPreviewApiHost({
   preview,
   captureFrame,
   captureFrameData,
+  captureFrameForChart,
 }: {
   preview: Preview;
   captureFrame: (request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
   captureFrameData: (request: PreviewFrameDataSpec) => Promise<PreviewFrameDataResult>;
+  captureFrameForChart?: (chart: Chart, request: PreviewFrameSpec) => Promise<PreviewFrameImage>;
 }): PreviewApiHost {
   return {
     snapshot() {
@@ -232,5 +235,12 @@ export function createPreviewApiHost({
     frameData(request) {
       return captureFrameData(request);
     },
+    ...(captureFrameForChart
+      ? {
+          frameForChart(chart: Chart, request: PreviewFrameSpec) {
+            return captureFrameForChart(chart, request);
+          },
+        }
+      : {}),
   };
 }

@@ -119,10 +119,20 @@ export function isChartObjectName(name: string): name is ChartObjectName {
 
 /** Return the object type a member path reads, when the read is a chart array. */
 export function chartArrayOf(type: Type): ChartObjectName | undefined {
-  if (type.kind !== "array" || type.element.kind !== "object") {
+  if (type.kind !== "array") {
     return undefined;
   }
-  return isChartObjectName(type.element.name) ? type.element.name : undefined;
+  if (type.element.kind === "entityId") {
+    return type.element.entity === "line"
+      ? "lines"
+      : type.element.entity === "note"
+        ? "notes"
+        : "events";
+  }
+  if (type.element.kind === "object") {
+    return isChartObjectName(type.element.name) ? type.element.name : undefined;
+  }
+  return undefined;
 }
 
 /** Compare two declared write surfaces for equality; used by the registry's duplicate check. */

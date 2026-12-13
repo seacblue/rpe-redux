@@ -9,6 +9,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  MAX_EXPRESSION_DEPTH,
+  MAX_STATEMENT_DEPTH,
   checkExpression,
   checkProgramShape,
   checkStatement,
@@ -104,4 +106,65 @@ test("a malformed program reports the field that is missing", () => {
   assert.equal(pathOf(checkProgramShape({ name: "a", source: "", statements: [] })), undefined);
   assert.equal(reasonOf(checkStatement({ op: "notice", message: "hi" }, "0")), "missingField");
   assert.equal(reasonOf(checkStatement({ op: "dance", range: at(0) }, "0")), "unknownKind");
+});
+
+test("excessively nested expressions and statements are rejected before overflowing the stack", () => {
+  let deepExpr = { kind: "literal", literalKind: "number", value: 1, range: at(0) };
+  for (let i = 0; i <= MAX_EXPRESSION_DEPTH + 4; i += 1) {
+    deepExpr = {
+      kind: "unary",
+      operator: "negate",
+      operand: deepExpr,
+      range: at(0),
+    };
+  }
+  assert.equal(reasonOf(checkExpression(deepExpr, "root")), "depthExceeded");
+  const deepExprProgram = program([{ op: "define", name: "x", value: deepExpr, range: at(0) }]);
+  const compiledExpr = compileProgram(deepExprProgram, environment);
+  assert.equal(compiledExpr.canExecute, false);
+  assert.equal(compiledExpr.diagnostics[0]?.code, "syntax.unknownNode");
+
+  let deepStmt = {
+    op: "notice",
+    message: "leaf",
+    range: at(0),
+  };
+  for (let i = 0; i <= MAX_STATEMENT_DEPTH + 4; i += 1) {
+    deepStmt = {
+      op: "if",
+      condition: { kind: "literal", literalKind: "boolean", value: true, range: at(0) },
+      then: [deepStmt],
+      range: at(0),
+    };
+  }
+  assert.equal(reasonOf(checkStatement(deepStmt, "0")), "depthExceeded");
+  const compiledStmt = compileProgram(program([deepStmt]), environment);
+  assert.equal(compiledStmt.canExecute, false);
+  assert.equal(compiledStmt.diagnostics[0]?.code, "syntax.unknownNode");
+});
+
+test("prototype-polluting member and schema field names are rejected by AST guards", () => {
+  for (const dangerous of ["__proto__", "constructor", "prototype"]) {
+    const memberExpr = {
+      kind: "member",
+      receiver: { kind: "identifier", name: "chart", range: at(0) },
+      name: dangerous,
+      range: at(0),
+    };
+    assert.equal(reasonOf(checkExpression(memberExpr, "root")), "wrongFieldType");
+
+    const createStmt = {
+      op: "create",
+      object: "notes",
+      binding: "created",
+      fields: [
+        {
+          field: dangerous,
+          value: { kind: "literal", literalKind: "number", value: 1, range: at(0) },
+        },
+      ],
+      range: at(0),
+    };
+    assert.equal(reasonOf(checkStatement(createStmt, "0")), "wrongFieldType");
+  }
 });

@@ -50,6 +50,38 @@ export interface ExtensionProvenance {
   author?: string;
 }
 
+/** Trigger sources that can invoke a declarative or extension script. */
+export type ScriptTriggerKind = "manual" | "shortcut" | "command" | "key" | "event" | "hook";
+
+/** Lifecycle phase reported on key/input triggers. */
+export type ScriptTriggerPhase = "down" | "up" | "repeat" | "submit" | "invoke";
+
+/** Optional trigger declaration attached to a script definition. */
+export interface ScriptTriggerDefinition {
+  readonly id?: string;
+  readonly kind: ScriptTriggerKind;
+  /** Optional shortcut or key binding pattern (e.g. `"Ctrl+Shift+S"` or `"KeyM"`). */
+  readonly key?: string;
+  /** Optional command, event, or hook identifier. */
+  readonly command?: string;
+  /** Optional trigger phase filter. */
+  readonly phase?: ScriptTriggerPhase;
+  /** Optional shortcut scope for keyboard/shortcut triggers. */
+  readonly scope?: ShortcutScope;
+  /** Whether this trigger is active; defaults to true. */
+  readonly enabled?: boolean;
+}
+
+/** Read-only runtime context describing how one script invocation was triggered. */
+export interface ScriptTriggerContext {
+  readonly kind: string;
+  readonly text: string;
+  readonly number: number;
+  readonly tokens: readonly string[];
+  readonly key: string;
+  readonly phase: string;
+}
+
 /** One host-owned recipe in a data-only package. */
 export interface DeclarativeExtensionScript {
   /** Local id, unique inside the package. */
@@ -60,6 +92,8 @@ export interface DeclarativeExtensionScript {
   defaultShortcuts?: readonly Shortcut[];
   /** Scope in which the recipe shortcut may run; defaults to `editor`. */
   shortcutScope?: ShortcutScope;
+  /** Optional trigger declarations for keyboard, command, or event invocation. */
+  triggers?: readonly ScriptTriggerDefinition[];
   parameters?: ExtensionParameterSchema;
   steps: readonly ExtensionScriptStep[];
 }

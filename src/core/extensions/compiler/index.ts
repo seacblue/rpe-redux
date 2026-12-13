@@ -13,6 +13,8 @@ export type {
   BeatValue,
   BinaryOperator,
   BinaryExpression,
+  BpmAction,
+  CloneStatement,
   ConditionalExpression,
   DefineStatement,
   Expression,
@@ -22,20 +24,33 @@ export type {
   IdentifierExpression,
   IfStatement,
   IndexExpression,
+  LineGroupAction,
+  LineGroupStatement,
   LiteralExpression,
   LiteralKind,
   LiteralValue,
+  MarkerAction,
+  MarkerStatement,
   MemberExpression,
   MethodExpression,
+  MoveStatement,
   NodePath,
   NoticeStatement,
   ParameterExpression,
   Program,
   RepeatStatement,
+  SelectStatement,
+  SelectionMutationMode,
+  SemanticTargetRef,
+  SetBpmStatement,
   SetStatement,
+  ShaderEffectAction,
+  ShaderEffectStatement,
   SourceRange,
   Statement,
   StatementOp,
+  SwitchLineStatement,
+  TargetExpression,
   UnaryExpression,
   UnaryOperator,
   WhileStatement,
@@ -45,6 +60,8 @@ export { SYNTHETIC_RANGE } from "./ast.ts";
 
 export type { ShapeRejection, ShapeResult } from "./astGuards.ts";
 export {
+  MAX_EXPRESSION_DEPTH,
+  MAX_STATEMENT_DEPTH,
   asExpression,
   asStatement,
   checkExpression,
@@ -53,20 +70,26 @@ export {
   checkStatement,
   checkStatements,
   isRecord,
+  isUnsafePropertyKey,
 } from "./astGuards.ts";
 
 export type { MethodEntry, MethodOverload, PropertyEntry, ReceiverKey } from "./catalog.ts";
 export {
+  BPM_PROPERTIES,
   CHART_PROPERTIES,
   CLOSED_OBJECT_NAMES,
   CONSTANT_NAMES,
+  CONTROL_POINT_PROPERTIES,
   EVENT_PROPERTIES,
   LINE_PROPERTIES,
+  MARKER_PROPERTIES,
   METADATA_PROPERTIES,
   METHOD_TABLE,
   NOTE_PROPERTIES,
   OBJECT_PROPERTIES,
   SELECTION_PROPERTIES,
+  SHADER_EFFECT_PROPERTIES,
+  TRIGGER_PROPERTIES,
   constantType,
   methodOverloads,
   receiverKeyOf,
@@ -75,23 +98,45 @@ export {
 export type { CompileEnvironment, CompileResult } from "./compile.ts";
 export { comparePaths, compileProgram, hostRefusal, pathKey } from "./compile.ts";
 
-export { requiredProgramCapabilities } from "./capabilities.ts";
+export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
-export type { CommitOutcome, CommittableRun } from "./commit.ts";
+export type { CommitOutcome, CommitRejectionCode, CommittableRun } from "./commit.ts";
 export { commitRun, originalObjectIds } from "./commit.ts";
 
 export type { LocatedEvent, LocatedRecord } from "./chartAccess.ts";
 export {
   chartObjectNameOf,
   contextOf,
+  declarationsFromExpressionRegistry,
   elementsOfArray,
   eventsAtLayer,
   fieldOf,
   fieldRegistration,
+  locateAllEvents,
   projectField,
   recordsOf,
+  sampleEventStart,
   selectedRecords,
 } from "./chartAccess.ts";
+
+export type { IndexedEvent, IndexedLine, IndexedNote } from "./chartIndex.ts";
+export { ChartEntityIndex } from "./chartIndex.ts";
+
+export type { EntityTargetCandidate, SemanticTargetContext } from "./entityTargets.ts";
+export { entityNameForObject, entityTargetCandidates } from "./entityTargets.ts";
+
+export type {
+  DiagnosticLocation,
+  FormattedScriptDiagnostic,
+  ScriptRuntimeErrorCode,
+} from "./diagnosticMessages.ts";
+export {
+  classifyRuntimeError,
+  formatCompilerDiagnostic,
+  formatRuntimeFailure,
+  localizeTypeDescription,
+  splitDiagnosticNodePath,
+} from "./diagnosticMessages.ts";
 
 export type { Diagnostic, DiagnosticCode, DiagnosticParams } from "./diagnostics.ts";
 export {
@@ -210,6 +255,7 @@ export {
   unknown,
 } from "./types.ts";
 export type {
+  ChartExecutionSnapshot,
   RunProgramOptions,
   RunProgramResult,
   RuntimeApplyResult,
@@ -221,11 +267,50 @@ export type {
 export {
   RUNTIME_LIMITS,
   applyProgram,
+  commitPlanned,
+  createExecutionSnapshot,
   executeProgram,
+  normalizeScriptTriggerContext,
+  resolveRuntimeLimits,
   runProgram,
   runTypedProgram,
+  runTypedProgramSnapshot,
+  runTypedProgramSnapshotChunked,
   runTypedProgramThrough,
 } from "./runtime.ts";
 
+export type {
+  AsyncExecutionMeta,
+  AsyncRunProgramResult,
+  AsyncRuntimePlanResult,
+} from "./workerEngine.ts";
+export {
+  DEFAULT_ASYNC_SCRIPT_TIMEOUT_MS,
+  executeProgramAsync,
+  requiresHostExpressionRegistry,
+  runProgramAsync,
+  runTypedProgramAsync,
+  runTypedProgramSnapshotAsync,
+} from "./workerEngine.ts";
+
+export type {
+  EntityDeltaStats,
+  PlanPreviewFrameOptions,
+  PlanPreviewResult,
+  PlanPreviewSummary,
+} from "./planPreview.ts";
+export { renderPlanPreview, summarizeRuntimePlan } from "./planPreview.ts";
+
 export type { BinaryOperatorName } from "./values.ts";
-export { ValueError, aggregate, binaryValue, coerceField, stringMethod } from "./values.ts";
+export {
+  MAX_SCRIPT_STRING_LENGTH,
+  ValueError,
+  aggregate,
+  binaryValue,
+  coerceEventColor,
+  coerceEventValue,
+  coerceField,
+  formatScriptValue,
+  negateValue,
+  stringMethod,
+} from "./values.ts";

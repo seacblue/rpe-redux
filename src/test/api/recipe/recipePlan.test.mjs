@@ -100,6 +100,12 @@ test("a chart edit drops an existing plan", () => {
       applied.error.code === "invalid_request" || applied.error.code === "rejected",
       `unexpected code: ${applied.error.code}`,
     );
+    // A fingerprint-stale rejection must consume the plan immediately so the detached
+    // chart is released rather than retained until TTL expiry.
+    const retry = recipe.apply(planned.value.planId);
+    assert.equal(retry.ok, false);
+    assert.equal(retry.error.code, "invalid_request");
+    assert.equal(retry.error.message, "Recipe plan is not available");
   } finally {
     disconnect();
   }

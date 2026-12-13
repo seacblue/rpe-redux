@@ -155,20 +155,20 @@ export class PreviewFrameCapture {
 
   /** Render one validated frame; requests run in arrival order and honor abort signals. */
   capture(request: PreviewFrameSpec, signal?: AbortSignal): Promise<PreviewFrameImage> {
-    if (signal?.aborted) {
-      return Promise.reject(createAbortError(signal));
-    }
-    const run = this.queue.then(() => {
-      if (signal?.aborted) {
-        throw createAbortError(signal);
-      }
-      return this.captureNow(request, signal);
-    });
-    this.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+    return this.enqueue(() => this.captureNow(request, signal), signal);
+  }
+
+  /**
+   * Render one validated frame from a detached chart without modifying the live
+   * preview or active session. Requests share the capture queue and run in
+   * arrival order while honoring abort signals.
+   */
+  captureChart(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    return this.enqueue(() => this.captureChartNow(chart, request, signal), signal);
   }
 
   /** Release the cached renderer and any preparation still running. */
@@ -184,7 +184,25 @@ export class PreviewFrameCapture {
     );
   }
 
-  /** Resolve the requested time and render it through the cached renderer. */
+  /** Enqueue one capture task so offscreen renders never overlap. */
+  private enqueue<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) {
+      return Promise.reject(createAbortError(signal));
+    }
+    const run = this.queue.then(() => {
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      return task();
+    });
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** Resolve the active document (or `previewId`) frame and render it through the cached renderer. */
   private async captureNow(
     request: PreviewFrameSpec,
     signal?: AbortSignal,
@@ -211,6 +229,31 @@ export class PreviewFrameCapture {
       chart = this.options.chart();
       tempo = this.options.tempo();
     }
+    return this.renderFrame(chart, tempo, request, signal);
+  }
+
+  /** Resolve a detached chart frame against its own tempo map and render it. */
+  private async captureChartNow(
+    chart: Chart,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
+    }
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    return this.renderFrame(chart, new TempoMap(chart.BPMList), request, signal);
+  }
+
+  /** Resolve the requested time against `tempo` and encode the rendered frame. */
+  private async renderFrame(
+    chart: Chart,
+    tempo: TempoMap,
+    request: PreviewFrameSpec,
+    signal?: AbortSignal,
+  ): Promise<PreviewFrameImage> {
     const seconds = request.seconds ?? tempo.seconds(request.beat as Beat);
     const beat = request.beat ?? fromNumber(tempo.beat(seconds));
     const renderer = await this.rendererFor(chart, tempo, request, signal);
