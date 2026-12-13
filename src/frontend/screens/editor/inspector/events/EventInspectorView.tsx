@@ -20,7 +20,7 @@ import {
   isConvertibleEventType,
 } from "../../../../../core/edit/events/eventTypeConversion.ts";
 import { clamp01 } from "../../../../../core/utils/numbers.ts";
-import { eventList, eventKey } from "../../../../../core/edit/events/eventTracks.ts";
+import { eventKey, eventListAt } from "../../../../../core/edit/events/eventTracks.ts";
 import { setEventHooked, type JudgeLineEvent } from "../../../../../core/global/chart/chart.ts";
 import type { Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
@@ -257,18 +257,22 @@ export function EventInspectorView({
     if (link <= 0) {
       return;
     }
+    // The form shows the selection's first event, which may live on another
+    // line than the active one, so the group is resolved on that line.
+    const lineIndex = entry.lineIndex ?? session.lineIndex;
+    const line = session.chart.judgeLineList?.[lineIndex];
     const selection = new Set<string>();
-    const layers = session.line?.eventLayers?.[session.eventLayer] ?? null;
+    const layers = line?.eventLayers?.[session.eventLayer] ?? null;
     for (const type of layers ? Object.keys(layers) : []) {
-      for (const [index, candidate] of (eventList(session, type) ?? []).entries()) {
+      for (const [index, candidate] of eventListAt(session, lineIndex, type).entries()) {
         if (Number(candidate.linkgroup) === link) {
           selection.add(eventKey(type, index));
         }
       }
     }
-    if (session.line?.extended) {
-      for (const type of Object.keys(session.line.extended)) {
-        for (const [index, candidate] of (eventList(session, type) ?? []).entries()) {
+    if (line?.extended) {
+      for (const type of Object.keys(line.extended)) {
+        for (const [index, candidate] of eventListAt(session, lineIndex, type).entries()) {
           if (Number(candidate.linkgroup) === link) {
             selection.add(eventKey(type, index));
           }

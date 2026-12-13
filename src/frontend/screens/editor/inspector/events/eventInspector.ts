@@ -202,7 +202,16 @@ export function renderEventInspector(
       session.liveEventEdit = active;
     },
     setEventSelection: (selection: Set<string>) => {
-      session.eventSelection = selection;
+      // The setter replaces the selection of the line this form shows. A
+      // multi-line selection keeps its keys per line, so writing the
+      // single-line set alone would desync the map the tools read.
+      const lineIndex = entry.lineIndex ?? session.lineIndex;
+      if (session.multiLineActive && session.multiLineMode === "events") {
+        session.multiEventSelection.set(lineIndex, new Set(selection));
+        session.eventSelection = new Set(session.multiEventSelection.get(session.lineIndex) ?? []);
+      } else {
+        session.eventSelection = selection;
+      }
       session.notify();
     },
     onNudge,

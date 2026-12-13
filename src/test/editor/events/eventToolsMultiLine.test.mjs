@@ -132,3 +132,20 @@ test("a single-line selection still cuts as one undo entry", () => {
   assert.equal(session.history.undoStack.length, 1);
   assert.equal(session.eventSelection.size, 8);
 });
+
+test("cut parts are new chart objects with their own ids", () => {
+  const session = multiLineSession();
+  selectElsewhere(session, 1, ["moveXEvents:0"]);
+  const sourceId = session.chart.judgeLineList[1].eventLayers[0].moveXEvents[0].id;
+
+  cutSelectedEvents(session, { division: 4, density: 2 });
+
+  const track = session.chart.judgeLineList[1].eventLayers[0].moveXEvents;
+  const ids = track.map((event) => event.id);
+  assert.equal(new Set(ids).size, ids.length, "every event on the track keeps a unique id");
+  const parts = track.slice(0, 8);
+  assert.ok(
+    parts.every((event) => typeof event.id === "string" && event.id !== sourceId),
+    "each part is a new object rather than a clone of the source id",
+  );
+});

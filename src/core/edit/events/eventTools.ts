@@ -6,6 +6,7 @@
  * through `eventEdits.ts`, so a tool run stays a single undo entry.
  */
 import { t } from "../../../i18n/index.ts";
+import { createChartObjectId } from "../../global/chart/identity.ts";
 import {
   addBeatFraction,
   beatCopy,
@@ -117,6 +118,10 @@ export function cutEventParts(
     const next = cuts[index + 1];
     const part: JudgeLineEvent = {
       ...structuredClone(event),
+      // One event becomes several, so every part is a new chart object with its
+      // own id; a shared id would make id lookups (selection remap, transactions,
+      // collaboration) resolve every part to the same event.
+      id: createChartObjectId(),
       startTime: point,
       endTime: next,
       start: sample(beatValue(point)),
