@@ -129,7 +129,7 @@ export const displayValues = {
   multiLineEventShowAlpha: display("multi-line-event-show-alpha", true),
   /** Whether multi-line event editing paints speed events. */
   multiLineEventShowSpeed: display("multi-line-event-show-speed", true),
-  /** Selectable note X lines: one is centred; two are the left and right boundaries. */
+  /** Vertical note X grid lines; a fractional value changes the spacing. */
   gridCount: display("timeline-grid-count", "11"),
   /** Timeline zoom, in pixels per second at the current division. */
   scale: display("timeline-scale", "500"),

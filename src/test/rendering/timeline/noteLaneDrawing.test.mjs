@@ -115,6 +115,9 @@ test("note lanes extend outside the authored range at the same scale", () => {
 
   drawNoteLanes(receiver, context, 100, 100);
 
+  // Five lines of 337.5 chart units centred on x = 0; the camera shifts the
+  // authored range so the visible window shows three interior lines at
+  // quarter-panel steps (the centre and the far edge sit on the panel edges).
   assert.deepEqual(positions, [25, 50, 75]);
   assert.equal(styles[0], "#111111");
 });

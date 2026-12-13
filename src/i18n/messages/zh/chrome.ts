@@ -228,7 +228,7 @@ export default {
   "chrome.toolbar.division": "拍数细分",
   "chrome.toolbar.divisionHint": "每拍网格线数量",
   "chrome.toolbar.gridCount": "X 轴网格",
-  "chrome.toolbar.gridCountHint": "音符 X 坐标的可选网格线数量",
+  "chrome.toolbar.gridCountHint": "音符 X 坐标的网格线数量，可输入小数",
   "chrome.toolbar.gridCountSnap": "切换横向网格",
   "chrome.toolbar.divisionSnap": "切换纵向网格",
 

@@ -244,7 +244,7 @@ export default {
   "chrome.toolbar.division": "Beat division",
   "chrome.toolbar.divisionHint": "Grid lines per beat",
   "chrome.toolbar.gridCount": "X-axis grid",
-  "chrome.toolbar.gridCountHint": "Selectable note X lines",
+  "chrome.toolbar.gridCountHint": "Number of note X grid lines. Decimals allowed.",
   "chrome.toolbar.gridCountSnap": "Toggle horizontal grid",
   "chrome.toolbar.divisionSnap": "Toggle vertical grid",
 
