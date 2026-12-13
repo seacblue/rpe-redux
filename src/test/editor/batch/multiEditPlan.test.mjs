@@ -703,3 +703,75 @@ test("a batch with no object left to change commits nothing", () => {
     [[0, 1], []],
   );
 });
+
+/** A chart with two equal-valued events on each of the X and Y tracks. */
+function equalTrackSnapshot() {
+  const event = (time) => ({
+    startTime: [time, 0, 1],
+    endTime: [time + 1, 0, 1],
+    start: 0,
+    end: 0,
+    easingType: 1,
+  });
+  const moveX = [event(0), event(1)];
+  const moveY = [event(0), event(1)];
+  return {
+    chart: { judgeLineList: [{ eventLayers: [{ moveXEvents: moveX, moveYEvents: moveY }] }] },
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [
+      { type: "moveXEvents", index: 0, lineIndex: 0, event: moveX[0] },
+      { type: "moveXEvents", index: 1, lineIndex: 0, event: moveX[1] },
+      { type: "moveYEvents", index: 0, lineIndex: 0, event: moveY[0] },
+      { type: "moveYEvents", index: 1, lineIndex: 0, event: moveY[1] },
+    ],
+  };
+}
+
+/** One disturbance plan over both value tracks, optionally with an explicit seed. */
+function disturbancePlan(snapshot, seed) {
+  return previewMultiEdit(snapshot, "events", {
+    eventTypes: ["moveXEvents", "moveYEvents"],
+    field: "start",
+    operation: "By",
+    lower: "0",
+    upper: "0",
+    easingType: 1,
+    disturbance: "10",
+    ...(seed === undefined ? {} : { seed }),
+  });
+}
+
+test("X and Y tracks draw from independent disturbance streams", () => {
+  const snapshot = equalTrackSnapshot();
+  const result = disturbancePlan(snapshot, 7);
+  const values = (type) =>
+    result.changes
+      .filter((change) => change.type === type)
+      .sort((left, right) => left.index - right.index)
+      .map((change) => change.after.start);
+
+  assert.notDeepEqual(values("moveXEvents"), values("moveYEvents"));
+});
+
+test("an explicit seed reproduces the values an apply reuses", () => {
+  const snapshot = equalTrackSnapshot();
+  const sample = (seed) =>
+    disturbancePlan(snapshot, seed).changes.map((change) => change.after.start);
+
+  assert.deepEqual(sample(7), sample(7));
+  assert.notDeepEqual(sample(7), sample(8));
+});
+
+test("a plan without an explicit seed draws a new disturbance sample", () => {
+  const snapshot = equalTrackSnapshot();
+  const signatures = new Set(
+    Array.from({ length: 5 }, () =>
+      JSON.stringify(disturbancePlan(snapshot).changes.map((change) => change.after.start)),
+    ),
+  );
+
+  assert.ok(signatures.size > 1);
+});

@@ -1,12 +1,12 @@
 # RPE Redux M2：面向普通谱师的脚本化制谱调研
 
-> 研究日期：2026-11-23。范围：M2（随机数、序列值、目标/轨道选择、参数复用、预览/模拟、安全执行），并扩展到 Phigros/RPE 常见演出与维护成本。本文同时记录本轮落地的接口调整。
+> 研究日期：2026-11-23；最后更新：2026-12-13（批量编辑扰动改为每次计划重新抽样，并按事件轨道拆分随机流）。范围：M2（随机数、序列值、目标/轨道选择、参数复用、预览/模拟、安全执行），并扩展到 Phigros/RPE 常见演出与维护成本。本文同时记录本轮落地的接口调整。
 
 ## Executive Summary / 执行摘要
 
 M2 不应从“让用户写更多代码”开始，而应从“把一段可解释、可预览、可撤销的制谱意图变成一次批量编辑”开始。成熟工具的共同模式是：
 
-1. 随机数的可复现性仍然重要，但不等于要把 `seed` 暴露给普通谱师。M2 的扰动只显示“幅度”；计划引擎内部保持稳定随机源，使同一谱面、同一选择和同一参数可以重复预览，重新抽样属于之后的高级能力。
+1. 随机抽样的语义仍然重要，但不等于要把 `seed` 暴露给普通谱师。M2 的扰动只显示“幅度”；每次计划重新抽样，同一操作内的预览与应用共用一次抽样，不同事件轨道各自使用独立随机流，避免两条轨道得到同一组值。
 2. 目标范围先于数值操作：当前选择、明确的行/轨道集合、全局范围分别表达；REAPER 以选中 MIDI 对象为脚本入口，Blender 用字段/索引传播，RPE 的 `judgeLine` 已有 exact/range/global 雏形。
 3. 普通作者需要“命名参数 + 简单默认值 + 高级折叠”，而不是裸表达式。Max 的 Presentation Mode、Godot 的 Inspector 参数、Blender 的 Group Input 都把复杂网络包装成可操作面板。
 4. 写入应是 `Plan → Preview → Apply`：先显示影响数量、警告和代表性帧，再以一个历史单元提交。RPE Redux 已有 detached plan、intermediate snapshot、fingerprint 冲突拒绝、事务与脚本超时/取消；M2 的关键缺口是把计划结果以用户能看懂的方式呈现出来。
@@ -72,7 +72,7 @@ Phigros 官方没有公开完整的谱面规则/格式规范；因此“格式�
 
 | 工具 | 做得好的点（准确出处） | 可迁移到 RPE Redux 的规则 |
 | --- | --- | --- |
-| Ableton Live / Max for Live / Max | Max `random` 支持范围、seed、cycle；`counter` 支持上下数、边界和复位。[random Reference](https://docs.cycling74.com/reference/random/) 的 **Attributes: seed/cycle**、[counter Reference](https://docs.cycling74.com/reference/counter/) 的 **Description/Messages**。Max 用 Lock/Presentation Mode 区分编辑网络与运行面板。[Patching](https://docs.cycling74.com/userguide/patching/) 的 **Locking/Unlocking/Presentation Mode**。Live 的 Max for Live MIDI Tools 可生成/变换 MIDI note，设备参数可映射到 Live automation。[Ableton Max for Live](https://www.ableton.com/en/live-manual/12/max-for-live/) 的 **Using Max for Live Devices**、[Device Parameters](https://docs.cycling74.com/userguide/m4l/live_parameters/)。 | 默认显示“作者面板”：有 seed、范围、节拍/速率和运行按钮；把脚本内部的 graph/steps 隐藏在高级视图；提供“锁定参数/只运行”状态。随机必须可重演，并允许重新抽样。 |
+| Ableton Live / Max for Live / Max | Max `random` 支持范围、seed、cycle；`counter` 支持上下数、边界和复位。[random Reference](https://docs.cycling74.com/reference/random/) 的 **Attributes: seed/cycle**、[counter Reference](https://docs.cycling74.com/reference/counter/) 的 **Description/Messages**。Max 用 Lock/Presentation Mode 区分编辑网络与运行面板。[Patching](https://docs.cycling74.com/userguide/patching/) 的 **Locking/Unlocking/Presentation Mode**。Live 的 Max for Live MIDI Tools 可生成/变换 MIDI note，设备参数可映射到 Live automation。[Ableton Max for Live](https://www.ableton.com/en/live-manual/12/max-for-live/) 的 **Using Max for Live Devices**、[Device Parameters](https://docs.cycling74.com/userguide/m4l/live_parameters/)。 | 默认显示“作者面板”：有范围、节拍/速率和运行按钮；把脚本内部的 graph/steps 隐藏在高级视图；提供“锁定参数/只运行”状态。随机每次运行重新抽样；只有显式 seed 的测试需要可重演。 |
 | REAPER ReaScript / MIDI | ReaScript 支持 Lua/EEL2/Python；脚本默认有 undo，复杂修改可用 `Undo_BeginBlock`/`Undo_EndBlock`；可用 `GetUserInputs` 收集最多 16 个字段并区分取消；MIDI API 能枚举 selected notes、批量 insert/set/delete，并要求多次修改后 `MIDI_Sort`。[ReaScript](https://www.reaper.fm/sdk/reascript/reascript.php) 的 **Undo/Persistence**、[API help](https://www.reaper.fm/sdk/reascript/reascripthelp.html) 的 **GetUserInputs/MIDI_EnumSelNotes/MIDI_InsertNote/MIDI_Sort**。 | “当前选择”应是默认 scope；参数对话框要有取消语义；一次脚本运行应只有一个可读的历史单元；批量操作后由宿主统一排序/校验，不让普通用户承担内部顺序。 |
 | Blender Geometry Nodes / Animation Nodes | Geometry Nodes 的 Random Value 以 ID 和 Seed 驱动，可对每个唯一 index 生成字段；Index Switch 只评估选中的输入且可用 Menu Switch 标签提升可理解性。[Random Value](https://docs.blender.org/manual/en/5.4/modeling/geometry_nodes/utilities/random_value.html)、[Index Switch](https://docs.blender.org/manual/en/5.0/modeling/geometry_nodes/utilities/index_switch.html)。Viewer 可把中间值同时送入视图与 Spreadsheet；Group Input/Node Tool 暴露用户参数；Undo 提供 Adjust Last Operation/Undo History。[Viewer](https://docs.blender.org/manual/en/latest/modeling/geometry_nodes/output/viewer.html)、[Node-Based Tools](https://docs.blender.org/manual/en/latest/modeling/geometry_nodes/tools.html)、[Undo & Redo](https://docs.blender.org/manual/en/latest/interface/undo_redo.html)。 | 随机策略要声明 key：`per note`、`per line` 或 `per run`；目标下拉用“第 3 条线（名称）”而不只显示整数；预览要能检查中间结果/抽样值；一次操作后的参数应可再次调整而不重写脚本。 |
 | Godot VisualShader / AnimationTree | VisualShader 是节点图，图转为 shader；参数节点可由 Inspector/脚本设置，参数引用节点用于复用。[VisualShader](https://docs.godotengine.org/en/latest/classes/class_visualshader.html)、[VisualShaderNodeParameter](https://docs.godotengine.org/en/latest/classes/class_visualshadernodeparameter.html)、[ParameterRef](https://docs.godotengine.org/en/stable/classes/class_visualshadernodeparameterref.html)。AnimationTree 用 BlendTree/StateMachine 组织状态，Advance Expression 允许可读的条件表达式。[Using AnimationTree](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html) 的 **Blend tree/Advance Expression**。 | M2 先保留声明式 steps，不急于引入通用节点编辑器；但应支持“命名中间参数/复用参数”和有限表达式。把复杂脚本拆成可解释的 stage：选目标 → 生成值 → 应用 → 检查。 |
@@ -82,19 +82,19 @@ Phigros 官方没有公开完整的谱面规则/格式规范；因此“格式�
 
 - 当前参数 schema 已支持 `number/boolean/text/select/color/beat/judgeLine/expression`，且 `judgeLine` 在有固定数量时支持 exact/range/global；这是 M2 目标选择的可用基础。[`docs/extensions.md`](../../docs/extensions.md#L225-L231)、[`parameters.ts`](../../src/core/extensions/parameters.ts#L15-L18)、[`parameters.ts`](../../src/core/extensions/parameters.ts#L83-L115)
 - 当前声明式 steps 只有 `batch/transaction/select/notice`，参数引用只解析为参数值，没有任意代码 step；这适合安全的序列/分布/批处理，但还不能在 data-only script 内表达“对每个 note 计算一个新随机值”。[`docs/extensions.md`](../../docs/extensions.md#L233-L244)、[`steps.ts`](../../src/core/extensions/steps.ts#L59-L86)
-- batch 已有 notes/events 两类、字段/操作/上下界/缓动/扰动/seed；clone 已有目标线、增量、保留源、seed 和通道分布参数，可优先用来验证 M2，而不是重新发明一套脚本语言。[`parameters.ts`](../../src/core/edit/multiEdit/parameters.ts#L36-L57)、[`parameters.ts`](../../src/core/edit/multiEdit/parameters.ts#L89-L100)、[`planVocabulary.ts`](../../src/core/edit/multiEdit/planVocabulary.ts#L1-L45)
+- batch 已有 notes/events 两类、字段/操作/上下界/缓动/扰动（每次计划重新抽样）；clone 已有目标线、增量、保留源和通道分布参数，可优先用来验证 M2，而不是重新发明一套脚本语言。[`parameters.ts`](../../src/core/edit/multiEdit/parameters.ts#L36-L57)、[`parameters.ts`](../../src/core/edit/multiEdit/parameters.ts#L89-L100)、[`planVocabulary.ts`](../../src/core/edit/multiEdit/planVocabulary.ts#L1-L45)
 - steps 会在 detached chart 上规划，保存每一步 intermediate snapshot，并以 before fingerprint 拒绝过期计划；apply 通过现有 selection edit/history 提交。这已经具备“先计划后提交”的内核。[`steps.ts`](../../src/core/extensions/steps.ts#L96-L132)、[`steps.ts`](../../src/core/extensions/steps.ts#L347-L359)、[`steps.ts`](../../src/core/extensions/steps.ts#L505-L524)
 - 当前脚本面板是一张卡片一个 Run 按钮；参数只用于弹窗初值记忆，取消即不运行；脚本主体/steps 有 30 秒预算，Extension 卸载会取消而不记失败。[`ScriptsPanel.tsx`](../../src/frontend/screens/editor/inspector/scripts/ScriptsPanel.tsx#L1-L8)、[`ScriptsPanel.tsx`](../../src/frontend/screens/editor/inspector/scripts/ScriptsPanel.tsx#L36-L59)、[`scripts.ts`](../../src/core/extensions/scripts.ts#L787-L823)、[`scripts.ts`](../../src/core/extensions/scripts.ts#L954-L1007)
 - 当前 `preview.frame` 渲染的是当前预览运行时的 frame，不是任意 `StepsPlan` 的假想 chart；因此 M2 的“可预览”仍是待验证产品能力，不能假设现有 preview API 已经解决。[`preview.ts`](../../src/core/api/preview.ts#L287-L318)
 
 ## Recommendations / M2 实验脚本矩阵
 
-每个脚本都应有同一组观测：输入步数、受影响 note/event/line 数、事件总量增量、计划耗时、预览帧、导出到官方 JSON/Phira/prpr 的结果、撤销后 fingerprint 是否恢复。随机实验固定保存 seed；同一输入重复运行必须能判定是“同结果”还是“重新抽样”。
+每个脚本都应有同一组观测：输入步数、受影响 note/event/line 数、事件总量增量、计划耗时、预览帧、导出到官方 JSON/Phira/prpr 的结果、撤销后 fingerprint 是否恢复。随机实验记录本次抽样；显式 seed 只用于测试复现，普通运行应得到新的样本。
 
 | ID | 实验脚本（普通作者语言） | 最小参数模型 | 覆盖的 Phigros 情景 | 待验证假设 |
 | --- | --- | --- | --- | --- |
 | M2-01 | 给选中 note 排一个 X 序列 | scope=当前选择；start/step；order=时间/选择顺序；wrap | 基础键形、序列值 | 时间顺序比选择顺序更容易理解；预览应显示首/尾样本 |
-| M2-02 | 给选中 note 加受控随机扰动 | amount；内部稳定随机源；clamp | 随机键形、轻微人化 | 普通作者只需要控制幅度；同一计划可重复预览，重新抽样不进入基础表单 |
+| M2-02 | 给选中 note 加受控随机扰动 | amount；每次计划重新抽样的内部随机源；clamp | 随机键形、轻微人化 | 普通作者只需要控制幅度；同一操作内预览与应用一致，不同事件轨道不共享抽样结果 |
 | M2-03 | 在指定线或 folder 内选择目标 | target=exact/range/global；folder token；count | 目标/轨道选择、副线 | 输入框应补全 folder 名；folder 展开后保持 authored order；global 继续作为显式高级模式 |
 | M2-04 | 在同一 folder 内循环分配选中 note | source scope；folder；cycle；preview diff | 多线键型、同组铺设 | 这是选择/分配实验，不等于一键绑线；必须显示 folder 展开后的真实线号 |
 | M2-05 | 逐 note 速度曲线 | speed mode=absolute/multiplier；start/end；easing；seed 可选 | 超车、低速、0 速固定视觉 | 普通作者能理解“最终速度”与“倍率”差异；Hold speed=0 和可见性警告必须在预览前出现 |
@@ -113,7 +113,7 @@ Phigros 官方没有公开完整的谱面规则/格式规范；因此“格式�
 采用三段式表单，默认只显示普通作者需要的选项：
 
 1. **Scope（改谁）**：当前选择、拍区间、指定判定线、候选线 exact/range/global。候选线显示“folder / 索引 / 名称”，文本输入支持 folder 名自动补全并展开为真实线号；不要只显示整数。
-2. **Pattern（怎么改）**：序列、随机、按拍分布、绑定、生命周期五类；根据类别显示最小参数。`seed`、单位、速度语义、排序依据和边界策略必须有短说明与示例。
+2. **Pattern（怎么改）**：序列、随机、按拍分布、绑定、生命周期五类；根据类别显示最小参数。单位、速度语义、排序依据和边界策略必须有短说明与示例。
 3. **Review（会发生什么）**：影响对象计数、事件增量、线创建/删除/复用、跨格式警告、代表性时间点 preview；明确 `Preview`、`Apply`、`Cancel`，Apply 后写入一个可读的 history label。
 
 参数复用采用“记住上次输入 + 一键恢复默认 + 显式保存 preset”三层：当前代码已有每脚本参数记忆，M2 先验证记忆是否减少重复劳动；随机扰动不再要求用户维护 seed。跨脚本 preset、tag 和编辑器才放到 M4/M6，避免把“记忆值”误当成“可复用配方”。
@@ -122,7 +122,7 @@ Phigros 官方没有公开完整的谱面规则/格式规范；因此“格式�
 
 - **所有批量/线生命周期脚本默认先 Plan**。Plan 结果至少包含：受影响对象、增删线、事件数、首/尾/随机抽样值、风险警告、before/after fingerprint。
 - **渲染 preview 与结构 preview 分开**。结构 preview 展示 diff/count；渲染 preview 在用户选定的 beat/seconds 取帧。若暂时不能把假想 chart 接入 `preview.frame`，至少显示结构摘要并标注“渲染仍是当前图”。
-- **随机要可复现但不增加认知负担**。同一 scope、参数和 chart fingerprint 应得到相同计划；“重新抽样”如果未来需要，应是高级动作，不是基础参数。
+- **随机要每次操作重新抽样**。同一操作的预览与应用共用一次抽样，撤销或再次应用会得到新的样本；不同事件轨道使用独立随机流，不把一条轨道的抽样结果复用到另一条。
 - **危险操作显式确认**。删除/回收线、把 0 速赋给 Hold、把 note 移到另一条线、超过物量阈值、输出格式会丢字段时，Apply 按钮旁显示具体原因；不能靠 toast 一闪而过。
 - **一次 Apply 一次撤销**。沿用现有 `applySteps` 的 fingerprint guard 与 history metadata；计划过期就重新规划，不能把旧计划强行覆盖到新图上。
 - **可取消、可限额**。沿用脚本超时/AbortSignal；对大图使用分段规划/预览，但最终提交仍应是明确的事务边界，避免半次写入。

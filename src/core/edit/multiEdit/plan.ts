@@ -20,6 +20,7 @@ import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts"
 import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import { noteFields } from "../../global/chart/noteFields.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
+import { freshRandomSeed } from "../../utils/random.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
 import { eventFamilyForTypes, isEventFieldAllowed, supportsEventLayer } from "./eventTargets.ts";
 import type { MultiEditKind } from "./parameters.ts";
@@ -27,6 +28,7 @@ import type { SelectionSnapshot } from "../selection/snapshot.ts";
 import {
   batchOperation,
   beatDistribution,
+  deriveRandomSeed,
   distribution,
   randomSource,
   singleBatchValue,
@@ -520,7 +522,11 @@ export function previewMultiEdit(
     }
   }
   const operation = options.operation ?? "By";
-  const random = randomSource(options.seed ?? 1);
+  // The planner draws a fresh master seed unless the caller supplies one for a
+  // reproducible replay. Each group below swaps in its own stream, which keeps
+  // an X track and a Y track from receiving the same disturbance sequence.
+  const seed = options.seed ?? freshRandomSeed();
+  let random = randomSource(seed);
   const strategy = batchFieldDefinition(kind, field)?.value;
   const fieldValue = strategy?.parse ? strategy.parse(options.lower) : options.lower;
   // A layer field names one destination, so it evaluates its lower bound once
@@ -541,10 +547,10 @@ export function previewMultiEdit(
       : field === "hitSound" || (kind === "notes" && noteFields.findByField(field) !== null)
         ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
           ? null
-          : distribution(options, random)
+          : distribution(options, () => random())
         : batchFieldUsesBeat(kind, field)
-          ? beatDistribution(options, random)
-          : distribution(options, random);
+          ? beatDistribution(options, () => random())
+          : distribution(options, () => random());
   const groups = new Map<string, BatchEntry[]>();
   const applicationMode =
     kind === "events" && options.eventApplicationMode === "global" ? "global" : "per-line";
@@ -585,7 +591,8 @@ export function previewMultiEdit(
   // cannot hold. Those are counted and left out instead of refusing the batch,
   // so one bad target cannot cost the author every other object.
   let skipped = 0;
-  for (const entries of groups.values()) {
+  for (const [key, entries] of groups) {
+    random = randomSource(deriveRandomSeed(seed, key));
     entries.sort(
       (left, right) =>
         beatValue(left.before.startTime) - beatValue(right.before.startTime) ||

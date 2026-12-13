@@ -58,7 +58,6 @@ function panelFor(session) {
     easingType: 1,
     cycle: "1",
     disturbance: "0",
-    seed: 1,
     eventApplicationMode: "per-line",
   });
   panel.form = {

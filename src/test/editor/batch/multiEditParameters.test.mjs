@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   defaultBatchParameters,
+  defaultCloneParameters,
   MultiEditParameters,
 } from "../../../core/edit/multiEdit/parameters.ts";
 
@@ -85,4 +86,17 @@ test("a stored note draft keeps the channel it named before the rename", () => {
     assert.equal(new MultiEditParameters(saved).read("notes").field, current);
   }
   assert.equal(defaultBatchParameters("notes").field, "positionX");
+});
+
+test("a stored seed never comes back, so a reopened draft samples again", () => {
+  const saved = storage(
+    JSON.stringify({
+      drafts: { events: { ...defaultBatchParameters("events"), seed: 42 } },
+      clone: { ...defaultCloneParameters("0"), seed: 42 },
+    }),
+  );
+  const reopened = new MultiEditParameters(saved);
+
+  assert.equal(Object.hasOwn(reopened.read("events"), "seed"), false);
+  assert.equal(Object.hasOwn(reopened.readClone(), "seed"), false);
 });

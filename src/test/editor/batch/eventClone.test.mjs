@@ -413,3 +413,52 @@ test("an empty stored clone target falls back to the active line", () => {
   parameters.updateClone({ ...defaultCloneParameters(), targets: "" });
   assert.equal(parameters.readClone("4").targets, "4");
 });
+
+test("clone channels draw from independent disturbance streams", () => {
+  const chart = createChart();
+  chart.judgeLineList = [createLine("L0"), createLine("L1")];
+  const moveX = createEvent(10, 20, 0, 1);
+  const moveY = createEvent(10, 20, 0, 1);
+  chart.judgeLineList[0].eventLayers[0].moveXEvents = [moveX];
+  chart.judgeLineList[0].eventLayers[0].moveYEvents = [moveY];
+  const snapshot = {
+    chart,
+    lineIndex: 0,
+    eventLayer: 0,
+    focus: "events",
+    notes: [],
+    events: [
+      { type: "moveXEvents", index: 0, lineIndex: 0, event: moveX },
+      { type: "moveYEvents", index: 0, lineIndex: 0, event: moveY },
+    ],
+  };
+  const defaults = defaultCloneParameters();
+  const disturbed = {
+    ...defaults.channels.moveXEvents,
+    lower: "0",
+    upper: "0",
+    disturbance: "5",
+  };
+  const preview = previewEventClone(
+    snapshot,
+    cloneParameters({
+      targets: "1",
+      increment: "0",
+      retainSource: true,
+      channels: {
+        ...defaults.channels,
+        moveXEvents: disturbed,
+        moveYEvents: disturbed,
+      },
+    }),
+    4,
+    99,
+  );
+  const after = (type) => preview.result.changes.find((change) => change.type === type).after;
+  const x = after("moveXEvents");
+  const y = after("moveYEvents");
+
+  assert.ok(x.start >= 5 && x.start <= 15);
+  assert.ok(y.start >= 5 && y.start <= 15);
+  assert.notEqual(x.start, y.start);
+});

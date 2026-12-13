@@ -30,10 +30,6 @@ const kinds: readonly MultiEditKind[] = ["notes", "events"];
 const isEasingType = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 29;
 
-/** True for an unsigned 32-bit integer seed. */
-const isSeed = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
-
 /** Which object kind a batch parameter set applies to. */
 export type MultiEditKind = "notes" | "events";
 
@@ -52,7 +48,6 @@ export type BatchParameters = {
   easingType: number;
   cycle: string;
   disturbance: string;
-  seed: number;
   /** Event batch ordering mode; notes leave this absent. */
   eventApplicationMode?: string;
 };
@@ -97,7 +92,6 @@ export interface CloneParameters {
   increment: string;
   /** Keep the source events after cloning. */
   retainSource: boolean;
-  seed: number;
   channels: Record<CloneChannelType, CloneChannelParameters>;
 }
 
@@ -130,7 +124,6 @@ export function defaultBatchParameters(kind: MultiEditKind): BatchParameters {
     easingType: 1,
     cycle: "1",
     disturbance: "0",
-    seed: 1,
     ...(kind === "events" ? { eventApplicationMode: "per-line" } : {}),
   };
 }
@@ -147,7 +140,6 @@ export function defaultCloneParameters(targets = ""): CloneParameters {
     targets,
     increment: "0",
     retainSource: false,
-    seed: 1,
     channels: {
       moveXEvents: defaultCloneChannelParameters(),
       moveYEvents: defaultCloneChannelParameters(),
@@ -177,10 +169,6 @@ function parameters(kind: MultiEditKind, value: unknown): BatchParameters {
     if (key === "easingType") {
       if (isEasingType(stored[key])) {
         result.easingType = stored[key];
-      }
-    } else if (key === "seed") {
-      if (isSeed(stored[key])) {
-        result.seed = stored[key];
       }
     } else if (typeof stored[key] === "string" || typeof stored[key] === "number") {
       result[key] = stored[key];
@@ -243,7 +231,6 @@ function cloneParameters(value: unknown): CloneParameters {
         : defaults.increment,
     retainSource:
       typeof stored.retainSource === "boolean" ? stored.retainSource : defaults.retainSource,
-    seed: isSeed(stored.seed) ? stored.seed : defaults.seed,
     channels: {
       moveXEvents: cloneChannel(storedChannels.moveXEvents),
       moveYEvents: cloneChannel(storedChannels.moveYEvents),
