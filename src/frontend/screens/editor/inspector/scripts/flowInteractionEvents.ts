@@ -51,7 +51,10 @@ export function publishFlowInteraction(
   const active =
     event.kind === "drag-start" || event.kind === "drag-over"
       ? event
-      : event.kind === "drop" || event.kind === "cancel"
+      : event.kind === "drop" ||
+          event.kind === "cancel" ||
+          event.kind === "insert" ||
+          event.kind === "reorder"
         ? null
         : snapshot.active;
   update(event, active);

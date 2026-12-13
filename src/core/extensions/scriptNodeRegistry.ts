@@ -95,11 +95,9 @@ function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
   return { field: name, value };
 }
 
-/** Generate an editable binding name for the object returned by a create step. */
+/** Return the clean default binding name for the object created by a palette step. */
 function generatedCreateBinding(object: "lines" | "notes" | "events"): string {
-  const prefix = object === "lines" ? "newLine" : object === "notes" ? "newNote" : "newEvent";
-  const suffix = Math.random().toString(36).slice(2, 7) || "value";
-  return `${prefix}${suffix}`;
+  return object === "lines" ? "newLine" : object === "notes" ? "newNote" : "newEvent";
 }
 
 /** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
@@ -145,7 +143,9 @@ function createEvent(): ExtensionScriptStep {
       field("lineId", memberExpression("id", "lines", "line")),
       field("eventType", "moveXEvents"),
       field("startTime", [0, 0, 1]),
-      field("endTime", [0, 0, 1]),
+      field("endTime", [1, 0, 1]),
+      field("start", 0),
+      field("end", 0),
     ],
   };
   return {
@@ -443,11 +443,47 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     }),
   },
   {
+    id: "define-variable",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.defineVariable",
+    capabilities: [],
+    create: (): ExtensionScriptStep => ({ op: "define", name: "value", value: 0 }),
+  },
+  {
     id: "set-variable",
     category: "control",
     labelKey: "workspace.scripts.studio.node.setVariable",
     capabilities: ["chart.read"],
     create: (): ExtensionScriptStep => ({ op: "set", name: "value", value: 0 }),
+  },
+  {
+    id: "assign-field",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.assignField",
+    capabilities: ["chart.read", "chart.write"],
+    create: (): ExtensionScriptStep => ({
+      op: "assign",
+      target: {
+        kind: "member",
+        receiver: { kind: "identifier", name: "note" },
+        name: "positionX",
+      },
+      value: 0,
+    }),
+  },
+  {
+    id: "for-loop",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.for",
+    capabilities: [],
+    create: (): ExtensionScriptStep => ({
+      op: "for",
+      variable: "i",
+      from: 0,
+      to: 10,
+      step: 1,
+      steps: [],
+    }),
   },
   {
     id: "while-loop",
@@ -457,7 +493,7 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: (): ExtensionScriptStep => ({
       op: "while",
       condition: false,
-      maxIterations: 64,
+      maxIterations: 256,
       steps: [],
     }),
   },

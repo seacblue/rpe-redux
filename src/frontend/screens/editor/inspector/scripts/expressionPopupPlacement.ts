@@ -1,9 +1,13 @@
-/** Places the expression card beside its owning node editor in canvas coordinates. */
+/**
+ * Places the secondary expression popup beside its owning node editor in unscaled
+ * viewport coordinates and computes clamped drag positions and smooth cubic connectors.
+ */
+
 import { SCRIPT_FLOATING_WINDOW_GAP } from "./scriptEditorModel.ts";
 
 type Point = { readonly x: number; readonly y: number };
 type Bounds = Point & { readonly width: number; readonly height: number };
-type ExpressionPopupPlacement = Point & {
+export type ExpressionPopupPlacement = Point & {
   readonly width: number;
   readonly maxHeight: number;
   readonly side?: "right" | "left" | "below" | "above";
@@ -98,7 +102,26 @@ function connectorCollisionCount(
   }, 0);
 }
 
-/** Measure a visible canvas lane and its connector anchors when a card opens. */
+/** Clamp a dragged popup position inside the visible viewport bounds so it cannot be lost. */
+export function clampPopupPosition(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  viewport: Bounds,
+  margin = 8,
+): { readonly left: number; readonly top: number } {
+  const minLeft = viewport.x + margin;
+  const minTop = viewport.y + margin;
+  const maxLeft = Math.max(minLeft, viewport.x + viewport.width - width - margin);
+  const maxTop = Math.max(minTop, viewport.y + viewport.height - height - margin);
+  return {
+    left: Math.max(minLeft, Math.min(left, maxLeft)),
+    top: Math.max(minTop, Math.min(top, maxTop)),
+  };
+}
+
+/** Measure a visible lane and its connector anchors when an expression popup opens. */
 export function placeExpressionPopup(
   card: Bounds,
   viewport: Bounds,
@@ -120,7 +143,8 @@ export function placeExpressionPopup(
   const left = card.x - gap - viewLeft;
   const below = viewBottom - cardBottom - gap;
   const above = card.y - gap - viewTop;
-  const align = (point: number, min: number, max: number) => Math.max(min, Math.min(point, max));
+  const align = (point: number, min: number, max: number) =>
+    Math.max(min, Math.min(point, Math.max(min, max)));
 
   const candidates: ExpressionPopupPlacement[] = [];
   for (const useRight of [true, false]) {
@@ -144,28 +168,31 @@ export function placeExpressionPopup(
 
   const x = align(card.x, viewLeft, viewRight - preferredWidth);
   if (below >= Math.min(preferredHeight, 12 * unit)) {
+    const height = Math.min(preferredHeight, below);
     const from = { x: card.x + card.width / 2, y: cardBottom };
     candidates.push({
       x,
       y: Math.max(viewTop, cardBottom + gap),
       width: preferredWidth,
-      maxHeight: Math.min(preferredHeight, below),
+      maxHeight: height,
       side: "below",
       from,
       to: { x: align(from.x - x, inset, preferredWidth - inset), y: 0 },
     });
   }
   if (above >= Math.min(preferredHeight, 12 * unit)) {
+    const height = Math.min(preferredHeight, above);
+    const y = Math.max(viewTop, card.y - gap - height);
     candidates.push({
       x,
-      y: Math.max(viewTop, card.y - gap - preferredHeight),
+      y,
       width: preferredWidth,
-      maxHeight: Math.min(preferredHeight, above),
+      maxHeight: height,
       side: "above",
       from: { x: card.x + card.width / 2, y: card.y },
       to: {
         x: align(card.x + card.width / 2 - x, inset, preferredWidth - inset),
-        y: preferredHeight,
+        y: height,
       },
     });
   }
@@ -203,7 +230,7 @@ export function placeExpressionPopup(
   };
 }
 
-/** Build a stable connector that keeps its topology while the canvas moves. */
+/** Build a stable connector that keeps its topology while the popup or card moves. */
 export function expressionConnectorPath(
   placement: Pick<ExpressionPopupPlacement, "from" | "to" | "side">,
   left: number,

@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
 import { redux } from "../../../core/api/index.ts";
 import { setScriptsApiStorage, WorkbenchScriptAccessError } from "../../../core/api/scripts.ts";
 import {
@@ -28,15 +29,18 @@ import {
   migrateLegacyLocalStorageScripts,
 } from "../../../core/global/library/workbenchScripts.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../core/state/preferences.ts";
+import { registerDeferredCatalogs } from "../../../i18n/deferred.ts";
+import { setLanguage } from "../../../i18n/index.ts";
 import {
   flushWorkbenchScriptWritesForTests,
   hydrateWorkbenchScriptLibrary,
   readScriptLibrary,
   resetScriptLibraryForTests,
-  runWorkbenchLocalScript,
   setActiveWorkbenchProjectId,
+  WORKBENCH_LOCAL_OWNER,
   writeScriptLibrary,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptLibrary.ts";
+import { createInteractiveDom, installTsxLoader } from "../ui/tsxDomTestHarness.mjs";
 import {
   createEditableSession,
   createFakeIndexedDb,
@@ -44,6 +48,18 @@ import {
   setSelectedNotesXSteps,
   shiftSelectedNotesSteps,
 } from "./workbenchTestHelpers.mjs";
+
+installTsxLoader();
+registerDeferredCatalogs();
+const { setEditorVisibility } = await import("../../../core/edit/state/visibility.ts");
+const { EditorRuntimeProvider } =
+  await import("../../../frontend/screens/editor/workspace/runtime/composition/EditorRuntime.tsx");
+const { ScriptStudioPanel } =
+  await import("../../../frontend/screens/editor/inspector/scripts/ScriptsPanel.tsx");
+const { runDeclarativeStepsScript } =
+  await import("../../../frontend/screens/editor/inspector/scripts/scriptWorkbenchRunner.ts");
+const { closeWorkspaceMode, registerWorkspaceMode } =
+  await import("../../../frontend/screens/editor/workspace/container/workspaceModes.ts");
 
 test.afterEach(() => {
   resetScriptLibraryForTests();
@@ -404,7 +420,16 @@ test("previewWorkbenchScript captures detached plan chart, surfaces invalid para
       ...previousSettings,
       "editing-note-speed-ai-enabled": false,
     });
-    const blocked = await runWorkbenchLocalScript(aiLocal, undefined, { interactive: false });
+    const blocked = await runDeclarativeStepsScript({
+      owner: WORKBENCH_LOCAL_OWNER,
+      scriptId: aiLocal.id,
+      label: aiLocal.name,
+      steps: aiLocal.steps,
+      parameters: aiLocal.parameters,
+      origin: aiLocal.origin,
+      interactive: false,
+      notifyOnError: false,
+    });
     assert.equal(blocked.ok, false);
     assert.equal(session.chart.judgeLineList[0].notes[0].speed, 1);
 
@@ -412,7 +437,16 @@ test("previewWorkbenchScript captures detached plan chart, surfaces invalid para
       ...previousSettings,
       "editing-note-speed-ai-enabled": true,
     });
-    const allowed = await runWorkbenchLocalScript(aiLocal, undefined, { interactive: false });
+    const allowed = await runDeclarativeStepsScript({
+      owner: WORKBENCH_LOCAL_OWNER,
+      scriptId: aiLocal.id,
+      label: aiLocal.name,
+      steps: aiLocal.steps,
+      parameters: aiLocal.parameters,
+      origin: aiLocal.origin,
+      interactive: false,
+      notifyOnError: false,
+    });
     assert.equal(allowed.ok, true);
     assert.equal(session.chart.judgeLineList[0].notes[0].speed, 2.5);
     const latestEntry = session.history.entries().undo.at(-1);
@@ -515,5 +549,59 @@ test("read-only AI access mode blocks workbench script writes across authorizeSa
     preferences.write(PREFERENCE_SECTIONS.settings, previousSettings);
     disposeStorage();
     dispose();
+  }
+});
+
+test("ScriptStudioPanel hydrates durable storage and surfaces WorkbenchStorageAlerts on non-durable fallback", async () => {
+  setLanguage("en");
+  const dom = await createInteractiveDom();
+  const disposeMode = registerWorkspaceMode({
+    id: "script-workbench",
+    order: 70,
+    label: "workspace.scripts.studio.title",
+    icon: "layout",
+  });
+  const runtime = {
+    ui: {
+      activeInspector: {
+        get: () => "",
+        set: () => {},
+        subscribe: () => () => {},
+      },
+    },
+    providers: { session: null },
+  };
+  try {
+    setEditorVisibility({ atHome: false, hasDocument: true, dirty: false, readOnly: false });
+    const memoryStorage = createMemoryWorkbenchScriptStorage("indexeddb_unavailable");
+    await memoryStorage.save({
+      id: "hydrated-1",
+      name: "Hydrated From Storage",
+      steps: [],
+    });
+    await hydrateWorkbenchScriptLibrary({ storage: memoryStorage, localStorage: null });
+
+    await dom.render(
+      React.createElement(
+        EditorRuntimeProvider,
+        { runtime },
+        React.createElement(ScriptStudioPanel),
+      ),
+    );
+    const statusNotice = dom.container.querySelector(".redux-script-library-alert[role='status']");
+    assert.ok(
+      statusNotice,
+      "non-durable memory fallback must render WorkbenchStorageAlerts status",
+    );
+    assert.ok(
+      (dom.container.textContent ?? "").includes("Hydrated From Storage"),
+      "hydrated script from storage must appear in the secondary-page list",
+    );
+  } finally {
+    resetScriptLibraryForTests();
+    closeWorkspaceMode();
+    setEditorVisibility({ atHome: true, hasDocument: false, dirty: false, readOnly: false });
+    await dom.cleanup();
+    disposeMode();
   }
 });

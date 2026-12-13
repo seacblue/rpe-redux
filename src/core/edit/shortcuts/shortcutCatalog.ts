@@ -31,7 +31,13 @@ import { eventLayerShortcuts, eventShortcuts } from "../events/eventShortcuts.ts
 import { trajectoryShortcuts } from "../events/trajectoryCommands.ts";
 import { playbackShortcuts } from "../playback/transport.ts";
 import { multiLineShortcuts } from "../multiLine/multiLineEdit.ts";
+import {
+  QUICK_RUN_ACTIVE_SCRIPT_SHORTCUT_ID,
+  runActiveWorkbenchScript,
+} from "../../extensions/activeWorkbenchScript.ts";
 import { TIMELINE_WHEEL_SHORTCUT_IDS } from "./timelineWheel.ts";
+
+export { QUICK_RUN_ACTIVE_SCRIPT_SHORTCUT_ID };
 
 /** Stable id for the passive judge-line prefix gesture. */
 export const LINE_JUMP_SHORTCUT_ID = "navigation.line.jump";
@@ -274,6 +280,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
 ];
 /** The editor's categories, in the order the settings page lists them. */
 const EDITOR_CATEGORIES: readonly ShortcutCategory[] = [
+  SHORTCUT_CATEGORIES.workspace,
   SHORTCUT_CATEGORIES.editorEditing,
   SHORTCUT_CATEGORIES.editorNotes,
   SHORTCUT_CATEGORIES.editorSelection,
@@ -338,7 +345,31 @@ export function registerEditorShortcuts(): ShortcutDisposer {
   const disposers = EDITOR_SHORTCUTS.map((shortcut) =>
     shortcuts.registerShortcut(registryDefinition(shortcut, categoryIds)),
   );
+  // Quick-run belongs to the `app` scope so `Ctrl+Shift+Enter` runs on both
+  // the main chart stage and inside the script workbench's local-shortcut area,
+  // while staying blocked inside text inputs, open menus, pickers, and non-workbench dialogs.
+  const quickRunDispose = shortcuts.registerShortcut({
+    id: QUICK_RUN_ACTIVE_SCRIPT_SHORTCUT_ID,
+    category: categoryIds.get(SHORTCUT_CATEGORIES.workspace.id) ?? SHORTCUT_CATEGORIES.workspace.id,
+    title: "shortcuts.workspace.quickRunActiveScript",
+    defaults: [{ key: "ENTER", modifiers: ["CTRL", "SHIFT"] }],
+    scope: "app",
+    when: (context) =>
+      context.documentOpen &&
+      !context.atHome &&
+      !context.textEntry &&
+      context.surface !== "menu" &&
+      (context.surface !== "dialog" || context.localShortcuts === true),
+    run: (input) => {
+      const event = (input as { event?: { repeat?: boolean } } | undefined)?.event;
+      if (event?.repeat) {
+        return;
+      }
+      void runActiveWorkbenchScript();
+    },
+  });
   return () => {
+    quickRunDispose();
     for (const dispose of disposers) {
       dispose();
     }

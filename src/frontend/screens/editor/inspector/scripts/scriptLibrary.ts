@@ -1,28 +1,23 @@
 /**
- * Stores workbench-owned scripts, folders, and editable copies of registered
- * scripts, keeping them synchronized with durable persistence (Go SQLite
- * backend or IndexedDB fallback) and the live `scriptRegistry`.
+ * Stores workbench-owned scripts, folders, triggers, and editable copies of
+ * registered scripts, keeping them synchronized with durable persistence (Go
+ * SQLite backend or IndexedDB fallback) and cross-window refresh events.
+ *
+ * Shortcut and gesture-trigger registration is owned exclusively by
+ * `workbenchLocalBindings.ts`; local scripts are never mirrored into
+ * `scriptRegistry`.
  */
-import { redux } from "../../../../../core/api/index.ts";
 import { editorProjectId } from "../../../../../core/edit/state/publishedValues.ts";
 import { registerMacroToWorkbenchHandler } from "../../../../../core/edit/session/macroWorkbenchBridge.ts";
 import {
   subscribeWorkbenchScriptsChanged,
   type WorkbenchScriptsChangedEvent,
 } from "../../../../../core/edit/codecell/workbenchScriptInterop.ts";
+import type { ExtensionParameterSchema } from "../../../../../core/extensions/parameters.ts";
 import {
-  compileProgram,
-  requiredProgramCapabilities,
-} from "../../../../../core/extensions/compiler/index.ts";
-import type { TrustedExtensionManifest } from "../../../../../core/extensions/extensionContract.ts";
-import type { ExtensionDisposer } from "../../../../../core/extensions/registry.ts";
-import type { ScriptProgram } from "../../../../../core/extensions/scriptProgram.ts";
-import {
-  scriptRegistry,
-  type ExtensionScriptResult,
-  type ExtensionScriptSnapshot,
-} from "../../../../../core/extensions/scripts.ts";
-import { scriptSelectionKey } from "../../../../../core/extensions/scriptProjection.ts";
+  normalizeScriptTriggers,
+  type ScriptTriggerDefinition,
+} from "../../../../../core/extensions/scriptTriggers.ts";
 import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
 import {
   createWorkbenchScriptStorage,
@@ -38,34 +33,31 @@ import {
 import { isRecord } from "../../../../../core/utils/guards.ts";
 import {
   compileWorkbenchDraftProgram,
+  effectiveLocalScriptTriggers,
   libraryScriptFromRecord,
-  localRegistrationFingerprint,
+  mergeTriggersMapWithScripts,
+  normalizeStoredParameterSchema,
+  normalizeStoredTriggers,
   readLocalStorageShell,
   scriptPersistedFingerprint,
-  WORKBENCH_LOCAL_MANIFEST,
   WORKBENCH_LOCAL_OWNER,
-  workbenchLocalScriptKey,
+  workbenchLocalSelectionKey,
   writeLocalStorageShell,
   type LibraryScript,
   type ScriptLibraryMetadata,
   type ScriptLibraryState,
 } from "./scriptLibraryStorage.ts";
+import { openScriptInWorkbench } from "./scriptWorkbenchNavigation.ts";
 
 export {
   compileWorkbenchDraftProgram,
   libraryScriptFromRecord,
   WORKBENCH_LOCAL_OWNER,
-  workbenchLocalScriptKey,
+  workbenchLocalSelectionKey,
   type LibraryScript,
   type ScriptLibraryMetadata,
   type ScriptLibraryState,
 };
-
-interface RegisteredWorkbenchEntry {
-  readonly fingerprint: string;
-  readonly dispose: ExtensionDisposer;
-  readonly controller: AbortController;
-}
 
 /** Current live snapshot shared across workbench and runnable-script surfaces. */
 let currentState: ScriptLibraryState | null = null;
@@ -82,9 +74,6 @@ const persistedVersions = new Map<string, number>();
 const scriptEditGenerations = new Map<string, number>();
 const pendingScriptIds = new Set<string>();
 const stateListeners = new Set<() => void>();
-const openScriptListeners = new Set<(scriptId: string) => void>();
-let pendingOpenScriptId: string | null = null;
-const registeredLocalScripts = new Map<string, RegisteredWorkbenchEntry>();
 
 /** Resolve the currently scoped project ID used for storage filtering. */
 function resolvedProjectId(explicit?: string): string | undefined {
@@ -119,193 +108,10 @@ function ensureStorage(): WorkbenchScriptStorage {
   return activeStorage;
 }
 
-/** Build the capability-scoped manifest for one workbench local script. */
-function manifestForWorkbenchScript(
-  script: LibraryScript,
-  program: ScriptProgram,
-): TrustedExtensionManifest {
-  if (script.origin !== "ai") {
-    return WORKBENCH_LOCAL_MANIFEST;
-  }
-  const compiled = compileProgram(
-    { name: script.id, source: program.source, statements: program.statements },
-    { declarations: { properties: [], methods: [] }, parameters: new Map() },
-  );
-  const allowedSet = new Set(WORKBENCH_LOCAL_MANIFEST.capabilities);
-  const required = compiled.typedProgram
-    ? requiredProgramCapabilities(compiled.typedProgram)
-        .map((entry) => entry.capability)
-        .filter((cap) => allowedSet.has(cap))
-    : [];
-  const capabilities = Object.freeze([...new Set(required)]);
-  return Object.freeze({
-    ...WORKBENCH_LOCAL_MANIFEST,
-    capabilities,
-  });
-}
-
-/**
- * Synchronize workbench-owned local scripts into `scriptRegistry` under the
- * `workbench-local` owner namespace so they can be executed from both the
- * workbench and the runnable Scripts panel.
- */
-export function syncWorkbenchScriptsToRegistry(scripts: readonly LibraryScript[]): void {
-  const nextIds = new Set<string>();
-  for (const script of scripts) {
-    if (!script.id.trim()) {
-      continue;
-    }
-    nextIds.add(script.id);
-    const fingerprint = localRegistrationFingerprint(script);
-    const existing = registeredLocalScripts.get(script.id);
-    if (existing && existing.fingerprint === fingerprint) {
-      continue;
-    }
-
-    const compiled = compileWorkbenchDraftProgram(script.steps);
-    if (!compiled.ok) {
-      // Keep any previous valid registration alive while a draft is mid-edit;
-      // clicking Run will still surface the compile refusal explicitly.
-      continue;
-    }
-
-    if (existing) {
-      existing.controller.abort();
-      existing.dispose();
-      registeredLocalScripts.delete(script.id);
-    }
-
-    const controller = new AbortController();
-    const manifest = manifestForWorkbenchScript(script, compiled.program);
-    try {
-      const dispose = scriptRegistry.register(
-        WORKBENCH_LOCAL_OWNER,
-        manifest,
-        {
-          id: script.id,
-          label: script.name,
-          ...(script.description ? { description: script.description } : {}),
-          ...(script.origin ? { origin: script.origin } : {}),
-          program: compiled.program,
-        },
-        controller.signal,
-        WORKBENCH_LOCAL_MANIFEST.translations,
-        () => redux,
-      );
-      registeredLocalScripts.set(script.id, { fingerprint, dispose, controller });
-    } catch {
-      controller.abort();
-    }
-  }
-
-  for (const [id, entry] of [...registeredLocalScripts.entries()]) {
-    if (nextIds.has(id)) {
-      continue;
-    }
-    entry.controller.abort();
-    entry.dispose();
-    registeredLocalScripts.delete(id);
-  }
-}
-
-/**
- * Look up any unsaved/edited workbench draft `ScriptProgram` for a registered
- * script so running it executes the current draft via `programOverride`.
- */
-export function resolveDraftProgramOverride(
-  script: Pick<ExtensionScriptSnapshot, "id" | "owner" | "scriptId">,
-  library: ScriptLibraryState = readScriptLibrary(),
-): { readonly hasDraft: boolean; readonly program?: ScriptProgram; readonly error?: string } {
-  const prefix = `${script.owner}:`;
-  const shortId = script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.scriptId;
-  if (script.owner === WORKBENCH_LOCAL_OWNER) {
-    const local = library.scripts.find(
-      (entry) => entry.id === shortId || entry.id === script.scriptId,
-    );
-    if (!local) {
-      return { hasDraft: false };
-    }
-    const compiled = compileWorkbenchDraftProgram(local.steps);
-    return compiled.ok
-      ? { hasDraft: true, program: compiled.program }
-      : { hasDraft: true, error: compiled.reason };
-  }
-  const key = scriptSelectionKey({ owner: script.owner, scriptId: script.scriptId });
-  const shortKey = scriptSelectionKey({ owner: script.owner, scriptId: shortId });
-  const draftSteps = library.drafts[key] ?? library.drafts[shortKey];
-  if (!draftSteps) {
-    return { hasDraft: false };
-  }
-  const compiled = compileWorkbenchDraftProgram(draftSteps);
-  return compiled.ok
-    ? { hasDraft: true, program: compiled.program }
-    : { hasDraft: true, error: compiled.reason };
-}
-
-/**
- * Run a registered script (extension or `workbench-local`), passing any active
- * workbench draft steps via `scriptRegistry.run(..., { programOverride })`.
- */
-export async function runRegisteredScriptWithWorkbenchDraft(
-  script: Pick<ExtensionScriptSnapshot, "id" | "owner" | "scriptId">,
-  values?: Readonly<Record<string, unknown>>,
-  options: {
-    readonly draftSteps?: readonly ExtensionScriptStep[];
-    readonly interactive?: boolean;
-    readonly library?: ScriptLibraryState;
-  } = {},
-): Promise<ExtensionScriptResult> {
-  if (options.draftSteps !== undefined) {
-    const compiled = compileWorkbenchDraftProgram(options.draftSteps);
-    if (!compiled.ok) {
-      return { ok: false, reason: compiled.reason };
-    }
-    return scriptRegistry.run(script.id, values, {
-      interactive: options.interactive,
-      programOverride: compiled.program,
-    });
-  }
-  const resolved = resolveDraftProgramOverride(script, options.library);
-  if (resolved.hasDraft) {
-    if (resolved.error || !resolved.program) {
-      return { ok: false, reason: resolved.error ?? "Draft script could not be compiled" };
-    }
-    return scriptRegistry.run(script.id, values, {
-      interactive: options.interactive,
-      programOverride: resolved.program,
-    });
-  }
-  return scriptRegistry.run(script.id, values, { interactive: options.interactive });
-}
-
-/** Run a workbench-owned local script by id, compiling its current steps as `programOverride`. */
-export async function runWorkbenchLocalScript(
-  script: LibraryScript,
-  values?: Readonly<Record<string, unknown>>,
-  options: { readonly interactive?: boolean } = {},
-): Promise<ExtensionScriptResult> {
-  const compiled = compileWorkbenchDraftProgram(script.steps);
-  if (!compiled.ok) {
-    return { ok: false, reason: compiled.reason };
-  }
-  const key = workbenchLocalScriptKey(script.id);
-  if (!scriptRegistry.list().some((entry) => entry.id === key)) {
-    syncWorkbenchScriptsToRegistry([
-      script,
-      ...(currentState?.scripts ?? []).filter((s) => s.id !== script.id),
-    ]);
-  }
-  return scriptRegistry.run(key, values, {
-    interactive: options.interactive,
-    programOverride: compiled.program,
-  });
-}
-
-/** Read the current workbench library snapshot, synchronizing local scripts into `scriptRegistry`. */
+/** Read the current workbench library snapshot (stable reference for `useSyncExternalStore`). */
 export function readScriptLibrary(): ScriptLibraryState {
   if (!currentState) {
     currentState = readLocalStorageShell();
-    syncWorkbenchScriptsToRegistry(currentState.scripts);
   }
   return currentState;
 }
@@ -328,13 +134,37 @@ export function getScriptLibraryStorageStatus(): WorkbenchStorageStatus {
  */
 export function writeScriptLibrary(library: ScriptLibraryState): boolean {
   const previous = currentState ?? readLocalStorageShell();
+  const normalizedTriggers = normalizeStoredTriggers(library.triggers);
+  const normalizedScripts = library.scripts.map((script) => {
+    const effectiveTriggers = effectiveLocalScriptTriggers(script, normalizedTriggers);
+    const parameters = normalizeStoredParameterSchema(script.parameters);
+    const { parameters: _oldParams, triggers: _oldTriggers, ...rest } = script;
+    return {
+      ...rest,
+      ...(parameters ? { parameters } : {}),
+      ...(effectiveTriggers.length > 0 ? { triggers: effectiveTriggers } : {}),
+    };
+  });
+  const normalizedLibrary: ScriptLibraryState = {
+    folders: library.folders ?? [],
+    scripts: normalizedScripts,
+    drafts: library.drafts ?? {},
+    metadata: library.metadata ?? {},
+    shortcuts: library.shortcuts ?? {},
+    triggers: normalizedTriggers,
+  };
+
   const previousById = new Map(previous.scripts.map((item) => [item.id, item] as const));
-  const nextById = new Map(library.scripts.map((item) => [item.id, item] as const));
+  const nextById = new Map(normalizedLibrary.scripts.map((item) => [item.id, item] as const));
   const mutatedIds: string[] = [];
 
-  for (const script of library.scripts) {
+  for (const script of normalizedLibrary.scripts) {
     const prior = previousById.get(script.id);
-    if (!prior || scriptPersistedFingerprint(prior) !== scriptPersistedFingerprint(script)) {
+    if (
+      !prior ||
+      scriptPersistedFingerprint(prior, previous.triggers) !==
+        scriptPersistedFingerprint(script, normalizedLibrary.triggers)
+    ) {
       scriptEditGenerations.set(script.id, (scriptEditGenerations.get(script.id) ?? 0) + 1);
       pendingScriptIds.add(script.id);
       mutatedIds.push(script.id);
@@ -348,18 +178,27 @@ export function writeScriptLibrary(library: ScriptLibraryState): boolean {
     }
   }
 
-  currentState = library;
-  syncWorkbenchScriptsToRegistry(library.scripts);
-  const mirrorOk = writeLocalStorageShell(library);
+  currentState = normalizedLibrary;
+  const mirrorOk = writeLocalStorageShell(normalizedLibrary);
   notifyState();
 
   if (mutatedIds.length > 0) {
     const capturedGenerations = new Map(scriptEditGenerations);
     const previousScripts = previous.scripts;
-    const nextScripts = library.scripts;
+    const previousTriggers = previous.triggers;
+    const nextScripts = normalizedLibrary.scripts;
+    const nextTriggers = normalizedLibrary.triggers;
     writeQueue = writeQueue
       .catch(() => undefined)
-      .then(() => syncScriptMutationsToStorage(previousScripts, nextScripts, capturedGenerations));
+      .then(() =>
+        syncScriptMutationsToStorage(
+          previousScripts,
+          previousTriggers,
+          nextScripts,
+          nextTriggers,
+          capturedGenerations,
+        ),
+      );
   }
   return mirrorOk || storageStatus.durable;
 }
@@ -372,7 +211,9 @@ export async function flushWorkbenchScriptWritesForTests(): Promise<void> {
 /** Diff local script changes and persist creations, updates, and deletions serially. */
 async function syncScriptMutationsToStorage(
   previous: readonly LibraryScript[],
+  previousTriggers: ScriptLibraryState["triggers"],
   next: readonly LibraryScript[],
+  nextTriggers: ScriptLibraryState["triggers"],
   capturedGenerations: ReadonlyMap<string, number>,
 ): Promise<void> {
   const storage = ensureStorage();
@@ -384,7 +225,11 @@ async function syncScriptMutationsToStorage(
   try {
     for (const script of next) {
       const prior = previousById.get(script.id);
-      if (prior && scriptPersistedFingerprint(prior) === scriptPersistedFingerprint(script)) {
+      if (
+        prior &&
+        scriptPersistedFingerprint(prior, previousTriggers) ===
+          scriptPersistedFingerprint(script, nextTriggers)
+      ) {
         continue;
       }
       const expectedGen = capturedGenerations.get(script.id);
@@ -394,6 +239,7 @@ async function syncScriptMutationsToStorage(
       }
       const knownVersion = persistedVersions.get(script.id) ?? prior?.version ?? script.version;
       const scope = script.scope ?? "global";
+      const triggers = effectiveLocalScriptTriggers(script, nextTriggers);
       const saved = await storage.save({
         id: script.id,
         name: script.name,
@@ -403,7 +249,7 @@ async function syncScriptMutationsToStorage(
         folder: script.folder,
         steps: script.steps,
         parameters: script.parameters ?? [],
-        triggers: script.triggers ?? [],
+        triggers,
         origin: script.origin ?? "user",
         ...(knownVersion !== undefined ? { expectedVersion: knownVersion } : {}),
       });
@@ -433,9 +279,16 @@ async function syncScriptMutationsToStorage(
 
     storageStatus = storage.status();
     if (changedVersions && currentState) {
+      const scripts = currentState.scripts.map((item) => updatedRecords.get(item.id) ?? item);
+      const triggers = mergeTriggersMapWithScripts(
+        currentState.triggers,
+        scripts,
+        pendingScriptIds,
+      );
       const merged: ScriptLibraryState = {
         ...currentState,
-        scripts: currentState.scripts.map((item) => updatedRecords.get(item.id) ?? item),
+        scripts,
+        triggers,
       };
       currentState = merged;
       writeLocalStorageShell(merged);
@@ -505,13 +358,14 @@ export async function refreshWorkbenchScriptsFromStorage(filter?: {
     }
     const base = currentState ?? readLocalStorageShell();
     const scripts = mergeStorageScriptsWithLocal(base.scripts, records);
+    const triggers = mergeTriggersMapWithScripts(base.triggers, scripts, pendingScriptIds);
     const next: ScriptLibraryState = {
       ...base,
       scripts,
+      triggers,
     };
     currentState = next;
     storageStatus = storage.status();
-    syncWorkbenchScriptsToRegistry(scripts);
     writeLocalStorageShell(next);
     notifyState();
     return next;
@@ -578,6 +432,7 @@ export async function hydrateWorkbenchScriptLibrary(
   const migration = await migrateLegacyLocalStorageScripts(storage, {
     localStorage: options.localStorage,
   });
+  await writeQueue.catch(() => undefined);
 
   const effectiveProjectId = resolvedProjectId(options.projectId);
   const myEpoch = ++refreshEpoch;
@@ -589,6 +444,11 @@ export async function hydrateWorkbenchScriptLibrary(
       return { state: readScriptLibrary(), migration, status: storageStatus };
     }
     const scripts = mergeStorageScriptsWithLocal(currentState.scripts, records);
+    const baseTriggers =
+      currentState.triggers && Object.keys(currentState.triggers).length > 0
+        ? currentState.triggers
+        : shell.triggers;
+    const triggers = mergeTriggersMapWithScripts(baseTriggers, scripts, pendingScriptIds);
     const next: ScriptLibraryState = {
       ...currentState,
       folders: currentState.folders.length > 0 ? currentState.folders : shell.folders,
@@ -597,11 +457,15 @@ export async function hydrateWorkbenchScriptLibrary(
         currentState.metadata && Object.keys(currentState.metadata).length > 0
           ? currentState.metadata
           : shell.metadata,
+      shortcuts:
+        currentState.shortcuts && Object.keys(currentState.shortcuts).length > 0
+          ? currentState.shortcuts
+          : shell.shortcuts,
       scripts,
+      triggers,
     };
     currentState = next;
     storageStatus = storage.status();
-    syncWorkbenchScriptsToRegistry(scripts);
     writeLocalStorageShell(next, options.localStorage);
     notifyState();
     return { state: next, migration, status: storageStatus };
@@ -610,7 +474,6 @@ export async function hydrateWorkbenchScriptLibrary(
       ...storage.status(),
       lastError: error instanceof Error ? error.message : String(error),
     });
-    syncWorkbenchScriptsToRegistry(currentState.scripts);
     notifyState();
     return { state: currentState, migration, status: storageStatus };
   }
@@ -618,7 +481,7 @@ export async function hydrateWorkbenchScriptLibrary(
 
 /**
  * Persist one newly created workbench script directly (used by macro-to-script
- * conversion and programmatic callers), syncing it into `scriptRegistry`.
+ * conversion and programmatic callers), keeping durable storage and triggers aligned.
  */
 export async function saveNewWorkbenchScript(input: {
   readonly id?: string;
@@ -628,8 +491,8 @@ export async function saveNewWorkbenchScript(input: {
   readonly scope?: WorkbenchScriptScope;
   readonly projectId?: string;
   readonly steps: readonly ExtensionScriptStep[];
-  readonly parameters?: unknown;
-  readonly triggers?: readonly unknown[];
+  readonly parameters?: ExtensionParameterSchema | unknown;
+  readonly triggers?: readonly ScriptTriggerDefinition[] | readonly unknown[];
   readonly origin?: WorkbenchScriptOrigin;
 }): Promise<LibraryScript> {
   const runSave = async (): Promise<LibraryScript> => {
@@ -640,6 +503,8 @@ export async function saveNewWorkbenchScript(input: {
         ? globalThis.crypto.randomUUID()
         : `script-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
     const expectedVersion = persistedVersions.get(id);
+    const normalizedParams = normalizeStoredParameterSchema(input.parameters);
+    const normalizedTriggers = normalizeScriptTriggers(input.triggers);
     const saved = await storage.save({
       id,
       name: input.name.trim() || "Recorded Macro Script",
@@ -648,8 +513,8 @@ export async function saveNewWorkbenchScript(input: {
       projectId: input.projectId ?? "",
       folder: input.folder ?? "",
       steps: input.steps,
-      parameters: input.parameters ?? [],
-      triggers: input.triggers ?? [],
+      parameters: normalizedParams ?? [],
+      triggers: normalizedTriggers,
       origin: input.origin ?? "user",
       ...(expectedVersion !== undefined ? { expectedVersion } : {}),
     });
@@ -658,15 +523,17 @@ export async function saveNewWorkbenchScript(input: {
     const script = libraryScriptFromRecord(saved.script);
     const base = readScriptLibrary();
     const exists = base.scripts.some((entry) => entry.id === script.id);
+    const scripts = exists
+      ? base.scripts.map((entry) => (entry.id === script.id ? script : entry))
+      : [script, ...base.scripts];
+    const triggers = mergeTriggersMapWithScripts(base.triggers, scripts, pendingScriptIds);
     const next: ScriptLibraryState = {
       ...base,
-      scripts: exists
-        ? base.scripts.map((entry) => (entry.id === script.id ? script : entry))
-        : [script, ...base.scripts],
+      scripts,
+      triggers,
     };
     currentState = next;
     storageStatus = storage.status();
-    syncWorkbenchScriptsToRegistry(next.scripts);
     writeLocalStorageShell(next);
     notifyState();
     return script;
@@ -679,36 +546,10 @@ export async function saveNewWorkbenchScript(input: {
   return task;
 }
 
-/** Request the mounted Script Studio panel to select and open a specific local script id. */
-export function requestOpenWorkbenchScript(scriptId: string): void {
-  pendingOpenScriptId = scriptId;
-  for (const listener of [...openScriptListeners]) {
-    listener(scriptId);
-  }
-}
-
-/** Subscribe to external "open local script" navigation requests. */
-export function subscribeOpenWorkbenchScript(listener: (scriptId: string) => void): () => void {
-  openScriptListeners.add(listener);
-  if (pendingOpenScriptId) {
-    const id = pendingOpenScriptId;
-    pendingOpenScriptId = null;
-    listener(id);
-  }
-  return () => openScriptListeners.delete(listener);
-}
-
-/** Consume any pending script id queued before the workbench mounted. */
-export function consumePendingOpenWorkbenchScript(): string | null {
-  const id = pendingOpenScriptId;
-  pendingOpenScriptId = null;
-  return id;
-}
-
 /**
  * Install the bridge receiving converted declarative scripts from the Macro
- * Recorder, persisting them into the workbench library and optionally opening
- * the workbench pane on the newly created script.
+ * Recorder, persisting them into durable storage and routing workbench opens
+ * through the single `scriptWorkbenchNavigation` channel (preserving leave guards).
  */
 export function installMacroWorkbenchBridge(
   onOpenWorkbench?: (scriptId: string) => void,
@@ -721,7 +562,7 @@ export function installMacroWorkbenchBridge(
         steps: input.steps,
       });
       if (input.openWorkbench !== false) {
-        requestOpenWorkbenchScript(saved.id);
+        openScriptInWorkbench({ owner: WORKBENCH_LOCAL_OWNER, scriptId: saved.id });
         onOpenWorkbench?.(saved.id);
       }
       return { ok: true, scriptId: saved.id };
@@ -734,13 +575,8 @@ export function installMacroWorkbenchBridge(
   });
 }
 
-/** Reset module-level workbench library caches and registry bindings (used by tests). */
+/** Reset module-level workbench library caches (used by tests). */
 export function resetScriptLibraryForTests(): void {
-  for (const entry of registeredLocalScripts.values()) {
-    entry.controller.abort();
-    entry.dispose();
-  }
-  registeredLocalScripts.clear();
   bridgeChangeDispose?.();
   bridgeChangeDispose = null;
   currentState = null;
@@ -751,10 +587,8 @@ export function resetScriptLibraryForTests(): void {
   persistedVersions.clear();
   scriptEditGenerations.clear();
   pendingScriptIds.clear();
-  pendingOpenScriptId = null;
   storageStatus = Object.freeze({ mode: "memory", durable: true });
   stateListeners.clear();
-  openScriptListeners.clear();
 }
 
 /** Type guard helper checking whether an unknown object looks like a `LibraryScript`. */

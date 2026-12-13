@@ -145,4 +145,6 @@ export default {
   "shortcuts.editor.clipboardJumpStart": "Jump to the clipboard start",
   "shortcuts.editor.clipboardJumpEnd": "Jump to the clipboard end",
   "shortcuts.editor.clearClipboard": "Clear the clipboard",
+  "shortcuts.workspace.quickRunActiveScript": "Quick-run active script",
+  "shortcuts.bindShortcut": "Bind shortcut",
 } as const;
