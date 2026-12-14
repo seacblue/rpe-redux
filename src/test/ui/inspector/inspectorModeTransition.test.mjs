@@ -1,6 +1,6 @@
 /** Inspector workspace modes morph the mounted page; no copy is handed over. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const root = new URL("../../../", import.meta.url);
@@ -24,10 +24,6 @@ const modeActionsSource = read(
   "frontend/screens/editor/workspace/container/workspaceModeActions.ts",
 );
 const inspectorShellSource = read("frontend/screens/editor/inspector/inspectorShell.ts");
-const iconSourcesSource = readFileSync(
-  new URL("../../../../scripts/iconSources.mjs", import.meta.url),
-  "utf8",
-);
 
 test("rail and toolbar pane routes leave an expanded mode before opening", () => {
   assert.match(
@@ -338,14 +334,15 @@ test("an asset page without assets composes one column", () => {
 test("the icon controls keep their own grow and collapse glyphs", () => {
   assert.match(catalogSource, /inspectorExpand: "icons\/inspector_expand\.png",/u);
   assert.match(catalogSource, /inspectorCollapse: "icons\/inspector_collapse\.png",/u);
-  assert.match(
-    iconSourcesSource,
-    /"icons\/inspector_expand\.png": \{ collection: "lucide", name: "panel-columns" \}/u,
-  );
-  assert.match(
-    iconSourcesSource,
-    /"icons\/inspector_collapse\.png": \{ collection: "lucide", name: "panel-collapse-right" \}/u,
-  );
+  // Every glyph is shipped as PNG artwork in both theme packages.
+  for (const theme of ["dark", "light"]) {
+    for (const file of ["inspector_expand.png", "inspector_collapse.png"]) {
+      assert.ok(
+        existsSync(new URL(`assets/themes/${theme}/icons/${file}`, root)),
+        `${theme} ships ${file}`,
+      );
+    }
+  }
 });
 
 test("the retired copy handoff leaves no tokens behind", () => {

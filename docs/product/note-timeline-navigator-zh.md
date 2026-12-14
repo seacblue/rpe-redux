@@ -3,7 +3,7 @@
 - 状态：实现稿
 - 范围：note timeline 的横向 X 坐标视口，不改变谱面数据
 - 相关原型：[note-timeline-navigator.html](../prototypes/note-timeline-navigator.html)
-- 相关示意图：[主方案](./note-timeline-navigator.svg)、[状态图](./note-timeline-navigator-states.svg)
+- 相关示意图：[主方案](./note-timeline-navigator.png)、[状态图](./note-timeline-navigator-states.png)
 
 ## 1. 结论
 
