@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The chart-loading overlay: progress and stage text, or the error that stopped
  * the load. It subscribes to the core loading snapshot; the document lifecycle
  * decides when a load starts and ends.
@@ -7,12 +7,21 @@
  * disk, so Resource Timing bytes would describe the same machine reading its own
  * files. Network transfer belongs to the startup splash, not to this surface.
  */
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { loadingProgress } from "../../../../../../core/global/document/loading.ts";
 import { Button } from "../../../../../../design/components/button/Button.tsx";
 import { Modal } from "../../../../../../design/components/modal/Modal.tsx";
 import { Progress } from "../../../../../../design/components/progress/Progress.tsx";
 import { useTranslation } from "../../../../../../i18n/react.ts";
+import {
+  editorEntranceSettled,
+  subscribeToEditorEntrance,
+} from "../../../../../app/editorEntrance.ts";
+
+/** Shortest time a completed load stays up, so the bar is seen landing. */
+const COMPLETION_FLOOR_MS = 220;
+/** Longest the card waits for the workspace to finish taking the screen. */
+const COMPLETION_CAP_MS = 1_500;
 
 /**
  * The chart-loading modal.
@@ -23,22 +32,42 @@ import { useTranslation } from "../../../../../../i18n/react.ts";
 export function ChartLoading() {
   const { t } = useTranslation();
   const state = useSyncExternalStore(loadingProgress.subscribe, loadingProgress.getSnapshot);
+  const settled = useSyncExternalStore(subscribeToEditorEntrance, editorEntranceSettled);
   const shown = state;
-  // A completed load stays on screen briefly, so the bar is seen landing.
   const id = state?.id;
   const status = state?.status;
+  /** When this load reported complete; the card's floor and cap run from here. */
+  const completed = useRef<{ id: number; at: number } | null>(null);
   useEffect(() => {
-    if (status !== "complete" || id === undefined) {
+    if (status === "complete" && id !== undefined) {
+      if (completed.current?.id !== id) {
+        completed.current = { id, at: performance.now() };
+      }
       return;
     }
-    const timer = setTimeout(() => {
+    completed.current = null;
+  }, [id, status]);
+  useEffect(() => {
+    if (status !== "complete" || id === undefined) {
+      return undefined;
+    }
+    const start = completed.current;
+    if (!start || start.id !== id) {
+      return undefined;
+    }
+    const dismiss = () => {
       const current = loadingProgress.getSnapshot();
       if (current?.id === id && current.status === "complete") {
         loadingProgress.dismiss();
       }
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [id, status]);
+    };
+    // The card leaves once the workspace entrance has finished and the bar has
+    // been seen landing; the cap covers a theme whose entrance never reports.
+    const elapsed = performance.now() - start.at;
+    const remaining = settled ? COMPLETION_FLOOR_MS - elapsed : COMPLETION_CAP_MS - elapsed;
+    const timer = window.setTimeout(dismiss, Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [id, status, settled]);
   const failed = shown?.status === "error";
   return (
     <Modal

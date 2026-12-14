@@ -56,6 +56,13 @@
   transition:
     transform var(--design-dur-overlay) var(--design-ease-settle),
     width var(--design-dur-tint) var(--design-ease-move);
+
+  // The first placement is the fill arriving with its option, not a move: it
+  // paints at full size, so opening a pane never shows the selection growing
+  // into place.
+  &[data-instant="true"] {
+    transition: none;
+  }
 }
 
 .redux-segmented-option {

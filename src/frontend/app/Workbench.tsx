@@ -13,6 +13,8 @@ import { useActiveWorkspaceModeId } from "../screens/editor/workspace/container/
 import { Splitter } from "../../design/components/splitter/Splitter.tsx";
 import { useTranslation } from "../../i18n/react.ts";
 import { useLayoutRegion, useViewportSize } from "./layout/useLayoutProportions.ts";
+import { useEffect, useRef } from "react";
+import { setEditorEntranceSettled } from "./editorEntrance.ts";
 
 /**
  * Composes the middle window seam. The `atHome` input hides the assembled
@@ -27,6 +29,39 @@ export function Workbench({ atHome }: { atHome: boolean }) {
   const sidebarSeam = useLayoutRegion("sidebar", viewport);
   const WorkspaceSurface = surface.workspace;
   const InspectorSurface = surface.inspector;
+  const workspace = useRef<HTMLDivElement>(null);
+  const inspector = useRef<HTMLDivElement>(null);
+
+  // Revealing the frame starts the theme entrance from a transparent first
+  // frame. The loading card waits for this signal, so it has to report the end
+  // of that entrance rather than the reveal itself.
+  useEffect(() => {
+    if (atHome) {
+      setEditorEntranceSettled(false);
+      return undefined;
+    }
+    const nodes = [workspace.current, inspector.current].filter((node) => node !== null);
+    const running = nodes.flatMap((node) => node.getAnimations());
+    if (!running.length) {
+      setEditorEntranceSettled(true);
+      return undefined;
+    }
+    let cancelled = false;
+    const finish = () => {
+      if (!cancelled) {
+        setEditorEntranceSettled(true);
+      }
+    };
+    for (const animation of running) {
+      void animation.finished.then(finish, finish);
+    }
+    // A paused or replaced animation must not strand the loading card.
+    const timer = window.setTimeout(finish, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [atHome]);
 
   return (
     <div
@@ -37,13 +72,14 @@ export function Workbench({ atHome }: { atHome: boolean }) {
       <div className="workbench-body">
         <div
           className="workbench-workspace"
+          ref={workspace}
           aria-hidden={workspaceMode ? true : undefined}
           inert={workspaceMode ? true : undefined}
         >
           <WorkspaceSurface />
         </div>
         {InspectorSurface && (
-          <div className="workbench-inspector">
+          <div className="workbench-inspector" ref={inspector}>
             <InspectorSurface />
           </div>
         )}
