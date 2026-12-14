@@ -46,6 +46,7 @@ import { type InsertionTarget } from "./scriptEditorModel.ts";
 
 import type {
   BindingInfo,
+  DropAnchor,
   ExpressionPath,
   FieldObject,
   StepPath,
@@ -89,6 +90,9 @@ export function applyExpressionOperation(
   if (operation === "constant:chart") {
     return { kind: "chart" };
   }
+  if (operation === "constant:trigger") {
+    return { kind: "trigger" };
+  }
   if (operation === "property") {
     const currentReceiver =
       mode === "target" && isRecord(value) && value.kind === "member"
@@ -120,6 +124,13 @@ export function applyExpressionOperation(
         kind: "member",
         receiver,
         name: object,
+      };
+    }
+    if (isRecord(receiver) && receiver.kind === "trigger") {
+      return {
+        kind: "member",
+        receiver,
+        name: "number",
       };
     }
     const field =
@@ -335,8 +346,12 @@ export function updateStepExpressionAtPath(
       if (!entry) {
         return step;
       }
+      const fieldRest = rest[0] === "value" ? rest.slice(1) : rest;
       const fields = [...step.fields];
-      fields[index] = { ...entry, value: updateExpressionValueAtPath(entry.value, rest, update) };
+      fields[index] = {
+        ...entry,
+        value: updateExpressionValueAtPath(entry.value, fieldRest, update),
+      };
       return { ...step, fields };
     }
     if (step.op === "update" && root === "id") {
@@ -345,6 +360,14 @@ export function updateStepExpressionAtPath(
   }
   if (step.op === "delete" && root === "id") {
     return { ...step, id: updateField(step.id) };
+  }
+  if (step.op === "if" && root === "when") {
+    return { ...step, when: updateField(step.when ?? false) };
+  }
+  if (step.op === "repeat" && root === "count") {
+    const currentCount =
+      typeof step.count === "number" ? step.count : (step.count as StepAssignmentValue);
+    return { ...step, count: updateField(currentCount) as typeof step.count };
   }
   if (step.op === "for") {
     if (root === "from") {
@@ -367,14 +390,13 @@ export function updateStepExpressionAtPath(
 }
 
 export const noteFields = [...ASSIGNABLE_STEP_FIELDS.notes];
-export const eventFields = [...ASSIGNABLE_STEP_FIELDS.events].filter(
-  (field) => field !== "start" && field !== "end",
-);
+export const eventFields = [...ASSIGNABLE_STEP_FIELDS.events];
 export const lineFields = [
   "Name",
   "Group",
   "Texture",
   "bpmfactor",
+  "parentId",
   "father",
   "rotateWithFather",
   "isCover",
@@ -382,11 +404,6 @@ export const lineFields = [
   "anchor",
   "isGif",
   "attachUI",
-  "alphaControl",
-  "posControl",
-  "sizeControl",
-  "skewControl",
-  "yControl",
 ] as const;
 export const metadataFields = [
   "name",
@@ -396,7 +413,10 @@ export const metadataFields = [
   "level",
   "song",
   "background",
+  "id",
+  "ReduxVersion",
   "offset",
+  "RPEVersion",
 ] as const;
 export const noteTypeOrder: readonly NoteType[] = [1, 4, 3, 2];
 
@@ -488,6 +508,12 @@ export function initialExpressionPath(step: ExtensionScriptStep): ExpressionPath
   if (step.op === "delete") {
     return ["id"];
   }
+  if (step.op === "if") {
+    return step.when !== undefined ? ["when"] : null;
+  }
+  if (step.op === "repeat") {
+    return ["count"];
+  }
   if (step.op === "for") {
     return ["from"];
   }
@@ -519,7 +545,11 @@ export function assignmentVariable(step: AssignStep): Variable {
     if (receiver.object === "notes") {
       return "note";
     }
-    if (receiver.kind === "identifier" || receiver.kind === "variable") {
+    if (
+      receiver.kind === "identifier" ||
+      receiver.kind === "variable" ||
+      receiver.kind === "binding"
+    ) {
       const binding = String(receiver.name ?? "");
       if (binding === "line") {
         return "line";
@@ -593,58 +623,88 @@ export function assignmentReceiver(step: AssignStep, object: FieldObject): StepA
   };
 }
 
-/** Return the receiver choices that can be represented by the compact target selector. */
+/** Return every scope-available writable receiver choice for the compact target selector. */
 export function assignmentTargetSources(
   step: AssignStep,
   bindings: readonly BindingInfo[],
 ): readonly AssignmentTargetSource[] {
   const receiver = assignmentTarget(step).receiver;
   const object = assignmentFieldObject(step);
-  if (isRecord(receiver) && (receiver.kind === "identifier" || receiver.kind === "variable")) {
-    const currentReceiver =
-      receiver.kind === "variable"
-        ? { kind: "variable" as const, name: String(receiver.name ?? "") }
-        : { kind: "identifier" as const, name: String(receiver.name ?? "") };
-    const receiverObject =
-      bindings.find((binding) => binding.name === currentReceiver.name)?.object ??
-      (object === "metadata" ? "notes" : object);
-    const sources: AssignmentTargetSource[] = Array.from(
-      new Map(
-        bindings.map((binding) => [
-          `binding:${binding.name}:${binding.object}`,
-          {
-            key: `binding:${binding.name}:${binding.object}`,
-            object: binding.object,
-            receiver: { kind: "identifier" as const, name: binding.name },
-          },
-        ]),
-      ).values(),
-    );
-    if (
-      !sources.some((source) => source.key === `binding:${currentReceiver.name}:${receiverObject}`)
-    ) {
-      sources.unshift({
-        key: `binding:${currentReceiver.name}:${receiverObject}`,
-        object: receiverObject,
-        receiver: currentReceiver,
-      });
+  if (object === "metadata" && isRecord(receiver) && receiver.kind === "metadata") {
+    return [{ key: "metadata", object: "metadata", receiver }];
+  }
+  const byKey = new Map<string, AssignmentTargetSource>();
+  const addSource = (source: AssignmentTargetSource): void => {
+    if (!byKey.has(source.key)) {
+      byKey.set(source.key, source);
     }
-    return sources;
+  };
+  for (const binding of bindings) {
+    addSource({
+      key: `binding:${binding.name}:${binding.object}`,
+      object: binding.object,
+      receiver: { kind: "identifier" as const, name: binding.name },
+    });
   }
   if (
+    isRecord(receiver) &&
+    (receiver.kind === "identifier" || receiver.kind === "variable" || receiver.kind === "binding")
+  ) {
+    const name = String(receiver.name ?? "");
+    const receiverObject =
+      bindings.find((binding) => binding.name === name)?.object ??
+      (receiver.object === "lines" || receiver.object === "notes" || receiver.object === "events"
+        ? receiver.object
+        : object === "metadata"
+          ? "notes"
+          : object);
+    const key = `binding:${name}:${receiverObject}`;
+    if (!byKey.has(key)) {
+      const preserved =
+        receiver.kind === "variable"
+          ? { kind: "variable" as const, name }
+          : receiver.kind === "binding"
+            ? { kind: "binding" as const, name, object: receiverObject }
+            : { kind: "identifier" as const, name };
+      byKey.set(key, { key, object: receiverObject, receiver: preserved });
+    }
+  }
+  const collectionFamilies = ["lines", "notes", "events"] as const;
+  for (const candidate of collectionFamilies) {
+    addSource({
+      key: `selection:${candidate}`,
+      object: candidate,
+      receiver: {
+        kind: "member",
+        receiver: { kind: "selection" },
+        name: candidate,
+      },
+    });
+  }
+  for (const candidate of collectionFamilies) {
+    addSource({
+      key: `chart:${candidate}`,
+      object: candidate,
+      receiver: {
+        kind: "member",
+        receiver: { kind: "chart" },
+        name: candidate,
+      },
+    });
+  }
+  const isKnownCollection =
     isRecord(receiver) &&
     receiver.kind === "member" &&
     isRecord(receiver.receiver) &&
     (receiver.receiver.kind === "selection" || receiver.receiver.kind === "chart") &&
-    (receiver.name === "lines" || receiver.name === "notes" || receiver.name === "events")
-  ) {
-    return (["lines", "notes", "events"] as const).map((candidate) => ({
-      key: candidate,
-      object: candidate,
-      receiver: { ...receiver, name: candidate },
-    }));
+    (receiver.name === "lines" || receiver.name === "notes" || receiver.name === "events");
+  const isKnownBinding =
+    isRecord(receiver) &&
+    (receiver.kind === "identifier" || receiver.kind === "variable" || receiver.kind === "binding");
+  if (!isKnownCollection && !isKnownBinding) {
+    return [{ key: object, object, receiver }, ...byKey.values()];
   }
-  return [{ key: object, object, receiver }];
+  return [...byKey.values()];
 }
 
 /** Return built-in and registered writable fields for one assignment object family. */
@@ -939,6 +999,139 @@ export function listAtPath(
   return childBranch ? listAtPath(stepCollection(current, childBranch) ?? [], tail, branch) : [];
 }
 
+/** Return true when `candidate` is `prefix` or a strict descendant path inside `prefix`. */
+function isSameOrDescendantPath(candidate: StepPath, prefix: StepPath): boolean {
+  if (candidate.length < prefix.length) {
+    return false;
+  }
+  return prefix.every(
+    (part, index) =>
+      candidate[index]?.branch === part.branch && candidate[index]?.index === part.index,
+  );
+}
+
+/** Return true when `targetStepId` is `step` itself or any nested descendant inside `step`. */
+function containsStepId(
+  step: ExtensionScriptStep,
+  targetStepId: string,
+  idForStep: (candidate: ExtensionScriptStep) => string,
+): boolean {
+  if (idForStep(step) === targetStepId) {
+    return true;
+  }
+  for (const childBranch of ["then", "else", "steps"] as const) {
+    const children = stepCollection(step, childBranch);
+    if (children?.some((child) => containsStepId(child, targetStepId, idForStep))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Move one or more steps (including cross-list multi-selections) against the
+ * original pre-drag step tree using stable step-ID anchors, avoiding index
+ * drift from live drag previews.
+ */
+export function moveStepsByIds(
+  baseSteps: readonly ExtensionScriptStep[],
+  draggedIds: ReadonlySet<string>,
+  anchor: DropAnchor,
+  idForStep: (step: ExtensionScriptStep) => string,
+): readonly ExtensionScriptStep[] {
+  if (draggedIds.size === 0) {
+    return baseSteps;
+  }
+  const extracted: ExtensionScriptStep[] = [];
+  const clonedIds = new WeakMap<ExtensionScriptStep, string>();
+  const resolvedId = (step: ExtensionScriptStep): string => clonedIds.get(step) ?? idForStep(step);
+  const stripDragged = (list: readonly ExtensionScriptStep[]): readonly ExtensionScriptStep[] => {
+    let changed = false;
+    const kept: ExtensionScriptStep[] = [];
+    for (const step of list) {
+      const id = resolvedId(step);
+      if (draggedIds.has(id)) {
+        extracted.push(step);
+        changed = true;
+        continue;
+      }
+      let nextStep = step;
+      if (step.op === "if") {
+        const nextThen = stripDragged(step.then);
+        const nextElse = step.else ? stripDragged(step.else) : undefined;
+        if (nextThen !== step.then || nextElse !== step.else) {
+          nextStep = {
+            ...step,
+            then: nextThen,
+            ...(nextElse !== undefined ? { else: nextElse } : {}),
+          };
+          clonedIds.set(nextStep, id);
+          changed = true;
+        }
+      } else if (
+        step.op === "repeat" ||
+        step.op === "forEach" ||
+        step.op === "for" ||
+        step.op === "while"
+      ) {
+        const nextBody = stripDragged(step.steps);
+        if (nextBody !== step.steps) {
+          nextStep = { ...step, steps: nextBody };
+          clonedIds.set(nextStep, id);
+          changed = true;
+        }
+      }
+      kept.push(nextStep);
+    }
+    return changed ? kept : list;
+  };
+
+  const remaining = stripDragged(baseSteps);
+  if (extracted.length === 0) {
+    return baseSteps;
+  }
+  if (
+    anchor.listOwnerId !== null &&
+    extracted.some((step) => containsStepId(step, anchor.listOwnerId as string, resolvedId))
+  ) {
+    return baseSteps;
+  }
+
+  const targetOwnerPath =
+    anchor.listOwnerId === null ? [] : findPathByStepId(remaining, anchor.listOwnerId, resolvedId);
+  if (anchor.listOwnerId !== null && targetOwnerPath === null) {
+    return baseSteps;
+  }
+  const resolvedPrefix = targetOwnerPath ?? [];
+  const targetBranch = anchor.listOwnerId === null ? "root" : anchor.branch;
+
+  return updateListAtPath(remaining, resolvedPrefix, targetBranch, (list) => {
+    let insertAt = list.length;
+    if (anchor.anchorStepId !== null) {
+      const anchorIndex = list.findIndex(
+        (candidate) => resolvedId(candidate) === anchor.anchorStepId,
+      );
+      if (anchorIndex >= 0) {
+        insertAt = anchor.position === "after" ? anchorIndex + 1 : anchorIndex;
+      } else if (anchor.position === "start") {
+        insertAt = 0;
+      } else if (anchor.fallbackIndex !== undefined) {
+        insertAt = anchor.fallbackIndex;
+      }
+    } else if (anchor.position === "start") {
+      insertAt = 0;
+    } else if (anchor.position === "end") {
+      insertAt = list.length;
+    } else if (anchor.fallbackIndex !== undefined) {
+      insertAt = anchor.fallbackIndex;
+    }
+    const clamped = Math.max(0, Math.min(insertAt, list.length));
+    const result = [...list];
+    result.splice(clamped, 0, ...extracted);
+    return result;
+  });
+}
+
 export function moveStepsBetweenLists(
   steps: readonly ExtensionScriptStep[],
   sourcePath: StepPath,
@@ -947,53 +1140,68 @@ export function moveStepsBetweenLists(
   targetIndex: number,
   selectedPaths: readonly StepPath[] = [sourcePath],
 ): readonly ExtensionScriptStep[] {
-  const sourceListPath = sourcePath.slice(0, -1);
-  const sourceBranch = sourcePath[sourcePath.length - 1]?.branch ?? "root";
-  const sourceIndices = selectedPaths
-    .filter((path) => listKeyForStep(path) === listKeyForStep(sourcePath))
-    .map((path) => path[path.length - 1]?.index ?? -1)
-    .filter((index) => index >= 0)
-    .sort((left, right) => left - right);
-  if (sourceIndices.length === 0) {
+  const uniquePaths = selectedPaths.filter((path) => path.length > 0 && stepAtPath(steps, path));
+  if (uniquePaths.length === 0) {
     return steps;
   }
-  const sourceItems: ExtensionScriptStep[] = [];
-  let next = updateListAtPath(steps, sourceListPath, sourceBranch, (list) => {
-    const selected = new Set(sourceIndices);
-    sourceItems.push(...list.filter((unused, index) => selected.has(index)));
-    return list.filter((unused, index) => !selected.has(index));
-  });
-  if (sourceItems.length === 0) {
+  // Drop selected descendants whose ancestor is already selected so nothing is duplicated.
+  const topSelected = uniquePaths.filter(
+    (candidate) =>
+      !uniquePaths.some((other) => other !== candidate && isSameOrDescendantPath(candidate, other)),
+  );
+  // Refuse drops into any selected step or its descendants.
+  if (topSelected.some((selected) => isSameOrDescendantPath(targetPathPrefix, selected))) {
     return steps;
   }
-  const targetPathAfterRemoval = targetPathPrefix.map((part, index) => {
-    const targetParentPath = targetPathPrefix.slice(0, index);
-    const isInSourceList =
-      targetParentPath.length === sourceListPath.length &&
-      targetParentPath.every(
-        (parentPart, parentIndex) =>
-          parentPart.branch === sourceListPath[parentIndex]?.branch &&
-          parentPart.index === sourceListPath[parentIndex]?.index,
-      ) &&
-      part.branch === sourceBranch;
-    if (!isInSourceList) {
-      return part;
+  const targetOwnerStep =
+    targetPathPrefix.length > 0 ? stepAtPath(steps, targetPathPrefix) : undefined;
+  if (
+    targetPathPrefix.length > 0 &&
+    (!targetOwnerStep || !stepCollection(targetOwnerStep, targetBranch))
+  ) {
+    return steps;
+  }
+  const targetListBefore = listAtPath(steps, targetPathPrefix, targetBranch);
+  const idMap = new WeakMap<ExtensionScriptStep, string>();
+  let counter = 0;
+  const idFor = (step: ExtensionScriptStep): string => {
+    const existing = idMap.get(step);
+    if (existing) {
+      return existing;
     }
-    return {
-      ...part,
-      index: part.index - sourceIndices.filter((sourceIndex) => sourceIndex < part.index).length,
-    };
-  });
-  const adjustedIndex =
-    listKey(sourceListPath, sourceBranch) === listKey(targetPathPrefix, targetBranch)
-      ? targetIndex - sourceIndices.filter((index) => index < targetIndex).length
-      : targetIndex;
-  next = updateListAtPath(next, targetPathAfterRemoval, targetBranch, (list) => {
-    const result = [...list];
-    result.splice(Math.max(0, Math.min(adjustedIndex, result.length)), 0, ...sourceItems);
-    return result;
-  });
-  return next;
+    counter += 1;
+    const created = `move-${counter}`;
+    idMap.set(step, created);
+    return created;
+  };
+  const draggedIds = new Set(
+    topSelected
+      .map((path) => stepAtPath(steps, path))
+      .filter((step): step is ExtensionScriptStep => Boolean(step))
+      .map(idFor),
+  );
+  // Find the nearest non-dragged anchor in the destination list so index shifts stay exact.
+  let anchorStepId: string | null = null;
+  let position: DropAnchor["position"] = "end";
+  for (let index = Math.max(0, targetIndex); index < targetListBefore.length; index += 1) {
+    const candidate = targetListBefore[index];
+    if (candidate && !draggedIds.has(idFor(candidate))) {
+      anchorStepId = idFor(candidate);
+      position = "before";
+      break;
+    }
+  }
+  if (anchorStepId === null && targetIndex === 0) {
+    position = "start";
+  }
+  const anchor: DropAnchor = {
+    listOwnerId: targetOwnerStep ? idFor(targetOwnerStep) : null,
+    branch: targetBranch,
+    anchorStepId,
+    position,
+    fallbackIndex: targetIndex,
+  };
+  return moveStepsByIds(steps, draggedIds, anchor, idFor);
 }
 
 export function findPathByStepId(
@@ -1065,20 +1273,26 @@ export function scopeAtInsertionTarget(
       // A loop declaration owns its binding even while its source is an
       // incomplete draft. Source validity must not erase the body's lexical scope.
       if (isArrayStepValueType(sourceType) && sourceType.numeric) {
+        bindings.delete(owner.binding);
         variables.add(owner.binding);
         variableTypes.set(owner.binding, { kind: "primitive", name: "number" });
       } else {
+        variables.delete(owner.binding);
+        variableTypes.delete(owner.binding);
         bindings.set(owner.binding, {
           name: owner.binding,
           object: object ?? (owner.binding === "event" ? "events" : "notes"),
         });
       }
     } else if (owner.op === "for") {
+      bindings.delete(owner.variable);
       variables.add(owner.variable);
+      variableTypes.set(owner.variable, { kind: "primitive", name: "number" });
     }
   }
   for (const step of (list ?? []).slice(0, Math.max(0, target.index))) {
     if (step.op === "define") {
+      bindings.delete(step.name);
       variables.add(step.name);
       variableTypes.set(
         step.name,
@@ -1089,6 +1303,8 @@ export function scopeAtInsertionTarget(
         ),
       );
     } else if (step.op === "set") {
+      bindings.delete(step.name);
+      variables.add(step.name);
       variableTypes.set(
         step.name,
         inferStepValueType(
@@ -1097,6 +1313,10 @@ export function scopeAtInsertionTarget(
           new Map([...bindings].map(([name, binding]) => [name, binding.object] as const)),
         ),
       );
+    } else if (step.op === "create") {
+      bindings.delete(step.binding);
+      variables.add(step.binding);
+      variableTypes.set(step.binding, { kind: "object", name: step.object });
     }
   }
   return {

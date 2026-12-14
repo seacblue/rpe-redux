@@ -5,7 +5,8 @@
  * object-operation editing, and canvas state remain in their owning modules.
  */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
 import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
 import type {
   ExtensionScriptStep,
@@ -16,9 +17,39 @@ import { NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/char
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
-import type { Variable } from "./scriptEditorTypes.ts";
 import { isRecord, noteTypeOrder, valueKind } from "./scriptEditorOperations.tsx";
+import type { Variable } from "./scriptEditorTypes.ts";
 import { isBeatValue } from "./scriptExpressionEditorModel.ts";
+
+type ConditionTestMode = "hasAny" | "isEmpty" | "count";
+
+/** Infer the initial predicate test mode from a persisted condition shape. */
+function initialConditionTestMode(condition: StepCondition): ConditionTestMode {
+  const rawTest = condition.test as string;
+  if (rawTest === "hasAny") {
+    return "hasAny";
+  }
+  if (rawTest === "isEmpty") {
+    return "isEmpty";
+  }
+  return "count";
+}
+
+/** Format a portable semantic target reference for syntax-highlighted preview chips. */
+function formatSemanticTargetToken(ref: SemanticTargetRef): string {
+  switch (ref.mode) {
+    case "binding":
+      return ref.name;
+    case "param":
+      return `params.${ref.name}`;
+    case "selection":
+      return `selection.${ref.entity}[${ref.index ?? 0}]`;
+    case "lineByIndex":
+      return `line#${ref.index}`;
+    case "lineByName":
+      return `line:${JSON.stringify(ref.name)}`;
+  }
+}
 
 /** Edit the chart's four note kinds without exposing their numeric storage values. */
 export function NoteTypeSelect({
@@ -30,7 +61,7 @@ export function NoteTypeSelect({
   readOnly: boolean;
   onChange(value: NoteType): void;
 }) {
-  const { t } = useTranslation();
+  const { t, tRaw } = useTranslation();
   const selected = typeof value === "number" && NOTE_TYPES.includes(value as NoteType) ? value : 1;
   const labels: Readonly<Record<NoteType, string>> = {
     1: "editorPanels.inspector.noteType.tap",
@@ -43,19 +74,19 @@ export function NoteTypeSelect({
       className="redux-script-expression-input"
       value={String(selected)}
       disabled={readOnly}
-      aria-label={t("editorPanels.inspector.field.type" as never)}
+      aria-label={t("editorPanels.inspector.field.type")}
       onChange={(event) => onChange(Number(event.currentTarget.value) as NoteType)}
     >
       {noteTypeOrder.map((type) => (
         <option value={String(type)} key={type}>
-          {t(labels[type] as never)}
+          {tRaw(labels[type])}
         </option>
       ))}
     </Select>
   );
 }
 
-/** Edit the source, entity, operator, and count used by a conditional step. */
+/** Edit the source, entity, test mode, operator, and count used by a conditional step. */
 export function ConditionEditor({
   condition,
   readOnly,
@@ -66,10 +97,30 @@ export function ConditionEditor({
   onChange(condition: StepCondition): void;
 }) {
   const { t, tRaw } = useTranslation();
+  const [testMode, setTestMode] = useState<ConditionTestMode>(() =>
+    initialConditionTestMode(condition),
+  );
+  const handleTestModeChange = (nextMode: ConditionTestMode) => {
+    setTestMode(nextMode);
+    if (nextMode === "hasAny") {
+      onChange({ ...condition, test: "count", operator: "greater", value: 0 });
+      return;
+    }
+    if (nextMode === "isEmpty") {
+      onChange({ ...condition, test: "count", operator: "equal", value: 0 });
+      return;
+    }
+    onChange({
+      ...condition,
+      test: "count",
+      operator: condition.operator ?? "greater",
+      value: typeof condition.value === "number" ? condition.value : 0,
+    });
+  };
   return (
     <div className="redux-script-condition-editor">
       <label>
-        <span>{t("workspace.scripts.studio.conditionSource" as never)}</span>
+        <span>{t("workspace.scripts.studio.conditionSource")}</span>
         <Select
           value={condition.source}
           disabled={readOnly}
@@ -84,7 +135,7 @@ export function ConditionEditor({
         </Select>
       </label>
       <label>
-        <span>{t("workspace.scripts.studio.editor.entity" as never)}</span>
+        <span>{t("workspace.scripts.studio.editor.entity")}</span>
         <Select
           value={condition.kind}
           disabled={readOnly}
@@ -97,16 +148,29 @@ export function ConditionEditor({
           <option value="events">{tRaw("workspace.scripts.studio.entity.events")}</option>
         </Select>
       </label>
-      {condition.test === "count" && (
+      <label>
+        <span>{t("workspace.scripts.studio.conditionTest")}</span>
+        <Select
+          value={testMode}
+          disabled={readOnly}
+          onChange={(event) => handleTestModeChange(event.currentTarget.value as ConditionTestMode)}
+        >
+          <option value="hasAny">{t("workspace.scripts.studio.condition.test.hasAny")}</option>
+          <option value="isEmpty">{t("workspace.scripts.studio.condition.test.isEmpty")}</option>
+          <option value="count">{t("workspace.scripts.studio.condition.test.count")}</option>
+        </Select>
+      </label>
+      {testMode === "count" && (
         <>
           <label>
-            <span>{t("workspace.scripts.studio.condition.operator" as never)}</span>
+            <span>{t("workspace.scripts.studio.condition.operator")}</span>
             <Select
               value={condition.operator ?? "greater"}
               disabled={readOnly}
               onChange={(event) =>
                 onChange({
                   ...condition,
+                  test: "count",
                   operator: event.currentTarget.value as StepCondition["operator"],
                   value: condition.value ?? 0,
                 })
@@ -122,7 +186,7 @@ export function ConditionEditor({
             </Select>
           </label>
           <label>
-            <span>{t("workspace.scripts.studio.condition.countValue" as never)}</span>
+            <span>{t("workspace.scripts.studio.condition.countValue")}</span>
             <Input
               type="number"
               value={String(condition.value ?? 0)}
@@ -130,6 +194,7 @@ export function ConditionEditor({
               onChange={(event) =>
                 onChange({
                   ...condition,
+                  test: "count",
                   value: Number(event.currentTarget.value) || 0,
                 })
               }
@@ -141,23 +206,46 @@ export function ConditionEditor({
   );
 }
 
-/** Edit the user-facing message emitted by a notice step. */
+/** Edit the user-facing message emitted by a notice step while preserving i18n keys until edited. */
 export function NoticeEditor({
   step,
+  readOnly = false,
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "notice" }>;
+  readOnly?: boolean;
   onChange(step: Extract<ExtensionScriptStep, { op: "notice" }>): void;
 }) {
-  const { t } = useTranslation();
+  const { t, tRaw } = useTranslation();
+  const isLocalizedRef = typeof step.message !== "string";
+  const resolvedPreview = isLocalizedRef ? tRaw(step.message.key) : step.message;
+  const shownValue = isLocalizedRef
+    ? resolvedPreview !== step.message.key
+      ? resolvedPreview
+      : step.message.key
+    : step.message;
   return (
-    <label className="redux-script-node-field">
-      <span>{t("workspace.scripts.studio.notice.message" as never)}</span>
-      <Input
-        value={typeof step.message === "string" ? step.message : step.message.key}
-        onChange={(event) => onChange({ ...step, message: event.currentTarget.value })}
-      />
-    </label>
+    <div className="redux-script-notice-editor">
+      <label className="redux-script-node-field">
+        <span>{t("workspace.scripts.studio.notice.message")}</span>
+        <Input
+          value={shownValue}
+          disabled={readOnly}
+          onChange={(event) => {
+            const next = event.currentTarget.value;
+            if (isLocalizedRef && next === shownValue) {
+              return;
+            }
+            onChange({ ...step, message: next });
+          }}
+        />
+      </label>
+      {isLocalizedRef && (
+        <small className="redux-script-notice-key-hint" translate="no">
+          {step.message.key}
+        </small>
+      )}
+    </div>
   );
 }
 
@@ -229,8 +317,15 @@ export function ExpressionPreview({
   if (kind === "variable") {
     return token("variable", isRecord(value) ? String(value.name ?? "") : "");
   }
-  if (kind === "binding") {
+  if (kind === "binding" || kind === "identifier") {
     return token("binding", isRecord(value) ? String(value.name ?? "") : "");
+  }
+  if (kind === "target" && isRecord(value) && isRecord(value.target)) {
+    const ref = value.target as SemanticTargetRef;
+    return token(
+      ref.mode === "param" ? "parameter" : ref.mode === "selection" ? "constant" : "binding",
+      formatSemanticTargetToken(ref),
+    );
   }
   if (kind === "inlineVariable") {
     return token("variable", isRecord(value) ? String(value.name ?? "") : "");
@@ -296,12 +391,21 @@ export function ExpressionPreview({
     );
   }
   if (kind === "beatOffset" && isRecord(value)) {
+    const denominator = value.denominator;
+    const denominatorToken =
+      typeof denominator === "number"
+        ? token("literal", String(denominator))
+        : token("constant", String(denominator));
     return (
       <>
         {token("function", "addBeat")}
         {punctuation("(")}
         {child(value.value as StepAssignmentValue)}
-        {punctuation(`, ${String(value.numerator)}, ${String(value.denominator)})`)}
+        {punctuation(", ")}
+        {token("literal", String(value.numerator))}
+        {punctuation(", ")}
+        {denominatorToken}
+        {punctuation(")")}
       </>
     );
   }

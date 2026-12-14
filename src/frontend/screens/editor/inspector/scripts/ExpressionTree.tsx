@@ -1,7 +1,15 @@
-/** Renders a compact, selectable expression preview without embedding editing controls in every slot. */
+/**
+ * Renders a compact, fully navigable AST expression preview with safe non-destructive
+ * pointer drag-and-drop recomposition.
+ *
+ * Every leaf, child slot, and composite operator token stays interactive so users can
+ * drill down from the root or jump back to any composite parent without getting locked.
+ */
 
 import {
   createContext,
+  Fragment,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -11,15 +19,18 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
-import type { StepAssignmentValue } from "../../../../../core/extensions/steps.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { publishFlowInteraction } from "./flowInteractionEvents.ts";
 import {
+  argumentPathPart,
+  effectiveMethodArgs,
   expressionPathKey,
   expressionValueKind,
+  formatExpressionFormula,
   isDirectlySelectableExpression,
   isEmptyExpression,
+  itemPathPart,
+  recomposeExpression,
   type ExpressionDraftValue,
   type ExpressionPath,
 } from "./scriptExpressionEditorModel.ts";
@@ -31,6 +42,7 @@ type DragContextValue = {
   dragOverPath: ExpressionPath | null;
   begin(path: ExpressionPath, event: PointerEvent<HTMLSpanElement>): void;
   over(path: ExpressionPath): void;
+  leave(path?: ExpressionPath): void;
   cancel(): void;
   consumeSuppressedClick(): boolean;
 };
@@ -57,14 +69,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function expressionText(
+function expressionLeafText(
   value: ExpressionDraftValue,
   variable: Variable,
   emptyLabel: string,
-  memberJoinLabel: string,
-  propertySuffixLabel: string,
-  methodSizeLabel: string,
-  methodAggregateLabel: string,
 ): ReactNode {
   const kind = expressionValueKind(value);
   if (isEmptyExpression(value)) {
@@ -85,36 +93,22 @@ function expressionText(
   if (kind === "parameter" && isRecord(value)) {
     return `params.${String(value.parameter ?? value.expression ?? "")}`;
   }
-  if (kind === "variable" && isRecord(value)) {
+  if (
+    (kind === "variable" ||
+      kind === "identifier" ||
+      kind === "binding" ||
+      kind === "inlineVariable") &&
+    isRecord(value)
+  ) {
     return String(value.name ?? "");
   }
-  if (kind === "inlineVariable" && isRecord(value)) {
-    return String(value.name ?? "");
+  if (kind === "selection" || kind === "chart" || kind === "metadata" || kind === "trigger") {
+    return kind;
   }
-  if (kind === "method" && isRecord(value)) {
-    const methodLabel = value.method === "count" ? methodSizeLabel : methodAggregateLabel;
-    return `${methodLabel}(${expressionToSource(value.receiver as StepAssignmentValue, variable)})`;
+  if (kind === "target" || kind === "entityId") {
+    return formatExpressionFormula(value, variable);
   }
-  if (kind === "array" && Array.isArray(value)) {
-    return `[${value.map((entry) =>
-      expressionText(
-        entry as ExpressionDraftValue,
-        variable,
-        emptyLabel,
-        memberJoinLabel,
-        propertySuffixLabel,
-        methodSizeLabel,
-        methodAggregateLabel,
-      ),
-    )}]`;
-  }
-  return expressionToSource(value as StepAssignmentValue, variable);
-}
-
-function isDescendantPath(path: ExpressionPath, ancestorPath: ExpressionPath): boolean {
-  return (
-    path.length > ancestorPath.length && ancestorPath.every((part, index) => path[index] === part)
-  );
+  return formatExpressionFormula(value, variable) || emptyLabel;
 }
 
 function SelectableExpression({
@@ -127,6 +121,7 @@ function SelectableExpression({
   className = "",
   interactive = true,
   showSelected = true,
+  allowDrag = true,
 }: {
   path: ExpressionPath;
   selectedPath: ExpressionPath;
@@ -137,6 +132,7 @@ function SelectableExpression({
   className?: string;
   interactive?: boolean;
   showSelected?: boolean;
+  allowDrag?: boolean;
 }) {
   const selected =
     path.length === selectedPath.length &&
@@ -152,25 +148,28 @@ function SelectableExpression({
   const tokenClassName =
     interactive || (selected && showSelected) ? "redux-script-expression-token" : "";
   const interactionClassName = interactive ? "is-interactive" : "is-static";
-  const movablePath = path.length > 0 && path.at(-1) !== "memberName";
+  const movablePath = allowDrag && path.length > 0 && path.at(-1) !== "memberName";
   const drag = useContext(ExpressionDragContext);
   const dragging = drag?.draggingPath !== null && drag?.draggingPath !== undefined;
   const dragOver = drag?.dragOverPath
     ? expressionPathKey(drag.dragOverPath) === expressionPathKey(path)
     : false;
-  const slotClass = path.at(-1) ? `is-slot-${path.at(-1)}` : "";
+  const slotClass = path.at(-1) ? `is-slot-${String(path.at(-1)).replace(":", "-")}` : "";
   const draggable = Boolean(onMove && movablePath);
   return (
     <span
       className={`${tokenClassName} ${interactionClassName} ${selected && showSelected ? "is-selected" : ""} ${draggable ? "is-draggable" : ""} ${dragging ? "is-drag-session" : ""} ${dragOver ? "is-drag-over" : ""} ${slotClass} ${className}`.trim()}
+      data-expression-path={expressionPathKey(path)}
       draggable={false}
       onPointerDown={draggable && drag ? (event) => drag.begin(path, event) : undefined}
-      onPointerEnter={dragging && drag ? () => drag.over(path) : undefined}
+      onPointerEnter={dragging && drag && movablePath ? () => drag.over(path) : undefined}
+      onPointerLeave={dragging && drag && movablePath ? () => drag.leave(path) : undefined}
       {...(interactive
         ? {
             role: "button",
             tabIndex: 0,
             "aria-label": label,
+            "aria-pressed": selected && showSelected ? true : undefined,
             onClick: (event: MouseEvent<HTMLSpanElement>) => {
               event.stopPropagation();
               if (drag?.consumeSuppressedClick()) {
@@ -184,6 +183,8 @@ function SelectableExpression({
                 event.preventDefault();
                 event.stopPropagation();
                 select();
+              } else if (event.key === "Backspace" || event.key === "Delete") {
+                event.stopPropagation();
               }
             },
           }
@@ -201,16 +202,15 @@ function ExpressionTreeNode({
   variable,
   onSelect,
   onMove,
-  interactive = true,
   emptyLabel,
   itemLabel,
   unaryLabel,
   binaryLabel,
   conditionalLabel,
+  methodLabel,
+  beatOffsetLabel,
   memberJoinLabel,
   propertySuffixLabel,
-  methodSizeLabel,
-  methodAggregateLabel,
 }: {
   value: ExpressionDraftValue;
   path: ExpressionPath;
@@ -218,23 +218,18 @@ function ExpressionTreeNode({
   variable: Variable;
   onSelect(path: ExpressionPath): void;
   onMove?(from: ExpressionPath, to: ExpressionPath): void;
-  interactive?: boolean;
   emptyLabel: string;
   itemLabel: string;
   unaryLabel: string;
   binaryLabel: string;
   conditionalLabel: string;
+  methodLabel: string;
+  beatOffsetLabel: string;
   memberJoinLabel: string;
   propertySuffixLabel: string;
-  methodSizeLabel: string;
-  methodAggregateLabel: string;
 }) {
   const kind = expressionValueKind(value);
-  const child = (
-    next: ExpressionDraftValue,
-    part: ExpressionPath[number],
-    childInteractive = true,
-  ) => (
+  const child = (next: ExpressionDraftValue, part: ExpressionPath[number]) => (
     <ExpressionTreeNode
       value={next}
       path={[...path, part]}
@@ -242,18 +237,18 @@ function ExpressionTreeNode({
       variable={variable}
       onMove={onMove}
       onSelect={onSelect}
-      interactive={childInteractive && !isDescendantPath([...path, part], selectedPath)}
       emptyLabel={emptyLabel}
       itemLabel={itemLabel}
       unaryLabel={unaryLabel}
       binaryLabel={binaryLabel}
       conditionalLabel={conditionalLabel}
+      methodLabel={methodLabel}
+      beatOffsetLabel={beatOffsetLabel}
       memberJoinLabel={memberJoinLabel}
       propertySuffixLabel={propertySuffixLabel}
-      methodSizeLabel={methodSizeLabel}
-      methodAggregateLabel={methodAggregateLabel}
     />
   );
+
   if (kind === "unary" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
     return (
@@ -263,7 +258,8 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={unaryLabel}
           className="is-operator"
-          interactive={false}
+          interactive
+          allowDrag={false}
           onMove={onMove}
           onSelect={onSelect}
         >
@@ -275,50 +271,67 @@ function ExpressionTreeNode({
       </span>
     );
   }
+
   if (kind === "member" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
     return (
       <span className="redux-script-expression-composite">
-        {child(
-          (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
-          "receiver",
-          isDirectlySelectableExpression(
-            (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
-          ),
-        )}
-        <span className="redux-script-expression-punctuation">{memberJoinLabel}</span>
+        {child((expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver")}
+        <SelectableExpression
+          path={path}
+          selectedPath={selectedPath}
+          label={itemLabel}
+          className="is-operator"
+          interactive
+          allowDrag={false}
+          showSelected={false}
+          onMove={onMove}
+          onSelect={onSelect}
+        >
+          {memberJoinLabel}
+        </SelectableExpression>
         <SelectableExpression
           path={[...path, "memberName"]}
           selectedPath={selectedPath}
           label={itemLabel}
           className="is-member"
-          interactive={interactive && !isDescendantPath([...path, "memberName"], selectedPath)}
+          interactive
+          allowDrag={false}
           onMove={onMove}
           onSelect={onSelect}
         >
           {String(expression.name ?? "")}
         </SelectableExpression>
-        <span className="redux-script-expression-punctuation">{propertySuffixLabel}</span>
+        {propertySuffixLabel ? (
+          <span className="redux-script-expression-punctuation">{propertySuffixLabel}</span>
+        ) : null}
       </span>
     );
   }
+
   if (kind === "index" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
     return (
       <span className="redux-script-expression-composite">
-        {child(
-          (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
-          "receiver",
-          isDirectlySelectableExpression(
-            (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue,
-          ),
-        )}
-        <span className="redux-script-expression-punctuation">[</span>
+        {child((expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver")}
+        <SelectableExpression
+          path={path}
+          selectedPath={selectedPath}
+          label={itemLabel}
+          className="is-operator"
+          interactive
+          allowDrag={false}
+          onMove={onMove}
+          onSelect={onSelect}
+        >
+          [
+        </SelectableExpression>
         {child((expression.index ?? { kind: "empty" }) as ExpressionDraftValue, "index")}
         <span className="redux-script-expression-punctuation">]</span>
       </span>
     );
   }
+
   if (kind === "binary" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
     return (
@@ -330,7 +343,8 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={binaryLabel}
           className="is-operator"
-          interactive={false}
+          interactive
+          allowDrag={false}
           onMove={onMove}
           onSelect={onSelect}
         >
@@ -341,6 +355,7 @@ function ExpressionTreeNode({
       </span>
     );
   }
+
   if (kind === "conditional" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
     return (
@@ -352,7 +367,8 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={conditionalLabel}
           className="is-operator"
-          interactive={false}
+          interactive
+          allowDrag={false}
           onMove={onMove}
           onSelect={onSelect}
         >
@@ -364,7 +380,9 @@ function ExpressionTreeNode({
           selectedPath={selectedPath}
           label={conditionalLabel}
           className="is-operator is-colon"
-          interactive={false}
+          interactive
+          allowDrag={false}
+          showSelected={false}
           onMove={onMove}
           onSelect={onSelect}
         >
@@ -375,66 +393,110 @@ function ExpressionTreeNode({
       </span>
     );
   }
+
   if (kind === "method" && isRecord(value)) {
     const expression = value as Record<string, unknown>;
-    const receiver = expression.receiver as ExpressionDraftValue;
-    const args = Array.isArray(expression.args) ? expression.args : [];
+    const receiver = (expression.receiver ?? { kind: "empty" }) as ExpressionDraftValue;
+    const args = effectiveMethodArgs(expression);
     return (
       <span className="redux-script-expression-composite">
-        {child((receiver ?? { kind: "empty" }) as ExpressionDraftValue, "receiver", false)}
+        {child(receiver, "receiver")}
         <span className="redux-script-expression-punctuation">.</span>
         <SelectableExpression
           path={path}
           selectedPath={selectedPath}
-          label={binaryLabel}
-          className="is-operator"
-          interactive={false}
+          label={methodLabel}
+          className="is-operator is-member"
+          interactive
+          allowDrag={false}
           onMove={onMove}
           onSelect={onSelect}
         >
-          {expression.method === "count"
-            ? methodSizeLabel
-            : String(expression.method ?? methodAggregateLabel)}
+          {String(expression.method ?? "")}
         </SelectableExpression>
         <span className="redux-script-expression-punctuation">(</span>
-        {args.length > 0 &&
-          child((args[0] ?? { kind: "empty" }) as ExpressionDraftValue, "argument0")}
-        {args.length > 1 && (
-          <>
-            <span className="redux-script-expression-punctuation">, </span>
-            {child((args[1] ?? { kind: "empty" }) as ExpressionDraftValue, "argument1")}
-          </>
-        )}
+        {args.map((arg, index) => (
+          <Fragment key={argumentPathPart(index)}>
+            {index > 0 && <span className="redux-script-expression-punctuation">, </span>}
+            {child(arg, argumentPathPart(index))}
+          </Fragment>
+        ))}
         <span className="redux-script-expression-punctuation">)</span>
       </span>
     );
   }
-  if (kind === "beatOffset") {
-    return <span className="redux-script-expression-inspector-hint">{emptyLabel}</span>;
+
+  if (kind === "beatOffset" && isRecord(value)) {
+    const expression = value as Record<string, unknown>;
+    const base = (expression.value ?? { kind: "empty" }) as ExpressionDraftValue;
+    const numerator = (expression.numerator ?? 0) as ExpressionDraftValue;
+    const denominator = (expression.denominator ?? 1) as ExpressionDraftValue;
+    return (
+      <span className="redux-script-expression-composite">
+        <SelectableExpression
+          path={path}
+          selectedPath={selectedPath}
+          label={beatOffsetLabel}
+          className="is-operator is-member"
+          interactive
+          allowDrag={false}
+          onMove={onMove}
+          onSelect={onSelect}
+        >
+          addBeat
+        </SelectableExpression>
+        <span className="redux-script-expression-punctuation">(</span>
+        {child(base, "beatValue")}
+        <span className="redux-script-expression-punctuation">, </span>
+        {child(numerator, "numerator")}
+        <span className="redux-script-expression-punctuation">/</span>
+        {child(denominator, "denominator")}
+        <span className="redux-script-expression-punctuation">)</span>
+      </span>
+    );
   }
+
+  if (kind === "array" && Array.isArray(value)) {
+    return (
+      <span className="redux-script-expression-composite">
+        <SelectableExpression
+          path={path}
+          selectedPath={selectedPath}
+          label={itemLabel}
+          className="is-operator"
+          interactive
+          allowDrag={false}
+          onMove={onMove}
+          onSelect={onSelect}
+        >
+          [
+        </SelectableExpression>
+        {value.map((entry, index) => (
+          <Fragment key={itemPathPart(index)}>
+            {index > 0 && <span className="redux-script-expression-punctuation">, </span>}
+            {child((entry ?? { kind: "empty" }) as ExpressionDraftValue, itemPathPart(index))}
+          </Fragment>
+        ))}
+        <span className="redux-script-expression-punctuation">]</span>
+      </span>
+    );
+  }
+
   return (
     <SelectableExpression
       path={path}
       selectedPath={selectedPath}
       label={itemLabel}
-      interactive={interactive}
+      interactive
       onMove={onMove}
       onSelect={onSelect}
     >
-      {expressionText(
-        value,
-        variable,
-        emptyLabel,
-        memberJoinLabel,
-        propertySuffixLabel,
-        methodSizeLabel,
-        methodAggregateLabel,
-      )}
+      {expressionLeafText(value, variable, emptyLabel)}
     </SelectableExpression>
   );
 }
 
-/** Render one expression as a selectable compact tree. */
+/** Render one expression as a selectable compact tree with safe swap drag-and-drop. */
 export function ExpressionTree({
   value,
   selectedPath,
@@ -451,6 +513,16 @@ export function ExpressionTree({
   const { t } = useTranslation();
   const [draggingPath, setDraggingPath] = useState<ExpressionPath | null>(null);
   const [dragOverPath, setDragOverPath] = useState<ExpressionPath | null>(null);
+
+  const draggingPathRef = useRef<ExpressionPath | null>(null);
+  const dragOverPathRef = useRef<ExpressionPath | null>(null);
+  const valueRef = useRef<ExpressionDraftValue>(value);
+  const onMoveRef = useRef(onMove);
+  useEffect(() => {
+    valueRef.current = value;
+    onMoveRef.current = onMove;
+  }, [onMove, value]);
+
   const pendingPointer = useRef<{
     path: ExpressionPath;
     pointerId: number;
@@ -458,52 +530,111 @@ export function ExpressionTree({
     y: number;
   } | null>(null);
   const suppressClick = useRef(false);
-  const begin = (path: ExpressionPath, event: PointerEvent<HTMLSpanElement>) => {
-    if (!onMove || path.length === 0 || path.at(-1) === "memberName") {
+  const suppressResetTimer = useRef<number | null>(null);
+
+  const scheduleSuppressReset = useCallback(() => {
+    if (suppressResetTimer.current !== null) {
+      window.clearTimeout(suppressResetTimer.current);
+    }
+    suppressResetTimer.current = window.setTimeout(() => {
+      suppressClick.current = false;
+      suppressResetTimer.current = null;
+    }, 0);
+  }, []);
+
+  const cancel = useCallback(() => {
+    pendingPointer.current = null;
+    draggingPathRef.current = null;
+    dragOverPathRef.current = null;
+    setDraggingPath(null);
+    setDragOverPath(null);
+    if (suppressClick.current) {
+      scheduleSuppressReset();
+    }
+  }, [scheduleSuppressReset]);
+
+  const begin = useCallback((path: ExpressionPath, event: PointerEvent<HTMLSpanElement>) => {
+    if (
+      event.button !== 0 ||
+      !onMoveRef.current ||
+      path.length === 0 ||
+      path.at(-1) === "memberName"
+    ) {
       return;
     }
+    event.stopPropagation();
     pendingPointer.current = {
       path,
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
     };
-  };
-  const over = (path: ExpressionPath) => {
-    if (draggingPath) {
-      setDragOverPath(path);
-      publishFlowInteraction({
-        kind: "drag-over",
-        surface: "expression",
-        source: expressionPathKey(draggingPath),
-        target: expressionPathKey(path),
-      });
+  }, []);
+
+  const over = useCallback((path: ExpressionPath) => {
+    const source = draggingPathRef.current;
+    if (!source) {
+      return;
     }
-  };
-  const cancel = () => {
-    pendingPointer.current = null;
-    setDraggingPath(null);
-    setDragOverPath(null);
-  };
-  const consumeSuppressedClick = () => {
+    const validation = recomposeExpression(valueRef.current, source, path, "swap");
+    if (!validation.ok) {
+      dragOverPathRef.current = null;
+      setDragOverPath(null);
+      return;
+    }
+    dragOverPathRef.current = path;
+    setDragOverPath(path);
+    publishFlowInteraction({
+      kind: "drag-over",
+      surface: "expression",
+      source: expressionPathKey(source),
+      target: expressionPathKey(path),
+    });
+  }, []);
+
+  const leave = useCallback((path?: ExpressionPath) => {
+    if (!draggingPathRef.current) {
+      return;
+    }
+    if (
+      !path ||
+      (dragOverPathRef.current &&
+        expressionPathKey(dragOverPathRef.current) === expressionPathKey(path))
+    ) {
+      dragOverPathRef.current = null;
+      setDragOverPath(null);
+    }
+  }, []);
+
+  const consumeSuppressedClick = useCallback(() => {
     const wasSuppressed = suppressClick.current;
     suppressClick.current = false;
+    if (suppressResetTimer.current !== null) {
+      window.clearTimeout(suppressResetTimer.current);
+      suppressResetTimer.current = null;
+    }
     return wasSuppressed;
-  };
+  }, []);
+
   useEffect(() => {
     const onPointerMove = (event: globalThis.PointerEvent) => {
       const pending = pendingPointer.current;
       if (!pending || pending.pointerId !== event.pointerId) {
         return;
       }
-      if (!draggingPath && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6) {
+      if (
+        !draggingPathRef.current &&
+        Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 6
+      ) {
         return;
       }
-      if (!draggingPath) {
+      if (!draggingPathRef.current) {
         event.preventDefault();
         suppressClick.current = true;
+        draggingPathRef.current = pending.path;
+        dragOverPathRef.current = null;
         setDraggingPath(pending.path);
-        setDragOverPath(pending.path);
+        setDragOverPath(null);
         publishFlowInteraction({
           kind: "drag-start",
           surface: "expression",
@@ -517,15 +648,20 @@ export function ExpressionTree({
       if (!pending || pending.pointerId !== event.pointerId) {
         return;
       }
-      if (draggingPath && onMove && dragOverPath) {
-        publishFlowInteraction({
-          kind: "drop",
-          surface: "expression",
-          source: expressionPathKey(draggingPath),
-          target: expressionPathKey(dragOverPath),
-          pointerId: event.pointerId,
-        });
-        onMove(draggingPath, dragOverPath);
+      const source = draggingPathRef.current;
+      const target = dragOverPathRef.current;
+      if (source && target && onMoveRef.current) {
+        const validation = recomposeExpression(valueRef.current, source, target, "swap");
+        if (validation.ok) {
+          publishFlowInteraction({
+            kind: "drop",
+            surface: "expression",
+            source: expressionPathKey(source),
+            target: expressionPathKey(target),
+            pointerId: event.pointerId,
+          });
+          onMoveRef.current(source, target);
+        }
       }
       cancel();
     };
@@ -536,21 +672,29 @@ export function ExpressionTree({
       window.removeEventListener("pointermove", onPointerMove, true);
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("pointercancel", cancel, true);
+      if (suppressResetTimer.current !== null) {
+        window.clearTimeout(suppressResetTimer.current);
+        suppressResetTimer.current = null;
+      }
     };
-  }, [dragOverPath, draggingPath, onMove]);
+  }, [cancel]);
+
   const dragContext: DragContextValue = {
     draggingPath,
     dragOverPath,
     begin,
     over,
+    leave,
     cancel,
     consumeSuppressedClick,
   };
+
   return (
     <ExpressionDragContext.Provider value={dragContext}>
       <div
         className="redux-script-expression-tree redux-script-expression-preview"
         aria-label={t("workspace.scripts.studio.expression.preview" as never)}
+        onPointerLeave={() => leave()}
       >
         <SelectableExpression
           path={[]}
@@ -560,6 +704,7 @@ export function ExpressionTree({
           onSelect={onSelect}
           className="is-expression-root"
           interactive={false}
+          allowDrag={false}
           showSelected={!isDirectlySelectableExpression(value)}
         >
           <ExpressionTreeNode
@@ -574,12 +719,10 @@ export function ExpressionTree({
             unaryLabel={t("workspace.scripts.studio.expression.unary" as never)}
             binaryLabel={t("workspace.scripts.studio.expression.binary" as never)}
             conditionalLabel={t("workspace.scripts.studio.expression.conditional" as never)}
+            methodLabel={t("workspace.scripts.studio.expression.method" as never)}
+            beatOffsetLabel={t("workspace.scripts.studio.expression.beatOffset" as never)}
             memberJoinLabel={t("workspace.scripts.studio.expression.memberJoin" as never)}
             propertySuffixLabel={t("workspace.scripts.studio.expression.propertySuffix" as never)}
-            methodSizeLabel={t("workspace.scripts.studio.expression.method.count" as never)}
-            methodAggregateLabel={t(
-              "workspace.scripts.studio.expression.method.aggregate" as never,
-            )}
           />
         </SelectableExpression>
       </div>

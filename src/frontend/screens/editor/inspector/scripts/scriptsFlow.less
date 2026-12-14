@@ -94,11 +94,36 @@
     transform var(--design-dur-tint) var(--design-ease-move);
 }
 
+.redux-script-scope-disclosure.is-collapsed,
+.redux-script-scope-disclosure[aria-expanded="false"],
 .redux-script-scope-header-row:hover > .redux-script-scope-disclosure,
 .redux-script-scope-header-row:focus-within > .redux-script-scope-disclosure {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(-50%) translateX(0);
+}
+
+@media (pointer: coarse) {
+  .redux-script-scope-disclosure {
+    opacity: 0.85;
+    pointer-events: auto;
+    transform: translateY(-50%) translateX(0);
+  }
+}
+
+.redux-script-collapse-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: var(--space-1);
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-weight: 500;
+  line-height: var(--line-body);
 }
 
 .redux-script-scope-disclosure:hover:not(:disabled),
@@ -215,12 +240,12 @@
 // A scope's lower connector starts at the header center and continues beside
 // the whole nested body, so the next sibling remains connected after a scope.
 .redux-script-step-container > .redux-script-tree-connector-top {
-  height: calc(var(--control-height) / 2);
+  height: min(50%, calc(var(--control-height) / 2));
 }
 
 .redux-script-step-container > .redux-script-tree-connector-bottom {
-  inset-block-start: calc(var(--control-height) / 2);
-  height: calc(100% - (var(--control-height) / 2));
+  inset-block-start: min(50%, calc(var(--control-height) / 2));
+  height: calc(100% - min(50%, calc(var(--control-height) / 2)));
 }
 
 // Step surfaces use the same four groups as the action library. The connector
@@ -309,6 +334,43 @@
 .redux-script-step-surface:focus-visible,
 .redux-script-flow-node:focus-visible {
   .focus-ring(1px);
+}
+
+.redux-script-block.is-scope-invalid > .redux-script-flow-node,
+.redux-script-scope-header.is-scope-invalid,
+.redux-script-step-surface.is-scope-invalid,
+.redux-script-flow-node.is-scope-invalid {
+  border-color: var(--danger);
+  border-inline-start-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-raised));
+}
+
+.redux-script-block.is-scope-invalid > .redux-script-flow-node:hover:not(:disabled),
+.redux-script-block.is-scope-invalid > .redux-script-flow-node.is-selected,
+.redux-script-scope-header.is-scope-invalid:hover:not(:disabled),
+.redux-script-scope-header.is-scope-invalid.is-selected,
+.redux-script-step-surface.is-scope-invalid:hover:not(:disabled),
+.redux-script-step-surface.is-scope-invalid.is-selected {
+  border-color: var(--danger);
+  border-inline-start-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface-hover));
+}
+
+.redux-script-assignment-expression.is-scope-invalid,
+.redux-script-semantic-target.is-scope-invalid,
+[data-expression-anchor].is-scope-invalid {
+  color: var(--danger);
+  text-decoration: underline wavy var(--danger);
+  text-underline-offset: 2px;
+}
+
+[data-active-expression-part="target"] [data-expression-anchor="target"],
+[data-active-expression-part="value"] [data-expression-anchor="value"],
+[data-active-expression-part="source"] [data-expression-anchor="source"],
+[data-active-expression-part="binding"] [data-expression-anchor="binding"] {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .redux-script-flow-node > span,
@@ -404,6 +466,10 @@
   color: var(--accent);
 }
 
+.redux-script-create-summary .redux-script-summary-muted {
+  color: var(--foreground-muted);
+}
+
 // Chart context roots are constants, kept darker than editable field names.
 .redux-script-token-constant {
   color: color-mix(in srgb, var(--warning) 78%, var(--surface-sunken));
@@ -469,16 +535,28 @@
   inset-inline: 0;
   inset-block-start: 0;
   display: block;
-  border-block-start: 1px solid var(--accent);
+  border-block-start: 2px solid var(--accent);
   content: "";
 }
 
 .redux-script-insertion-slot[data-script-drop-end="true"] {
-  display: none;
+  display: block;
 }
 
-.redux-script-insertion-slot[data-script-drop-end="true"].is-drag-target {
-  display: block;
+.redux-script-insertion-slot.is-dragging[data-script-drop-empty="true"],
+.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-compact);
+  padding-inline: var(--space-2);
+  border: 1px dashed color-mix(in srgb, var(--edge-control) 80%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.redux-script-insertion-slot.is-dragging[data-script-drop-empty="true"].is-drag-target,
+.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"].is-drag-target {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .redux-script-empty-body-hint,
@@ -511,8 +589,32 @@
 }
 
 .redux-script-drag-ghost {
-  opacity: 0.55;
+  opacity: 0.65;
   transform-origin: top left;
+}
+
+.redux-script-drag-ghost-content {
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.redux-script-drag-multi-badge {
+  position: absolute;
+  inset-block-start: calc(var(--space-2) * -1);
+  inset-inline-end: calc(var(--space-2) * -1);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--action-foreground-resting, var(--on-accent));
+  font-size: var(--type-micro);
+  font-weight: 600;
+  line-height: var(--line-body);
+  white-space: nowrap;
 }
 
 .redux-script-block-row.is-drag-flip-initial,

@@ -57,25 +57,13 @@
 
 .redux-script-floating-window.is-active-surface {
   border-color: var(--accent-hover);
-  animation: redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+  box-shadow:
+    var(--shadow-panel),
+    0 0 0 1px color-mix(in srgb, var(--accent-hover) 40%, transparent);
 }
 
 .redux-script-floating-window.is-active-surface::after {
-  animation: redux-script-floating-window-edge-pulse 1.6s var(--design-ease-move) infinite;
-  opacity: 1;
-}
-
-@keyframes redux-script-floating-window-edge-pulse {
-  0%,
-  100% {
-    filter: brightness(1);
-    opacity: 0.62;
-  }
-
-  50% {
-    filter: brightness(1.32);
-    opacity: 1;
-  }
+  opacity: 0.85;
 }
 
 @keyframes redux-script-floating-window-enter {
@@ -90,29 +78,14 @@
   }
 }
 
-@keyframes redux-script-floating-window-pulse {
-  0%,
-  100% {
-    box-shadow:
-      var(--shadow-panel),
-      0 0 0 1px color-mix(in srgb, var(--accent-hover) 36%, transparent);
-  }
-
-  50% {
-    box-shadow:
-      var(--shadow-panel),
-      0 0 0 0.25rem color-mix(in srgb, var(--accent-hover) 12%, transparent);
-  }
-}
-
 .redux-script-editor-card {
   position: absolute;
   z-index: var(--z-floating);
   display: flex;
   flex-direction: column;
-  width: 30rem;
-  min-width: 20rem;
-  max-height: 42rem;
+  width: min(30rem, calc(100% - var(--space-4)));
+  min-width: min(20rem, calc(100% - var(--space-4)));
+  max-height: min(42rem, calc(100% - var(--space-4)));
   overflow: hidden;
   transform-origin: top left;
 }
@@ -128,9 +101,8 @@
 }
 
 .redux-script-editor-card.is-entered.is-active-surface {
-  animation:
-    redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter) both,
-    redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+  animation: redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter)
+    both;
 }
 
 .redux-script-editor-card.is-connected {
@@ -583,8 +555,8 @@
   flex-direction: column;
   transform-origin: top left;
   width: min(30rem, calc(100vw - var(--space-6)));
-  min-width: min(20rem, calc(100vw - var(--space-6)));
-  max-height: min(42rem, 60vh);
+  min-width: min(18rem, calc(100vw - var(--space-6)));
+  max-height: min(42rem, calc(100vh - var(--space-6)));
   overflow: hidden;
   margin: 0;
 }
@@ -595,9 +567,16 @@
 }
 
 .reduxScriptExpressionFxWindow.is-entered.is-active-surface {
-  animation:
-    redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter) both,
-    redux-script-floating-window-pulse 1.6s var(--design-ease-move) infinite;
+  animation: redux-script-floating-window-enter var(--design-dur-enter) var(--design-ease-enter)
+    both;
+}
+
+.redux-script-expression-fx-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
 }
 
 .reduxScriptExpressionFxConnector {
@@ -639,11 +618,13 @@
   flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
 
-.reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar {
-  display: none;
+.redux-script-equation-invalid-wrap {
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--input-surface-invalid);
 }
 
 .reduxScriptExpressionReferences {
@@ -772,10 +753,238 @@
   margin: 0;
   color: var(--danger);
   font-size: var(--type-caption);
+  line-height: var(--line-label);
 }
 
 .redux-script-schema-fields {
   display: grid;
   min-width: 0;
   gap: var(--space-2);
+}
+
+.redux-script-expression-schema-row {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-schema-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-script-expression-compact-wrap,
+.redux-script-expression-plan-a {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-composer.is-plan-a {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.redux-script-expression-formula-bar {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-formula-input {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.redux-script-expression-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-block-end: 1px solid var(--edge-divider);
+  font-size: var(--type-caption);
+}
+
+.redux-script-expression-breadcrumb-sep {
+  color: var(--foreground-muted);
+}
+
+.redux-script-expression-parent-btn {
+  margin-inline-start: auto;
+}
+
+.redux-script-expression-sheet-header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-sheet-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-node-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--accent);
+  font-size: var(--type-caption);
+  font-weight: 600;
+}
+
+.redux-script-expression-sheet-desc {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.redux-script-expression-prop-table {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-expression-prop-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(6rem, 0.34fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.redux-script-expression-prop-row.is-readonly-meta {
+  align-items: baseline;
+}
+
+.redux-script-expression-prop-label {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.redux-script-expression-prop-field {
+  min-width: 0;
+}
+
+.redux-script-expression-meta-value {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.redux-script-expression-slot-inline {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-slot-inline > code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.redux-script-expression-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-fill-panel {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px dashed var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.redux-script-expression-fill-heading {
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.redux-script-expression-fill-group {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-sheet-footer {
+  display: grid;
+  gap: var(--space-1-5);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-expression-semantic-line,
+.redux-script-expression-nav-chips {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-expression-semantic-line > code {
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.redux-script-expression-recompose-hint {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+.redux-script-expression-diagnostics {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--input-surface-invalid);
+}
+
+.redux-script-number-list-editor {
+  gap: var(--space-1-5);
+}
+
+.redux-script-number-list-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-script-number-list-index {
+  min-width: 2rem;
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  text-align: end;
 }

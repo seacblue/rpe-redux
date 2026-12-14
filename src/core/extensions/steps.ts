@@ -21,9 +21,9 @@ import {
 } from "./expressionRegistry.ts";
 
 /** The deepest control-flow nesting the editor accepts, matching the runtime's bound. */
-const MAX_CONTROL_DEPTH = 8;
+const MAX_CONTROL_DEPTH = 16;
 /** The largest iteration count a while loop may declare, matching the runtime's bound. */
-const MAX_LOOP_ITERATIONS = 64;
+const MAX_LOOP_ITERATIONS = 20_000;
 
 /** A parameter reference is resolved to a validated script parameter, never evaluated as code. */
 export interface StepParameterReference {
@@ -512,6 +512,37 @@ function registeredValueType(
 /** Infer the value family of one built-in field on a chart object. */
 function builtInFieldValueType(object: "lines" | "notes" | "events", field: string): StepValueType {
   if (object === "lines") {
+    if (field === "notes") {
+      return { kind: "array", element: "notes" };
+    }
+    if (field === "events") {
+      return { kind: "array", element: "events" };
+    }
+    if (
+      field === "index" ||
+      field === "Group" ||
+      field === "bpmfactor" ||
+      field === "bpmFactor" ||
+      field === "father" ||
+      field === "isCover" ||
+      field === "zOrder" ||
+      field === "width" ||
+      field === "height" ||
+      field === "alpha" ||
+      field === "angle" ||
+      field === "speed"
+    ) {
+      return stepPrimitiveType("number");
+    }
+    if (field === "Name" || field === "name" || field === "Texture" || field === "attachUI") {
+      return stepPrimitiveType("string");
+    }
+    if (field === "rotateWithFather" || field === "isGif") {
+      return stepPrimitiveType("boolean");
+    }
+    if (field === "anchor") {
+      return { kind: "array", numeric: true };
+    }
     return stepPrimitiveType("value");
   }
   const fieldTypes = ASSIGNABLE_STEP_FIELD_TYPES[object];
@@ -718,10 +749,17 @@ export function inferStepValueType(
     }
     case "beatOffset":
       return stepPrimitiveType("beat");
-    case "variable":
-      return typeof value.name === "string"
-        ? (variables.get(value.name) ?? { kind: "unknown" })
-        : { kind: "unknown" };
+    case "variable": {
+      if (typeof value.name !== "string") {
+        return { kind: "unknown" };
+      }
+      const declared = variables.get(value.name);
+      if (declared) {
+        return declared;
+      }
+      const boundObject = bindings.get(value.name);
+      return boundObject ? { kind: "object", name: boundObject } : { kind: "unknown" };
+    }
     default:
       return { kind: "unknown" };
   }
@@ -1259,7 +1297,24 @@ function collectScopeExpressionIssues(
     return;
   }
   switch (value.kind) {
-    case "identifier":
+    case "identifier": {
+      const name = typeof value.name === "string" ? value.name : "";
+      if (name === "selection" || name === "chart" || name === "metadata") {
+        return;
+      }
+      if (
+        !name ||
+        (!hasScopeBinding(state.bindings, name, undefined) && !state.variables.has(name))
+      ) {
+        issues.push({
+          step,
+          kind: "binding",
+          name,
+          location: "expression",
+        });
+      }
+      return;
+    }
     case "binding": {
       const name = typeof value.name === "string" ? value.name : "";
       const object =
@@ -1511,38 +1566,45 @@ export function analyzeStepScopes(
         visit(step.steps, variables, bindings, variableTypes);
       } else if (step.op === "forEach") {
         const loopBindings = new Map(bindings);
+        const loopVariables = new Set(variables);
+        const loopVariableTypes = new Map(variableTypes);
         const sourceType = inferStepValueType(step.source, variableTypes, bindings);
         // The binding is introduced by the forEach declaration itself.  Do not
         // make lexical visibility depend on whether a draft source currently
         // has a usable inferred array type; source validity is a separate issue.
         const element = isArrayStepValueType(sourceType) ? stepArrayElement(sourceType) : undefined;
         if (isArrayStepValueType(sourceType) && sourceType.numeric) {
-          visit(
-            step.steps,
-            new Set([...variables, step.binding]),
-            loopBindings,
-            new Map([...variableTypes, [step.binding, stepPrimitiveType("number")]]),
-          );
+          loopBindings.delete(step.binding);
+          loopVariables.add(step.binding);
+          loopVariableTypes.set(step.binding, stepPrimitiveType("number"));
+          visit(step.steps, loopVariables, loopBindings, loopVariableTypes);
         } else {
+          loopVariables.delete(step.binding);
+          loopVariableTypes.delete(step.binding);
           loopBindings.set(step.binding, element ?? loopBindingObject(step.source));
-          visit(step.steps, variables, loopBindings, variableTypes);
+          visit(step.steps, loopVariables, loopBindings, loopVariableTypes);
         }
       } else if (step.op === "for") {
         const loopVariables = new Set(variables);
+        const loopBindings = new Map(bindings);
+        loopBindings.delete(step.variable);
         loopVariables.add(step.variable);
         const loopVariableTypes = new Map(variableTypes);
         loopVariableTypes.set(step.variable, stepPrimitiveType("number"));
-        visit(step.steps, loopVariables, bindings, loopVariableTypes);
+        visit(step.steps, loopVariables, loopBindings, loopVariableTypes);
       }
       if (step.op === "define") {
+        bindings.delete(step.name);
         variables.add(step.name);
         variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
       } else if (step.op === "set" && !variables.has(step.name)) {
+        bindings.delete(step.name);
         variables.add(step.name);
         variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
       } else if (step.op === "create") {
+        bindings.delete(step.binding);
         variables.add(step.binding);
-        variableTypes.set(step.binding, stepPrimitiveType("string"));
+        variableTypes.set(step.binding, { kind: "object", name: step.object });
       } else if (step.op === "clone" && typeof step.as === "string" && step.as.trim()) {
         variables.add(step.as);
         const sourceType = inferStepValueType(step.id, variableTypes, bindings);
@@ -1550,7 +1612,7 @@ export function analyzeStepScopes(
           step.as,
           isArrayStepValueType(sourceType)
             ? { kind: "array", element: step.object }
-            : stepPrimitiveType("string"),
+            : { kind: "object", name: step.object },
         );
       } else if (
         (step.op === "marker" || step.op === "shaderEvent" || step.op === "effect") &&

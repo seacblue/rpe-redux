@@ -32,15 +32,15 @@ const iconSourcesSource = readFileSync(
 test("rail and toolbar pane routes leave an expanded mode before opening", () => {
   assert.match(
     inspectorShellSource,
-    /import \{ closeWorkspaceMode \} from "\.\.\/workspace\/container\/workspaceModes\.ts";/u,
+    /import \{[\s\S]*?closeWorkspaceMode,[\s\S]*?requestWorkspaceModeLeave,[\s\S]*?\} from "\.\.\/workspace\/container\/workspaceModes\.ts";/u,
   );
   assert.match(
     inspectorShellSource,
-    /onActivate: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);/u,
+    /onActivate: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);[\s\S]*?requestWorkspaceModeLeave/u,
   );
   assert.match(
     inspectorShellSource,
-    /run: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);/u,
+    /run: \(\) => \{[\s\S]*?closeWorkspaceMode\(\);[\s\S]*?openPane\(definition\.panelId\);[\s\S]*?requestWorkspaceModeLeave/u,
   );
 });
 
@@ -393,6 +393,18 @@ test("another route lands the frame without an exit of its own", () => {
   // A drawer page owns the body when the surface leaves; no pane is restored
   // behind it.
   assert.match(inspectorSource, /getDrawerState\(\)\.open/u);
+  // Both external active-pane switches and drawer opens consult the active mode's leave guard
+  // and restore the owning pane/drawer state when the user keeps editing.
+  assert.match(
+    inspectorSource,
+    /if \(!requestWorkspaceModeLeave\(modeState\.id, leaveForRoute\)\) \{[\s\S]*?openInspector\(owner, runtime\.ui\.activeInspector\);[\s\S]*?return;/u,
+  );
+  assert.match(
+    inspectorSource,
+    /if \(!requestWorkspaceModeLeave\(activeWorkspaceMode\.id, proceedToDrawer\)\) \{[\s\S]*?closeDrawer\(\);[\s\S]*?return;/u,
+  );
+  // Custom-body panes (such as the script workbench) opt out of the single InspectorPage wrapper explicitly.
+  assert.match(inspectorSource, /layout === "split" \|\| layout === "custom"/u);
   for (const name of ["workspacePaneForMode", "workspaceModeForPane", "switchWorkspaceMode"]) {
     assert.match(modeActionsSource, new RegExp(`export function ${name}`, "u"), name);
   }

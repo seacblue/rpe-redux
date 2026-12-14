@@ -26,12 +26,14 @@ export function clampFloatingPanelPosition(
   safeTop: number,
   viewport: FloatingPanelViewport,
 ): { left: number; top: number } {
-  const minimumTop = Math.max(0, safeTop);
+  const safeLeft = Number.isFinite(left) ? left : 0;
+  const safeTopInput = Number.isFinite(top) ? top : 0;
+  const minimumTop = Math.max(0, Number.isFinite(safeTop) ? safeTop : 0);
   const maxLeft = Math.max(0, viewport.width - size.width);
   const maxTop = Math.max(minimumTop, viewport.height - size.height);
   return {
-    left: Math.min(Math.max(0, left), maxLeft),
-    top: Math.min(Math.max(minimumTop, top), maxTop),
+    left: Math.min(Math.max(0, safeLeft), maxLeft),
+    top: Math.min(Math.max(minimumTop, safeTopInput), maxTop),
   };
 }
 
@@ -41,17 +43,21 @@ export function clampFloatingPanelSize(
   bounds: FloatingPanelSizeBounds,
   viewport: FloatingPanelViewport,
 ): FloatingPanelSize {
+  const effectiveMinWidth =
+    viewport.width > 0 ? Math.min(bounds.min.width, viewport.width) : bounds.min.width;
+  const effectiveMinHeight =
+    viewport.height > 0 ? Math.min(bounds.min.height, viewport.height) : bounds.min.height;
   const maxWidth = Math.max(
-    bounds.min.width,
+    effectiveMinWidth,
     Math.min(bounds.max?.width ?? viewport.width, viewport.width),
   );
   const maxHeight = Math.max(
-    bounds.min.height,
+    effectiveMinHeight,
     Math.min(bounds.max?.height ?? viewport.height, viewport.height),
   );
   return {
-    width: Math.min(Math.max(bounds.min.width, size.width), maxWidth),
-    height: Math.min(Math.max(bounds.min.height, size.height), maxHeight),
+    width: Math.min(Math.max(effectiveMinWidth, size.width), maxWidth),
+    height: Math.min(Math.max(effectiveMinHeight, size.height), maxHeight),
   };
 }
 

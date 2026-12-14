@@ -1,14 +1,23 @@
 /**
- * Pure data models, fingerprinting, draft compilation, and localStorage UI
- * shell helpers shared by the script workbench library store.
+ * Pure data models, schema normalization, fingerprinting, draft compilation,
+ * and localStorage UI shell helpers shared by the script workbench library store.
  */
-import type { TrustedExtensionManifest } from "../../../../../core/extensions/extensionContract.ts";
+import type {
+  ExtensionParameter,
+  ExtensionParameterSchema,
+} from "../../../../../core/extensions/parameters.ts";
 import type { ScriptProgram } from "../../../../../core/extensions/scriptProgram.ts";
+import { scriptSelectionKey } from "../../../../../core/extensions/scriptProjection.ts";
+import {
+  normalizeScriptTriggers,
+  type ScriptTriggerDefinition,
+} from "../../../../../core/extensions/scriptTriggers.ts";
 import {
   programFromSteps,
   StepProgramRefused,
 } from "../../../../../core/extensions/stepProgram.ts";
 import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
+import type { Shortcut } from "../../../../../core/shortcuts/types.ts";
 import {
   extractStepsFromProgram,
   LEGACY_WORKBENCH_BACKUP_KEY,
@@ -19,30 +28,12 @@ import {
   type WorkbenchScriptRecord,
   type WorkbenchScriptScope,
 } from "../../../../../core/global/library/workbenchScripts.ts";
+import { isRecord } from "../../../../../core/utils/guards.ts";
 
 const storageKey = LEGACY_WORKBENCH_STORAGE_KEY;
 
-/** Registry owner namespace assigned to workbench-authored local scripts. */
+/** Canonical owner identifier shared by all workbench-authored local scripts. */
 export const WORKBENCH_LOCAL_OWNER = "workbench-local";
-
-/** Trusted manifest shared by all host-owned declarative workbench scripts. */
-export const WORKBENCH_LOCAL_MANIFEST: TrustedExtensionManifest = Object.freeze({
-  id: WORKBENCH_LOCAL_OWNER,
-  name: "My scripts",
-  version: "1.0.0",
-  kind: "data-only",
-  engines: { "rpe-redux": 1 },
-  capabilities: Object.freeze([
-    "chart.read",
-    "chart.write",
-    "selection.read",
-    "ui.notice",
-  ] as const),
-  translations: Object.freeze({
-    en: Object.freeze({ name: "My scripts" }),
-    zh: Object.freeze({ name: "我的脚本" }),
-  }),
-});
 
 /** One workbench-authored script held in the UI store and synced to storage. */
 export interface LibraryScript {
@@ -56,8 +47,8 @@ export interface LibraryScript {
   readonly version?: number;
   readonly createdAt?: string;
   readonly updatedAt?: string;
-  readonly parameters?: unknown;
-  readonly triggers?: readonly unknown[];
+  readonly parameters?: ExtensionParameterSchema;
+  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly origin?: WorkbenchScriptOrigin;
 }
 
@@ -67,21 +58,92 @@ export interface ScriptLibraryMetadata {
   readonly folder: string;
 }
 
-/** Snapshot of folders, local scripts, editable drafts, and local metadata. */
+/** Snapshot of folders, local scripts, editable drafts, shortcuts, triggers, and local metadata. */
 export interface ScriptLibraryState {
   readonly folders: readonly { readonly id: string; readonly name: string }[];
   readonly scripts: readonly LibraryScript[];
   readonly drafts: Readonly<Record<string, readonly ExtensionScriptStep[]>>;
   readonly metadata?: Readonly<Record<string, ScriptLibraryMetadata>>;
+  /** Legacy fallback bindings migrated into `shortcutRegistry` when present. */
+  readonly shortcuts?: Readonly<Record<string, readonly Shortcut[]>>;
+  /** Per-script declarative gesture triggers keyed by selection key. */
+  readonly triggers?: Readonly<Record<string, readonly ScriptTriggerDefinition[]>>;
 }
 
-/** Build the registry key used when a workbench local script is registered. */
-export function workbenchLocalScriptKey(scriptId: string): string {
-  return `${WORKBENCH_LOCAL_OWNER}:${scriptId}`;
+/** Selection key for one workbench-owned local script. */
+export function workbenchLocalSelectionKey(scriptId: string): string {
+  return scriptSelectionKey({ owner: WORKBENCH_LOCAL_OWNER, scriptId });
+}
+
+/**
+ * Normalize stored parameter definitions (either an `ExtensionParameterSchema`
+ * object or a legacy array of named parameters) into `ExtensionParameterSchema`.
+ */
+export function normalizeStoredParameterSchema(raw: unknown): ExtensionParameterSchema | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  if (isRecord(raw) && isRecord(raw.parameters)) {
+    const entries = Object.entries(raw.parameters);
+    if (entries.length === 0) {
+      return undefined;
+    }
+    return raw as unknown as ExtensionParameterSchema;
+  }
+  if (Array.isArray(raw)) {
+    const map: Record<string, ExtensionParameter> = {};
+    for (const entry of raw) {
+      if (!isRecord(entry) || typeof entry.name !== "string" || !entry.name.trim()) {
+        continue;
+      }
+      if (typeof entry.kind !== "string") {
+        continue;
+      }
+      map[entry.name.trim()] = entry as unknown as ExtensionParameter;
+    }
+    return Object.keys(map).length > 0 ? { parameters: map } : undefined;
+  }
+  return undefined;
+}
+
+/** Normalize persisted trigger map entries into canonical `ScriptTriggerDefinition[]`. */
+export function normalizeStoredTriggers(
+  raw: unknown,
+): Readonly<Record<string, readonly ScriptTriggerDefinition[]>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const normalized: Record<string, readonly ScriptTriggerDefinition[]> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const list = Array.isArray(value)
+      ? normalizeScriptTriggers(value)
+      : value && typeof value === "object"
+        ? normalizeScriptTriggers([value])
+        : [];
+    if (list.length > 0) {
+      normalized[key] = list;
+    }
+  }
+  return normalized;
+}
+
+/** Resolve the effective canonical triggers list for one local script across map + script fields. */
+export function effectiveLocalScriptTriggers(
+  script: LibraryScript,
+  triggersMap?: Readonly<Record<string, readonly ScriptTriggerDefinition[]>>,
+): readonly ScriptTriggerDefinition[] {
+  const key = workbenchLocalSelectionKey(script.id);
+  if (triggersMap && Object.hasOwn(triggersMap, key)) {
+    return normalizeScriptTriggers(triggersMap[key]);
+  }
+  return normalizeScriptTriggers(script.triggers);
 }
 
 /** Compute a canonical fingerprint across every persisted script field for mutation diffing. */
-export function scriptPersistedFingerprint(script: LibraryScript): string {
+export function scriptPersistedFingerprint(
+  script: LibraryScript,
+  triggersMap?: Readonly<Record<string, readonly ScriptTriggerDefinition[]>>,
+): string {
   const scope = script.scope ?? "global";
   return JSON.stringify({
     name: script.name,
@@ -90,24 +152,16 @@ export function scriptPersistedFingerprint(script: LibraryScript): string {
     projectId: scope === "project" ? (script.projectId ?? "").trim() : "",
     folder: script.folder,
     steps: script.steps,
-    parameters: script.parameters ?? [],
-    triggers: script.triggers ?? [],
-    origin: script.origin ?? "user",
-  });
-}
-
-/** Compute a deterministic fingerprint for one local script registration. */
-export function localRegistrationFingerprint(script: LibraryScript): string {
-  return JSON.stringify({
-    name: script.name,
-    description: script.description ?? "",
-    steps: script.steps,
+    parameters: normalizeStoredParameterSchema(script.parameters) ?? [],
+    triggers: effectiveLocalScriptTriggers(script, triggersMap),
     origin: script.origin ?? "user",
   });
 }
 
 /** Convert a persisted backend/IndexedDB script record into a workbench `LibraryScript`. */
 export function libraryScriptFromRecord(record: WorkbenchScriptRecord): LibraryScript {
+  const parameters = normalizeStoredParameterSchema(record.parameters);
+  const triggers = normalizeScriptTriggers(record.triggers);
   return {
     id: record.id,
     name: record.name,
@@ -119,10 +173,42 @@ export function libraryScriptFromRecord(record: WorkbenchScriptRecord): LibraryS
     version: record.version,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
-    parameters: record.parameters,
-    triggers: record.triggers,
+    ...(parameters ? { parameters } : {}),
+    ...(triggers.length > 0 ? { triggers } : {}),
     origin: record.origin,
   };
+}
+
+/** Merge persisted local script triggers into the workbench selection-keyed triggers map. */
+export function mergeTriggersMapWithScripts(
+  baseTriggers: Readonly<Record<string, readonly ScriptTriggerDefinition[]>> | undefined,
+  scripts: readonly LibraryScript[],
+  pendingIds: ReadonlySet<string>,
+): Readonly<Record<string, readonly ScriptTriggerDefinition[]>> {
+  const localPrefix = `${WORKBENCH_LOCAL_OWNER}:`;
+  const next: Record<string, readonly ScriptTriggerDefinition[]> = {};
+  const liveLocalIds = new Set(scripts.map((script) => script.id));
+  for (const [key, value] of Object.entries(baseTriggers ?? {})) {
+    if (!key.startsWith(localPrefix)) {
+      next[key] = value;
+      continue;
+    }
+    const scriptId = key.slice(localPrefix.length);
+    if (pendingIds.has(scriptId) && liveLocalIds.has(scriptId)) {
+      next[key] = value;
+    }
+  }
+  for (const script of scripts) {
+    if (pendingIds.has(script.id)) {
+      continue;
+    }
+    const key = workbenchLocalSelectionKey(script.id);
+    const triggers = normalizeScriptTriggers(script.triggers);
+    if (triggers.length > 0) {
+      next[key] = triggers;
+    }
+  }
+  return next;
 }
 
 /** Resolve browser localStorage when available in the current runtime. */
@@ -157,35 +243,46 @@ function backupLegacyShellIfNeeded(kv: KeyValueStorageLike, raw: string | null):
   }
 }
 
-/** Read the raw localStorage shell (folders, drafts, metadata, and cached scripts). */
+/** Read the raw localStorage shell (folders, drafts, metadata, shortcuts, triggers, and cached scripts). */
 export function readLocalStorageShell(
   kv: KeyValueStorageLike | null = defaultLocalStorage(),
 ): ScriptLibraryState {
   if (!kv) {
-    return { folders: [], scripts: [], drafts: {}, metadata: {} };
+    return { folders: [], scripts: [], drafts: {}, metadata: {}, shortcuts: {}, triggers: {} };
   }
   const raw = kv.getItem(storageKey);
   if (!raw) {
-    return { folders: [], scripts: [], drafts: {}, metadata: {} };
+    return { folders: [], scripts: [], drafts: {}, metadata: {}, shortcuts: {}, triggers: {} };
   }
   try {
-    const value = JSON.parse(raw) as ScriptLibraryState | null;
-    if (value && Array.isArray(value.folders) && Array.isArray(value.scripts) && value.drafts) {
+    const value = JSON.parse(raw) as Partial<ScriptLibraryState> | null;
+    if (value && Array.isArray(value.folders) && Array.isArray(value.scripts)) {
+      const scripts = value.scripts.map((script) => {
+        const parameters = normalizeStoredParameterSchema(script.parameters);
+        const triggers = normalizeScriptTriggers(script.triggers);
+        return {
+          ...script,
+          ...(parameters ? { parameters } : {}),
+          ...(triggers.length > 0 ? { triggers } : {}),
+        };
+      });
       return {
         folders: value.folders,
-        scripts: value.scripts,
-        drafts: value.drafts,
-        metadata: value.metadata ?? {},
+        scripts,
+        drafts: value.drafts && typeof value.drafts === "object" ? value.drafts : {},
+        metadata: value.metadata && typeof value.metadata === "object" ? value.metadata : {},
+        shortcuts: value.shortcuts && typeof value.shortcuts === "object" ? value.shortcuts : {},
+        triggers: normalizeStoredTriggers(value.triggers),
       };
     }
   } catch {
     // Preserve malformed legacy JSON before returning an empty in-memory shell.
     backupLegacyShellIfNeeded(kv, raw);
   }
-  return { folders: [], scripts: [], drafts: {}, metadata: {} };
+  return { folders: [], scripts: [], drafts: {}, metadata: {}, shortcuts: {}, triggers: {} };
 }
 
-/** Write the local UI mirror (folders, drafts, metadata, and script cache). */
+/** Write the local UI mirror (folders, drafts, metadata, shortcuts, triggers, and script cache). */
 export function writeLocalStorageShell(
   library: ScriptLibraryState,
   kv: KeyValueStorageLike | null = defaultLocalStorage(),

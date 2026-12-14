@@ -28,9 +28,12 @@ export interface InspectorPanelDefinition {
    * `"scroll"` (the default) wraps the pane in one full-bleed scroll region and
    * one content layer. `"split"` declares that the pane renders its own split
    * page (two scroll regions and two content layers), so the frame hands it the
-   * body without a wrapper.
+   * body without a wrapper. `"custom"` declares that the pane owns the full
+   * inspector body surface itself (for example, a compact list that transitions
+   * into a dedicated secondary workspace page) without the frame's single
+   * content wrapper.
    */
-  layout?: "scroll" | "split";
+  layout?: "scroll" | "split" | "custom";
   /**
    * The pane name shown in the inspector status bar.
    *

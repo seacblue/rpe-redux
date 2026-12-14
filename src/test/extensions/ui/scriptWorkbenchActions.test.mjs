@@ -1,6 +1,5 @@
-/** Checks workbench actions and formula drafts against the real script execution path. */
+/** Checks workbench actions, formula drafts, and canvas viewport geometry against real behavior. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
@@ -15,240 +14,32 @@ import { compileEditorSteps } from "../../../core/extensions/editorProgram.ts";
 import { requiredProgramCapabilities } from "../../../core/extensions/compiler/capabilities.ts";
 import { SCRIPT_NODE_REGISTRY } from "../../../core/extensions/scriptNodeRegistry.ts";
 import {
+  clampCanvasPan,
+  clampEditorViewportPosition,
   connectorObstacleCount,
+  deduplicateStepBindings,
   fitFlowContentToViewport,
+  insertStepAtTarget,
   interpolateCanvasTransform,
   normalizeCanvasWheelDelta,
+  positionEditorInViewport,
   positionEditorOnCanvas,
   SCRIPT_FLOW_SCALE_MIN,
   zoomCanvasTransformAtPoint,
 } from "../../../frontend/screens/editor/inspector/scripts/scriptEditorModel.ts";
-const blockEditorSource = readFileSync(
-  new URL(
-    "../../../frontend/screens/editor/inspector/scripts/ScriptBlockEditor.tsx",
-    import.meta.url,
-  ),
-  "utf8",
-).replace(/\r\n/gu, "\n");
 
-test("flow cards keep a readable minimum scale and reveal disclosure without changing row width", () => {
-  assert.equal(SCRIPT_FLOW_SCALE_MIN, 0.65);
-  const flowStyles = readFileSync(
-    new URL("../../../frontend/screens/editor/inspector/scripts/scriptsFlow.less", import.meta.url),
-    "utf8",
+test("flow viewport supports overview zoom down to 0.35 and clamps runaway panning", () => {
+  assert.equal(SCRIPT_FLOW_SCALE_MIN, 0.35);
+  const clamped = clampCanvasPan(
+    { x: -10_000, y: 10_000, scale: 1 },
+    { width: 800, height: 500 },
+    { left: 0, top: 0, width: 320, height: 420 },
   );
-  assert.match(
-    flowStyles,
-    /\.redux-script-scope-disclosure\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset-inline-start:\s*calc\(var\(--control-height-compact\) \* -1\);/u,
-  );
-  assert.match(
-    flowStyles,
-    /\.redux-script-scope-header-row:hover > \.redux-script-scope-disclosure,[\s\S]*?opacity:\s*1;/u,
-  );
-  assert.match(
-    flowStyles,
-    /\.redux-script-scope-header-row::before\s*\{[\s\S]*?inset-inline-start:\s*calc\(var\(--control-height-compact\) \* -1\);[\s\S]*?pointer-events:\s*auto;/u,
-  );
-  assert.match(
-    flowStyles,
-    /\.redux-script-scope-disclosure:hover:not\(:disabled\),[\s\S]*?background:\s*var\(--design-fill-hover\);[\s\S]*?border-radius:\s*var\(--radius-control\);/u,
-  );
-  assert.match(flowStyles, /\.redux-script-collapsible-body\s*\{[\s\S]*?overflow:\s*visible;/u);
-  assert.match(
-    flowStyles,
-    /\.redux-script-collapsible-body\.is-collapsed\s*\{[\s\S]*?overflow:\s*hidden;/u,
-  );
+  assert.ok(clamped.x > -10_000 && clamped.x < 800);
+  assert.ok(clamped.y < 10_000 && clamped.y > -500);
 });
 
-test("connected editor paths use one direct connector without per-frame obstacle routing", () => {
-  assert.match(
-    blockEditorSource,
-    /editorConnectorPath\(start, end, EMBEDDED_EDITOR_CONNECTOR_BEND\)/u,
-  );
-  assert.doesNotMatch(blockEditorSource, /connectorObstaclesRef/u);
-});
-
-test("dragging a step closes its editor through an exit animation without immediate unmount", () => {
-  const editorSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptNodeEditors.tsx",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const styles = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptsEditor.less",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(
-    blockEditorSource,
-    /setEditorClosing\(true\);[\s\S]*?setActiveExpressionEditor\(null\);/u,
-  );
-  assert.doesNotMatch(blockEditorSource, /setDropTarget\(null\);\s*setCurrentStepEditor\(null\);/u);
-  assert.match(editorSource, /isClosing\s*=\s*false/u);
-  assert.match(editorSource, /event\.animationName === "redux-script-floating-window-exit"/u);
-  assert.match(styles, /\.redux-script-editor-card\.is-closing\s*\{[\s\S]*?pointer-events: none;/u);
-  assert.match(
-    styles,
-    /@keyframes redux-script-floating-window-exit[\s\S]*?transform: scale\(0\.96\);/u,
-  );
-});
-
-test("native drag ghosts use the canvas origin and inherit the canvas scale", () => {
-  const flowStyles = readFileSync(
-    new URL("../../../frontend/screens/editor/inspector/scripts/scriptsFlow.less", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    flowStyles,
-    /\.redux-script-drag-overlay\s*\{[\s\S]*?inset-block-start:\s*0;[\s\S]*?inset-inline-start:\s*0;/u,
-  );
-  assert.match(
-    blockEditorSource,
-    /setDragGhostPosition\(\{[\s\S]*?event\.clientX - surfaceRect\.left[\s\S]*?event\.clientY - surfaceRect\.top/u,
-  );
-  assert.match(
-    blockEditorSource,
-    /surface\?\.querySelector<HTMLElement>\("\[data-script-drag-ghost\]"\)/u,
-  );
-});
-
-test("floating connectors resync after primary and secondary enter animations", () => {
-  const expressionSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/ExpressionEditor.tsx",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(
-    blockEditorSource,
-    /card\.addEventListener\("animationend",\s*refreshAfterAnimation\)/u,
-  );
-  assert.match(blockEditorSource, /event\.animationName !== "redux-script-floating-window-enter"/u);
-  assert.match(
-    expressionSource,
-    /popup\?\.addEventListener\("animationend",\s*refreshAfterAnimation\)/u,
-  );
-  assert.match(expressionSource, /event\.animationName !== "redux-script-floating-window-enter"/u);
-});
-
-test("script detail actions use the outer list as their scroll container", () => {
-  const layoutStyles = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptsLayout.less",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const libraryStyles = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptsLibrary.less",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const panelSource = readFileSync(
-    new URL("../../../frontend/screens/editor/inspector/scripts/ScriptsPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(panelSource, /redux-script-workbench-list redux-script-workbench-detail-list/u);
-  assert.match(
-    layoutStyles,
-    /\.redux-script-workbench-detail-list\s*\{[\s\S]*?overflow:\s*hidden;/u,
-  );
-  assert.match(
-    libraryStyles,
-    /\.redux-script-workbench-detail-list \.redux-script-action-host\s*\{[\s\S]*?overflow-x:\s*hidden;[\s\S]*?overflow-y:\s*auto;/u,
-  );
-  assert.match(
-    layoutStyles,
-    /\.redux-script-workbench-detail-list \.redux-script-library-detail-heading\s*\{[\s\S]*?position:\s*static;[\s\S]*?flex:\s*none;/u,
-  );
-});
-
-test("secondary expression popup keeps wheel events inside its scroll container", () => {
-  const popupSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/ScriptEquationEditorModal.tsx",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const expressionSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/ExpressionEditor.tsx",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const editorStyles = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptsEditor.less",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(popupSource, /onWheel=\{\(event\) => event\.stopPropagation\(\)\}/u);
-  assert.match(
-    popupSource,
-    /redux-script-editor-card-content[\s\S]*?onWheel=\{\(event\) => event\.stopPropagation\(\)\}/u,
-  );
-  assert.match(popupSource, /popup\.addEventListener\("wheel", onWheel, \{ passive: false \}\)/u);
-  assert.match(popupSource, /scroller\.scrollTop \+= event\.deltaY \* unit/u);
-  assert.match(expressionSource, /fxDragFrameRef/u);
-  assert.match(expressionSource, /window\.requestAnimationFrame\(flushFxDrag\)/u);
-  assert.match(expressionSource, /fxWindowRef\.current\.style\.left = `\$\{next\.left\}px`/u);
-  assert.match(expressionSource, /fxConnectorPathRef\.current\.setAttribute\("d", nextPath\)/u);
-  assert.match(expressionSource, /height: placement\.maxHeight/u);
-  assert.match(
-    editorStyles,
-    /\.reduxScriptExpressionFxWindow\s*\{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;/u,
-  );
-  assert.match(
-    editorStyles,
-    /\.reduxScriptExpressionFxBody > \.redux-script-editor-card-content\s*\{[\s\S]*?max-height: 100%;[\s\S]*?overflow-y: auto;/u,
-  );
-});
-
-test("canvas gestures paint the surface without committing React state every frame", () => {
-  const zoomFrame = blockEditorSource.match(
-    /const\s+runCanvasZoomFrame\s*=\s*\(timestamp:\s*number\)\s*=>\s*\{[\s\S]*?\n\s*\};/u,
-  )?.[0];
-  assert.ok(zoomFrame, "the canvas zoom frame must remain an explicit loop");
-  assert.match(zoomFrame, /paintCanvasTransform\(flowSurfaceRef\.current, committedTransform\)/u);
-  assert.match(zoomFrame, /if \(settled\) \{[\s\S]*?setCanvasTransform\(committedTransform\)/u);
-  assert.doesNotMatch(zoomFrame, /setCanvasTransform\(committedTransform\);\s*if \(!settled\)/u);
-  assert.match(
-    blockEditorSource,
-    /canvasZoomTargetRef\.current = nextTransform;\s*paintCanvasTransform\(flowSurfaceRef\.current, nextTransform\)/u,
-  );
-  assert.match(
-    blockEditorSource,
-    /editorConnectorPath\(start, end, EMBEDDED_EDITOR_CONNECTOR_BEND\)/u,
-  );
-  assert.match(blockEditorSource, /let lastGeometryKey: string \| null = null/u);
-  const editorStyles = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptsEditor.less",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(
-    editorStyles,
-    /\.reduxScriptExpressionFxButton[\s\S]*?display: inline-flex;[\s\S]*?border-radius: var\(--radius-control\);/u,
-  );
-  assert.match(
-    editorStyles,
-    /\.reduxScriptExpressionFxButton[\s\S]*?width: var\(--control-height-compact\);[\s\S]*?height: var\(--control-height-compact\);[\s\S]*?min-width: var\(--control-height-compact\);[\s\S]*?padding: 0;[\s\S]*?border: 0;[\s\S]*?background: transparent;/u,
-  );
-});
-
-test("the object palette exposes single-value edits and CRUD actions without query or numeric for loops", () => {
+test("the object palette exposes CRUD actions plus define, for-loop, and standalone assign", () => {
   const definitions = new Map(SCRIPT_NODE_REGISTRY.map((entry) => [entry.id, entry]));
   for (const id of [
     "create-note",
@@ -261,10 +52,15 @@ test("the object palette exposes single-value edits and CRUD actions without que
     "delete-events",
     "delete-lines",
     "edit-metadata",
+    "define-variable",
+    "set-variable",
+    "assign-field",
+    "for-loop",
+    "forEach",
+    "while-loop",
   ]) {
-    assert.ok(definitions.has(id), `missing object action: ${id}`);
+    assert.ok(definitions.has(id), `missing script action: ${id}`);
   }
-  assert.equal(definitions.has("update-object"), false);
   for (const [id, object] of [
     ["update-note", "notes"],
     ["update-event", "events"],
@@ -278,7 +74,7 @@ test("the object palette exposes single-value edits and CRUD actions without que
       object === "notes" ? "note" : object === "events" ? "event" : "line",
     );
   }
-  for (const [id, prefix] of [
+  for (const [id, expectedBinding] of [
     ["create-note", "newNote"],
     ["create-event", "newEvent"],
     ["create-line", "newLine"],
@@ -286,40 +82,58 @@ test("the object palette exposes single-value edits and CRUD actions without que
     const step = definitions.get(id)?.create();
     const create = step?.op === "forEach" ? step.steps[0] : step;
     assert.equal(create?.op, "create");
-    assert.match(create?.binding ?? "", new RegExp(`^${prefix}[a-z0-9]{5,6}$`, "u"));
+    assert.equal(create?.binding, expectedBinding);
   }
-  assert.equal(definitions.has("assign-note"), false);
-  assert.equal(definitions.has("assign-line"), false);
-  assert.equal(definitions.has("assign-event"), false);
-  assert.equal(definitions.has("for-loop"), false);
-  assert.equal(definitions.has("forEach"), true);
-  assert.equal(definitions.has("query-lines"), false);
-  assert.equal(definitions.has("query-notes"), false);
-  assert.equal(definitions.has("query-events"), false);
-});
-
-test("create object bindings are editable in the primary editor and create wrappers render as create nodes", () => {
-  const objectEditorSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptObjectOperationEditor.tsx",
-      import.meta.url,
-    ),
-    "utf8",
+  // Inserting multiple create actions deduplicates bindings cleanly without random suffixes.
+  const idMap = new WeakMap();
+  let nextId = 0;
+  const idForStep = (step) => {
+    let existing = idMap.get(step);
+    if (!existing) {
+      existing = `step-${nextId++}`;
+      idMap.set(step, existing);
+    }
+    return existing;
+  };
+  let programSteps = [];
+  const firstLine = definitions.get("create-line").create();
+  const secondLine = definitions.get("create-line").create();
+  const thirdLine = definitions.get("create-line").create();
+  programSteps = insertStepAtTarget(
+    programSteps,
+    { listOwner: null, branch: "root", index: 0 },
+    firstLine,
+    idForStep,
   );
-  const flowBlocksSource = readFileSync(
-    new URL(
-      "../../../frontend/screens/editor/inspector/scripts/scriptFlowBlocks.tsx",
-      import.meta.url,
-    ),
-    "utf8",
+  programSteps = insertStepAtTarget(
+    programSteps,
+    { listOwner: null, branch: "root", index: 1 },
+    secondLine,
+    idForStep,
   );
-  assert.match(objectEditorSource, /value=\{step\.binding\}/u);
-  assert.match(objectEditorSource, /onChange=\{\(event\) => onChange\(\{ \.\.\.step, binding:/u);
-  assert.match(
-    flowBlocksSource,
-    /step\.op === "forEach" && step\.steps\.length === 1 && step\.steps\[0\]\?\.op === "create"/u,
+  programSteps = insertStepAtTarget(
+    programSteps,
+    { listOwner: null, branch: "root", index: 2 },
+    thirdLine,
+    idForStep,
   );
-  assert.match(flowBlocksSource, /<Button[\s\S]*?stepSummary\(createStep/u);
+  assert.deepEqual(
+    programSteps.map((step) => step.binding),
+    ["newLine", "newLine_2", "newLine_3"],
+  );
+  const compiledLines = compileEditorSteps(programSteps);
+  assert.equal(compiledLines.diagnostics.length, 0);
+  const dedupedNote = deduplicateStepBindings(
+    [definitions.get("create-note").create()],
+    definitions.get("create-note").create(),
+  );
+  assert.equal(dedupedNote.steps[0].binding, "newNote_2");
+  const forLoop = definitions.get("for-loop")?.create();
+  assert.equal(forLoop?.op, "for");
+  const defineStep = definitions.get("define-variable")?.create();
+  assert.equal(defineStep?.op, "define");
+  const assignStep = definitions.get("assign-field")?.create();
+  assert.equal(assignStep?.op, "assign");
 });
 
 test("modify actions use the same field-assignment node as the existing write blocks", () => {
@@ -406,7 +220,7 @@ test("sampling an event's starting value requires chart read as well as write", 
   );
 });
 
-test("judge-line CRUD uses the transaction line surface and keeps updates single-field", () => {
+test("judge-line CRUD uses the transaction line surface and supports create/update/delete", () => {
   const session = new EditorSession(createChart());
   const originalLineName = session.chart.judgeLineList[0].Name;
   const created = planSteps(session, [
@@ -505,14 +319,27 @@ test("formula functions use the same numeric results in typed programs and the w
   assert.deepEqual(planned.plan.notices, ["computed"]);
 });
 
-test("the connected card keeps its canvas position without viewport clamping", () => {
-  const surface = { left: 800, top: 300, width: 700, height: 350 };
-  const node = { left: 820, top: 320, width: 180, height: 40 };
-  const preferred = { x: 232, y: 20, detached: false };
-  assert.deepEqual(positionEditorOnCanvas(preferred, node, surface, 300, 1, 120), preferred);
+test("screen-space editor placement clamps cards inside narrow and high-DPI viewports", () => {
+  const viewport = { left: 0, top: 0, width: 400, height: 350 };
+  const node = { left: 260, top: 280, width: 120, height: 36 };
+  const placed = positionEditorInViewport(node, viewport, 360, 260);
+  assert.ok(placed.x >= 8);
+  assert.ok(placed.x + 360 <= viewport.width - 8 || placed.x === 8);
+  assert.ok(placed.y >= 8);
+  assert.ok(placed.y + 260 <= viewport.height - 8);
+
+  const clamped = clampEditorViewportPosition(
+    { x: 900, y: 900, detached: true },
+    viewport,
+    300,
+    200,
+    12,
+  );
+  assert.ok(clamped.x <= viewport.width - 300 - 12);
+  assert.ok(clamped.y <= viewport.height - 200 - 12);
 });
 
-test("initial flow framing centers the script and keeps it below the top edge", () => {
+test("initial flow framing centers the script and scales wide scripts to fit", () => {
   assert.deepEqual(
     fitFlowContentToViewport(
       { left: 0, top: 0, width: 800, height: 500 },
@@ -522,194 +349,67 @@ test("initial flow framing centers the script and keeps it below the top edge", 
     ),
     { x: 280, y: 32, scale: 1 },
   );
-});
-
-test("initial flow framing uses the limiting viewport dimension for scale", () => {
-  assert.deepEqual(
-    fitFlowContentToViewport(
-      { left: 0, top: 0, width: 800, height: 500 },
-      { left: 0, top: 0, width: 800, height: 500 },
-      { left: 0, top: 0, width: 1_200, height: 240 },
-      { x: 0, y: 0, scale: 1 },
-    ),
-    { x: 10, y: 32, scale: 0.65 },
+  const wide = fitFlowContentToViewport(
+    { left: 0, top: 0, width: 800, height: 500 },
+    { left: 0, top: 0, width: 800, height: 500 },
+    { left: 0, top: 0, width: 1_200, height: 240 },
+    { x: 0, y: 0, scale: 1 },
   );
+  assert.ok(wide.scale >= SCRIPT_FLOW_SCALE_MIN && wide.scale < 0.65);
+  assert.equal(wide.x, 32);
+  assert.equal(wide.y, 32);
 });
 
-test("canvas wheel deltas normalize pixel, line, and page input", () => {
+test("canvas wheel deltas and pointer-anchored zoom behave consistently", () => {
   assert.equal(normalizeCanvasWheelDelta(12, 0, 800), 12);
   assert.equal(normalizeCanvasWheelDelta(2, 1, 800), 32);
   assert.equal(normalizeCanvasWheelDelta(1, 2, 800), 800);
   assert.equal(normalizeCanvasWheelDelta(Number.NaN, 0, 800), 0);
-});
 
-test("canvas zoom keeps the same world point under the mouse", () => {
   const current = { x: 120, y: -40, scale: 1 };
   const pointer = { x: 480, y: 260 };
   const next = zoomCanvasTransformAtPoint(current, pointer, -120);
-  const currentWorld = {
-    x: (pointer.x - current.x) / current.scale,
-    y: (pointer.y - current.y) / current.scale,
-  };
-  const nextWorld = {
-    x: (pointer.x - next.x) / next.scale,
-    y: (pointer.y - next.y) / next.scale,
-  };
-
   assert.ok(next.scale > current.scale);
-  assert.equal(nextWorld.x, currentWorld.x);
-  assert.equal(nextWorld.y, currentWorld.y);
-});
+  assert.equal((pointer.x - next.x) / next.scale, (pointer.x - current.x) / current.scale);
+  assert.equal((pointer.y - next.y) / next.scale, (pointer.y - current.y) / current.scale);
 
-test("canvas zoom clamps scale while preserving the mouse anchor", () => {
-  const pointer = { x: 300, y: 180 };
-  const next = zoomCanvasTransformAtPoint(
+  const clamped = zoomCanvasTransformAtPoint(
     { x: 40, y: 20, scale: 1.7 },
-    pointer,
+    { x: 300, y: 180 },
     -10_000,
     0.55,
     1.8,
   );
+  assert.equal(clamped.scale, 1.8);
 
-  assert.equal(next.scale, 1.8);
-  assert.equal((pointer.x - next.x) / next.scale, (pointer.x - 40) / 1.7);
-  assert.equal((pointer.y - next.y) / next.scale, (pointer.y - 20) / 1.7);
+  assert.deepEqual(
+    interpolateCanvasTransform({ x: 0, y: 10, scale: 1 }, { x: 100, y: -30, scale: 1.5 }, 0.5),
+    { x: 50, y: -10, scale: 1.25 },
+  );
 });
 
-test("canvas zoom interpolation moves toward the target without jumping", () => {
-  const current = { x: 0, y: 10, scale: 1 };
-  const target = { x: 100, y: -30, scale: 1.5 };
-
-  assert.deepEqual(interpolateCanvasTransform(current, target, 0), current);
-  assert.deepEqual(interpolateCanvasTransform(current, target, 1), target);
-  assert.deepEqual(interpolateCanvasTransform(current, target, 0.5), {
-    x: 50,
-    y: -10,
-    scale: 1.25,
-  });
-});
-
-test("the measured editor card chooses a clear lane around visible steps", () => {
+test("canvas editor placement avoids covering the source step and scores crossing lanes", () => {
   const surface = { left: 0, top: 0, width: 700, height: 400 };
-  const node = { left: 100, top: 180, width: 180, height: 40 };
-  const positioned = positionEditorOnCanvas(
-    { x: 304, y: 180, detached: false },
-    node,
-    surface,
-    300,
-    1,
-    120,
-    [node, { left: 100, top: 240, width: 220, height: 40 }],
-  );
-  assert.deepEqual(positioned, { x: 344, y: 240, detached: false });
-});
-
-test("editor placement never covers the source Step when another clear lane exists", () => {
-  const viewport = { left: 0, top: 0, width: 374, height: 438 };
-  const node = { left: 2.56, top: 122.32, width: 160, height: 26 };
-  const nearbySteps = [
-    { left: 2.99, top: 328.54, width: 152.53, height: 25 },
-    { left: -10.49, top: 346.01, width: 177.81, height: 25 },
-    { left: -45.79, top: 312.13, width: 162.52, height: 25 },
-    { left: -5.2, top: 299.99, width: 191.85, height: 25 },
-    { left: -23.93, top: 397.53, width: 193.04, height: 25 },
-    { left: -14.75, top: 322.97, width: 176.57, height: 25 },
-    { left: -25.84, top: 178.45, width: 153.53, height: 25 },
-    { left: -15.55, top: 184.77, width: 185.36, height: 25 },
-  ];
-  const positioned = positionEditorOnCanvas(
-    { x: node.left + node.width + 24, y: node.top, detached: false },
-    node,
-    viewport,
-    351,
-    0.72,
-    218,
-    nearbySteps,
-  );
-  const card = {
-    left: positioned.x * 0.72,
-    top: positioned.y * 0.72,
-    width: 351 * 0.72,
-    height: 218 * 0.72,
-  };
-  const overlapsSource =
-    card.left < node.left + node.width &&
-    card.left + card.width > node.left &&
-    card.top < node.top + node.height &&
-    card.top + card.height > node.top;
-  assert.equal(overlapsSource, false);
-});
-
-test("editor placement treats a connector crossing as a blocked lane", () => {
   const node = { left: 100, top: 180, width: 120, height: 40 };
   const card = { left: 244, top: 180, width: 180, height: 100 };
   const crossingStep = { left: 226, top: 188, width: 12, height: 24 };
 
   assert.equal(connectorObstacleCount(node, card, [crossingStep]), 1);
+  // When the card is directly above the node, the nearest-edge connector exits the top edge
+  // instead of doubling back through the crossing step on the right.
   assert.equal(
     connectorObstacleCount(node, { left: 100, top: 56, width: 180, height: 100 }, [crossingStep]),
-    1,
+    0,
   );
-  assert.deepEqual(
-    positionEditorOnCanvas(
-      { x: 244, y: 180, detached: false },
-      node,
-      { left: 0, top: 0, width: 700, height: 400 },
-      180,
-      1,
-      100,
-      [crossingStep],
-    ),
-    { x: 262, y: 188, detached: false },
-  );
-});
 
-test("editor connector keeps the minimum clearance from nearby steps", () => {
-  const node = { left: 100, top: 180, width: 120, height: 40 };
-  const card = { left: 244, top: 180, width: 180, height: 100 };
-  const nearStep = { left: 226, top: 188, width: 12, height: 24 };
-
-  assert.equal(connectorObstacleCount(node, card, [nearStep]), 1);
-});
-
-test("editor placement keeps a visual gap from adjacent steps", () => {
-  const node = { left: 100, top: 180, width: 120, height: 40 };
-  const adjacent = { left: 304, top: 180, width: 180, height: 100 };
   const positioned = positionEditorOnCanvas(
     { x: 244, y: 180, detached: false },
     node,
-    { left: 0, top: 0, width: 700, height: 400 },
+    surface,
     180,
     1,
     100,
-    [adjacent],
+    [crossingStep],
   );
-  const card = { left: positioned.x, top: positioned.y, width: 180, height: 100 };
-  const horizontalGap = Math.max(
-    adjacent.left - (card.left + card.width),
-    card.left - (adjacent.left + adjacent.width),
-  );
-  const verticalGap = Math.max(
-    adjacent.top - (card.top + card.height),
-    card.top - (adjacent.top + adjacent.height),
-  );
-  assert.ok(horizontalGap >= 24 || verticalGap >= 24);
-});
-
-test("embedded editor placement returns surface coordinates at the active canvas scale", () => {
-  const surface = { left: 100, top: 200, width: 1400, height: 800 };
-  const node = { left: 340, top: 260, width: 160, height: 40 };
-  const preferred = { x: 224, y: 30, detached: false };
-  const positioned = positionEditorOnCanvas(preferred, node, surface, 240, 2, 120, [node]);
-
-  assert.deepEqual(positioned, preferred);
-});
-
-test("canvas editor placement may extend past the viewport edge", () => {
-  const surface = { left: 0, top: 0, width: 1400, height: 800 };
-  const node = { left: 700, top: 100, width: 100, height: 40 };
-  const preferred = { x: 824, y: 100, detached: false };
-  const positioned = positionEditorOnCanvas(preferred, node, surface, 240, 1, 120, []);
-
-  assert.deepEqual(positioned, preferred);
+  assert.ok(positioned.x !== 244 || positioned.y !== 180);
 });

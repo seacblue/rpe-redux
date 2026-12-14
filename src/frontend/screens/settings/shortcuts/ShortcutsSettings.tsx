@@ -4,27 +4,14 @@
  * One list holds every shortcut a feature registered — the shell's toolbar
  * actions and the editor's key table alike — because the registry is the only
  * place a binding lives. The page never names a command: it renders the
- * categories it finds and, for each row, the bindings the profile answers with.
- *
- * Recording is the page's own transient state: which shortcut and which slot the
- * next key belongs to. A row's key cap records a replacement for that slot; the
- * plus button records an addition. Nothing here writes a key table. The capture
- * dialog keeps its last rendered values while the shared modal fades out, so
- * closing never blanks the text before the dialog disappears. The preview slot
- * is always present, so changing the captured chord never changes the dialog's
- * height or its centered position.
+ * categories it finds and delegates binding chips and capture recording to the
+ * shared `ShortcutBindingControl` and `ShortcutCaptureDialog` primitives.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Button } from "../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../design/components/button/IconButton.tsx";
-import { KeyboardCaptureModal } from "../../../../design/components/modal/KeyboardCaptureModal.tsx";
+import { useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { CATALOGS } from "../../../../i18n/messages/index.ts";
 import { tRaw as translateRaw } from "../../../../i18n/index.ts";
 import { registerSettingsPage, type SettingsPageContext } from "../settingsContributions.ts";
-import { canonicalText, shortcutConflictKey } from "../../../../core/shortcuts/keys.ts";
-import { KbdParts, ShortcutBindings } from "../../../../design/components/keyboardHint/Kbd.tsx";
-import { shortcutStroke } from "../../../../design/components/keyboardHint/shortcutChips.ts";
 import { compareShortcutCategories } from "../../../../core/shortcuts/categories.ts";
 import { shortcutMatchesSearch, shortcutPageSearchTerms } from "./shortcutSearch.ts";
 import { shortcutRegistry as shortcuts } from "../../../../core/shortcuts/registry.ts";
@@ -32,24 +19,11 @@ import { developerMode } from "../../../../core/platform/desktop/developer.ts";
 import { developerReveal, isDeveloperRevealed } from "../../../../core/state/developerReveal.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import {
-  advanceShortcutCapture,
-  createShortcutCaptureState,
-  isNewNonModifierKeydown,
-} from "./shortcutCapture.ts";
-import { setShortcutRecording } from "./recordingState.ts";
-import type { Shortcut, ShortcutView } from "../../../../core/shortcuts/types.ts";
-
-/** Resolve the localized names of commands that share one binding. */
-function conflictLabels(
-  ids: readonly string[],
-  views: readonly ShortcutView[],
-  tRaw: (key: string) => string,
-): string[] {
-  return ids
-    .map((id) => views.find((candidate) => candidate.id === id))
-    .filter((candidate): candidate is ShortcutView => candidate !== undefined)
-    .map((conflict) => tRaw(conflict.title));
-}
+  ShortcutBindingControl,
+  ShortcutCaptureDialog,
+  useShortcutCaptureSession,
+} from "./ShortcutBindingControl.tsx";
+import type { ShortcutView } from "../../../../core/shortcuts/types.ts";
 
 /** The developer section is open when the host enables it or the About page revealed it. */
 const developerAvailableNow = (): boolean => developerMode.get() || isDeveloperRevealed();
@@ -79,7 +53,7 @@ const subscribeDeveloperAvailability = (listener: () => void): (() => void) => {
 
 /** The shortcut editor for every binding the registry exposes. */
 export function ShortcutsSettings({ query }: SettingsPageContext) {
-  const { t, tRaw } = useTranslation();
+  const { tRaw } = useTranslation();
   const allViews = useShortcuts();
   const developerAvailable = useSyncExternalStore(
     subscribeDeveloperAvailability,
@@ -87,255 +61,7 @@ export function ShortcutsSettings({ query }: SettingsPageContext) {
     developerAvailableNow,
   );
   const views = visibleShortcutViews(allViews, developerAvailable);
-  const [captureError, setCaptureError] = useState("");
-  // The recording target and its display data outlive the open session by one
-  // exit transition: the dialog keeps painting while `recordingOpen` is false.
-  const [recording, setRecording] = useState<string | null>(null);
-  const [recordingOpen, setRecordingOpen] = useState(false);
-  const [recordingBinding, setRecordingBinding] = useState<Shortcut | null>(null);
-  const [bindingIndex, setBindingIndex] = useState<number | null>(null);
-  const [candidatePreview, setCandidatePreview] = useState<Shortcut | null>(null);
-  const [pendingShortcut, setPendingShortcut] = useState<Shortcut | null>(null);
-  const captureState = useRef(createShortcutCaptureState());
-  const pendingShortcutRef = useRef<Shortcut | null>(null);
-  /** Guards handlers that may still run between closing the dialog and their cleanup. */
-  const recordingOpenRef = useRef(false);
-
-  // Clear global recording ownership when the editor unmounts.
-  useEffect(() => () => setShortcutRecording(false), []);
-
-  /**
-   * End the capture session without touching what the dialog displays.
-   *
-   * The modal keeps painting through its exit transition after `open` turns
-   * false, so the title, bindings, preview, error, and actions keep their last
-   * values until `startRecording` replaces them. Only keyboard ownership and
-   * the capture machine are dropped here.
-   */
-  const stopRecording = useCallback(() => {
-    captureState.current = createShortcutCaptureState();
-    recordingOpenRef.current = false;
-    setShortcutRecording(false);
-    setRecordingOpen(false);
-    pendingShortcutRef.current = null;
-  }, []);
-
-  /** Begin capturing the next input for one shortcut slot. */
-  const startRecording = (shortcutId: string, index: number | null) => {
-    captureState.current = createShortcutCaptureState();
-    recordingOpenRef.current = true;
-    setShortcutRecording(true);
-    setCaptureError("");
-    setCandidatePreview(null);
-    setPendingShortcut(null);
-    pendingShortcutRef.current = null;
-    // Only the slot being replaced is the current binding. Adding a binding
-    // replaces nothing, so it shows no current value.
-    setRecordingBinding(index === null ? null : (shortcuts.bindingsOf(shortcutId)[index] ?? null));
-    setBindingIndex(index);
-    setRecording(shortcutId);
-    setRecordingOpen(true);
-  };
-
-  /** Write the captured shortcut into its slot, or report why the registry refused. */
-  const saveShortcut = useCallback(() => {
-    if (!recordingOpen || recording === null) {
-      return;
-    }
-    const shortcut = pendingShortcut;
-    if (shortcut === null) {
-      stopRecording();
-      return;
-    }
-    const current = shortcuts.bindingsOf(recording);
-    const original = bindingIndex === null ? undefined : current[bindingIndex];
-    if (original && canonicalText(original) === canonicalText(shortcut)) {
-      stopRecording();
-      return;
-    }
-    const result =
-      bindingIndex === null
-        ? shortcuts.addBinding(recording, shortcut)
-        : shortcuts.replaceBinding(recording, bindingIndex, shortcut);
-    if (result.ok) {
-      stopRecording();
-      return;
-    }
-    setCaptureError(tRaw(result.error ?? "shortcuts.error.invalidShortcut"));
-  }, [bindingIndex, pendingShortcut, recording, recordingOpen, stopRecording, tRaw]);
-
-  // Capture keyboard, pointer, and wheel input while a row is recording.
-  useEffect(() => {
-    if (!recordingOpen) {
-      return;
-    }
-    const fromActions = (target: EventTarget | null): boolean =>
-      target instanceof Element && Boolean(target.closest("[data-shortcut-actions]"));
-    // Keep the ref in step with the state so the long-lived listeners can tell
-    // whether a shortcut has already been captured.
-    const commit = (shortcut: Shortcut) => {
-      pendingShortcutRef.current = shortcut;
-      setPendingShortcut(shortcut);
-      setCandidatePreview(shortcut);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!recordingOpenRef.current) {
-        return;
-      }
-      if (fromActions(event.target) && event.key !== "Escape") {
-        return;
-      }
-      // Recording owns the keyboard while it lasts: the modal must not treat
-      // Escape as cancel, so Escape can become a binding. The Cancel button ends
-      // recording without saving.
-      event.stopPropagation();
-      event.preventDefault();
-      // A new non-modifier starts a fresh candidate. Repeated keydown events
-      // from a held keyboard key are not new input, and releasing a modifier
-      // after a committed pointer/wheel input must not replace the value
-      // already waiting for Save.
-      if (isNewNonModifierKeydown(captureState.current, event)) {
-        pendingShortcutRef.current = null;
-        setPendingShortcut(null);
-      }
-      const transition = advanceShortcutCapture(captureState.current, {
-        type: "keydown",
-        event,
-      });
-      captureState.current = transition.state;
-      if (transition.cancelled) {
-        stopRecording();
-        return;
-      }
-      if (pendingShortcutRef.current === null) {
-        setCandidatePreview(transition.state.preview);
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (!recordingOpenRef.current) {
-        return;
-      }
-      if (fromActions(event.target) && event.key !== "Escape") {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      const transition = advanceShortcutCapture(captureState.current, {
-        type: "keyup",
-        event,
-      });
-      captureState.current = transition.state;
-      if (transition.commit && pendingShortcutRef.current === null) {
-        commit(transition.commit);
-      } else if (pendingShortcutRef.current === null && transition.state.preview) {
-        setCandidatePreview(transition.state.preview);
-      } else if (pendingShortcutRef.current === null) {
-        setCandidatePreview(null);
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (!recordingOpenRef.current) {
-        return;
-      }
-      if (fromActions(event.target)) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      pendingShortcutRef.current = null;
-      setPendingShortcut(null);
-      const transition = advanceShortcutCapture(captureState.current, {
-        type: "pointerdown",
-        event,
-      });
-      captureState.current = transition.state;
-      setCandidatePreview(transition.state.preview);
-    };
-    const onPointerUp = (event: PointerEvent) => {
-      if (!recordingOpenRef.current) {
-        return;
-      }
-      // A press on the action row never enters the capture; only release a
-      // mouse key that the capture actually owns.
-      if (!captureState.current.pressedKeys.some((key) => key.startsWith("MOUSE"))) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      const transition = advanceShortcutCapture(captureState.current, {
-        type: "pointerup",
-        event,
-      });
-      captureState.current = transition.state;
-      if (transition.commit) {
-        commit(transition.commit);
-      } else if (transition.state.preview) {
-        setCandidatePreview(transition.state.preview);
-      }
-    };
-    const onWheel = (event: WheelEvent) => {
-      if (!recordingOpenRef.current) {
-        return;
-      }
-      if (fromActions(event.target)) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      const transition = advanceShortcutCapture(captureState.current, {
-        type: "wheel",
-        event,
-      });
-      captureState.current = transition.state;
-      if (transition.commit) {
-        commit(transition.commit);
-      }
-    };
-    /**
-     * End capture only when the window itself loses focus.
-     *
-     * A capture-phase `blur` listener also receives the blur of an element
-     * inside the dialog, so pressing Save or Cancel would stop recording before
-     * the click's handler ran and the captured key would be dropped. Element
-     * blurs target the element; only the window's own blur has `window` as its
-     * target.
-     */
-    const onWindowBlur = (event: FocusEvent) => {
-      if (event.target === window) {
-        stopRecording();
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        stopRecording();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp, true);
-    window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("pointerup", onPointerUp, true);
-    window.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    window.addEventListener("blur", onWindowBlur, true);
-    document.addEventListener("visibilitychange", onVisibilityChange, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp, true);
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("pointerup", onPointerUp, true);
-      window.removeEventListener("wheel", onWheel, { capture: true });
-      window.removeEventListener("blur", onWindowBlur, true);
-      document.removeEventListener("visibilitychange", onVisibilityChange, true);
-    };
-  }, [recordingOpen, stopRecording]);
-
-  /** Delete the binding in the recorded slot. */
-  const removeBinding = useCallback(() => {
-    if (!recordingOpen || recording === null || bindingIndex === null) {
-      return;
-    }
-    shortcuts.removeBinding(recording, bindingIndex);
-    stopRecording();
-  }, [bindingIndex, recording, recordingOpen, stopRecording]);
+  const captureSession = useShortcutCaptureSession(allViews);
 
   const filtering = query.trim().length > 0;
   const searchTitles = { text: tRaw, english: englishShortcutTitle };
@@ -352,127 +78,25 @@ export function ShortcutsSettings({ query }: SettingsPageContext) {
       entries: shownViews.filter((view) => view.category === category.id),
     }))
     .filter((group) => group.entries.length > 0);
-  const recordingView = recording ? views.find((view) => view.id === recording) : null;
-  const recordingLabel = recordingView ? tRaw(recordingView.title) : (recording ?? "");
-  const recordingTitle =
-    recording === null
-      ? ""
-      : bindingIndex === null
-        ? t("shortcuts.recordingOverlayAdd", { action: recordingLabel })
-        : t("shortcuts.recordingOverlayRebind", { action: recordingLabel });
 
   return (
     <div className="redux-setting-group redux-shortcuts">
       {groups.map(({ category, entries }) => (
         <section key={category.id} className="redux-shortcut-category">
           <h3>{tRaw(category.title)}</h3>
-          {entries.map((view) => {
-            return (
-              <div className="redux-shortcut-row" key={view.id} data-command={view.id}>
-                <span className="redux-shortcut-label">{tRaw(view.title)}</span>
-                <div className="redux-shortcut-actions">
-                  <IconButton
-                    icon="plus"
-                    size={16}
-                    className="redux-shortcut-add"
-                    label={t("shortcuts.addBinding")}
-                    onClick={() => startRecording(view.id, null)}
-                  />
-                  {view.overridden && (
-                    <IconButton
-                      icon="undo"
-                      size={16}
-                      className="redux-shortcut-reset"
-                      label={t("shortcuts.resetCommand")}
-                      title={t("shortcuts.resetCommandShort")}
-                      onClick={() => {
-                        shortcuts.resetShortcut(view.id);
-                        stopRecording();
-                      }}
-                    />
-                  )}
-                  {view.bindings.map((binding, index) => {
-                    const conflicts = conflictLabels(
-                      view.bindingConflicts[shortcutConflictKey(binding)] ?? [],
-                      allViews,
-                      tRaw,
-                    );
-                    const conflictDescription =
-                      conflicts.length > 0
-                        ? t("shortcuts.conflictDescription", {
-                            actions: conflicts.join(t("shortcuts.conflictSeparator")),
-                          })
-                        : undefined;
-                    return (
-                      <span
-                        className="redux-shortcut-chip"
-                        key={canonicalText(binding)}
-                        data-binding={canonicalText(binding)}
-                        data-conflict={String(conflicts.length > 0)}
-                        data-tip-title={
-                          conflictDescription ? t("shortcuts.conflictTitle") : undefined
-                        }
-                        data-tip-desc={conflictDescription}
-                      >
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="redux-shortcut-capture"
-                          onClick={() => startRecording(view.id, index)}
-                        >
-                          <KbdParts stroke={shortcutStroke(binding)} />
-                        </Button>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          {entries.map((view) => (
+            <div className="redux-shortcut-row" key={view.id} data-command={view.id}>
+              <span className="redux-shortcut-label">{tRaw(view.title)}</span>
+              <ShortcutBindingControl
+                shortcutId={view.id}
+                allViews={allViews}
+                captureSession={captureSession}
+              />
+            </div>
+          ))}
         </section>
       ))}
-      <KeyboardCaptureModal
-        open={recordingOpen}
-        title={recordingTitle}
-        onCancel={stopRecording}
-        actionsProps={{ "data-shortcut-actions": "" }}
-        actions={
-          <>
-            {bindingIndex !== null && (
-              <Button variant="danger" onClick={removeBinding}>
-                {t("shortcuts.delete")}
-              </Button>
-            )}
-            <Button variant="outlined" onClick={stopRecording}>
-              {t("shortcuts.cancel")}
-            </Button>
-            <Button
-              variant="solid"
-              disabled={pendingShortcut === null && bindingIndex === null}
-              onClick={saveShortcut}
-            >
-              {t("shortcuts.save")}
-            </Button>
-          </>
-        }
-      >
-        {bindingIndex !== null && (
-          <div className="redux-shortcut-recording-current">
-            <span>{t("shortcuts.currentBindingsLabel")}</span>
-            <div className="redux-shortcut-recording-bindings">
-              {recordingBinding ? <ShortcutBindings bindings={[recordingBinding]} /> : <kbd>—</kbd>}
-            </div>
-          </div>
-        )}
-        <div className="redux-shortcut-recording-preview" aria-live="polite" aria-atomic="true">
-          {candidatePreview ? (
-            <ShortcutBindings bindings={[candidatePreview]} />
-          ) : (
-            <span aria-hidden="true" />
-          )}
-        </div>
-        {captureError && <p className="redux-shortcut-recording-message">{captureError}</p>}
-      </KeyboardCaptureModal>
+      <ShortcutCaptureDialog session={captureSession} />
     </div>
   );
 }

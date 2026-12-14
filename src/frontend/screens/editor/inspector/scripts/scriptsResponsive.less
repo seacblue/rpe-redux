@@ -5,36 +5,55 @@
  * their normal geometry and interaction states.
  */
 
-@media (min-width: 48rem) {
-  .redux-script-workbench {
-    flex-direction: row;
+@media (max-width: 56rem) {
+  .redux-script-secondary-palette {
+    flex: 0 0 13.5rem;
+    padding: var(--space-2);
   }
 
-  .redux-script-workbench-list {
-    flex: 0 1 30%;
+  .redux-script-secondary-header {
+    padding: var(--space-2) var(--space-3);
   }
 
-  .redux-script-workbench-details {
-    flex: 1 1 70%;
+  .redux-script-quick-run-kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 42rem) {
+  .redux-script-secondary-body {
+    flex-direction: column;
+  }
+
+  .redux-script-secondary-palette {
+    flex: 0 0 auto;
+    max-height: 34%;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--edge-divider);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .redux-script-library-back,
   .redux-script-library-edit,
   .redux-script-package-row,
   .redux-script-row,
   .redux-script-step-surface,
   .redux-script-flow-node,
-  .redux-script-insertion-slot {
+  .redux-script-insertion-slot,
+  .redux-script-collapsible-body,
+  .redux-script-scope-disclosure {
     transition: none;
   }
 
-  .redux-script-editor-card {
-    transition: none;
-  }
-
-  .redux-script-floating-window:hover {
+  .redux-script-editor-card,
+  .redux-script-floating-window,
+  .redux-script-floating-window.is-active-surface,
+  .redux-script-floating-window.is-active-surface::after,
+  .redux-script-editor-card.is-entered,
+  .redux-script-editor-card.is-closing {
     animation: none;
+    transition: none;
   }
 
   .redux-script-connector-layer path {

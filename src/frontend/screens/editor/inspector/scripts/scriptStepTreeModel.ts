@@ -152,9 +152,7 @@ export function insertionTargetsForStep(
   const targets: InsertionTarget[] = [after];
   if (step.op === "if") {
     targets.push({ listOwner: owner, branch: "then", index: step.then.length });
-    if (step.else !== undefined) {
-      targets.push({ listOwner: owner, branch: "else", index: step.else.length });
-    }
+    targets.push({ listOwner: owner, branch: "else", index: step.else?.length ?? 0 });
   } else if (
     step.op === "repeat" ||
     step.op === "forEach" ||
@@ -164,6 +162,116 @@ export function insertionTargetsForStep(
     targets.push({ listOwner: owner, branch: "steps", index: step.steps.length });
   }
   return targets;
+}
+
+/** Collect every binding and variable name already declared anywhere in `steps`. */
+function collectDeclaredStepNames(
+  steps: readonly ExtensionScriptStep[],
+  target: Set<string>,
+): void {
+  for (const step of steps) {
+    if (step.op === "create" || step.op === "forEach") {
+      if (step.binding.trim()) {
+        target.add(step.binding.trim());
+      }
+    } else if (step.op === "define") {
+      if (step.name.trim()) {
+        target.add(step.name.trim());
+      }
+    } else if (step.op === "for") {
+      if (step.variable.trim()) {
+        target.add(step.variable.trim());
+      }
+    }
+    if (step.op === "if") {
+      collectDeclaredStepNames(step.then, target);
+      if (step.else) {
+        collectDeclaredStepNames(step.else, target);
+      }
+    } else if (
+      step.op === "repeat" ||
+      step.op === "forEach" ||
+      step.op === "for" ||
+      step.op === "while"
+    ) {
+      collectDeclaredStepNames(step.steps, target);
+    }
+  }
+}
+
+/** Pick the first unused numbered binding name when a create binding collides. */
+function nextUniqueBinding(name: string, used: Set<string>): string {
+  const trimmed = name.trim() || "newItem";
+  if (!used.has(trimmed)) {
+    used.add(trimmed);
+    return trimmed;
+  }
+  const base = trimmed.replace(/_\d+$/u, "");
+  let index = 2;
+  while (used.has(`${base}_${index}`)) {
+    index += 1;
+  }
+  const unique = `${base}_${index}`;
+  used.add(unique);
+  return unique;
+}
+
+/** Rewrite colliding `create` bindings inside an incoming step subtree cleanly. */
+function rewriteCollidingCreateBindings(
+  step: ExtensionScriptStep,
+  used: Set<string>,
+): ExtensionScriptStep {
+  if (step.op === "create") {
+    const binding = nextUniqueBinding(step.binding, used);
+    return binding === step.binding ? step : { ...step, binding };
+  }
+  if (step.op === "if") {
+    let changed = false;
+    const thenSteps = step.then.map((child) => {
+      const next = rewriteCollidingCreateBindings(child, used);
+      if (next !== child) {
+        changed = true;
+      }
+      return next;
+    });
+    const elseSteps = step.else?.map((child) => {
+      const next = rewriteCollidingCreateBindings(child, used);
+      if (next !== child) {
+        changed = true;
+      }
+      return next;
+    });
+    if (!changed) {
+      return step;
+    }
+    return {
+      ...step,
+      then: thenSteps,
+      ...(elseSteps !== undefined ? { else: elseSteps } : {}),
+    };
+  }
+  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+    let changed = false;
+    const nextChildren = step.steps.map((child) => {
+      const next = rewriteCollidingCreateBindings(child, used);
+      if (next !== child) {
+        changed = true;
+      }
+      return next;
+    });
+    return changed ? { ...step, steps: nextChildren } : step;
+  }
+  return step;
+}
+
+/** Ensure any `create` step inside `incoming` uses a readable non-colliding binding name. */
+export function deduplicateStepBindings(
+  existingSteps: readonly ExtensionScriptStep[],
+  incoming: ExtensionScriptStep,
+): ExtensionScriptStep {
+  const used = new Set<string>();
+  collectDeclaredStepNames(existingSteps, used);
+  return rewriteCollidingCreateBindings(incoming, used);
 }
 
 /** Insert one new step into a session-only list target. */
@@ -177,9 +285,10 @@ export function insertStepAtTarget(
   if (target.listOwner && !ownerPath) {
     return steps;
   }
+  const normalizedStep = deduplicateStepBindings(steps, step);
   return updateListAtPath(steps, ownerPath ?? [], target.branch, (list) => {
     const next = [...list];
-    next.splice(Math.max(0, Math.min(target.index, next.length)), 0, step);
+    next.splice(Math.max(0, Math.min(target.index, next.length)), 0, normalizedStep);
     return next;
   });
 }

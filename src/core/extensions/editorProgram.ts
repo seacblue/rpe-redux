@@ -10,6 +10,17 @@ import {
 } from "./compiler/diagnosticMessages.ts";
 import { EMPTY_DECLARATIONS } from "./compiler/registry.ts";
 import type { StatementRecord } from "./compiler/ir.ts";
+import {
+  arrayOf,
+  BEAT,
+  BOOLEAN,
+  COLOR,
+  entityId,
+  NUMBER,
+  STRING,
+  type Type,
+} from "./compiler/types.ts";
+import type { ExtensionParameter, ExtensionParameterSchema } from "./parameters.ts";
 import { programFromSteps } from "./stepProgram.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
 
@@ -30,6 +41,45 @@ export const EDITOR_COMPILE_ENVIRONMENT: CompileEnvironment = Object.freeze({
   declarations: EMPTY_DECLARATIONS,
   parameters: new Map(),
 });
+
+/** Map one declared script parameter into its compiler type. */
+function compilerTypeForParameter(parameter: ExtensionParameter): Type {
+  switch (parameter.kind) {
+    case "number":
+      return NUMBER;
+    case "beat":
+      return BEAT;
+    case "boolean":
+      return BOOLEAN;
+    case "color":
+      return COLOR;
+    case "text":
+    case "select":
+      return STRING;
+    case "judgeLine": {
+      const multiple =
+        parameter.multiple === true ||
+        (typeof parameter.count === "number" &&
+          Number.isInteger(parameter.count) &&
+          parameter.count > 1);
+      return multiple ? arrayOf(entityId("line")) : entityId("line");
+    }
+    default:
+      return { kind: "unknown", reason: "the caller supplies this value" };
+  }
+}
+
+/** Build a live compile environment containing registered expression declarations and script parameters. */
+export function compileEnvironmentForEditor(schema?: ExtensionParameterSchema): CompileEnvironment {
+  const parameters = new Map<string, Type>();
+  for (const [name, parameter] of Object.entries(schema?.parameters ?? {})) {
+    parameters.set(name, compilerTypeForParameter(parameter as ExtensionParameter));
+  }
+  return {
+    declarations: declarationsFromExpressionRegistry(),
+    parameters,
+  };
+}
 
 /** Compile the current step list and preserve exact path-keyed lookup for editor nodes. */
 export function compileEditorSteps(
