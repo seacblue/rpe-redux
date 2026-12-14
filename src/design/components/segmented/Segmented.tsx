@@ -53,6 +53,9 @@ export function Segmented<T extends string>({
   // value itself is never read.
   const [measureOwner] = useState(() => ({}));
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
+  // The first placement is where the fill lands, not a move across the control:
+  // it must paint at full size instead of sliding in from a hidden measurement.
+  const [instant, setInstant] = useState(true);
   // Callers commonly create this small options array inline. Depend on the
   // layout-relevant shape instead of that array identity, otherwise every
   // unrelated inspector render forces synchronous offset measurements.
@@ -86,14 +89,22 @@ export function Segmented<T extends string>({
           const selected = container.querySelector<HTMLElement>(
             ".redux-segmented-option.is-selected",
           );
-          return selected ? { x: selected.offsetLeft, width: selected.offsetWidth } : null;
+          if (!selected) {
+            return null;
+          }
+          const width = selected.offsetWidth;
+          // A pane that is still hidden measures zero: publishing that would
+          // place the fill at nothing and animate it open when the pane shows.
+          return width > 0 ? { x: selected.offsetLeft, width } : null;
         },
-        (next) =>
+        (next) => {
+          if (!next) {
+            return;
+          }
           setThumb((previous) =>
-            previous && next && previous.x === next.x && previous.width === next.width
-              ? previous
-              : next,
-          ),
+            previous && previous.x === next.x && previous.width === next.width ? previous : next,
+          );
+        },
       );
     };
     measure();
@@ -107,6 +118,17 @@ export function Segmented<T extends string>({
       cancelMeasure(measureOwner);
     };
   }, [optionLayoutKey, measureOwner, value]);
+  // Two frames of stillness before the fill may animate: the first measurement
+  // can still be a pre-layout guess that the resize observer corrects.
+  useLayoutEffect(() => {
+    if (!thumb || !instant) {
+      return undefined;
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setInstant(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [thumb, instant]);
 
   return (
     <div ref={containerRef} className={`redux-segmented ${className}`}>
@@ -121,6 +143,7 @@ export function Segmented<T extends string>({
           <span
             className="redux-segmented-thumb"
             aria-hidden="true"
+            data-instant={instant ? "true" : undefined}
             style={{ transform: `translateX(${thumb.x}px)`, width: `${thumb.width}px` }}
           />
         )}
