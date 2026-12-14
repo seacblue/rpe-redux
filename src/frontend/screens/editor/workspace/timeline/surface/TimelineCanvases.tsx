@@ -295,6 +295,7 @@ export function TimelineCanvases() {
         className="timeline-event-overlay-batch"
         surfaceRef={surface.attach.eventOverlayBatch}
       />
+      <BatchCanvas className="timeline-beat-ruler" surfaceRef={surface.attach.beatRuler} />
       <TimelinePanelEdges notesCanvas={notes} eventsCanvas={events} />
       <OverviewStrip
         name="history-strip"

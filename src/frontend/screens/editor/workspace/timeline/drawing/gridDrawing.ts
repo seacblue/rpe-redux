@@ -1,7 +1,6 @@
-/* eslint-disable max-lines -- grid geometry, hover rules, and retained packet submission share one drawing contract. */
 /**
- * Paints the timeline beat grid, subdivision labels, hover guides, playhead, and
- * multi-line panel chrome across the backdrop and foreground canvases.
+ * Paints the timeline beat grid, hover guides, playhead, and multi-line panel
+ * chrome across the backdrop and foreground canvases.
  *
  * Canvas preparation and grid-part selection live here; beat math comes from
  * `core` and projection from the viewport.
@@ -36,7 +35,6 @@ import { horizontalGuideHoverOpacity } from "./timelineHoverGuides.ts";
  */
 export interface GridParts {
   readonly lines?: boolean;
-  readonly labels?: boolean;
   readonly playhead?: boolean;
 }
 
@@ -45,19 +43,11 @@ export const BACKGROUND_GRID: GridParts = Object.freeze({
   // They must not become part of a translated finite cache: playback can move
   // the viewport beyond the cache's original beat range.
   lines: true,
-  labels: false,
-  playhead: false,
-});
-
-export const FOREGROUND_GRID: GridParts = Object.freeze({
-  lines: false,
-  labels: true,
   playhead: false,
 });
 
 export const PLAYHEAD_GRID: GridParts = Object.freeze({
   lines: false,
-  labels: false,
   playhead: true,
 });
 
@@ -444,18 +434,6 @@ export function grid(
         alpha,
       });
     }
-    if (draws(parts, "labels") && tick % this.viewport.division === 0) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x: 5,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
-      });
-    }
   }
   if (draws(parts, "playhead")) {
     const vertical = verticalAt(playBeat);
@@ -482,7 +460,6 @@ export function gridForLine(
   height: number,
   playBeat: number,
   lineIndex: number,
-  showBeatLabels: boolean = true,
   parts: GridParts = {},
   area: TimelineArea = this.getSession().multiLineMode,
 ): void {
@@ -563,18 +540,6 @@ export function gridForLine(
         });
       }
     }
-    if (draws(parts, "labels") && major && showBeatLabels) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x: left + 5,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
-      });
-    }
   }
   if (draws(parts, "playhead")) {
     const playSeconds = this.viewport.tempo.seconds(playBeat);
@@ -612,10 +577,9 @@ export function drawMultiLineGrid(
   const panelWidth = this.viewport.panelWidth(width, area);
   const stride = this.viewport.panelStride(width, area);
   const offset = this.viewport.multiLineViewportOffset(width, area);
-  const multiple = this.viewport.panelCount(area) > 1;
   const targetLines = this.getSession().targetLineIndices;
   const [firstPanel, lastPanel] = this.viewport.visiblePanelRange(width, area);
-  if (parts.playhead && !parts.lines && !parts.labels) {
+  if (parts.playhead && !parts.lines) {
     const palette = this.cache.palette() ?? readCanvasPalette();
     const lineWidth = playheadLineWidth(this.appearance);
     const color = this.appearance.playheadColor ?? palette.playhead;
@@ -657,78 +621,10 @@ export function drawMultiLineGrid(
       height,
       playBeat,
       lineIndex,
-      !multiple,
       parts,
       area,
     );
   }
-}
-
-/** Draw beat numbers only inside the screen-leftmost visible multi-line panel. */
-export function drawMultiLineBeatLabels(
-  this: TimelineGridReceiver,
-  context: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  area: TimelineArea,
-): void {
-  if (this.viewport.panelCount(area) < 2) {
-    return;
-  }
-  const stride = this.viewport.panelStride(width, area);
-  const offset = this.viewport.multiLineViewportOffset(width, area);
-  const palette = this.cache.palette() ?? readCanvasPalette();
-  const targetLines = this.getSession().targetLineIndices;
-  const [firstPanel] = this.viewport.visiblePanelRange(width, area);
-  const lineIndex = targetLines[firstPanel];
-  if (lineIndex === undefined) {
-    return;
-  }
-  const commands: RenderCommand[] = [];
-  const factor = this.viewport.factorForLine(lineIndex);
-  const originSeconds = cachedTempoSeconds(
-    this.cache,
-    this.viewport.tempo,
-    this.viewport.origin,
-    factor,
-  );
-  const secondsAt = (vertical: number) =>
-    originSeconds +
-    (height - this.viewport.judgementOffset - vertical) / this.viewport.scaleForArea(area);
-  const beatAt = (vertical: number) => this.viewport.tempo.beat(secondsAt(vertical));
-  const first = Math.max(0, Math.floor(beatAt(height) * this.viewport.division));
-  const last = Math.ceil(beatAt(0) * this.viewport.division);
-  const localBeatHeight = Math.abs(
-    this.viewport.verticalForLine(this.viewport.origin + 1, lineIndex, height, area) -
-      this.viewport.verticalForLine(this.viewport.origin, lineIndex, height, area),
-  );
-  const tickStride = Math.max(
-    1,
-    Math.ceil((6 * this.viewport.division) / Math.max(1, localBeatHeight)),
-  );
-  const labelStride = Math.max(
-    this.viewport.division,
-    Math.ceil(tickStride / this.viewport.division) * this.viewport.division,
-  );
-  const labelFirst = Math.ceil(first / this.viewport.division) * this.viewport.division;
-  const x = firstPanel * stride - offset + 5;
-  for (let tick = labelFirst; tick <= last; tick += labelStride) {
-    const beat = tick / this.viewport.division;
-    const vertical = this.viewport.verticalForLine(beat, lineIndex, height, area);
-    if (vertical >= 0 && vertical <= height) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
-      });
-    }
-  }
-  renderGridPacket(this, context, area, false, commands);
 }
 
 /**

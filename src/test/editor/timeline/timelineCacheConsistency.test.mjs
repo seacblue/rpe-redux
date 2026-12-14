@@ -190,7 +190,7 @@ function createHarness(chart, overrides = {}) {
     grid() {},
     drawMultiLineGrid() {},
     drawMultiLinePanelLabels() {},
-    drawMultiLineBeatLabels() {},
+    drawBeatRuler() {},
     drawCurveGhost() {},
     drawEvents() {},
     drawMultiLineNotes(context, width, height) {

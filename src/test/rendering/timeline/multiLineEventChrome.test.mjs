@@ -194,7 +194,6 @@ function fakeReceiver({ overlayActive }) {
     eventOverlayBatch,
     drawMultiLineGrid() {},
     drawMultiLineEvents() {},
-    drawMultiLineBeatLabels() {},
     eventBatch: { begin: () => true, finish() {}, add: () => true },
     eventsGridBatch: { begin() {}, finish() {} },
   };

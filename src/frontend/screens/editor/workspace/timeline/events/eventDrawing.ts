@@ -20,12 +20,7 @@ import { fitNumericText } from "../../../canvas/numericText.ts";
 import { extendedLabels, noiseTrackLabels, trackLabels } from "../drawing/canvas.ts";
 import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../../core/edit/events/eventTracks.ts";
-import {
-  BACKGROUND_GRID,
-  FOREGROUND_GRID,
-  gridBatchKey,
-  strokeVerticalGrid,
-} from "../drawing/gridDrawing.ts";
+import { BACKGROUND_GRID, gridBatchKey, strokeVerticalGrid } from "../drawing/gridDrawing.ts";
 import { eventLayerOf, isHookedEvent } from "../../../../../../core/edit/timeline/model.ts";
 import { eventColumnBoundary } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import type {
@@ -512,7 +507,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       this.drawMultiLineGrid(backdrop.context, width, height, playBeat, "events", BACKGROUND_GRID);
       this.eventsGridBatch.finish();
     }
-    this.drawMultiLineGrid(context, width, height, playBeat, "events", FOREGROUND_GRID);
     drawClipboardGhostEvents.call(this, context, width, height);
     if (repaintBatch) {
       this.drawMultiLineEvents(playBeat, backdrop.context);
@@ -526,7 +520,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       drawMultiLineEventChrome(this, context, width, overlayBatch ?? undefined);
     }
     this.gestures.eventInteraction.draw(context, width);
-    this.drawMultiLineBeatLabels(context, width, height, "events");
     if (repaintBatch) {
       this.eventBatch.finish();
     }
@@ -541,7 +534,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     this.grid(backdrop.context, width, height, playBeat, BACKGROUND_GRID, "events");
     this.eventsGridBatch.finish();
   }
-  this.grid(context, width, height, playBeat, FOREGROUND_GRID, "events");
   const layer: TimelineEventLayer = this.gestures.extended
     ? { ...session.line?.extended, paintEvents: eventList(session, "paintEvents") }
     : noiseLineSettings(session.line)
