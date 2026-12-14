@@ -180,6 +180,8 @@
     "list": "icons/menu.png",
     "refresh": "icons/refresh.png",
     "star": "icons/star.png",
+    "stickNext": "icons/stick_next.png",
+    "stickPrevious": "icons/stick_previous.png",
     "undo": "icons/undo.png",
     "redo": "icons/redo.png",
     "grid": "icons/grid.png",

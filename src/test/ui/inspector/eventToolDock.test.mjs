@@ -82,12 +82,12 @@ function render({
   );
 }
 
-test("the dock is one toolbar with four icon cells split by three dividers", () => {
+test("the dock is one toolbar with five icon cells split by four dividers", () => {
   const markup = render();
   assert.equal(count(markup, 'role="toolbar"'), 1);
   assert.ok(markup.includes(`aria-label="${t("editorPanels.inspector.event.tools")}"`));
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 4);
-  assert.equal(count(markup, "redux-divider-y"), 3);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 5);
+  assert.equal(count(markup, "redux-divider-y"), 4);
 });
 
 test("every cell carries its tooltip title instead of a visible label", () => {
@@ -95,6 +95,7 @@ test("every cell carries its tooltip title instead of a visible label", () => {
   const labels = [
     t("editorPanels.sampling.entry"),
     t("editorPanels.inspector.event.stickNext"),
+    t("editorPanels.inspector.event.stickPrevious"),
     t("editorPanels.inspector.event.cutEvent"),
     t("editorPanels.inspector.event.swap"),
   ];
@@ -109,15 +110,15 @@ test("every cell carries its tooltip title instead of a visible label", () => {
 
 test("a track without a sampler drops its cell and one divider", () => {
   const markup = render({ samplingSupported: false, eventType: "colorEvents" });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 3);
-  assert.equal(count(markup, "redux-divider-y"), 2);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 4);
+  assert.equal(count(markup, "redux-divider-y"), 3);
   assert.ok(!markup.includes(t("editorPanels.sampling.entry")));
 });
 
 test("an event that cannot be cut still shows the cut cell, disabled", () => {
   const unsplittable = { ...cuttableEvent, endTime: [0, 0, 1] };
   const markup = render({ event: unsplittable });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 4);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 5);
   const cutButton = markup.match(/<button[^>]*aria-label="[^"]*"[^>]*>/u) ?? [];
   assert.ok(cutButton.length > 0);
   assert.equal(count(markup, "disabled"), 1);

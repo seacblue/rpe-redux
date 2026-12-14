@@ -24,7 +24,7 @@ import type { EditorSession } from "../../../../../core/edit/session/session.ts"
 import type { TempoGrid } from "../../../../../core/global/chart/editing/editGrid.ts";
 import { startSamplingForEvent } from "../../sampling/samplingSession.ts";
 import { t } from "../../../../../i18n/index.ts";
-import { runEventTool } from "./eventTools.ts";
+import { rememberCutDensity, runEventTool } from "./eventTools.ts";
 
 /** Hold time after which the cut button opens the one-off multiplier prompt. */
 const CUT_LONG_PRESS_MS = 500;
@@ -94,7 +94,13 @@ export function EventToolDock({
   const cancelPress = () => {
     pressAt.current = null;
   };
-  /** Runs the cut with the multiplier typed into the prompt. */
+  /**
+   * Stores the typed multiplier for the rest of this run and cuts with it.
+   *
+   * The session starts with the Editor settings value; a prompt confirmation
+   * replaces it until the next edit, so a repeated cut keeps the chosen density
+   * instead of falling back to the setting.
+   */
   const confirmCut = () => {
     const density = Number(cutDensity);
     if (!Number.isInteger(density) || density < 1 || density > 16) {
@@ -102,6 +108,7 @@ export function EventToolDock({
       return;
     }
     setCutOpen(false);
+    rememberCutDensity(session, density);
     runEventTool(session, tempo, "cut", notify, currentBeat(), { density });
   };
   /** Runs the cut with the session's stored multiplier. */
@@ -146,10 +153,21 @@ export function EventToolDock({
     id: "stick",
     button: (
       <IconButton
-        icon="magnet"
+        icon="stickNext"
         size="small"
         label={t("editorPanels.inspector.event.stickNext")}
         onClick={() => runEventTool(session, tempo, "stickNext", notify, currentBeat())}
+      />
+    ),
+  });
+  cells.push({
+    id: "stickPrevious",
+    button: (
+      <IconButton
+        icon="stickPrevious"
+        size="small"
+        label={t("editorPanels.inspector.event.stickPrevious")}
+        onClick={() => runEventTool(session, tempo, "stickPrevious", notify, currentBeat())}
       />
     ),
   });
@@ -206,6 +224,7 @@ export function EventToolDock({
       <Popconfirm
         open={cutOpen}
         anchor={cutAnchor}
+        className="event-cut-density"
         title={t("editorPanels.inspector.event.cutDensityTitle")}
         description={t("editorPanels.inspector.event.cutDensityDescription")}
         confirmLabel={t("editorPanels.inspector.event.cutEvent")}

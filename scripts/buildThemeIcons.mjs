@@ -28,6 +28,9 @@ const SOURCE = join(ROOT, "src", "design", "components", "icon", "iconAssets.ts"
 const SOURCE_SVG = {
   lucide: join(ROOT, "scripts", "icon-sources", "lucide"),
   fluent: join(ROOT, "scripts", "icon-sources", "fluent"),
+  // Glyphs authored for this editor: two event bars joined by a direction
+  // arrow, which no library glyph expresses.
+  custom: join(ROOT, "scripts", "icon-sources", "custom"),
 };
 const THEMES = [
   { id: "dark", ink: "#ffffff", stroke: 2 },

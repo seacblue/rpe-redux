@@ -40,3 +40,15 @@
   height: var(--space-5);
   margin: 0;
 }
+
+// The multiplier prompt is portalled out of the inspector page, so it does not
+// inherit the pane's compact controls. Keep its field on the same height as the
+// small confirm and cancel buttons the prompt renders around it.
+.event-cut-density .redux-field-row {
+  min-height: var(--control-height-compact);
+}
+
+.event-cut-density .redux-input {
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+}
