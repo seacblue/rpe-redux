@@ -60,6 +60,8 @@ export const ICON_ASSETS = {
   bezier: "icons/bezier.png",
   curve: "icons/pen.png",
   route: "icons/easing.png",
+  eventCut: "icons/event_cut.png",
+  eventSwap: "icons/event_swap.png",
   users: "icons/multi.png",
   bpm: "icons/metronome.png",
   sliders: "icons/config.png",

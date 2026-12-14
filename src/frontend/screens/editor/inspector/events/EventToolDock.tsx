@@ -176,7 +176,7 @@ export function EventToolDock({
     button: (
       <IconButton
         ref={setCutAnchor}
-        icon="cut"
+        icon="eventCut"
         size="small"
         label={t("editorPanels.inspector.event.cutEvent")}
         disabled={!canCutEvent(eventType, event)}
@@ -199,7 +199,7 @@ export function EventToolDock({
     id: "swap",
     button: (
       <IconButton
-        icon="reverse"
+        icon="eventSwap"
         size="small"
         label={t("editorPanels.inspector.event.swap")}
         onClick={swapValues}
