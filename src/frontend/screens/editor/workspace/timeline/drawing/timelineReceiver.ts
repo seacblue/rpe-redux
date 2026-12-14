@@ -37,6 +37,7 @@ export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   notesPlayheadDevice: TimelineGridRenderDevice;
   notesCanvas: HTMLCanvasElement;
   notesCue: HTMLCanvasElement;
+  beatRuler: HTMLCanvasElement;
   noteBatch: NoteBatch;
   noteSolidBatch: TimelineSolidBatch;
   eventsBackdrop: HTMLCanvasElement;
@@ -90,6 +91,12 @@ export type TimelineGridReceiver = Pick<
   | "notesPlayheadBatch"
   | "notesPlayheadDevice"
   | "viewport"
+>;
+
+/** The drawing contract for the external left beat ruler. */
+export type TimelineBeatRulerReceiver = Pick<
+  TimelineRuntimeSurface,
+  "beatRuler" | "cache" | "eventsCanvas" | "getSession" | "notesCanvas" | "viewport"
 >;
 
 /** The contract used while resolving a rectangle selection. */
@@ -216,9 +223,9 @@ export type TimelineNoteDrawingReceiver = Pick<
   TimelineRuntimeSurface,
   | "appearance"
   | "cache"
+  | "drawBeatRuler"
   | "drawCurveGhost"
   | "drawEvents"
-  | "drawMultiLineBeatLabels"
   | "drawMultiLinePanelLabels"
   | "drawMultiLineGrid"
   | "drawMultiLineNotes"
@@ -265,7 +272,6 @@ export type TimelineEventDrawingReceiver = Pick<
   TimelineRuntimeSurface,
   | "appearance"
   | "cache"
-  | "drawMultiLineBeatLabels"
   | "drawMultiLineEvents"
   | "drawMultiLineGrid"
   | "drawShaderEvents"

@@ -1,9 +1,7 @@
 /** Event timeline hover emphasis is painted into the original grid stroke. */
-/* eslint-disable max-lines -- grid geometry and panel-label fixtures share one test seam. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  drawMultiLineBeatLabels,
   drawMultiLinePanelLabels,
   grid,
   gridForLine,
@@ -81,18 +79,7 @@ test("nearby horizontal guides colour only the nearest snapped line", () => {
     },
   };
 
-  gridForLine.call(
-    receiver,
-    context,
-    0,
-    100,
-    100,
-    0,
-    0,
-    false,
-    { lines: true, labels: false, playhead: false },
-    "notes",
-  );
+  gridForLine.call(receiver, context, 0, 100, 100, 0, 0, { lines: true, playhead: false }, "notes");
 
   assert.ok(fills.some(({ color, alpha }) => color === "rgba(128,128,128,1)" && alpha === 1));
   assert.ok(fills.some(({ color }) => color === "#000000"));
@@ -157,50 +144,6 @@ test("disabled vertical grid skips horizontal timeline lines", () => {
   assert.equal(strokes, 0);
 });
 
-test("multi-line beat labels only render in the screen-leftmost visible panel", () => {
-  const labels = [];
-  const factors = [];
-  const context = {
-    save() {},
-    restore() {},
-    fillText(text, x) {
-      labels.push({ text, x });
-    },
-  };
-  const receiver = {
-    cache: {
-      palette: () => ({ foreground: "foreground" }),
-    },
-    getSession: () => ({ targetLineIndices: [2, 4, 6] }),
-    viewport: {
-      panelCount: () => 3,
-      panelWidth: () => 80,
-      panelStride: () => 100,
-      multiLineViewportOffset: () => 90,
-      visiblePanelRange: () => [1, 2],
-      factorForLine: (lineIndex) => {
-        factors.push(lineIndex);
-        return 1;
-      },
-      tempo: {
-        seconds: (beat) => beat,
-        beat: (seconds) => seconds,
-      },
-      origin: 0,
-      division: 4,
-      judgementOffset: 0,
-      scaleForArea: () => 100,
-      verticalForLine: (beat, _lineIndex, height) => height - beat * 20,
-    },
-  };
-
-  drawMultiLineBeatLabels.call(receiver, context, 200, 200, "notes");
-
-  assert.ok(labels.length > 0);
-  assert.deepEqual(new Set(labels.map(({ x }) => x)), new Set([15]));
-  assert.deepEqual(factors, [4]);
-});
-
 test("a constant-tempo division-six grid keeps evenly spaced horizontal guides", () => {
   const positions = [];
   const context = {
@@ -256,18 +199,7 @@ test("a constant-tempo division-six grid keeps evenly spaced horizontal guides",
     },
   };
 
-  gridForLine.call(
-    receiver,
-    context,
-    50,
-    30,
-    200,
-    0,
-    0,
-    false,
-    { lines: true, labels: false, playhead: false },
-    "notes",
-  );
+  gridForLine.call(receiver, context, 50, 30, 200, 0, 0, { lines: true, playhead: false }, "notes");
 
   positions.sort((left, right) => left - right);
   assert.equal(positions.length, 25);
@@ -346,8 +278,7 @@ test("nearby-only multi-line grids submit every horizontal tick in every panel",
       200,
       0,
       0,
-      false,
-      { lines: true, labels: false, playhead: false },
+      { lines: true, playhead: false },
       "notes",
     );
   }
@@ -439,8 +370,7 @@ test("multi-line horizontal guides keep canvas-pixel thickness as panels narrow"
       200,
       0,
       0,
-      false,
-      { lines: true, labels: false, playhead: false },
+      { lines: true, playhead: false },
       "notes",
     );
   }
@@ -593,8 +523,7 @@ test("a multi-line event grid keeps the hovered line inside its panel", () => {
     100,
     0,
     1,
-    false,
-    { lines: true, labels: false, playhead: false },
+    { lines: true, playhead: false },
     "events",
   );
 
@@ -654,8 +583,7 @@ test("a clipped multi-line panel keeps horizontal guides inside the canvas edges
     100,
     0,
     0,
-    false,
-    { lines: true, labels: false, playhead: false },
+    { lines: true, playhead: false },
     "notes",
   );
 

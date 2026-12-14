@@ -201,6 +201,7 @@ export function createTimelineRuntime(options: {
     options.shell.eventsPlayheadBatch,
     options.shell.noteSolidBatch,
     options.shell.notesCue,
+    options.shell.beatRuler,
     options.shell.eventOverlayBatch,
   );
   options.scope.add(() => timeline.dispose());

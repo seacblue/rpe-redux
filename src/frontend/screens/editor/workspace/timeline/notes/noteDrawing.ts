@@ -8,12 +8,7 @@ import {
   prepareCanvas,
 } from "../../../canvas/canvas2d.ts";
 import { noteSkewAtHit, noteSkewCurve, noteSkewShear } from "../../../canvas/noteGeometry.ts";
-import {
-  BACKGROUND_GRID,
-  FOREGROUND_GRID,
-  PLAYHEAD_GRID,
-  gridBatchKey,
-} from "../drawing/gridDrawing.ts";
+import { BACKGROUND_GRID, PLAYHEAD_GRID, gridBatchKey } from "../drawing/gridDrawing.ts";
 import {
   noteColor,
   readCanvasPalette,
@@ -735,13 +730,7 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     }
   }
   if (multiplePanels) {
-    this.drawMultiLineGrid(context, width, height, playBeat, "notes", FOREGROUND_GRID);
     this.drawMultiLinePanelLabels(context, width, height, "notes");
-  } else {
-    this.grid(context, width, height, playBeat, FOREGROUND_GRID, "notes");
-  }
-  if (multiNotes) {
-    this.drawMultiLineBeatLabels(context, width, height, "notes");
   }
   this.noteBatch.finish();
   this.noteSolidBatch.finish();
@@ -753,6 +742,7 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
   if (!(session.multiLineActive && session.multiLineMode === "notes")) {
     this.drawEvents(playBeat);
   }
+  this.drawBeatRuler();
 }
 
 /** Paint only the moving playhead; note/event geometry remains untouched. */

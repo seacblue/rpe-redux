@@ -24,6 +24,7 @@ export interface TimelineSurface {
   readonly noteBatch: HTMLCanvasElement;
   readonly noteSolidBatch: HTMLCanvasElement;
   readonly notesCue: HTMLCanvasElement;
+  readonly beatRuler: HTMLCanvasElement;
   readonly eventsBackdrop: HTMLCanvasElement;
   readonly eventsGridBatch: HTMLCanvasElement;
   readonly eventsPlayhead: HTMLCanvasElement;

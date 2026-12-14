@@ -57,6 +57,8 @@ export class Timeline {
   readonly noteBatch: NoteBatch;
   readonly noteSolidBatch: TimelineSolidBatch;
   notesCue: HTMLCanvasElement;
+  /** External left gutter that paints beat numbers outside the editing fields. */
+  beatRuler: HTMLCanvasElement;
   /** The event field's own backdrop layer; see `notesBackdrop`. */
   eventsBackdrop: HTMLCanvasElement;
   readonly eventsGridBatch: TimelineLineBatch;
@@ -160,6 +162,7 @@ export class Timeline {
     eventsPlayheadBatchCanvas: HTMLCanvasElement,
     noteSolidBatchCanvas: HTMLCanvasElement,
     notesCueCanvas: HTMLCanvasElement,
+    beatRulerCanvas: HTMLCanvasElement,
     eventOverlayBatchCanvas: HTMLCanvasElement,
   ) {
     this.notesCanvas = notesCanvas;
@@ -172,6 +175,7 @@ export class Timeline {
     this.noteBatch = new NoteBatch(noteBatchCanvas, "timeline");
     this.noteSolidBatch = new TimelineSolidBatch(noteSolidBatchCanvas);
     this.notesCue = notesCueCanvas;
+    this.beatRuler = beatRulerCanvas;
     this.eventsCanvas = eventsCanvas;
     this.eventsBackdrop = eventsBackdropCanvas;
     this.eventsPlayhead = eventsPlayheadCanvas;

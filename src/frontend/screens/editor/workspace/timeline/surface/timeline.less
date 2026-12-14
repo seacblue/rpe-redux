@@ -10,6 +10,7 @@
   flex-direction: column;
   --timeline-header-height: 0px;
   --timeline-scroll-height: 0px;
+  --timeline-ruler-width: calc(5 * var(--space-2));
 }
 
 .editor.events-hidden {
@@ -235,8 +236,12 @@
   margin: var(--timeline-header-height) 0 var(--timeline-scroll-height);
   background: var(--timeline-surface);
   display: grid;
+  // With both fields visible, the ruler track between them is the external
+  // gutter for the event field's beat numbers. The note field never owns a
+  // second ruler in this split layout.
   grid-template-columns:
-    var(--timeline-strip-width, 24px) minmax(0, 1fr) minmax(0, 1fr)
+    var(--timeline-strip-width, 24px) minmax(0, 1fr) var(--timeline-ruler-width)
+    minmax(0, 1fr)
     var(--timeline-strip-width, 24px);
   grid-template-rows: minmax(0, 1fr);
   column-gap: var(--space-3);
@@ -286,7 +291,7 @@
 // Hiding the strips also drops their gaps: the note/event field keeps the exact
 // width its layout promises instead of shrinking by two gutters.
 .editor.density-bars-hidden .canvases {
-  grid-template-columns: 0 minmax(0, 1fr) minmax(0, 1fr) 0;
+  grid-template-columns: 0 minmax(0, 1fr) var(--timeline-ruler-width) minmax(0, 1fr) 0;
   column-gap: 0;
 }
 
@@ -297,6 +302,16 @@ canvas {
   min-width: 0;
   min-height: 0;
   touch-action: none;
+}
+
+// The external beat ruler spans the whole timeline so its labels can sit just
+// outside either field's left border without sharing the editing canvas clip.
+.timeline-beat-ruler {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: transparent;
 }
 
 // The beat grid and lane separators live on the backdrop, under every moving
@@ -317,7 +332,7 @@ canvas {
 }
 
 .timeline-events-backdrop {
-  grid-column: 3;
+  grid-column: 4;
 }
 
 .timeline-playhead {
@@ -349,7 +364,7 @@ canvas {
 
 .timeline-events-grid-batch,
 .timeline-events-playhead-batch {
-  grid-column: 3;
+  grid-column: 4;
 }
 
 .timeline-notes-playhead {
@@ -357,7 +372,7 @@ canvas {
 }
 
 .timeline-events-playhead {
-  grid-column: 3;
+  grid-column: 4;
 }
 
 .timeline-notes {
@@ -403,7 +418,7 @@ canvas {
 }
 
 .timeline-events {
-  grid-column: 3;
+  grid-column: 4;
   grid-row: 1;
   border-left: 1px solid var(--edge-emphasis);
   border-right: 1px solid var(--edge-emphasis);
@@ -413,7 +428,7 @@ canvas {
 }
 
 .timeline-event-batch {
-  grid-column: 3;
+  grid-column: 4;
   grid-row: 1;
   z-index: 2;
   pointer-events: none;
@@ -421,7 +436,7 @@ canvas {
 }
 
 .timeline-event-overlay-batch {
-  grid-column: 3;
+  grid-column: 4;
   grid-row: 1;
   z-index: 4;
   pointer-events: none;
@@ -441,7 +456,7 @@ canvas {
 }
 
 .timeline-history-strip {
-  grid-column: 4;
+  grid-column: 5;
 }
 
 // The hover preview is a floating snapshot above the authoring field, not a
@@ -555,14 +570,22 @@ canvas {
 // their own border, which is the edge line in every layout.
 .editor:is(.notes-hidden, .events-hidden, .multi-notes, .multi-events) .canvases {
   --timeline-middle: calc(100% - 2 * var(--timeline-strip-width, 24px) - 4 * var(--space-3));
+  // Keep at least one ruler gutter on the left, even when the exclusive width
+  // setting asks for a full-width field. Both side tracks stay equal so the
+  // field remains centered in the workspace.
+  --timeline-exclusive-side: max(
+    var(--timeline-ruler-width),
+    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2)
+  );
+  --timeline-exclusive-field: calc(var(--timeline-middle) - 2 * var(--timeline-exclusive-side));
   left: 0;
   right: 0;
   box-sizing: border-box;
   grid-template-columns:
     var(--timeline-strip-width, 24px)
-    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2)
-    calc(var(--timeline-middle) * var(--timeline-exclusive-ratio, 0.75))
-    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2)
+    var(--timeline-exclusive-side)
+    var(--timeline-exclusive-field)
+    var(--timeline-exclusive-side)
     var(--timeline-strip-width, 24px);
 }
 
@@ -578,9 +601,9 @@ canvas {
   .canvases {
   --timeline-middle: 100%;
   grid-template-columns:
-    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2)
-    calc(var(--timeline-middle) * var(--timeline-exclusive-ratio, 0.75))
-    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2);
+    var(--timeline-exclusive-side)
+    var(--timeline-exclusive-field)
+    var(--timeline-exclusive-side);
   column-gap: 0;
 
   & .timeline-notes,
@@ -608,8 +631,9 @@ canvas {
   // As grid tracks they keep the canvas width — and with it the panel width,
   // stride, and horizontal scroll clamp — inside the two strips, so a window can
   // never be scrolled underneath the strip at either end of the range.
+  // The second track is the external left ruler gutter outside the field.
   grid-template-columns:
-    var(--timeline-strip-width, 24px) 0 minmax(0, 1fr) 0
+    var(--timeline-strip-width, 24px) var(--timeline-ruler-width) minmax(0, 1fr) 0
     var(--timeline-strip-width, 24px);
   column-gap: 0;
 }
