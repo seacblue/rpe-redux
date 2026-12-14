@@ -86,7 +86,7 @@ test("the dock is one toolbar with five icon cells split by four dividers", () =
   const markup = render();
   assert.equal(count(markup, 'role="toolbar"'), 1);
   assert.ok(markup.includes(`aria-label="${t("editorPanels.inspector.event.tools")}"`));
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 5);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 5);
   assert.equal(count(markup, "redux-divider-y"), 4);
 });
 
@@ -110,7 +110,7 @@ test("every cell carries its tooltip title instead of a visible label", () => {
 
 test("a track without a sampler drops its cell and one divider", () => {
   const markup = render({ samplingSupported: false, eventType: "colorEvents" });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 4);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 4);
   assert.equal(count(markup, "redux-divider-y"), 3);
   assert.ok(!markup.includes(t("editorPanels.sampling.entry")));
 });
@@ -118,7 +118,7 @@ test("a track without a sampler drops its cell and one divider", () => {
 test("an event that cannot be cut still shows the cut cell, disabled", () => {
   const unsplittable = { ...cuttableEvent, endTime: [0, 0, 1] };
   const markup = render({ event: unsplittable });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-small"), 5);
+  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 5);
   const cutButton = markup.match(/<button[^>]*aria-label="[^"]*"[^>]*>/u) ?? [];
   assert.ok(cutButton.length > 0);
   assert.equal(count(markup, "disabled"), 1);

@@ -32,6 +32,10 @@
   flex: 1 1 0;
   width: auto;
   min-width: 0;
+  // The dock keeps compact cells around a larger glyph so the event shapes stay
+  // legible without growing the bar by a full control.
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
 }
 
 // The shared hairline is authored for one toolbar row; inside the pill it stays

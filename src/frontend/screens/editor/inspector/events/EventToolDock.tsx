@@ -133,7 +133,7 @@ export function EventToolDock({
       button: (
         <IconButton
           icon="pipette"
-          size="small"
+          size={18}
           label={t("editorPanels.sampling.entry")}
           data-tip-desc={t("editorPanels.sampling.entryHint")}
           onClick={() =>
@@ -154,7 +154,7 @@ export function EventToolDock({
     button: (
       <IconButton
         icon="stickNext"
-        size="small"
+        size={18}
         label={t("editorPanels.inspector.event.stickNext")}
         onClick={() => runEventTool(session, tempo, "stickNext", notify, currentBeat())}
       />
@@ -165,7 +165,7 @@ export function EventToolDock({
     button: (
       <IconButton
         icon="stickPrevious"
-        size="small"
+        size={18}
         label={t("editorPanels.inspector.event.stickPrevious")}
         onClick={() => runEventTool(session, tempo, "stickPrevious", notify, currentBeat())}
       />
@@ -177,7 +177,7 @@ export function EventToolDock({
       <IconButton
         ref={setCutAnchor}
         icon="eventCut"
-        size="small"
+        size={18}
         label={t("editorPanels.inspector.event.cutEvent")}
         disabled={!canCutEvent(eventType, event)}
         data-tip-desc={t("editorPanels.inspector.event.cutHint")}
@@ -200,7 +200,7 @@ export function EventToolDock({
     button: (
       <IconButton
         icon="eventSwap"
-        size="small"
+        size={18}
         label={t("editorPanels.inspector.event.swap")}
         onClick={swapValues}
       />
