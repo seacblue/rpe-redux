@@ -28,17 +28,22 @@ const SOURCE = join(ROOT, "src", "design", "components", "icon", "iconAssets.ts"
 const SOURCE_SVG = {
   lucide: join(ROOT, "scripts", "icon-sources", "lucide"),
   fluent: join(ROOT, "scripts", "icon-sources", "fluent"),
-  // Glyphs authored for this editor: two event bars joined by a direction
-  // arrow, which no library glyph expresses.
-  custom: join(ROOT, "scripts", "icon-sources", "custom"),
 };
 const THEMES = [
   { id: "dark", ink: "#ffffff", stroke: 2 },
   { id: "light", ink: "#000000", stroke: 1.75 },
 ];
-// These legacy glyphs are bundled raster assets without a local Lucide source;
-// keep their licensed artwork while regenerating the Lucide-backed entries.
-const EXTERNAL_ICON_PATHS = new Set(["icons/filter.png", "icons/calendar.png"]);
+// Bundled raster glyphs without a local SVG source: the licensed legacy set and
+// the event-tool shapes authored directly as PNG masks. They are shipped as
+// artwork and skipped while the SVG-backed entries are regenerated.
+const EXTERNAL_ICON_PATHS = new Set([
+  "icons/filter.png",
+  "icons/calendar.png",
+  "icons/stick_next.png",
+  "icons/stick_previous.png",
+  "icons/event_cut.png",
+  "icons/event_swap.png",
+]);
 
 /** Read the name/path pairs from the icon catalog literal. */
 function catalog() {

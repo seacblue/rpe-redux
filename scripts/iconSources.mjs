@@ -103,8 +103,4 @@ export const ICON_SOURCES = {
   "icons/window_close.png": { collection: "fluent", name: "window-close" },
   "icons/inspector_expand.png": { collection: "lucide", name: "panel-columns" },
   "icons/inspector_collapse.png": { collection: "lucide", name: "panel-collapse-right" },
-  "icons/stick_next.png": { collection: "custom", name: "stick_next" },
-  "icons/stick_previous.png": { collection: "custom", name: "stick_previous" },
-  "icons/event_cut.png": { collection: "custom", name: "event_cut" },
-  "icons/event_swap.png": { collection: "custom", name: "event_swap" },
 };
