@@ -1,41 +1,34 @@
 /**
- * Builds the bundled icon sets that ship inside the theme packages.
+ * Synchronises the bundled theme icon packages with the published catalog.
  *
- * Source artwork comes from Lucide's 24x24 outline set and Microsoft's Fluent
- * UI System Icons for the window-caption glyphs. Each glyph is rendered to a
- * 192x192 alpha mask; the runtime keeps that alpha and replaces the ink with
- * the active theme token, so one shape works on every surface. The two packages
- * differ in optical weight rather than colour: dark uses the library's 2px
- * stroke, light uses 1.75px because dark ink on a light surface reads heavier at
- * the same size.
+ * Every glyph ships as a pre-rendered 192x192 PNG alpha mask, one per theme
+ * package; the icon pipeline keeps no vector sources to rasterise here. The
+ * script verifies that each catalog path has an artwork file in both packages,
+ * rewrites the `icons` maps in their manifests from the catalog, and prunes
+ * PNGs the catalog no longer names.
  *
  * `src/design/components/icon/iconAssets.ts` is the published name/path
- * catalog. This script is the only writer of the theme PNGs and of the `icons`
- * maps in their package manifests; stale files are pruned so the packages cannot
- * drift from the catalog.
+ * catalog. This script is the only writer of the `icons` maps in the theme
+ * manifests; `npm run icons:check` verifies the resulting pairs.
  *
  * Usage:
  *   npm run build:icons
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import sharp from "sharp";
-import { ICON_SOURCES } from "./iconSources.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const SOURCE = join(ROOT, "src", "design", "components", "icon", "iconAssets.ts");
-const SOURCE_SVG = {
-  lucide: join(ROOT, "scripts", "icon-sources", "lucide"),
-  fluent: join(ROOT, "scripts", "icon-sources", "fluent"),
-};
-const THEMES = [
-  { id: "dark", ink: "#ffffff", stroke: 2 },
-  { id: "light", ink: "#000000", stroke: 1.75 },
-];
-// These legacy glyphs are bundled raster assets without a local Lucide source;
-// keep their licensed artwork while regenerating the Lucide-backed entries.
-const EXTERNAL_ICON_PATHS = new Set(["icons/filter.png", "icons/calendar.png"]);
+const THEME_IDS = ["dark", "light"];
 
 /** Read the name/path pairs from the icon catalog literal. */
 function catalog() {
@@ -48,30 +41,6 @@ function catalog() {
     throw new Error(`No icon entries found in ${SOURCE}`);
   }
   return entries;
-}
-
-/** Read the SVG source for one catalog entry. */
-function sourceSvg(entry) {
-  const source = typeof entry === "string" ? { collection: "lucide", name: entry } : entry;
-  const path = join(SOURCE_SVG[source.collection], `${source.name}.svg`);
-  let text;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    throw new Error(`Missing ${source.collection} icon source ${source.name}.svg (${path})`);
-  }
-  return text;
-}
-
-/** Rasterize one SVG to a 192x192 alpha mask in the theme's stroke weight. */
-async function render(svg, ink, stroke) {
-  const prepared = svg
-    .replaceAll("currentColor", ink)
-    .replace(/stroke-width="[^"]+"/g, `stroke-width="${stroke}"`);
-  return sharp(Buffer.from(prepared), { density: 576 })
-    .resize(192, 192, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png({ compressionLevel: 9 })
-    .toBuffer();
 }
 
 /** List every PNG below a directory as a forward-slash relative path. */
@@ -113,29 +82,23 @@ function writeManifest(id, entries) {
 const entries = catalog();
 const paths = [...new Set(entries.map(([, path]) => path))];
 for (const path of paths) {
-  if (EXTERNAL_ICON_PATHS.has(path)) {
-    continue;
+  if (!path.startsWith("icons/") || !path.endsWith(".png")) {
+    throw new Error(`Theme icons must be PNG files under icons/: ${path}`);
   }
-  if (!(path in ICON_SOURCES)) {
-    throw new Error(`No Lucide source registered for ${path}`);
+  const file = path.replace(/^icons\//, "");
+  if (file.includes("/") || file.includes("-")) {
+    throw new Error(`Theme icons must be flat snake_case files: ${path}`);
+  }
+  for (const theme of THEME_IDS) {
+    if (!existsSync(join(ROOT, "src", "assets", "themes", theme, "icons", file))) {
+      throw new Error(`Missing ${theme} artwork for ${path}`);
+    }
   }
 }
 
-for (const theme of THEMES) {
-  const iconRoot = join(ROOT, "src", "assets", "themes", theme.id, "icons");
+for (const theme of THEME_IDS) {
+  const iconRoot = join(ROOT, "src", "assets", "themes", theme, "icons");
   mkdirSync(iconRoot, { recursive: true });
-  for (const path of paths) {
-    if (EXTERNAL_ICON_PATHS.has(path)) {
-      continue;
-    }
-    const relativePath = path.replace(/^icons\//, "");
-    if (relativePath.includes("/") || relativePath.includes("-")) {
-      throw new Error(`Theme icons must be flat snake_case files: ${path}`);
-    }
-    const destination = join(iconRoot, relativePath);
-    const png = await render(sourceSvg(ICON_SOURCES[path]), theme.ink, theme.stroke);
-    writeFileSync(destination, png);
-  }
   const expected = new Set(paths.map((path) => path.replace(/^icons\//, "")));
   for (const file of walkPngs(iconRoot)) {
     if (!expected.has(file)) {
@@ -143,6 +106,6 @@ for (const theme of THEMES) {
     }
   }
   pruneEmptyDirectories(iconRoot);
-  writeManifest(theme.id, entries);
-  console.log(JSON.stringify({ theme: theme.id, icons: paths.length, stroke: theme.stroke }));
+  writeManifest(theme, entries);
+  console.log(JSON.stringify({ theme, names: entries.length, artwork: paths.length }));
 }

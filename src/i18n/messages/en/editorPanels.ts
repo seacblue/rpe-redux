@@ -403,16 +403,17 @@ export default {
     "Bézier editing is off in Settings. This event keeps its Bézier curve; enable Bézier curves to edit it.",
 
   "editorPanels.inspector.event.stickNext": "Stick to the next event",
+  "editorPanels.inspector.event.stickPrevious": "Stick to the previous event",
   "editorPanels.inspector.event.cutEvent": "Cut event",
   "editorPanels.inspector.event.cutHint": "Long-press for a one-off cut multiplier",
   "editorPanels.inspector.event.cutDensityTitle": "Cut multiplier",
-  "editorPanels.inspector.event.cutDensityDescription":
-    "Multiple of the current beat-line count. The field starts at the multiplier from Editor settings.",
+  "editorPanels.inspector.event.cutDensityDescription": "Multiple of the current beat-line count.",
   "editorPanels.inspector.event.cutDensityLabel": "Multiplier",
   "editorPanels.inspector.event.cutDensityInvalid":
     "Cut multiplier must be an integer of at least 1 and at most 16.",
   "editorPanels.inspector.event.swap": "Swap start and end",
   "editorPanels.inspector.event.swapLabel": "Swap the event's start and end",
+  "editorPanels.inspector.event.tools": "Event tools",
 
   "editorPanels.curve.previewToggle": "Show the result ghost",
   "editorPanels.curve.quickTitle": "Curve notes",

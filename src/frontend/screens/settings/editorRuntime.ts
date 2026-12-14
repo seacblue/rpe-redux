@@ -28,6 +28,14 @@ import {
 } from "../editor/workspace/runtime/commands/viewControls.ts";
 import { curvePreviewMode } from "../editor/curveEvents/mode.ts";
 
+/**
+ * The configured cut multiplier the runtime last applied.
+ *
+ * The event tool prompt stores its own multiplier on the session, so applying
+ * the settings again for an unrelated change must not overwrite that value.
+ */
+let appliedCutDensity: number | null = null;
+
 /** Host services and callbacks the editor bindings apply settings to. */
 export interface EditorSettingsBindings {
   getSession(): EditorSession;
@@ -125,7 +133,12 @@ export function applyEditorSettings({
   timeline.viewport.apply(config.timeline);
   timeline.appearance.apply(config.timeline);
   session.history.limit = config.historyLimit;
-  session.cutDensity = config.cutDensity;
+  // The cut prompt writes a session multiplier for the rest of the run, so the
+  // configured value only lands when the setting itself changes.
+  if (config.cutDensity !== appliedCutDensity) {
+    appliedCutDensity = config.cutDensity;
+    session.cutDensity = config.cutDensity;
+  }
   editorDivision.set(String(timeline.viewport.division));
   editorGridCount.set(String(timeline.viewport.gridCount));
   editorScale.set(String(timeline.viewport.scale));

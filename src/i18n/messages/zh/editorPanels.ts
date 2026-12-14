@@ -383,15 +383,16 @@ export default {
     "设置中已关闭贝塞尔曲线。此事件仍保留贝塞尔曲线；启用贝塞尔曲线后可编辑。",
 
   "editorPanels.inspector.event.stickNext": "粘合下一事件",
+  "editorPanels.inspector.event.stickPrevious": "粘合上一事件",
   "editorPanels.inspector.event.cutEvent": "切割事件",
   "editorPanels.inspector.event.cutHint": "长按可设一次性切割倍数",
   "editorPanels.inspector.event.cutDensityTitle": "切割倍数",
-  "editorPanels.inspector.event.cutDensityDescription":
-    "以当前横线数为基准的切割倍数；默认使用编辑器设置中的事件切割密度。",
+  "editorPanels.inspector.event.cutDensityDescription": "以当前横线数为基准的切割倍数。",
   "editorPanels.inspector.event.cutDensityLabel": "倍数",
   "editorPanels.inspector.event.cutDensityInvalid": "切割倍数必须是不小于 1 的整数。",
   "editorPanels.inspector.event.swap": "首尾交换",
   "editorPanels.inspector.event.swapLabel": "交换事件首尾",
+  "editorPanels.inspector.event.tools": "事件工具",
 
   "editorPanels.curve.previewToggle": "显示结果虚影",
   "editorPanels.curve.quickTitle": "曲线音符",

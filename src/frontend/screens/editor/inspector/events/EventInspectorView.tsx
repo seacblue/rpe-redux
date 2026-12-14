@@ -1,33 +1,31 @@
 /**
- * The selected-event form: one row per event field, the easing and Bézier
- * editors, the start/end sampling entry, and the cut/stick tools.
+ * The selected-event form: one row per event field and the easing and Bézier
+ * editors.
  *
  * It reads the live session and tempo grid but delegates every mutation to the
- * event editor commands, so a field never writes a chart on its own.
+ * event editor commands, so a field never writes a chart on its own. The tools
+ * that act on the whole event live in `EventToolDock`, which docks itself to the
+ * bottom of the page.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
-import { transformEvents } from "../../../../../core/edit/events/eventEdits.ts";
 import {
   convertEventType,
   isConvertibleEventType,
 } from "../../../../../core/edit/events/eventTypeConversion.ts";
 import { clamp01 } from "../../../../../core/utils/numbers.ts";
-import { eventList, eventKey } from "../../../../../core/edit/events/eventTracks.ts";
+import { eventKey, eventListAt } from "../../../../../core/edit/events/eventTracks.ts";
 import { setEventHooked, type JudgeLineEvent } from "../../../../../core/global/chart/chart.ts";
 import type { Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import type { TempoGrid } from "../../../../../core/global/chart/editing/editGrid.ts";
-import { canCutEvent } from "../../../../../core/edit/events/eventTools.ts";
 import { InspectorEmpty } from "../InspectorEmpty.tsx";
-import { runEventTool } from "./eventTools.ts";
 import { t } from "../../../../../i18n/index.ts";
 import {
   EasingCurveEditor,
@@ -36,14 +34,11 @@ import {
 import { applyEventTransform, EventField } from "./EventField.tsx";
 import type { FieldKey, ValueKind } from "./eventFieldModel.ts";
 import { eventTypeOptions } from "./eventTypeOptions.ts";
+import { EventToolDock } from "./EventToolDock.tsx";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import { eventHasLinkGroup } from "../../../../../core/global/chart/optionalFeatures.ts";
 import { samplingAxisForEventType } from "../../../../../core/edit/sampling/sampling.ts";
-import { startSamplingForEvent } from "../../sampling/samplingSession.ts";
 import { resolveCurveValues, usableBezierPoints } from "../../sampling/samplingCurveModel.ts";
-
-/** Hold time after which the cut button opens the one-off density prompt. */
-const CUT_LONG_PRESS_MS = 500;
 
 export interface InspectorEventEntry {
   type: string;
@@ -155,17 +150,12 @@ export function EventInspectorView({
   const easingRangeEnabled = useEditingFeature("easingRange");
   const eventLayersEnabled = useEditingFeature("eventLayers");
   const extendedEventsEnabled = useEditingFeature("extendedEvents");
-  const [cutAnchorElement, setCutAnchorElement] = useState<HTMLButtonElement | null>(null);
-  const [cutOpen, setCutOpen] = useState(false);
-  const [cutDensity, setCutDensity] = useState("");
   // The two range sliders share one draft so the preview follows a drag while
   // the event keeps its stored values until the gesture ends.
   const [rangeDraft, setRangeDraft] = useState<{
     easingLeft: number | null;
     easingRight: number | null;
   }>({ easingLeft: null, easingRight: null });
-  const cutPressAt = useRef<number | null>(null);
-  const cutLongPressed = useRef(false);
   const event = entry?.event;
   if (!event || !entry) {
     return <InspectorEmpty>{t("editorPanels.inspector.event.emptyHint")}</InspectorEmpty>;
@@ -196,44 +186,6 @@ export function EventInspectorView({
       reportError(error);
     }
   };
-  /** Records when the cut button was pressed so a hold can be measured. */
-  const beginCutPress = () => {
-    cutPressAt.current = performance.now();
-  };
-
-  /** Opens the density prompt after a hold; a short press is left to click. */
-  const releaseCutPress = () => {
-    const started = cutPressAt.current;
-    cutPressAt.current = null;
-    if (started === null || performance.now() - started < CUT_LONG_PRESS_MS) {
-      return;
-    }
-    cutLongPressed.current = true;
-    setCutDensity(String(session.cutDensity));
-    setCutOpen(true);
-    // The click that follows this release belongs to the press, not to a new
-    // command. Reset after the click phase so a later click runs normally.
-    window.setTimeout(() => {
-      cutLongPressed.current = false;
-    }, 0);
-  };
-  /** Drops a press that ended outside the button. */
-  const cancelCutPress = () => {
-    cutPressAt.current = null;
-  };
-
-  /** Runs the cut with the density typed into the prompt. */
-  const confirmCut = () => {
-    const density = Number(cutDensity);
-    if (!Number.isInteger(density) || density < 1 || density > 16) {
-      notify(t("editorPanels.inspector.event.cutDensityInvalid"), "error");
-      return;
-    }
-    setCutOpen(false);
-    runEventTool(session, tempo, "cut", notify, currentBeat(), { density });
-  };
-  /** Runs the cut with the session's stored density. */
-  const cutWithSessionDensity = () => runEventTool(session, tempo, "cut", notify, currentBeat());
   if (eventType === NOISE_ACTIVE_EVENTS) {
     return (
       <>
@@ -305,18 +257,22 @@ export function EventInspectorView({
     if (link <= 0) {
       return;
     }
+    // The form shows the selection's first event, which may live on another
+    // line than the active one, so the group is resolved on that line.
+    const lineIndex = entry.lineIndex ?? session.lineIndex;
+    const line = session.chart.judgeLineList?.[lineIndex];
     const selection = new Set<string>();
-    const layers = session.line?.eventLayers?.[session.eventLayer] ?? null;
+    const layers = line?.eventLayers?.[session.eventLayer] ?? null;
     for (const type of layers ? Object.keys(layers) : []) {
-      for (const [index, candidate] of (eventList(session, type) ?? []).entries()) {
+      for (const [index, candidate] of eventListAt(session, lineIndex, type).entries()) {
         if (Number(candidate.linkgroup) === link) {
           selection.add(eventKey(type, index));
         }
       }
     }
-    if (session.line?.extended) {
-      for (const type of Object.keys(session.line.extended)) {
-        for (const [index, candidate] of (eventList(session, type) ?? []).entries()) {
+    if (line?.extended) {
+      for (const type of Object.keys(line.extended)) {
+        for (const [index, candidate] of eventListAt(session, lineIndex, type).entries()) {
           if (Number(candidate.linkgroup) === link) {
             selection.add(eventKey(type, index));
           }
@@ -528,72 +484,6 @@ export function EventInspectorView({
           {t("editorPanels.inspector.event.selectLinkGroup", { group: link })}
         </Button>
       )}
-      {/* The event tools sit above the curve section: they act on the selected
-          event as a whole, while the easing/Bezier switch below only picks the
-          curve editor. */}
-      <div className="action-grid event-tool-actions">
-        {samplingSupported && (
-          <Button
-            type="button"
-            variant="solid"
-            className="event-sample-entry"
-            data-tip-desc={t("editorPanels.sampling.entryHint")}
-            onClick={() =>
-              startSamplingForEvent(session, {
-                lineIndex: entry.lineIndex ?? session.lineIndex,
-                eventType,
-                eventIndex: entry.index,
-                eventId: event.id,
-                eventLayer: session.eventLayer,
-              })
-            }
-          >
-            {t("editorPanels.sampling.entry")}
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="outlined"
-          onClick={() => runEventTool(session, tempo, "stickNext", notify, currentBeat())}
-        >
-          {t("editorPanels.inspector.event.stickNext")}
-        </Button>
-        <Button
-          ref={setCutAnchorElement}
-          type="button"
-          variant="outlined"
-          disabled={!canCutEvent(eventType, event)}
-          data-tip-desc={t("editorPanels.inspector.event.cutHint")}
-          onPointerDown={beginCutPress}
-          onPointerUp={releaseCutPress}
-          onPointerLeave={cancelCutPress}
-          onPointerCancel={cancelCutPress}
-          onClick={() => {
-            if (cutLongPressed.current) {
-              cutLongPressed.current = false;
-              return;
-            }
-            cutWithSessionDensity();
-          }}
-        >
-          {t("editorPanels.inspector.event.cutEvent")}
-        </Button>
-        <Button
-          type="button"
-          variant="outlined"
-          onClick={() =>
-            safely(() =>
-              transformEvents(session, t("editorPanels.inspector.event.swapLabel"), (current) => ({
-                ...current,
-                start: current.end,
-                end: current.start,
-              })),
-            )
-          }
-        >
-          {t("editorPanels.inspector.event.swap")}
-        </Button>
-      </div>
       {/* Bézier editing is optional. With it off, ordinary events use the
           easing group only; an event that already carries a Bézier keeps its
           curve but reports that the editor is disabled rather than presenting
@@ -629,36 +519,18 @@ export function EventInspectorView({
           />
         )}
       />
-      <Popconfirm
-        open={cutOpen}
-        anchor={cutAnchorElement}
-        title={t("editorPanels.inspector.event.cutDensityTitle")}
-        description={t("editorPanels.inspector.event.cutDensityDescription")}
-        confirmLabel={t("editorPanels.inspector.event.cutEvent")}
-        destructive
-        onCancel={() => setCutOpen(false)}
-        onConfirm={confirmCut}
-      >
-        <FieldRow
-          layout="inline"
-          density="compact"
-          htmlFor="event-cut-density"
-          label={t("editorPanels.inspector.event.cutDensityLabel")}
-          control={
-            <Input
-              id="event-cut-density"
-              type="number"
-              min={1}
-              max={16}
-              step={1}
-              value={cutDensity}
-              data-autofocus
-              onChange={(input) => setCutDensity(input.currentTarget.value)}
-              onFocus={(input) => input.currentTarget.select()}
-            />
-          }
-        />
-      </Popconfirm>
+      <EventToolDock
+        session={session}
+        tempo={tempo}
+        eventType={eventType}
+        event={event}
+        eventIndex={entry.index}
+        lineIndex={entry.lineIndex}
+        samplingSupported={samplingSupported}
+        currentBeat={currentBeat}
+        notify={notify}
+        reportError={reportError}
+      />
     </>
   );
 }

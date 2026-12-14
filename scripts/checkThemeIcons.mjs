@@ -3,7 +3,7 @@
  *
  * The catalog in `iconAssets.ts`, the two package manifests, and the PNG files
  * on disk have to describe the same names and paths. Every shipped glyph must be
- * a 192×192 PNG; SVG is a build source only and must not leak into a theme.
+ * a 192×192 PNG, and no vector artwork ships in a theme package.
  *
  * Usage:
  *   npm run icons:check
