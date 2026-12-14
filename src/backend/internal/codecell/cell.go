@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode"
 
+	"rperedux/server/internal/store"
 	"rperedux/server/internal/ws"
 )
 
@@ -32,6 +33,8 @@ const (
 	cellRequestTTL            = 30 * time.Second
 	defaultBridgePingInterval = 15 * time.Second
 	defaultBridgeReadTimeout  = 35 * time.Second
+	broadcastWriteTimeout     = 250 * time.Millisecond
+	broadcastMaxConcurrent    = 64
 	endpointName              = "codecell-endpoint.json"
 	endpointVersion           = 1
 
@@ -214,6 +217,16 @@ type forwardError struct {
 
 func (e *forwardError) Error() string { return e.message }
 
+// WorkbenchStore defines the SQLite persistence operations exposed to the
+// embedded MCP workbench script tools. *store.Store implements this interface.
+type WorkbenchStore interface {
+	ListWorkbenchScripts(ctx context.Context, filter store.WorkbenchScriptFilter) ([]store.WorkbenchScript, error)
+	GetWorkbenchScript(ctx context.Context, id string) (store.WorkbenchScript, error)
+	UpsertWorkbenchScript(ctx context.Context, input store.WorkbenchScriptInput) (store.WorkbenchScript, bool, error)
+	DeleteWorkbenchScript(ctx context.Context, id string) error
+	GetPreferences(ctx context.Context) (json.RawMessage, error)
+}
+
 // Server multiplexes the loopback Code Cell routes and embedded MCP surface
 // across one or more connected editor bridge windows.
 type Server struct {
@@ -231,6 +244,8 @@ type Server struct {
 	bridgePingInterval time.Duration
 	bridgeReadTimeout  time.Duration
 	requestTTL         time.Duration
+	workbenchStore     WorkbenchStore
+	broadcastSem       chan struct{}
 
 	mcpMu           sync.Mutex
 	mcpTools        map[string]MCPTool
@@ -249,6 +264,7 @@ func NewServer(dbPath string) *Server {
 		bridges:        make(map[string]*bridgeConn),
 		dbPath:         dbPath,
 		allowedOrigins: defaultAllowedOriginSet(),
+		broadcastSem:   make(chan struct{}, broadcastMaxConcurrent),
 		mcpTools:       make(map[string]MCPTool),
 		mcpSessions:    make(map[string]*mcpSession),
 		mcpInflight:    make(map[uint64]*mcpInflightEntry),
@@ -308,6 +324,71 @@ func (s *Server) SetRuntimeEndpoints(apiPort, aiPort int, mcpURL string) {
 	s.aiPort = aiPort
 	s.mcpURL = strings.TrimSpace(mcpURL)
 	s.mu.Unlock()
+}
+
+// SetWorkbenchStore attaches the SQLite store used by embedded MCP workbench
+// script tools.
+func (s *Server) SetWorkbenchStore(ws WorkbenchStore) {
+	s.mu.Lock()
+	s.workbenchStore = ws
+	s.mu.Unlock()
+}
+
+func (s *Server) getWorkbenchStore() WorkbenchStore {
+	s.mu.Lock()
+	ws := s.workbenchStore
+	s.mu.Unlock()
+	return ws
+}
+
+// BroadcastEvent sends a server-initiated event frame asynchronously to every
+// connected editor bridge socket with a bounded per-socket timeout, so slow or
+// stalled WebSocket clients never block HTTP or MCP write handlers.
+func (s *Server) BroadcastEvent(event string, payload map[string]any) {
+	event = strings.TrimSpace(event)
+	if event == "" {
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"type":    "event",
+		"event":   event,
+		"payload": payload,
+	})
+	if err != nil {
+		return
+	}
+
+	s.mu.Lock()
+	sockets := make([]*ws.Conn, 0, len(s.bridges))
+	for _, conn := range s.bridges {
+		if conn != nil && conn.socket != nil {
+			sockets = append(sockets, conn.socket)
+		}
+	}
+	sem := s.broadcastSem
+	if sem == nil {
+		sem = make(chan struct{}, broadcastMaxConcurrent)
+		s.broadcastSem = sem
+	}
+	s.mu.Unlock()
+
+	if len(sockets) == 0 {
+		return
+	}
+	for _, socket := range sockets {
+		select {
+		case sem <- struct{}{}:
+			go func(target *ws.Conn) {
+				defer func() { <-sem }()
+				_ = target.WriteTextTimeout(encoded, broadcastWriteTimeout)
+			}(socket)
+		default:
+			// Drop best-effort refresh notification when broadcast workers are saturated.
+		}
+	}
 }
 
 // RestrictCellsToListener records whether the service listener is loopback-only
@@ -1189,6 +1270,20 @@ func decodeFrameImage(value map[string]any) ([]byte, string, error) {
 		mimeType = "image/jpeg"
 	case "webp":
 		mimeType = "image/webp"
+	case "png":
+		mimeType = "image/png"
+	default:
+		switch declared, _ := value["mimeType"].(string); declared {
+		case "image/jpeg", "image/webp", "image/png":
+			mimeType = declared
+		default:
+			switch {
+			case strings.HasPrefix(dataURL, "data:image/jpeg;"):
+				mimeType = "image/jpeg"
+			case strings.HasPrefix(dataURL, "data:image/webp;"):
+				mimeType = "image/webp"
+			}
+		}
 	}
 	return data, mimeType, nil
 }

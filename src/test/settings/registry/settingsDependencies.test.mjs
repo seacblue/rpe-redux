@@ -149,6 +149,17 @@ test("the AI service port follows the code-cell toggle", () => {
   assert.equal(settingsRegistry.definition("ai-port")?.enabledWhen?.equals, true);
 });
 
+test("workbench script write consent defaults off and requires write access mode", () => {
+  const allowWrite = settingsRegistry.definition("code-cell-allow-script-write");
+  assert.equal(allowWrite?.control, "toggle");
+  assert.equal(allowWrite?.default, false);
+  assert.equal(allowWrite?.enabledWhen?.key, "code-cell-access-mode");
+  assert.equal(allowWrite?.enabledWhen?.equals, "write");
+  assert.equal(allowWrite?.disabledWhen?.key, "code-execution-enabled");
+  assert.equal(allowWrite?.disabledWhen?.equals, false);
+  assert.ok(allowWrite?.confirm);
+});
+
 test("the update download policy follows the automatic update toggle", () => {
   const autoCheck = settingsRegistry.definition("update-auto-check");
   const downloadPolicy = settingsRegistry.definition("update-download-policy");

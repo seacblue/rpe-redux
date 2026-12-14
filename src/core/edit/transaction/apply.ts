@@ -53,6 +53,7 @@ import type {
   TransactionIssue,
 } from "./contract.ts";
 import type { HistoryEntryMetadata, HistoryEntryOrigin } from "../session/history.ts";
+import { macroPayloadFromTransaction, type MacroActionPayload } from "../session/macroPayload.ts";
 import type { NoteChangeKind } from "../../global/chart/runtime/noteChangeHints.ts";
 import { t } from "../../../i18n/index.ts";
 import { compareBeats, isBeat } from "../../global/chart/timing/beat.ts";
@@ -248,6 +249,7 @@ function adjustNoteCount(line: JudgeLine, delta: number): void {
 const requestOrigins = new WeakMap<object, HistoryEntryOrigin>();
 const requestOwners = new WeakMap<object, string>();
 const chartOrigins = new WeakMap<Chart, HistoryEntryOrigin>();
+const chartMacroPayloads = new WeakMap<Chart, MacroActionPayload>();
 
 /** Tag a detached request with the origin its eventual commit must record. */
 export function withTransactionOrigin<T>(request: T, origin: HistoryEntryOrigin): T {
@@ -1765,6 +1767,12 @@ export function applyRequest(
   state: MutableTransactionState,
   request: ChartTransactionRequest,
 ): void {
+  const beforeChart: Chart = {
+    ...state.chart,
+    META: { ...state.chart.META },
+    BPMList: state.chart.BPMList,
+    judgeLineList: state.chart.judgeLineList ? [...state.chart.judgeLineList] : undefined,
+  };
   const origin = requestOrigins.get(request);
   if (origin) {
     chartOrigins.set(state.chart, origin);
@@ -1879,6 +1887,12 @@ export function applyRequest(
   }
   validateTouchedLineRelations(state.chart, state.relationTouched, state.issues);
   validateChangedBeatBounds(state);
+  if (state.issues.length === 0) {
+    const macro = macroPayloadFromTransaction(request, beforeChart, state.chart);
+    if (macro) {
+      chartMacroPayloads.set(state.chart, macro);
+    }
+  }
 }
 
 /** Return the caller label or the localized default transaction label. */
@@ -1954,10 +1968,12 @@ export function commitTransaction(
     }
   }
   const origin = options.origin ?? chartOrigins.get(chart);
+  const macro = chartMacroPayloads.get(chart);
   const metadata: HistoryEntryMetadata = {
     affectedObjectIds,
     issues: [],
     ...(origin ? { origin } : {}),
+    ...(macro ? { macro } : {}),
   };
   const afterFingerprint = options.afterFingerprint ?? fingerprint(chart);
   if (beforeFingerprint === afterFingerprint) {

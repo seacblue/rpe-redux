@@ -467,6 +467,17 @@ export function createEditorAssembly(
     }
     return frameCapture.capture(request, signal);
   };
+  /** Renders one validated frame from a detached preview chart without touching the live chart. */
+  const captureFrameForChart = (
+    chart: Parameters<typeof frameCapture.captureForChart>[0],
+    request: Parameters<typeof frameCapture.captureForChart>[1],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.captureForChart(chart, request, signal);
+  };
   const frameDataScene = createMemorySceneAdapter();
   scope.add(() => frameDataScene.clear());
   const customFrameDataSampler = options.captureFrameData;
@@ -1186,6 +1197,7 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
+        captureFrameForChart,
         captureFrameData,
         clearFrameDataScene: () => frameDataScene.clear(),
       },

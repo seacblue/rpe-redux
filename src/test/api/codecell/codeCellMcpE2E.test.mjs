@@ -543,6 +543,11 @@ test(
         "codecell_run",
         "preview_frame",
         "preview_frame_data",
+        "workbench_scripts_list",
+        "workbench_script_get",
+        "workbench_script_compile",
+        "workbench_script_save",
+        "workbench_script_preview",
       ]);
 
       const callRunRes = await fetch(`${aiBase}/mcp`, {

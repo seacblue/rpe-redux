@@ -28,6 +28,13 @@ export default {
   "settings.codeCell.enableWarning.description":
     "代码单元在沙箱中运行 JavaScript，可按已开启的访问模式读取或编辑当前谱面，但无法读取或修改其他库项目，也无法访问网络、宿主 DOM 或保存、删除文档。请仅在你信任代码时启用。",
   "settings.codeCell.enableWarning.confirm": "允许代码单元",
+  "settings.field.code-cell-allow-script-write.label": "允许 AI 保存工作台脚本",
+  "settings.field.code-cell-allow-script-write.description":
+    "允许已连接的 AI 与 MCP 工具在工作台脚本库中创建或更新声明式脚本。",
+  "settings.codeCell.allowScriptWriteWarning.title": "允许 AI 写入工作台脚本",
+  "settings.codeCell.allowScriptWriteWarning.description":
+    "已连接的 AI 与 MCP 客户端将可以在工作台脚本库中新增或覆盖声明式脚本。保存的 AI 脚本在执行时仍受 AI 编辑权限策略约束。",
+  "settings.codeCell.allowScriptWriteWarning.confirm": "允许写入脚本",
   "settings.field.code-cell-access.label": "AI 接入信息",
   "settings.codeCell.onboarding.title": "接入外部 AI Agent（3 步上手）",
   "settings.codeCell.onboarding.description":

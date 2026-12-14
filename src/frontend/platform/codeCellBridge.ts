@@ -9,7 +9,11 @@
  * backoff. It runs in both desktop hosts and the browser development loop.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { codeExecutionEnabled } from "../../core/codecell/enabled.ts";
+import {
+  codeCellAccessMode,
+  codeExecutionEnabled,
+  type CodeCellAccessMode,
+} from "../../core/codecell/enabled.ts";
 import { codeCellActivity, type CodeCellActivityLog } from "../../core/edit/codecell/activity.ts";
 import { getCodeCellApi, type MountedCodeCellApi } from "../../core/edit/codecell/api.ts";
 import {
@@ -20,6 +24,12 @@ import {
   type ParsedCodeCellEndpoint,
 } from "../../core/edit/codecell/bridgeEndpoint.ts";
 import { getCodeCellGuide } from "../../core/edit/codecell/guide.ts";
+import {
+  authorizeWorkbenchScriptSave,
+  compileWorkbenchScript,
+  notifyWorkbenchScriptsChanged,
+  type WorkbenchScriptInteropInput,
+} from "../../core/edit/codecell/workbenchScriptInterop.ts";
 import { aiServiceOrigin } from "../../core/global/library/client.ts";
 import { currentInstanceId } from "../../core/global/library/instances.ts";
 import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
@@ -72,6 +82,10 @@ export interface CodeCellBridgeDocumentTarget {
 /** Injectable host seams for constructing a testable bridge instance. */
 export interface CodeCellBridgeDeps {
   readonly enabled?: () => boolean;
+  /** Checks whether Code Cells are enabled in Settings (used for unmounted workbench requests). */
+  readonly codeEnabled?: () => boolean;
+  /** Checks the user's AI access mode ceiling (used for unmounted workbench save authorization). */
+  readonly accessMode?: () => CodeCellAccessMode;
   readonly origin?: () => string;
   readonly instanceId?: () => string;
   readonly label?: string;
@@ -243,6 +257,8 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
     deps.createWebSocket ??
     ((url: string, protocols: readonly string[]) => new WebSocket(url, [...protocols]));
   const getApi = deps.getApi ?? getCodeCellApi;
+  const isCodeEnabled = deps.codeEnabled ?? codeExecutionEnabled;
+  const getAccessMode = deps.accessMode ?? (deps.codeEnabled ? undefined : codeCellAccessMode);
   const getGuide = deps.getGuide ?? getCodeCellGuide;
   const activityLog = deps.activityLog ?? codeCellActivity;
   const initialRetryMs = Math.max(1, deps.initialRetryMs ?? INITIAL_RECONNECT_MS);
@@ -368,12 +384,35 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
     }, delay);
   };
 
-  /** Handles one inbound request or cancel frame on `current`. */
+  /** Handles one inbound request, cancel, or broadcast event frame on `current`. */
   const handleMessage = async (data: string, current: CodeCellBridgeSocket): Promise<void> => {
-    let message: { readonly type?: string; readonly id?: string; readonly request?: unknown };
+    let message: {
+      readonly type?: string;
+      readonly id?: string;
+      readonly request?: unknown;
+      readonly event?: string;
+      readonly payload?: unknown;
+    };
     try {
       message = JSON.parse(data) as typeof message;
     } catch {
+      return;
+    }
+    if (message.type === "event") {
+      if (message.event === "workbench_scripts.changed") {
+        const payload = isRecord(message.payload) ? message.payload : {};
+        const action =
+          payload.action === "saved" ||
+          payload.action === "deleted" ||
+          payload.action === "imported"
+            ? payload.action
+            : "changed";
+        notifyWorkbenchScriptsChanged({
+          action,
+          ...(typeof payload.id === "string" ? { id: payload.id } : {}),
+          ...(payload.script !== undefined ? { script: payload.script } : {}),
+        });
+      }
       return;
     }
     if (message.type === "cancel" && typeof message.id === "string") {
@@ -415,11 +454,60 @@ export function createCodeCellBridge(deps: CodeCellBridgeDeps = {}): CodeCellBri
       } else {
         const api = getApi();
         if (!api) {
-          response = {
-            ok: false,
-            error: { code: "unavailable", message: "No editor chart runtime is mounted" },
-            revisions: null,
-          };
+          if (method === "workbench.compile") {
+            if (!isCodeEnabled()) {
+              response = {
+                ok: false,
+                error: {
+                  code: "disabled",
+                  message: "Code execution is disabled in Settings",
+                },
+                revisions: null,
+              };
+            } else {
+              const params = isRecord(request) ? request.params : undefined;
+              response = isRecord(params)
+                ? {
+                    ok: true,
+                    value: compileWorkbenchScript(params as WorkbenchScriptInteropInput),
+                    revisions: null,
+                  }
+                : {
+                    ok: false,
+                    error: {
+                      code: "invalid_request",
+                      message: "workbench.compile requires an object payload",
+                    },
+                    revisions: null,
+                  };
+            }
+          } else if (method === "workbench.authorizeSave") {
+            const params = isRecord(request) ? request.params : undefined;
+            if (!isRecord(params)) {
+              response = {
+                ok: false,
+                error: {
+                  code: "invalid_request",
+                  message: "workbench.authorizeSave requires an object payload",
+                },
+                revisions: null,
+              };
+            } else {
+              const auth = authorizeWorkbenchScriptSave(params as WorkbenchScriptInteropInput, {
+                codeEnabled: isCodeEnabled,
+                ...(getAccessMode ? { accessMode: getAccessMode } : {}),
+              });
+              response = auth.ok
+                ? { ok: true, value: auth, revisions: null }
+                : { ok: false, error: auth.error, revisions: null };
+            }
+          } else {
+            response = {
+              ok: false,
+              error: { code: "unavailable", message: "No editor chart runtime is mounted" },
+              revisions: null,
+            };
+          }
         } else {
           response = await api.handle(request, abortController.signal);
         }
