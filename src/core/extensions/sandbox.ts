@@ -79,12 +79,12 @@ type AsyncChartApi<T> = Omit<AsyncApi<T>, "read" | "readAll"> & {
 type HostOnlyHandle = "settings" | "workspace" | "extensions";
 
 /** Code cells may sample the live chart frame, never an arbitrary detached chart. */
-type CodeCellPreviewApi = Omit<ReduxApi["preview"], "frameForChart">;
+type McpPreviewApi = Omit<ReduxApi["preview"], "frameForChart">;
 
 /** The full host handles a sandbox can see, including host-tool-only operations. */
 type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> & {
   readonly settings: SettingsApi;
-  readonly preview: CodeCellPreviewApi;
+  readonly preview: McpPreviewApi;
   /**
    * Token reads become promises like every other bridged call. The subscription
    * returns no disposer: its lifetime is the activation.
@@ -129,7 +129,7 @@ type PackageValuesApi = Omit<ReduxApi["values"], "getHandle" | "byId"> & {
 /** Only the redacted snapshot is published to packages. */
 type PackageDiagnosticsApi = Omit<ReduxApi["diagnostics"], "trace">;
 
-/** Geometry, offscreen frame renders, and structured frame-data remain host/CodeCell surfaces. */
+/** Geometry, offscreen frame renders, and structured frame-data remain host/Mcp surfaces. */
 type PackageHitTestApi = Omit<ReduxApi["hitTest"], "geometry">;
 type PackagePreviewApi = Omit<ReduxApi["preview"], "frame" | "frameData" | "frameForChart">;
 
@@ -164,8 +164,8 @@ export type SandboxReduxApi = AsyncApi<Omit<SandboxHostApi, "chart">> & {
   readonly chart: AsyncChartApi<PackageChartApi>;
 };
 
-/** Project-scoped library operations reachable inside a code cell. */
-export type SandboxCodeCellLibraryProjectHandle = AsyncApi<
+/** Project-scoped library operations reachable inside a MCP. */
+export type SandboxMcpLibraryProjectHandle = AsyncApi<
   Pick<
     LibraryProjectHandle,
     | "id"
@@ -187,29 +187,29 @@ export type SandboxCodeCellLibraryProjectHandle = AsyncApi<
  * project handle, so it omits the synchronous `id` field (read the id via
  * `library.current.get()` or `document.state()`).
  */
-export type SandboxCodeCellLibraryCurrentHandle = Omit<SandboxCodeCellLibraryProjectHandle, "id">;
+export type SandboxMcpLibraryCurrentHandle = Omit<SandboxMcpLibraryProjectHandle, "id">;
 
-/** Library handle exposed to a code cell; project lifecycle writes stay withheld. */
-export interface SandboxCodeCellLibraryApi {
+/** Library handle exposed to a MCP; project lifecycle writes stay withheld. */
+export interface SandboxMcpLibraryApi {
   readonly availability: AsyncApi<ReduxApi["library"]["availability"]>;
   readonly list: AsyncApi<ReduxApi["library"]["list"]>;
-  readonly current: SandboxCodeCellLibraryCurrentHandle;
-  scope(id: string): Promise<SandboxCodeCellLibraryProjectHandle>;
+  readonly current: SandboxMcpLibraryCurrentHandle;
+  scope(id: string): Promise<SandboxMcpLibraryProjectHandle>;
 }
 
-/** Narrow read-only document handle for code cells without naming the DOM global. */
-type CodeCellDocumentFacade = Readonly<
+/** Narrow read-only document handle for MCPs without naming the DOM global. */
+type McpDocumentFacade = Readonly<
   Record<"document", AsyncApi<Pick<ReduxApi["document"], "availability" | "state">>>
 >;
 
 /**
- * The asynchronous `redux` facade actually callable inside a code cell.
+ * The asynchronous `redux` facade actually callable inside a MCP.
  *
  * Host UI registries, persistence/shader/noteField/values/settings handles,
  * document lifecycle writes, selection writes, playback transport controls, and
  * raw `transaction.undo`/`redo` stay withheld from one-shot cells.
  */
-export type SandboxCodeCellApi = CodeCellDocumentFacade & {
+export type SandboxMcpApi = McpDocumentFacade & {
   readonly version: ReduxApi["version"];
   capabilities(): Promise<readonly ExtensionCapability[]>;
   readonly chart: AsyncChartApi<ReduxApi["chart"]>;
@@ -219,7 +219,7 @@ export type SandboxCodeCellApi = CodeCellDocumentFacade & {
   readonly playback: AsyncApi<Pick<ReduxApi["playback"], "availability" | "state" | "subscribe">>;
   readonly transaction: AsyncApi<Omit<ReduxApi["transaction"], "undo" | "redo">>;
   readonly recipe: AsyncApi<ReduxApi["recipe"]>;
-  readonly library: SandboxCodeCellLibraryApi;
+  readonly library: SandboxMcpLibraryApi;
 };
 
 /** A CSS declaration set. Custom properties are allowed. */

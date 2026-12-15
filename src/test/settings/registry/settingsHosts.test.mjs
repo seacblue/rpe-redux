@@ -61,7 +61,7 @@ test("built-in window rows are visible only on the desktop host", () => {
 });
 
 test("desktop-only settings pages disappear on the web host", () => {
-  const desktopOnly = ["files", "general.codeCell"];
+  const desktopOnly = ["files", "general.mcp"];
   withHost(false, () => {
     const keys = settingsNavigations().map((entry) => entry.key);
     for (const key of desktopOnly) {

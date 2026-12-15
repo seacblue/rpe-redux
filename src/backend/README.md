@@ -12,7 +12,7 @@ entry point is `src/backend/cmd/redux-service/`; domain packages live under
 ## Runtime
 
 The service uses `net/http`, `database/sql`, and the pure-Go `modernc.org/sqlite`
-driver. The HTTP listener defaults to `127.0.0.1:47821`; the Code Cell bridge
+driver. The HTTP listener defaults to `127.0.0.1:47821`; the MCP bridge
 defaults to `127.0.0.1:47822`. `--port`, `--ai-port`, `--host`, and
 `--db` override the address and database path. SQLite runs in WAL mode with a
 15-second busy timeout. The desktop host starts the sidecar, waits for its
@@ -80,33 +80,29 @@ an ephemeral port, `--collab-host 0.0.0.0` to expose rooms on a LAN, or
 `ws://`; terminate TLS at a reverse proxy outside the process. The developer-only
 standalone Node server remains available for LAN and direct-TLS tests.
 
-## Code Cells and Embedded MCP
+## MCP server
 
-The AI loopback surface (`127.0.0.1:47822`, with `/api/cell/*` also mounted on
-the main port for backward compatibility) exposes:
+The embedded MCP server listens on the loopback AI surface (`127.0.0.1:47822`
+by default). It serves Streamable HTTP at `POST`/`DELETE /mcp` on the AI
+listener and `redux-service --mcp-stdio` bridges newline-delimited JSON-RPC to
+that endpoint through `runtime-endpoints.json` beside the database.
 
-- `GET /api/cell/status` and `GET /api/cell/instances` for service/window
-  introspection.
-- `GET /api/cell/guide` (optional `?section=index|<slug>` and `?instanceId=...`)
-  for full or section-scoped developer documentation.
-- `POST /api/cell/run` and `POST /api/cell/frame` (optional `instanceId`) for
-  one-shot sandbox execution and offscreen preview frame capture.
-- `POST /mcp` (and `DELETE /mcp`) on the AI listener for the zero-dependency
-  MCP `2025-03-26` Streamable HTTP server exposing `redux://status`,
-  `redux://instances`, `redux://guide`, `redux://guide/index`,
-  `redux://guide/{section}`, and built-in tools (`codecell_status`,
-  `codecell_instances`, `codecell_guide`, `codecell_run`, `preview_frame`).
-- `redux-service --mcp-stdio` for transparent stdio-to-HTTP MCP bridging using
-  `runtime-endpoints.json` written atomically beside the database.
+The built-in tools are `redux_status`, `redux_instances`, `redux_guide`,
+`redux_document_state`, `redux_chart_read`, `redux_chart_validate`,
+`redux_chart_apply`, `preview_frame`, `preview_frame_data`, `media`,
+`chart_inspect`, `extension_scripts`, and the stored Workbench script tools.
+`redux_chart_apply` commits one atomic chart transaction to the connected
+editor; tool calls never execute arbitrary code. MCP resources expose
+`redux://status`, `redux://instances`, `redux://guide`, `redux://guide/index`,
+and `redux://guide/{section}`.
 
-The private multi-window editor WebSocket is `/api/cell/bridge`; its per-process
-token is stored in `codecell-endpoint.json` beside the database, discovered
-through `GET /api/cell/endpoint`, and sent via header or
-`Sec-WebSocket-Protocol` (never in the URL query string). Each window registers
-its own `instanceId`, reports focus/document state, responds to ping/pong
-heartbeats, and receives `{ "type": "cancel", "id": ... }` frames when a client
-cancels or times out. Code execution is enabled separately in Settings.
-
+The private multi-window editor WebSocket is `/api/mcp/bridge`; its per-process
+token is stored in `mcp-endpoint.json` beside the database, discovered through
+`GET /api/mcp/endpoint`, and sent via header or `Sec-WebSocket-Protocol` (never
+in the URL query string). Each window registers its own `instanceId`, reports
+focus/document state, responds to ping/pong heartbeats, and receives
+`{ "type": "cancel", "id": ... }` frames when a client cancels or times out.
+MCP access is enabled separately in Settings.
 ## Build and run
 
 ```sh

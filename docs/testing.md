@@ -78,7 +78,7 @@ Each file owns one contract and starts with a header comment naming it. Tests ar
 | `makeFixtures.mjs` | Regenerates and verifies the shared binary fixtures (see [Fixtures](#fixtures)). |
 | `e2eJourneySmoke.mjs` | The smoke command-line entry point; `scripts/smoke.mjs` drives it. |
 
-Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `codeCellTransport.test.mjs`. They skip when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include them. Both start the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so they do not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
+The `collaborationDesktop.test.mjs` suite needs the packaged Go sidecar. It skips when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include it. It starts the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so it does not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
 
 ### Streaming chart pipeline
 
@@ -95,7 +95,7 @@ Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `co
 
 The render-equivalence suite is the correctness gate for paging: it compares `SceneRuntime` sampling and `visibleNotes` against the full chart for deterministic tricky and randomized corpora. Do not replace it with a pixel snapshot; the scene data is the renderer's shared input.
 
-`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, Code Cell, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
+`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, MCP, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
 
 Use the benchmark for scale comparisons, not as a unit test:
 

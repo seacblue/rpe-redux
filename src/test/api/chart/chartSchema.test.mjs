@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chartSchema } from "../../../core/api/chartSchema.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 
 test("the chart schema names required fields and keeps extension fields open", () => {
   const document = chartSchema();
@@ -29,7 +29,7 @@ test("transaction and script schemas expose their top-level contracts", () => {
 });
 
 test("the editor bridge exposes the chart schema without a document", async () => {
-  const adapter = createCodeCellAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       revisions: { chartFingerprint: null, diskSnapshot: null, generation: 0 },
     }),

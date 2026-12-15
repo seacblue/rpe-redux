@@ -27,7 +27,7 @@ Stages the Go sidecar and media helpers, then opens the Tauri window.
 
   --frontend-port <port>        Pin the Vite port for this run.
   --backend-port <port>         Pin the local service port for this run.
-  --ai-port <port>              Pin the Code Cell bridge port for this run.
+  --ai-port <port>              Pin the MCP bridge port for this run.
   --collab-port <port>          Pin the collaboration room port for this run.
   --new-ports                   Choose a new fixed port set for this worktree.
   --without-bundled-tools       Leave the optional FFmpeg and Cloudflare Tunnel tools out.

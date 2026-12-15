@@ -1,13 +1,12 @@
 /**
- * Installs the Extension, host API, and Code Cell bridge after startup paints.
+ * Installs the Extension, host API, and MCP bridge after startup paints.
  *
  * The startup screen does not need the Extension sandbox, the full host facade,
- * or the Code Cell guide text. This module is small; its dynamic imports contain
- * the actual pipeline, so the initial page can load while the pipeline arrives.
+ * or the MCP guide text. This module is small; its dynamic imports contain the
+ * actual pipeline, so the initial page can load while the pipeline arrives.
  * The backend awaits the same promise before it loads packaged Extensions.
  */
 import { isDesktop } from "../../core/platform/environment.ts";
-import { showToast } from "../../design/patterns/ToastHost.tsx";
 
 let pipeline: Promise<void> | null = null;
 
@@ -26,13 +25,10 @@ async function install(): Promise<void> {
     themeTokens,
     scriptUi,
     extensionUi,
-    codeCellBridge,
-    aiRoomGuard,
+    mcpBridge,
     shortcutBridge,
     sandbox,
     extensionRuntimeModule,
-    codeCellModule,
-    presenceModule,
     guideModule,
     guideText,
   ] = await Promise.all([
@@ -42,30 +38,23 @@ async function install(): Promise<void> {
     import("./extensionThemeTokens.ts"),
     import("./ScriptUiHost.tsx"),
     import("./extensionUiHost.ts"),
-    import("./codeCellBridge.ts"),
-    import("./aiRoomGuard.ts"),
+    import("./mcpBridge.ts"),
     import("./extensionShortcutBridge.ts"),
     import("./extensionSandbox.tsx"),
     import("../../core/extensions/extensionRuntime.ts"),
-    import("../../core/codecell/runtime.ts"),
-    import("../../core/edit/codecell/presence.ts"),
-    import("../../core/edit/codecell/guide.ts"),
+    import("../../core/edit/mcp/guide.ts"),
     import("../../../sdk/llm-guide.md?raw"),
   ]);
 
   api.installReduxApi();
-  codeCellModule.installCodeCellApi(window);
   extensionApi.connectExtensionApi(api.redux);
   styleHost.installExtensionStyleHost();
   themeTokens.installExtensionThemeTokens();
   scriptUi.installScriptUiHost();
   extensionUi.installExtensionUiHost();
-  codeCellBridge.installCodeCellBridge();
-  aiRoomGuard.installAiRoomGuard({ toast: (message, level) => showToast(message, level) });
+  mcpBridge.installMcpBridge();
   extensionRuntimeModule.extensionRuntime.setSandboxFactory(sandbox.createExtensionSandbox);
-  codeCellModule.codeCellRuntime.setSandboxFactory(sandbox.createExtensionSandbox);
-  presenceModule.installAiPresenceRuntimeRecorder();
-  guideModule.connectCodeCellGuide(guideText.default);
+  guideModule.connectMcpGuide(guideText.default);
   shortcutBridge.installExtensionRecovery();
 
   if (isDesktop()) {

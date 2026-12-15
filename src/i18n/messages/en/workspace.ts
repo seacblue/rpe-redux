@@ -865,7 +865,7 @@ export default {
   "workspace.history.undoConflict": "Cannot undo because these paths changed: {paths}",
   "workspace.history.undoRejected": "The undo could not be applied.",
   "workspace.history.redoUnavailable": "Redo is unavailable while editing a room.",
-  "workspace.history.codeCell": "Code cell",
+  "workspace.history.mcp": "MCP",
   "workspace.history.revertAiOnly": "Roll back this AI edit only",
   "workspace.history.revertAiLabel": "Roll back AI edit: {label}",
   "workspace.history.compensated": "Rolled back",
@@ -1361,7 +1361,7 @@ export default {
     "Use settings to manage Extensions and permissions; the panel is the execution surface, not the package manager.",
   "guide.section.ai.title": "AI activity",
   "guide.section.ai.summary":
-    "AI activity shows requests sent through the local code-cell bridge and makes the editor-side audit trail visible.",
+    "AI activity shows requests sent through the local MCP bridge and makes the editor-side audit trail visible.",
   "guide.section.ai.tip1":
     "The panel is available only when the related AI access setting is enabled and a client has made a request.",
   "guide.section.ai.tip2":
@@ -1492,7 +1492,7 @@ export default {
   "onboarding.sidebar.curve": "Draw and edit curve notes.",
   "onboarding.sidebar.trajectory": "Curve trajectory tools and preview.",
   "onboarding.sidebar.scripts": "Run Extension scripts and actions.",
-  "onboarding.sidebar.codeCell": "Inspect the requests AI clients sent to the editor.",
+  "onboarding.sidebar.mcp": "Inspect the requests AI clients sent to the editor.",
   "onboarding.sidebar.collaboration": "Collaboration room and member controls.",
   "onboarding.sidebar.recording": "Recording and export controls.",
   "onboarding.sidebar.generic": "Open this page.",

@@ -21,7 +21,7 @@ const backendDirectory = join(root, "src", "backend");
 // to `build:web`, not to the development origin.
 delete process.env.REDUX_WEB_BASE;
 const PREFERENCE_TOKEN_HEADER = "X-Redux-Preference-Token";
-const DEFAULT_CODE_CELL_BRIDGE_PATH = "/api/cell/bridge";
+const DEFAULT_MCP_BRIDGE_PATH = "/api/mcp/bridge";
 const READY_TIMEOUT_MS = 120_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -48,7 +48,7 @@ Starts the Go service and Vite with hot reload, then opens the browser.
 
   --frontend-port <port>  Pin the Vite port for this run.
   --backend-port <port>   Pin the local service port for this run.
-  --ai-port <port>        Pin the Code Cell bridge port for this run.
+  --ai-port <port>        Pin the MCP bridge port for this run.
   --collab-port <port>    Pin the collaboration room port for this run.
   --new-ports             Choose a new fixed port set for this worktree.
   --no-open               Start the servers without opening a browser.
@@ -82,19 +82,19 @@ async function readPreferenceCredential(dataDirectory) {
   }
 }
 
-/** Read the Code Cell bridge credential the service writes beside its database. */
-async function readCodeCellCredential(dataDirectory) {
+/** Read the MCP bridge credential the service writes beside its database. */
+async function readMcpCredential(dataDirectory) {
   try {
-    const value = JSON.parse(await readFile(join(dataDirectory, "codecell-endpoint.json"), "utf8"));
+    const value = JSON.parse(await readFile(join(dataDirectory, "mcp-endpoint.json"), "utf8"));
     const token = typeof value.token === "string" && value.token.trim() ? value.token.trim() : null;
     const rawBridge =
       typeof value.bridge === "string" && value.bridge.trim()
         ? value.bridge.trim()
-        : DEFAULT_CODE_CELL_BRIDGE_PATH;
+        : DEFAULT_MCP_BRIDGE_PATH;
     const bridge = rawBridge.startsWith("/") ? rawBridge : `/${rawBridge}`;
     return { token, bridge };
   } catch {
-    return { token: null, bridge: DEFAULT_CODE_CELL_BRIDGE_PATH };
+    return { token: null, bridge: DEFAULT_MCP_BRIDGE_PATH };
   }
 }
 
@@ -313,7 +313,7 @@ async function main() {
     const ready = await Promise.race([backend.ready, backend.timeout]);
     const credential = await readPreferenceCredential(dataDirectory);
     preferenceCredential = credential;
-    const codeCell = await readCodeCellCredential(dataDirectory);
+    const mcpCredential = await readMcpCredential(dataDirectory);
     const devRuntime = {
       ports: {
         frontendPort: ports.frontendPort,
@@ -323,8 +323,8 @@ async function main() {
       },
       preferenceToken: credential.token,
       preferenceHeader: credential.header,
-      codeCellToken: codeCell.token,
-      codeCellBridgePath: codeCell.bridge,
+      mcpToken: mcpCredential.token,
+      mcpBridgePath: mcpCredential.bridge,
     };
 
     process.env.REDUX_FRONTEND_PORT = String(ports.frontendPort);

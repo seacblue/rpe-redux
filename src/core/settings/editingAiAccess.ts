@@ -3,7 +3,7 @@
  *
  * Human permission stays in the existing `editing-*-enabled` values. These
  * values only gate AI writes, so a field can stay visible in the editor while a
- * code cell is refused it. The first time code cells are enabled, every AI value
+ * MCP is refused it. The first time MCPs are enabled, every AI value
  * is copied from its human switch; later changes stay independent.
  */
 import {
@@ -18,10 +18,10 @@ import {
   readPreference,
   writePreference,
 } from "../state/preferences.ts";
-import { CODE_EXECUTION_KEY } from "../codecell/enabled.ts";
+import { MCP_ENABLED_KEY } from "../mcp/enabled.ts";
 import { isRecord } from "../utils/guards.ts";
 
-/** Marks that the first code-cell enable copied human values to AI values. */
+/** Marks that the first MCP enable copied human values to AI values. */
 export const AI_EDITING_INITIALIZED_KEY = "editing-ai-access-initialized";
 
 /** The settings section, or an empty object when the stored section is malformed. */
@@ -31,9 +31,9 @@ function readSettings(): Record<string, unknown> {
 }
 
 /**
- * Copy human permissions to the AI side when the first code cell is enabled.
+ * Copy human permissions to the AI side when the first MCP is enabled.
  *
- * The copy is intentionally lazy: code cells can stay disabled for a whole
+ * The copy is intentionally lazy: MCPs can stay disabled for a whole
  * session without writing anything. Features added after initialization still
  * receive their human value, so an upgrade does not silently restrict them.
  *
@@ -41,7 +41,7 @@ function readSettings(): Record<string, unknown> {
  */
 export function seedAiEditingAccess(): boolean {
   const settings = readSettings();
-  if (settings[CODE_EXECUTION_KEY] !== true) {
+  if (settings[MCP_ENABLED_KEY] !== true) {
     return false;
   }
   let changed = false;
@@ -112,7 +112,7 @@ export function aiEditingFeatureEnabledCount(): number {
 let installed = false;
 
 /**
- * Watch the settings section and seed AI permissions when code cells turn on.
+ * Watch the settings section and seed AI permissions when MCPs turn on.
  *
  * The subscription lives beside the values it copies rather than in the
  * settings window, so a toggle changed through the API or a preference write

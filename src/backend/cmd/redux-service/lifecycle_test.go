@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"rperedux/server/internal/codecell"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
@@ -145,7 +145,7 @@ func TestHealthStaysOKWhenCollaborationIsDisabled(t *testing.T) {
 }
 
 func TestMCPStdioModeForwardsWithoutOpeningDatabase(t *testing.T) {
-	cellSrv := codecell.NewServer(filepath.Join(t.TempDir(), "unused.db"))
+	cellSrv := mcp.NewServer(filepath.Join(t.TempDir(), "unused.db"))
 	ts := httptest.NewServer(nil)
 	ts.Config.Handler = cellSrv.HandlerForListener(ts.Listener.Addr())
 	defer ts.Close()

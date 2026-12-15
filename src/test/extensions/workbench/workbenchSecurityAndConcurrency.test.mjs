@@ -10,15 +10,15 @@ import React from "react";
 import { redux } from "../../../core/api/index.ts";
 import { setScriptsApiStorage, WorkbenchScriptAccessError } from "../../../core/api/scripts.ts";
 import {
-  CODE_CELL_ACCESS_MODE_KEY,
-  CODE_CELL_ALLOW_SCRIPT_WRITE_KEY,
-  CODE_EXECUTION_KEY,
-} from "../../../core/codecell/enabled.ts";
+  MCP_ACCESS_MODE_KEY,
+  MCP_ALLOW_SCRIPT_WRITE_KEY,
+  MCP_ENABLED_KEY,
+} from "../../../core/mcp/enabled.ts";
 import {
   authorizeWorkbenchScriptSave,
   notifyWorkbenchScriptsChanged,
   previewWorkbenchScript,
-} from "../../../core/edit/codecell/workbenchScriptInterop.ts";
+} from "../../../core/edit/mcp/workbenchScriptInterop.ts";
 import { LocalLibraryError } from "../../../core/global/library/http.ts";
 import {
   createIndexedDbWorkbenchScriptStorage,
@@ -467,9 +467,9 @@ test("read-only AI access mode blocks workbench script writes across authorizeSa
     // 1. Read-only mode denies save even when allowScriptWrite is true.
     preferences.write(PREFERENCE_SECTIONS.settings, {
       ...previousSettings,
-      [CODE_EXECUTION_KEY]: true,
-      [CODE_CELL_ACCESS_MODE_KEY]: "read",
-      [CODE_CELL_ALLOW_SCRIPT_WRITE_KEY]: true,
+      [MCP_ENABLED_KEY]: true,
+      [MCP_ACCESS_MODE_KEY]: "read",
+      [MCP_ALLOW_SCRIPT_WRITE_KEY]: true,
     });
     assert.equal(redux.scripts.allowWrite(), false);
     const readAuth = authorizeWorkbenchScriptSave({
@@ -490,9 +490,9 @@ test("read-only AI access mode blocks workbench script writes across authorizeSa
     // 2. Write mode + allowScriptWrite allows save and marks allowWrite() true.
     preferences.write(PREFERENCE_SECTIONS.settings, {
       ...previousSettings,
-      [CODE_EXECUTION_KEY]: true,
-      [CODE_CELL_ACCESS_MODE_KEY]: "write",
-      [CODE_CELL_ALLOW_SCRIPT_WRITE_KEY]: true,
+      [MCP_ENABLED_KEY]: true,
+      [MCP_ACCESS_MODE_KEY]: "write",
+      [MCP_ALLOW_SCRIPT_WRITE_KEY]: true,
     });
     assert.equal(redux.scripts.allowWrite(), true);
     const saved = await redux.scripts.save({

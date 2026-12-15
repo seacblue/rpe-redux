@@ -527,14 +527,14 @@ fn health_version(health: &serde_json::Value) -> &str {
         .unwrap_or("unknown")
 }
 
-/// Bound AI / Code Cell port reported by a health payload.
+/// Bound AI / MCP port reported by a health payload.
 fn health_ai_port(health: &serde_json::Value) -> Option<u16> {
     health["aiPort"]
         .as_u64()
         .and_then(|port| u16::try_from(port).ok())
 }
 
-/// Whether a health payload reports the AI / Code Cell port this host expects.
+/// Whether a health payload reports the AI / MCP port this host expects.
 fn health_matches_ai_port(health: &serde_json::Value, expected: u16) -> bool {
     if expected == 0 {
         return true;

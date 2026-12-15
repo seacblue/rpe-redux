@@ -9,14 +9,14 @@ import http from "node:http";
 import test from "node:test";
 import { redux } from "../../../core/api/index.ts";
 import { setScriptsApiStorage, WorkbenchScriptAccessError } from "../../../core/api/scripts.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import {
   authorizeWorkbenchScriptSave,
   compileWorkbenchScript,
   previewWorkbenchScript,
   setWorkbenchScriptWritePolicyHook,
   subscribeWorkbenchScriptsChanged,
-} from "../../../core/edit/codecell/workbenchScriptInterop.ts";
+} from "../../../core/edit/mcp/workbenchScriptInterop.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../core/state/preferences.ts";
 import { scriptSelectionKey } from "../../../core/extensions/scriptProjection.ts";
 import { scriptTriggerRegistry } from "../../../core/extensions/scriptTriggers.ts";
@@ -32,7 +32,7 @@ import {
   LEGACY_WORKBENCH_STORAGE_KEY,
   migrateLegacyLocalStorageScripts,
 } from "../../../core/global/library/workbenchScripts.ts";
-import { createCodeCellBridge } from "../../../frontend/platform/codeCellBridge.ts";
+import { createMcpBridge } from "../../../frontend/platform/mcpBridge.ts";
 import {
   bindMacroRecorderSession,
   clearMacroRecording,
@@ -504,7 +504,7 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
     // 3. allowScriptWrite=false blocks authorizeWorkbenchScriptSave & redux.scripts.save with capabilityDenied.
     const deniedAuth = authorizeWorkbenchScriptSave(
       { name: "Agent Script", steps: shiftSelectedNotesSteps(25) },
-      { codeEnabled: () => true },
+      { mcpEnabled: () => true },
     );
     assert.equal(deniedAuth.ok, false);
     if (!deniedAuth.ok) {
@@ -517,7 +517,7 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
     assert.equal((await storage.list()).length, 0);
 
     // 4. Adapter & unmounted bridge enforce enabled() on workbench.compile as well as authorizeSave.
-    const disabledAdapter = createCodeCellAdapter({
+    const disabledAdapter = createMcpAdapter({
       state: () => ({
         revisions: { chartFingerprint: "fp", diskSnapshot: null, generation: 1 },
       }),
@@ -533,7 +533,7 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
     assert.equal(disabledCompile.ok, false);
     assert.equal(disabledCompile.error?.code, "disabled");
 
-    const adapter = createCodeCellAdapter({
+    const adapter = createMcpAdapter({
       state: () => ({
         revisions: { chartFingerprint: "fp", diskSnapshot: null, generation: 1 },
       }),
@@ -573,7 +573,7 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
           },
         ],
       },
-      { codeEnabled: () => true },
+      { mcpEnabled: () => true },
     );
     assert.equal(failedAuth.ok, false);
     assert.equal(failedAuth.authorized, false);
@@ -624,7 +624,7 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
     assert.equal(events[0].action, "saved");
     assert.equal(events[0].id, "agent-created");
 
-    // 6. CodeCell WebSocket bridge enforces codeEnabled on unmounted workbench.compile
+    // 6. CodeCell WebSocket bridge enforces mcpEnabled on unmounted workbench.compile
     // and relays workbench_scripts.changed events.
     let messageHandler = null;
     const sentFrames = [];
@@ -640,9 +640,9 @@ test("workbench <-> Agent/MCP interop enforces compile, detached preview, allowS
         }
       },
     };
-    const bridge = createCodeCellBridge({
+    const bridge = createMcpBridge({
       enabled: () => true,
-      codeEnabled: () => false,
+      mcpEnabled: () => false,
       origin: () => "http://127.0.0.1:47822",
       instanceId: () => "win-test",
       readEndpoint: async () => ({ token: "tok", bridge: "/api/cell/bridge" }),

@@ -14,7 +14,7 @@ import type { PreviewFrameDataResult, PreviewFrameDataSpec } from "./frameData.t
 
 const previewRequestOwners = new WeakMap<object, string>();
 
-/** Tag a preview frame or frame-data request with the calling Extension/Code Cell owner. */
+/** Tag a preview frame or frame-data request with the calling Extension/MCP owner. */
 export function withPreviewRequestOwner<T>(request: T, owner: string | undefined): T {
   if (!isRecord(request) || owner === undefined) {
     return request;
@@ -24,7 +24,7 @@ export function withPreviewRequestOwner<T>(request: T, owner: string | undefined
   return tagged as T;
 }
 
-/** Read the internal Extension/Code Cell owner attached to a preview request or normalized spec. */
+/** Read the internal Extension/MCP owner attached to a preview request or normalized spec. */
 export function getPreviewRequestOwner(request: unknown): string | undefined {
   return isRecord(request) ? previewRequestOwners.get(request) : undefined;
 }

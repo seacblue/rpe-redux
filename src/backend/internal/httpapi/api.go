@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"rperedux/server/internal/codecell"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/instances"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
@@ -186,7 +186,7 @@ func newAPI(
 
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("POST /api/intake/classify", a.handleClassifyIntake)
-	mux.HandleFunc("GET /api/cell/endpoint", a.handleCodeCellEndpoint)
+	mux.HandleFunc("GET /api/mcp/endpoint", a.handleCodeCellEndpoint)
 	mux.HandleFunc("POST /api/shutdown", a.handleShutdown)
 	mux.HandleFunc("GET /api/instances", a.handleListInstances)
 	mux.HandleFunc("POST /api/instances/register", a.handleRegisterInstance)
@@ -389,7 +389,7 @@ func errorSource(code string) string {
 // meaningful without first changing the request or recovering the database.
 func errorRetryable(code string) bool {
 	switch code {
-	case "unavailable", "transport", "codecell_endpoint_unavailable", "session_unavailable":
+	case "unavailable", "transport", "mcp_endpoint_unavailable", "session_unavailable":
 		return true
 	default:
 		return false
@@ -510,7 +510,7 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 // exposing its token. The token stays in the user's data directory and travels
 // from the desktop host to the editor over the native file bridge.
 func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "the Code Cell endpoint is only available on loopback")
 		return
 	}
@@ -518,19 +518,19 @@ func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects this origin")
 		return
 	}
-	path, err := codecell.EnsureEndpoint(a.store.Path)
+	path, err := mcp.EnsureEndpoint(a.store.Path)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "codecell_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
+		writeError(w, http.StatusServiceUnavailable, "mcp_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": codecell.BridgePath})
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": mcp.BridgePath})
 }
 
 // handleShutdown asks the desktop-owned sidecar to stop gracefully. The route
 // stays loopback-only and requires the internal write token because the main
 // listener may be exposed for rooms.
 func (a *API) handleShutdown(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "shutdown is only available on loopback")
 		return
 	}

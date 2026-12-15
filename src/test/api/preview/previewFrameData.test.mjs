@@ -8,7 +8,7 @@ import { createChart, normalizeChartObjectIds } from "../../../core/global/chart
 import { createMemorySceneAdapter } from "../../../core/global/chart/runtime/sceneAdapter.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { chartFingerprint } from "../../../core/edit/document/chartRevision.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { connectPreviewApi } from "../../../core/edit/preview/api.ts";
 import {
   evaluatePreviewFrameData,
@@ -722,7 +722,7 @@ test("codeCellAdapter handles cell.frameData consent, document checks, validatio
   });
   const state = () => ({ revisions });
 
-  const disabledAdapter = createCodeCellAdapter({
+  const disabledAdapter = createMcpAdapter({
     state,
     enabled: () => false,
     frameData: async (spec) => evaluatePreviewFrameData(spec, { chart }),
@@ -734,7 +734,7 @@ test("codeCellAdapter handles cell.frameData consent, document checks, validatio
   assert.equal(disabled.ok, false);
   assert.equal(disabled.error.code, "disabled");
 
-  const noDocAdapter = createCodeCellAdapter({
+  const noDocAdapter = createMcpAdapter({
     state,
     hasDocument: () => false,
     frameData: async (spec) => evaluatePreviewFrameData(spec, { chart }),
@@ -746,7 +746,7 @@ test("codeCellAdapter handles cell.frameData consent, document checks, validatio
   assert.equal(noDoc.ok, false);
   assert.equal(noDoc.error.code, "unavailable");
 
-  const liveAdapter = createCodeCellAdapter({
+  const liveAdapter = createMcpAdapter({
     state,
     hasDocument: () => true,
     frameData: async (spec, signal) => evaluatePreviewFrameData(spec, { chart, signal }),

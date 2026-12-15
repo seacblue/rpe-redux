@@ -10,7 +10,7 @@ import type {
   TransactionHistoryState,
   TransactionUndoSelfOptions,
 } from "./contract.ts";
-import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import type { EditorSession } from "../session/session.ts";
 import { selectiveUndo } from "../session/selectiveUndo.ts";
@@ -133,7 +133,7 @@ function createTransactionApi(host: TransactionApiHost) {
         const entry = index >= 0 ? stack[index] : undefined;
         if (
           !entry ||
-          entry.origin?.kind !== CODE_CELL_HISTORY_ORIGIN ||
+          entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
           entry.origin?.remote === true ||
           entry.origin?.compensated ||
           !isOwnCollaborativeEntry(entry.origin) ||
@@ -152,7 +152,7 @@ function createTransactionApi(host: TransactionApiHost) {
         for (let index = stack.length - 1; index >= 0; index -= 1) {
           const entry = stack[index];
           if (
-            entry.origin?.kind !== CODE_CELL_HISTORY_ORIGIN ||
+            entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
             entry.origin?.remote === true ||
             entry.origin?.compensated ||
             !isOwnCollaborativeEntry(entry.origin)

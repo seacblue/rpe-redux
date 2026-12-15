@@ -1,5 +1,5 @@
 /** Three-way compensation of a retained chart revision without overwriting later edits. */
-import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { assertChart, countScoringNotes, type Chart } from "../../global/chart/chart.ts";
 import { checkSessionCollaborationLocks } from "./collaborationLockSeam.ts";
 import type { HistorySideEffect } from "./history.ts";
@@ -287,8 +287,7 @@ export function selectiveUndo(
     }
     const selection = session.selectionState();
     const nextSelection = chart === source ? selection : remapSelection(source, chart, selection);
-    const preserveRedo =
-      !session.collaborationActive && entry.origin?.kind === CODE_CELL_HISTORY_ORIGIN;
+    const preserveRedo = !session.collaborationActive && entry.origin?.kind === MCP_HISTORY_ORIGIN;
     const entrySideEffect = entry.sideEffect;
     let compensationSideEffect: HistorySideEffect | undefined;
     if (entrySideEffect) {

@@ -336,37 +336,6 @@ export const INSPECTOR_TUTORIALS = {
       },
     ],
   },
-  "code-cell": {
-    id: "inspector.code-cell",
-    category: "guide.category.collaboration",
-    title: "guide.section.ai.title",
-    summary: "guide.section.ai.summary",
-    icon: "bot",
-    activate: inspector("code-cell"),
-    steps: [
-      {
-        id: "request-log",
-        title: "guide.section.ai.title",
-        body: "guide.section.ai.tip1",
-        targets: [panel("code-cell")],
-        placement: "left",
-      },
-      {
-        id: "review-result",
-        title: "guide.section.ai.title",
-        body: "guide.section.ai.tip2",
-        targets: [panel("code-cell")],
-        placement: "left",
-      },
-      {
-        id: "transaction-safety",
-        title: "guide.section.ai.title",
-        body: "guide.section.ai.tip3",
-        targets: [panel("code-cell")],
-        placement: "left",
-      },
-    ],
-  },
   collaboration: {
     id: "inspector.collaboration",
     category: "guide.category.collaboration",

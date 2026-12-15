@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"rperedux/server/internal/codecell"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/preferences"
 )
@@ -76,7 +76,7 @@ func originInSet(raw string, allowed map[string]bool) (string, bool) {
 func withCORS(next http.Handler, allowed map[string]bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if codecell.LoopbackRequest(r) && !codecell.LoopbackHostAllowed(r.Host) {
+		if mcp.LoopbackRequest(r) && !mcp.LoopbackHostAllowed(r.Host) {
 			writeError(w, http.StatusForbidden, "host_denied", "host header is not allowed")
 			return
 		}

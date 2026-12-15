@@ -95,7 +95,7 @@ export default {
   "editorPanels.aiActivity.emptyTitle": "No AI activity yet",
   "editorPanels.aiActivity.empty": "Requests from AI clients will appear here.",
   "editorPanels.aiActivity.disabledHint":
-    "AI code cells are off. Enable them in Settings so AI clients can connect.",
+    "AI MCPs are off. Enable them in Settings so AI clients can connect.",
   "editorPanels.aiActivity.openSettings": "Open AI settings",
   "editorPanels.aiActivity.clear": "Clear activity",
   "editorPanels.aiActivity.request": "Request",
@@ -108,7 +108,7 @@ export default {
   "editorPanels.aiActivity.status.ok": "Succeeded",
   "editorPanels.aiActivity.status.error": "Failed",
   "editorPanels.aiActivity.status.rejected": "Rejected",
-  "editorPanels.aiActivity.runningBanner": "AI code cell running ({profile})",
+  "editorPanels.aiActivity.runningBanner": "AI MCP running ({profile})",
   "editorPanels.aiActivity.emergencyStop": "Emergency stop",
   "editorPanels.aiActivity.filter.all": "All",
   "editorPanels.aiActivity.filter.writes": "Writes",

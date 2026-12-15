@@ -124,7 +124,7 @@ let nextPreviewId = 1;
 export interface PreviewTransactionLookupOptions {
   /** Require the preview to belong to this mounted editor session. */
   readonly session?: EditorSession | null;
-  /** Require the preview to belong to this Extension/Code Cell owner (or host when undefined). */
+  /** Require the preview to belong to this Extension/MCP owner (or host when undefined). */
   readonly owner?: string;
 }
 

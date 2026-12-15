@@ -319,9 +319,9 @@ export type {
   TrustedExtensionManifest,
 } from "../extensions/extensionContract.ts";
 export type {
-  SandboxCodeCellApi as CodeCellApi,
-  SandboxCodeCellLibraryApi as CodeCellLibraryApi,
-  SandboxCodeCellLibraryProjectHandle as CodeCellLibraryProjectHandle,
+  SandboxMcpApi as McpApi,
+  SandboxMcpLibraryApi as McpLibraryApi,
+  SandboxMcpLibraryProjectHandle as McpLibraryProjectHandle,
   SandboxedExtensionDefinition as TrustedExtensionDefinition,
   SandboxAnimationFrame,
   SandboxAnchoredSurfaceDefinition,
@@ -417,21 +417,6 @@ export type {
 } from "../extensions/serviceRegistry.ts";
 export type { SandboxServices } from "../extensions/sandbox.ts";
 
-/* One-shot code-cell request, result, and error contracts. */
+/* Revisions and MCP access-policy types shared with host integrations. */
 export type { DocumentRevisions } from "../contracts/revisions.ts";
-export type {
-  CodeCellError,
-  CodeCellErrorCode,
-  CodeCellLog,
-  CodeCellProfile,
-  CodeCellRequest,
-  CodeCellResult,
-  CodeCellRevisions,
-} from "../codecell/contract.ts";
-export type { CodeCellAccessMode, CodeCellPolicyFlags } from "../codecell/enabled.ts";
-export type {
-  CodeCellActiveRun,
-  CodeCellAssetChange,
-  CodeCellRuntimeEvent,
-  CodeCellTransactionRecord,
-} from "../codecell/runtimeEvents.ts";
+export type { McpAccessMode, McpPolicyFlags } from "../mcp/enabled.ts";

@@ -3,10 +3,10 @@
  *
  * Each advanced-editing group renders one heading row, and every feature row
  * repeats its grid with bare checkboxes: AI access first, editor display second.
- * The AI column only appears while code cells are enabled, so the page never
+ * The AI column only appears while MCPs are enabled, so the page never
  * presents an AI permission that cannot be used.
  */
-import { CODE_EXECUTION_KEY } from "../../../../core/codecell/enabled.ts";
+import { MCP_ENABLED_KEY } from "../../../../core/mcp/enabled.ts";
 import { values } from "../../../../core/state/values.ts";
 import {
   EDITING_FEATURE_AI_KEYS,
@@ -31,17 +31,14 @@ const EDITING_ACCESS_GROUPS = [
 /** Column headings shared by one advanced-editing group. */
 function EditingFeatureAccessHeader() {
   const { t } = useTranslation();
-  const codeEnabled = useSetting<boolean>(CODE_EXECUTION_KEY, false);
+  const mcpEnabled = useSetting<boolean>(MCP_ENABLED_KEY, false);
   return (
     <div className="redux-setting-columns" aria-hidden="true">
       <span className="redux-setting-columns-spacer" />
       <div className="redux-field-control">
         <span className="redux-field-reset-slot" />
-        <div
-          className="editing-access editing-access-header"
-          data-columns={codeEnabled ? "2" : "1"}
-        >
-          {codeEnabled && (
+        <div className="editing-access editing-access-header" data-columns={mcpEnabled ? "2" : "1"}>
+          {mcpEnabled && (
             <span>
               <strong>{t("settings.editingAccess.aiUse")}</strong>
             </span>
@@ -61,7 +58,7 @@ export function EditingFeatureAccessControl({ field }: { field: SettingDefinitio
   const feature = editingFeatureForSetting(field.key);
   const humanDefault = field.control === "toggle" ? field.default : true;
   const human = useSetting<boolean>(field.key, humanDefault);
-  const codeEnabled = useSetting<boolean>(CODE_EXECUTION_KEY, false);
+  const mcpEnabled = useSetting<boolean>(MCP_ENABLED_KEY, false);
   const aiKey = feature ? EDITING_FEATURE_AI_KEYS[feature] : "";
   const ai = useSetting<boolean>(aiKey, human);
   if (!feature) {
@@ -71,8 +68,8 @@ export function EditingFeatureAccessControl({ field }: { field: SettingDefinitio
   const describedBy = `${field.key}-description`;
   const rowLabel = settingText(field.label);
   return (
-    <div className="editing-access" data-columns={codeEnabled ? "2" : "1"}>
-      {codeEnabled && (
+    <div className="editing-access" data-columns={mcpEnabled ? "2" : "1"}>
+      {mcpEnabled && (
         <label className="editing-access-cell" data-access="ai">
           <Input
             id={aiId}

@@ -2,7 +2,7 @@
  * Computes the canonical chart revision used by every document-facing seam.
  *
  * The identity of a chart is its content, and callers only compare these
- * strings for equality (dirty tracking, save/load revisions, and Code Cell preconditions).
+ * strings for equality (dirty tracking, save/load revisions, and MCP preconditions).
  *
  * Line digests ignore editor-only object ids so a streamed line has the same
  * digest before and after materialization. Header, line, and whole-chart digests

@@ -343,7 +343,7 @@ export function createRecipeHandle(
 }
 
 /**
- * Host/Code Cell recipe handle. Package handles are created by the capability gate.
+ * Host/MCP recipe handle. Package handles are created by the capability gate.
  *
  * @deprecated Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId)
  */

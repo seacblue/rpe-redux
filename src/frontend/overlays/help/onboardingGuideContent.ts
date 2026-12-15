@@ -28,7 +28,6 @@ export type GuideSectionId =
   | "history"
   | "issues"
   | "scripts"
-  | "ai"
   | "collaboration"
   | "recording"
   | "multiEdit"
@@ -254,14 +253,6 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
-    id: "ai",
-    category: "collaboration",
-    icon: "bot",
-    title: "guide.section.ai.title",
-    summary: "guide.section.ai.summary",
-    tips: ["guide.section.ai.tip1", "guide.section.ai.tip2", "guide.section.ai.tip3"],
-  },
-  {
     id: "collaboration",
     category: "collaboration",
     icon: "users",
@@ -339,7 +330,6 @@ const CONTEXT_TO_SECTION: Readonly<Record<string, GuideSectionId>> = {
   history: "history",
   issues: "issues",
   scripts: "scripts",
-  "code-cell": "ai",
   audio: "audio",
   collaboration: "collaboration",
   recording: "recording",
@@ -364,7 +354,6 @@ const SECTION_TO_TUTORIAL_STEP: Readonly<Record<GuideSectionId, OnboardingStepId
   history: "sidebar",
   issues: "sidebar",
   scripts: "sidebar",
-  ai: "sidebar",
   collaboration: "sidebar",
   recording: "sidebar",
   multiEdit: "sidebar",

@@ -1,5 +1,5 @@
 /**
- * In-memory render jobs and artifacts shared by the Code Cell facade, the
+ * In-memory render jobs and artifacts shared by the MCP facade, the
  * editor bridge, and MCP.
  *
  * A render call returns a job immediately. The job runner owns the expensive

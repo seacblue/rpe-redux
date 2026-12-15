@@ -453,7 +453,7 @@ export function createEditorAssembly(
   const frameDataScene = createMemorySceneAdapter();
   scope.add(() => frameDataScene.clear());
   const customFrameDataSampler = options.captureFrameData;
-  /** Samples structured chart frame data headlessly for the preview API and Code Cell bridge. */
+  /** Samples structured chart frame data headlessly for the preview API and MCP bridge. */
   const captureFrameData = async (request: PreviewFrameDataSpec, signal?: AbortSignal) => {
     if (!hasDocument()) {
       throw Object.assign(new Error("No chart document is open"), { code: "unavailable" });

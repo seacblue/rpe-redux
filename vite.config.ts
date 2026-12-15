@@ -139,7 +139,7 @@ function appChunkName(id: string): string | null {
   if (
     path.includes("/src/frontend/platform/extension") ||
     path.includes("/src/frontend/platform/ScriptUiHost.tsx") ||
-    path.includes("/src/frontend/platform/codeCellBridge.ts")
+    path.includes("/src/frontend/platform/mcpBridge.ts")
   ) {
     return "extension-hosts";
   }
@@ -166,8 +166,8 @@ function appChunkName(id: string): string | null {
   if (path.includes("/src/core/api/")) {
     return "core-api";
   }
-  if (path.includes("/src/core/codecell/")) {
-    return "core-codecell";
+  if (path.includes("/src/core/mcp/")) {
+    return "core-mcp";
   }
   if (path.includes("/src/core/extensions/")) {
     return "core-extensions";

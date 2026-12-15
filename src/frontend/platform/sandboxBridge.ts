@@ -558,7 +558,7 @@ export interface ResolvedSandboxApiCall {
 /**
  * Resolve one bridged API path against the host facade and method registry.
  *
- * Package sandboxes validate paths against `lookupMethod`, whereas CodeCell
+ * Package sandboxes validate paths against `lookupMethod`, whereas Mcp
  * sandboxes validate against `lookupCellMethod` so `capabilities`,
  * `chart.snapshot`, `chart.metadata`, `preview.frame`, `preview.frameData`, and
  * `hitTest.geometry` resolve without widening the package method registry.

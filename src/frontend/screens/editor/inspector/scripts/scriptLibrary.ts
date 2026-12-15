@@ -12,7 +12,7 @@ import { registerMacroToWorkbenchHandler } from "../../../../../core/edit/sessio
 import {
   subscribeWorkbenchScriptsChanged,
   type WorkbenchScriptsChangedEvent,
-} from "../../../../../core/edit/codecell/workbenchScriptInterop.ts";
+} from "../../../../../core/edit/mcp/workbenchScriptInterop.ts";
 import type { ExtensionParameterSchema } from "../../../../../core/extensions/parameters.ts";
 import {
   normalizeScriptTriggers,

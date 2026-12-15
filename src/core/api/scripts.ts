@@ -7,7 +7,7 @@
  * `allowScriptWrite` policy gate and notifies mounted workbench views on
  * success.
  */
-import { codeCellAccessMode, type CodeCellAccessMode } from "../codecell/enabled.ts";
+import { mcpAccessMode, type McpAccessMode } from "../mcp/enabled.ts";
 import {
   createWorkbenchScriptStorage,
   type WorkbenchScriptFilter,
@@ -27,7 +27,7 @@ import {
   type WorkbenchPreviewOptions,
   type WorkbenchPreviewResult,
   type WorkbenchScriptInteropInput,
-} from "../edit/codecell/workbenchScriptInterop.ts";
+} from "../edit/mcp/workbenchScriptInterop.ts";
 import { scriptRegistry, type ExtensionScriptSnapshot } from "../extensions/scripts.ts";
 
 let customStorage: WorkbenchScriptStorage | null = null;
@@ -72,9 +72,9 @@ export class WorkbenchScriptAccessError extends Error {
 /** Options accepted by `scripts.save`. */
 export interface ScriptsApiSaveOptions {
   /** Override code-execution consent check (used by tests). */
-  readonly codeEnabled?: () => boolean;
+  readonly mcpEnabled?: () => boolean;
   /** Override AI access mode check (`off` | `read` | `write`, used by tests). */
-  readonly accessMode?: () => CodeCellAccessMode;
+  readonly accessMode?: () => McpAccessMode;
   /** Override `allowScriptWrite` check (used by tests). */
   readonly allowScriptWrite?: () => boolean;
 }
@@ -151,7 +151,7 @@ export const scripts: ScriptsHandle = Object.freeze({
     return activeStorage().status();
   },
   allowWrite(): boolean {
-    return codeCellAccessMode() === "write" && isWorkbenchScriptWriteAllowed();
+    return mcpAccessMode() === "write" && isWorkbenchScriptWriteAllowed();
   },
   list(filter?: WorkbenchScriptFilter): Promise<readonly WorkbenchScriptRecord[]> {
     return activeStorage().list(filter);
@@ -212,7 +212,7 @@ export const scripts: ScriptsHandle = Object.freeze({
     options: ScriptsApiSaveOptions = {},
   ) {
     const auth = authorizeWorkbenchScriptSave(input, {
-      codeEnabled: options.codeEnabled,
+      mcpEnabled: options.mcpEnabled,
       accessMode: options.accessMode,
       allowScriptWrite: options.allowScriptWrite,
     });

@@ -1,16 +1,16 @@
-﻿/**
+/**
  * The history pane: one continuous list of undo, redo, and discarded entries
  * with the objects each one affected.
  *
  * It subscribes to the selection session's history and dispatches through
  * `jumpToHistory` for a local document or `selectiveUndo` for a room
- * transaction. In single-player mode, AI (`code-cell`) entries also offer a
+ * transaction. In single-player mode, AI (`MCP`) entries also offer a
  * targeted rollback action via `selectiveUndo` so later manual edits are
  * preserved. Any selective-undo conflict, unavailability, or rejection is
  * surfaced explicitly through the shared toast stack.
  */
 import { Fragment, useSyncExternalStore } from "react";
-import { CODE_CELL_HISTORY_ORIGIN } from "../../../../../core/codecell/contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../../../../core/mcp/constants.ts";
 import type {
   HistoryEntries,
   HistoryEntrySummary,
@@ -118,7 +118,7 @@ function HistoryRowView({
 }) {
   const { t } = useTranslation();
   const { summary } = row;
-  const isAiEntry = summary.origin?.kind === CODE_CELL_HISTORY_ORIGIN;
+  const isAiEntry = summary.origin?.kind === MCP_HISTORY_ORIGIN;
   const canRevert =
     !summary.discarded &&
     (collaborative
@@ -148,9 +148,7 @@ function HistoryRowView({
             {relativeTime(summary.at, now)}
           </small>
         </span>
-        {isAiEntry && (
-          <small className="redux-history-origin">{t("workspace.history.codeCell")}</small>
-        )}
+        {isAiEntry && <small className="redux-history-origin">{t("workspace.history.mcp")}</small>}
         {summary.origin?.compensated && (
           <small className="redux-history-compensated">{t("workspace.history.compensated")}</small>
         )}

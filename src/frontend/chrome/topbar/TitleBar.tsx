@@ -13,7 +13,6 @@ import { BrandLogo } from "./BrandLogo.tsx";
 import { MenuBar } from "./MenuBar.tsx";
 import { useTitleBarWindowDrag } from "./useTitleBarWindowDrag.ts";
 import { LongTaskControl } from "./LongTaskControl.tsx";
-import { AiRunningControl } from "./AiRunningControl.tsx";
 import { ImportBadge } from "./ImportBadge.tsx";
 import { UpdateBadge } from "../../screens/settings/updates/UpdateBadge.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
@@ -59,7 +58,6 @@ export function TitleBar() {
       <div className="redux-titlebar-right">
         <ImportBadge />
         <UpdateBadge />
-        <AiRunningControl />
         <LongTaskControl />
       </div>
     </div>

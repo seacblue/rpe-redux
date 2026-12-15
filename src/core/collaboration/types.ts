@@ -166,7 +166,7 @@ export type ClientMessage =
       readonly lockIds?: readonly string[];
       /** The original room transaction this batch compensates. */
       readonly undoOf?: string;
-      /** Originating subsystem marker (for example `"code-cell"`) preserved for peers. */
+      /** Originating subsystem marker (for example `"MCP"`) preserved for peers. */
       readonly originKind?: string;
     }
   | { readonly type: "presence"; readonly presence: MemberPresence }

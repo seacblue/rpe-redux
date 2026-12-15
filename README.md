@@ -52,7 +52,7 @@ npm run build         # NSIS installer on Windows; deb, rpm, and AppImage on Lin
 
 ## Web edition
 
-`npm run dev:web` runs the static page with the browser SQLite library; `npm run build:web` produces `dist/`, and the GitHub Pages workflow deploys that directory. Charts live in the browser's OPFS. **Settings → General → Browser storage** requests persistent storage and downloads or restores a `.sqlite` backup. The desktop app remains the full editor: updates, Extensions, Code Cell, collaboration hosting, and native file access stay desktop-only.
+`npm run dev:web` runs the static page with the browser SQLite library; `npm run build:web` produces `dist/`, and the GitHub Pages workflow deploys that directory. Charts live in the browser's OPFS. **Settings → General → Browser storage** requests persistent storage and downloads or restores a `.sqlite` backup. The desktop app remains the full editor: updates, Extensions, MCP, collaboration hosting, and native file access stay desktop-only.
 
 ## Development
 
