@@ -26,7 +26,7 @@
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
-  padding: 2px var(--space-2);
+  padding: calc(2px * var(--ui-scale, 1)) var(--space-2);
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-1);
@@ -44,10 +44,10 @@
   display: inline-flex;
   flex: none;
   align-self: center;
-  width: 28px;
-  min-width: 28px;
-  height: calc(100% - 4px);
-  margin-inline-end: 2px;
+  width: calc(28px * var(--ui-scale, 1));
+  min-width: calc(28px * var(--ui-scale, 1));
+  height: calc(100% - 4px * var(--ui-scale, 1));
+  margin-inline-end: calc(2px * var(--ui-scale, 1));
   padding: 0;
   align-items: center;
   justify-content: center;

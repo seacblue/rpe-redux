@@ -1,42 +1,91 @@
 // Multi-edit pane styling: the preview toggle, feedback, the apply row, and
 // the applied-parameter history.
 //
-// Apply is the pane's only commit action, so it shares the docked row with the
-// history pager and stays in reach while the form scrolls.
+// The form fills the page so the history pager and commit actions share one
+// footer bar at the bottom. While the form scrolls, that bar stays in reach
+// and paints an opaque surface so fields pass underneath it instead of
+// showing through the controls.
 
-// The history pager and the commit row stay docked to the bottom of the page
-// while the form scrolls, so the one commit action never leaves the viewport.
+// The pane and its visible form face form one column, giving the footer's
+// auto block margin the full page height to align against.
+.multi-edit-pane,
+.multi-edit-face:not([hidden]),
+.multi-edit-form {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+// The footer spans the full page width, including the content gutters, and
+// sits on the bottom edge. Its image layer reads the editor-window background
+// settings published by the backdrop; the opaque surface fallback keeps the
+// bar solid when that background is off or the chart has no image.
 .batch-dock {
   position: sticky;
   bottom: 0;
   z-index: var(--z-content-overlay);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  background: transparent;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: auto calc(-1 * var(--inspector-gutter)) calc(-1 * var(--inspector-gutter));
+  padding: var(--space-2) var(--inspector-gutter);
+  overflow: hidden;
+  isolation: isolate;
+  border-top: 1px solid var(--edge-divider);
+  background: var(--surface);
 }
 
-// The dock owns the separation from the form; the pager carries only its row.
+.batch-dock::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  z-index: -1;
+  background-image: var(--cover-backdrop-image, none);
+  background-position: center;
+  background-size: cover;
+  filter: blur(var(--cover-backdrop-blur, 24px)) brightness(var(--cover-backdrop-brightness, 0.55));
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.batch-dock::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+  pointer-events: none;
+}
+
+// The bar owns the spacing from the form; the pager keeps its inline row.
 .batch-dock .batch-history {
-  margin-top: 0;
-  padding-top: 0;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0;
 }
 
-// Apply is the panel's one commit action and belongs at the bottom-right.
-.batch-apply {
-  margin-top: var(--space-3);
+// The action group shares the same bar, so the shared footer strip's border
+// and vertical spacing do not repeat inside it.
+.batch-dock .batch-apply {
+  flex: 0 1 auto;
+  margin: 0 0 0 auto;
+  padding: 0;
   border-top: 0;
 }
 
-// The applied parameter history sits below the complete form and uses one
-// centered pager instead of a row of variable-width labels.
+// The applied parameter history uses one compact pager instead of a row of
+// variable-width labels.
 .batch-history {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
   min-height: var(--control-height-compact);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
 }
 
 .batch-history-position {
