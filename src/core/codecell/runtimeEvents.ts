@@ -60,6 +60,12 @@ export type CodeCellRuntimeEvent =
       readonly change: CodeCellAssetChange;
     }
   | {
+      readonly type: "roomBlocked";
+      /** The refused bridge or runtime action, such as `cell.run`. */
+      readonly action: string;
+      readonly at: number;
+    }
+  | {
       readonly type: "finish";
       readonly runId: string;
       readonly result: CodeCellResult;

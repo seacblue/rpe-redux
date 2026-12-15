@@ -36,6 +36,11 @@ import {
   previewWorkbenchScript,
   type WorkbenchScriptInteropInput,
 } from "./workbenchScriptInterop.ts";
+import {
+  AI_ROOM_BLOCKED_MESSAGE,
+  aiRoomBlocked,
+  reportAiRoomBlock,
+} from "../../codecell/roomGate.ts";
 
 export type CodeCellRevisions = DocumentRevisions;
 
@@ -335,6 +340,10 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       });
     }
     if (request.method === "workbench.compile") {
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("workbench.compile");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }
@@ -349,6 +358,10 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       });
     }
     if (request.method === "workbench.authorizeSave") {
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("workbench.authorizeSave");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
       if (!isRecord(request.params)) {
         return failure(
           "invalid_request",
@@ -371,6 +384,10 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       });
     }
     if (request.method === "workbench.preview") {
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("workbench.preview");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }
@@ -393,6 +410,10 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       });
     }
     if (request.method === "cell.frame") {
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("cell.frame");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }
@@ -429,6 +450,10 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
       }
     }
     if (request.method === "cell.frameData") {
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("cell.frameData");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
       if (options.enabled && !options.enabled()) {
         return failure("disabled", current, "Code execution is unavailable");
       }

@@ -29,6 +29,7 @@ import { ExtensionCapabilityError, type ExtensionCapability } from "../extension
 import { isRecord } from "../utils/guards.ts";
 import { CODE_CELL_HISTORY_ORIGIN, type CodeCellRevisions } from "./contract.ts";
 import { codeCellAllowAssetMutation, codeCellAllowLineDeletion } from "./enabled.ts";
+import { recordAiPresenceFrame, recordAiPresencePreview } from "../edit/codecell/presence.ts";
 import {
   createRestrictedLibraryView,
   createRestrictedRecipeView,
@@ -444,6 +445,14 @@ export function restrictCodeCellApi(
             label: requestLabel(request),
           });
         }
+        if (result.ok && result.value.diff) {
+          const label = requestLabel(request);
+          recordAiPresencePreview(result.value.diff, {
+            ...(label ? { label } : {}),
+            status: result.value.status,
+            affectedObjectIds: result.value.affectedObjectIds,
+          });
+        }
         return result;
       },
       apply(requestOrPreviewId, previewId) {
@@ -597,12 +606,14 @@ export function restrictCodeCellApi(
         if (!ownsPreviewId(request)) {
           return unknownPreviewError();
         }
+        recordAiPresenceFrame(request);
         return base.frame(request);
       },
       frameData(request) {
         if (!ownsPreviewId(request)) {
           return unknownPreviewError();
         }
+        recordAiPresenceFrame(request);
         return base.frameData(request);
       },
       subscribe: (listener, subscribeOptions) => base.subscribe(listener, subscribeOptions),

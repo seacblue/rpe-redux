@@ -217,7 +217,15 @@ export function defaultLocalStorage(): KeyValueStorageLike | null {
     return null;
   }
   try {
-    return "localStorage" in globalThis ? globalThis.localStorage : null;
+    if (!("localStorage" in globalThis)) {
+      return null;
+    }
+    const candidate = globalThis.localStorage;
+    return candidate &&
+      typeof candidate.getItem === "function" &&
+      typeof candidate.setItem === "function"
+      ? candidate
+      : null;
   } catch {
     return null;
   }

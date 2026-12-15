@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the runtime owns the one-shot cell lifecycle, consent, room gate, and result contract. */
 /**
  * Runs one AI-authored code cell in the shared Extension sandbox.
  *
@@ -19,6 +20,7 @@ import { clearRecipePlans } from "../extensions/recipePlans.ts";
 import type { ExtensionCapability } from "../extensions/capabilities.ts";
 import type { MaterializedExtensionManifest } from "../extensions/extensionContract.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../state/preferences.ts";
+import { collaborationActive } from "../collaboration/ui.ts";
 import type {
   ExtensionSandboxFactory,
   ExtensionSandboxHost,
@@ -33,6 +35,7 @@ import {
 } from "./enabled.ts";
 import { createCodeCellHostContext } from "./hostContext.ts";
 import { codeCellCapabilities, isCodeCellProfile } from "./profiles.ts";
+import { AI_ROOM_BLOCKED_MESSAGE, aiRoomBlocked, reportAiRoomBlock } from "./roomGate.ts";
 import { releaseCodeCellApi, restrictCodeCellApi } from "./restrictedApi.ts";
 import type {
   CodeCellError,
@@ -189,6 +192,10 @@ export interface CodeCellRuntimeOptions {
   allowLineDeletion?: () => boolean;
   /** Defaults to `codeCellAllowAssetMutation()`. */
   allowAssetMutation?: () => boolean;
+  /** Defaults to the shared collaboration room state; a room blocks all AI runs. */
+  roomActive?: () => boolean;
+  /** Subscribes to room open/close; defaults to the shared collaboration state. */
+  watchRoom?: (listener: () => void) => () => void;
   /** Subscribes to consent changes; defaults to the settings preference section. */
   watchEnabled?: (listener: () => void) => () => void;
   /** Defaults to an empty revision; the editor mount connects the real one. */
@@ -207,6 +214,8 @@ export class CodeCellRuntime {
   private readonly accessModeProvider: (() => CodeCellAccessMode) | null;
   private readonly allowLineDeletionProvider: () => boolean;
   private readonly allowAssetMutationProvider: () => boolean;
+  private readonly roomActiveProvider: () => boolean;
+  private readonly watchRoom: (listener: () => void) => () => void;
   private readonly enabledWatcher: (listener: () => void) => () => void;
   private readonly defaultRevisions: (() => CodeCellRevisions) | null;
   private revisionsProvider: (() => CodeCellRevisions) | null;
@@ -228,6 +237,8 @@ export class CodeCellRuntime {
     this.accessModeProvider = options.accessMode ?? null;
     this.allowLineDeletionProvider = options.allowLineDeletion ?? codeCellAllowLineDeletion;
     this.allowAssetMutationProvider = options.allowAssetMutation ?? codeCellAllowAssetMutation;
+    this.roomActiveProvider = options.roomActive ?? aiRoomBlocked;
+    this.watchRoom = options.watchRoom ?? ((listener) => collaborationActive.subscribe(listener));
     this.enabledWatcher =
       options.watchEnabled ??
       ((listener) => preferences.subscribe(PREFERENCE_SECTIONS.settings, listener));
@@ -334,6 +345,10 @@ export class CodeCellRuntime {
         ...(assetChanges ? { assetChanges } : {}),
       });
 
+    if (this.isRoomBlocked()) {
+      reportAiRoomBlock("cell.run");
+      return failure("disabled", AI_ROOM_BLOCKED_MESSAGE);
+    }
     const mode = this.readAccessMode();
     if (mode === "off") {
       return failure("disabled", "Code execution is disabled");
@@ -445,6 +460,7 @@ export class CodeCellRuntime {
     let sandbox: ExtensionSandboxHost | null = null;
     let restrictedApi: ReduxApi | null = null;
     let stopWatching = (): void => {};
+    let stopRoomWatch = (): void => {};
     let result: CodeCellResult | undefined;
     const capturedLogs: CodeCellLog[] = [];
     const transactions: CodeCellTransactionRecord[] = [];
@@ -477,6 +493,15 @@ export class CodeCellRuntime {
         });
       } catch (error) {
         this.reportFailure(error, "cell.enabledWatch");
+      }
+      try {
+        stopRoomWatch = this.watchRoom(() => {
+          if (this.isRoomBlocked()) {
+            this.cancelRun(runState);
+          }
+        });
+      } catch (error) {
+        this.reportFailure(error, "cell.roomWatch");
       }
       if (!this.isModePermitted(profile)) {
         this.cancelRun(runState);
@@ -637,6 +662,11 @@ export class CodeCellRuntime {
         this.reportFailure(error, "cell.enabledWatch");
       }
       try {
+        stopRoomWatch();
+      } catch (error) {
+        this.reportFailure(error, "cell.roomWatch");
+      }
+      try {
         sandbox?.dispose();
       } catch (error) {
         this.reportFailure(error, "cell.dispose");
@@ -710,11 +740,24 @@ export class CodeCellRuntime {
 
   /** True when `profile` remains permitted by the active access mode. */
   private isModePermitted(profile: CodeCellProfile): boolean {
+    if (this.isRoomBlocked()) {
+      return false;
+    }
     const mode = this.readAccessMode();
     if (mode === "off") {
       return false;
     }
     return profile === "read" || mode === "write";
+  }
+
+  /** Whether a room currently refuses AI execution, failing closed when unreadable. */
+  private isRoomBlocked(): boolean {
+    try {
+      return this.roomActiveProvider() === true;
+    } catch (error) {
+      this.reportFailure(error, "cell.roomActive");
+      return true;
+    }
   }
 
   /** Read the line-deletion switch safely, failing closed when unreadable. */

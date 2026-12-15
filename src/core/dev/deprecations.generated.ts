@@ -5,6 +5,5 @@
  * guidance written in its JSDoc `@deprecated` tag.
  */
 export const DEPRECATED_API: Readonly<Record<string, string>> = Object.freeze({
-  "chart.events": 'Use `readAll("events")`; this helper remains for compatibility.',
-  "chart.notes": 'Use `readAll("notes")`; this helper remains for compatibility.',
+  recipe: "Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId)",
 });

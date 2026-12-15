@@ -78,6 +78,10 @@ Right-click menu rows use `context.api.contextMenu` and require the `ui.contextM
 
 `sdk/llm-guide.md` is the runtime guide served at `GET /api/cell/guide`. It describes the write-capable cell profile, chart shapes, beat triples, limits, the transaction grammar, asset handling, and frame rendering. The served copy omits passages that the user has disabled for AI in **Editor → Advanced editing**; the source file keeps the complete reference. `POST /api/cell/run` executes a cell, and `POST /api/cell/frame` renders one chart frame by time or beat. `sdk/examples/code-cell.ts` mirrors the cell shape and is type-checked with the SDK.
 
+The embedded MCP server also exposes `workbench_scripts_list`, `workbench_script_get`, `workbench_script_compile`, `workbench_script_preview`, and `workbench_script_save` for declarative Workbench scripts stored in SQLite. Compile, preview, and save use the connected editor's compiler and policy; save additionally requires the user's `allowScriptWrite` authorization. Each AI run additionally publishes an ephemeral AI collaborator presence (cursor, probe beat, working set, last action) to the human editor without writing the human selection or transport playhead.
+
+Collaboration rooms are human-only: while a room is open, `cell.run`, Workbench compile/preview/save, and offscreen frame capture are refused with `disabled`, the first refusal raises one host warning, and no AI presence is published or kept on screen.
+
 A cell receives `redux`, `input`, and `console`, and returns one JSON value. It can read the open document, apply chart transactions, and add or remove project assets. It cannot save, open, close, create, or delete a document, delete a project, or access the network or host DOM.
 
 ## Check
