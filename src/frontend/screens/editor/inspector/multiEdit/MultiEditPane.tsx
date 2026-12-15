@@ -155,7 +155,7 @@ export function MultiEditPane({
           onChange={(next) => setMode(next)}
         />
       )}
-      <div hidden={mode !== "edit"}>
+      <div className="multi-edit-face" hidden={mode !== "edit"}>
         <MultiEditForm
           kind={kind}
           noiseActivation={noiseActivation}
@@ -171,7 +171,7 @@ export function MultiEditPane({
         />
       </div>
       {kind === "events" && (
-        <div hidden={mode !== "clone"}>
+        <div className="multi-edit-face" hidden={mode !== "clone"}>
           <EventCloneForm
             initialValues={cloneValues}
             defaultTargets={defaultCloneTargets}

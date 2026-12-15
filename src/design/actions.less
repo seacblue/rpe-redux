@@ -285,7 +285,7 @@
 // when the control lives in a fixed chrome cell, but it no longer has to invent
 // the padding, height, width, or icon gap.
 :where(.redux-button).redux-button-sm {
-  min-height: 28px;
+  min-height: var(--control-height-compact);
   padding-inline: var(--space-2);
   font-size: var(--type-caption);
 }
@@ -298,7 +298,7 @@
 }
 
 :where(.redux-button).redux-button-dense {
-  min-height: 24px;
+  min-height: calc(24px * var(--ui-scale, 1));
   padding-block: 0;
   font-size: var(--type-label);
 }
@@ -396,16 +396,16 @@
 .redux-kbd {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(3px * var(--ui-scale, 1));
   flex: none;
-  padding: 1px var(--space-2);
+  padding: calc(1px * var(--ui-scale, 1)) var(--space-2);
   border: 0;
   border-radius: var(--design-radius-chip);
   background: var(--design-chip-surface);
   color: var(--design-ink-quiet);
   font-family: var(--font-mono);
   font-size: var(--type-micro);
-  line-height: 16px;
+  line-height: calc(16px * var(--ui-scale, 1));
   white-space: nowrap;
 }
 
@@ -418,13 +418,13 @@
 .redux-kbd-parts {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(3px * var(--ui-scale, 1));
 }
 
 .redux-kbd-part {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(3px * var(--ui-scale, 1));
 }
 
 // Mouse buttons and wheel directions are fixed inline PNGs, not theme icon
@@ -432,8 +432,8 @@
 .redux-kbd-key-icon {
   display: block;
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: calc(15px * var(--ui-scale, 1));
+  height: calc(15px * var(--ui-scale, 1));
   object-fit: contain;
 }
 

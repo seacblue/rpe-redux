@@ -67,6 +67,11 @@ const EMPTY_EVENTS: readonly JudgeLineEvent[] = [];
 const EMPTY_SELECTION = new Set<string>();
 const EMPTY_SELECTED_INDEXES = new Set<number>();
 const EVENT_HEADER_INSET = 1;
+const EVENT_HEADER_HEIGHT = 23;
+const EVENT_VALUE_LABEL_OFFSET = 13;
+const EVENT_VALUE_LABEL_BOTTOM_INSET = 5;
+const EVENT_VALUE_LABEL_MIN_GAP = 8;
+const EVENT_VALUE_LABEL_TOP = EVENT_HEADER_HEIGHT + EVENT_VALUE_LABEL_OFFSET;
 
 /** Paint one header band; shared column edges use a half inset to expose one line. */
 export function drawEventHeaderBand(
@@ -86,8 +91,29 @@ export function drawEventHeaderBand(
     return;
   }
   context.fillStyle = color;
-  context.fillRect(fillLeft, 0, fillWidth, 23);
-  labelBatch?.addRect(fillLeft, 0, fillWidth, 23, color);
+  context.fillRect(fillLeft, 0, fillWidth, EVENT_HEADER_HEIGHT);
+  labelBatch?.addRect(fillLeft, 0, fillWidth, EVENT_HEADER_HEIGHT, color);
+}
+
+/**
+ * Draw one event value label clipped below the column header band.
+ *
+ * A value label scrolling above the field disappears behind the header instead
+ * of painting over the X/Y/rotation/opacity captions; the header band itself
+ * keeps using `drawEventText` without this clip.
+ */
+function drawEventValueLabel(
+  context: CanvasRenderingContext2D | null,
+  batch: TimelineOverlayBatch | null,
+  text: string,
+  x: number,
+  y: number,
+  font: string,
+  color: string,
+  align: CanvasTextAlign = "center",
+  alpha = 1,
+): void {
+  drawEventText(context, batch, text, x, y, font, color, align, alpha, EVENT_HEADER_HEIGHT);
 }
 
 /** Draws clipboard events on every target panel at the current paste target. */
@@ -239,6 +265,22 @@ function chainPreviewTimes(
   );
 }
 
+/**
+ * Put a top value below the column header while it is above the visible field.
+ *
+ * The label starts at the safe line under the header band. When the bottom
+ * value label also approaches the top, the top label rises with it instead of
+ * staying pinned, then disappears through the same header clip.
+ */
+export function eventTopValueLabelY(top: number, bottom: number): number {
+  const baseline = Math.max(EVENT_VALUE_LABEL_TOP, top + EVENT_VALUE_LABEL_OFFSET);
+  if (bottom - top <= 26) {
+    return baseline;
+  }
+  const bottomBaseline = bottom - EVENT_VALUE_LABEL_BOTTOM_INSET;
+  return Math.min(baseline, bottomBaseline - EVENT_VALUE_LABEL_MIN_GAP);
+}
+
 /** Format an event start/end value for the value labels. */
 function formatEventValue(value: unknown): string {
   if (typeof value === "number") {
@@ -376,22 +418,27 @@ function drawSelectedEventValues(
     context.font = font;
     context.textAlign = "center";
     context.globalAlpha = opacity;
+    context.beginPath();
+    context.rect(0, EVENT_HEADER_HEIGHT, 1_000_000, 1_000_000);
+    context.clip();
   }
   for (const value of values) {
     if (value.bottom - value.top <= 26 || value.bottom < 0 || value.top > height) {
       continue;
     }
-    const top = Math.max(36, value.top + 13);
-    const bottom = Math.min(height - 5, value.bottom - 5);
+    const top = eventTopValueLabelY(value.top, value.bottom);
+    const bottom = value.bottom - EVENT_VALUE_LABEL_BOTTOM_INSET;
+    const topColor = value.top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground;
     if (batch) {
       batch.addTextChip(
         fitEventValueText(context, font, formatEventValue(value.end), availableWidth),
         centerX,
         top,
         font,
-        palette.foreground,
+        topColor,
         palette.surface,
         opacity,
+        EVENT_HEADER_HEIGHT,
       );
       batch.addTextChip(
         fitEventValueText(context, font, formatEventValue(value.start), availableWidth),
@@ -401,12 +448,21 @@ function drawSelectedEventValues(
         palette.foreground,
         palette.surface,
         opacity,
+        EVENT_HEADER_HEIGHT,
       );
       continue;
     }
-    for (const [text, y] of [
-      [fitEventValueText(context, font, formatEventValue(value.end), availableWidth), top],
-      [fitEventValueText(context, font, formatEventValue(value.start), availableWidth), bottom],
+    for (const [text, y, color] of [
+      [
+        fitEventValueText(context, font, formatEventValue(value.end), availableWidth),
+        top,
+        topColor,
+      ],
+      [
+        fitEventValueText(context, font, formatEventValue(value.start), availableWidth),
+        bottom,
+        palette.foreground,
+      ],
     ] as const) {
       // Keep the chip tight to the printed value; a full-column bar would read
       // as a second event bar behind every selected anchor. The chip may be
@@ -414,7 +470,7 @@ function drawSelectedEventValues(
       const chipWidth = Math.max(12, Math.ceil(context.measureText(text).width) + 8);
       context.fillStyle = palette.surface;
       context.fillRect(centerX - chipWidth / 2, y - 11, chipWidth, 14);
-      context.fillStyle = palette.foreground;
+      context.fillStyle = color;
       context.fillText(text, centerX, y);
     }
   }
@@ -746,7 +802,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
           chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
         );
         const valueMaxWidth = channelWidth - 12;
-        drawEventText(
+        drawEventValueLabel(
           context,
           overlayBatch,
           fitEventValueText(
@@ -756,13 +812,12 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
             valueMaxWidth,
           ),
           horizontal + channelWidth / 2,
-          Math.max(36, top + 13),
+          eventTopValueLabelY(top, bottom),
           valueFont,
-          top < 23 ? palette.topValue : palette.foreground,
-          "center",
+          top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground,
         );
         if (bottom - top > 26) {
-          drawEventText(
+          drawEventValueLabel(
             context,
             overlayBatch,
             fitEventValueText(
@@ -772,10 +827,9 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
               valueMaxWidth,
             ),
             horizontal + channelWidth / 2,
-            Math.min(height - 5, bottom - 5),
+            bottom - EVENT_VALUE_LABEL_BOTTOM_INSET,
             valueFont,
-            bottom > height ? palette.bottomValue : palette.foreground,
-            "center",
+            palette.foreground,
           );
         }
       }
@@ -1091,7 +1145,7 @@ export function drawMultiLineEvents(
           const bottom = verticalAt(
             chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
           );
-          drawEventText(
+          drawEventValueLabel(
             context,
             overlayBatch,
             fitEventValueText(
@@ -1101,14 +1155,14 @@ export function drawMultiLineEvents(
               valueMaxWidth,
             ),
             centerX,
-            Math.max(37, top + 13),
+            eventTopValueLabelY(top, bottom),
             font,
-            palette.foreground,
+            top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground,
             "center",
             lineOpacity,
           );
           if (bottom - top > 26) {
-            drawEventText(
+            drawEventValueLabel(
               context,
               overlayBatch,
               fitEventValueText(
@@ -1118,7 +1172,7 @@ export function drawMultiLineEvents(
                 valueMaxWidth,
               ),
               centerX,
-              Math.min(height - 5, bottom - 5),
+              bottom - EVENT_VALUE_LABEL_BOTTOM_INSET,
               font,
               palette.foreground,
               "center",

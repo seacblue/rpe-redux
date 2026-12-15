@@ -2,7 +2,7 @@
 // marker layer.
 
 .transport-clock {
-  min-width: 72px;
+  min-width: calc(72px * var(--ui-scale, 1));
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
 }
@@ -15,7 +15,7 @@
 
 .transport-scrubber {
   flex: 1;
-  min-width: 65px;
+  min-width: calc(65px * var(--ui-scale, 1));
 }
 
 .scrubber-wrap {
@@ -23,7 +23,7 @@
   display: flex;
   align-items: flex-end;
   flex: 1 1 120px;
-  min-width: 65px;
+  min-width: calc(65px * var(--ui-scale, 1));
   height: 100%;
   // The timeline marker strip is 16px tall and keeps its band; everything below
   // it is the bar.
@@ -54,9 +54,9 @@
 .scrubber-spectrum-window {
   position: absolute;
   left: 0;
-  top: 16px;
+  top: calc(16px * var(--ui-scale, 1));
   width: 100%;
-  height: calc(100% - 16px);
+  height: calc(100% - 16px * var(--ui-scale, 1));
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
@@ -98,8 +98,12 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: clamp(0px, calc(var(--redux-ratio, 0%) - 2px), calc(100% - 4px));
-  width: 4px;
+  left: clamp(
+    0px,
+    calc(var(--redux-ratio, 0%) - 2px * var(--ui-scale, 1)),
+    calc(100% - 4px * var(--ui-scale, 1))
+  );
+  width: calc(4px * var(--ui-scale, 1));
   border-radius: var(--design-radius-micro);
   background: var(--playing-indicator);
 }

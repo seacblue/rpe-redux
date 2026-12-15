@@ -10,7 +10,11 @@
   flex-direction: column;
   --timeline-header-height: 0px;
   --timeline-scroll-height: 0px;
-  --timeline-ruler-width: calc(5 * var(--space-2));
+  --timeline-field-gap: var(--space-1);
+  // The shared beat ruler is a narrow gutter, not a second column. It keeps a
+  // small base width and tightens with narrower workspaces before reaching its
+  // readable floor.
+  --timeline-ruler-width: clamp(calc(2 * var(--space-2)), 1.6vw, calc(3 * var(--space-2)));
 }
 
 .editor.events-hidden {
@@ -244,7 +248,7 @@
     minmax(0, 1fr)
     var(--timeline-strip-width, 24px);
   grid-template-rows: minmax(0, 1fr);
-  column-gap: var(--space-3);
+  column-gap: var(--timeline-field-gap);
 }
 
 // Floating timeline controls stay faint while the pointer is away so they do
@@ -569,7 +573,9 @@ canvas {
 // one pixel inside where the split layout puts them. The strips already draw
 // their own border, which is the edge line in every layout.
 .editor:is(.notes-hidden, .events-hidden, .multi-notes, .multi-events) .canvases {
-  --timeline-middle: calc(100% - 2 * var(--timeline-strip-width, 24px) - 4 * var(--space-3));
+  --timeline-middle: calc(
+    100% - 2 * var(--timeline-strip-width, 24px) - 4 * var(--timeline-field-gap)
+  );
   // Keep at least one ruler gutter on the left, even when the exclusive width
   // setting asks for a full-width field. Both side tracks stay equal so the
   // field remains centered in the workspace.

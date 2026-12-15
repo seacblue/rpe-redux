@@ -604,7 +604,12 @@ export class MultiEditPanel {
           seed,
         });
         const changedSources = this.result.changes.filter(
-          (change) => !change.copy && !sameBatchItem(change.before, change.after),
+          (change) =>
+            !change.copy &&
+            ((change.sourceLineIndex !== undefined &&
+              change.sourceLineIndex !== change.lineIndex) ||
+              (change.eventLayer !== undefined && change.eventLayer !== snapshot.eventLayer) ||
+              !sameBatchItem(change.before, change.after)),
         );
         if (this.kind === "notes") {
           this.hiddenSourceNotes = new Set(

@@ -258,7 +258,7 @@
 .redux-toolbar-slot {
   display: inline-block;
   width: calc(var(--tool-cell) * var(--slot-cells, 5.2));
-  height: 28px;
+  height: calc(28px * var(--ui-scale, 1));
   flex: none;
 }
 
@@ -268,7 +268,7 @@
 .redux-app-root .redux-toolbar-line > .redux-divider-y {
   width: calc(var(--tool-cell) / 4);
   min-width: calc(var(--tool-cell) / 4);
-  height: 22px;
+  height: calc(22px * var(--ui-scale, 1));
   margin: 0;
   background: transparent;
 }
@@ -277,7 +277,7 @@
   content: "";
   display: block;
   width: 1px;
-  height: 22px;
+  height: calc(22px * var(--ui-scale, 1));
   margin: 0 auto;
   background: var(--edge-divider);
 }
@@ -371,7 +371,7 @@
   padding: 0;
 }
 .redux-toolbar-line .redux-field {
-  min-height: 34px;
+  min-height: var(--control-height);
 }
 .redux-toolbar-line .redux-group {
   flex: none;

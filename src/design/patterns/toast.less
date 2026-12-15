@@ -17,6 +17,11 @@
 // arrives. A notice raised in settings, the editor, or the welcome page lands in
 // the same visible list.
 .app-toasts {
+  // Toasts sit outside the shell, so they take the status bar's painted content
+  // factor and re-derive the token block here; without a local `--ui-scale` the
+  // root's authored pixels would leave notices fixed while the chrome resizes.
+  --ui-scale: var(--layout-statusbar-content-scale, 1);
+  .content-scale();
   position: fixed;
   // Notices are app-level feedback and sit above every in-window surface,
   // including the modal scrim and its blur. The host is mounted as a sibling of
@@ -26,8 +31,8 @@
   // Clear the status bar in the editor; the home screen has no footer there.
   bottom: calc(var(--control-height) + var(--space-2));
   align-items: flex-start;
-  width: min(360px, calc(100vw - 2 * var(--space-5)));
-  max-width: min(360px, calc(100vw - 2 * var(--space-5)));
+  width: min(calc(360px * var(--ui-scale)), calc(100vw - 2 * var(--space-5)));
+  max-width: min(calc(360px * var(--ui-scale)), calc(100vw - 2 * var(--space-5)));
 }
 
 .app-toasts.is-home {
@@ -52,7 +57,7 @@
 
 .toast-step-track {
   flex: 1;
-  height: 4px;
+  height: calc(4px * var(--ui-scale, 1));
   overflow: hidden;
   border-radius: 999px;
   background: var(--edge-emphasis);
@@ -82,7 +87,7 @@
 }
 
 .toast.with-actions {
-  width: min(420px, 100%);
+  width: min(calc(420px * var(--ui-scale)), 100%);
 }
 
 .toast {
@@ -93,9 +98,9 @@
   align-items: center;
   gap: var(--space-2);
   width: fit-content;
-  max-width: min(420px, 100%);
-  min-height: 38px;
-  padding: 7px var(--space-3) var(--space-2);
+  max-width: min(calc(420px * var(--ui-scale)), 100%);
+  min-height: calc(38px * var(--ui-scale));
+  padding: calc(7px * var(--ui-scale)) var(--space-3) var(--space-2);
   overflow: hidden;
   border: 1px solid var(--edge-divider);
   border-left: 2px solid var(--toast-accent);
@@ -104,9 +109,10 @@
   color: var(--foreground);
   font-size: var(--type-label);
   line-height: var(--line-label);
-  box-shadow: 0 8px 20px color-mix(in oklab, var(--shadow-color) 72%, transparent);
+  box-shadow: 0 calc(8px * var(--ui-scale)) calc(20px * var(--ui-scale))
+    color-mix(in oklab, var(--shadow-color) 72%, transparent);
   opacity: 0;
-  transform: translateY(8px) scale(0.985);
+  transform: translateY(calc(8px * var(--ui-scale))) scale(0.985);
   transform-origin: left bottom;
   transition:
     opacity var(--design-dur-exit) ease,
@@ -131,7 +137,7 @@
 
 .toast.leaving {
   opacity: 0;
-  transform: translateY(-8px) scale(0.985);
+  transform: translateY(calc(-8px * var(--ui-scale))) scale(0.985);
   pointer-events: none;
 }
 
@@ -148,18 +154,18 @@
 }
 
 .toast.with-media {
-  grid-template-columns: 56px minmax(0, 1fr) auto;
+  grid-template-columns: calc(56px * var(--ui-scale)) minmax(0, 1fr) auto;
   column-gap: var(--space-2);
   width: fit-content;
-  max-width: min(440px, 100%);
+  max-width: min(calc(440px * var(--ui-scale)), 100%);
 }
 
 .toast-media {
   position: relative;
   z-index: 1;
   display: block;
-  width: 56px;
-  height: 36px;
+  width: calc(56px * var(--ui-scale));
+  height: calc(36px * var(--ui-scale));
   object-fit: cover;
   border-radius: var(--design-radius-chip);
   background: var(--surface-sunken);
@@ -197,7 +203,7 @@
   position: absolute;
   z-index: 1;
   inset: auto 0 0;
-  height: 2px;
+  height: calc(2px * var(--ui-scale));
   background: color-mix(in srgb, var(--toast-accent) 22%, transparent);
 }
 

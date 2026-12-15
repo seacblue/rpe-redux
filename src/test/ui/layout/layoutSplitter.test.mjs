@@ -11,6 +11,15 @@ const shellStyles = read("frontend/app/shell.less");
 const workbenchSource = read("frontend/app/Workbench.tsx");
 const shellSource = read("frontend/app/Shell.tsx");
 const tokens = read("design/styles/tokens.less");
+const controlsStyles = read("design/controls/controls.less");
+const toastStyles = read("design/patterns/toast.less");
+const actionsStyles = read("design/actions.less");
+const iconButtonStyles = read("design/components/button/iconButton.less");
+const splitActionStyles = read("design/components/splitAction/splitAction.less");
+const toolbarStyles = read("frontend/chrome/toolbar/toolbar.less");
+const extensionPickerStyles = read("frontend/screens/editor/toolbar/extensionPicker.less");
+const sidebarStyles = read("frontend/chrome/sidebar/sidebar.less");
+const chartProgressStyles = read("frontend/chrome/transport/chartProgress.less");
 
 test("every adjustable region derives its size from a scale token", () => {
   for (const name of [
@@ -325,4 +334,90 @@ test("a region that grows scales its contents, not just its track", () => {
   assert.match(noiseToggle, /<Icon name="noiseOff" size=\{13\} \/>/u);
   assert.doesNotMatch(noiseToggle, /noise-rendering-hatch/u);
   assert.match(iconCatalog, /noiseOff: "icons\/noise_off.png",/u);
+});
+
+test("checkbox controls and app toasts follow their painted content scale", () => {
+  const checkbox = controlsStyles.match(
+    /\.redux-app-root input\[type="checkbox"\] \{([\s\S]*?)\}/u,
+  );
+  assert.ok(checkbox);
+  assert.match(checkbox[1], /width: calc\(20px \* var\(--ui-scale, 1\)\);/u);
+  assert.match(checkbox[1], /height: calc\(20px \* var\(--ui-scale, 1\)\);/u);
+  const checkBar = controlsStyles.match(/\.redux-check-bar \{([\s\S]*?)\}/u);
+  assert.ok(checkBar);
+  assert.match(checkBar[1], /inline-size: calc\(10px \* var\(--ui-scale, 1\)\);/u);
+  assert.match(checkBar[1], /block-size: calc\(2px \* var\(--ui-scale, 1\)\);/u);
+
+  const toastHost = toastStyles.match(/\.app-toasts \{([\s\S]*?)\}/u);
+  assert.ok(toastHost);
+  assert.match(toastHost[1], /--ui-scale: var\(--layout-statusbar-content-scale, 1\);/u);
+  assert.match(toastHost[1], /\.content-scale\(\);/u);
+  assert.match(
+    toastHost[1],
+    /width: min\(calc\(360px \* var\(--ui-scale\)\), calc\(100vw - 2 \* var\(--space-5\)\)\);/u,
+  );
+  assert.match(
+    toastHost[1],
+    /bottom: calc\(var\(--control-height\) \+ var\(--space-2\)\);/u,
+    "the scaled tokens re-derive the offset above the status bar",
+  );
+  const toast = toastStyles.match(/\.toast \{([\s\S]*?)\}/u);
+  assert.ok(toast);
+  assert.match(toast[1], /max-width: min\(calc\(420px \* var\(--ui-scale\)\), 100%\);/u);
+  assert.match(toast[1], /min-height: calc\(38px \* var\(--ui-scale\)\);/u);
+  assert.match(
+    toast[1],
+    /padding: calc\(7px \* var\(--ui-scale\)\) var\(--space-3\) var\(--space-2\);/u,
+  );
+  assert.match(
+    toastStyles,
+    /\.toast-media \{[\s\S]*?width: calc\(56px \* var\(--ui-scale\)\);[\s\S]*?height: calc\(36px \* var\(--ui-scale\)\);/u,
+  );
+});
+
+test("shared controls and region chrome scale their fixed dimensions", () => {
+  assert.match(
+    controlsStyles,
+    /\.redux-app-root \.redux-select-chevron \{[\s\S]*?width: calc\(14px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(14px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    controlsStyles,
+    /\.redux-app-root input\[type="color"\] \{[\s\S]*?width: calc\(28px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    controlsStyles,
+    /input\[type="range"\]\[data-redux-slider="range"\]::-webkit-slider-thumb \{[\s\S]*?width: calc\(12px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(12px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    iconButtonStyles,
+    /\.redux-app-root \.redux-icon-button\.redux-icon-button-small \{[\s\S]*?width: calc\(24px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(24px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    iconButtonStyles,
+    /\.redux-app-root \.redux-icon-button\.redux-icon-button-compact \{[\s\S]*?width: calc\(18px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(18px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    splitActionStyles,
+    /\.redux-split-action-toggle \{[\s\S]*?width: calc\(28px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    extensionPickerStyles,
+    /\.redux-split-action-toggle \{[\s\S]*?width: calc\(28px \* var\(--ui-scale, 1\)\);[\s\S]*?min-width: calc\(28px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    actionsStyles,
+    /\.redux-kbd \{[\s\S]*?line-height: calc\(16px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    toolbarStyles,
+    /\.redux-toolbar-slot \{[\s\S]*?height: calc\(28px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    sidebarStyles,
+    /\.redux-sidebar-badge \{[\s\S]*?min-width: calc\(17px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(17px \* var\(--ui-scale, 1\)\);/u,
+  );
+  assert.match(
+    chartProgressStyles,
+    /\.scrubber-spectrum-window \{[\s\S]*?top: calc\(16px \* var\(--ui-scale, 1\)\);[\s\S]*?height: calc\(100% - 16px \* var\(--ui-scale, 1\)\);/u,
+  );
 });

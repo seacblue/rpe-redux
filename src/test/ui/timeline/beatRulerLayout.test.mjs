@@ -22,9 +22,16 @@ function ruleBlock(source, selectorPattern) {
 }
 
 test("split and multi-line timeline grids reserve a ruler track outside their fields", () => {
+  const editor = ruleBlock(timeline, "\\.editor");
+  assert.match(editor, /--timeline-field-gap: var\([^;]+\);/u);
+  assert.match(
+    editor,
+    /--timeline-ruler-width: clamp\(\s*calc\(2 \* var\(--space-2\)\),\s*1\.6vw,\s*calc\(3 \* var\(--space-2\)\)\s*\);/u,
+  );
   const canvases = ruleBlock(timeline, "\\.canvases");
   assert.match(canvases, /grid-template-columns:[\s\S]*?var\(--timeline-ruler-width\)/u);
   assert.match(canvases, /minmax\(0, 1fr\) var\(--timeline-ruler-width\)/u);
+  assert.match(canvases, /column-gap: var\(--timeline-field-gap\);/u);
 
   const multiFill = ruleBlock(timeline, "\\.editor\\.multi-fill \\.canvases");
   assert.match(

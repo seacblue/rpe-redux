@@ -153,7 +153,12 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     }
   }
 
-  /** Queue text using the same Canvas2D font and max-width semantics as fallback. */
+  /**
+   * Queue text using the same Canvas2D font and max-width semantics as fallback.
+   *
+   * `clipTop` clips this label to the area below that logical Y boundary while
+   * leaving geometry and other labels untouched.
+   */
   addText(
     text: string,
     x: number,
@@ -163,6 +168,7 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     color: string,
     align: CanvasTextAlign = "left",
     alpha = 1,
+    clipTop?: number,
   ): void {
     if (!this.isActive() || !this.labelContext || !text) {
       return;
@@ -174,6 +180,11 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     context.textBaseline = "alphabetic";
     context.globalAlpha = Math.max(0, Math.min(1, alpha));
     context.fillStyle = color;
+    if (clipTop !== undefined) {
+      context.beginPath();
+      context.rect(0, clipTop, this.width, Math.max(0, this.height - clipTop));
+      context.clip();
+    }
     if (maxWidth === undefined) {
       context.fillText(text, x, y);
     } else {
@@ -183,7 +194,7 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     this.labelDirty = true;
   }
 
-  /** Queue a selected-value label with its compact background chip. */
+  /** Queue a selected-value label and chip, optionally clipped below `clipTop`. */
   addTextChip(
     text: string,
     centerX: number,
@@ -192,6 +203,7 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     foreground: string,
     background: string,
     alpha = 1,
+    clipTop?: number,
   ): void {
     if (!this.isActive() || !this.labelContext || !text) {
       return;
@@ -201,6 +213,11 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
     context.font = font;
     const chipWidth = Math.max(12, Math.ceil(context.measureText(text).width) + 8);
     context.globalAlpha = Math.max(0, Math.min(1, alpha));
+    if (clipTop !== undefined) {
+      context.beginPath();
+      context.rect(0, clipTop, this.width, Math.max(0, this.height - clipTop));
+      context.clip();
+    }
     context.fillStyle = background;
     context.fillRect(centerX - chipWidth / 2, baselineY - 11, chipWidth, 14);
     context.fillStyle = foreground;
