@@ -35,6 +35,14 @@ export type {
   ChartReadRange,
   ChartResourceReference,
 } from "./chart.ts";
+export type { ChartSchemaDocument, ChartSchemaKind } from "./chartSchema.ts";
+export type { ChartInspection, ChartInspectOptions } from "./chartInspect.ts";
+export type { ExtensionScriptSummary, ScriptsHandle } from "./scripts.ts";
+export type {
+  ChartIssue,
+  ChartIssueKind,
+  ChartIssueSeverity,
+} from "../edit/validation/chartIssueTypes.ts";
 export type {
   CreateDocumentOptions,
   DocumentActionOptions,
@@ -258,6 +266,19 @@ export type {
   PreviewFrameDataSpec,
   PreviewFrameDataViewport,
 } from "../edit/preview/frameData.ts";
+export type {
+  MediaArtifact,
+  MediaJob,
+  MediaJobError,
+  MediaJobKind,
+  MediaJobStatus,
+} from "../media/mediaJobs.ts";
+export type {
+  MediaRecordingFormat,
+  MediaRecordingRequest,
+  MediaRecordingResult,
+} from "../media/mediaRecording.ts";
+export type { MediaHandle, MediaPreviewSource, MediaRenderRequest } from "./media.ts";
 export type {
   LayoutAnchor,
   LayoutAnchorKind,

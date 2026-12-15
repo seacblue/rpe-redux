@@ -12,6 +12,7 @@ import {
   chartIssueScanInput,
   type ChartIssueWorkerLine,
   type ChartIssueWorkerOptions,
+  type ChartIssueWorkerResourceContext,
   type ChartIssueWorkerReply,
   type ChartIssueWorkerRequest,
 } from "../../../../../../core/edit/validation/chartIssueWorkerProtocol.ts";
@@ -21,6 +22,7 @@ interface WorkerJob {
   header: Record<string, unknown>;
   lines: unknown[];
   options: ChartIssueWorkerOptions;
+  resourceContext?: ChartIssueWorkerResourceContext;
 }
 
 interface WorkerScope {
@@ -45,7 +47,12 @@ worker.onmessage = ({ data }) => {
       retainedLines && retainedLines.length === data.lineCount
         ? [...retainedLines]
         : new Array<unknown>(data.lineCount);
-    jobs.set(data.id, { header: data.header, lines, options: data.options });
+    jobs.set(data.id, {
+      header: data.header,
+      lines,
+      options: data.options,
+      ...(data.resourceContext ? { resourceContext: data.resourceContext } : {}),
+    });
     return;
   }
   const job = jobs.get(data.id);
@@ -58,7 +65,7 @@ worker.onmessage = ({ data }) => {
   }
   jobs.delete(data.id);
   retainedLines = job.lines;
-  const input = chartIssueScanInput(job.header, job.lines, job.options);
+  const input = chartIssueScanInput(job.header, job.lines, job.options, job.resourceContext);
   const result = scanChartIssues(input);
   worker.postMessage({
     type: "result",

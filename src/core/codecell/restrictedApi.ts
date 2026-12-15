@@ -27,6 +27,8 @@ import { aiTransactionIssues, type AiPolicyChart } from "../edit/aiEditingPolicy
 import { getSelectionSession } from "../edit/selection/api.ts";
 import { ExtensionCapabilityError, type ExtensionCapability } from "../extensions/capabilities.ts";
 import { isRecord } from "../utils/guards.ts";
+import { createMediaHandle } from "../api/media.ts";
+import { createAiChartView } from "./aiChartProjection.ts";
 import { CODE_CELL_HISTORY_ORIGIN, type CodeCellRevisions } from "./contract.ts";
 import { codeCellAllowAssetMutation, codeCellAllowLineDeletion } from "./enabled.ts";
 import { recordAiPresenceFrame, recordAiPresencePreview } from "../edit/codecell/presence.ts";
@@ -622,6 +624,29 @@ export function restrictCodeCellApi(
     return previewView;
   };
 
+  let mediaView: ReduxApi["media"] | null = null;
+
+  /** Build the media handle on the same restricted preview view. */
+  const media = (): ReduxApi["media"] => {
+    if (mediaView) {
+      return mediaView;
+    }
+    const restrictedPreview = preview();
+    mediaView = createMediaHandle({
+      frame: (request) => restrictedPreview.frame(request),
+      frameData: (request) => restrictedPreview.frameData(request),
+    });
+    return mediaView;
+  };
+
+  let chartView: ReduxApi["chart"] | null = null;
+
+  /** Project optional chart fields through the AI advanced-editing switches. */
+  const chart = (): ReduxApi["chart"] => {
+    chartView ??= createAiChartView(api.chart);
+    return chartView;
+  };
+
   let libraryView: ReduxApi["library"] | null = null;
 
   /** Build the library handle lazily so read-only cells never trigger `library.read`. */
@@ -684,6 +709,12 @@ export function restrictCodeCellApi(
       }
       if (property === "preview") {
         return preview();
+      }
+      if (property === "media") {
+        return media();
+      }
+      if (property === "chart") {
+        return chart();
       }
       if (property === "library") {
         return library();

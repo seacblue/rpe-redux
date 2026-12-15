@@ -155,6 +155,40 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 					"id":       msg["id"],
 					"response": map[string]any{"ok": true, "value": map[string]any{"text": testGuideMarkdown}},
 				})
+			case "chart.schema":
+				params, _ := inner["params"].(map[string]any)
+				kind, _ := params["kind"].(string)
+				if kind == "" {
+					kind = "chart"
+				}
+				bridge.sendJSON(t, map[string]any{
+					"type": "response",
+					"id":   msg["id"],
+					"response": map[string]any{
+						"ok": true,
+						"value": map[string]any{
+							"id":         kind,
+							"version":    kind + "@1",
+							"jsonSchema": map[string]any{"required": []any{}},
+							"examples":   []any{},
+							"notes":      []any{},
+						},
+					},
+				})
+			case "chart.inspect":
+				bridge.sendJSON(t, map[string]any{
+					"type": "response",
+					"id":   msg["id"],
+					"response": map[string]any{
+						"ok": true,
+						"value": map[string]any{
+							"chartFingerprint": "chart-mcp",
+							"issues":           []any{},
+							"peak":             0.0,
+							"counts":           map[string]any{},
+						},
+					},
+				})
 			case "cell.run":
 				params, _ := inner["params"].(map[string]any)
 				bridge.sendJSON(t, map[string]any{
@@ -203,6 +237,20 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 						},
 					},
 				})
+			case "media.render":
+				bridge.sendJSON(t, map[string]any{
+					"type": "response",
+					"id":   msg["id"],
+					"response": map[string]any{
+						"ok": true,
+						"value": map[string]any{
+							"id":       "media-1",
+							"kind":     "frame",
+							"status":   "queued",
+							"progress": 0.0,
+						},
+					},
+				})
 			}
 		}
 	}()
@@ -245,7 +293,7 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	if !strings.Contains(string(tplBody), "redux://guide/{section}") || strings.Contains(string(tplBody), `"title"`) {
 		t.Fatalf("templates = %s", tplBody)
 	}
-	for _, uri := range []string{"redux://status", "redux://instances", "redux://guide", "redux://guide/index", "redux://guide/http-access"} {
+	for _, uri := range []string{"redux://status", "redux://instances", "redux://guide", "redux://guide/index", "redux://guide/http-access", "redux://schema/chart", "redux://schema/transaction", "redux://schema/script"} {
 		resp, body := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"`+uri+`"}}`)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"contents"`) {
 			t.Fatalf("resources/read %s failed: %d %s", uri, resp.StatusCode, body)
@@ -260,7 +308,7 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 	// 7. tools/list contains the 6 built-in tools + custom_echo,
 	//    and every property defines an explicit type or anyOf JSON Schema.
 	_, listBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":6,"method":"tools/list"}`)
-	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "preview_frame_data", "custom_echo"} {
+	for _, toolName := range []string{"codecell_status", "codecell_instances", "codecell_guide", "codecell_run", "preview_frame", "preview_frame_data", "media", "chart_inspect", "extension_scripts", "custom_echo"} {
 		if !strings.Contains(string(listBody), `"`+toolName+`"`) {
 			t.Fatalf("tools/list missing %q: %s", toolName, listBody)
 		}
@@ -369,7 +417,17 @@ func TestMCPLifecycleResourcesToolsAndCustomRegistration(t *testing.T) {
 		t.Fatalf("preview_frame_data forwarded params = %#v", echoParams)
 	}
 
-	// 9c. preview_frame_data accepts omitted arguments and forwards an empty object.
+	// 9c. media routes the render action through the shared job bridge.
+	_, mediaBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"media","arguments":{"action":"render","kind":"frame","request":{"seconds":1},"instanceId":"mcp-win"}}}`)
+	if !strings.Contains(string(mediaBody), "queued") || !strings.Contains(string(mediaBody), "media-1") {
+		t.Fatalf("media render = %s", mediaBody)
+	}
+	_, inspectBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"chart_inspect","arguments":{"checks":{"overlap":true},"instanceId":"mcp-win"}}}`)
+	if !strings.Contains(string(inspectBody), "chart-mcp") {
+		t.Fatalf("chart_inspect = %s", inspectBody)
+	}
+
+	// 9d. preview_frame_data accepts omitted arguments and forwards an empty object.
 	_, emptyArgsBody := postMCP(t, ts.URL, sessionID, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"preview_frame_data"}}`)
 	var emptyArgsRPC struct {
 		Result MCPToolResult `json:"result"`

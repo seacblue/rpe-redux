@@ -25,6 +25,14 @@ export interface ChartIssueWorkerStart {
   header: Record<string, unknown>;
   lineCount: number;
   options: ChartIssueWorkerOptions;
+  /** Asset availability for the unified missing-resource check. */
+  resourceContext?: ChartIssueWorkerResourceContext;
+}
+
+/** Structured-clone-safe asset context for one worker scan. */
+export interface ChartIssueWorkerResourceContext {
+  chartName: string;
+  assets: Array<{ name: string; bytes: Uint8Array }>;
 }
 
 /** One judge line for the open scan. */
@@ -72,12 +80,25 @@ export function chartIssueScanInput(
   header: Record<string, unknown>,
   lines: unknown[],
   options: ChartIssueWorkerOptions,
-): { chart: Chart; options: ChartIssueScanOptions } {
+  resourceContext?: ChartIssueWorkerResourceContext,
+): {
+  chart: Chart;
+  options: ChartIssueScanOptions;
+  resourceContext?: { assets: Map<string, Uint8Array>; chartName: string };
+} {
   return {
     chart: { ...header, judgeLineList: lines } as Chart,
     options: {
       checks: options.checks,
       densityOptions: options.densityOptions,
     },
+    ...(resourceContext
+      ? {
+          resourceContext: {
+            assets: new Map(resourceContext.assets.map((asset) => [asset.name, asset.bytes])),
+            chartName: resourceContext.chartName,
+          },
+        }
+      : {}),
   };
 }

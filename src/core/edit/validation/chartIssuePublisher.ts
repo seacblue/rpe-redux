@@ -107,9 +107,6 @@ export class EventIssueMonitor {
   private queued: ChartIssueScanInput | null = null;
   private running = false;
   private readonly scanner: ChartIssueScanner;
-  private scannedIssues: readonly ChartIssue[] = [];
-  private scannedPeak = 0;
-  private externalIssues: readonly ChartIssue[] = [];
 
   constructor(scanner: ChartIssueScanner) {
     this.scanner = scanner;
@@ -170,9 +167,6 @@ export class EventIssueMonitor {
     this.queued = null;
     this.requestedChart = null;
     this.requestedOptions = "";
-    this.scannedIssues = [];
-    this.scannedPeak = 0;
-    this.externalIssues = [];
     chartIssueCount.set(0);
     chartIssueBadgeTone.set("error");
     if (this.state.get() === EMPTY_CHART_ISSUE_SNAPSHOT) {
@@ -182,17 +176,9 @@ export class EventIssueMonitor {
     this.state.set(EMPTY_CHART_ISSUE_SNAPSHOT);
   }
 
-  /** Replace issues supplied by a media/resource loader and republish the list. */
-  setExternalIssues(issues: readonly ChartIssue[]): void {
-    this.externalIssues = issues;
-    this.publish(this.scannedIssues, this.scannedPeak);
-  }
-
   /** Merge one completed scan into the published snapshot. */
   private publish(issues: readonly ChartIssue[], peak: number): void {
-    this.scannedIssues = issues;
-    this.scannedPeak = peak;
-    const merged = [...issues, ...this.externalIssues];
+    const merged = issues;
     const previous = this.state.get();
     // The rail badge counts every published issue, warnings included: a density
     // hint is still something the chart author has to look at. Its colour is

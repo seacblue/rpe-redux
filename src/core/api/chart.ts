@@ -8,6 +8,8 @@ import {
   type Beat,
 } from "../global/chart/timing/beat.ts";
 import { apiCall, availabilityFor, unavailableResult } from "./support.ts";
+import { chartSchema, type ChartSchemaDocument, type ChartSchemaKind } from "./chartSchema.ts";
+import type { ChartInspection, ChartInspectOptions } from "./chartInspect.ts";
 import type { ApiAvailability, ApiResult } from "./contract.ts";
 import type {
   ChartReadCollection,
@@ -78,6 +80,22 @@ export const chart = Object.freeze({
   /** Report whether a chart runtime is connected. */
   availability(): ApiAvailability {
     return availabilityFor(getChartApi(), "No editor chart runtime connected");
+  },
+  /** Read the machine-readable chart schema; no document is required. */
+  schema(kind: ChartSchemaKind = "chart"): ApiResult<ChartSchemaDocument> {
+    return apiCall(() => chartSchema(kind));
+  },
+  /** Run the editor's structural and density checks over a detached snapshot. */
+  inspect(options: ChartInspectOptions = {}): ApiResult<ChartInspection> {
+    const api = getChartApi();
+    if (!api) {
+      return unavailableResult<ChartInspection>("No editor chart runtime connected");
+    }
+    const inspection = api.inspect(options);
+    if (!inspection) {
+      return unavailableResult<ChartInspection>("No chart document is open");
+    }
+    return apiCall(() => inspection);
   },
   /** The current chart fingerprint and revision generation. */
   state(): ApiResult<ChartReadState> {

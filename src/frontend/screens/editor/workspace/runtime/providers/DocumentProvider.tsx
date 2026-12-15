@@ -1312,6 +1312,8 @@ export function createDocumentRuntime(options: {
         chartFingerprint: documentCoordinator.snapshot().revisions.chartFingerprint,
         generation: documentCoordinator.snapshot().revisions.generation,
       }),
+      assets: getAssets,
+      chartName: getChartName,
     }),
   );
   options.scope.add(

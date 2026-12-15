@@ -300,7 +300,7 @@ interface CodeCellResult {
 
 `write` still cannot use `redux.transaction.undo`, `redux.transaction.redo`, document writes, `redux.library.create/createRaw/current.update/current.remove/current.duplicate/current.createRevision/current.removeRevision`, playback control, layout, settings, values, toolbar, sidebar, help, or extensions. Use `redux.transaction.apply` for every chart edit; `redux.transaction.undoSelf` may roll back an AI-authored history entry (see Transactions).
 
-The types below describe the full chart and transaction format. They do not grant permission: a field present in a type can still be rejected with `ai.feature.restricted` when its AI switch is off. The rejecting transaction returns `status: "rejected"`, `issues[].code: "ai.feature.restricted"`, and `issues[].path` naming the field.
+The types below describe the full chart and transaction format. They do not grant permission: a field present in a type can still be rejected with `ai.feature.restricted` when its AI switch is off. The rejecting transaction returns `status: "rejected"`, `issues[].code: "ai.feature.restricted"`, and `issues[].path` naming the field. AI write switches do not hide existing data: `chart.notes/events/lines/read/readAll/snapshot` return stored authored data (including fake-note `isFake` when the note is actually fake and non-base event layers) even when the matching AI edit switch is off. Optional fields equal to format defaults (for example white default RGB or `isFake: 0`) are omitted; fake notes themselves remain. `chart.schema()` is chart-aware and includes optional advanced properties only when the current chart authors non-default values, so a plain chart does not prompt the AI to write them; defaults are never materialized.
 
 A capability denial is a normal cell error:
 
@@ -483,6 +483,42 @@ interface PreviewFrameImage {
   byteLength: number;
   chartFingerprint: string;
 }
+
+// Asynchronous media jobs (both profiles; rendering still needs preview.read).
+redux.media.render(
+  request:
+    | { kind: "frame"; request: PreviewFrameRequest }
+    | { kind: "data"; request: PreviewFrameDataRequest },
+): ApiResult<MediaJob>;
+redux.media.job(jobId: string): ApiResult<MediaJob>;
+redux.media.cancel(jobId: string): ApiResult<boolean>;
+redux.media.artifact(artifactId: string): ApiResult<MediaArtifact>;
+
+interface MediaJob {
+  id: string;
+  kind: "frame" | "data" | "clip" | "audio";
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  progress: number;
+  artifactId?: string;
+  error?: { code: string; message: string };
+}
+
+interface MediaArtifact {
+  id: string;
+  kind: "frame" | "data" | "clip" | "audio";
+  mimeType: string;
+  byteLength: number;
+  dataUrl?: string;
+  filePath?: string;
+  metadata: Readonly<Record<string, unknown>>;
+}
+
+// Chart schema, available without an open document.
+redux.chart.schema(kind?: "chart"): ApiResult<ChartSchemaDocument>;
+redux.chart.inspect(options?: {
+  checks?: Readonly<Record<string, boolean>>;
+  density?: Readonly<Record<string, number | boolean>>;
+}): ApiResult<ChartInspection>;
 
 // Read-only temporal and geometric hit tests (both profiles).
 redux.hitTest.availability(): Promise<ApiAvailability>;
@@ -1043,6 +1079,16 @@ return {
 ```
 
 The cell result is capped at 1,000,000 bytes, so a large PNG can fail the whole result. For visual checks prefer a smaller frame such as `640 × 360`, or use `jpeg`/`webp`. When the caller needs a full-size image or a saved file, use the `POST /api/cell/frame` HTTP route instead: it returns the encoded bytes directly and adds `X-Redux-Frame-Seconds`, `X-Redux-Frame-Beat`, `X-Redux-Frame-Width`, `X-Redux-Frame-Height`, `X-Redux-Frame-Format`, and `X-Redux-Chart-Fingerprint` headers.
+
+## Media jobs and schema
+
+`redux.media.render({ kind: "frame" | "data" | "clip" | "audio", request })` queues the renderer behind a job instead of blocking the cell. It returns a job immediately; poll `redux.media.job(jobId)`, read a completed artifact with `redux.media.artifact(artifactId)`, and cancel with `redux.media.cancel(jobId)`. A frame artifact carries an image data URL and frame metadata; a data artifact carries an `application/json` data URL. `clip` and `audio` take `{ format?, start, end, width?, height?, fps?, speed?, videoBitrate?, videoRateControl?, musicVolume?, effectsVolume? }`, use the desktop recording host and return a file-backed artifact (`filePath`, `mimeType`, no data URL); they are unavailable in browser-only hosts. Use `media` when the result may be large or the render may take time; `preview.frame` and `preview.frameData` remain the direct shorthand for one small result.
+
+MCP exposes the same pipeline as one `media` tool with `action: "render" | "job" | "cancel" | "artifact"`; `kind` is `"frame" | "data" | "clip" | "audio"`. The `redux://schema/chart` resource serves the machine-readable chart schema. Code cells can call `redux.chart.schema()` without an open document; it returns the JSON Schema, examples, and authoring notes.
+
+`redux.chart.inspect({ checks?, density? })` runs the editor's built-in scan over a detached chart snapshot through the same mounted chart host as the issue panel, including missing-resource findings from that host's current asset context. It returns located issues with line/object ids, beats, and per-kind counts. MCP exposes it as `chart_inspect`. The schema resources are `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script`.
+
+`redux.scripts.listExtensions()` lists enabled Extension declarative scripts as reusable operations; `redux.scripts.previewExtension(key, values?)` compiles and previews one on a detached chart and returns the same diff/status contract as a Workbench preview. MCP exposes both through the `extension_scripts` tool (`action: "list" | "preview"`). Preview never writes; apply the resulting edit through the normal transaction path.
 
 ## Transactions
 

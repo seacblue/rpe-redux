@@ -52,7 +52,7 @@ export function captureAiTransactionPolicySnapshot(
 }
 
 /** Chart fields gated by the note property switches. */
-const NOTE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
+export const NOTE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
   speed: "noteSpeed",
   yOffset: "noteYOffset",
   visibleTime: "noteVisibleTime",
@@ -66,7 +66,7 @@ const NOTE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.fre
 });
 
 /** Event fields gated by the event property switches. */
-const EVENT_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
+export const EVENT_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
   linkgroup: "linkgroup",
   easingLeft: "easingRange",
   easingRight: "easingRange",
@@ -93,7 +93,7 @@ const WORKSPACE_SHADER_OPERATIONS = Object.freeze([
 ] as const);
 
 /** Judge-line fields gated by the line property switches. */
-const LINE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
+export const LINE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Object.freeze({
   bpmfactor: "lineBpmFactor",
   father: "parentLines",
   parentId: "parentLines",
