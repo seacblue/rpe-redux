@@ -41,6 +41,10 @@ import {
   aiRoomBlocked,
   reportAiRoomBlock,
 } from "../../codecell/roomGate.ts";
+import { media, type MediaRenderRequest } from "../../api/media.ts";
+import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
+import { chart as chartApi } from "../../api/chart.ts";
+import { scripts as scriptsApi } from "../../api/scripts.ts";
 
 export type CodeCellRevisions = DocumentRevisions;
 
@@ -338,6 +342,102 @@ export function createCodeCellAdapter(options: CodeCellAdapterOptions): CodeCell
         value: Object.freeze({ text: getCodeCellGuide() }),
         revisions: current,
       });
+    }
+    if (request.method === "chart.schema") {
+      const kind =
+        isRecord(request.params) && typeof request.params.kind === "string"
+          ? request.params.kind
+          : "chart";
+      if (kind !== "chart") {
+        return failure("invalid_request", current, "Unknown chart schema kind");
+      }
+      return Object.freeze({
+        ok: true,
+        value: chartSchema(kind as ChartSchemaKind),
+        revisions: current,
+      });
+    }
+    if (request.method === "chart.inspect") {
+      const params = isRecord(request.params) ? request.params : {};
+      const result = await chartApi.inspect(params);
+      return result.ok
+        ? Object.freeze({ ok: true, value: result.value, revisions: current })
+        : failure(result.error.code, current, result.error.message);
+    }
+    if (request.method === "scripts.extensions") {
+      return Object.freeze({
+        ok: true,
+        value: Object.freeze({ scripts: scriptsApi.listExtensions() }),
+        revisions: current,
+      });
+    }
+    if (request.method === "scripts.previewExtension") {
+      if (options.enabled && !options.enabled()) {
+        return failure("disabled", current, "Code execution is unavailable");
+      }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("scripts.previewExtension");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
+      const params = isRecord(request.params) ? request.params : {};
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      if (!key) {
+        return failure("invalid_request", current, "An Extension script key is required");
+      }
+      const values = isRecord(params.values) ? params.values : {};
+      const preview = await scriptsApi.previewExtension(key, values);
+      return Object.freeze({ ok: true, value: preview, revisions: current });
+    }
+    if (request.method === "media.render") {
+      if (options.enabled && !options.enabled()) {
+        return failure("disabled", current, "Code execution is unavailable");
+      }
+      if (options.hasDocument && !options.hasDocument()) {
+        return failure("unavailable", current, "No chart document is open");
+      }
+      if (aiRoomBlocked()) {
+        reportAiRoomBlock("media.render");
+        return failure("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
+      if (
+        !isRecord(request.params) ||
+        (request.params.kind !== "frame" &&
+          request.params.kind !== "data" &&
+          request.params.kind !== "clip" &&
+          request.params.kind !== "audio") ||
+        !isRecord(request.params.request)
+      ) {
+        return failure("invalid_request", current, "media.render parameters are invalid");
+      }
+      const result = media.render(request.params as unknown as MediaRenderRequest);
+      return result.ok
+        ? Object.freeze({ ok: true, value: result.value, revisions: current })
+        : failure(result.error.code, current, result.error.message);
+    }
+    if (request.method === "media.job" || request.method === "media.cancel") {
+      const params = isRecord(request.params) ? request.params : {};
+      const jobId = typeof params.jobId === "string" ? params.jobId : "";
+      if (!jobId) {
+        return failure("invalid_request", current, "A media job id is required");
+      }
+      const result = request.method === "media.job" ? media.job(jobId) : media.cancel(jobId);
+      return result.ok
+        ? Object.freeze({ ok: true, value: result.value, revisions: current })
+        : failure(result.error.code, current, result.error.message);
+    }
+    if (request.method === "media.artifact") {
+      const params = isRecord(request.params) ? request.params : {};
+      const artifactId = typeof params.artifactId === "string" ? params.artifactId : "";
+      if (!artifactId) {
+        return failure("invalid_request", current, "A media artifact id is required");
+      }
+      const result = media.artifact(artifactId);
+      return result.ok
+        ? Object.freeze({ ok: true, value: result.value, revisions: current })
+        : failure(result.error.code, current, result.error.message);
     }
     if (request.method === "workbench.compile") {
       if (aiRoomBlocked()) {

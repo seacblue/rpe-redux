@@ -58,6 +58,8 @@ test("the guide documents the current recipe request shape and lifecycle", () =>
   assert.match(GUIDE, /workbench_scripts_list/u);
   assert.match(GUIDE, /workbench_script_preview/u);
   assert.match(GUIDE, /Workbench scripts and MCP/u);
+  assert.match(GUIDE, /redux\.media\.render/u);
+  assert.match(GUIDE, /redux\.chart\.schema/u);
   assert.match(GUIDE, /legacy `redux\.recipe` handle is deprecated/u);
   assert.doesNotMatch(GUIDE, /recipe_save|recipe_remove/u);
   assert.match(GUIDE, /AI collaborator presence/u);

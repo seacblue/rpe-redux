@@ -34,6 +34,7 @@ import { diagnostics as diagnosticsApi } from "./diagnostics.ts";
 import { extensions as extensionsApi } from "./extensions.ts";
 import { hitTest as hitTestApi } from "./hitTest.ts";
 import { preview as previewApi } from "./preview.ts";
+import { media as mediaApi } from "./media.ts";
 import { layout as layoutApi } from "./layout.ts";
 import { theme as themeApi } from "./theme.ts";
 import { workspace as workspaceApi } from "./workspace.ts";
@@ -62,6 +63,7 @@ export const diagnostics = diagnosticsApi;
 export const extensions = extensionsApi;
 export const hitTest = hitTestApi;
 export const preview = previewApi;
+export const media = mediaApi;
 export const layout = layoutApi;
 export const theme = themeApi;
 export const workspace = workspaceApi;
@@ -94,6 +96,7 @@ export const redux = Object.freeze({
   extensions,
   hitTest,
   preview,
+  media,
   layout,
   theme,
   workspace,

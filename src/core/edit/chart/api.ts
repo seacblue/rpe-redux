@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- paged chart read model and the unified inspect entry share one host contract. */
 /**
  * Owns the mounted editor's detached chart read model.
  *
@@ -35,6 +36,11 @@ import {
   type ChartReadLineSummary,
   type NormalizedChartReadFilter,
 } from "./readFilter.ts";
+import {
+  inspectChartSnapshot,
+  type ChartInspection,
+  type ChartInspectOptions,
+} from "../../api/chartInspect.ts";
 
 export type { ChartReadFilterOptions, ChartReadLineSummary } from "./readFilter.ts";
 
@@ -172,6 +178,10 @@ export type ChartReadAllResult<T> =
 export interface ChartApiHost {
   chart(): Chart | null;
   revision?: () => Partial<ChartReadState>;
+  /** Current document assets, used by the unified issue scan. */
+  assets?: () => ReadonlyMap<string, Uint8Array>;
+  /** Current document name, used to resolve relative resource paths. */
+  chartName?: () => string;
 }
 
 export interface ChartApi {
@@ -194,6 +204,7 @@ export interface ChartApi {
   note(id: ChartObjectId): ChartNoteReadRef | null;
   events(): readonly ChartEventReadRef[];
   event(id: ChartObjectId): ChartEventReadRef | null;
+  inspect(options?: ChartInspectOptions): ChartInspection | null;
 }
 
 /** Recursively freezes an object graph, tolerating cycles. */
@@ -777,6 +788,22 @@ export function createChartApi(host: ChartApiHost): ChartApi {
         return true;
       });
       return result;
+    },
+    inspect(options: ChartInspectOptions = {}): ChartInspection | null {
+      const captured = capture();
+      const snapshot = detachedChart(captured.source, captured.revision.chartFingerprint);
+      if (!snapshot) {
+        return null;
+      }
+      const resourceContext = host.assets
+        ? { assets: host.assets(), chartName: host.chartName?.() ?? "" }
+        : undefined;
+      return inspectChartSnapshot(
+        snapshot,
+        captured.revision.chartFingerprint,
+        options,
+        resourceContext,
+      );
     },
   };
 }

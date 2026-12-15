@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -421,6 +422,93 @@ func (s *Server) registerDefaultMCPTools() {
 		},
 		Handler: s.mcpToolPreviewFrameData,
 	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "media",
+		Description: "One asynchronous media pipeline for frames, structured frame data, video clips, and audio files. action=render queues a job; action=job/cancel/artifact addresses it by id. Frames/data use the preview runtime; clips/audio use the desktop recorder.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"action"},
+			"properties": map[string]any{
+				"action": map[string]any{
+					"type":        "string",
+					"enum":        []string{"render", "job", "cancel", "artifact"},
+					"description": "render queues a job; job/cancel/artifact address an existing job or artifact.",
+				},
+				"kind": map[string]any{
+					"type":        "string",
+					"enum":        []string{"frame", "data", "clip", "audio"},
+					"description": "Render kind for action=render: one frame image, structured frame data, a video clip, or an audio file.",
+				},
+				"request": map[string]any{
+					"type":        "object",
+					"description": "The preview.frame or preview.frameData request for action=render.",
+				},
+				"jobId": map[string]any{
+					"type":        "string",
+					"description": "Job id returned by action=render.",
+				},
+				"artifactId": map[string]any{
+					"type":        "string",
+					"description": "Artifact id reported by a completed job.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolMedia,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "chart_inspect",
+		Description: "Run the editor's built-in chart issue scan: overlaps, invalid ranges, negative beats, density, and missing resources. Returns located issues with line/object ids and beat ranges.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"checks": map[string]any{
+					"type":        "object",
+					"description": "Optional per-kind switches: missing-resource, overlap, invalid-range, negative-beat, density.",
+				},
+				"density": map[string]any{
+					"type":        "object",
+					"description": "Optional density model overrides such as caution, radius, bucketSeconds, holdWeight, includeFake, maxLookbackSeconds, maxIssues.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolChartInspect,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "extension_scripts",
+		Description: "List enabled Extension declarative scripts or preview one as a reusable operation. Preview is detached and never writes the chart.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"action"},
+			"properties": map[string]any{
+				"action": map[string]any{
+					"type":        "string",
+					"enum":        []string{"list", "preview"},
+					"description": "list returns enabled Extension scripts; preview runs one detached with optional values.",
+				},
+				"key": map[string]any{
+					"type":        "string",
+					"description": "Owner-qualified script key from action=list, such as owner:scriptId.",
+				},
+				"values": map[string]any{
+					"type":        "object",
+					"description": "Optional parameter values for action=preview.",
+				},
+				"instanceId": map[string]any{
+					"type":        "string",
+					"description": "Optional target editor instance ID.",
+				},
+			},
+		},
+		Handler: s.mcpToolExtensionScripts,
+	})
 	s.registerWorkbenchMCPTools()
 }
 
@@ -584,6 +672,164 @@ func (s *Server) mcpToolPreviewFrameData(ctx context.Context, args map[string]an
 	return &MCPToolResult{
 		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
 	}, nil
+}
+
+func (s *Server) mcpToolMedia(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	action, _ := params["action"].(string)
+	request := map[string]any{}
+	var method string
+	switch action {
+	case "render":
+		kind, _ := params["kind"].(string)
+		if kind != "frame" && kind != "data" && kind != "clip" && kind != "audio" {
+			return mcpToolErrorResult("invalid_request", "media render kind must be frame, data, clip, or audio", nil), nil
+		}
+		payload, ok := params["request"]
+		if !ok || payload == nil {
+			return mcpToolErrorResult("invalid_request", "media render request is required", nil), nil
+		}
+		if _, ok := payload.(map[string]any); !ok {
+			return mcpToolErrorResult("invalid_request", "media render request must be an object", nil), nil
+		}
+		method = "media.render"
+		request["kind"] = kind
+		request["request"] = payload
+	case "job", "cancel":
+		jobID, _ := params["jobId"].(string)
+		if strings.TrimSpace(jobID) == "" {
+			return mcpToolErrorResult("invalid_request", "jobId is required", nil), nil
+		}
+		method = "media." + action
+		request["jobId"] = jobID
+	case "artifact":
+		artifactID, _ := params["artifactId"].(string)
+		if strings.TrimSpace(artifactID) == "" {
+			return mcpToolErrorResult("invalid_request", "artifactId is required", nil), nil
+		}
+		method = "media.artifact"
+		request["artifactId"] = artifactID
+	default:
+		return mcpToolErrorResult("invalid_request", "media action must be render, job, cancel, or artifact", nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": method, "params": request})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the media request"), nil
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		return mcpToolErrorResult("runtime", "The editor returned an invalid media response", nil), nil
+	}
+	if action == "artifact" {
+		if data, mimeType, err := decodeFrameImage(value); err == nil {
+			metadata := make(map[string]any, len(value))
+			for key, entry := range value {
+				if key != "dataUrl" {
+					metadata[key] = entry
+				}
+			}
+			metaJSON, _ := json.Marshal(metadata)
+			return &MCPToolResult{
+				Content: []MCPContent{
+					{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: mimeType},
+					{Type: "text", Text: string(metaJSON)},
+				},
+			}, nil
+		}
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return mcpToolErrorResult("runtime", "Failed to encode media response", nil), nil
+	}
+	return &MCPToolResult{
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
+	}, nil
+}
+
+func (s *Server) mcpToolChartInspect(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": "chart.inspect", "params": params})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the chart inspection request"), nil
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		return mcpToolErrorResult("runtime", "The editor returned an invalid chart inspection", nil), nil
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return mcpToolErrorResult("runtime", "Failed to encode chart inspection", nil), nil
+	}
+	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: string(encoded)}}}, nil
+}
+
+func (s *Server) mcpToolExtensionScripts(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	action, _ := params["action"].(string)
+	request := map[string]any{}
+	var method string
+	switch action {
+	case "list":
+		method = "scripts.extensions"
+	case "preview":
+		key, _ := params["key"].(string)
+		if strings.TrimSpace(key) == "" {
+			return mcpToolErrorResult("invalid_request", "An Extension script key is required", nil), nil
+		}
+		method = "scripts.previewExtension"
+		request["key"] = key
+		if values, ok := params["values"]; ok && values != nil {
+			if _, ok := values.(map[string]any); !ok {
+				return mcpToolErrorResult("invalid_request", "values must be an object", nil), nil
+			}
+			request["values"] = values
+		}
+	default:
+		return mcpToolErrorResult("invalid_request", "action must be list or preview", nil), nil
+	}
+	response, err := s.forward(ctx, instanceID, map[string]any{"method": method, "params": request})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return mcpForwardErrorResult(err), nil
+	}
+	if ok, _ := response["ok"].(bool); !ok {
+		return mcpBridgeFailureResult(response, "The editor rejected the Extension script request"), nil
+	}
+	value, _ := response["value"].(map[string]any)
+	if value == nil {
+		return mcpToolErrorResult("runtime", "The editor returned an invalid Extension script response", nil), nil
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return mcpToolErrorResult("runtime", "Failed to encode Extension script response", nil), nil
+	}
+	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: string(encoded)}}}, nil
 }
 
 func mcpToolErrorResult(code, message string, details any) *MCPToolResult {
@@ -1120,6 +1366,24 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 						"description": "Table of contents of Code Cell guide sections.",
 						"mimeType":    "application/json",
 					},
+					{
+						"uri":         "redux://schema/chart",
+						"name":        "chart-schema",
+						"description": "Machine-readable RPE chart schema, examples, and authoring notes.",
+						"mimeType":    "application/json",
+					},
+					{
+						"uri":         "redux://schema/transaction",
+						"name":        "transaction-schema",
+						"description": "Machine-readable chart transaction schema and operation families.",
+						"mimeType":    "application/json",
+					},
+					{
+						"uri":         "redux://schema/script",
+						"name":        "script-schema",
+						"description": "Machine-readable declarative Workbench script schema.",
+						"mimeType":    "application/json",
+					},
 				},
 			},
 		}, ""
@@ -1284,6 +1548,40 @@ func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMe
 				"uri":      uri,
 				"mimeType": "text/markdown",
 				"text":     section.Content,
+			}},
+		}, nil
+
+	case strings.HasPrefix(uri, "redux://schema/"):
+		kind := strings.TrimPrefix(uri, "redux://schema/")
+		if kind != "chart" && kind != "transaction" && kind != "script" {
+			return nil, &jsonRPCError{
+				Code:    jsonRPCResourceNotFound,
+				Message: fmt.Sprintf("Unknown schema kind %q", kind),
+			}
+		}
+		response, err := s.forward(ctx, "", map[string]any{
+			"method": "chart.schema",
+			"params": map[string]any{"kind": kind},
+		})
+		if err != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		if ok, _ := response["ok"].(bool); !ok {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: "The editor rejected the chart schema request"}
+		}
+		value, _ := response["value"].(map[string]any)
+		if value == nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: "The editor returned an invalid chart schema"}
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
+		}
+		return map[string]any{
+			"contents": []map[string]any{{
+				"uri":      uri,
+				"mimeType": "application/json",
+				"text":     string(encoded),
 			}},
 		}, nil
 

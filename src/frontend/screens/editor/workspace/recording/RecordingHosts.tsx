@@ -1,14 +1,32 @@
 /** Application-owned offscreen hosts keep recordings alive across workspace changes. */
-import { useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
 import { t } from "../../../../../i18n/index.ts";
 import { recordingError } from "./recordingErrors.ts";
-import { startLongTask } from "../../../../../core/state/longTasks.ts";
+import { cancelLongTask, startLongTask } from "../../../../../core/state/longTasks.ts";
+import { tempDir, join } from "@tauri-apps/api/path";
+import {
+  connectMediaRecordingHost,
+  DEFAULT_MEDIA_RECORDING,
+  type MediaRecordingRequest,
+} from "../../../../../core/media/mediaRecording.ts";
+import {
+  RECORDING_FORMATS,
+  recordingFormatSpec,
+  type RecordingFormat,
+} from "../../../../../core/platform/desktop/recording.ts";
+import { useEditorRuntime } from "../runtime/composition/EditorRuntime.tsx";
 import { canvasPixelRatio } from "../../canvas/canvas2d.ts";
 import {
+  captureRecording,
   runRecording,
   type RecordingJobOptions,
   type RecordingStage,
-  type captureRecording,
 } from "./recordingJob.ts";
 import type { OffscreenPreviewSurface as RecordingSurface } from "../preview/frame/offscreenPreview.ts";
 
@@ -33,14 +51,41 @@ const stages: Record<RecordingStage, string> = {
   encoding: "editor.recording.encoding",
 };
 
+const RECORDING_MIME: Record<RecordingFormat, string> = {
+  mp4: "video/mp4",
+  mkv: "video/x-matroska",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  gif: "image/gif",
+  apng: "image/apng",
+  webp: "image/webp",
+  mp3: "audio/mpeg",
+  flac: "audio/flac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+};
+
 /** Queue a prepared immutable snapshot and retain its host through cleanup. */
-export function startRecordingTask(snapshot: Snapshot, options: RecordingJobOptions): void {
+export function startRecordingTask(
+  snapshot: Snapshot,
+  options: RecordingJobOptions,
+  onSettled?: (error: unknown | null) => void,
+  externalSignal?: AbortSignal,
+): void {
   const id = crypto.randomUUID();
+  let settled = false;
+  const settle = (error: unknown | null) => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    onSettled?.(error);
+  };
   let ready!: (surface: RecordingSurface) => void;
   const surface = new Promise<RecordingSurface>((resolve) => {
     ready = resolve;
   });
-  startLongTask({
+  const taskId = startLongTask({
     label: "editor.recording.title",
     detail: options.path,
     stage: stages.preparing,
@@ -55,14 +100,25 @@ export function startRecordingTask(snapshot: Snapshot, options: RecordingJobOpti
           (stage, progress) => report(stages[stage], progress),
           (path) => setDetail(t("editor.recording.partialPath", { path })),
         );
+        settle(null);
       } catch (reason) {
-        throw new Error(recordingError(reason), { cause: reason });
+        const error = new Error(recordingError(reason), { cause: reason });
+        settle(error);
+        throw error;
       } finally {
         setDetail(options.path);
         publish(entries.filter((entry) => entry.id !== id));
       }
     },
   });
+  const cancel = () => cancelLongTask(taskId);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      cancel();
+    } else {
+      externalSignal.addEventListener("abort", cancel, { once: true });
+    }
+  }
   publish([...entries, { id, width: options.width, height: options.height, ready }]);
 }
 
@@ -127,6 +183,80 @@ function Host({ entry }: { entry: Entry }) {
 /** Hosts are mounted once at the application frame, outside mode-specific workspaces. */
 export function RecordingHosts() {
   const active = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const runtime = useEditorRuntime();
+  useEffect(() => {
+    if (!runtime) {
+      return;
+    }
+    return connectMediaRecordingHost({
+      async record(request: MediaRecordingRequest, signal: AbortSignal) {
+        const format = request.format ?? "mp4";
+        if (!RECORDING_FORMATS.some((entry) => entry.id === format)) {
+          throw new Error("recording_invalid_options");
+        }
+        const spec = recordingFormatSpec(format);
+        const width = request.width ?? DEFAULT_MEDIA_RECORDING.width;
+        const height = request.height ?? DEFAULT_MEDIA_RECORDING.height;
+        const fps = request.fps ?? DEFAULT_MEDIA_RECORDING.fps;
+        const speed = request.speed ?? DEFAULT_MEDIA_RECORDING.speed;
+        const videoBitrate = request.videoBitrate ?? DEFAULT_MEDIA_RECORDING.videoBitrate;
+        const videoRateControl =
+          request.videoRateControl ?? DEFAULT_MEDIA_RECORDING.videoRateControl;
+        const musicVolume = request.musicVolume ?? DEFAULT_MEDIA_RECORDING.musicVolume;
+        const effectsVolume = request.effectsVolume ?? DEFAULT_MEDIA_RECORDING.effectsVolume;
+        const options = {
+          format,
+          width,
+          height,
+          fps,
+          speed,
+          videoBitrate,
+          videoRateControl,
+          musicVolume,
+          effectsVolume,
+          start: request.start,
+          end: request.end,
+        };
+        const snapshot = captureRecording(runtime, options, signal);
+        let path: string;
+        try {
+          path = await join(
+            await tempDir(),
+            `redux-media-${crypto.randomUUID()}.${spec.extension}`,
+          );
+        } catch {
+          throw new Error("recording_unavailable");
+        }
+        await new Promise<void>((resolve, reject) => {
+          startRecordingTask(
+            snapshot,
+            { ...options, path },
+            (error) => {
+              if (error) {
+                reject(error);
+              } else {
+                resolve();
+              }
+            },
+            signal,
+          );
+        });
+        return {
+          filePath: path,
+          mimeType: RECORDING_MIME[format],
+          metadata: {
+            format,
+            start: request.start,
+            end: request.end,
+            width,
+            height,
+            fps,
+            speed,
+          },
+        };
+      },
+    });
+  }, [runtime]);
   return (
     <>
       {active.map((entry) => (

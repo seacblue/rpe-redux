@@ -168,6 +168,14 @@ export class ChartIssueWorkerClient {
       header,
       lineCount: lines.length,
       options: chartIssueWorkerOptions(input.options),
+      ...(input.resourceContext
+        ? {
+            resourceContext: {
+              chartName: input.resourceContext.chartName,
+              assets: [...input.resourceContext.assets].map(([name, bytes]) => ({ name, bytes })),
+            },
+          }
+        : {}),
     });
     if (!changed) {
       for (let index = 0; index < lines.length; index += 1) {
