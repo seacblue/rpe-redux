@@ -45,7 +45,6 @@ export class EditorPlayback {
   audio: PlaybackAudio;
   sounds: PlaybackSounds;
   onSeek: (reason: PlaybackSeekReason) => void;
-  onStateChange: () => void;
   request: number;
   pending: boolean;
   private starting: Promise<void> | null;
@@ -55,12 +54,10 @@ export class EditorPlayback {
     audio: PlaybackAudio,
     sounds: PlaybackSounds,
     onSeek: (reason: PlaybackSeekReason) => void,
-    onStateChange: () => void = () => {},
   ) {
     this.audio = audio;
     this.sounds = sounds;
     this.onSeek = onSeek;
-    this.onStateChange = onStateChange;
     this.request = 0;
     this.pending = false;
     this.starting = null;
@@ -68,7 +65,7 @@ export class EditorPlayback {
   /**
    * Stop audio and hitsounds and invalidate any pending start.
    *
-   * The pause reports the held drawn position as well as a state change. The
+   * The pause reports the held drawn position. The
    * transport freezes `position` at the authoritative audio time, while the
    * timeline's viewport origin was last published from the drawn time of the frame
    * before, which leads the audible position by the picture lead. Nothing
@@ -82,7 +79,6 @@ export class EditorPlayback {
     this.pending = false;
     this.audio.pause();
     this.sounds.stop();
-    this.onStateChange();
     this.onSeek("pause");
   }
   /** Seeks the transport, stopping hitsounds and notifying the seek listener. */
@@ -94,7 +90,6 @@ export class EditorPlayback {
       this.pending = false;
       this.audio.pause();
       this.sounds.stop();
-      this.onStateChange();
     }
     this.audio.seek(seconds);
     this.sounds.stop();
@@ -142,7 +137,6 @@ export class EditorPlayback {
         if (this.request === request) {
           this.pending = false;
           this.starting = null;
-          this.onStateChange();
         }
       }
     })();

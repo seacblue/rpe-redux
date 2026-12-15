@@ -120,8 +120,6 @@ export function createPlaybackRuntime(options: {
   tempo(): TempoMap;
   /** How far ahead of the audible position the picture is drawn. */
   visualLeadSeconds(): number;
-  /** Notify the shell when playback leaves its pending/playing state. */
-  onPlaybackStateChange?: () => void;
 }): PlaybackRuntime {
   const { audio, hitSounds, realtimePreview } = options.preview;
   const chartSeconds = () => audio.time - options.offsetSeconds();
@@ -172,7 +170,7 @@ export function createPlaybackRuntime(options: {
     options.timeline.changed();
     options.invalidate();
   };
-  const playback = new EditorPlayback(audio, hitSounds, publishSeek, options.onPlaybackStateChange);
+  const playback = new EditorPlayback(audio, hitSounds, publishSeek);
   const playbackMetrics = new PlaybackMetrics();
   let wheelSeek: WheelSeekState | null = null;
 
