@@ -112,6 +112,7 @@ import type { LoadTask } from "../../../../../../core/global/document/loading.ts
 import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
 import { createEditorFrameRuntime } from "../frame/frameRuntime.ts";
 import { createEditorSessionRenderer } from "../bridge/sessionRenderer.ts";
+import { sessionPublicationKey } from "../bridge/sessionPublicationKey.ts";
 import { serializeChartOffThread } from "../../document/save/chartSerializeOffThread.ts";
 import {
   bindCurrentDocumentAssets,
@@ -273,38 +274,34 @@ export function createEditorAssembly(
    */
   const runtimeRef: { current: EditorRuntime | null } = { current: null };
   let sessionRenderMode: "document" | "selection" | null = null;
-  let sessionRenderDeferred = false;
   /**
-   * Authoring layout the last full publication put on screen.
+   * Authoring context the last full publication put on screen.
    *
-   * Multi-line toggles and line switches change the editor's field layout, not
-   * just panel contents, so they must not wait for a running transport to pause.
+   * A selection publication that also changes this context still needs a full
+   * publication to refresh the panels that selection alone does not repaint.
    */
-  let publishedLayoutKey = "";
-  /** The session state that changes the authoring layout itself. */
-  function sessionLayoutKey(): string {
-    const current = session.current;
-    return `${current.multiLineActive}:${current.multiLineMode}:${current.multiLineMerge}:${current.lineIndex}`;
-  }
+  let publishedPublicationKey = "";
   /** Repaints the session-derived readouts and panel contents synchronously. */
   function renderSession() {
     const timing = sessionRendererRef.current?.render();
     if (timing) {
-      publishedLayoutKey = sessionLayoutKey();
+      publishedPublicationKey = sessionPublicationKey(session.current);
     }
     // Republishing here covers the effects that settle outside a history entry
     // — a save marking its baseline, or an asset commit.
     publishDirty();
   }
   let sessionRenderFrame: TimerHandle | null = null;
-  let deferSessionRenderDuringPlayback = () => false;
-  /** Paint the latest session mode after a deferred playback publication is released. */
+  /** Paint the latest coalesced session mode on the next animation frame. */
   function runSessionRender(): void {
     let mode = sessionRenderMode;
     sessionRenderMode = null;
-    // A layout change that coalesced into a selection publication still has to
-    // republish the field layout, or the editor keeps the previous arrangement.
-    if (mode === "selection" && sessionLayoutKey() !== publishedLayoutKey) {
+    // A context change that coalesced into a selection publication still has to
+    // republish the visible editor state, or it keeps the previous context.
+    if (
+      mode === "selection" &&
+      sessionPublicationKey(session.current) !== publishedPublicationKey
+    ) {
       mode = "document";
     }
     const timing =
@@ -312,11 +309,9 @@ export function createEditorAssembly(
         ? sessionRendererRef.current?.renderSelection()
         : sessionRendererRef.current?.render();
     if (mode !== "selection" && timing) {
-      publishedLayoutKey = sessionLayoutKey();
+      publishedPublicationKey = sessionPublicationKey(session.current);
     }
-    // Publish the dirty/read-only chrome state with the same coalesced session
-    // update. During playback this function is deferred, so the Shell does not
-    // perform a global React commit in the middle of a frame.
+    // Publish the dirty/read-only chrome state with the same coalesced update.
     publishDirty();
     const probe = (
       globalThis as typeof globalThis & {
@@ -334,32 +329,12 @@ export function createEditorAssembly(
       probe?.(timing);
     }
   }
-  /** Schedule panel publication away from a playback frame when idle time exists. */
-  function scheduleSessionCallback(callback: () => void, force = false): void {
-    if (!force && deferSessionRenderDuringPlayback()) {
-      // Canvas invalidation remains immediate, but inspector/readout React work
-      // waits for the transport to pause. One latest render is enough because
-      // every session publication is coalesced through sessionRenderMode.
-      sessionRenderDeferred = true;
-      return;
-    }
-    sessionRenderDeferred = false;
+  /** Coalesce the latest session publication into one animation frame. */
+  function scheduleSessionCallback(): void {
     sessionRenderFrame = requestAnimationFrame(() => {
       sessionRenderFrame = null;
-      callback();
+      runSessionRender();
     });
-  }
-  /** Release a coalesced React publication after playback is no longer active. */
-  function flushDeferredSessionRender(): void {
-    if (
-      !sessionRenderDeferred ||
-      sessionRenderFrame !== null ||
-      sessionRenderMode === null ||
-      deferSessionRenderDuringPlayback()
-    ) {
-      return;
-    }
-    scheduleSessionCallback(runSessionRender);
   }
   /**
    * Coalesces session repaints into one frame and schedules a draw.
@@ -374,11 +349,7 @@ export function createEditorAssembly(
     if (sessionRenderFrame !== null) {
       return;
     }
-    // A layout change (J/K, a line switch, a new multi-line selection) is a
-    // user-visible rearrangement. Deferring it until playback pauses leaves the
-    // timeline and Inspector on the previous layout, so paint it next frame even
-    // while the transport runs; ordinary panel/readout publications stay deferred.
-    scheduleSessionCallback(runSessionRender, sessionLayoutKey() !== publishedLayoutKey);
+    scheduleSessionCallback();
   }
   /** Coalesces selection-only repaints without rerunning document preparation. */
   function scheduleSelectionRender(): void {
@@ -389,14 +360,13 @@ export function createEditorAssembly(
     if (sessionRenderFrame !== null) {
       return;
     }
-    scheduleSessionCallback(runSessionRender);
+    scheduleSessionCallback();
   }
   scope.add(() => {
     if (sessionRenderFrame !== null) {
       cancelAnimationFrame(sessionRenderFrame as number);
       sessionRenderFrame = null;
     }
-    sessionRenderDeferred = false;
   });
   /** Opens the named inspector pane, or closes the active one for an empty name. */
   function activatePane(name: string) {
@@ -624,7 +594,6 @@ export function createEditorAssembly(
     offsetSeconds,
     tempo: tempo.get,
     visualLeadSeconds: visualLead,
-    onPlaybackStateChange: flushDeferredSessionRender,
   });
   const {
     chartSeconds,
@@ -636,7 +605,6 @@ export function createEditorAssembly(
     seekBeat,
     togglePlayback,
   } = playbackRuntime;
-  deferSessionRenderDuringPlayback = () => playback.audio.playing || playback.pending;
   scope.add(playbackRuntime.dispose);
   // Aligning the offset to a timeline line captures one press on a grid line.
   // The picked line's chart time becomes the time the unchanged audio clock
