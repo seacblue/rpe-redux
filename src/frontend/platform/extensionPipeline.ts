@@ -7,6 +7,7 @@
  * The backend awaits the same promise before it loads packaged Extensions.
  */
 import { isDesktop } from "../../core/platform/environment.ts";
+import { showToast } from "../../design/patterns/ToastHost.tsx";
 
 let pipeline: Promise<void> | null = null;
 
@@ -26,10 +27,12 @@ async function install(): Promise<void> {
     scriptUi,
     extensionUi,
     codeCellBridge,
+    aiRoomGuard,
     shortcutBridge,
     sandbox,
     extensionRuntimeModule,
     codeCellModule,
+    presenceModule,
     guideModule,
     guideText,
   ] = await Promise.all([
@@ -40,10 +43,12 @@ async function install(): Promise<void> {
     import("./ScriptUiHost.tsx"),
     import("./extensionUiHost.ts"),
     import("./codeCellBridge.ts"),
+    import("./aiRoomGuard.ts"),
     import("./extensionShortcutBridge.ts"),
     import("./extensionSandbox.tsx"),
     import("../../core/extensions/extensionRuntime.ts"),
     import("../../core/codecell/runtime.ts"),
+    import("../../core/edit/codecell/presence.ts"),
     import("../../core/edit/codecell/guide.ts"),
     import("../../../sdk/llm-guide.md?raw"),
   ]);
@@ -56,8 +61,10 @@ async function install(): Promise<void> {
   scriptUi.installScriptUiHost();
   extensionUi.installExtensionUiHost();
   codeCellBridge.installCodeCellBridge();
+  aiRoomGuard.installAiRoomGuard({ toast: (message, level) => showToast(message, level) });
   extensionRuntimeModule.extensionRuntime.setSandboxFactory(sandbox.createExtensionSandbox);
   codeCellModule.codeCellRuntime.setSandboxFactory(sandbox.createExtensionSandbox);
+  presenceModule.installAiPresenceRuntimeRecorder();
   guideModule.connectCodeCellGuide(guideText.default);
   shortcutBridge.installExtensionRecovery();
 

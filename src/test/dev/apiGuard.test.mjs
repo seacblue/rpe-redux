@@ -26,36 +26,32 @@ async function withDetectorAsync(run) {
   }
 }
 
-test("a deprecated chart helper reports the generated guidance", () => {
+test("the deprecated recipe handle reports the generated guidance", () => {
   const guarded = guardDevFacade({
-    chart: {
-      notes() {
-        return { ok: true, value: [] };
-      },
+    recipe() {
+      return { ok: true, value: [] };
     },
   });
   withDetector(() => {
-    assert.deepEqual(guarded.chart.notes(), { ok: true, value: [] });
+    assert.deepEqual(guarded.recipe(), { ok: true, value: [] });
     const [finding] = getDevFindings();
     assert.equal(finding.kind, "deprecated");
-    assert.equal(finding.source, "chart.notes");
-    assert.match(finding.message, /readAll/u);
+    assert.equal(finding.source, "recipe");
+    assert.match(finding.message, /transaction\.preview/u);
   });
 });
 
 test("repeated reads of the same handle stay guarded", () => {
   const guarded = guardDevFacade({
-    chart: {
-      notes() {
-        return { ok: true, value: [] };
-      },
+    recipe() {
+      return { ok: true, value: [] };
     },
   });
   withDetector(() => {
-    guarded.chart.notes();
-    guarded.chart.notes();
+    guarded.recipe();
+    guarded.recipe();
     const [finding] = getDevFindings();
-    assert.equal(finding.source, "chart.notes");
+    assert.equal(finding.source, "recipe");
     assert.equal(finding.count, 2);
   });
 });

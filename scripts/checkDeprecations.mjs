@@ -236,9 +236,10 @@ function quoteString(value) {
 /** Render the generated runtime registry. */
 export function renderGenerated(deprecations) {
   const paths = [...deprecations.keys()].sort();
-  const lines = paths.map(
-    (path) => `  ${JSON.stringify(path)}: ${quoteString(deprecations.get(path))},`,
-  );
+  const lines = paths.map((path) => {
+    const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(path) ? path : JSON.stringify(path);
+    return `  ${key}: ${quoteString(deprecations.get(path))},`;
+  });
   return `${GENERATED_HEADER}export const DEPRECATED_API: Readonly<Record<string, string>> = Object.freeze(${
     lines.length === 0 ? "{}" : `{\n${lines.join("\n")}\n}`
   });\n`;

@@ -152,7 +152,14 @@ export const chart = Object.freeze({
   snapshot(): ApiResult<ChartReadSnapshot | null> {
     return withChart((api) => api.snapshot());
   },
-  /** The chart metadata block, or null when none is open. */
+  /**
+   * The chart metadata block, or null when none is open.
+   *
+   * Stable convenience helper, implemented from the same captured document as
+   * `read("metadata")` and returning the same detached metadata shape. It is
+   * not deprecated and will not be removed; use the paged reader only when a
+   * caller needs explicit paging or bridge-size control.
+   */
   metadata(): ApiResult<ChartReadMeta | null> {
     return withChart((api) => api.metadata());
   },
@@ -160,7 +167,13 @@ export const chart = Object.freeze({
   resources(): ApiResult<readonly ChartResourceReference[]> {
     return withChart((api) => api.resources());
   },
-  /** Every judge line in chart order. */
+  /**
+   * Every judge line in chart order.
+   *
+   * Stable convenience helper: it maps the same captured judge-line source as
+   * `read("lines")` into the same detached line shape in one call. It is not
+   * deprecated and will not be removed.
+   */
   lines(): ApiResult<readonly ChartReadLine[]> {
     return withChart((api) => api.lines());
   },
@@ -183,10 +196,11 @@ export const chart = Object.freeze({
   /**
    * Every note with its owning line and index.
    *
-   * This materializes the whole collection in one call. Use `read("notes")`
-   * when the chart may be large or the result crosses the Extension bridge.
-   *
-   * @deprecated Use `readAll("notes")`; this helper remains for compatibility.
+   * Stable convenience helper, implemented on the same paged reader as
+   * `read("notes")`/`readAll("notes")`: it requests the full range in one call
+   * and materializes every page into one detached array. It is not deprecated
+   * and will not be removed. Prefer `read("notes")` only when a caller needs
+   * explicit paging or must respect a bridge-size limit.
    */
   notes(): ApiResult<readonly ChartNoteReadRef[]> {
     return withChart((api) => api.notes());
@@ -198,10 +212,11 @@ export const chart = Object.freeze({
   /**
    * Every event with its line, track, layer, and index.
    *
-   * This materializes the whole collection in one call. Use `read("events")`
-   * when the chart may be large or the result crosses the Extension bridge.
-   *
-   * @deprecated Use `readAll("events")`; this helper remains for compatibility.
+   * Stable convenience helper, implemented on the same paged reader as
+   * `read("events")`/`readAll("events")`: it requests the full range in one call
+   * and materializes every page into one detached array. It is not deprecated
+   * and will not be removed. Prefer `read("events")` only when a caller needs
+   * explicit paging or must respect a bridge-size limit.
    */
   events(): ApiResult<readonly ChartEventReadRef[]> {
     return withChart((api) => api.events());

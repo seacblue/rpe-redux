@@ -305,7 +305,11 @@ function cancelRecipe(owner: string, planId: string): ApiResult<boolean> {
   return { ok: true, value: cancelRecipePlan(owner, planId) };
 }
 
-/** Detached recipe planning exposed to packages. */
+/**
+ * Detached recipe planning exposed to packages.
+ *
+ * @deprecated Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId)
+ */
 export interface RecipeHandle {
   availability(): ApiAvailability;
   plan(request: RecipePlanRequest): ApiResult<RecipePlanSummary>;
@@ -338,5 +342,9 @@ export function createRecipeHandle(
   });
 }
 
-/** Host/Code Cell recipe handle. Package handles are created by the capability gate. */
+/**
+ * Host/Code Cell recipe handle. Package handles are created by the capability gate.
+ *
+ * @deprecated Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId)
+ */
 export const recipe = createRecipeHandle("host");

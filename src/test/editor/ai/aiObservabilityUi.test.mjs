@@ -41,6 +41,8 @@ const { CODE_CELL_HISTORY_ORIGIN } = await import("../../../core/codecell/contra
 const { codeCellRuntime } = await import("../../../core/codecell/runtime.ts");
 const { emitCodeCellRuntimeEvent } = await import("../../../core/codecell/runtimeEvents.ts");
 const { codeCellActivity } = await import("../../../core/edit/codecell/activity.ts");
+const { collaborationRoom, EMPTY_COLLABORATION_STATE } =
+  await import("../../../core/collaboration/ui.ts");
 const { connectSelectionApi } = await import("../../../core/edit/selection/api.ts");
 const { EditorSession } = await import("../../../core/edit/session/session.ts");
 const { createChart } = await import("../../../core/global/chart/chart.ts");
@@ -293,6 +295,8 @@ test("AiActivityPanel renders live banner, readable diffs, issues, assets, and n
         const markup = renderToStaticMarkup(createElement(AiActivityPanel));
         assert.match(markup, /data-ai-running="true"/);
         assert.match(markup, /data-action="ai-stop"/);
+        assert.ok(markup.includes(t("editorPanels.aiActivity.method.cellRun")));
+        assert.ok(markup.includes('data-method-code="cell.run"'));
         assert.match(markup, /data-ai-activity-logs/);
         assert.match(markup, /placed chorus notes/);
         assert.match(markup, /data-ai-activity-diff/);
@@ -412,6 +416,31 @@ test("rollbackAiTransaction rolls back a single AI edit and surfaces conflict to
     });
   } finally {
     disconnect();
+  }
+});
+
+test("AiActivityPanel exposes AI cursor controls and a room notice", () => {
+  withSettings({ [CODE_EXECUTION_KEY]: true }, () => {
+    const markup = renderToStaticMarkup(createElement(AiActivityPanel));
+    assert.match(markup, /data-ai-cursor-controls/);
+    assert.match(markup, /data-action="ai-cursor-toggle"/);
+    assert.match(markup, /data-action="ai-cursor-locate"/);
+    assert.ok(markup.includes(t("editorPanels.aiActivity.cursorHide")));
+  });
+  try {
+    collaborationRoom.set({
+      ...EMPTY_COLLABORATION_STATE,
+      status: "connected",
+      roomId: "ROOM-1",
+    });
+    withSettings({ [CODE_EXECUTION_KEY]: true }, () => {
+      const markup = renderToStaticMarkup(createElement(AiActivityPanel));
+      assert.match(markup, /data-ai-room-blocked/);
+      assert.match(markup, new RegExp(t("editorPanels.aiActivity.roomBlockedHint").slice(0, 6)));
+      assert.doesNotMatch(markup, /data-ai-cursor-controls/);
+    });
+  } finally {
+    collaborationRoom.set(EMPTY_COLLABORATION_STATE);
   }
 });
 

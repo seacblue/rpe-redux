@@ -17,6 +17,7 @@ import type { TransactionDiffSummary, TransactionIssue } from "../edit/transacti
 import { resolveValue } from "../extensions/compiler/transactionPlan.ts";
 import { ExtensionCapabilityError } from "../extensions/capabilities.ts";
 import { isRecord } from "../utils/guards.ts";
+import { recordAiPresenceFrame, recordAiPresencePreview } from "../edit/codecell/presence.ts";
 import type { CodeCellRevisions } from "./contract.ts";
 import type { CodeCellAssetChange, CodeCellTransactionRecord } from "./runtimeEvents.ts";
 
@@ -159,6 +160,13 @@ export function createRestrictedRecipeView(deps: RestrictedRecipeDeps): ReduxApi
           issues: result.value.issues,
         });
       }
+      if (result.ok && result.value.diff) {
+        recordAiPresencePreview(result.value.diff, {
+          ...(label ? { label } : {}),
+          status: result.value.status,
+          affectedObjectIds: result.value.affectedObjectIds,
+        });
+      }
       return result;
     },
     async previewFrame(
@@ -186,6 +194,7 @@ export function createRestrictedRecipeView(deps: RestrictedRecipeDeps): ReduxApi
           },
         };
       }
+      recordAiPresenceFrame(request);
       return base.previewFrame(planId, request);
     },
     apply(planId: string): ApiResult<RecipeApplyResult> {

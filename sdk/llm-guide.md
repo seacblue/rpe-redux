@@ -44,6 +44,27 @@ HTTP status `200` means the cell finished; inspect `ok` inside the result. `400`
 
 `expected` may pin `chartFingerprint`, `diskSnapshot`, or `generation`; a mismatch returns `stale_read`. The same start snapshot is checked again before every `transaction.preview` and `transaction.apply`: if the user edits the chart, switches documents, or the disk snapshot changes during the run, the write returns `rejected` with issue `stale_read` and is not committed. The request may also set `timeoutMs` within the limit below.
 
+## Workbench scripts and MCP
+
+The local service also exposes MCP (Streamable HTTP at `{aiBase}/mcp`, protocol `2025-03-26`, plus `redux-service --mcp-stdio`). Alongside `codecell_run` and `preview_frame*`, the MCP tool list includes the Workbench script tools:
+
+- `workbench_scripts_list` and `workbench_script_get` read declarative scripts from SQLite, even when no editor window is connected.
+- `workbench_script_compile` compiles steps or a program through a connected editor and returns diagnostics plus the required capabilities.
+- `workbench_script_preview` runs a detached, side-effect-free preview and returns a structured chart diff; it can optionally capture a frame.
+- `workbench_script_save` requests editor authorization (`allowScriptWrite`) before persisting a script and broadcasts a change event to open workbench views.
+
+MCP does not bypass the editor: compile, preview, and save follow the same compiler, policy, revision, collaboration-lock, and read-only checks as the Workbench. Inspect `ok` and the nested result before treating a preview or save as applied.
+
+The legacy `redux.recipe` handle is deprecated and will be removed in the next major. Use `transaction.preview(request)` + `preview.frame({ previewId })` + `transaction.apply(previewId)` for an ad-hoc detached plan.
+
+## AI collaborator presence
+
+Each AI run also publishes an ephemeral collaborator presence: its phase, last preview/edit action, affected object IDs, and inspected beat. Requesting a frame at a beat with `redux.preview.frame` / `preview.frameData` moves only the AI's own probe cursor; the presence expires about five seconds after the last activity. The human sees it as an AI-labelled overlay and a faint working-set highlight. It never changes the human selection, transport playhead, document history, or chart fingerprint — those writes remain withheld.
+
+### Collaboration rooms
+
+A collaboration room is a human-only surface. While a room is open, every Code Cell run (`cell.run`, both profiles), every Workbench compile/preview/save request, and every offscreen frame capture (`cell.frame`, `cell.frameData`, and the MCP `preview_frame` / `preview_frame_data` tools) is refused immediately with `error.code: "disabled"` and the message "AI-assisted editing is disabled while a collaboration room is open". The AI is never added as a room member, no AI presence is published, and any leftover AI cursor is cleared when the room opens. The host raises one warning on the first refused attempt; later attempts stay quiet until the room closes. Read-only metadata (`codecell_guide`, `workbench_scripts_list`, `workbench_script_get`) remains available. Leave the room to resume AI editing.
+
 ## What a cell is
 
 ```js
@@ -57,9 +78,9 @@ return { summary: state.name || "untitled" };
 - `input` is the request's `args` value (normally an object or array), or `undefined` when omitted. The HTTP adapter accepts `null` and objects; primitives are rejected with `invalid_request`.
 - `console.log/info/warn/error` is captured and returned in `logs` (bounded); `console.debug` is captured at level `log`. `atMs` is milliseconds since the cell started.
 - `return` a JSON-safe value. `BigInt` becomes a string with an `n` suffix (`1n` becomes `"1n"`); `Uint8Array` becomes a number array; functions and symbols are omitted.
-- The request `profile` is `"write"` by default or `"read"`; any other value is rejected before the sandbox starts. `read` can only read the document, chart, and selection; it cannot reach transactions, library, playback, or any write handle.
+- The request `profile` is `"write"` by default or `"read"`; any other value is rejected before the sandbox starts. `read` can only read the document, chart, selection, hit-test, preview, and playback clock; it cannot reach transactions, library, or any write handle.
 - `await redux.capabilities()` returns the exact capability list for the run. The same list is in `result.capabilities`. Use it instead of probing write methods to discover permissions.
-- The default `write` profile can apply atomic chart transactions and add or remove project assets. It cannot save, open, close, create, or delete documents, use the network, access the host DOM, start nested workers, or read the host window.
+- The default `write` profile can apply atomic chart transactions. Adding or removing project assets also requires the separate asset-mutation switch; without it, the run has `library.read` only. Neither profile can save, open, close, create, or delete documents, use the network, access the host DOM, start nested workers, or read the host window.
 - Do not use `import`, `require`, `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, `document`, `window`, `localStorage`, `setTimeout`, or `setInterval`; they are outside the cell profile or blocked by the sandbox policy.
 
 ## Execution model and timeout
@@ -106,9 +127,11 @@ A successful HTTP run returns the cell result:
     "document.read",
     "chart.read",
     "selection.read",
+    "hitTest.read",
+    "preview.read",
+    "playback.read",
     "chart.write",
-    "library.read",
-    "assets.write"
+    "library.read"
   ],
   "truncated": false
 }
@@ -134,7 +157,14 @@ A failed cell has this shape:
   "durationMs": 3,
   "startRevisions": { "chartFingerprint": "…", "diskSnapshot": null, "generation": 1 },
   "endRevisions": { "chartFingerprint": "…", "diskSnapshot": null, "generation": 1 },
-  "capabilities": ["document.read", "chart.read", "selection.read"],
+  "capabilities": [
+    "document.read",
+    "chart.read",
+    "selection.read",
+    "hitTest.read",
+    "preview.read",
+    "playback.read"
+  ],
   "truncated": false
 }
 ```
@@ -241,30 +271,34 @@ interface CodeCellResult {
 
 `redux.version` is always available as a synchronous string. `await redux.capabilities()` returns the exact grant list for the run. It works on every profile, does not read or change the chart, and returns the same array as `result.capabilities`. Do not discover permissions by calling write methods and catching errors.
 
-| profile | exact capabilities |
+| profile | default capabilities |
 | --- | --- |
-| `read` | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read` |
-| `write` (default) | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `chart.write`, `library.read`, `assets.write` |
+| `read` | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `playback.read` |
+| `write` (default) | `document.read`, `chart.read`, `selection.read`, `hitTest.read`, `preview.read`, `playback.read`, `chart.write`, `library.read` |
+
+`assets.write` is not part of either default list. It is added to `write` only when the user enables the separate asset-mutation switch. `redux.capabilities()` and `result.capabilities` are authoritative for the run. Whether AI may delete judge lines is a transaction policy switch, not a capability in this table.
 
 `read` can call:
 
 - `redux.document.availability/state`
-- `redux.chart.availability/state/read/snapshot/metadata/resources/lines/line/parentId/notes/note/events/event`
+- `redux.chart.availability/state/range/read/readAll/snapshot/metadata/resources/lines/lineGroups/lineSummaries/line/parentId/notes/note/events/event` and `redux.chart.beats.add/addFraction/subtract`
 - `redux.selection.availability/state/subscribe`
-- `redux.hitTest.availability/queryAt` (temporal queries), plus `pick/geometry` through `preview.read`
-- `redux.preview.availability/snapshot/frame`
+- `redux.hitTest.availability/queryAt/pick/geometry`
+- `redux.preview.availability/snapshot/frame/frameData/subscribe`
+- `redux.playback.availability/state/subscribe/inspect/textures/frames/metrics`
 - `redux.capabilities()`
 
-`read` cannot call or even access `redux.transaction`, `redux.recipe`, `redux.library`, `redux.playback`, `redux.layout`, `redux.settings`, `redux.values`, `redux.toolbar`, `redux.sidebar`, `redux.help`, or any document write method. Those accesses return `capabilityDenied` and never partially write.
+`read` cannot call `redux.transaction`, `redux.recipe.plan/apply`, `redux.library`, `redux.layout`, `redux.settings`, `redux.values`, `redux.toolbar`, `redux.sidebar`, `redux.help`, or any document write method. `playback.read` covers the clock and diagnostics only: `play`, `pause`, `stop`, `replay`, `seek`, `seekBeat`, `setRate`, `renderAt`, `startMeasurement`, `stopMeasurement`, and `resetDiagnostics` require `playback.control` and are withheld. Denied handles still appear as async proxy objects inside the worker; calling a denied method rejects with `capabilityDenied`, while reading a property does not throw by itself. A denied call never partially writes.
 
 `write` adds:
 
-- `redux.transaction.availability/preview/apply/cancel/history`
+- `redux.transaction.availability/preview/apply/cancel/history/undoSelf`
+- `redux.recipe.availability/plan/previewFrame/apply/cancel` (deprecated; prefer `transaction.preview` + `preview.frame({ previewId })`)
 - `redux.library.availability/list/scope/current`
 - `redux.library.current.get/assets/asset/revisions/revisionsAll/revision`
-- `redux.library.current.addAsset/removeAsset` (`assets.write`)
+- `redux.library.current.addAsset/removeAsset` only when `assets.write` is granted by the separate asset-mutation switch
 
-`write` still cannot use `redux.transaction.undo`, `redux.transaction.redo`, document writes, `redux.library.create/createRaw/current.update/current.remove/current.duplicate/current.createRevision/current.removeRevision`, playback, layout, settings, values, toolbar, sidebar, help, or extensions. Use `redux.transaction.apply` for every chart edit.
+`write` still cannot use `redux.transaction.undo`, `redux.transaction.redo`, document writes, `redux.library.create/createRaw/current.update/current.remove/current.duplicate/current.createRevision/current.removeRevision`, playback control, layout, settings, values, toolbar, sidebar, help, or extensions. Use `redux.transaction.apply` for every chart edit; `redux.transaction.undoSelf` may roll back an AI-authored history entry (see Transactions).
 
 The types below describe the full chart and transaction format. They do not grant permission: a field present in a type can still be rejected with `ai.feature.restricted` when its AI switch is off. The rejecting transaction returns `status: "rejected"`, `issues[].code: "ai.feature.restricted"`, and `issues[].path` naming the field.
 
@@ -280,7 +314,7 @@ A capability denial is a normal cell error:
 
 The host raises `ExtensionCapabilityError`, but the cell result usually reports `name: "Error"` because the bridge carries the message and code rather than the host class. A bridged call can also prefix the message with its path, for example `document.save: Extension capability is not granted: document.write (document.save)`. Always test `error.code === "capabilityDenied"`; never match the full message or the name.
 
-The source receives exactly `redux`, `input`, and `console`. There is no `ui`, `timers`, `values`, `settings`, `storage`, `events`, `scripts`, `styles`, `context`, `window`, or `document`. `redux.diagnostics`, `redux.help`, and `redux.extensions` throw `capabilityDenied` on property access in both profiles. `redux.hitTest` is available because both profiles hold `hitTest.read`; its geometric `pick` and `geometry` methods additionally use `preview.read`. `redux.preview` is available because both profiles hold `preview.read`; use it to inspect visible objects or render a frame.
+The source receives exactly `redux`, `input`, and `console`. There is no `ui`, `timers`, `values`, `settings`, `storage`, `events`, `scripts`, `styles`, `context`, `window`, or `document`. `redux.diagnostics`, `redux.help`, and `redux.extensions` are not granted in either profile; they appear as async proxy objects inside the worker and calling a method rejects with `capabilityDenied`. `redux.hitTest` is available because both profiles hold `hitTest.read`; its geometric `pick` and `geometry` methods additionally use `preview.read`. `redux.preview` is available because both profiles hold `preview.read`; use it to inspect visible objects or render a frame. `redux.playback` is available read-only in both profiles; see the playback clock signature below.
 
 ### Exact signatures
 
@@ -311,14 +345,16 @@ interface ApiAvailability {
 }
 
 // Chart reads.
-type ChartReadCollection = "metadata" | "lines" | "notes" | "events";
+type ChartReadCollection = "metadata" | "timing" | "lines" | "notes" | "events";
 type ChartReadItem<C extends ChartReadCollection> = C extends "metadata"
   ? ChartMeta
-  : C extends "lines"
-    ? JudgeLine
-    : C extends "notes"
-      ? ChartNoteReadRef
-      : ChartEventReadRef;
+  : C extends "timing"
+    ? BpmEntry
+    : C extends "lines"
+      ? JudgeLine
+      : C extends "notes"
+        ? ChartNoteReadRef
+        : ChartEventReadRef;
 
 redux.chart.availability(): Promise<ApiAvailability>;
 redux.chart.state(): Promise<ApiResult<{ chartFingerprint: string | null; generation: number }>>;
@@ -469,17 +505,42 @@ redux.transaction.apply(
 ): Promise<ApiResult<ChartTransactionResult>>;
 redux.transaction.cancel(previewId: string): Promise<ApiResult<boolean>>;
 redux.transaction.history(): Promise<ApiResult<TransactionHistoryState>>;
+redux.transaction.undoSelf(
+  options?: TransactionUndoSelfOptions,
+): Promise<ApiResult<TransactionHistoryResult>>;
 
-// Recipe planning (write profile only). A plan is consumed once by apply.
+// Deprecated: retained for compatibility and removed in the next major.
+// Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId).
+// Workbench scripts are reached through the MCP workbench_script_* tools instead.
 redux.recipe.availability(): Promise<ApiAvailability>;
-redux.recipe.plan(request: {
-  steps: readonly ExtensionScriptStep[];
+redux.recipe.plan(request: RecipePlanRequest): Promise<ApiResult<RecipePlanSummary>>;
+redux.recipe.previewFrame(
+  planId: string,
+  request: {
+    seconds?: number;
+    beat?: number | readonly number[];
+    width?: number;
+    height?: number;
+    format?: "png" | "jpeg" | "webp";
+    quality?: number;
+  },
+): Promise<ApiResult<PreviewFrameImage>>;
+redux.recipe.apply(planId: string): Promise<ApiResult<RecipeApplyResult>>;
+redux.recipe.cancel(planId: string): Promise<ApiResult<boolean>>;
+
+interface RecipePlanRequest {
+  request: ChartTransactionRequest;
   params?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
   chartFingerprint?: string | null;
   label?: string;
-}): Promise<ApiResult<RecipePlanSummary>>;
-redux.recipe.apply(planId: string): Promise<ApiResult<RecipeApplyResult>>;
-redux.recipe.cancel(planId: string): Promise<ApiResult<boolean>>;
+}
+
+interface EntityDeltaStats {
+  added: number;
+  updated: number;
+  deleted: number;
+  totalAfter: number;
+}
 
 interface RecipePlanSummary {
   planId: string | null;
@@ -488,12 +549,23 @@ interface RecipePlanSummary {
   changedObjectIds: readonly ChartObjectId[];
   issues: readonly TransactionIssue[];
   counts: { lines: number; notes: number; events: number };
+  diff?: TransactionDiffSummary;
+  delta?: { lines: EntityDeltaStats; notes: EntityDeltaStats; events: EntityDeltaStats };
+  sampleBeats?: readonly Beat[];
 }
 
 interface RecipeApplyResult {
   status: "committed" | "unchanged";
   affectedObjectIds: readonly ChartObjectId[];
+  historyEntryId?: number;
+  diff?: TransactionDiffSummary;
 }
+
+`recipe.plan` resolves parameter placeholders inside `request` against `params` and plans the resulting `ChartTransactionRequest` on a detached chart. A placeholder is a single-key object `{ "expression": "name" }` or `{ "parameter": "name" }` at any leaf; every referenced name must be supplied. Planning never writes the chart or history. `status` is `planned`, `unchanged`, or `rejected`; a rejected plan has `planId: null` and carries `issues`.
+
+A plan id belongs to the cell that created it and is cleared when that cell ends, so a later cell cannot preview, apply, or cancel it. `previewFrame(planId, request)` renders an offscreen image of the planned chart using the same request shape as `redux.preview.frame`; it does not seek playback, change the live preview, or consume the plan. `apply(planId)` consumes the cell's plan id; inspect its result before assuming a commit. `cancel(planId)` discards it.
+
+A code-cell recipe can report failure as `ok: false` (an explicit `chartFingerprint` mismatch returns `stale_read`, and an apply after the revision moved returns `stale_read` or `invalid_request`) or as `ok: true` with `value.status: "rejected"` and `issues`. Inspect both `ok` and `value.status` before relying on a plan. A recipe plan is not a named reusable script: it is short-lived, detached, and cannot be applied from another cell or a later run.
 
 // Playback clock (playback.read).
 redux.playback.availability(): Promise<ApiAvailability>;
@@ -511,7 +583,7 @@ interface PlaybackTick {
   lineIndex: number;
 }
 
-// Library reads and assets (write profile only).
+// Library reads (write profile); asset mutations also require assets.write.
 type RequestOptions = { timeoutMs?: number };
 
 redux.library.availability(): Promise<ApiAvailability>;
@@ -733,7 +805,9 @@ A chart cursor pins the fingerprint and generation, so an edit invalidates it. W
 
 The `cursor` is an opaque token. Only pass back a `nextCursor` you received; never parse, construct, or reuse it across fingerprints. If a cursor is malformed, the page status is `invalid_request` with `reason: "invalid_cursor"`.
 
-`chart.range()` reports the authored note/event/Shader content boundary. It is not the audio file duration; add an explicit beat padding when placing a terminal object near the end of a chart. `chart.snapshot()` materializes the whole chart in one result and can exceed the bridge limit. Prefer `chart.readAll` when a package needs chart data; it assembles pages internally. `chart.lineGroups()` is the small read helper for judge-line folders. It returns `{ index, name, lineIndices }[]`; prefer its stable `name` when building a later `lineGroups.assign` request.
+`chart.range()` reports the authored note/event/Shader content boundary. It is not the audio file duration; add an explicit beat padding when placing a terminal object near the end of a chart. `chart.snapshot()` materializes the whole chart in one result and can exceed the bridge limit. `chart.lineGroups()` is the small read helper for judge-line folders. It returns `{ index, name, lineIndices }[]`; prefer its stable `name` when building a later `lineGroups.assign` request.
+
+`chart.metadata()`, `chart.lines()`, `chart.notes()`, and `chart.events()` are **stable convenience readers, not deprecated** and will not be removed. Implementation guide: each reads the same captured document as the paged reader. `metadata()` and `lines()` map the captured metadata block and judge-line source directly into the same detached shapes as `read("metadata")` and `read("lines")`. `notes()` and `events()` call the same paged reader as `read("notes")`/`read("events")` with the full range and materialize every page into one detached array. Use these helpers for whole-collection reads; use `chart.read`/`chart.readAll` when you need explicit offset/limit/cursor paging, filters, or bridge-size control.
 
 `redux.chart.resources()` lists resource names referenced by the chart. Use it before replacing a song, background, line texture, or attached UI. `META.illustration` is the illustrator credit text, not an asset name.
 
@@ -974,7 +1048,7 @@ The cell result is capped at 1,000,000 bytes, so a large PNG can fail the whole 
 
 `redux.transaction.apply(request)` commits one transaction to the open chart. `redux.transaction.preview(request)` validates it without committing and returns a preview id; pass that id to `apply(previewId)` when the same plan should be committed. A preview id belongs to the cell that created it; a later cell cannot apply or cancel it.
 
-`redux.transaction.undo` and `redux.transaction.redo` are withheld; accessing either property returns `capabilityDenied`. Every write must go through `preview`/`apply`.
+`redux.transaction.undo` and `redux.transaction.redo` are withheld; calling them rejects with `capabilityDenied`. Every chart edit must go through `preview`/`apply` or a recipe, except that `undoSelf` may roll back an AI-authored history entry. `undoSelf({ entryId })` targets one specific AI entry; `undoSelf({ requestId })` targets the newest AI entry whose `requestId` or `cellId` matches; `undoSelf()` targets the newest eligible AI-authored entry. Remote AI entries, compensated entries, and entries from another collaborative actor are rejected. Inspect `value.status` and `value.changed` on the returned `TransactionHistoryResult`.
 
 The exact result contracts are:
 
@@ -1005,9 +1079,11 @@ interface ChartTransactionResult {
     expectedFingerprint: string;
     currentFingerprint: string;
   } | null;
+  diff?: TransactionDiffSummary;
 }
 
 interface TransactionHistorySummary {
+  entryId?: number;
   label: string;
   beforeFingerprint: string;
   afterFingerprint: string;
@@ -1017,7 +1093,10 @@ interface TransactionHistorySummary {
     kind: string;
     clientId?: string;
     requestId?: string;
+    cellId?: string;
     undoOf?: string;
+    compensated?: boolean;
+    remote?: boolean;
   } | null;
 }
 
@@ -1026,6 +1105,21 @@ interface TransactionHistoryState {
   canRedo: boolean;
   undoLabel?: string;
   redoLabel?: string;
+}
+
+interface TransactionUndoSelfOptions {
+  entryId?: number;
+  requestId?: string;
+}
+
+interface TransactionHistoryResult {
+  changed: boolean;
+  beforeFingerprint: string;
+  afterFingerprint: string;
+  history: TransactionHistoryState;
+  status?: "committed" | "conflict" | "unavailable" | "rejected";
+  entryId?: number;
+  conflictPaths?: readonly string[];
 }
 ```
 
@@ -1421,7 +1515,7 @@ Run it with:
 
 ## Assets
 
-Asset bytes live in the local library, not in the transaction. Find the project id with `redux.library.list`, then upload or remove one named asset:
+Asset bytes live in the local library, not in the transaction. `addAsset` and `removeAsset` require the run's `assets.write` capability, which the user grants with the separate asset-mutation switch; without it they reject with `capabilityDenied`. Read the grant from `redux.capabilities()` before using them. Find the project id with `redux.library.list`, then upload or remove one named asset:
 
 ```js
 const listed = unwrap(await redux.library.list({ search: input?.project ?? "" }));
@@ -1434,7 +1528,7 @@ const removed = unwrap(await projectHandle.removeAsset("old.png"));
 return { summary: "assets updated", added: added.asset.name, removed };
 ```
 
-`addAsset` and `removeAsset` commit the project's stored library copy. Ask the user to save open editor changes before using them, and update metadata or line texture references with a transaction when an asset is renamed or removed. To attach a song, background, or line texture, upload the asset and then patch `metadata.song`, `metadata.background`, or the line's `Texture` to the exact asset name. Patch `metadata.illustration` only to change the illustrator credit. Project deletion is not available to cells.
+`addAsset` and `removeAsset` commit the project's stored library copy and require `assets.write`. Ask the user to save open editor changes before using them, and update metadata or line texture references with a transaction when an asset is renamed or removed. To attach a song, background, or line texture, upload the asset and then patch `metadata.song`, `metadata.background`, or the line's `Texture` to the exact asset name. Patch `metadata.illustration` only to change the illustrator credit. Project deletion is not available to cells.
 
 ## Limits and errors
 

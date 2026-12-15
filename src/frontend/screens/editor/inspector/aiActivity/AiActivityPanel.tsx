@@ -9,11 +9,19 @@
 import { useState, useSyncExternalStore } from "react";
 import { CODE_CELL_HISTORY_ORIGIN } from "../../../../../core/codecell/contract.ts";
 import { codeCellRuntime } from "../../../../../core/codecell/runtime.ts";
+import { collaborationActive } from "../../../../../core/collaboration/ui.ts";
 import type {
   CodeCellActiveRun,
   CodeCellAssetChange,
   CodeCellTransactionRecord,
 } from "../../../../../core/codecell/runtimeEvents.ts";
+import {
+  getAiPresence,
+  isAiPresenceVisible,
+  requestAiPresenceFocus,
+  setAiPresenceVisible,
+  subscribeAiPresence,
+} from "../../../../../core/edit/codecell/presence.ts";
 import {
   codeCellActivity,
   type CodeCellActivityEntry,
@@ -58,6 +66,19 @@ const txStatusKeys: Readonly<Record<CodeCellTransactionRecord["status"], Message
     conflict: "editorPanels.aiActivity.txStatus.conflict",
     unavailable: "editorPanels.aiActivity.txStatus.unavailable",
   });
+
+const activityMethodKeys: Readonly<Record<string, MessageKey>> = Object.freeze({
+  "cell.run": "editorPanels.aiActivity.method.cellRun",
+  "code.run": "editorPanels.aiActivity.method.cellRun",
+  "cell.guide": "editorPanels.aiActivity.method.cellGuide",
+  "cell.frame": "editorPanels.aiActivity.method.cellFrame",
+  "cell.frameData": "editorPanels.aiActivity.method.cellFrameData",
+  "recipe.list": "editorPanels.aiActivity.method.recipeList",
+  "recipe.get": "editorPanels.aiActivity.method.recipeGet",
+  "recipe.save": "editorPanels.aiActivity.method.recipeSave",
+  "recipe.remove": "editorPanels.aiActivity.method.recipeRemove",
+  "recipe.run": "editorPanels.aiActivity.method.recipeRun",
+});
 
 const subscribeActivity = (listener: () => void): (() => void) =>
   codeCellActivity.subscribe(listener);
@@ -359,6 +380,7 @@ function ActivityEntryView({ entry }: { entry: CodeCellActivityEntry }) {
   const { t } = useTranslation();
   const [rawOpen, setRawOpen] = useState(false);
   const outcome = outcomeOf(entry);
+  const methodKey = activityMethodKeys[entry.method];
   const source = sourceOf(entry.request);
   const logs = entry.logs ?? [];
   const transactions = entry.transactions ?? [];
@@ -385,7 +407,9 @@ function ActivityEntryView({ entry }: { entry: CodeCellActivityEntry }) {
             data-outcome={outcome}
             aria-hidden="true"
           />
-          <span className="redux-ai-activity-method">{entry.method}</span>
+          <span className="redux-ai-activity-method" data-method-code={entry.method}>
+            {methodKey ? t(methodKey) : entry.method}
+          </span>
           {entry.profile && (
             <span className="redux-ai-activity-profile" data-profile={entry.profile}>
               {t(
@@ -535,9 +559,21 @@ export function AiActivityPanel() {
   );
   const running = useSyncExternalStore(subscribeRuntime, readRunning, readRunning);
   const activeRun = useSyncExternalStore(subscribeRuntime, readActiveRun, readActiveRun);
+  const presence = useSyncExternalStore(subscribeAiPresence, getAiPresence, getAiPresence);
+  const cursorVisible = useSyncExternalStore(
+    subscribeAiPresence,
+    isAiPresenceVisible,
+    isAiPresenceVisible,
+  );
+  const roomActive = useSyncExternalStore(
+    collaborationActive.subscribe,
+    collaborationActive.get,
+    collaborationActive.get,
+  );
   useSyncExternalStore(subscribeSessionHistory, sessionRevisionSnapshot, sessionRevisionSnapshot);
   const [filter, setFilter] = useState<AiActivityFilter>("all");
   const filteredEntries = entries.filter((entry) => matchesActivityFilter(entry, filter));
+  const canLocate = presence?.beat !== undefined;
 
   return (
     <section className="redux-ai-activity-panel">
@@ -569,6 +605,50 @@ export function AiActivityPanel() {
           >
             <Icon name="close" size={14} />
             {t("editorPanels.aiActivity.emergencyStop")}
+          </Button>
+        </div>
+      )}
+
+      {roomActive && (
+        <p className="redux-ai-activity-room-blocked" role="status" data-ai-room-blocked>
+          {t("editorPanels.aiActivity.roomBlockedHint")}
+        </p>
+      )}
+
+      {enabled && !roomActive && (
+        <div
+          className="inspector-pane-meta redux-ai-activity-cursor-controls"
+          data-ai-cursor-controls
+        >
+          <span className="redux-ai-activity-label">
+            {t("editorPanels.aiActivity.cursorTitle")}
+          </span>
+          <IconButton
+            icon={cursorVisible ? "eye" : "eyeOff"}
+            variant="ghost"
+            label={t(
+              cursorVisible
+                ? "editorPanels.aiActivity.cursorHide"
+                : "editorPanels.aiActivity.cursorShow",
+            )}
+            active={cursorVisible}
+            data-action="ai-cursor-toggle"
+            onClick={() => setAiPresenceVisible(!cursorVisible)}
+          />
+          <Button
+            variant="outlined"
+            size="sm"
+            density="compact"
+            data-action="ai-cursor-locate"
+            disabled={!canLocate}
+            title={
+              canLocate
+                ? t("editorPanels.aiActivity.cursorLocate")
+                : t("editorPanels.aiActivity.cursorLocateUnavailable")
+            }
+            onClick={() => requestAiPresenceFocus()}
+          >
+            {t("editorPanels.aiActivity.cursorLocate")}
           </Button>
         </div>
       )}

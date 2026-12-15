@@ -129,7 +129,7 @@ export default {
 
 下一步：
 
-- 想添加原生音符字段或 Shader：打开生成的 `noteFields`、`shader` 和 `persistence` API 页面，再查看仓库内的 `docs/extensions-zh.md` 组合契约。
+- 想添加原生音符字段或 Shader：打开生成的 `noteFields`、`shader` 和 `persistence` API 页面，再查看生成的 `place-note` 指南与 `types` 参考。
 - 想改谱面：读[谱面操作](place-note.md)，里面有完整的“读取 → 事务 → 结果”流程和插音符示例。
 - 做界面前读[设计系统](design-system.md)，按组件和 token 选择写法。
 - 需要面板、侧栏、工具栏和右键菜单时读[面板与菜单](panels-and-menus.md)。

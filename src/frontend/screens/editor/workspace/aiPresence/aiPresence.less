@@ -1,0 +1,67 @@
+// Ephemeral AI collaborator presence reuses the collaboration overlay ladder.
+.ai-presence-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-collab);
+  pointer-events: none;
+}
+
+.ai-presence-cursor {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  color: var(--accent);
+  transform: translate(-2px, -2px);
+  white-space: nowrap;
+}
+
+.ai-presence-label {
+  margin-top: var(--space-2);
+  padding: 2px var(--space-2);
+  border: 1px solid color-mix(in srgb, currentColor 48%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+  color: var(--foreground);
+  font-size: var(--type-caption);
+  box-shadow: 0 1px 4px var(--shadow-color);
+}
+
+.ai-presence-cursor[data-offscreen="true"] .ai-presence-pointer {
+  opacity: 0.72;
+}
+
+.ai-presence-playhead {
+  position: absolute;
+  width: 24px;
+  height: 16px;
+  color: var(--accent);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.ai-presence-playhead-bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+
+.ai-presence-playhead-name {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  padding: 1px var(--space-1);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  font-size: var(--type-caption);
+  line-height: 13px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
