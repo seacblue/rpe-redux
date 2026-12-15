@@ -45,10 +45,15 @@ test("checks can disable a kind", () => {
 test("missing resources become located issues for the same inspection", () => {
   const value = chart();
   value.META.background = "missing-background.png";
-  const result = inspectChartSnapshot(value, null, {}, {
-    assets: new Map(),
-    chartName: "chart.rpe",
-  });
+  const result = inspectChartSnapshot(
+    value,
+    null,
+    {},
+    {
+      assets: new Map(),
+      chartName: "chart.rpe",
+    },
+  );
   const issue = result.issues.find((entry) => entry.kind === "missing-resource");
   assert.ok(issue);
   assert.equal(issue.resourceName, "missing-background.png");
