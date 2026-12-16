@@ -1,7 +1,8 @@
 /*
- * AI sessions inspector pane: one folder per external AI session with request
- * review cards, structured diff summaries, AI history actions, and advanced
- * charting prompt recipes.
+ * AI sessions inspector: a top review/edit switch, then compact session rows
+ * separated by shared hairlines. Row-level actions are disclosed on hover or
+ * keyboard focus, mirroring the chart-issues list; rows themselves carry no
+ * card background.
  */
 .redux-ai-panel {
   display: flex;
@@ -10,71 +11,111 @@
   gap: var(--space-3);
 }
 
-.redux-ai-folders {
-  display: grid;
+.redux-ai-switch.redux-segmented {
+  justify-content: flex-start;
+  min-height: 0;
+}
+
+.redux-ai-switch .redux-segmented-options {
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.redux-ai-switch .redux-segmented-option {
+  flex: 1 1 0;
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+}
+
+.redux-ai-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.redux-ai-session {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
 }
 
-.redux-ai-folder {
-  overflow: hidden;
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
+.redux-ai-session + .redux-ai-session {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--edge-divider);
 }
 
-.redux-ai-folder-summary {
+.redux-ai-session-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-hover);
-  cursor: pointer;
+  min-width: 0;
 }
 
-.redux-ai-folder-summary strong {
+.redux-ai-session-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.redux-ai-session-title strong {
   .truncate();
+  font-size: var(--type-label);
+  font-weight: 600;
 }
 
-.redux-ai-folder-summary small {
+.redux-ai-session-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.redux-ai-session-meta {
   flex: none;
   color: var(--foreground-muted);
   font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
 }
 
-.redux-ai-folder-body {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
+.redux-ai-session-undo {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
 }
 
-.redux-ai-subsection {
-  display: grid;
+.redux-ai-session-head:hover .redux-ai-session-undo,
+.redux-ai-session-head:focus-within .redux-ai-session-undo {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.redux-ai-session-body {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
 }
 
-.redux-ai-subsection h3 {
-  margin: 0;
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.redux-ai-rows {
+  display: grid;
+}
+
+.redux-ai-rows > .redux-divider {
+  background: var(--edge-divider);
 }
 
 .redux-ai-request,
 .redux-ai-operation {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
 }
 
-.redux-ai-request[data-status="pending"] {
-  border-color: color-mix(in srgb, var(--warning) 60%, var(--edge-divider));
-  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+.redux-ai-request {
+  display: grid;
+  gap: 2px;
 }
 
 .redux-ai-request-head {
@@ -84,56 +125,132 @@
   gap: var(--space-2);
 }
 
+.redux-ai-request-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .redux-ai-request-label {
+  .truncate();
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.redux-ai-request-lines {
   overflow: hidden;
-  font-size: var(--type-caption);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.redux-ai-status {
-  flex: none;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
+.redux-ai-locate {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
 }
 
-.redux-ai-request[data-status="pending"] .redux-ai-status {
-  border-color: color-mix(in srgb, var(--warning) 60%, var(--edge-divider));
-  color: var(--warning);
+.redux-ai-request:hover .redux-ai-locate,
+.redux-ai-request:focus-within .redux-ai-locate {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .redux-ai-request-diff {
   display: grid;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
 .redux-ai-request-meta,
-.redux-ai-diff-parts,
 .redux-ai-request-sections {
   color: var(--foreground-muted);
   font-size: var(--type-micro);
 }
 
 .redux-ai-diff-parts {
-  line-height: 1.45;
-}
-
-.redux-ai-section-picker,
-.redux-ai-request-actions,
-.redux-ai-advanced-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  line-height: 1.4;
+}
+
+.redux-ai-diff-part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.redux-ai-diff-label,
+.redux-ai-diff-note {
+  color: var(--foreground-muted);
+}
+
+.redux-ai-diff-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.redux-ai-diff-count.is-added {
+  color: var(--accent);
+}
+
+.redux-ai-diff-count.is-updated {
+  color: var(--warning);
+}
+
+.redux-ai-diff-count.is-removed {
+  color: var(--danger);
+}
+
+.redux-ai-section-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+
+.redux-ai-section-toggle[aria-checked="true"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.redux-ai-section-toggle[aria-checked="false"] {
+  color: var(--foreground-muted);
 }
 
 .redux-ai-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+}
+
+.redux-ai-scope {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  white-space: nowrap;
+}
+
+.redux-ai-scope .redux-select-shell {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .redux-ai-operation {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-2);
@@ -141,13 +258,14 @@
 
 .redux-ai-operation-main {
   display: grid;
-  gap: var(--space-2);
+  gap: 2px;
   min-width: 0;
 }
 
 .redux-ai-operation-main strong {
   .truncate();
-  font-size: var(--type-caption);
+  font-size: var(--type-label);
+  font-weight: 600;
 }
 
 .redux-ai-operation-stack {
@@ -156,4 +274,217 @@
   border-radius: var(--radius-control);
   color: var(--foreground-muted);
   font-size: var(--type-micro);
+}
+
+.redux-ai-operation-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.redux-ai-operation:hover .redux-ai-operation-actions,
+.redux-ai-operation:focus-within .redux-ai-operation-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .redux-ai-locate,
+  .redux-ai-session-undo,
+  .redux-ai-operation-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+// AI call activity: an adjustable-granularity duration histogram over the
+// sidecar's bounded call log, followed by expandable per-call request/response
+// previews.
+.redux-ai-calls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-ai-calls-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.redux-ai-calls-title {
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
+.redux-ai-calls-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.redux-ai-calls-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-calls-timeline {
+  position: relative;
+  height: 96px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--edge-divider);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.redux-ai-calls-timeline-bar {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  min-height: 2px;
+  background: var(--accent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.redux-ai-calls-timeline-bar[data-status="pending"] {
+  background: var(--warning);
+  opacity: 0.95;
+}
+
+.redux-ai-calls-timeline-bar[data-status="error"] {
+  background: var(--danger);
+  opacity: 0.95;
+}
+
+.redux-ai-calls-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-right: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  pointer-events: none;
+}
+
+.redux-ai-calls-axis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-ai-calls-list {
+  display: grid;
+  margin-top: var(--space-1);
+}
+
+.redux-ai-call {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--edge-divider);
+}
+
+.redux-ai-call-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}
+
+.redux-ai-calls-list .redux-ai-call > .redux-ai-call-summary {
+  margin: 0;
+  padding: 0;
+}
+
+.redux-ai-call-time {
+  color: var(--foreground-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-ai-call-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-ai-call-status {
+  color: var(--foreground-muted);
+  text-transform: uppercase;
+}
+
+.redux-ai-call[data-status="error"] .redux-ai-call-status {
+  color: var(--danger);
+}
+
+.redux-ai-call[data-status="pending"] .redux-ai-call-status {
+  color: var(--accent);
+}
+
+.redux-ai-call-duration {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-ai-call-detail {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: 0 0 var(--space-2);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-ai-call-detail span {
+  font-weight: 600;
+}
+
+.redux-ai-call-detail pre {
+  max-height: 180px;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.redux-ai-calls-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.redux-ai-calls-page {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

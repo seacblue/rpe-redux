@@ -19,12 +19,15 @@ export interface McpEndpointFile {
   readonly version: number;
   readonly token: string;
   readonly bridge: string;
+  /** Persistent external MCP client credential written beside the bridge token. */
+  readonly clientToken?: string;
 }
 
-/** Validated token and bridge path parsed from `mcp-endpoint.json`. */
+/** Validated bridge token, bridge path, and optional external client token. */
 export interface ParsedMcpEndpoint {
   readonly token: string;
   readonly bridge: string;
+  readonly clientToken?: string;
 }
 
 /** Optional path and non-sensitive window identity included in the bridge URL. */
@@ -59,13 +62,18 @@ export function parseMcpEndpoint(text: string): ParsedMcpEndpoint | null {
   if (!value || typeof value !== "object") {
     return null;
   }
-  const record = value as { token?: unknown; bridge?: unknown };
+  const record = value as { token?: unknown; bridge?: unknown; clientToken?: unknown };
   if (typeof record.token !== "string" || !record.token.trim()) {
     return null;
   }
+  const clientToken =
+    typeof record.clientToken === "string" && record.clientToken.trim()
+      ? record.clientToken.trim()
+      : undefined;
   return Object.freeze({
     token: record.token.trim(),
     bridge: normalizeBridgePath(record.bridge),
+    ...(clientToken ? { clientToken } : {}),
   });
 }
 

@@ -32,6 +32,7 @@ const (
 	defaultBridgePingInterval = 15 * time.Second
 	defaultBridgeReadTimeout  = 35 * time.Second
 	endpointName              = "mcp-endpoint.json"
+	clientTokenFileName       = "mcp-client-token.json"
 	endpointVersion           = 1
 
 	// BridgePath is the WebSocket path the editor connects to.
@@ -48,9 +49,15 @@ const (
 var Version = "dev"
 
 type endpointFile struct {
+	Version     int    `json:"version"`
+	Token       string `json:"token"`
+	Bridge      string `json:"bridge"`
+	ClientToken string `json:"clientToken"`
+}
+
+type clientTokenFile struct {
 	Version int    `json:"version"`
 	Token   string `json:"token"`
-	Bridge  string `json:"bridge"`
 }
 
 var bridgeCredential struct {
@@ -58,6 +65,8 @@ var bridgeCredential struct {
 	token string
 	err   error
 }
+
+var clientTokenStorageMu sync.Mutex
 
 // bridgeToken returns the current process's editor-bridge token.
 func bridgeToken() (string, error) {
@@ -112,21 +121,71 @@ func writePrivateFileAtomic(directory, tempPattern, fileName string, payload []b
 	return target, nil
 }
 
-// EnsureEndpoint atomically writes the authenticated MCP bridge record beside the database.
+// endpointDirectory resolves the database's parent directory; an existing
+// directory argument is accepted directly for isolated tests.
+func endpointDirectory(dbPath string) (string, error) {
+	absolute, err := filepath.Abs(dbPath)
+	if err != nil {
+		return "", err
+	}
+	if info, statErr := os.Stat(absolute); statErr == nil && info.IsDir() {
+		return absolute, nil
+	}
+	return filepath.Dir(absolute), nil
+}
+
+// EnsureClientToken returns the persistent owner-only MCP client token stored
+// beside the database, creating it atomically on first use.
+func EnsureClientToken(dbPath string) (string, error) {
+	clientTokenStorageMu.Lock()
+	defer clientTokenStorageMu.Unlock()
+	directory, err := endpointDirectory(dbPath)
+	if err != nil {
+		return "", err
+	}
+	if raw, readErr := os.ReadFile(filepath.Join(directory, clientTokenFileName)); readErr == nil {
+		var stored clientTokenFile
+		if json.Unmarshal(raw, &stored) == nil && stored.Version == endpointVersion {
+			if token := strings.TrimSpace(stored.Token); token != "" {
+				return token, nil
+			}
+		}
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate MCP client token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	payload, err := json.Marshal(clientTokenFile{Version: endpointVersion, Token: token})
+	if err != nil {
+		return "", err
+	}
+	if _, err := writePrivateFileAtomic(directory, ".mcp-client-*.tmp", clientTokenFileName, append(payload, '\n')); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// EnsureEndpoint atomically writes the authenticated MCP endpoint record,
+// including the persistent external client token, beside the database.
 func EnsureEndpoint(dbPath string) (string, error) {
 	token, err := bridgeToken()
 	if err != nil {
 		return "", fmt.Errorf("generate MCP bridge token: %w", err)
 	}
-	absolute, err := filepath.Abs(dbPath)
+	clientToken, err := EnsureClientToken(dbPath)
+	if err != nil {
+		return "", fmt.Errorf("ensure MCP client token: %w", err)
+	}
+	directory, err := endpointDirectory(dbPath)
 	if err != nil {
 		return "", err
 	}
-	directory := filepath.Dir(absolute)
 	payload, err := json.Marshal(endpointFile{
-		Version: endpointVersion,
-		Token:   token,
-		Bridge:  BridgePath,
+		Version:     endpointVersion,
+		Token:       token,
+		Bridge:      BridgePath,
+		ClientToken: clientToken,
 	})
 	if err != nil {
 		return "", err
@@ -150,7 +209,7 @@ type BridgeInstance struct {
 	LastActivityAt time.Time  `json:"lastActivityAt"`
 }
 
-// GuideSection describes one top-level `##` section extracted from the guide.
+// GuideSection describes one `##` or `###` section extracted from the guide.
 type GuideSection struct {
 	Slug    string `json:"slug"`
 	Title   string `json:"title"`
@@ -226,6 +285,10 @@ type Server struct {
 	nextID             uint64
 	cellLoopback       bool
 	dbPath             string
+	clientToken        string
+	telemetryMu        sync.Mutex
+	mcpCallLog         []MCPCallRecord
+	nextMCPCallID      uint64
 	allowedOrigins     map[string]bool
 	apiPort            int
 	aiPort             int
@@ -248,9 +311,16 @@ type Server struct {
 
 // NewServer returns a MCP server wired with default Tauri origins and built-in MCP tools.
 func NewServer(dbPath string) *Server {
+	clientToken := ""
+	if strings.TrimSpace(dbPath) != "" {
+		if token, err := EnsureClientToken(dbPath); err == nil {
+			clientToken = token
+		}
+	}
 	s := &Server{
 		bridges:        make(map[string]*bridgeConn),
 		dbPath:         dbPath,
+		clientToken:    clientToken,
 		allowedOrigins: defaultAllowedOriginSet(),
 		mcpTools:       make(map[string]MCPTool),
 		mcpSessions:    make(map[string]*mcpSession),
@@ -387,6 +457,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, listenerLoopb
 	switch r.URL.Path {
 	case "/api/mcp/endpoint":
 		s.handleEndpoint(w, r)
+	case "/api/mcp/calls":
+		s.handleMCPCalls(w, r)
 	case "/api/mcp/bridge":
 		s.handleBridge(w, r)
 	case "/mcp":
@@ -670,8 +742,10 @@ func (s *Server) fetchGuide(ctx context.Context, instanceID string) (string, err
 	return text, nil
 }
 
-// ParseGuideSections extracts all top-level `##` sections from a Markdown guide,
-// ignoring headings inside fenced code blocks.
+// ParseGuideSections extracts every `##` and `###` section from a Markdown
+// guide, ignoring headings inside fenced code blocks. A section runs until the
+// next heading at either level, so selecting a subsection returns only its
+// own text.
 func ParseGuideSections(markdown string) []GuideSection {
 	normalized := strings.ReplaceAll(markdown, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -701,12 +775,16 @@ func ParseGuideSections(markdown string) []GuideSection {
 			fenceLen = n
 			continue
 		}
-		if strings.HasPrefix(line, "## ") {
-			title := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[3:]), "#"))
-			title = strings.TrimSpace(title)
-			if title == "" {
-				continue
-			}
+		var title string
+		switch {
+		case strings.HasPrefix(line, "### "):
+			title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[4:]), "#"))
+		case strings.HasPrefix(line, "## "):
+			title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[3:]), "#"))
+		default:
+			continue
+		}
+		if title != "" {
 			base := slugifyHeading(title)
 			slugCounts[base]++
 			slug := base
@@ -1163,7 +1241,21 @@ func stringField(message map[string]any, key string) string {
 	return value
 }
 
-func (s *Server) resolveBridgeLocked(instanceID string) (*bridgeConn, error) {
+// mcpRequestNeedsConsent reports whether one forwarded editor request requires
+// the window to report MCP consent. Discovery and proposal cleanup stay
+// reachable while consent is off so clients can read the guide/schema and
+// discard a pending preview; every chart or preview request requires consent.
+func mcpRequestNeedsConsent(request map[string]any) bool {
+	method, _ := request["method"].(string)
+	switch method {
+	case "mcp.guide", "chart.schema", "proposal.reject":
+		return false
+	default:
+		return true
+	}
+}
+
+func (s *Server) resolveBridgeLocked(instanceID string, requireEnabled bool) (*bridgeConn, error) {
 	if instanceID != "" {
 		conn := s.bridges[instanceID]
 		if conn == nil {
@@ -1173,7 +1265,40 @@ func (s *Server) resolveBridgeLocked(instanceID string) (*bridgeConn, error) {
 				message: fmt.Sprintf("editor instance %q is not connected", instanceID),
 			}
 		}
+		if requireEnabled && !conn.mcpEnabled {
+			return nil, &forwardError{
+				status:  http.StatusForbidden,
+				code:    "disabled",
+				message: fmt.Sprintf("MCP access is disabled in editor instance %q; enable it in Settings", instanceID),
+			}
+		}
 		return conn, nil
+	}
+	if requireEnabled {
+		// Prefer the active window when it allows MCP; otherwise route to the
+		// highest-priority window that has MCP consent enabled.
+		if s.activeInstanceID != "" {
+			if conn := s.bridges[s.activeInstanceID]; conn != nil && conn.mcpEnabled {
+				return conn, nil
+			}
+		}
+		var best *bridgeConn
+		for _, conn := range s.bridges {
+			if !conn.mcpEnabled {
+				continue
+			}
+			if best == nil || bridgePreferredOver(conn, best) {
+				best = conn
+			}
+		}
+		if best != nil {
+			return best, nil
+		}
+		return nil, &forwardError{
+			status:  http.StatusServiceUnavailable,
+			code:    "unavailable",
+			message: "no editor with MCP access enabled is connected; open a chart and enable MCP in Settings",
+		}
 	}
 	if s.activeInstanceID != "" {
 		if conn := s.bridges[s.activeInstanceID]; conn != nil {
@@ -1224,7 +1349,7 @@ func (s *Server) forward(ctx context.Context, instanceID string, request map[str
 		return nil, cancelForwardError(err)
 	}
 	s.mu.Lock()
-	conn, err := s.resolveBridgeLocked(instanceID)
+	conn, err := s.resolveBridgeLocked(instanceID, mcpRequestNeedsConsent(request))
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err

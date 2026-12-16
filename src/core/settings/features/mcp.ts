@@ -8,11 +8,14 @@
  * value stays synchronized with the master toggle.
  */
 import {
+  MCP_ACCEPT_SCOPE_KEY,
   MCP_ACCESS_MODE_KEY,
   MCP_ALLOW_ASSET_MUTATION_KEY,
   MCP_ALLOW_LINE_DELETION_KEY,
   MCP_CUSTOM_PROMPT_KEY,
   MCP_ENABLED_KEY,
+  MCP_TRUSTED_CHART_KEY,
+  MCP_TRUSTED_SESSION_KEY,
 } from "../../mcp/enabled.ts";
 import { values } from "../../state/values.ts";
 import { declarePersistedValue, settingsRegistry } from "../settings.ts";
@@ -64,6 +67,23 @@ const fields: SettingDefinition[] = [
     hideResetWhenDisabled: true,
   },
   {
+    key: MCP_ACCEPT_SCOPE_KEY,
+    navigation: "general.mcp",
+    group: "",
+    label: "settings.field.mcp-proposal-accept-scope.label",
+    description: "settings.field.mcp-proposal-accept-scope.description",
+    control: "select",
+    default: "once",
+    options: [
+      { value: "once", label: "settings.option.mcp-proposal-accept-scope.once" },
+      { value: "session", label: "settings.option.mcp-proposal-accept-scope.session" },
+      { value: "chart", label: "settings.option.mcp-proposal-accept-scope.chart" },
+      { value: "global", label: "settings.option.mcp-proposal-accept-scope.global" },
+    ],
+    hosts: ["desktop"],
+    enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
+  },
+  {
     key: MCP_ALLOW_LINE_DELETION_KEY,
     navigation: "general.mcp",
     group: "",
@@ -104,6 +124,18 @@ settingsRegistry.registerSettings(fields);
 declarePersistedValue(MCP_CUSTOM_PROMPT_KEY, "", (value) => {
   if (value !== undefined && typeof value !== "string") {
     throw new TypeError("Custom AI prompt must be a string");
+  }
+});
+
+declarePersistedValue(MCP_TRUSTED_SESSION_KEY, "", (value) => {
+  if (value !== undefined && typeof value !== "string") {
+    throw new TypeError("Trusted MCP session id must be a string");
+  }
+});
+
+declarePersistedValue(MCP_TRUSTED_CHART_KEY, "", (value) => {
+  if (value !== undefined && typeof value !== "string") {
+    throw new TypeError("Trusted MCP chart key must be a string");
   }
 });
 
@@ -162,9 +194,20 @@ export function installMcpAccessSync(): () => void {
     }
   });
 
+  const stopAcceptScope = values.byId.subscribe(MCP_ACCEPT_SCOPE_KEY, () => {
+    const scope = values.byId.get<string>(MCP_ACCEPT_SCOPE_KEY);
+    if (scope !== "session") {
+      values.byId.set(MCP_TRUSTED_SESSION_KEY, "");
+    }
+    if (scope !== "chart") {
+      values.byId.set(MCP_TRUSTED_CHART_KEY, "");
+    }
+  });
+
   return () => {
     stopEnabled();
     stopMode();
+    stopAcceptScope();
     syncInstalled = false;
   };
 }

@@ -885,6 +885,7 @@ test("boundary & error paths: invalid handles, non-positive BPM, removing last B
   });
   assert.equal(badNorm.status, "rejected");
   assert.equal(badNorm.issues[0].code, "event.layer.extendedRequired");
+  assert.match(badNorm.issues[0].message ?? "", /must omit layer or pass "extended"/u);
 
   // Keep unused imports exercised cleanly for linter parity
   assert.equal(NUMBER.kind, "primitive");

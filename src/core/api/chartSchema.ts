@@ -5,6 +5,19 @@
  * shape. Keeping the JSON Schema here gives those surfaces one source of truth
  * instead of another hand-written TypeScript excerpt.
  */
+import { EVENT_TYPES, EXTENDED_TYPES, EVENT_TRACKS } from "../global/chart/chartVocabulary.ts";
+import {
+  EASING_TYPE_GUIDE,
+  EASING_TYPE_IDS,
+  EASING_TYPE_MAX,
+  EASING_TYPE_MIN,
+} from "../utils/easing.ts";
+
+const EASING_TYPE_ENUM = Object.freeze([...EASING_TYPE_IDS]);
+const EASING_TYPE_DESCRIPTION =
+  `RPE easing preset ${EASING_TYPE_MIN}-${EASING_TYPE_MAX}: ${EASING_TYPE_GUIDE}. ` +
+  `"Out" presets start fast and settle, "In" presets start slow, and "InOut" presets blend both. ` +
+  `Ids outside the range render as Linear (1).`;
 
 /** Schema documents currently published by `redux.chart.schema`. */
 export type ChartSchemaKind = "chart" | "transaction";
@@ -36,6 +49,136 @@ const EVENT_VALUE_SCHEMA = Object.freeze({
     { type: "null" },
     { type: "object" },
   ],
+});
+
+const EVENT_LAYER_SCHEMA = Object.freeze({
+  description: `Base layers 0-3 hold ${EVENT_TYPES.join(", ")}. Extended tracks (${EXTENDED_TYPES.join(", ")}) live in the line's extended layer: omit layer or pass "extended", never a number.`,
+  oneOf: [{ type: "integer", minimum: 0, maximum: 3 }, { const: "extended" }],
+});
+
+const OBJECT_UPDATE_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["id", "patch"],
+  properties: {
+    id: { type: "string" },
+    patch: { type: "object", additionalProperties: true },
+  },
+});
+
+const EVENT_INSERT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["eventType", "event"],
+  properties: {
+    lineId: {
+      type: "string",
+      description: "Owning judge line id; use lineIndex when the id is unknown.",
+    },
+    lineIndex: { type: "integer", minimum: 0 },
+    eventType: { type: "string", enum: [...EVENT_TRACKS] },
+    layer: EVENT_LAYER_SCHEMA,
+    event: {
+      type: "object",
+      additionalProperties: true,
+      required: ["startTime", "endTime"],
+      properties: {
+        id: { type: "string", description: "Optional; the editor assigns an id when omitted." },
+        startTime: { $ref: "#/$defs/Beat" },
+        endTime: { $ref: "#/$defs/Beat" },
+        start: { description: "Track value at startTime; defaults to 0." },
+        end: { description: "Track value at endTime; defaults to 0." },
+        easingType: {
+          type: "integer",
+          enum: EASING_TYPE_ENUM,
+          description: EASING_TYPE_DESCRIPTION,
+        },
+        easingLeft: { type: "number" },
+        easingRight: { type: "number" },
+        bezier: { oneOf: [{ type: "number" }, { type: "boolean" }] },
+        bezierPoints: { type: "array", items: { type: "number" } },
+        linkgroup: { type: "number" },
+        font: { type: "string" },
+      },
+    },
+  },
+});
+
+const NOTE_INSERT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["note"],
+  properties: {
+    lineId: {
+      type: "string",
+      description: "Owning judge line id; use lineIndex when the id is unknown.",
+    },
+    lineIndex: { type: "integer", minimum: 0 },
+    note: {
+      type: "object",
+      additionalProperties: true,
+      required: ["type", "startTime", "endTime"],
+      properties: {
+        id: { type: "string", description: "Optional; the editor assigns an id when omitted." },
+        type: {
+          type: "integer",
+          enum: [1, 2, 3, 4],
+          description: "1 tap, 2 hold, 3 flick, 4 drag.",
+        },
+        startTime: { $ref: "#/$defs/Beat" },
+        endTime: { $ref: "#/$defs/Beat" },
+        positionX: { type: "number", description: "Chart units from -675 (left) to 675 (right)." },
+        above: { oneOf: [{ type: "number" }, { type: "string" }, { type: "null" }] },
+        isFake: { type: "number" },
+        speed: { type: "number" },
+        size: { type: "number" },
+        yOffset: { type: "number" },
+        visibleTime: { type: "number" },
+        alpha: { type: "number" },
+        color: { type: "array", items: { type: "number" } },
+      },
+    },
+  },
+});
+
+const LINE_INSERT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["line"],
+  properties: {
+    line: {
+      type: "object",
+      additionalProperties: true,
+      description:
+        "Line fields to create; id is optional. Editable fields include Name, Texture, Group, father, isCover, isGif, zOrder, anchor, bpmfactor, rotateWithFather, and the control-point arrays.",
+    },
+  },
+});
+
+const EVENT_MOVE_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["id"],
+  properties: {
+    id: { type: "string" },
+    lineId: { type: "string" },
+    lineIndex: { type: "integer", minimum: 0 },
+    eventType: { type: "string", enum: [...EVENT_TRACKS] },
+    layer: EVENT_LAYER_SCHEMA,
+    patch: { type: "object", additionalProperties: true },
+  },
+});
+
+const NOTE_MOVE_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["id"],
+  properties: {
+    id: { type: "string" },
+    lineId: { type: "string" },
+    lineIndex: { type: "integer", minimum: 0 },
+    patch: { type: "object", additionalProperties: true },
+  },
 });
 
 const CHART_SCHEMA = Object.freeze({
@@ -126,7 +269,11 @@ const CHART_SCHEMA = Object.freeze({
         endTime: { $ref: "#/$defs/Beat" },
         start: { $ref: "#/$defs/EventValue" },
         end: { $ref: "#/$defs/EventValue" },
-        easingType: { type: "number" },
+        easingType: {
+          type: "integer",
+          enum: EASING_TYPE_ENUM,
+          description: EASING_TYPE_DESCRIPTION,
+        },
         easingLeft: { type: "number" },
         easingRight: { type: "number" },
         bezier: { oneOf: [{ type: "number" }, { type: "boolean" }] },
@@ -194,23 +341,111 @@ const TRANSACTION_SCHEMA = Object.freeze({
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://rpe-redux.local/schema/transaction@1",
   title: "RPE Redux chart transaction",
+  description:
+    "One atomic chart transaction. `expectedGeneration` inside this request is an optional guard; the tool-level `expectedChartFingerprint` is an independent guard. When both are supplied, both must match or the edit is rejected. Use only the documented top-level sections to edit the chart.",
   type: "object",
   additionalProperties: true,
+  $defs: {
+    Beat: BEAT_SCHEMA,
+    EventValue: EVENT_VALUE_SCHEMA,
+    EventInsert: EVENT_INSERT_SCHEMA,
+    NoteInsert: NOTE_INSERT_SCHEMA,
+    ObjectUpdate: OBJECT_UPDATE_SCHEMA,
+  },
   properties: {
     expectedGeneration: { type: "number" },
     label: { type: "string" },
-    metadata: { type: "object", additionalProperties: true },
-    timing: { type: "object", additionalProperties: true },
-    lines: { type: "object", additionalProperties: true },
-    lineGroups: { type: "object", additionalProperties: true },
-    notes: { type: "object", additionalProperties: true },
-    events: { type: "object", additionalProperties: true },
-    shaderEvents: { type: "object", additionalProperties: true },
-    effects: { type: "object", additionalProperties: true },
-    blockAreas: { type: "object", additionalProperties: true },
-    markers: { type: "object", additionalProperties: true },
+    metadata: {
+      type: "object",
+      additionalProperties: true,
+      description: "Partial META fields to patch; unknown format fields are kept.",
+    },
+    timing: {
+      type: "object",
+      additionalProperties: true,
+      description: "timing.bpmList is the complete replacement tempo map, sorted by beat on apply.",
+      properties: {
+        bpmList: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: true,
+            required: ["bpm", "startTime"],
+            properties: {
+              bpm: { type: "number" },
+              startTime: { $ref: "#/$defs/Beat" },
+            },
+          },
+        },
+      },
+    },
+    lines: {
+      type: "object",
+      additionalProperties: true,
+      description:
+        "lines.insert takes { line }; lines.update takes { id, patch }; lines.delete takes line ids. Editable fields include Name, Texture, Group, father, isCover, isGif, zOrder, anchor, bpmfactor, rotateWithFather, and the control-point arrays.",
+      properties: {
+        insert: { type: "array", items: LINE_INSERT_SCHEMA },
+        update: { type: "array", items: { $ref: "#/$defs/ObjectUpdate" } },
+        delete: { type: "array", items: { type: "string" } },
+      },
+    },
+    lineGroups: {
+      type: "object",
+      additionalProperties: true,
+      description:
+        "lineGroups.create takes { name }; lineGroups.assign takes { group, lineIds? | lineIndices? }.",
+    },
+    notes: {
+      type: "object",
+      additionalProperties: true,
+      description:
+        "notes.insert appends a note to a line; notes.update patches by id; notes.move re-targets an existing note; notes.delete removes ids.",
+      properties: {
+        insert: { type: "array", items: { $ref: "#/$defs/NoteInsert" } },
+        update: { type: "array", items: { $ref: "#/$defs/ObjectUpdate" } },
+        move: { type: "array", items: NOTE_MOVE_SCHEMA },
+        delete: { type: "array", items: { type: "string" } },
+      },
+    },
+    events: {
+      type: "object",
+      additionalProperties: true,
+      description:
+        "events.insert appends an event to a track; events.update patches by id; events.move re-targets line, layer, or track; events.delete removes ids.",
+      properties: {
+        insert: { type: "array", items: { $ref: "#/$defs/EventInsert" } },
+        update: { type: "array", items: { $ref: "#/$defs/ObjectUpdate" } },
+        move: { type: "array", items: EVENT_MOVE_SCHEMA },
+        delete: { type: "array", items: { type: "string" } },
+      },
+    },
+    shaderEvents: {
+      type: "object",
+      additionalProperties: true,
+      description: "Root shader event insert/update/delete.",
+    },
+    effects: {
+      type: "object",
+      additionalProperties: true,
+      description: "Root effect insert/update/delete.",
+    },
+    blockAreas: {
+      type: "object",
+      additionalProperties: true,
+      description: "Noise block area insert/update/delete.",
+    },
+    markers: {
+      type: "object",
+      additionalProperties: true,
+      description: "Timeline marker insert/update/delete.",
+    },
     curveNotes: { type: "array", items: { type: "object", additionalProperties: true } },
-    workspaceShaders: { type: "object", additionalProperties: true },
+    workspaceShaders: {
+      type: "object",
+      additionalProperties: true,
+      description: "Workspace shader mutations; refused in collaboration rooms.",
+    },
   },
 });
 
@@ -233,6 +468,11 @@ export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocumen
         "META and each line/note/event keep RPE field spelling such as Name, Texture, and Group.",
         "Shader paint payloads and attachUI values are intentionally opaque; copy existing values instead of inventing them.",
         "Unknown extra fields are preserved; the schema allows additionalProperties for format compatibility.",
+        "Base event layers hold moveXEvents, moveYEvents, rotateEvents, alphaEvents, and speedEvents; scaleXEvents, scaleYEvents, colorEvents, paintEvents, textEvents, inclineEvents, and gifEvents live under line.extended.",
+        "Beat/seconds windows on chart reads use overlap tests: every note or event whose span intersects the closed window is returned, even when it extends outside the requested bounds.",
+        "Each base layer samples alphaEvents independently in 0–255 units; a missing track contributes 0, a track holds its final end value, and RPE extends the first event before its start. The line's alpha is the sum across all base layers clamped to 0–255; alphaControl multiplies note opacity by floor distance and never controls line visibility.",
+        "On one line, layer, and event track, intervals must not overlap; adjacent endpoints are valid and zero-length events never overlap. Different layers are independent and additive where sampled; each speed layer contributes an integrated floor distance.",
+        `easingType is an authored RPE preset: ${EASING_TYPE_DESCRIPTION}`,
       ]),
     });
   }
@@ -242,13 +482,52 @@ export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocumen
       version: "transaction@1",
       jsonSchema: TRANSACTION_SCHEMA,
       examples: Object.freeze([
-        { label: "Add one tap", notes: { insert: [] } },
+        {
+          label: "Rotate line 0 over one beat",
+          events: {
+            insert: [
+              {
+                lineIndex: 0,
+                eventType: "rotateEvents",
+                event: {
+                  startTime: [400, 0, 1],
+                  endTime: [401, 0, 1],
+                  start: 0,
+                  end: 8,
+                  easingType: 8,
+                },
+              },
+            ],
+          },
+        },
+        {
+          label: "Scale line 0 on the extended layer",
+          events: {
+            insert: [
+              {
+                lineIndex: 0,
+                layer: "extended",
+                eventType: "scaleXEvents",
+                event: {
+                  startTime: [400, 0, 1],
+                  endTime: [401, 1, 2],
+                  start: 1,
+                  end: 1.12,
+                  easingType: 1,
+                },
+              },
+            ],
+          },
+        },
         { label: "Update metadata", metadata: { name: "Untitled" } },
       ]),
       notes: Object.freeze([
         "The top level groups operations by family: metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, curveNotes, workspaceShaders.",
-        "Each operation group follows the transaction contract; inspect an existing preview result before applying.",
-        "Use expectedGeneration when the caller has already read a specific revision.",
+        "notes.insert entries are { lineId | lineIndex, note }; events.insert entries are { lineId | lineIndex, eventType, layer?, event }. notes.update, events.update, and lines.update entries are { id, patch }; *.delete arrays hold object ids.",
+        `eventType is one of ${EVENT_TRACKS.join(", ")}. ${EVENT_TYPES.join(", ")} use base layers 0-3 (default 0); extended tracks ${EXTENDED_TYPES.join(", ")} use no layer or "extended", never a number.`,
+        "On one line, layer, and event track, intervals must not overlap; adjacent endpoints are valid and zero-length events never overlap. Different layers are independent and additive where sampled. Each base layer samples alphaEvents independently in 0–255 units; a missing track contributes 0, a track holds its final end value, and RPE extends the first event before its start. The rendered line alpha is the sum across base layers clamped to 0–255, while alphaControl only multiplies note opacity by floor distance.",
+        `easingType is an authored RPE preset: ${EASING_TYPE_DESCRIPTION} start and end hold the track values; for a decelerating "out" settle choose an Out preset such as 4 (Quad Out), 8 (Cubic Out), 16 (Expo Out), or 24 (Elastic Out). Inspect nearby events with redux_read view="page" and reuse their field layout before inventing complex values.`,
+        "Use expectedGeneration when the caller has already read a specific revision; stale fingerprints are rejected with conflict. expectedGeneration (inside request) and expectedChartFingerprint (tool argument) are independent guards: when both are supplied, both must match.",
       ]),
     });
   }

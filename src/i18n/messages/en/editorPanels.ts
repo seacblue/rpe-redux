@@ -834,4 +834,7 @@ export default {
   "editorPanels.mcpProposal.rejected": "AI proposal rejected",
   "editorPanels.mcpProposal.failed": "AI proposal could not be applied",
   "editorPanels.mcpProposal.unavailable": "The editor is not ready to apply this proposal",
+  "editorPanels.mcpProposal.notify":
+    "New AI proposal awaiting review: {label}. Open the AI sessions panel to review it.",
+  "editorPanels.mcpProposal.autoAccepted": "AI proposal accepted: {label}",
 } as const;

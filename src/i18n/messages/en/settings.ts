@@ -37,6 +37,13 @@ export default {
   "settings.option.mcp-access-mode.off": "Off",
   "settings.option.mcp-access-mode.read": "Read only",
   "settings.option.mcp-access-mode.write": "Read and write",
+  "settings.field.mcp-proposal-accept-scope.label": "AI proposal acceptance scope",
+  "settings.field.mcp-proposal-accept-scope.description":
+    "Controls what pressing Accept grants: only this proposal, automatic acceptance within the reviewed AI session or chart, or globally. Session and chart trust is recorded on acceptance and cleared when you switch scope.",
+  "settings.option.mcp-proposal-accept-scope.once": "Accept once",
+  "settings.option.mcp-proposal-accept-scope.session": "Accept for this AI context",
+  "settings.option.mcp-proposal-accept-scope.chart": "Accept for this chart",
+  "settings.option.mcp-proposal-accept-scope.global": "Accept globally",
   "settings.field.mcp-allow-line-deletion.label": "Allow AI to delete judge lines",
   "settings.field.mcp-allow-line-deletion.description":
     "Allow AI transactions to remove judge lines via lines.delete; when off, line deletions are rejected.",
@@ -64,8 +71,13 @@ export default {
   "settings.mcp.copyMcpConfigSuccess": "MCP config copied",
   "settings.mcp.copyMcpConfigFailed": "Could not copy the MCP config",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
+  "settings.mcp.mcpAuthNote":
+    "The copied config includes the MCP client credential as an Authorization: Bearer header. Keep it private; requests without a valid credential are rejected.",
+  "settings.mcp.clientTokenLoading": "Reading the MCP client credential…",
+  "settings.mcp.clientTokenUnavailable":
+    "MCP client credential unavailable. Make sure the local service is running, then reopen this page.",
   "settings.mcp.stdioNote":
-    "For stdio-only MCP clients, launch redux-service --mcp-stdio (discovers the active port via runtime-endpoints.json).",
+    "For stdio-only MCP clients, launch redux-service --mcp-stdio (discovers the active port and client credential beside the database).",
   "settings.mcp.advancedEndpoints.title": "Advanced / Manual endpoints",
   "settings.mcp.advancedEndpoints.count": "{count} local URLs",
   "settings.mcp.advancedEndpoints.description":
@@ -93,7 +105,7 @@ export default {
   "settings.mcp.promptSaved": "Custom AI prompt saved",
   "settings.mcp.promptResetSuccess": "Restored the default AI prompt",
   "settings.mcp.aiPrompt":
-    "You are helping edit a chart in RPE Redux through the local MCP server at {mcp}.\n1. Connect with the copied MCP config. Call redux_guide for the tool reference, redux_status to check the service and target window, redux_tools when you need optional preview/inspection/script tools, then redux_document_state to read revisions.\n2. Read the chart with redux_chart_read (metadata, timing, lines, notes, events). Enable the preview or inspect group through redux_tools when you need rendered output from preview_frame/preview_frame_data or chart issues from chart_inspect.\n3. To edit, create a reviewable proposal with redux_chart_propose (request + expectedChartFingerprint from the latest redux_document_state). The user sees Accept and Reject controls in the editor. After the user accepts, call redux_proposal_accept with proposalId; if they reject, call redux_proposal_reject. Use redux_chart_apply directly only when the user explicitly asks for immediate application without review. Use redux_chart_validate first for multi-step edits. Notes and events use beat triples, not seconds. A conflict or stale fingerprint means the chart changed: re-read and rebuild. Use redux_undo_ai with requestId or clientId to roll back AI-authored edits without touching human edits.\n4. Advanced field writes follow the Advanced Editing AI permissions. Judge-line deletion requires ",
+    'You are helping edit a chart in RPE Redux through the local MCP server at {mcp}.\nBefore editing, call redux_guide with {"section":"index"} and read the "How to work" section plus the Playbook matching the task. Only three tools exist: redux_guide, redux_read, and redux_edit.\n1. Connect with the copied MCP config. Call redux_read with no arguments (view context) to read document state, editor selection/history, and review (saved acceptance scope plus pending proposals).\n2. Read the chart with redux_read view:"summary" and view:"page" (metadata, timing, lines, notes, events). Use view:"inspect" for fixed structural chart issues and view:"frame" for evaluated frame data including visible/alpha state. Beat/seconds windows match overlapping spans, not only contained spans.\n3. For repeated reads or aggregation, use a local script or PTC that may call only redux_guide and redux_read; keep raw pages local and return a compact result. Assemble one atomic transaction and call redux_edit action:"apply" once outside the script; it validates automatically. If the access mode is read-only it does not commit and queues a reviewable proposal (fallback:"proposal", applied:false, proposalId, review). After the user accepts, call redux_edit action:"accept" with proposalId; to reject call action:"reject". Never loop apply/accept/reject inside a script. Notes and events use beat triples, not seconds; a conflict or stale fingerprint means re-read and rebuild.\n4. Use redux_edit action:"undo" when asked. Without a selector it rejects a pending proposal if one exists; otherwise it rolls back the newest applied AI edit without touching human edits. Explicit entryId, requestId, or clientId targets an applied AI edit.\n5. For "演出" (performance) or other style-heavy edits, confirm scope, intensity, symmetry, fades, and reference style; follow any supplied preference, otherwise use a restrained reversible proposal and state assumptions. Never claim to know the user\'s default taste. Re-read changed objects and sample redux_read view:"frame" at the start, middle, and end to verify visible/alpha state; report what was verified.\n6. Advanced field writes follow the Advanced Editing AI permissions. Judge-line deletion requires enabling Allow AI to delete judge lines. Never create, open, save, close, or delete documents.\n7. After every applied write, check status, affected objects, and issues; re-read the changed chart and summarize it.',
   "settings.mcp.desktopOnly": "AI-assisted development is available in the desktop application.",
   "settings.startup.reportTitle": "RPE Redux — startup failure",
   "settings.startup.reportTime": "Time: {time}",

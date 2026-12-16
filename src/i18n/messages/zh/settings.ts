@@ -18,6 +18,13 @@ export default {
   "settings.option.mcp-access-mode.off": "关闭",
   "settings.option.mcp-access-mode.read": "仅只读",
   "settings.option.mcp-access-mode.write": "可读可写",
+  "settings.field.mcp-proposal-accept-scope.label": "AI 提案接受范围",
+  "settings.field.mcp-proposal-accept-scope.description":
+    "规定点击「接受」时授予的范围：仅此次、当前审阅的 AI 上下文、当前谱面内自动接受，或全局自动接受。会话与谱面信任在点击接受时记录，切换回其他范围时清除。",
+  "settings.option.mcp-proposal-accept-scope.once": "单次接受",
+  "settings.option.mcp-proposal-accept-scope.session": "针对本 AI 上下文接受",
+  "settings.option.mcp-proposal-accept-scope.chart": "针对整张谱面接受",
+  "settings.option.mcp-proposal-accept-scope.global": "针对全局接受",
   "settings.field.mcp-allow-line-deletion.label": "允许 AI 删除判定线",
   "settings.field.mcp-allow-line-deletion.description":
     "允许 AI 事务通过 lines.delete 删除判定线；关闭时该操作会被直接拒绝。",
@@ -45,8 +52,13 @@ export default {
   "settings.mcp.copyMcpConfigSuccess": "MCP 配置已复制",
   "settings.mcp.copyMcpConfigFailed": "无法复制 MCP 配置",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON 配置（Streamable HTTP）",
+  "settings.mcp.mcpAuthNote":
+    "复制的配置已包含 MCP 客户端凭据（Authorization: Bearer 请求头）。请妥善保管，缺少有效凭据的请求会被拒绝。",
+  "settings.mcp.clientTokenLoading": "正在读取 MCP 客户端凭据…",
+  "settings.mcp.clientTokenUnavailable":
+    "MCP 客户端凭据不可用。请确认本地服务正在运行后重新打开此页面。",
   "settings.mcp.stdioNote":
-    "仅支持 stdio 的 MCP 客户端可启动 redux-service --mcp-stdio（会自动读取 runtime-endpoints.json 发现当前端口）。",
+    "仅支持 stdio 的 MCP 客户端可启动 redux-service --mcp-stdio（会自动发现当前端口与数据库旁的客户端凭据）。",
   "settings.mcp.advancedEndpoints.title": "高级 / 手动地址",
   "settings.mcp.advancedEndpoints.count": "{count} 个本机地址",
   "settings.mcp.advancedEndpoints.description":
@@ -73,7 +85,7 @@ export default {
   "settings.mcp.promptSaved": "自定义 AI 提示已保存",
   "settings.mcp.promptResetSuccess": "已恢复默认 AI 提示",
   "settings.mcp.aiPrompt":
-    "你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n1. 使用复制的 MCP 配置建立连接。调用 redux_guide 获取工具参考，调用 redux_status 检查服务与目标窗口；需要预览、检查或脚本等可选工具时调用 redux_tools 启用对应工具组；再调用 redux_document_state 读取修订。\n2. 用 redux_chart_read 读取谱面（metadata、timing、lines、notes、events）；需要查看渲染结果时通过 redux_tools 启用 preview 组，调用 preview_frame 或 preview_frame_data；需要检查谱面问题时启用 inspect 组并调用 chart_inspect。\n3. 需要修改时，用 redux_chart_propose 创建可审阅的提议（request + 最新 redux_document_state 返回的 expectedChartFingerprint）。编辑器会显示“接受”和“拒绝”操作；用户接受后调用 redux_proposal_accept（带 proposalId），拒绝则调用 redux_proposal_reject。只有用户明确要求直接应用时才使用 redux_chart_apply。多步修改可先用 redux_chart_validate 预检。音符和事件使用拍数三元组，不是秒数。conflict 或 stale 表示谱面已变化：请重新读取并重建请求。可用 redux_undo_ai（带 requestId 或 clientId）回滚 AI 写入，不影响人类编辑。\n4. 高级字段写入遵循高级编辑 AI 权限；删除判定线需要开启「允许 AI 删除判定线」。不能创建、打开、保存、关闭或删除文档。\n5. 每次写入后检查 status、受影响对象与 issues，重新读取修改后的对象并总结改动。",
+    '你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n开始编辑前，调用 redux_guide 并传 {"section":"index"}，阅读「How to work」以及和当前任务匹配的 Playbook。只有三个工具：redux_guide、redux_read、redux_edit。\n1. 使用复制的 MCP 配置建立连接。用 redux_read 无参数（view context）读取文档状态、编辑器选择/历史与审阅状态（保存的接受范围与待审提案）。\n2. 用 redux_read view:"summary" 与 view:"page" 读取谱面（metadata、timing、lines、notes、events）；用 view:"inspect" 检查固定结构问题（不含密度），用 view:"frame" 查看包含 visible/alpha 的计算后帧数据。拍/秒窗口匹配所有重叠区间，不只包含完全落入窗口的项。\n3. 需要反复读取或聚合时，用本地脚本或 PTC，只允许调用 redux_guide 与 redux_read，原始分页留在本地，只返回精简结果。在脚本之外拼好一个原子事务，只调用一次 redux_edit action:"apply"；它会自动校验。若访问模式为只读，它不会提交，而是自动生成待审提案（fallback:"proposal"、applied:false、proposalId、review）。用户接受后调用 redux_edit action:"accept"（带 proposalId），拒绝则调用 action:"reject"。不要在脚本里循环 apply/accept/reject。音符和事件使用拍数三元组，不是秒数；conflict 或 stale 表示需要重新读取并重建。\n4. 用户要求撤销时用 redux_edit action:"undo"：没有选择器时，若存在待审提案则取消它，否则撤销最新已应用的 AI 修改，不影响人类编辑；显式 entryId、requestId 或 clientId 则定向撤销已应用编辑。\n5. 做「演出」或其他重风格编辑前，先确认范围、强度、对称性、淡入淡出和参考风格；有用户偏好就遵循，否则用克制、可撤销的方案并标明假设，绝不声称知道用户的默认审美。改完重新读取变更对象，用 redux_read view:"frame" 在开始/中段/结束拍取样验证 visible/alpha，只报告实际验证过的内容。\n6. 高级字段写入遵循高级编辑 AI 权限；删除判定线需要开启「允许 AI 删除判定线」。不能创建、打开、保存、关闭或删除文档。\n7. 每次成功应用写入后，检查 status、受影响对象与 issues，重新读取修改后的谱面并总结改动。',
   "settings.mcp.desktopOnly": "AI 辅助开发仅在桌面应用中可用。",
   "settings.startup.reportTitle": "RPE Redux — 启动失败",
   "settings.startup.reportTime": "时间：{time}",

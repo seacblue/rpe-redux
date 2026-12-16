@@ -785,4 +785,6 @@ export default {
   "editorPanels.mcpProposal.rejected": "已拒绝 AI 提议",
   "editorPanels.mcpProposal.failed": "无法应用 AI 提议",
   "editorPanels.mcpProposal.unavailable": "编辑器尚未准备好应用此提议",
+  "editorPanels.mcpProposal.notify": "有新的 AI 提案等待审阅：{label}。请在 AI 会话面板中查看。",
+  "editorPanels.mcpProposal.autoAccepted": "已自动接受 AI 提案：{label}",
 } as const;
