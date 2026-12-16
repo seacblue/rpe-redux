@@ -11,6 +11,7 @@
 import type {
   ChartApi,
   ChartReadCollection,
+  ChartReadFilterOptions,
   ChartReadPage,
   ChartReadPageOptions,
   ChartReadState,
@@ -54,6 +55,8 @@ import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
 import { chart as chartApi } from "../../api/chart.ts";
 import { scripts as scriptsApi } from "../../api/scripts.ts";
+import { playback as playbackApi } from "../../api/playback.ts";
+import { selection as selectionApi } from "../../api/selection.ts";
 
 export type McpRevisions = DocumentRevisions;
 
@@ -71,7 +74,7 @@ export type McpDocumentState = Pick<
   readonly revisions: McpRevisions;
 };
 
-export interface McpReadParams {
+export interface McpReadParams extends ChartReadFilterOptions {
   readonly collection: ChartReadCollection;
   readonly chartFingerprint?: string | null;
   readonly cursor?: string | null;
@@ -117,7 +120,7 @@ export interface McpHost {
   /** Whether an editable or viewable chart document is currently open. */
   readonly hasDocument?: () => boolean;
   /** Present while the mounted editor can expose a detached chart read model. */
-  readonly chart?: () => Pick<ChartApi, "state" | "read"> | null;
+  readonly chart?: () => ChartApi | null;
   /** Validate only; the transaction owner performs the commit. */
   readonly validate: (
     request: unknown,
@@ -274,6 +277,15 @@ function readOptions(value: unknown): McpReadParams | null {
     chartFingerprint: value.chartFingerprint as string | null | undefined,
     cursor: value.cursor as string | null | undefined,
     limit: value.limit as number | undefined,
+    ...(value.lineId !== undefined ? { lineId: value.lineId as McpReadParams["lineId"] } : {}),
+    ...(value.lineIndex !== undefined ? { lineIndex: value.lineIndex as number } : {}),
+    ...(value.fromBeat !== undefined
+      ? { fromBeat: value.fromBeat as number | readonly number[] }
+      : {}),
+    ...(value.toBeat !== undefined ? { toBeat: value.toBeat as number | readonly number[] } : {}),
+    ...(value.eventType !== undefined ? { eventType: value.eventType as string } : {}),
+    ...(value.layer !== undefined ? { layer: value.layer as number | "extended" } : {}),
+    ...(value.noteType !== undefined ? { noteType: value.noteType as number } : {}),
   };
 }
 
@@ -507,6 +519,45 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed("invalid_request", current, "document.state does not accept params");
       }
       return success(Object.freeze({ ...currentState, revisions: current }), current);
+    }
+
+    if (method === "editor.context") {
+      if (!hasDocument()) {
+        return failed("unavailable", current, "No chart document is open");
+      }
+      const selection = selectionApi.state();
+      if (!selection.ok) {
+        return failed(selection.error.code, current, selection.error.message);
+      }
+      const playback = playbackApi.state();
+      if (!playback.ok) {
+        return failed(playback.error.code, current, playback.error.message);
+      }
+      return success(
+        Object.freeze({ selection: selection.value, playback: playback.value }),
+        current,
+      );
+    }
+
+    if (method === "chart.summary") {
+      if (!hasDocument()) {
+        return failed("unavailable", current, "No chart document is open");
+      }
+      const chart = options.chart?.();
+      if (!chart) {
+        return failed("unavailable", current, "No editor chart runtime connected");
+      }
+      return success(
+        Object.freeze({
+          metadata: chart.metadata(),
+          range: chart.range(),
+          lineGroups: chart.lineGroups(),
+          lineSummaries: chart.lineSummaries(),
+          resources: chart.resources(),
+          revisions: current,
+        }),
+        current,
+      );
     }
 
     if (method === "chart.read") {

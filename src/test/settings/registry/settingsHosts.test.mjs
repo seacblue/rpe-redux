@@ -124,3 +124,34 @@ test("a host-scoped contribution follows the same host boundary", () => {
     disposeNavigation();
   }
 });
+
+test("browser development runtime exposes desktop-scoped MCP settings", () => {
+  const hadDevRuntime = Object.hasOwn(globalThis, "__REDUX_DEV_RUNTIME__");
+  const previousDevRuntime = globalThis.__REDUX_DEV_RUNTIME__;
+  globalThis.__REDUX_DEV_RUNTIME__ = {
+    ports: { frontendPort: 4173, backendPort: 47821, aiPort: 47822, collabPort: 47830 },
+    preferenceToken: null,
+    preferenceHeader: "X-Redux-Preference-Token",
+    mcpToken: null,
+    mcpBridgePath: null,
+  };
+  try {
+    withHost(false, () => {
+      assert.equal(
+        settingsNavigations().some((entry) => entry.key === "general.mcp"),
+        true,
+        "MCP settings should be reachable from npm run dev",
+      );
+      assert.ok(
+        settingsFields("general.mcp").some((field) => field.key === "code-execution-enabled"),
+        "MCP access switch should be rendered in the browser development loop",
+      );
+    });
+  } finally {
+    if (hadDevRuntime) {
+      globalThis.__REDUX_DEV_RUNTIME__ = previousDevRuntime;
+    } else {
+      delete globalThis.__REDUX_DEV_RUNTIME__;
+    }
+  }
+});

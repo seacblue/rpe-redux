@@ -14,8 +14,8 @@ RPE Redux exposes a local Model Context Protocol server for reading and editing 
 
 1. Call `redux_status` and `redux_instances` to confirm the service and choose a window. Every tool accepts an optional `instanceId` argument.
 2. Call `redux_guide` with no arguments for this document, or with `{ "section": "index" }` for the heading list, followed by a single section slug.
-3. Call `redux_document_state` for the active document's identity and its `revisions`: `{ chartFingerprint, diskSnapshot, generation }`.
-4. Read the chart with `redux_chart_read`, optionally pinning `chartFingerprint` from `redux_document_state`.
+3. Call `redux_document_state` for the active document's identity and its `revisions`: `{ chartFingerprint, diskSnapshot, generation }`. Call `redux_editor_context` for the user's current selection (active line, selected note/event ids, focus) and playback position (beat, chart seconds, playing, rate, active line index).
+4. Call `redux_chart_summary` for a compact overview of the chart, then use targeted `redux_chart_read` calls. `notes` and `events` accept `lineId` or `lineIndex`, `fromBeat`/`toBeat` (number or beat triple), `eventType`, `layer`, and `noteType` filters.
 5. For multi-step or risky edits, call `redux_chart_validate` with the same `request` that will be sent to `redux_chart_apply`.
 6. Call `redux_chart_apply` with the transaction `request` and the current `expectedChartFingerprint`. Inspect `status`, `affectedObjectIds`, and `issues`. Re-read the changed objects and summarize the edit.
 
@@ -29,7 +29,9 @@ A stale fingerprint or generation is rejected as `conflict` or `stale_read`. The
 - `redux_instances` — connected editor windows, labels, focus, and the active instance ID.
 - `redux_guide` — this reference. Arguments: `section` (optional heading slug or `index`/`toc`) and `instanceId` (optional).
 - `redux_document_state` — identity, lifecycle, dirty state, format, and `revisions`. Arguments: `instanceId` (optional).
-- `redux_chart_read` — one page of chart data. Arguments: `collection` (`metadata`, `timing`, `lines`, `notes`, or `events`), optional `limit` (default 50, maximum 100), optional `cursor` from the previous page's `nextCursor`, optional `chartFingerprint`, and optional `instanceId`. `lines` returns judge lines with their current notes and event layers; `timing` returns the complete `BPMList`; `notes` and `events` return paged items with the owning line and index.
+- `redux_editor_context` — **read-only** user context. Returns `selection` (`lineIndex`, `eventLayer`, `focus`, `notes`, `events`) and `playback` (`loaded`, `playing`, `pending`, `beat`, `chartSeconds`, `audioSeconds`, `duration`, `rate`, `offsetSeconds`, `lineIndex`). Use it before resolving "here", "the selected notes", or "at the playhead". It never selects, seeks, or edits anything.
+- `redux_chart_summary` — a compact overview without cloning the full document: `metadata`, `range` (start/end beat and seconds), `lineGroups`, `lineSummaries` (id, index, name, group, parent, note/event/speed counts, start/end seconds, shader/noise flags), `resources`, and `revisions`.
+- `redux_chart_read` — one page of chart data. Arguments: `collection` (`metadata`, `timing`, `lines`, `notes`, or `events`), optional `limit` (default 50, maximum 100), optional `cursor` from the previous page's `nextCursor`, optional `chartFingerprint`, and optional `instanceId`. `lines` returns judge lines with their current notes and event layers; `timing` returns the complete `BPMList`; `notes` and `events` return paged items with the owning line and index. Optional filters: `lineId` or `lineIndex`, `fromBeat`/`toBeat` (number or beat triple), `eventType`, `layer` (base layer index or `"extended"`), and `noteType` (`1` tap, `2` hold, `3` flick, `4` drag). For example: `{ "collection": "notes", "lineIndex": 0, "fromBeat": [64, 0, 1], "toBeat": [80, 0, 1], "limit": 100 }`.
 
 ### Charts and transactions
 
@@ -60,7 +62,7 @@ Judge-line deletion (`lines.delete`) <!-- ai-line:allowLineDeletion --> is avail
 
 ## Access and safety
 
-The master switch and access mode (`off`, `read`, or `write`) bound every tool. Read-only mode rejects `redux_chart_apply` and script saves. AI edits are recorded with an `mcp` history origin and can be undone with the normal undo controls. A collaboration room with a read-only role refuses chart writes. The MCP server never exposes document lifecycle operations, arbitrary code execution, file paths outside the active editor, or network access.
+The master switch and access mode (`off`, `read`, or `write`) bound every tool. Read-only mode rejects `redux_chart_apply` and script saves. Selection and playback are **read-only context**: `redux_editor_context` exposes only `selection.state()` and `playback.state()` results and has no select, seek, pause, play, delete, or paste operations. AI edits are recorded with an `mcp` history origin and can be undone with the normal undo controls. A collaboration room with a read-only role refuses chart writes. The MCP server never exposes document lifecycle operations, arbitrary code execution, file paths outside the active editor, or network access.
 
 ## Resources
 

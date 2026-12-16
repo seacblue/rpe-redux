@@ -245,8 +245,24 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler: s.mcpToolDocumentState,
 	})
 	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_editor_context",
+		Description: "Read the user's current editor context without changing it: the current selection (active line index, event layer, focus, selected notes and selected events with stable ids) and the playback transport state (playing, beat, chartSeconds, rate, duration, offsetSeconds, lineIndex). Use this before interpreting phrases like 'here', 'the selected notes', or 'at the playhead'. Read-only: it has no seek, select, delete, or other mutation operations.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}),
+		Handler: s.mcpToolEditorContext,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_chart_summary",
+		Description: "Read a compact overview of the open chart without cloning the full document: metadata, the chart content range, judge line groups, lightweight judge-line summaries (id, index, name, group, parent, note/event/speed counts, start/end seconds, shader/noise flags) and resource references. Use it to orient yourself in a partially written chart before targeted redux_chart_read calls with filters.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}),
+		Handler: s.mcpToolChartSummary,
+	})
+	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_read",
-		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Pass chartFingerprint from redux_document_state to fail instead of reading a different revision. Paging: limit defaults to 50 (max 100); pass nextCursor back as cursor until it is null.",
+		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Optional filters narrow notes/events to a lineId or lineIndex, a beat range (fromBeat/toBeat, number or rational beat triple), eventType, layer, and noteType. Pass chartFingerprint from redux_document_state to fail instead of reading a different revision. Paging: limit defaults to 50 (max 100); pass nextCursor back as cursor until it is null.",
 		InputSchema: mcpChartReadInputSchema(),
 		Handler:     s.mcpToolChartRead,
 	})
@@ -487,6 +503,22 @@ func (s *Server) mcpToolDocumentState(ctx context.Context, args map[string]any) 
 		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
 	}
 	return s.mcpForwardTool(ctx, instanceID, "document.state", nil)
+}
+
+func (s *Server) mcpToolEditorContext(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	instanceID, err := resolveRequestInstanceID(nil, cloneMap(args))
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "editor.context", nil)
+}
+
+func (s *Server) mcpToolChartSummary(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	instanceID, err := resolveRequestInstanceID(nil, cloneMap(args))
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "chart.summary", nil)
 }
 
 func (s *Server) mcpToolChartRead(ctx context.Context, args map[string]any) (*MCPToolResult, error) {

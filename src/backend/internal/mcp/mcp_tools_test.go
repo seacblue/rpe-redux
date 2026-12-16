@@ -14,6 +14,8 @@ func TestDefaultToolCatalogUsesDirectMcpTools(t *testing.T) {
 		"redux_instances",
 		"redux_guide",
 		"redux_document_state",
+		"redux_editor_context",
+		"redux_chart_summary",
 		"redux_chart_read",
 		"redux_chart_validate",
 		"redux_chart_apply",
@@ -35,5 +37,21 @@ func TestDefaultToolCatalogUsesDirectMcpTools(t *testing.T) {
 	}
 	if _, ok := server.mcpTools["redux_chart_apply"].InputSchema["required"]; !ok {
 		t.Error("redux_chart_apply schema must require request and expectedChartFingerprint")
+	}
+	readProperties := server.mcpTools["redux_chart_read"].InputSchema["properties"].(map[string]any)
+	for _, filter := range []string{"fromBeat", "toBeat", "lineId", "lineIndex", "eventType", "layer", "noteType"} {
+		if _, ok := readProperties[filter]; !ok {
+			t.Errorf("redux_chart_read schema is missing filter %q", filter)
+		}
+	}
+	collections := readProperties["collection"].(map[string]any)["enum"].([]string)
+	hasTiming := false
+	for _, collection := range collections {
+		if collection == "timing" {
+			hasTiming = true
+		}
+	}
+	if !hasTiming {
+		t.Error("redux_chart_read schema must include the timing collection")
 	}
 }

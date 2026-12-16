@@ -532,7 +532,7 @@ func mcpChartReadInputSchema() map[string]any {
 	return mcpSchemaObject(map[string]any{
 		"collection": map[string]any{
 			"type": "string",
-			"enum": []string{"metadata", "lines", "notes", "events"},
+			"enum": []string{"metadata", "timing", "lines", "notes", "events"},
 			"description": "metadata returns a one-item items array holding META, with name, song, background, " +
 				"offset and the other chart header fields; lines returns each judge line in full (including " +
 				"eventLayers and notes), and each line's numOfNotes is a derived scoring count that excludes " +
@@ -553,6 +553,55 @@ func mcpChartReadInputSchema() map[string]any {
 			"maximum":     100,
 			"default":     50,
 			"description": "Page size; defaults to 50 and is clamped to 100.",
+		},
+		"lineId": map[string]any{
+			"type":        "string",
+			"description": "Optional judge-line id; narrows notes and events to that line.",
+		},
+		"lineIndex": map[string]any{
+			"type":        "integer",
+			"minimum":     0,
+			"description": "Optional zero-based judge-line index; narrows notes and events to that line.",
+		},
+		"fromBeat": map[string]any{
+			"anyOf": []any{
+				map[string]any{"type": "number"},
+				map[string]any{
+					"type":     "array",
+					"items":    map[string]any{"type": "number"},
+					"minItems": 3,
+					"maxItems": 3,
+				},
+			},
+			"description": "Optional inclusive lower beat bound for notes and events, as a number or rational beat triple [whole, numerator, denominator].",
+		},
+		"toBeat": map[string]any{
+			"anyOf": []any{
+				map[string]any{"type": "number"},
+				map[string]any{
+					"type":     "array",
+					"items":    map[string]any{"type": "number"},
+					"minItems": 3,
+					"maxItems": 3,
+				},
+			},
+			"description": "Optional inclusive upper beat bound for notes and events, as a number or rational beat triple [whole, numerator, denominator].",
+		},
+		"eventType": map[string]any{
+			"type":        "string",
+			"description": "Optional event track filter, for example moveXEvents or alphaEvents.",
+		},
+		"layer": map[string]any{
+			"anyOf": []any{
+				map[string]any{"type": "integer", "minimum": 0},
+				map[string]any{"const": "extended"},
+			},
+			"description": "Optional event layer: a zero-based base layer index or 'extended' for extended tracks.",
+		},
+		"noteType": map[string]any{
+			"type":        "integer",
+			"enum":        []int{1, 2, 3, 4},
+			"description": "Optional note type filter: 1 tap, 2 hold, 3 flick, 4 drag.",
 		},
 	}, "collection")
 }
