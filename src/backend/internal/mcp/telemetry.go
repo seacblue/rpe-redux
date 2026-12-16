@@ -1,3 +1,4 @@
+// Keep bounded MCP call previews for the local editor's activity view.
 package mcp
 
 import (
@@ -9,8 +10,8 @@ import (
 )
 
 const (
-	mcpCallLogLimit      = 160
-	mcpCallPreviewLimit  = 1600
+	mcpCallLogLimit     = 160
+	mcpCallPreviewLimit = 1600
 )
 
 // MCPCallRecord is one completed JSON-RPC call seen by /mcp. Request and

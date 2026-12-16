@@ -1,3 +1,4 @@
+// Consolidate the public MCP read and edit tools over the internal handlers.
 package mcp
 
 import (

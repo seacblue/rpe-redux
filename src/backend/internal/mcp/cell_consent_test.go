@@ -1,3 +1,4 @@
+// Verify that window consent gates MCP routing while retaining cleanup access.
 package mcp
 
 import (

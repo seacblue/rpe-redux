@@ -1,3 +1,4 @@
+// Verify MCP client-token authentication across HTTP and stdio entry points.
 package mcp
 
 import (
