@@ -16,6 +16,12 @@ export interface ActiveMcpProposal {
   readonly status: "previewed" | "unchanged";
   readonly affectedCount: number;
   readonly diff: TransactionDiffSummary | null;
+  /** Authored beat span of the AI proposal; human-authored chart state is untouched. */
+  readonly beatRange: { readonly start: number; readonly end: number } | null;
+  /** Judge lines touched by the proposal, for per-panel timeline highlighting. */
+  readonly affectedLineIndices: readonly number[];
+  /** Distinguishes the pending AI proposal from committed human edits. */
+  readonly origin: "ai";
 }
 
 let active: ActiveMcpProposal | null = null;

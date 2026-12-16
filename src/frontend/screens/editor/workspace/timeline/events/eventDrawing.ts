@@ -36,6 +36,7 @@ import type { TimelineEventDrawingReceiver } from "../drawing/timelineReceiver.t
 import { readCanvasPalette, rgbChannels, type CanvasPalette } from "../../../canvas/palette.ts";
 import type { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import { multiLineLineOpacity } from "../multiLine/multiLinePresentation.ts";
+import { drawProposalBeatBands } from "../proposal/proposalBands.ts";
 import { drawEventCurves, eventCurveStroke } from "./eventCurve.ts";
 import { drawEventOverlapFilter, drawEventSelectionOverlay } from "./eventSelectionDrawing.ts";
 import {
@@ -511,6 +512,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     measurement,
     overlayActive || repaintBatch ? undefined : fallbackCanvasPixelRatio(),
   );
+  drawProposalBeatBands(this, context, width, height, "events", palette.proposalHighlight);
   // The event backdrop holds the beat grid and the panel/channel separators.
   // Both are projected from the live origin, so they are rebuilt every frame
   // rather than translated as a cached bitmap.

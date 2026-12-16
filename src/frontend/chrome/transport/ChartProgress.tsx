@@ -20,6 +20,11 @@ import { TimelineStretchBar } from "./TimelineStretchBar.tsx";
 import { seekProgress } from "./chartProgressState.ts";
 import { JumpToTimeDialog } from "./JumpToTimeDialog.tsx";
 import { ProgressContextMenu, useProgressContextMenu } from "./ProgressContextMenu.tsx";
+import {
+  getActiveMcpProposal,
+  subscribeActiveMcpProposal,
+} from "../../../core/edit/mcp/proposal.ts";
+import { McpProposalBar } from "../../platform/McpProposalBar.tsx";
 
 const MemoizedTimelineMarkers = memo(TimelineMarkersView);
 
@@ -53,6 +58,46 @@ function scrubberLoopStyle(
   } as CSSProperties;
 }
 
+/**
+ * Projects the active AI proposal's authored beat span onto the scrubber.
+ * Chart seconds are offset into audio time just like the marker rail.
+ */
+function scrubberProposalStyle(
+  range: { readonly start: number; readonly end: number } | null,
+  duration: number,
+  tempo: { seconds(beat: number): number } | undefined,
+  offsetSeconds: number,
+): CSSProperties | undefined {
+  if (
+    !range ||
+    !tempo ||
+    !Number.isFinite(duration) ||
+    duration <= 0 ||
+    !Number.isFinite(range.start) ||
+    !Number.isFinite(range.end)
+  ) {
+    return undefined;
+  }
+  try {
+    const start = Math.min(
+      duration,
+      Math.max(0, tempo.seconds(Math.min(range.start, range.end)) + offsetSeconds),
+    );
+    const rawEnd = Math.min(
+      duration,
+      Math.max(start, tempo.seconds(Math.max(range.start, range.end)) + offsetSeconds),
+    );
+    const end =
+      rawEnd > start ? rawEnd : Math.min(duration, start + Math.max(duration * 0.006, 0.01));
+    return {
+      "--scrubber-proposal-left": `${((start / duration) * 100).toFixed(4)}%`,
+      "--scrubber-proposal-width": `${(((end - start) / duration) * 100).toFixed(4)}%`,
+    } as CSSProperties;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Shared transport card: scrubber, spectrum, markers, and time readouts. */
 export function ChartProgress() {
   const { t } = useTranslation();
@@ -73,6 +118,11 @@ export function ChartProgress() {
     bpm: t("chrome.transport.bpm", { value: "120.00" }),
   });
   const markers = useEditorHostValue((editor) => editor.ui.timelineMarkers.snapshot, null);
+  const proposal = useSyncExternalStore(
+    subscribeActiveMcpProposal,
+    getActiveMcpProposal,
+    getActiveMcpProposal,
+  );
   const loopRange = useSyncExternalStore(
     editorLoopRange.subscribe,
     editorLoopRange.get,
@@ -82,6 +132,13 @@ export function ChartProgress() {
     loopRange && loopRange.end > loopRange.start && progress.duration > 0 ? loopRange : null;
   const progressTime = Math.min(progress.duration, Math.max(0, progress.time));
   const loopStyle = scrubberLoopStyle(loop, progress.duration);
+  const proposalOffsetSeconds = Number(runtime?.session.chart.META.offset ?? 0) / 1000;
+  const proposalStyle = scrubberProposalStyle(
+    proposal?.beatRange ?? null,
+    progress.duration,
+    runtime?.timeline.viewport.tempo,
+    proposalOffsetSeconds,
+  );
   return (
     <div className="redux-status-card" hidden={editorVisibility.atHome}>
       <div className="scrubber-wrap" ref={scrubberWrap} onContextMenuCapture={progressMenu.open}>
@@ -116,6 +173,10 @@ export function ChartProgress() {
           />
         </span>
         {loopStyle && <span className="scrubber-ab-range" style={loopStyle} aria-hidden="true" />}
+        {proposalStyle && (
+          <span className="scrubber-proposal-range" style={proposalStyle} aria-hidden="true" />
+        )}
+        <McpProposalBar />
       </div>
       <ProgressContextMenu store={progressMenu.store} />
       <JumpToTimeDialog />

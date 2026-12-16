@@ -871,6 +871,9 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         status: preview.status === "unchanged" ? "unchanged" : "previewed",
         affectedCount: preview.affectedObjectIds.length,
         diff: preview.diff ?? null,
+        beatRange: preview.diff?.beatRange ? Object.freeze({ ...preview.diff.beatRange }) : null,
+        affectedLineIndices: preview.diff?.affectedLineIndices ?? [],
+        origin: "ai",
       });
       return success(
         Object.freeze({

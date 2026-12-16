@@ -47,7 +47,6 @@ import { ScriptGuideHost } from "../platform/ScriptGuideHost.tsx";
 import { OnboardingHost } from "../onboarding/OnboardingHost.tsx";
 import { ExtensionOverlays } from "../platform/ExtensionOverlays.tsx";
 import { ScriptSequenceHud } from "../platform/ScriptSequenceHud.tsx";
-import { McpProposalBar } from "../platform/McpProposalBar.tsx";
 import { ExperimentalWarning } from "../screens/startup/ExperimentalWarning.tsx";
 import { ChartLoading } from "../screens/editor/workspace/document/loading/ChartLoading.tsx";
 import { RecordingHosts } from "../screens/editor/workspace/recording/RecordingHosts.tsx";
@@ -238,7 +237,6 @@ function EditorShellContent({
                 <Shell />
                 <ExtensionOverlays scope="window" />
                 <ScriptSequenceHud />
-                <McpProposalBar />
                 <ModalHost />
                 <SessionPrompts />
                 <ScriptGuideHost />

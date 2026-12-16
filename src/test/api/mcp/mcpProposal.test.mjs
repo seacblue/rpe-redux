@@ -51,7 +51,7 @@ function makeHarness() {
         previewId: `proposal-${previewCounter}`,
         affectedObjectIds: ["obj-1"],
         issues: [],
-        diff: { changed: true },
+        diff: { beatRange: { start: 4, end: 8 }, affectedLineIndices: [0], changed: true },
       };
     },
     applyPreview: async (previewId, context) => {
@@ -99,6 +99,9 @@ test("proposal.create publishes a reviewable proposal without writing", async ()
     assert.equal(getActiveMcpProposal()?.id, "proposal-1");
     assert.equal(getActiveMcpProposal()?.label, "Rename chart");
     assert.equal(getActiveMcpProposal()?.affectedCount, 1);
+    assert.equal(getActiveMcpProposal()?.origin, "ai");
+    assert.deepEqual(getActiveMcpProposal()?.beatRange, { start: 4, end: 8 });
+    assert.deepEqual(getActiveMcpProposal()?.affectedLineIndices, [0]);
 
     const stale = await adapter.handle({
       method: "proposal.create",

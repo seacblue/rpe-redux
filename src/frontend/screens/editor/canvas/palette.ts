@@ -60,6 +60,8 @@ export interface CanvasPalette {
    * highlight is unmistakable without adding a required theme token.
    */
   alignHighlight: string;
+  /** Soft warning tint marking pending AI-proposed beat spans on the timeline. */
+  proposalHighlight: string;
 }
 
 let cachedPalette: CanvasPalette | null = null;
@@ -189,6 +191,7 @@ export function readCanvasPalette(): CanvasPalette {
     inspectorPath: read("--canvas-inspector-path"),
     inspectorMarker: read("--canvas-inspector-marker"),
     alignHighlight: read("--focus-ring"),
+    proposalHighlight: read("--warning"),
   };
   cachedPalette = palette;
   cachedSelectionColors = selectionColors;
