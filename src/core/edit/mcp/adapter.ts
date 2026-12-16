@@ -51,6 +51,14 @@ import {
   type WorkbenchScriptInteropInput,
 } from "./workbenchScriptInterop.ts";
 import { clearActiveMcpProposal, setActiveMcpProposal } from "./proposal.ts";
+import {
+  PROPOSAL_SECTION_IDS,
+  proposalSectionsFromRequest,
+  recordAiProposalRequest,
+  supersedePendingAiProposalRequests,
+  updateAiProposalRequest,
+  type ProposalSectionId,
+} from "./aiSessions.ts";
 import { AI_ROOM_BLOCKED_MESSAGE, aiRoomBlocked } from "../../mcp/roomGate.ts";
 import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
@@ -500,6 +508,9 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
     readonly expectedGeneration: number;
     readonly label: string;
     readonly origin?: McpTransactionOrigin;
+    readonly request: Record<string, unknown>;
+    readonly sections: readonly ProposalSectionId[];
+    readonly sessionId: string;
   } | null = null;
   /** Resolves the live consent flag. */
   const isEnabled = () =>
@@ -788,6 +799,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         if (response.ok) {
           activeProposal = null;
           clearActiveMcpProposal();
+          supersedePendingAiProposalRequests();
         }
         return response;
       } finally {
@@ -804,6 +816,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed("invalid_request", current, "proposal.create requires a transaction request");
       }
       const params = request.params;
+      const proposalRequest = params.request as Record<string, unknown>;
       if (options.writeAllowed && !options.writeAllowed()) {
         return failed("rejected", current, "The active room role is read-only");
       }
@@ -827,7 +840,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!origin.ok) {
         return failed("invalid_request", current, "proposal.create origin must contain string ids");
       }
-      const restricted = options.aiPolicy?.(params.request) ?? [];
+      const restricted = options.aiPolicy?.(proposalRequest) ?? [];
       if (restricted.length) {
         return failed(
           "rejected",
@@ -838,7 +851,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       }
       let preview: ChartTransactionPreviewResult;
       try {
-        preview = await options.transaction.preview(params.request);
+        preview = await options.transaction.preview(proposalRequest);
       } catch (error) {
         return failed("failed", current, errorMessage(error));
       }
@@ -856,6 +869,8 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         typeof params.label === "string" && params.label.trim()
           ? params.label.trim()
           : "AI chart proposal";
+      const requestSections = proposalSectionsFromRequest(proposalRequest);
+      const sessionId = origin.value?.clientId?.trim() || "unassigned";
       activeProposal = Object.freeze({
         previewId: preview.previewId,
         expectedFingerprint: current.chartFingerprint,
@@ -863,6 +878,9 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         expectedGeneration: current.generation,
         label,
         ...(origin.value ? { origin: origin.value } : {}),
+        request: Object.freeze({ ...proposalRequest }),
+        sections: requestSections,
+        sessionId,
       });
       setActiveMcpProposal({
         id: preview.previewId,
@@ -874,6 +892,21 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         beatRange: preview.diff?.beatRange ? Object.freeze({ ...preview.diff.beatRange }) : null,
         affectedLineIndices: preview.diff?.affectedLineIndices ?? [],
         origin: "ai",
+      });
+      supersedePendingAiProposalRequests();
+      const recordedAt = Date.now();
+      recordAiProposalRequest({
+        id: preview.previewId,
+        sessionId,
+        label,
+        createdAt: recordedAt,
+        updatedAt: recordedAt,
+        status: "pending",
+        affectedCount: preview.affectedObjectIds.length,
+        beatRange: preview.diff?.beatRange ? Object.freeze({ ...preview.diff.beatRange }) : null,
+        affectedLineIndices: preview.diff?.affectedLineIndices ?? [],
+        diff: preview.diff ?? null,
+        sections: requestSections,
       });
       return success(
         Object.freeze({
@@ -922,6 +955,57 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         ...(originResult.value ?? {}),
       });
       const proposal = activeProposal;
+      let selectedSections: ProposalSectionId[] | undefined;
+      if ("sections" in request.params && request.params.sections !== undefined) {
+        const rawSections = request.params.sections;
+        if (!Array.isArray(rawSections) || rawSections.length === 0) {
+          return failed(
+            "invalid_request",
+            current,
+            "proposal.accept sections must be a non-empty array of section names",
+          );
+        }
+        const selected = new Set<ProposalSectionId>();
+        for (const raw of rawSections) {
+          if (
+            typeof raw !== "string" ||
+            !(PROPOSAL_SECTION_IDS as readonly string[]).includes(raw) ||
+            !proposal.sections.includes(raw as ProposalSectionId)
+          ) {
+            return failed(
+              "invalid_request",
+              current,
+              "proposal.accept sections contains a section not present in the proposal",
+            );
+          }
+          selected.add(raw as ProposalSectionId);
+        }
+        selectedSections = proposal.sections.filter((section) => selected.has(section));
+        if (selectedSections.length === 0) {
+          return failed(
+            "invalid_request",
+            current,
+            "proposal.accept must keep at least one change section",
+          );
+        }
+      }
+      const partial =
+        selectedSections !== undefined && selectedSections.length < proposal.sections.length;
+      let partialRequest: Record<string, unknown> | null = null;
+      if (partial) {
+        const next: Record<string, unknown> = {};
+        for (const section of selectedSections ?? []) {
+          next[section] = proposal.request[section];
+        }
+        if (typeof proposal.request.expectedGeneration === "number") {
+          next.expectedGeneration = proposal.request.expectedGeneration;
+        }
+        next.label =
+          typeof proposal.request.label === "string"
+            ? `${proposal.request.label} (partial)`
+            : `${proposal.label} (partial)`;
+        partialRequest = next;
+      }
       const pending = options.transaction.coordinator.trackPending({
         kind: "mcp",
         origin: { ...acceptedOrigin },
@@ -944,10 +1028,15 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
             generation: proposal.expectedGeneration,
           },
           run: async () => {
-            const value = await options.transaction.applyPreview!(proposal.previewId, {
-              expectedChartFingerprint: proposal.expectedFingerprint,
-              origin: acceptedOrigin,
-            });
+            const value = partialRequest
+              ? await options.transaction.apply(partialRequest, {
+                  expectedChartFingerprint: proposal.expectedFingerprint,
+                  origin: acceptedOrigin,
+                })
+              : await options.transaction.applyPreview!(proposal.previewId, {
+                  expectedChartFingerprint: proposal.expectedFingerprint,
+                  origin: acceptedOrigin,
+                });
             return {
               status: "accepted",
               value,
@@ -962,6 +1051,10 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         if (response.ok) {
           activeProposal = null;
           clearActiveMcpProposal(proposalId);
+          updateAiProposalRequest(proposalId, {
+            status: partial ? "partial" : "accepted",
+            ...(selectedSections ? { acceptedSections: selectedSections } : {}),
+          });
         }
         return response;
       } finally {
@@ -980,6 +1073,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       options.transaction.cancelPreview?.(proposalId);
       activeProposal = null;
       clearActiveMcpProposal(proposalId);
+      updateAiProposalRequest(proposalId, { status: "rejected" });
       return success(Object.freeze({ proposalId, rejected: true, revisions: current }), current);
     }
 

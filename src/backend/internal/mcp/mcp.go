@@ -380,12 +380,17 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_proposal_accept",
-		Description: "Apply the pending chart proposal after the user accepted it. Pass the proposalId returned by redux_chart_propose; an optional expectedChartFingerprint rechecks the proposal base. Commits atomically through the normal MCP history origin and does not save the file.",
+		Description: "Apply the pending chart proposal after the user accepted it. Pass the proposalId returned by redux_chart_propose; an optional expectedChartFingerprint rechecks the proposal base. Pass sections to accept only chosen top-level transaction sections (partial acceptance); omit to accept all. Commits atomically through the normal MCP history origin and does not save the file.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"proposalId": map[string]any{"type": "string", "description": "Proposal/preview id returned by redux_chart_propose."},
 			"expectedChartFingerprint": map[string]any{
 				"type":        "string",
 				"description": "Optional base fingerprint recheck; defaults to the fingerprint captured when the proposal was created.",
+			},
+			"sections": map[string]any{
+				"type":        "array",
+				"description": "Optional subset of top-level transaction sections to accept, such as metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, curveNotes, or workspaceShaders. Omit to accept the whole proposal.",
+				"items":       map[string]any{"type": "string"},
 			},
 			"origin": map[string]any{
 				"type":        "object",

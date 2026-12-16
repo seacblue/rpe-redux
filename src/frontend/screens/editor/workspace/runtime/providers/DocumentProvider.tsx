@@ -89,6 +89,7 @@ import {
   validateChartTransaction,
 } from "../../../../../../core/edit/transaction/preview.ts";
 import { clearActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
+import { clearAiProposalRequests } from "../../../../../../core/edit/mcp/aiSessions.ts";
 import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
 import { mcpAccessMode, mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
 import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
@@ -1388,6 +1389,7 @@ export function createDocumentRuntime(options: {
   publishMcpBridgeState(options.hasDocument());
   options.scope.add(() => {
     clearActiveMcpProposal();
+    clearAiProposalRequests();
     abortDocumentCaptures();
     unbindMcpApi();
     publishMcpBridgeState(false);

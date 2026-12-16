@@ -5,6 +5,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { clearActiveMcpProposal, getActiveMcpProposal } from "../../../core/edit/mcp/proposal.ts";
+import {
+  clearAiProposalRequests,
+  getAiProposalRequests,
+} from "../../../core/edit/mcp/aiSessions.ts";
 
 const documentState = () => ({
   lifecycle: "open",
@@ -29,7 +33,7 @@ const committed = {
 };
 
 function makeHarness() {
-  const calls = { preview: 0, apply: 0, cancel: 0, appliedContext: null };
+  const calls = { preview: 0, apply: 0, cancel: 0, appliedContext: null, directRequest: null };
   let previewCounter = 0;
   const coordinator = {
     trackPending: () => ({ change: { id: "change-1" }, release: () => {} }),
@@ -40,8 +44,11 @@ function makeHarness() {
   };
   const transaction = {
     coordinator,
-    apply: async () => {
-      throw new Error("direct apply should not be used by the proposal workflow");
+    apply: async (request, context) => {
+      calls.apply += 1;
+      calls.directRequest = request;
+      calls.appliedContext = { ...context };
+      return committed;
     },
     preview: async () => {
       calls.preview += 1;
@@ -80,6 +87,7 @@ function makeHarness() {
 
 test("proposal.create publishes a reviewable proposal without writing", async () => {
   clearActiveMcpProposal();
+  clearAiProposalRequests();
   const { adapter, calls } = makeHarness();
   try {
     const response = await adapter.handle({
@@ -102,6 +110,10 @@ test("proposal.create publishes a reviewable proposal without writing", async ()
     assert.equal(getActiveMcpProposal()?.origin, "ai");
     assert.deepEqual(getActiveMcpProposal()?.beatRange, { start: 4, end: 8 });
     assert.deepEqual(getActiveMcpProposal()?.affectedLineIndices, [0]);
+    assert.equal(getAiProposalRequests()[0]?.id, "proposal-1");
+    assert.equal(getAiProposalRequests()[0]?.sessionId, "ai-session-1");
+    assert.equal(getAiProposalRequests()[0]?.status, "pending");
+    assert.deepEqual(getAiProposalRequests()[0]?.sections, ["metadata"]);
 
     const stale = await adapter.handle({
       method: "proposal.create",
@@ -115,11 +127,13 @@ test("proposal.create publishes a reviewable proposal without writing", async ()
     assert.equal(calls.preview, 1);
   } finally {
     clearActiveMcpProposal();
+    clearAiProposalRequests();
   }
 });
 
 test("proposal.accept commits the retained preview with its audit origin", async () => {
   clearActiveMcpProposal();
+  clearAiProposalRequests();
   const { adapter, calls } = makeHarness();
   try {
     const created = await adapter.handle({
@@ -145,13 +159,54 @@ test("proposal.accept commits the retained preview with its audit origin", async
     assert.equal(calls.appliedContext.origin.clientId, "ai-session-1");
     assert.equal(calls.appliedContext.origin.requestId, "req-1");
     assert.equal(getActiveMcpProposal(), null);
+    assert.equal(getAiProposalRequests()[0]?.status, "accepted");
   } finally {
     clearActiveMcpProposal();
+    clearAiProposalRequests();
+  }
+});
+
+test("proposal.accept sections commits only the selected top-level sections", async () => {
+  clearActiveMcpProposal();
+  clearAiProposalRequests();
+  const { adapter, calls } = makeHarness();
+  try {
+    const created = await adapter.handle({
+      method: "proposal.create",
+      params: {
+        request: {
+          metadata: { name: "Proposed" },
+          notes: { insert: [{ note: {} }] },
+        },
+        expectedChartFingerprint: "fp-1",
+        label: "Rename and add note",
+        origin: { clientId: "ai-session-1", requestId: "req-1" },
+      },
+    });
+    assert.equal(created.ok, true);
+    const accepted = await adapter.handle({
+      method: "proposal.accept",
+      params: { proposalId: "proposal-1", sections: ["metadata"] },
+    });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.value.status, "committed");
+    assert.equal(calls.apply, 1);
+    assert.deepEqual(calls.directRequest, {
+      metadata: { name: "Proposed" },
+      label: "Rename and add note (partial)",
+    });
+    assert.equal(getAiProposalRequests()[0]?.status, "partial");
+    assert.deepEqual(getAiProposalRequests()[0]?.acceptedSections, ["metadata"]);
+    assert.equal(getActiveMcpProposal(), null);
+  } finally {
+    clearActiveMcpProposal();
+    clearAiProposalRequests();
   }
 });
 
 test("proposal.reject cancels the preview and clears the review bar", async () => {
   clearActiveMcpProposal();
+  clearAiProposalRequests();
   const { adapter, calls } = makeHarness();
   try {
     await adapter.handle({
@@ -170,7 +225,9 @@ test("proposal.reject cancels the preview and clears the review bar", async () =
     assert.equal(calls.cancel, 1);
     assert.equal(calls.apply, 0);
     assert.equal(getActiveMcpProposal(), null);
+    assert.equal(getAiProposalRequests()[0]?.status, "rejected");
   } finally {
     clearActiveMcpProposal();
+    clearAiProposalRequests();
   }
 });
