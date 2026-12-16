@@ -1187,7 +1187,6 @@
                     description: definition.description,
                     icon: definition.icon,
                     defaultShortcuts: definition.defaultShortcuts,
-                    triggers: definition.triggers,
                     parameters: definition.parameters,
                     steps: definition.steps,
                     runId,
@@ -1785,7 +1784,6 @@
               params: message.params ?? {},
               ui: context.ui,
               assets: context.assets,
-              ...(message.trigger ? { trigger: message.trigger } : {}),
             };
             Promise.resolve()
               .then(() => {

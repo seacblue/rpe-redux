@@ -114,16 +114,6 @@ export const SHADER_EFFECT_PROPERTIES: readonly PropertyEntry[] = Object.freeze(
   readOnly("order", NUMBER),
 ]);
 
-/** Read-only properties of the host-provided `trigger` invocation context. */
-export const TRIGGER_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
-  readOnly("kind", STRING),
-  readOnly("text", STRING),
-  readOnly("number", NUMBER),
-  readOnly("tokens", arrayOf(STRING)),
-  readOnly("key", STRING),
-  readOnly("phase", STRING),
-]);
-
 /**
  * Fields of a note.
  *
@@ -257,7 +247,6 @@ export const OBJECT_PROPERTIES: ReadonlyMap<string, readonly PropertyEntry[]> = 
   ["controlPoint", CONTROL_POINT_PROPERTIES],
   ["marker", MARKER_PROPERTIES],
   ["shaderEffect", SHADER_EFFECT_PROPERTIES],
-  ["trigger", TRIGGER_PROPERTIES],
 ]);
 
 /** Object names whose properties are closed; a missing name is an error. */
@@ -272,7 +261,6 @@ export const CLOSED_OBJECT_NAMES: ReadonlySet<string> = new Set([
   "controlPoint",
   "marker",
   "shaderEffect",
-  "trigger",
 ]);
 
 const overload = (params: readonly Type[], returns: Type): MethodOverload =>
@@ -414,7 +402,6 @@ export type ReceiverKey =
   | "controlPoint"
   | "marker"
   | "shaderEffect"
-  | "trigger"
   | "array"
   | "string"
   | "number"
@@ -447,12 +434,7 @@ export function methodOverloads(
 }
 
 /** Well-known constant names looked up before lexical scopes. */
-export const CONSTANT_NAMES: ReadonlySet<string> = new Set([
-  "selection",
-  "chart",
-  "metadata",
-  "trigger",
-]);
+export const CONSTANT_NAMES: ReadonlySet<string> = new Set(["selection", "chart", "metadata"]);
 
 /** Return the type of a built-in constant name. */
 export function constantType(name: string): Type | undefined {
@@ -464,9 +446,6 @@ export function constantType(name: string): Type | undefined {
   }
   if (name === "metadata") {
     return objectType("metadata");
-  }
-  if (name === "trigger") {
-    return objectType("trigger");
   }
   return undefined;
 }

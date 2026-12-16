@@ -5,7 +5,6 @@
 import type { ReduxApi } from "../api/index.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
 import type { ExtensionScriptDefinition, ScriptUiContext } from "./scripts.ts";
-import type { ScriptTriggerDefinition } from "./scriptTriggers.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
 import type { ExtensionScriptStep } from "./steps.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
@@ -51,16 +50,6 @@ export interface ExtensionProvenance {
   author?: string;
 }
 
-/** Read-only normalized trigger fields exposed inside the declarative script compiler runtime. */
-export interface ScriptTriggerRuntimeContext {
-  readonly kind: string;
-  readonly text: string;
-  readonly number: number;
-  readonly tokens: readonly string[];
-  readonly key: string;
-  readonly phase: string;
-}
-
 /** One host-owned recipe in a data-only package. */
 export interface DeclarativeExtensionScript {
   /** Local id, unique inside the package. */
@@ -71,8 +60,6 @@ export interface DeclarativeExtensionScript {
   defaultShortcuts?: readonly Shortcut[];
   /** Scope in which the recipe shortcut may run; defaults to `editor`. */
   shortcutScope?: ShortcutScope;
-  /** Optional declarative gesture triggers; omitted by legacy scripts. */
-  triggers?: readonly ScriptTriggerDefinition[];
   parameters?: ExtensionParameterSchema;
   steps: readonly ExtensionScriptStep[];
 }

@@ -46,7 +46,7 @@ import { ToastHost } from "../../design/patterns/ToastHost.tsx";
 import { ScriptGuideHost } from "../platform/ScriptGuideHost.tsx";
 import { OnboardingHost } from "../onboarding/OnboardingHost.tsx";
 import { ExtensionOverlays } from "../platform/ExtensionOverlays.tsx";
-import { ScriptSequenceHud } from "../platform/ScriptSequenceHud.tsx";
+import { PrefixSequenceHud } from "../platform/PrefixSequenceHud.tsx";
 import { ExperimentalWarning } from "../screens/startup/ExperimentalWarning.tsx";
 import { ChartLoading } from "../screens/editor/workspace/document/loading/ChartLoading.tsx";
 import { RecordingHosts } from "../screens/editor/workspace/recording/RecordingHosts.tsx";
@@ -57,7 +57,6 @@ import { RestoreBackupDialog } from "../screens/editor/workspace/document/restor
 import { RouteRuntime } from "./routing/RouteRuntime.tsx";
 import { readShortcutContext } from "../platform/shortcuts/shortcutContext.ts";
 import { consumeEscape } from "../platform/shortcuts/escapeHandlers.ts";
-import { isShortcutPopoverOpen } from "../screens/settings/shortcuts/recordingState.ts";
 import { installNoteSkinBridge } from "../platform/noteSkinBridge.ts";
 import { NOTE_SKIN_EVENT } from "../platform/noteSkinEvents.ts";
 import { refreshExternalNoteSkins } from "../../core/platform/desktop/noteSkinPackages.ts";
@@ -184,18 +183,11 @@ function EditorShellContent({
         return;
       }
       const context = readShortcutContext(event.target);
-      const element = event.target instanceof Element ? event.target : null;
-      const escapeThroughPopover =
-        !context.textEntry &&
-        isShortcutPopoverOpen() &&
-        !element?.closest(
-          '[role="menu"], [role="menubar"], [role="listbox"]:not([data-inline-shortcut-surface])',
-        );
       if (
         context.modal !== "none" ||
         context.capturing ||
         context.textEntry ||
-        (context.surface !== null && !escapeThroughPopover)
+        context.surface !== null
       ) {
         return;
       }
@@ -236,7 +228,7 @@ function EditorShellContent({
                 {!editorVisibility.atHome && <EditorBackdrop />}
                 <Shell />
                 <ExtensionOverlays scope="window" />
-                <ScriptSequenceHud />
+                <PrefixSequenceHud />
                 <ModalHost />
                 <SessionPrompts />
                 <ScriptGuideHost />

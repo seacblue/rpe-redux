@@ -65,8 +65,6 @@ import { isRecord } from "../../utils/guards.ts";
 export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
 import { expressionRegistry } from "../expressionRegistry.ts";
-import type { ScriptTriggerRuntimeContext } from "../extensionContract.ts";
-import type { ScriptTriggerContext } from "../scriptTriggers.ts";
 import type { ExtensionText } from "../i18n.ts";
 import type { ParamValue } from "../scriptUi.ts";
 import { deterministicRandom, evaluateFormulaMath, isFormulaMath } from "../formulaMath.ts";
@@ -211,8 +209,6 @@ export interface RunProgramOptions {
   readonly timeoutMs?: number;
   /** Execution strategy for async runners (`auto` prefers Worker isolation). */
   readonly executionMode?: "auto" | "worker" | "chunked";
-  /** Optional trigger metadata describing how the script was invoked. */
-  readonly trigger?: Partial<ScriptTriggerRuntimeContext> | ScriptTriggerContext;
   /** Called once for each notice, in order, after a commit or an unchanged plan. */
   readonly onNotice?: (message: ExtensionText) => void;
   /** Optional AI policy snapshot enforced inside sync, chunked, and worker runs. */
@@ -255,46 +251,7 @@ export interface ChartExecutionSnapshot {
   readonly limits: RuntimeLimits;
   readonly captureIntermediate: boolean;
   readonly seed: string;
-  readonly trigger: ScriptTriggerRuntimeContext;
   readonly aiPolicy?: AiTransactionPolicySnapshot;
-}
-
-/** Normalize optional trigger input into a frozen read-only runtime trigger context. */
-export function normalizeScriptTriggerContext(
-  input?: Partial<ScriptTriggerRuntimeContext> | ScriptTriggerContext,
-): ScriptTriggerRuntimeContext {
-  const kind = typeof input?.kind === "string" && input.kind.trim() ? input.kind.trim() : "manual";
-  const text = typeof input?.text === "string" ? input.text : "";
-  const tokens = Array.isArray(input?.tokens)
-    ? Object.freeze(input.tokens.map((token) => String(token)))
-    : text.trim()
-      ? Object.freeze(text.trim().split(/\s+/u))
-      : Object.freeze([]);
-  let numberValue = 0;
-  if (typeof input?.number === "number" && Number.isFinite(input.number)) {
-    numberValue = input.number;
-  } else if (text.trim() !== "" && Number.isFinite(Number(text.trim()))) {
-    numberValue = Number(text.trim());
-  } else {
-    for (const token of tokens) {
-      const parsed = Number(token);
-      if (token !== "" && Number.isFinite(parsed)) {
-        numberValue = parsed;
-        break;
-      }
-    }
-  }
-  const key = typeof input?.key === "string" ? input.key : "";
-  const phase =
-    typeof input?.phase === "string" && input.phase.trim() ? input.phase.trim() : "invoke";
-  return Object.freeze({
-    kind,
-    text,
-    number: numberValue,
-    tokens,
-    key,
-    phase,
-  });
 }
 
 /** Resolve effective execution bounds, clamping custom overrides to `RUNTIME_LIMITS`. */
@@ -347,7 +304,6 @@ export function createExecutionSnapshot(
     limits: resolveRuntimeLimits(options.limits),
     captureIntermediate,
     seed: options.seed ?? beforeFingerprint,
-    trigger: normalizeScriptTriggerContext(options.trigger),
     ...(options.aiPolicy ? { aiPolicy: options.aiPolicy } : {}),
   };
 }
@@ -597,7 +553,6 @@ function createMachine(
       division: snapshot.division,
       readOnly: snapshot.readOnly,
       seed: snapshot.seed,
-      trigger: normalizeScriptTriggerContext(snapshot.trigger),
       selectionChanged: false,
       activeLineChanged: false,
       frames: Array.from({ length: Math.max(1, snapshot.typedProgram.frames) }, () => new Map()),
@@ -722,7 +677,6 @@ interface MachineState {
   readonly division: number;
   readonly readOnly: boolean;
   readonly seed: string;
-  readonly trigger: ScriptTriggerRuntimeContext;
   selectionChanged: boolean;
   activeLineChanged: boolean;
   readonly frames: Map<string, unknown>[];
@@ -2637,15 +2591,6 @@ class Machine {
         current = meta && Object.hasOwn(meta, part) ? meta[part] : undefined;
         continue;
       }
-      if (context === "trigger") {
-        current =
-          part === "tokens"
-            ? [...this.state.trigger.tokens]
-            : Object.hasOwn(this.state.trigger, part)
-              ? (this.state.trigger as unknown as Record<string, unknown>)[part]
-              : undefined;
-        continue;
-      }
       if (isChartObjectId(current)) {
         current = this.state.index.readAnyField(current, part);
         continue;
@@ -2664,7 +2609,7 @@ class Machine {
 
   /** Look up the root identifier of a notice placeholder across active frames, params, and contexts. */
   private lookupNoticeRoot(name: string): unknown {
-    if (name === "selection" || name === "chart" || name === "metadata" || name === "trigger") {
+    if (name === "selection" || name === "chart" || name === "metadata") {
       return Object.freeze({ __scriptContext: name });
     }
     for (let index = this.state.frames.length - 1; index >= 0; index -= 1) {
@@ -2868,10 +2813,6 @@ class Machine {
       case "markerField":
       case "shaderEffectField":
         return fieldOf(receiver, target.hostKey);
-      case "triggerField":
-        return target.hostKey === "tokens"
-          ? [...this.state.trigger.tokens]
-          : this.state.trigger[target.hostKey];
       case "objectField": {
         const object = target.object;
         if (target.elementOf) {

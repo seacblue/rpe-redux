@@ -1,39 +1,33 @@
 /**
- * Floating HUD pill showing the currently held modifier and typed sequence
- * tokens while a hold-modifier script trigger (or line-jump prefix) is active.
+ * Floating HUD pill showing the held modifier and typed tokens while a built-in
+ * prefix sequence such as judge-line jump is active.
  *
  * Returns `null` when idle so it adds zero DOM overhead outside active
  * sequences, and clears automatically on modifier release, Escape, or focus loss.
  */
 import { useSyncExternalStore } from "react";
 import {
-  getActiveSequencePreview,
-  subscribeActiveSequencePreview,
-} from "../../core/extensions/scriptTriggers.ts";
+  getActivePrefixSequencePreview,
+  subscribeActivePrefixSequencePreview,
+} from "./shortcuts/prefixSequenceBridge.ts";
 import { formatKeyToken } from "../../core/shortcuts/keys.ts";
 import { useTranslation } from "../../i18n/react.ts";
 
 /** Renders the live floating modifier-sequence HUD pill in the editor shell. */
-export function ScriptSequenceHud() {
-  const { t, tRaw } = useTranslation();
+export function PrefixSequenceHud() {
+  const { t } = useTranslation();
   const preview = useSyncExternalStore(
-    subscribeActiveSequencePreview,
-    getActiveSequencePreview,
-    getActiveSequencePreview,
+    subscribeActivePrefixSequencePreview,
+    getActivePrefixSequencePreview,
+    getActivePrefixSequencePreview,
   );
   if (!preview || preview.tokens.length === 0) {
     return null;
   }
 
   const targetText = preview.overflow
-    ? t("workspace.scripts.trigger.hudOverflow")
-    : preview.labels.length === 1
-      ? tRaw(preview.labels[0])
-      : preview.labels.length > 1
-        ? t("workspace.scripts.trigger.hudMultiple", { count: preview.labels.length })
-        : preview.source === "line-jump"
-          ? t("shortcuts.editor.lineJump")
-          : "";
+    ? t("editor.app.notice.lineJumpInvalid")
+    : t("shortcuts.editor.lineJump");
 
   return (
     <div
@@ -41,9 +35,8 @@ export function ScriptSequenceHud() {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      aria-label={t("workspace.scripts.trigger.hudAriaLabel")}
+      aria-label={t("shortcuts.editor.prefixSequenceAriaLabel")}
       data-modifier={preview.modifier}
-      data-source={preview.source}
       data-overflow={String(preview.overflow)}
     >
       <kbd className="redux-script-sequence-hud-modifier">{formatKeyToken(preview.modifier)}</kbd>
@@ -55,7 +48,7 @@ export function ScriptSequenceHud() {
       </span>
       {targetText && <span className="redux-script-sequence-hud-target">{targetText}</span>}
       <span className="redux-script-sequence-hud-hint">
-        {t("workspace.scripts.trigger.hudHint")}
+        {t("shortcuts.editor.prefixSequenceHint")}
       </span>
     </div>
   );

@@ -1,4 +1,4 @@
-﻿/** Script parameter dialog and its global host: schema, remembered values, and pending requests. */
+/** Script parameter dialog and its global host: schema, remembered values, and pending requests. */
 /* eslint-disable max-lines -- parameter form controls, validation, memory persistence, and modal host live together. */
 import { createElement, useState, type FormEvent } from "react";
 import { getSelectionSession } from "../../../../../core/edit/selection/api.ts";
@@ -40,7 +40,6 @@ import {
 import { PREFERENCE_SECTIONS } from "../../../../../core/state/preferences.ts";
 import { defineValue, values } from "../../../../../core/state/values.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { SchemaControl } from "../../../../../design/components/field/SchemaControl.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
@@ -412,8 +411,10 @@ function judgeLineIndex(value: unknown): number | null {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
+type JudgeLineControlMode = ExtensionJudgeLineMode | "idle";
+
 interface JudgeLineDraft {
-  readonly mode: ExtensionJudgeLineMode;
+  readonly mode: JudgeLineControlMode;
   readonly text: string;
 }
 
@@ -534,7 +535,6 @@ function ParameterControl({
   judgeLineSuggestions,
   canAllocateLine,
   judgeLineDraft,
-  onAllocateLine,
   onJudgeLineModeChange,
   onJudgeLineTextChange,
   onNumberTextChange,
@@ -552,8 +552,7 @@ function ParameterControl({
   judgeLineSuggestions: readonly string[];
   canAllocateLine: boolean;
   judgeLineDraft?: JudgeLineDraft;
-  onAllocateLine(): void;
-  onJudgeLineModeChange(mode: ExtensionJudgeLineMode): void;
+  onJudgeLineModeChange(mode: JudgeLineControlMode): void;
   onJudgeLineTextChange(text: string): void;
   onNumberTextChange(text: string): void;
   onChange(value: unknown): void;
@@ -656,17 +655,23 @@ function ParameterControl({
       const modes = judgeLineModes(parameter);
       const count = judgeLineCount(parameter) ?? 1;
       const multiple = judgeLineIsMultiple(parameter);
-      const allocate = (
-        <IconButton
-          icon="lineAdd"
-          size={16}
-          variant="outlined"
-          label={tRaw("workspace.scripts.parameters.judgeLine.allocate")}
-          title={tRaw("workspace.scripts.parameters.judgeLine.allocateHint")}
-          disabled={!canAllocateLine}
-          onClick={onAllocateLine}
-        />
-      );
+      const modeOptions: {
+        readonly value: JudgeLineControlMode;
+        readonly label: string;
+        readonly title: string;
+      }[] = modes.map((mode) => ({
+        value: mode,
+        label: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}`),
+        title: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}Hint`),
+      }));
+      if (canAllocateLine) {
+        modeOptions.push({
+          value: "idle",
+          label: tRaw("workspace.scripts.parameters.judgeLine.mode.idle"),
+          title: tRaw("workspace.scripts.parameters.judgeLine.mode.idleHint"),
+        });
+      }
+      const idle = draft.mode === "idle";
       const listControl = (
         <SchemaControl
           id={id}
@@ -676,7 +681,7 @@ function ParameterControl({
           onChange={(next) => onJudgeLineTextChange(String(next))}
           describedBy={describedBy}
           suggestions={judgeLineSuggestions}
-          trailing={allocate}
+          disabled={idle}
         />
       );
       const index = judgeLineIndex(value);
@@ -703,20 +708,16 @@ function ParameterControl({
             onChange(raw === "" ? "" : Number(raw));
           }}
           describedBy={describedBy}
-          trailing={allocate}
+          disabled={idle}
         />
       );
       return (
         <span className="redux-parameter-line-control">
-          {modes.length > 1 && (
+          {modeOptions.length > 1 && (
             <Segmented
               ariaLabel={tRaw("workspace.scripts.parameters.judgeLine.modeLabel")}
               value={draft.mode}
-              options={modes.map((mode) => ({
-                value: mode,
-                label: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}`),
-                title: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}Hint`),
-              }))}
+              options={modeOptions}
               onChange={(mode) => onJudgeLineModeChange(mode)}
             />
           )}
@@ -878,14 +879,56 @@ export function ParameterForm({
   const updateLineDraft = (key: string, draft: JudgeLineDraft) => {
     setLineDrafts((current) => ({ ...current, [key]: draft }));
   };
-  const changeLineMode = (key: string, mode: ExtensionJudgeLineMode) => {
+  const allocateIdleLines = (key: string): readonly number[] | null => {
+    const parameter = schema.parameters[key];
+    if (parameter.kind !== "judgeLine") {
+      return null;
+    }
+    const excluded = new Set(
+      parameterKeys(schema)
+        .filter((other) => schema.parameters[other].kind === "judgeLine")
+        .flatMap((other) => judgeLineValueLines(currentValues[other])),
+    );
+    const nextPending = [...pendingLines];
+    const indices: number[] = [];
+    const required = Math.max(1, judgeLineCount(parameter) ?? 1);
+    for (let index = 0; index < required; index += 1) {
+      const allocation = planScriptJudgeLineAllocation({
+        exclude: [...excluded],
+        pending: nextPending,
+        name: t("workspace.scripts.parameters.judgeLine.createdName"),
+      });
+      if (!allocation) {
+        return null;
+      }
+      indices.push(allocation.index);
+      excluded.add(allocation.index);
+      if (allocation.created && !nextPending.some((entry) => entry.id === allocation.id)) {
+        nextPending.push(allocation);
+      }
+    }
+    setPendingLines(nextPending);
+    return indices;
+  };
+  const changeLineMode = (key: string, mode: JudgeLineControlMode) => {
     const parameter = schema.parameters[key];
     if (parameter.kind !== "judgeLine") {
       return;
     }
+    if (mode === "idle") {
+      const lines = allocateIdleLines(key);
+      if (!lines || lines.length === 0) {
+        return;
+      }
+      if (!judgeLineIsMultiple(parameter)) {
+        update(key, lines[0]);
+      }
+      updateLineDraft(key, { mode, text: formatJudgeLineList(lines) });
+      return;
+    }
     const draft = lineDrafts[key] ?? judgeLineDraftFor(parameter, valuesToEdit[key]);
     let text = draft.text;
-    if (draft.mode === "exact" && !judgeLineIsMultiple(parameter)) {
+    if ((draft.mode === "exact" || draft.mode === "idle") && !judgeLineIsMultiple(parameter)) {
       text = formatJudgeLineList(judgeLineValueLines(currentValues[key]));
     }
     if (mode === "exact" && !judgeLineIsMultiple(parameter)) {
@@ -900,40 +943,6 @@ export function ParameterForm({
       return;
     }
     updateLineDraft(key, { ...draft, text });
-  };
-  const allocateLine = (key: string) => {
-    const assignedIndices = parameterKeys(schema)
-      .filter((other) => schema.parameters[other].kind === "judgeLine")
-      .flatMap((other) => judgeLineValueLines(currentValues[other]));
-    const allocation = planScriptJudgeLineAllocation({
-      exclude: assignedIndices,
-      pending: pendingLines,
-      name: t("workspace.scripts.parameters.judgeLine.createdName"),
-    });
-    if (!allocation) {
-      return;
-    }
-    if (allocation.created && !pendingLines.some((entry) => entry.id === allocation.id)) {
-      setPendingLines((current) => [...current, allocation]);
-    }
-    const parameter = schema.parameters[key];
-    const draft = lineDrafts[key];
-    if (
-      parameter.kind === "judgeLine" &&
-      draft?.mode !== "global" &&
-      (judgeLineIsMultiple(parameter) || draft?.mode === "range")
-    ) {
-      const lines = parseJudgeLineList(draft?.text ?? "", judgeLineGroups) ?? [];
-      if (!lines.includes(allocation.index)) {
-        lines.push(allocation.index);
-        updateLineDraft(key, {
-          mode: draft?.mode ?? "exact",
-          text: formatJudgeLineList(lines),
-        });
-      }
-    } else {
-      update(key, allocation.index);
-    }
   };
   const resetDefaults = () => {
     forgetRememberedParameterValues(owner, scriptId);
@@ -1006,7 +1015,6 @@ export function ParameterForm({
                   judgeLineSuggestions={judgeLineSuggestions}
                   canAllocateLine={canAllocateLine}
                   judgeLineDraft={parameter.kind === "judgeLine" ? lineDrafts[key] : undefined}
-                  onAllocateLine={() => allocateLine(key)}
                   onJudgeLineModeChange={(mode) => changeLineMode(key, mode)}
                   onJudgeLineTextChange={(text) => changeLineText(key, text)}
                   onNumberTextChange={(text) => updateNumberDraft(key, text)}

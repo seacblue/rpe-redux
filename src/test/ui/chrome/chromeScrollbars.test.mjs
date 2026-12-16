@@ -1,4 +1,4 @@
-/** The toolbar uses edge chevrons while the rail keeps its reachable scrollbar. */
+/** The toolbar and rail share edge chevrons while both keep reachable scrolling. */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -9,6 +9,8 @@ const toolbarSource = read("frontend/chrome/toolbar/Toolbar.tsx");
 const controlsSource = read("frontend/chrome/toolbar/ToolbarScrollControls.tsx");
 const toolbarStyles = read("frontend/chrome/toolbar/toolbar.less");
 const sidebarStyles = read("frontend/chrome/sidebar/sidebar.less");
+const sidebarSource = read("frontend/chrome/sidebar/Sidebar.tsx");
+const sidebarScrollSource = read("frontend/chrome/sidebar/SidebarScrollArea.tsx");
 const progressStyles = read("frontend/chrome/transport/chartProgress.less");
 const appStyles = read("frontend/app/appStyles.less");
 
@@ -68,6 +70,31 @@ test("the rail bar has no stepper at either end", () => {
   assert.doesNotMatch(section, /scrollbar-width:/u);
   assert.doesNotMatch(section, /scrollbar-color:/u);
   assert.match(section, /&::-webkit-scrollbar-button \{[\s\S]*?display: none;/u);
+});
+
+test("rail entries keep their vertical rhythm without squeezing against the scrollbar", () => {
+  const section = sidebarStyles.match(/\.sidebar-content \{([\s\S]*?)\n\}/u)?.[1] ?? "";
+  assert.match(section, /display: flex;/u);
+  assert.match(section, /flex-direction: column;/u);
+  assert.match(section, /gap: var\(--sidebar-item-gap\);/u);
+  assert.match(sidebarStyles, /--sidebar-item-gap: calc\(/u);
+  assert.match(section, /padding-right:/u);
+});
+
+test("rail overflow adds smooth top and bottom chevrons with edge fades", () => {
+  assert.match(sidebarSource, /<SidebarScrollArea contentRef=\{contentRef\}>/u);
+  assert.match(sidebarScrollSource, /readSidebarOverflowState/u);
+  assert.match(sidebarScrollSource, /icon="chevronUp"/u);
+  assert.match(sidebarScrollSource, /icon="chevronDown"/u);
+  assert.match(sidebarScrollSource, /chrome\.sidebar\.scrollStart/u);
+  assert.match(sidebarScrollSource, /chrome\.sidebar\.scrollEnd/u);
+  assert.match(sidebarScrollSource, /behavior: "smooth"/u);
+  assert.match(sidebarScrollSource, /data-sidebar-scroll-start=/u);
+  assert.match(sidebarScrollSource, /data-sidebar-scroll-end=/u);
+  assert.match(sidebarStyles, /redux-sidebar-scroll-affordance/u);
+  assert.match(sidebarStyles, /data-sidebar-scroll-start="true"/u);
+  assert.match(sidebarStyles, /data-sidebar-scroll-end="true"/u);
+  assert.match(sidebarStyles, /mask-image: linear-gradient/u);
 });
 
 test("the progress card fits the toolbar at every scale", () => {

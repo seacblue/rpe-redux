@@ -12,7 +12,7 @@ import {
 import type { ReduxApi } from "../api/index.ts";
 import { shortcutRegistry } from "../shortcuts/registry.ts";
 import type { Shortcut, ShortcutDisposer, ShortcutScope } from "../shortcuts/types.ts";
-import type { ScriptTriggerRuntimeContext, TrustedExtensionManifest } from "./extensionContract.ts";
+import type { TrustedExtensionManifest } from "./extensionContract.ts";
 import {
   getScriptUiHost,
   getScriptParameterHost,
@@ -76,7 +76,7 @@ import {
   formatRuntimeFailure,
 } from "./compiler/diagnosticMessages.ts";
 import { summarizeRuntimePlan } from "./compiler/planPreview.ts";
-import { normalizeScriptTriggerContext, type RunProgramOptions } from "./compiler/runtime.ts";
+import type { RunProgramOptions } from "./compiler/runtime.ts";
 import { runProgramAsync } from "./compiler/workerEngine.ts";
 import {
   arrayOf,
@@ -98,17 +98,10 @@ import {
   subscribeScriptRunHistory,
   type ScriptRunStatus,
 } from "./scriptRunHistory.ts";
-import {
-  normalizeScriptTriggers,
-  scriptTriggerRegistry,
-  type ScriptTriggerContext,
-  type ScriptTriggerDefinition,
-} from "./scriptTriggers.ts";
 import { tRaw } from "../../i18n/index.ts";
 
 export type { ScriptBody, ScriptProgram } from "./scriptProgram.ts";
 export type { ExtensionScriptStep } from "./steps.ts";
-export type { ScriptTriggerContext, ScriptTriggerDefinition } from "./scriptTriggers.ts";
 
 /** Capability-gated editor handles one script can reach. */
 export interface ScriptEditorContext {
@@ -192,8 +185,6 @@ export interface ExtensionScriptContext {
   readonly editor: ScriptEditorContext;
   readonly params: Readonly<Record<string, ParamValue>>;
   readonly ui: ScriptUiContext;
-  /** Present when the script was invoked by a declarative gesture trigger. */
-  readonly trigger?: ScriptTriggerContext;
 }
 
 /** A script contribution: a program in the script language, or code the package runs. */
@@ -205,8 +196,6 @@ export interface ExtensionScriptDefinition {
   readonly defaultShortcuts?: readonly Shortcut[];
   /** Where the script shortcut runs; defaults to the editor workspace. */
   readonly shortcutScope?: ShortcutScope;
-  /** Optional declarative gesture triggers; omitted by legacy scripts. */
-  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   /** Optional author-provided source shown when a code script cannot become blocks. */
   readonly source?: string;
@@ -231,7 +220,6 @@ export interface ExtensionScriptSnapshot {
   readonly label: string;
   readonly description?: string;
   readonly icon?: string;
-  readonly triggers?: readonly ScriptTriggerDefinition[];
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
   readonly program?: ScriptProgram;
@@ -259,7 +247,6 @@ interface ScriptRecord {
   readonly scriptId: string;
   readonly signal: AbortSignal;
   readonly translations: ExtensionTranslations | undefined;
-  readonly triggers: readonly ScriptTriggerDefinition[];
   /** Capability-gated facade for this package, resolved when a script runs. */
   readonly api: () => ReduxApi;
   readonly onFailure: ((error: unknown, action: string) => void) | undefined;
@@ -448,7 +435,6 @@ function refreshSnapshot(): void {
           ? { description: extensionTextKey(record.owner, record.definition.description) }
           : {}),
         ...(record.definition.icon ? { icon: record.definition.icon } : {}),
-        ...(record.triggers.length > 0 ? { triggers: record.triggers } : {}),
         ...(record.definition.parameters ? { parameters: record.definition.parameters } : {}),
         ...(record.definition.source || typeof record.definition.run === "function"
           ? { source: record.definition.source ?? record.definition.run?.toString() }
@@ -647,11 +633,10 @@ function releaseOwnerGroup(owner: string): void {
   }
 }
 
-/** Build the gated script context, including editor, UI, and optional trigger handles. */
+/** Build the gated script context, including editor and UI handles. */
 function contextFor(
   record: ScriptRecord,
   params: Readonly<Record<string, ParamValue>>,
-  trigger?: ScriptTriggerContext,
   onTransactionResult?: (result: ChartTransactionResult) => void,
 ): ExtensionScriptContext {
   const currentEditor = editor();
@@ -706,7 +691,6 @@ function contextFor(
       record.signal,
       new Set(record.manifest.capabilities ?? []),
     ),
-    ...(trigger ? { trigger } : {}),
   };
 }
 
@@ -879,8 +863,6 @@ type ParameterResolution =
 /** Options for one script invocation; interactive prompts default to enabled. */
 export interface ScriptRunOptions {
   readonly interactive?: boolean;
-  /** Declarative gesture or partial runtime trigger context for this invocation. */
-  readonly trigger?: ScriptTriggerContext | Partial<ScriptTriggerRuntimeContext>;
   /** Optional completion hook exposing affected counts without altering `ExtensionScriptResult`. */
   readonly onComplete?: (summary: ScriptRunSummary) => void;
   /** Whether runtime/parameter errors emit the default host issue toast (defaults to `true`). */
@@ -972,41 +954,6 @@ function withScriptTimeout<T>(
   });
 }
 
-/** Seed declared trigger parameters from a gesture context when compatible. */
-function seedTriggerParameters(
-  schema: ExtensionParameterSchema,
-  base: Readonly<Record<string, ExtensionParameterInput>>,
-  trigger: ScriptTriggerContext | undefined,
-): Readonly<Record<string, ExtensionParameterInput>> {
-  if (!trigger) {
-    return base;
-  }
-  let changed = false;
-  const next: Record<string, ExtensionParameterInput> = { ...base };
-  const assignIfKind = (
-    name: string,
-    kinds: readonly ExtensionParameter["kind"][],
-    value: ExtensionParameterInput,
-  ): void => {
-    const param = schema.parameters[name];
-    if (param && kinds.includes(param.kind)) {
-      next[name] = value;
-      changed = true;
-    }
-  };
-  if (trigger.kind === "modifier-sequence") {
-    assignIfKind("triggerText", ["text"], trigger.text);
-    assignIfKind("triggerModifier", ["text"], trigger.modifier);
-    if (trigger.number !== null) {
-      assignIfKind("triggerNumber", ["number", "judgeLine"], trigger.number);
-    }
-  } else {
-    assignIfKind("triggerKey", ["text"], trigger.key);
-    assignIfKind("triggerPhase", ["text"], trigger.phase);
-  }
-  return changed ? Object.freeze(next) : base;
-}
-
 /**
  * Resolve explicit, remembered, or interactively collected parameters.
  *
@@ -1017,7 +964,6 @@ async function resolveParameters(
   record: ScriptRecord,
   explicitValues: Readonly<Record<string, unknown>> | undefined,
   interactive = true,
-  trigger?: ScriptTriggerContext,
 ): Promise<ParameterResolution> {
   const schema = record.definition.parameters;
   if (!schema) {
@@ -1039,8 +985,7 @@ async function resolveParameters(
     return { ok: true, values: collected.values, rawValues };
   }
 
-  const baseInitial = rememberedParameters.get(key) ?? frozenInputs(defaultValues(schema));
-  const initial = seedTriggerParameters(schema, baseInitial, trigger);
+  const initial = rememberedParameters.get(key) ?? frozenInputs(defaultValues(schema));
   if (!interactive) {
     const collected = collectParameterValues(schema, initial, lineCount);
     return collected.ok
@@ -1160,7 +1105,6 @@ export const scriptRegistry = {
     }
     const group = registerOwnerGroup(owner, manifest);
     const id = scriptId(owner, definition.id);
-    const triggers = normalizeScriptTriggers(definition.triggers);
     const record: ScriptRecord = {
       definition,
       owner,
@@ -1168,12 +1112,10 @@ export const scriptRegistry = {
       scriptId: id,
       signal,
       translations,
-      triggers,
       api,
       onFailure,
     };
     let shortcutDispose: ShortcutDisposer | undefined;
-    let triggerDispose: (() => void) | undefined;
     try {
       shortcutDispose = shortcutRegistry.registerShortcut({
         id,
@@ -1187,21 +1129,10 @@ export const scriptRegistry = {
         },
         enabled: () => !signal.aborted,
       });
-      if (triggers.length > 0) {
-        triggerDispose = scriptTriggerRegistry.register(key, {
-          label: extensionTextKey(owner, definition.label),
-          triggers,
-          enabled: () => !signal.aborted,
-          invoke: (trigger) => {
-            void scriptRegistry.run(key, undefined, { interactive: false, trigger });
-          },
-        });
-      }
       records.set(key, record);
       refreshSnapshot();
       notify();
     } catch (error) {
-      triggerDispose?.();
       shortcutDispose?.();
       releaseOwnerGroup(owner);
       throw error;
@@ -1215,7 +1146,6 @@ export const scriptRegistry = {
       records.delete(key);
       rememberedParameters.delete(key);
       refreshSnapshot();
-      triggerDispose?.();
       shortcutDispose?.();
       releaseOwnerGroup(owner);
       notify();
@@ -1246,13 +1176,7 @@ export const scriptRegistry = {
     let failedDiagnostic: Diagnostic | undefined;
     const runStartedAt = Date.now();
     try {
-      const params = await resolveParameters(
-        key,
-        record,
-        values,
-        options.interactive !== false,
-        options.trigger as ScriptTriggerContext | undefined,
-      );
+      const params = await resolveParameters(key, record, values, options.interactive !== false);
       rawValues = params.rawValues;
       if (!params.ok) {
         if (params.cancelled) {
@@ -1282,14 +1206,12 @@ export const scriptRegistry = {
         await withScriptTimeout(
           async () => {
             const program = record.definition.program;
-            const trigger = normalizeScriptTriggerContext(options.trigger);
             if (program !== undefined) {
               requireProgramCapabilities(program, record.manifest, record.definition);
               const session = getSelectionSession();
               const beforeChart = session?.chart;
               const runOptions: RunProgramOptions = {
                 params: params.values,
-                trigger,
                 label: record.definition.label,
                 signal: executionController.signal,
                 timeoutMs,
@@ -1345,19 +1267,14 @@ export const scriptRegistry = {
               const affectedIds = new Set<string>();
               let sawTransaction = false;
               await record.definition.run?.(
-                contextFor(
-                  record,
-                  params.values,
-                  options.trigger as ScriptTriggerContext | undefined,
-                  (txResult) => {
-                    sawTransaction = true;
-                    if (txResult.status === "committed") {
-                      for (const objectId of txResult.affectedObjectIds) {
-                        affectedIds.add(objectId);
-                      }
+                contextFor(record, params.values, (txResult) => {
+                  sawTransaction = true;
+                  if (txResult.status === "committed") {
+                    for (const objectId of txResult.affectedObjectIds) {
+                      affectedIds.add(objectId);
                     }
-                  },
-                ),
+                  }
+                }),
               );
               if (affectedIds.size > 0) {
                 affectedCount = affectedIds.size;

@@ -48,8 +48,7 @@ export type ObjectName =
   | "bpm"
   | "controlPoint"
   | "marker"
-  | "shaderEffect"
-  | "trigger";
+  | "shaderEffect";
 
 /** One object type: a chart context, a chart object, or a chart record. */
 export interface ObjectType {

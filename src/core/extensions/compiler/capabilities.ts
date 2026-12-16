@@ -273,7 +273,7 @@ export function programMutatesChart(typedProgram: TypedProgram): boolean {
 function readsChart(expression: IrExpression): boolean {
   switch (expression.kind) {
     case "constant":
-      return expression.name !== "trigger";
+      return true;
     case "target":
       return (
         expression.target.mode === "selection" ||

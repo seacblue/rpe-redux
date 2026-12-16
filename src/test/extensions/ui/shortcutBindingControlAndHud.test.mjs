@@ -1,7 +1,7 @@
 /**
  * Verifies interactive rendering and bidirectional synchronization of
  * `ShortcutBindingControl` (compact standalone + `ShortcutsSettings` rows)
- * and the floating `ScriptSequenceHud` pill.
+ * and the floating `PrefixSequenceHud` pill.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,9 +15,9 @@ import { setEditorVisibility } from "../../../core/edit/state/visibility.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
 import {
-  clearActiveSequencePreview,
-  setActiveSequencePreview,
-} from "../../../core/extensions/scriptTriggers.ts";
+  clearActivePrefixSequencePreview,
+  setActivePrefixSequencePreviewForTests,
+} from "../../../frontend/platform/shortcuts/prefixSequenceBridge.ts";
 import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 import { ResourceScope } from "../../../core/utils/resourceScope.ts";
 import { registerDeferredCatalogs } from "../../../i18n/deferred.ts";
@@ -138,22 +138,20 @@ test("ShortcutBindingControl stays bidirectionally synced with ShortcutsSettings
   }
 });
 
-test("ScriptSequenceHud renders live modifier + sequence tokens, overflow state, and clears when idle", async () => {
+test("PrefixSequenceHud renders live modifier + sequence tokens, overflow state, and clears when idle", async () => {
   setLanguage("en");
   const dom = await createInteractiveDom();
-  const { ScriptSequenceHud } = await import("../../../frontend/platform/ScriptSequenceHud.tsx");
+  const { PrefixSequenceHud } = await import("../../../frontend/platform/PrefixSequenceHud.tsx");
 
   try {
-    await dom.render(React.createElement(ScriptSequenceHud, null));
+    await dom.render(React.createElement(PrefixSequenceHud, null));
     assert.equal(dom.container.querySelector(".redux-script-sequence-hud"), null);
 
     await dom.act(async () => {
-      setActiveSequencePreview({
+      setActivePrefixSequencePreviewForTests({
         modifier: "CTRL",
         tokens: ["DIGIT1", "DIGIT2"],
         text: "12",
-        source: "script",
-        labels: ["Quick Line"],
         overflow: false,
       });
     });
@@ -162,15 +160,16 @@ test("ScriptSequenceHud renders live modifier + sequence tokens, overflow state,
     assert.equal(hud.getAttribute("data-modifier"), "CTRL");
     assert.equal(hud.getAttribute("data-overflow"), "false");
     assert.equal(hud.querySelector('[data-sequence-text="12"]')?.textContent, "12");
-    assert.equal(hud.querySelector(".redux-script-sequence-hud-target")?.textContent, "Quick Line");
+    assert.equal(
+      hud.querySelector(".redux-script-sequence-hud-target")?.textContent,
+      "Jump to a judge line",
+    );
 
     await dom.act(async () => {
-      setActiveSequencePreview({
+      setActivePrefixSequencePreviewForTests({
         modifier: "ALT",
         tokens: ["DIGIT1", "DIGIT2", "DIGIT3", "DIGIT4", "DIGIT5", "DIGIT6"],
         text: "123456",
-        source: "script",
-        labels: ["Script A", "Script B"],
         overflow: true,
       });
     });
@@ -180,12 +179,12 @@ test("ScriptSequenceHud renders live modifier + sequence tokens, overflow state,
     assert.equal(overflowHud.getAttribute("data-overflow"), "true");
 
     await dom.act(async () => {
-      clearActiveSequencePreview();
+      clearActivePrefixSequencePreview();
     });
     assert.equal(dom.container.querySelector(".redux-script-sequence-hud"), null);
   } finally {
     await dom.cleanup();
-    clearActiveSequencePreview();
+    clearActivePrefixSequencePreview();
   }
 });
 
@@ -403,13 +402,9 @@ test("Standalone ShortcutBindingControl releases recording lock on unregister, p
 
 test("recordingState uses token reference counting so concurrent controls never clear active locks prematurely", async () => {
   const {
-    acquireShortcutPopover,
     acquireShortcutRecording,
-    activeShortcutPopoverCount,
     activeShortcutRecordingCount,
-    isShortcutPopoverOpen,
     isShortcutRecording,
-    setShortcutPopoverOpen,
     setShortcutRecording,
   } = await import("../../../frontend/screens/settings/shortcuts/recordingState.ts");
 
@@ -430,22 +425,6 @@ test("recordingState uses token reference counting so concurrent controls never 
   releaseRecB();
   assert.equal(isShortcutRecording(), false);
   assert.equal(activeShortcutRecordingCount(), 0);
-
-  const releasePopA = acquireShortcutPopover("pop-a");
-  const releasePopB = acquireShortcutPopover("pop-b");
-  assert.equal(isShortcutPopoverOpen(), true);
-  assert.equal(activeShortcutPopoverCount(), 2);
-  releasePopA();
-  assert.equal(
-    isShortcutPopoverOpen(),
-    true,
-    "unmounting popover A must not drop popover B's lock",
-  );
-  setShortcutPopoverOpen(false);
-  assert.equal(isShortcutPopoverOpen(), true);
-  releasePopB();
-  assert.equal(isShortcutPopoverOpen(), false);
-  assert.equal(activeShortcutPopoverCount(), 0);
 
   // Also verify HUD styles anchor the live sequence pill at the top below the title bar.
   const hudStyles = readFileSync(

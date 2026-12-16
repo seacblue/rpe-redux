@@ -95,12 +95,7 @@ export default {
 
   "workspace.scripts.searchPlaceholder": "搜索脚本",
   "workspace.scripts.noMatch": "没有匹配的脚本",
-  "workspace.scripts.triggerFailed": "运行「{name}」失败：{reason}",
   "workspace.scripts.run": "运行",
-  "workspace.scripts.trigger.hudAriaLabel": "当前脚本触发输入序列",
-  "workspace.scripts.trigger.hudHint": "松开触发 · Esc 取消",
-  "workspace.scripts.trigger.hudOverflow": "输入序列过长",
-  "workspace.scripts.trigger.hudMultiple": "{count} 个脚本",
   "workspace.scripts.parameters.title": "使用参数运行 {script}",
   "workspace.scripts.parameters.fields": "字段：{value}",
   "workspace.scripts.parameters.functions": "函数：{value}",
@@ -114,6 +109,9 @@ export default {
   "workspace.scripts.parameters.judgeLine.mode.exact": "精确",
   "workspace.scripts.parameters.judgeLine.mode.range": "范围",
   "workspace.scripts.parameters.judgeLine.mode.global": "全局",
+  "workspace.scripts.parameters.judgeLine.mode.idle": "空闲判定线",
+  "workspace.scripts.parameters.judgeLine.mode.idleHint":
+    "自动分配所需的空闲判定线；没有空闲线时在运行时新建。",
   "workspace.scripts.parameters.judgeLine.mode.exactHint": "严格使用这里写出的判定线，并保持顺序。",
   "workspace.scripts.parameters.judgeLine.mode.rangeHint":
     "写出候选判定线，由宿主随机挑选所需数量。",
