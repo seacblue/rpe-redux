@@ -11,6 +11,7 @@ import type { FailureSource } from "../../contracts/failure.ts";
 import { beginBackendTrace } from "../../diagnostics/backendTrace.ts";
 import { browserDevRuntime } from "../../platform/browser/devRuntime.ts";
 import { scheduleServiceRequest } from "./requestQueue.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 const DEFAULT_WRITE_TOKEN_HEADER = "X-Redux-Preference-Token";
 
@@ -279,7 +280,7 @@ async function performRequest<T>(
     trace.finish({ status: null, outcome: "error", errorCode: "transport" });
     throw new LocalLibraryError(
       t("system.library.unreachable", {
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       }),
     );
   }

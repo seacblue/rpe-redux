@@ -19,6 +19,7 @@ import { holdPaintedInterval as getHoldPaintedInterval } from "../../../canvas/n
 import { distanceSquaredToSegment, previewNoteGrid } from "./previewSpatialIndex.ts";
 import { previewNoteContains } from "./previewHitGeometry.ts";
 import { t } from "../../../../../../i18n/index.ts";
+import { noteTypeLabel } from "../../noteTypeLabel.ts";
 import {
   openOverlapMenu,
   type OverlapMenuAction,
@@ -393,22 +394,6 @@ function noteAtPoint(preview: Preview, point: Point): HitTestNoteGeometry | null
   return (
     candidates.find((candidate) => previewNoteContains(candidate, point)) ?? candidates[0] ?? null
   );
-}
-
-/** Localised display name for a note type, used by the overlap menu. */
-function noteTypeLabel(type: unknown): string {
-  switch (type) {
-    case 1:
-      return t("editorPanels.inspector.noteType.tap");
-    case 2:
-      return t("editorPanels.inspector.noteType.hold");
-    case 3:
-      return t("editorPanels.inspector.noteType.flick");
-    case 4:
-      return t("editorPanels.inspector.noteType.drag");
-    default:
-      return String(type ?? "Note");
-  }
 }
 
 /** Builds "select this note" entries for the overlap menu. */
@@ -822,7 +807,10 @@ export function bindPreviewSelection(options: PreviewSelectionBindingOptions): (
       }
       const point = localPoint(pointer, options.preview.canvas);
       clickMarquee.current = point;
-      options.timeline.gestures.previewMarquee = { start: clickMarquee.start, current: point };
+      options.timeline.gestures.previewMarquee = {
+        start: clickMarquee.start,
+        current: point,
+      };
       pointer.preventDefault();
       pointer.stopPropagation();
       options.timeline.changed();
@@ -831,7 +819,10 @@ export function bindPreviewSelection(options: PreviewSelectionBindingOptions): (
     const point = localPoint(pointer, options.preview.canvas);
     gesture.current = point;
     gesture.moved = gesture.moved || previewPointerMoved(gesture.start, point);
-    options.timeline.gestures.previewMarquee = { start: gesture.start, current: point };
+    options.timeline.gestures.previewMarquee = {
+      start: gesture.start,
+      current: point,
+    };
     pointer.preventDefault();
     pointer.stopPropagation();
     options.timeline.changed();

@@ -46,6 +46,7 @@ import {
   transactionLabel,
   type MutableTransactionState,
 } from "./apply.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 interface PlannedTransaction {
   readonly session: EditorSession;
@@ -523,14 +524,7 @@ function planChartTransaction(
         beforeFingerprint,
         beforeFingerprint,
         [],
-        [
-          issue(
-            "chart.validation.failed",
-            undefined,
-            undefined,
-            error instanceof Error ? error.message : String(error),
-          ),
-        ],
+        [issue("chart.validation.failed", undefined, undefined, errorMessage(error))],
         null,
       ),
     };

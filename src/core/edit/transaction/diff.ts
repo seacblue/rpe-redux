@@ -16,7 +16,7 @@ import {
 } from "../../global/chart/chart.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { readTimelineMarkers } from "../../global/chart/timelineMarkers.ts";
-import { beatValue } from "../../global/chart/timing/beat.ts";
+import { extendBeat } from "../../global/chart/timing/beatBounds.ts";
 import { isRecord } from "../../utils/guards.ts";
 import type {
   TransactionCollectionCounts,
@@ -88,26 +88,6 @@ function changedRecordFields(
   return Object.freeze(changed);
 }
 
-/** Parse a beat tuple or finite beat number without throwing on malformed data. */
-function readBeat(value: unknown): number | null {
-  try {
-    const numeric = Array.isArray(value) ? beatValue(value) : Number(value);
-    return Number.isFinite(numeric) ? numeric : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Extend a running beat interval with one value. */
-function extendBeat(bounds: { start: number; end: number }, value: unknown): void {
-  const beat = readBeat(value);
-  if (beat === null) {
-    return;
-  }
-  bounds.start = Math.min(bounds.start, beat);
-  bounds.end = Math.max(bounds.end, beat);
-}
-
 /** Extend a running beat interval from one timed chart record. */
 function extendTimedBeat(bounds: { start: number; end: number }, value: unknown): void {
   if (!isRecord(value)) {
@@ -151,7 +131,10 @@ function indexRecords(
 ): Map<string, { readonly item: Record<string, unknown>; readonly objectId?: ChartObjectId }> {
   const map = new Map<
     string,
-    { readonly item: Record<string, unknown>; readonly objectId?: ChartObjectId }
+    {
+      readonly item: Record<string, unknown>;
+      readonly objectId?: ChartObjectId;
+    }
   >();
   for (const [index, entry] of (items ?? []).entries()) {
     if (!isRecord(entry)) {
@@ -159,7 +142,10 @@ function indexRecords(
     }
     const id = typeof entry.id === "string" && entry.id ? entry.id : undefined;
     const key = id && !map.has(id) ? id : `${prefix}:${index}`;
-    map.set(key, { item: entry, ...(id ? { objectId: id as ChartObjectId } : {}) });
+    map.set(key, {
+      item: entry,
+      ...(id ? { objectId: id as ChartObjectId } : {}),
+    });
   }
   return map;
 }
@@ -348,12 +334,23 @@ export function computeTransactionDiff(before: Chart, after: Chart): Transaction
   const lineCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
   const noteCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
   const eventCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
-  const shaderEventCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
-  const blockAreaCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
+  const shaderEventCounts: MutableCounts = {
+    inserted: 0,
+    updated: 0,
+    deleted: 0,
+  };
+  const blockAreaCounts: MutableCounts = {
+    inserted: 0,
+    updated: 0,
+    deleted: 0,
+  };
   const markerCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
   const changes: TransactionFieldChange[] = [];
   const affectedLineIndices = new Set<number>();
-  const beatBounds = { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY };
+  const beatBounds = {
+    start: Number.POSITIVE_INFINITY,
+    end: Number.NEGATIVE_INFINITY,
+  };
 
   const metadataFields = changedRecordFields(
     (before.META ?? {}) as Record<string, unknown>,
@@ -374,14 +371,22 @@ export function computeTransactionDiff(before: Chart, after: Chart): Transaction
     for (const entry of [...(before.BPMList ?? []), ...(after.BPMList ?? [])]) {
       extendBeat(beatBounds, entry?.startTime);
     }
-    pushChange(changes, { kind: "timing", action: "update", fields: ["BPMList"] });
+    pushChange(changes, {
+      kind: "timing",
+      action: "update",
+      fields: ["BPMList"],
+    });
   }
 
   const lineGroupsChanged =
     before.judgeLineGroup !== after.judgeLineGroup &&
     !deepEqual(before.judgeLineGroup, after.judgeLineGroup);
   if (lineGroupsChanged) {
-    pushChange(changes, { kind: "lineGroup", action: "update", fields: ["judgeLineGroup"] });
+    pushChange(changes, {
+      kind: "lineGroup",
+      action: "update",
+      fields: ["judgeLineGroup"],
+    });
   }
 
   const beforeLines = before.judgeLineList ?? [];

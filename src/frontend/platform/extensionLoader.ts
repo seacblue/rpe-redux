@@ -31,12 +31,15 @@ import {
   clearExtensionBootMarker,
   consumeExtensionSafeModeRequest,
   EMPTY_EXTENSION_STARTUP_DIAGNOSTICS,
+  isSafePackageFilePath,
   readExtensionBootMarker,
   summarizeExtensionStartup,
   writeExtensionBootMarker,
   type ExtensionStartupFailure,
 } from "../../core/extensions/extensionRuntimeSupport.ts";
 import { preferences } from "../../core/state/preferences.ts";
+import { errorMessage } from "../../core/utils/errors.ts";
+import { utf8ByteLength } from "../../core/utils/text.ts";
 import {
   DEFAULT_ENABLED_BUILTIN_IDS,
   assetDigest,
@@ -163,7 +166,12 @@ function caughtStartupFailure(
   version: string | undefined,
   message: string,
 ): ExtensionStartupFailure {
-  return Object.freeze({ id, name: name ?? id, version: version ?? "", message });
+  return Object.freeze({
+    id,
+    name: name ?? id,
+    version: version ?? "",
+    message,
+  });
 }
 
 /** Rebuild the startup evidence from the collected results and runtime snapshots. */
@@ -197,27 +205,6 @@ function resetStartupDiagnostics(): void {
       activations: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.activations,
     }),
   );
-}
-
-/** Byte length of a string in UTF-8. */
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-/** Whether a manifest-declared file is a bounded relative JSON path. */
-function isSafePackageFilePath(value: string): boolean {
-  if (
-    !value ||
-    utf8ByteLength(value) > 256 ||
-    !value.endsWith(".json") ||
-    value.includes("\\") ||
-    value.startsWith("/") ||
-    /^[A-Za-z]:/.test(value)
-  ) {
-    return false;
-  }
-  const segments = value.split("/");
-  return segments.every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
 /** Resolves the one declared package file without accepting filesystem syntax. */
@@ -339,11 +326,6 @@ async function bundledTranslations(
       { cause: error },
     );
   }
-}
-
-/** Returns an error's message, or the string form of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Read one bundled asset through its Vite URL and return a data URL. */
@@ -667,7 +649,12 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
         { path: "manifest.json", text: manifestRaw },
         ...(translationRaw === undefined
           ? []
-          : [{ path: resolvePackageFile(manifest, "i18n"), text: translationRaw }]),
+          : [
+              {
+                path: resolvePackageFile(manifest, "i18n"),
+                text: translationRaw,
+              },
+            ]),
         ...(entryPath === undefined
           ? []
           : [{ path: manifest.entry ?? "", text: entrySource ?? "" }]),
@@ -768,7 +755,9 @@ async function loadPortableExtensions(
       const entryBytes =
         packaged.entry === undefined
           ? undefined
-          : await invoke<ArrayBuffer | number[]>("read_extension_entry", { id: packaged.id });
+          : await invoke<ArrayBuffer | number[]>("read_extension_entry", {
+              id: packaged.id,
+            });
       const entryData =
         entryBytes === undefined
           ? undefined
@@ -827,7 +816,12 @@ async function loadPortableExtensions(
         { path: "manifest.json", text: manifestRaw },
         ...(translationRaw === undefined
           ? []
-          : [{ path: resolvePackageFile(manifest, "i18n"), text: translationRaw }]),
+          : [
+              {
+                path: resolvePackageFile(manifest, "i18n"),
+                text: translationRaw,
+              },
+            ]),
         ...(packaged.entry === undefined ? [] : [{ path: packaged.entry, text: entryText ?? "" }]),
       ]);
       const result = extensionRuntime.loadManifest(

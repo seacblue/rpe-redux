@@ -32,7 +32,6 @@ import {
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { noteFields } from "../../../../../core/global/chart/noteFields.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 import {
   defaultBatchParameters,
   type BatchParameters,
@@ -48,6 +47,8 @@ import {
 } from "../../../../../core/edit/multiEdit/eventTargets.ts";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import { BeatField } from "../beat/BeatField.tsx";
+import { eventTypeLabel } from "../events/eventTypeLabel.ts";
+import { loadHistoryIndex } from "./historyNavigation.ts";
 
 type Option = readonly [string | number, string];
 
@@ -86,34 +87,6 @@ interface MultiEditFormProps {
  */
 function shortLabel(label: string): string {
   return label.split(/[·,，、]/u)[0]?.trim() || label;
-}
-
-const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
-  rotateEvents: "editorPanels.timeline.track.rotation",
-  alphaEvents: "editorPanels.timeline.track.opacity",
-  speedEvents: "editorPanels.timeline.track.speed",
-  scaleXEvents: "editor.display.editorDisplay.trackScaleX",
-  scaleYEvents: "editor.display.editorDisplay.trackScaleY",
-  colorEvents: "editor.display.editorDisplay.trackColor",
-  paintEvents: "editor.display.editorDisplay.trackShader",
-  textEvents: "editor.display.editorDisplay.trackText",
-  inclineEvents: "editorPanels.issues.trackIncline",
-  gifEvents: "editorPanels.issues.trackGif",
-};
-
-/** Resolves a chart event track to the compact label used by the inspector. */
-function eventTypeLabel(type: string): string {
-  if (type === "moveXEvents") {
-    return "X";
-  }
-  if (type === "moveYEvents") {
-    return "Y";
-  }
-  if (type === NOISE_ACTIVE_EVENTS) {
-    return t("editorPanels.linePanel.noiseActive");
-  }
-  const key = EVENT_TYPE_LABEL_KEYS[type];
-  return key ? t(key) : type;
 }
 
 /** Converts a persisted batch bound to a BeatField value, falling back to zero. */
@@ -175,7 +148,10 @@ function Field({
             id={id}
             kind="select"
             value={String(value)}
-            options={options.map(([key, label]) => ({ value: String(key), label }))}
+            options={options.map(([key, label]) => ({
+              value: String(key),
+              label,
+            }))}
             onChange={(next) => onChange(String(next))}
           />
         ) : beat ? (
@@ -301,7 +277,10 @@ export function MultiEditForm({
         const availableSet = new Set(available);
         const retained = values.eventTypes.filter((type) => availableSet.has(type));
         const nextEventTypes = retained.length ? retained : available.slice(0, 1);
-        const value = { ...values, eventTypes: nextEventTypes } as MultiEditFormValues;
+        const value = {
+          ...values,
+          eventTypes: nextEventTypes,
+        } as MultiEditFormValues;
         if (kind === "events" && eventFieldUnavailable(value)) {
           const family = eventFamilyForTypes(nextEventTypes);
           value.field = defaultEventFieldForFamily(family) ?? "t1";
@@ -400,20 +379,21 @@ export function MultiEditForm({
   const historyPosition = activeIndex + 1;
   const canLoadPrevious = activeIndex > 0;
   const canLoadNext = activeIndex < currentIndex;
-  const loadHistory = (index: number) => {
-    if (index < 0 || index > currentIndex) {
-      return;
-    }
-    if (index === currentIndex) {
-      const value = currentValues.current;
-      setValues(value);
-      setHistorySelection("");
-      onChange(value);
-      return;
-    }
-    setHistorySelection(String(index));
-    onHistory(index);
-  };
+  const loadHistory = (index: number) =>
+    loadHistoryIndex({
+      index,
+      currentIndex,
+      readCurrent: () => currentValues.current,
+      applyCurrent: (value) => {
+        setValues(value);
+        setHistorySelection("");
+        onChange(value);
+      },
+      selectStoredEntry: (entryIndex) => {
+        setHistorySelection(String(entryIndex));
+        onHistory(entryIndex);
+      },
+    });
   return (
     <div className="multi-edit-form">
       {noiseActivation && <p className="hint">{t("editorPanels.linePanel.noiseActiveHint")}</p>}

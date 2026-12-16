@@ -11,6 +11,7 @@ import type { PreviewFrameDataRequest, PreviewFrameDataResult } from "../edit/pr
 import type { PreviewFrameImage, PreviewFrameRequest } from "../edit/preview/frame.ts";
 import { mediaJobs, type MediaArtifact, type MediaJob } from "../media/mediaJobs.ts";
 import { getMediaRecordingHost, type MediaRecordingRequest } from "../media/mediaRecording.ts";
+import { bytesToBase64 } from "../utils/base64.ts";
 import { preview } from "./preview.ts";
 
 /** The render operations one media handle needs from a preview facade. */
@@ -52,12 +53,7 @@ class MediaRenderFailure extends Error {
 /** Encode a UTF-8 JSON payload as a data URL without a DOM Buffer dependency. */
 function jsonDataUrl(value: unknown): string {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
-  let binary = "";
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return `data:application/json;base64,${btoa(binary)}`;
+  return `data:application/json;base64,${bytesToBase64(bytes)}`;
 }
 
 /** Build a media handle around one preview source. */
@@ -82,7 +78,10 @@ export function createMediaHandle(source: MediaPreviewSource): MediaHandle {
       if (!request.request || typeof request.request !== "object") {
         return {
           ok: false,
-          error: { code: "invalid_request", message: "Media render request must be an object" },
+          error: {
+            code: "invalid_request",
+            message: "Media render request must be an object",
+          },
         };
       }
       const job = mediaJobs.submit(request.kind, async (signal) => {
@@ -150,19 +149,28 @@ export function createMediaHandle(source: MediaPreviewSource): MediaHandle {
       if (!id || typeof id !== "string") {
         return {
           ok: false,
-          error: { code: "invalid_request", message: "A media job id is required" },
+          error: {
+            code: "invalid_request",
+            message: "A media job id is required",
+          },
         };
       }
       const job = mediaJobs.job(id);
       return job
         ? { ok: true, value: job }
-        : { ok: false, error: { code: "unavailable", message: "Media job was not found" } };
+        : {
+            ok: false,
+            error: { code: "unavailable", message: "Media job was not found" },
+          };
     },
     cancel(id: string): ApiResult<boolean> {
       if (!id || typeof id !== "string") {
         return {
           ok: false,
-          error: { code: "invalid_request", message: "A media job id is required" },
+          error: {
+            code: "invalid_request",
+            message: "A media job id is required",
+          },
         };
       }
       return { ok: true, value: mediaJobs.cancel(id) };
@@ -171,13 +179,22 @@ export function createMediaHandle(source: MediaPreviewSource): MediaHandle {
       if (!id || typeof id !== "string") {
         return {
           ok: false,
-          error: { code: "invalid_request", message: "A media artifact id is required" },
+          error: {
+            code: "invalid_request",
+            message: "A media artifact id is required",
+          },
         };
       }
       const artifact = mediaJobs.artifact(id);
       return artifact
         ? { ok: true, value: artifact }
-        : { ok: false, error: { code: "unavailable", message: "Media artifact was not found" } };
+        : {
+            ok: false,
+            error: {
+              code: "unavailable",
+              message: "Media artifact was not found",
+            },
+          };
     },
   });
 }

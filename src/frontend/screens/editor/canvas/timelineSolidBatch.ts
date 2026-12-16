@@ -4,7 +4,11 @@
  * Textured skin rendering remains in NoteBatch; this adapter removes the
  * Canvas2D fallback from the common no-skin timeline path.
  */
-import { InstancedQuadBatch, type InstanceBatchAttribute } from "./instancedBatch.ts";
+import {
+  FLAT_COLOR_FRAGMENT_SOURCE,
+  InstancedQuadBatch,
+  type InstanceBatchAttribute,
+} from "./instancedBatch.ts";
 
 const INSTANCE_STRIDE = 10;
 
@@ -117,11 +121,6 @@ export class TimelineSolidBatch extends InstancedQuadBatch {
   }
 
   protected fragmentSource(): string {
-    return `#version 300 es
-          precision mediump float;
-          in vec4 v_color;
-          out vec4 outColor;
-          void main() { outColor = v_color; }
-        `;
+    return FLAT_COLOR_FRAGMENT_SOURCE;
   }
 }

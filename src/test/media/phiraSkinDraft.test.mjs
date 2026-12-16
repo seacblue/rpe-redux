@@ -34,7 +34,10 @@ function completeDraft() {
   const draft = {};
   for (const slot of PHIRA_WORKBENCH_SLOTS) {
     if (slot === "tap_sound" || slot === "drag_sound" || slot === "flick_sound") {
-      draft[slot] = { bytes: new Uint8Array([1, 2, 3]), fileName: `${slot}.ogg` };
+      draft[slot] = {
+        bytes: new Uint8Array([1, 2, 3]),
+        fileName: `${slot}.ogg`,
+      };
     } else if (slot === "hold") {
       draft[slot] = {
         bytes: png(4, 12),
@@ -60,7 +63,12 @@ function completeDraft() {
         grid: [4, 2],
       };
     } else {
-      draft[slot] = { bytes: png(8, 8), fileName: `${slot}.png`, width: 8, height: 8 };
+      draft[slot] = {
+        bytes: png(8, 8),
+        fileName: `${slot}.png`,
+        width: 8,
+        height: 8,
+      };
     }
   }
   return draft;
@@ -82,8 +90,22 @@ test("a complete draft writes every canonical Phira file", () => {
   assert.deepEqual(parsed.info.holdAtlasMH, [4, 4]);
   assert.deepEqual(parsed.info.hitFx, [4, 2]);
   assert.deepEqual(parsed.manifest.notes.tap, { file: "click.png" });
-  assert.deepEqual(parsed.manifest.notes.tap_highlight, { file: "click_mh.png" });
+  assert.deepEqual(parsed.manifest.notes.tap_highlight, {
+    file: "click_mh.png",
+  });
   assert.deepEqual(missingPhiraWorkbenchSlots(completeDraft()), []);
+});
+
+test("Phira package validation uses the shared strict PNG header policy", () => {
+  const files = buildPhiraWorkbenchFiles({
+    name: "Truncated skin",
+    draft: completeDraft(),
+    baseInfo: { author: "Test Author" },
+  });
+  const tap = files.get("click.png");
+  assert.ok(tap);
+  files.set("click.png", tap.slice(0, 24));
+  assert.throws(() => parsePhiraRespack(files), /Phira image is not a PNG/);
 });
 
 test("a Hold atlas may omit one cap, as Phira allows", () => {
@@ -191,7 +213,10 @@ test("an incomplete board and invalid geometry are refused", () => {
 });
 
 test("a built package reads back into the same slots", () => {
-  const files = buildPhiraWorkbenchFiles({ name: "Round trip", draft: completeDraft() });
+  const files = buildPhiraWorkbenchFiles({
+    name: "Round trip",
+    draft: completeDraft(),
+  });
   files.set("ending.mp3", new Uint8Array([1, 2, 3]));
   const manifest = parsePhiraRespack(files).manifest;
   const draft = phiraWorkbenchDraftFromPack({ manifest, files });

@@ -11,6 +11,7 @@ import { dismissModal, presentModal } from "../../../../../overlays/modals/modal
 import { showNotice } from "../../../../../overlays/modals/prompts.ts";
 import { localService } from "../../../../../../core/global/library/service.ts";
 import type { LibrarySnapshotSummary } from "../../../../../../core/global/library/client.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** What the footer of the confirmation step can answer. */
 export type RestoreDecision = "cancel" | "discard" | "save";
@@ -115,7 +116,7 @@ export async function openRestorePrompt(projectId: string): Promise<void> {
     settle((current) => ({
       ...current,
       loaded: true,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     }));
   }
 }
@@ -168,7 +169,7 @@ export async function resolveRestore(host: RestoreHost, decision: RestoreDecisio
     publish(null);
   } catch (error) {
     const message = t("editor.dialogs.restoreBackup.failed", {
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
     });
     const latest = state.get();
     if (latest?.id === current.id) {

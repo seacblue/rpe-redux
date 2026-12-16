@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the curve path model owns editing, sampling, and persistence helpers for one vector document. */
 /**
  * The curve-preview vector path model.
  *
@@ -509,14 +510,64 @@ export function flattenComponent(component: CurvePathComponent, perSegment = 14)
   return output;
 }
 
+/** Flattened points and cumulative arc lengths for one curve component. */
+export interface CurveArcTable {
+  readonly points: CurvePathPoint[];
+  readonly lengths: number[];
+  readonly total: number;
+}
+
+/**
+ * Build one arc-length table for batch sampling, marker caching, and tangents.
+ *
+ * The default 24 samples per cubic segment is the shared precision for every
+ * caller; changing it here keeps preview, generation, length, and tangent math
+ * aligned instead of letting each path pick its own approximation.
+ */
+export function createCurveArcTable(component: CurvePathComponent, perSegment = 24): CurveArcTable {
+  const points = flattenComponent(component, perSegment);
+  const lengths = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    lengths.push(lengths[index - 1] + distance(points[index - 1], points[index]));
+  }
+  return { points, lengths, total: lengths[lengths.length - 1] ?? 0 };
+}
+
+/** Locate one clamped arc-length position and its polyline edge. */
+function locateArcSample(
+  table: CurveArcTable,
+  progress: number,
+): { point: CurvePathPoint; cursor: number } | null {
+  const points = table.points;
+  if (!points.length) {
+    return null;
+  }
+  if (points.length === 1) {
+    return { point: points[0], cursor: 0 };
+  }
+  if (table.total < 0.0001) {
+    return { point: points[0], cursor: 1 };
+  }
+  const normalized = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
+  const target = table.total * normalized;
+  let cursor = 1;
+  while (cursor < table.lengths.length - 1 && table.lengths[cursor] < target) {
+    cursor += 1;
+  }
+  const left = table.lengths[cursor - 1];
+  const right = table.lengths[cursor];
+  const amount = right === left ? 0 : (target - left) / (right - left);
+  return { point: lerp(points[cursor - 1], points[cursor], amount), cursor };
+}
+
+/** Sample one clamped normalized arc-length point from a prepared table. */
+export function sampleCurveArcPoint(table: CurveArcTable, progress: number): CurvePathPoint | null {
+  return locateArcSample(table, progress)?.point ?? null;
+}
+
 /** Approximate the painted length of a component, in chart units. */
 export function componentLength(component: CurvePathComponent): number {
-  const points = flattenComponent(component, 20);
-  let length = 0;
-  for (let index = 1; index < points.length; index++) {
-    length += distance(points[index - 1], points[index]);
-  }
-  return length;
+  return createCurveArcTable(component).total;
 }
 
 /**
@@ -529,30 +580,15 @@ export function sampleComponentAt(
   component: CurvePathComponent,
   progresses: readonly number[],
 ): CurvePathPoint[] {
-  const points = flattenComponent(component, 24);
+  const table = createCurveArcTable(component);
+  const points = table.points;
   if (points.length < 2 || progresses.length === 0) {
     return points;
   }
-  const lengths = [0];
-  for (let index = 1; index < points.length; index++) {
-    lengths.push(lengths[index - 1] + distance(points[index - 1], points[index]));
-  }
-  const total = lengths[lengths.length - 1];
-  if (total < 0.0001) {
+  if (table.total < 0.0001) {
     return progresses.map(() => points[0]);
   }
-  return progresses.map((progress) => {
-    const normalized = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
-    const target = total * normalized;
-    let cursor = 1;
-    while (cursor < lengths.length - 1 && lengths[cursor] < target) {
-      cursor++;
-    }
-    const left = lengths[cursor - 1];
-    const right = lengths[cursor];
-    const amount = right === left ? 0 : (target - left) / (right - left);
-    return lerp(points[cursor - 1], points[cursor], amount);
-  });
+  return progresses.map((progress) => sampleCurveArcPoint(table, progress) ?? points[0]);
 }
 
 /** Sample a component at equal arc-length steps. */
@@ -568,27 +604,18 @@ export function pointAtProgress(
   component: CurvePathComponent,
   progress: number,
 ): { point: CurvePathPoint; tangent: CurvePathPoint } | null {
-  const points = flattenComponent(component, 20);
+  const table = createCurveArcTable(component);
+  const points = table.points;
   if (points.length < 2) {
     return points[0] ? { point: points[0], tangent: point(1, 0) } : null;
   }
-  const lengths = [0];
-  for (let index = 1; index < points.length; index++) {
-    lengths.push(lengths[index - 1] + distance(points[index - 1], points[index]));
+  const sample = locateArcSample(table, progress);
+  if (!sample) {
+    return null;
   }
-  const total = lengths[lengths.length - 1];
-  const target = Math.max(0, Math.min(1, progress)) * total;
-  let cursor = 1;
-  while (cursor < lengths.length - 1 && lengths[cursor] < target) {
-    cursor++;
-  }
-  const amount =
-    lengths[cursor] === lengths[cursor - 1]
-      ? 0
-      : (target - lengths[cursor - 1]) / (lengths[cursor] - lengths[cursor - 1]);
-  const current = lerp(points[cursor - 1], points[cursor], amount);
+  const cursor = Math.max(1, sample.cursor);
   return {
-    point: current,
+    point: sample.point,
     tangent: subtract(points[cursor], points[cursor - 1]),
   };
 }

@@ -9,7 +9,6 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import {
   addTimelineMarker,
   createTimelineMarkerId,
-  normalizeMarkerColor,
   readTimelineMarkers,
   writeTimelineMarkers,
   type TimelineMarker,
@@ -22,16 +21,7 @@ import { Modal } from "../../../design/components/modal/Modal.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
 import { useEditorHostRuntime } from "../../contracts/editorHostReact.tsx";
 import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./markerDialogs.ts";
-
-/** Dark-theme marker colour, used when the active warning token is not hex. */
-const FALLBACK_MARKER_COLOR = "#ffcc66";
-
-/** Read the warning token as a colour input value. */
-function defaultMarkerColor(): string {
-  const root = globalThis.document?.documentElement;
-  const value = root ? getComputedStyle(root).getPropertyValue("--warning").trim() : "";
-  return normalizeMarkerColor(value) ?? FALLBACK_MARKER_COLOR;
-}
+import { defaultMarkerColor } from "./markerDefaults.ts";
 
 /** The mounted create dialog, or nothing while another marker dialog is open. */
 export function TimelineMarkerCreateDialog() {

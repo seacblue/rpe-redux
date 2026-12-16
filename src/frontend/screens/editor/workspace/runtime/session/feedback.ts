@@ -19,6 +19,7 @@ import {
   type FailureContext,
 } from "../../../../../../core/contracts/failure.ts";
 import { createFeedbackDedupe, resolveEditorFailure } from "./feedbackPolicy.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** The notice/error surface, as the assembly factories consume it. */
 export type EditorFeedback = ReturnType<typeof createEditorFeedback>;
@@ -31,8 +32,7 @@ export function createEditorFeedback() {
   const notify = (content: string | ToastContent, level = "success", duration?: number): number =>
     typeof content === "string" ? showToast(content, level, duration) : showToast(content);
   /** Extracts the human-readable message from a thrown value. */
-  const failureMessage = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error);
+  const failureMessage = (error: unknown): string => errorMessage(error);
   const dedupe = createFeedbackDedupe();
   const feedbackSource = t("editor.feedback.source");
   /**

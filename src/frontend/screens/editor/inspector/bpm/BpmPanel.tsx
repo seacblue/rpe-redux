@@ -43,6 +43,7 @@ import {
 } from "../../../global/sections/timing/timingSelection.ts";
 import { shouldRunMetronome } from "./metronomeVisibility.ts";
 import { armOffsetAlign } from "./offsetAlign.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Renders the selected timing point, or the chart offset when `mode` says so. */
 export function BpmPanel({
@@ -368,7 +369,7 @@ function BpmAttributes({ session, chart }: Pick<BpmForm, "session" | "chart">) {
       setError("");
       return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
       return false;
     }
   };
@@ -377,7 +378,7 @@ function BpmAttributes({ session, chart }: Pick<BpmForm, "session" | "chart">) {
       commitBpm(bpmRows(bpm), t("editorPanels.inspector.form.bpm.title"));
       setError("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   return (
@@ -466,7 +467,7 @@ function BpmOffset({ session, chart }: Pick<BpmForm, "session" | "chart">) {
       editorRuntime?.providers.playback.resync();
       setError("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   return (

@@ -29,6 +29,7 @@ import {
   timingPointSelection,
 } from "./timingSelection.ts";
 import { selectTimingPoint } from "./timingActions.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** The list a chart without timing points renders; shared to keep the memo stable. */
 const EMPTY_TIMING_POINTS: Chart["BPMList"] = [];
@@ -177,7 +178,7 @@ export function GlobalTimingWorkspace() {
       );
       timingInspectorTarget.set("point");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
 
@@ -196,7 +197,7 @@ export function GlobalTimingWorkspace() {
       );
       timingInspectorTarget.set("point");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
 

@@ -3,23 +3,17 @@
  * index off the UI thread, and serves raw line slices on demand. It never keeps
  * a parsed chart object graph.
  */
-import { scanChartJson } from "../../../../../../core/global/chart/streaming/chartJsonScanner.ts";
 import {
-  buildChartIndex,
-  chartHeaderFromScan,
-} from "../../../../../../core/global/chart/streaming/chartLineSummary.ts";
-import { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
+  chartLineWorkerText,
+  openChartLineWorkerSession,
+  type ChartLineWorkerSession,
+} from "../../../../../../core/global/chart/streaming/chartLineWorkerSession.ts";
 import type {
   ChartWorkerRequest,
   ChartWorkerResponse,
 } from "../../../../../../core/global/chart/streaming/chartStreamWorkerProtocol.ts";
 import type { ChartLineRange } from "../../../../../../core/global/chart/streaming/chartStreamTypes.ts";
-
-interface StreamSession {
-  readonly id: number;
-  readonly text: string;
-  readonly ranges: readonly ChartLineRange[];
-}
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** Worker scope typed for the stream request/response protocol. */
 const workerScope = globalThis as typeof globalThis & {
@@ -28,7 +22,7 @@ const workerScope = globalThis as typeof globalThis & {
   close(): void;
 };
 
-let session: StreamSession | null = null;
+let session: ChartLineWorkerSession | null = null;
 let pendingChunks: Uint8Array[] = [];
 let pendingBytes = 0;
 let fingerprintsStarted = false;
@@ -109,25 +103,20 @@ async function finishSource(
     pendingChunks = [];
     pendingBytes = 0;
     const text = new TextDecoder().decode(bytes);
-    const scan = scanChartJson(text);
-    const header = chartHeaderFromScan(scan);
-    const tempo = new TempoMap(
-      header.BPMList.length ? header.BPMList : [{ bpm: 120, startTime: [0, 0, 1] }],
-    );
-    const index = buildChartIndex(scan, tempo, { includeFingerprints: false });
-    session = { id: request.id, text, ranges: scan.lineRanges };
+    const opened = openChartLineWorkerSession(request.id, text);
+    session = opened.session;
     reply({
       id: request.id,
       kind: "header",
-      header: { ...header, lineCount: scan.lineRanges.length },
+      header: opened.header,
     });
-    reply({ id: request.id, kind: "index", index });
+    reply({ id: request.id, kind: "index", index: opened.index });
   } catch (error) {
     session = null;
     reply({
       id: request.id,
       kind: "error",
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
     });
   }
 }
@@ -143,12 +132,7 @@ function startFingerprintSource(id: number): void {
 
 /** Serve one raw line slice. */
 function readLine(request: Extract<ChartWorkerRequest, { kind: "line" }>): void {
-  if (!session || session.id !== request.id) {
-    reply({ id: request.id, kind: "line", index: request.index, raw: null });
-    return;
-  }
-  const range = session.ranges[request.index];
-  const raw = range ? session.text.slice(range.start, range.end) : null;
+  const raw = chartLineWorkerText(session, request.id, request.index);
   reply({
     id: request.id,
     kind: "line",

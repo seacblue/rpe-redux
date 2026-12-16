@@ -38,6 +38,7 @@ import {
   cachedProjectAssetUrl,
   clearProjectAssetUrls,
 } from "../../../global/library/assetUrlCache.ts";
+import { errorMessage } from "../../../utils/errors.ts";
 
 interface WorkerResponse {
   id: number;
@@ -83,6 +84,14 @@ function browserError(error: WorkerResponse["error"]): LocalLibraryError {
     code,
     status,
   });
+}
+
+/** Whole-library backup and restore are owned by the Go service, not the browser worker. */
+function backupUnavailableError(): LocalLibraryError {
+  return new LocalLibraryError(
+    "Library backups are unavailable in the browser library; the local service owns whole-library snapshot and restore",
+    { code: "backup_unavailable", status: 501 },
+  );
 }
 
 const LEADER_LOCK = "rpe-redux-browser-library-leader";
@@ -279,7 +288,7 @@ export class BrowserLibrary extends LocalLibrary {
             ok: false,
             error: {
               code: error instanceof LocalLibraryError ? error.code : "browser_library_error",
-              message: error instanceof Error ? error.message : String(error),
+              message: errorMessage(error),
             },
           },
         });
@@ -635,11 +644,7 @@ export class BrowserLibrary extends LocalLibrary {
     input: { chart: unknown; label: string },
     _options: RequestOptions = {},
   ): Promise<{ revision: LibraryRevisionSummary }> {
-    return this.result("createRevision", {
-      id,
-      chart: input.chart,
-      label: input.label,
-    });
+    return this.result("createRevision", { id, chart: input.chart, label: input.label });
   }
 
   override revision(
@@ -717,44 +722,38 @@ export class BrowserLibrary extends LocalLibrary {
   override checkpoint(_options: RequestOptions = {}): Promise<{ ok: boolean }> {
     return this.result("checkpoint");
   }
-
   override backupStatus(_options: RequestOptions = {}): Promise<LibraryBackupStatus> {
-    return this.result("backupStatus");
+    return Promise.reject(backupUnavailableError());
   }
-
   override backupSnapshot(
-    reason = "manual",
+    _reason = "manual",
     _options: RequestOptions = {},
   ): Promise<LibraryBackupSummary> {
-    return this.result("backupSnapshot", { reason });
+    return Promise.reject(backupUnavailableError());
   }
-
   override backupHistory(
-    { limit = 50 }: { limit?: number } = {},
+    { limit: _limit = 50 }: { limit?: number } = {},
     _options: RequestOptions = {},
   ): Promise<{ commits: LibraryBackupSummary[] }> {
-    return this.result("backupHistory", { limit });
+    return Promise.reject(backupUnavailableError());
   }
-
   override backupRestore(
-    commitId = "",
+    _commitId = "",
     _options: RequestOptions = {},
   ): Promise<LibraryBackupSummary> {
-    return this.result("backupRestore", { commitId });
+    return Promise.reject(backupUnavailableError());
   }
-
   override backupVerify(
-    commitId = "",
+    _commitId = "",
     _options: RequestOptions = {},
   ): Promise<LibraryBackupVerifyReport> {
-    return this.result("backupVerify", { commitId });
+    return Promise.reject(backupUnavailableError());
   }
-
   override backupCompact(
-    keep = 0,
+    _keep = 0,
     _options: RequestOptions = {},
   ): Promise<LibraryBackupCompactReport> {
-    return this.result("backupCompact", { keep });
+    return Promise.reject(backupUnavailableError());
   }
 
   /** Snapshot the whole library as a standalone SQLite file. */
@@ -772,11 +771,7 @@ export class BrowserLibrary extends LocalLibrary {
     const storage = navigator.storage;
     const persisted = storage?.persisted ? await storage.persisted() : false;
     const estimate = storage?.estimate ? await storage.estimate() : {};
-    return {
-      persisted,
-      usage: estimate.usage ?? 0,
-      quota: estimate.quota ?? 0,
-    };
+    return { persisted, usage: estimate.usage ?? 0, quota: estimate.quota ?? 0 };
   }
 
   /** Ask the browser for persistent storage; the browser decides the answer. */

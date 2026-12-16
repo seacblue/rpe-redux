@@ -24,6 +24,7 @@ import { ChartFrameDecoder, decodeLinesFrame } from "../chart/streaming/chartStr
 import { CHART_FRAME } from "../chart/streaming/chartStreamTypes.ts";
 import type { LibraryViewState } from "./types.ts";
 import type { DropClassification } from "../document/dropIntake.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 export { LocalLibraryError, type RequestOptions } from "./http.ts";
 
@@ -648,7 +649,7 @@ export class LocalLibrary {
     } catch (error) {
       throw new LocalLibraryError(
         t("system.library.unreachable", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
       );
     }
@@ -703,7 +704,7 @@ export class LocalLibrary {
     } catch (error) {
       throw new LocalLibraryError(
         t("system.library.unreachable", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
       );
     }
@@ -849,7 +850,7 @@ export class LocalLibrary {
       trace.finish({ status: null, outcome: "error", errorCode: "transport" });
       throw new LocalLibraryError(
         t("system.library.unreachable", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
       );
     }

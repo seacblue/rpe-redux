@@ -32,6 +32,7 @@ import {
 } from "../../global/chart/runtime/sceneAdapter.ts";
 import type { LineState, NoteEntry, NoteState } from "../../global/chart/runtime/scene.ts";
 import { upperBound } from "../../utils/search.ts";
+import { createAbortError as createSharedAbortError } from "../../utils/abort.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
 import { eventListAt, NOISE_ACTIVE_EVENTS, QUERYABLE_EVENT_TRACKS } from "../events/eventTracks.ts";
 import type { EditorSession } from "../session/session.ts";
@@ -158,15 +159,7 @@ function createTooLargeError(maxTotalObjects: number): Error {
 
 /** Build a standard `AbortError` when an evaluation signal is aborted. */
 function createAbortError(signal?: AbortSignal): Error {
-  const reason = signal?.reason;
-  if (reason instanceof Error && reason.name === "AbortError") {
-    return reason;
-  }
-  const error = new Error(
-    typeof reason === "string" && reason ? reason : "Preview frame data sampling was aborted",
-  );
-  error.name = "AbortError";
-  return error;
+  return createSharedAbortError(signal, "Preview frame data sampling was aborted");
 }
 
 /** Transform a note's local coordinates into RPE world space (positive-up Y). */

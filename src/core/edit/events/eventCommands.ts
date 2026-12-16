@@ -35,7 +35,6 @@ import {
 import {
   chartWithEventLists,
   eventKey,
-  eventList,
   eventListAt,
   NOISE_ACTIVE_EVENTS,
   globalXYBindingEnabled,
@@ -43,9 +42,6 @@ import {
   synchronizeXYEventTimes,
   xyCounterpartType,
 } from "./eventTracks.ts";
-import { commitEventLists, selectedEvents } from "./eventEdits.ts";
-import { captureSelection } from "../selection/snapshot.ts";
-import { commitSelectionEdit } from "../selection/edits.ts";
 
 /** Appends an event with a fresh id and selects it. */
 export function insertEventAt(
@@ -57,7 +53,10 @@ export function insertEventAt(
   beforeSelection = session.selectionState(),
 ): void {
   const events = eventListAt(session, lineIndex, type, eventLayer);
-  const insertedEvent = { ...event, id: createChartObjectId() } as JudgeLineEvent;
+  const insertedEvent = {
+    ...event,
+    id: createChartObjectId(),
+  } as JudgeLineEvent;
   const updates = new Map<string, JudgeLineEvent[]>([[type, [...events, insertedEvent]]]);
   const insertedList = [{ eventType: type, event: insertedEvent }];
   let placedEvents = 1;
@@ -312,7 +311,10 @@ export function placeEventAtTarget(
       lineIndex: target.lineIndex,
       layer: target.layer as number,
       eventType: target.eventType as string,
-      from: { beat: toBeat(target.from.beat), positionX: target.from.positionX },
+      from: {
+        beat: toBeat(target.from.beat),
+        positionX: target.from.positionX,
+      },
       to: { beat: toBeat(target.to.beat), positionX: target.to.positionX },
     },
     input.payload,
@@ -491,7 +493,11 @@ export function updateEventsAtTarget(
     (counterpartType) =>
       eventListAt(session, target.lineIndex, counterpartType, target.layer as number),
     updates,
-    indices.map((index) => ({ type, before: events[index], after: nextEvents[index] })),
+    indices.map((index) => ({
+      type,
+      before: events[index],
+      after: nextEvents[index],
+    })),
   );
   const beforeSelection = session.selectionState();
   const chart = chartWithEventLists(
@@ -668,103 +674,6 @@ class EventPlacementError extends Error {
 /** Builds a rejected result carrying one issue code. */
 function rejected(issue: string): ActionResult<never> {
   return { status: "rejected", reason: "invalid_input", issues: [issue] };
-}
-
-/** Deletes selected events on one line or across multi-line panels. */
-export function deleteEvents(session: EditorSession): void {
-  if (session.multiLineActive && session.multiLineMode === "events") {
-    const snapshot = captureSelection(session);
-    const groups = new Map<number, Map<string, Set<number>>>();
-    for (const entry of snapshot.events) {
-      const line = groups.get(entry.lineIndex) ?? new Map<string, Set<number>>();
-      const indices = line.get(entry.type) ?? new Set<number>();
-      indices.add(entry.index);
-      line.set(entry.type, indices);
-      groups.set(entry.lineIndex, line);
-    }
-    if (!groups.size) {
-      return;
-    }
-    if (globalXYBindingEnabled()) {
-      for (const [lineIndex, types] of groups) {
-        for (const [type, indices] of [...types]) {
-          addXYCounterpartRemovals(
-            session,
-            lineIndex,
-            session.eventLayer,
-            type,
-            [...indices],
-            types,
-          );
-        }
-      }
-    }
-    let chart = session.chart;
-    for (const [lineIndex, types] of groups) {
-      const updates = new Map<string, JudgeLineEvent[]>();
-      for (const [type, indices] of types) {
-        updates.set(
-          type,
-          eventListAt(session, lineIndex, type, session.eventLayer).filter(
-            (event, index) => !indices.has(index),
-          ),
-        );
-      }
-      chart = chartWithEventLists(chart, lineIndex, session.eventLayer, updates);
-    }
-    commitSelectionEdit(
-      session,
-      {
-        chart,
-        lineIndex: session.lineIndex,
-        eventLayer: session.eventLayer,
-        focus: "events",
-        selection: new Set(session.selection),
-        eventSelection: new Set(),
-        multiLineSelection: session.multiLineSelection,
-        multiEventSelection: new Map(),
-      },
-      t("editor.commands.eventCommands.commitDeleteEvents"),
-    );
-    return;
-  }
-  const updates = new Map<string, JudgeLineEvent[]>();
-  const removals = new Map<string, Set<number>>();
-  for (const { type, index } of selectedEvents(session)) {
-    const indices = removals.get(type) ?? new Set<number>();
-    indices.add(index);
-    removals.set(type, indices);
-  }
-  if (globalXYBindingEnabled()) {
-    for (const [type, indices] of [...removals]) {
-      addXYCounterpartRemovals(
-        session,
-        session.lineIndex,
-        session.eventLayer,
-        type,
-        [...indices],
-        removals,
-      );
-    }
-  }
-  const removedTracks: Parameters<typeof eventDeleteMetadata>[2][number][] = [];
-  for (const [type, indices] of removals) {
-    const list = eventList(session, type);
-    removedTracks.push({ eventType: type, list, indices });
-    updates.set(
-      type,
-      list.filter((_, index) => !indices.has(index)),
-    );
-  }
-  if (updates.size) {
-    commitEventLists(
-      session,
-      t("editor.commands.eventCommands.commitDeleteEvents"),
-      updates,
-      [],
-      eventDeleteMetadata(session.lineIndex, session.eventLayer, removedTracks, "selection"),
-    );
-  }
 }
 
 /** Add exact-span XY counterparts to a deletion plan, leaving mismatched spans alone. */

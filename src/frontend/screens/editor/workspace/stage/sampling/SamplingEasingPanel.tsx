@@ -26,6 +26,7 @@ import {
   type SamplingSessionState,
 } from "../../../sampling/samplingSession.ts";
 import type { SamplingViewport } from "./samplingGuides.ts";
+import { measuredElementSize } from "../../../elementSize.ts";
 
 /** Space between the panel edge and the preview viewport edge, in stage pixels. */
 const PANEL_MARGIN = 16;
@@ -91,8 +92,15 @@ export function SamplingEasingPanel({
   const { t } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: PANEL_WIDTH, height: 360 });
-  const [manualPosition, setManualPosition] = useState<{ left: number; top: number } | null>(null);
-  const drag = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
+  const [manualPosition, setManualPosition] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+  const drag = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const draft = session.draft;
   const easingType = draft.curve.easingType ?? session.easingType;
@@ -106,7 +114,10 @@ export function SamplingEasingPanel({
       typeof window === "undefined" ? 480 : window.innerHeight * PANEL_MAX_VIEWPORT_RATIO,
     ),
   );
-  const measured = { width: size.width || width, height: size.height || Math.min(360, maxHeight) };
+  const measured = {
+    width: size.width || width,
+    height: size.height || Math.min(360, maxHeight),
+  };
   const position = manualPosition ?? panelPosition(anchor, viewport, measured);
   const style: CSSProperties = {
     left: position.left,
@@ -122,11 +133,7 @@ export function SamplingEasingPanel({
     if (!element) {
       return;
     }
-    const measure = () =>
-      setSize((previous) => {
-        const next = { width: element.offsetWidth, height: element.offsetHeight };
-        return previous.width === next.width && previous.height === next.height ? previous : next;
-      });
+    const measure = () => setSize((previous) => measuredElementSize(previous, element));
     measure();
     if (typeof ResizeObserver === "undefined") {
       return;

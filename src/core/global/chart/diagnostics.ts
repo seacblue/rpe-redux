@@ -10,6 +10,7 @@ import { createChart, EVENT_TYPES, EXTENDED_TYPES, isNoteType, type Chart } from
 import { CONTROL_TRACKS } from "./chartTracks.ts";
 import { isBeat } from "./timing/beat.ts";
 import { isRecord } from "../../utils/guards.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** The document area a diagnostic belongs to. */
 export type ChartDiagnosticCategory =
@@ -425,7 +426,7 @@ export function parseChartDiagnostics(text: string): {
           category: "document",
           path: "$",
           messageKey: "model.chart.invalidJson",
-          messageParams: { message: error instanceof Error ? error.message : String(error) },
+          messageParams: { message: errorMessage(error) },
         },
       ],
     };

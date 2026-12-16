@@ -1,7 +1,8 @@
 /**
  * Automatic snapshot controls under General. The values live in the durable
- * settings section; the Go service and browser Worker read them after every
- * preference save and start or stop their timer accordingly.
+ * settings section; the Go service reads them after every preference save and
+ * starts or stops its backup timer accordingly. Whole-library backups exist
+ * only in the Go service; the browser library offers SQLite download/import.
  */
 import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition, SettingsNavigation } from "../types.ts";

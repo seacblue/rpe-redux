@@ -160,6 +160,7 @@ Enable pitch preservation and replay the section at 0.75×, 0.5×, and 0.25×. L
 - `npm run test:server` runs the Go service tests in `src/backend/`. The collaboration room tests bind ephemeral ports and clean up their data directory.
 - `npm run check:native` checks Rust formatting and compilation. It does not run Rust unit tests; use `cargo test --manifest-path src-tauri/Cargo.toml` when a change adds one.
 - `node scripts/checkExtensionMethods.mjs` (also `npm run check:extensions`) is the static gate for the Extension method registry; it runs in `npm run check`.
+- `npm run check:library-schema` verifies that the Go embed copy matches the canonical library schema owned by `src/core/global/library/`; run `npm run library-schema:generate` after changing that schema.
 - `npm run build:docs` builds the Extension documentation site; its renderer, links, navigation, and generated API pages are exercised by `src/test/docs/site/docsSite.test.mjs` as part of `npm run test:unit`.
 
 ## Fixtures

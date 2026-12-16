@@ -23,7 +23,6 @@ import { preparePezExportAssets } from "../../global/document/package.ts";
 import { registeredChartDocument } from "../../global/chart/streaming/chartDocumentRegistry.ts";
 import { dialogDefaultPath, rememberDialogFile } from "./dialogPath.ts";
 import { throwIfAborted } from "../../utils/abort.ts";
-import { openNativeChartStream } from "./chartStream.ts";
 import { AssetStore } from "../../media/assetStore.ts";
 import { values } from "../../state/values.ts";
 import type {
@@ -41,6 +40,7 @@ import { DOCUMENT_DISK_CHANGE_EVENT } from "../../global/document/desktopTypes.t
 import type { AssetMap } from "../../global/document/types.ts";
 import { localizeDocumentError } from "./documentErrors.ts";
 import { CHART_FILE_EXTENSIONS } from "../../global/document/chartFormats.ts";
+import { errorMessage } from "../../utils/errors.ts";
 /** Tauri invocation with the shared generic signature used by this host adapter. */
 const invoke = async <T>(
   command: string,
@@ -195,7 +195,7 @@ async function writeChartChunks(
 
 /** Translate a native save failure into a localized error carrying the native code. */
 export function localizeSaveError(error: unknown): Error {
-  const code = error instanceof Error ? error.message : String(error);
+  const code = errorMessage(error);
   return localizeDocumentError(new Error(code), "save");
 }
 
@@ -417,52 +417,6 @@ export class TauriDocumentStore {
       throwIfAborted(options.signal);
       const revision = ++this.openRevision;
       updateOpenProgress(task, options, "read", 0, 0);
-      try {
-        const streamed = await openNativeChartStream(path, {
-          allowExternalResources: options.allowExternalResources,
-          onProgress: (completed, total) =>
-            updateOpenProgress(task, options, "read", completed, total),
-        });
-        throwIfAborted(options.signal);
-        if (revision !== this.openRevision) {
-          await invoke("close_document", { id: streamed.opened.id });
-          throw Object.assign(new Error(t("system.document.loadCancelled")), {
-            name: "AbortError",
-          });
-        }
-        updateOpenProgress(task, options, "parse", 1, 1);
-        const opened = streamed.opened as OpenedDocument;
-        delete opened.chart;
-        const previous = this.current;
-        this.current = opened;
-        this.recoveryDetached = false;
-        this.assets?.release();
-        this.assets = new DesktopAssetStore(opened);
-        if (previous) {
-          await invoke("close_document", { id: previous.id });
-        }
-        await this.assets.materialize(/(?:info\.txt|extra\.json|\.(?:glsl|vsh))$/i);
-        const info = readChartInfo(streamed.document.chart, this.assets.assets);
-        streamed.document.updateHeaderFromChart(streamed.document.chart);
-        throwIfAborted(options.signal);
-        return {
-          candidate: {
-            chart: streamed.document.chart,
-            chartDocument: streamed.document,
-            name: opened.chart_name,
-            ...(info ? { info } : {}),
-            desktop: opened,
-          },
-          assets: this.assets.assets,
-          task,
-        };
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          throw error;
-        }
-        // Older native builds and unsupported sources fall back to the
-        // whole-chart open command.
-      }
       const onProgress = new Channel<{ completed: number; total: number }>();
       onProgress.onmessage = ({ completed, total }) =>
         updateOpenProgress(task, options, "unpack", completed, total);
@@ -498,7 +452,9 @@ export class TauriDocumentStore {
       updateOpenProgress(task, options, "parse", 1, 1);
       if (revision !== this.openRevision) {
         await invoke("close_document", { id: opened.id });
-        throw Object.assign(new Error(t("system.document.loadCancelled")), { name: "AbortError" });
+        throw Object.assign(new Error(t("system.document.loadCancelled")), {
+          name: "AbortError",
+        });
       }
       await chartDone;
       throwIfAborted(options.signal);

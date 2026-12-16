@@ -8,7 +8,6 @@
  * state and never becomes empty.
  */
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -33,6 +32,7 @@ import {
   setLineSelectionCollapsedFolders,
   useLineSelectionPreferences,
 } from "../lineSelection/preferences.ts";
+import { useListMarquee } from "../lineSelection/useListMarquee.ts";
 import { toggleGroupSelection } from "./lineSelectionGroupSelection.ts";
 import { lineBarSelectionAfterClick } from "../multiLine/multiLineLineBar.ts";
 import {
@@ -45,16 +45,7 @@ import {
   type LineSelectionGroup,
   type LineSelectionToken,
 } from "../../../../core/edit/state/lineSelectionTokens.ts";
-import {
-  createMarqueeDrag,
-  listContentX,
-  listContentY,
-  marqueeBox,
-  resolveMarqueeFocusLine,
-  type MarqueeBox,
-  type MarqueeDrag,
-  type MarqueePoint,
-} from "./lineSelectionMarquee.ts";
+import { resolveMarqueeFocusLine } from "./lineSelectionMarquee.ts";
 import type {
   ListSelectionModifiers,
   ListSelectionState,
@@ -68,8 +59,6 @@ const EMPTY_OPTIONS: readonly EditorLineOption[] = Object.freeze([]);
 const EMPTY_GROUP_NAMES: readonly string[] = Object.freeze([]);
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_TOKENS: readonly LineSelectionToken[] = Object.freeze([]);
-const MARQUEE_EDGE = 28;
-const MARQUEE_SCROLL_STEP = 14;
 
 /** Toolbar judge-line selector with folders, shift-toggle, and marquee selection. */
 export function LineSelectionPicker({
@@ -88,20 +77,9 @@ export function LineSelectionPicker({
   const list = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const initialScrollIndex = useRef<number | null>(null);
-  const marqueeCleanup = useRef<(() => void) | null>(null);
-  const marqueeActive = useRef(false);
-  const marqueePointer = useRef({ x: 0, y: 0 });
-  const marqueeStartContent = useRef<MarqueePoint>({ x: 0, y: 0 });
-  const marqueeDrag = useRef<MarqueeDrag | null>(null);
-  const marqueeFrame = useRef<number | null>(null);
-  const marqueeMoved = useRef(false);
-  const suppressClick = useRef(false);
   const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const [open, setOpen] = useState(false);
   const anchorElement = useRef<HTMLElement | null>(null);
-  const [marqueeRect, setMarqueeRect] = useState<MarqueeBox | null>(null);
-  const [marqueePreview, setMarqueePreview] = useState<ReadonlySet<number> | null>(null);
-  const [marqueeTouched, setMarqueeTouched] = useState<ReadonlySet<number> | null>(null);
   const options = useSyncExternalStore(
     (listener) => values.byId.subscribe("editor.lineOptions", listener),
     () => values.byId.get<readonly EditorLineOption[]>("editor.lineOptions") ?? EMPTY_OPTIONS,
@@ -141,23 +119,8 @@ export function LineSelectionPicker({
     selectionRef.current = selectedSet;
   }, [selectedSet]);
 
-  /** Cancel the marquee frame loop and clear its preview state. */
-  const stopMarquee = useCallback(() => {
-    if (marqueeFrame.current !== null) {
-      cancelAnimationFrame(marqueeFrame.current);
-      marqueeFrame.current = null;
-    }
-    marqueeCleanup.current?.();
-    marqueeCleanup.current = null;
-    marqueeDrag.current?.cancel();
-    marqueeDrag.current = null;
-    marqueeActive.current = false;
-    setMarqueeRect(null);
-    setMarqueePreview(null);
-    setMarqueeTouched(null);
-  }, []);
-
-  useEffect(() => stopMarquee, [stopMarquee]);
+  const marquee = useListMarquee({ containerRef: list, rowRefs });
+  const { rect: marqueeRect, preview: marqueePreview, touched: marqueeTouched } = marquee;
 
   const groups = useMemo(() => groupLineEntries(options, groupNames), [groupNames, options]);
   const available = useMemo(() => options.map((option) => option.index), [options]);
@@ -206,7 +169,7 @@ export function LineSelectionPicker({
     anchor: anchorElement,
     panel: popup,
     onClose: () => {
-      stopMarquee();
+      marquee.stop();
       setOpen(false);
     },
     focusTarget: button,
@@ -336,130 +299,9 @@ export function LineSelectionPicker({
     applySelection(new Set(safe), result.focus, safeTokens);
   };
 
-  /** Rows intersecting the content-space rectangle, in document order. */
-  const rowsInMarquee = (from: MarqueePoint, to: MarqueePoint): number[] => {
-    const container = list.current;
-    if (!container) {
-      return [];
-    }
-    const listRect = container.getBoundingClientRect();
-    // The rectangle is absolutely positioned in the list's padding box, so row
-    // hit testing starts from the same origin rather than the border box. Both
-    // axes matter: the drag follows the pointer horizontally as well as down.
-    const originX = listRect.left + container.clientLeft;
-    const originY = listRect.top + container.clientTop;
-    const left = Math.min(from.x, to.x);
-    const right = Math.max(from.x, to.x);
-    const top = Math.min(from.y, to.y);
-    const bottom = Math.max(from.y, to.y);
-    const rows: { index: number; top: number }[] = [];
-    for (const row of rowRefs.current.values()) {
-      const index = Number(row.dataset.lineIndex);
-      const rect = row.getBoundingClientRect();
-      const rowLeft = rect.left - originX;
-      const rowTop = rect.top - originY + container.scrollTop;
-      const rowRight = rowLeft + rect.width;
-      const rowBottom = rowTop + rect.height;
-      if (
-        Number.isInteger(index) &&
-        rowRight >= left &&
-        rowLeft <= right &&
-        rowBottom >= top &&
-        rowTop <= bottom
-      ) {
-        rows.push({ index, top: rowTop });
-      }
-    }
-    return rows.sort((leftRow, rightRow) => leftRow.top - rightRow.top).map((row) => row.index);
-  };
-
-  /**
-   * Paint the marquee at the pointer's current content position.
-   *
-   * `allowScroll` advances edge auto-scroll before measuring. Returns whether
-   * the list moved, so the frame loop keeps ticking only while it can still do
-   * useful work.
-   */
-  const updateMarquee = (allowScroll: boolean): boolean => {
-    const container = list.current;
-    const drag = marqueeDrag.current;
-    if (!container || !drag || !marqueeActive.current) {
-      return false;
-    }
-    const rect = container.getBoundingClientRect();
-    const pointer = marqueePointer.current;
-    let delta = 0;
-    if (allowScroll) {
-      if (pointer.y < rect.top + MARQUEE_EDGE) {
-        delta = -MARQUEE_SCROLL_STEP;
-      } else if (pointer.y > rect.bottom - MARQUEE_EDGE) {
-        delta = MARQUEE_SCROLL_STEP;
-      }
-    }
-    let scrolling = false;
-    if (delta) {
-      const before = container.scrollTop;
-      container.scrollTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, before + delta),
-      );
-      scrolling = container.scrollTop !== before;
-    }
-    const contentY = listContentY(pointer.y, rect.top, container.clientTop, container.scrollTop);
-    const contentX = listContentX(pointer.x, rect.left, container.clientLeft);
-    const start = marqueeStartContent.current;
-    const rows = rowsInMarquee(start, { x: contentX, y: contentY });
-    const preview = drag.update(rows, contentY >= start.y);
-    setMarqueeRect(marqueeBox(start, { x: contentX, y: contentY }));
-    setMarqueePreview(new Set(preview.selection));
-    setMarqueeTouched(new Set(rows));
-    return scrolling;
-  };
-
-  /** One drag frame: repaint, then keep scrolling while the pointer is at an edge. */
-  const runMarqueeFrame = () => {
-    marqueeFrame.current = null;
-    if (!marqueeActive.current) {
-      return;
-    }
-    if (updateMarquee(true)) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /** Coalesce pointer moves and auto-scroll into one repaint per frame. */
-  const scheduleMarquee = () => {
-    if (marqueeFrame.current === null) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /**
-   * Shift+press starts a preview drag. The pressed row decides whether the drag
-   * paints rows in or out, but no selection is written until release. Pointer
-   * moves coalesce into one repaint per frame, and release captures the final
-   * pointer position even when no pointermove preceded it.
-   */
   const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number) => {
-    if (event.button !== 0) {
-      return;
-    }
-    stopMarquee();
-    event.preventDefault();
-    const container = list.current;
-    if (!container) {
-      return;
-    }
-    const rect = container.getBoundingClientRect();
-    const modifiers: ListSelectionModifiers = {
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      shiftKey: event.shiftKey,
-    };
-    const drag = createMarqueeDrag(
-      selectionRef.current,
-      index,
-      (preview) => {
+    marquee.begin(event, index, selectionRef.current, {
+      onPreview: (preview, modifiers) => {
         const baseTokens = tokensForSelection(
           tokens,
           [...selectionRef.current],
@@ -494,70 +336,8 @@ export function LineSelectionPicker({
         };
         applySelection(new Set(safe), focused, safeTokens);
       },
-      modifiers,
-    );
-    marqueeActive.current = true;
-    marqueeDrag.current = drag;
-    marqueeMoved.current = false;
-    const start = {
-      x: listContentX(event.clientX, rect.left, container.clientLeft),
-      y: listContentY(event.clientY, rect.top, container.clientTop, container.scrollTop),
-    };
-    marqueeStartContent.current = start;
-    marqueePointer.current = { x: event.clientX, y: event.clientY };
-    suppressClick.current = true;
-    setMarqueePreview(new Set(drag.preview().selection));
-    setMarqueeTouched(new Set([index]));
-    setMarqueeRect(marqueeBox(start, start));
-
-    const pointerId = event.pointerId;
-    const move = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) {
-        return;
-      }
-      if (Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) >= 4) {
-        marqueeMoved.current = true;
-      }
-      marqueePointer.current = { x: moveEvent.clientX, y: moveEvent.clientY };
-      scheduleMarquee();
-    };
-    const finish = (finishEvent: PointerEvent) => {
-      if (finishEvent.pointerId !== pointerId) {
-        return;
-      }
-      const active = marqueeDrag.current;
-      if (active) {
-        marqueePointer.current = { x: finishEvent.clientX, y: finishEvent.clientY };
-        if (marqueeMoved.current) {
-          updateMarquee(false);
-          active.finish();
-        } else {
-          active.cancel();
-          pick(index, modifiers);
-        }
-        suppressClick.current = true;
-        window.setTimeout(() => {
-          suppressClick.current = false;
-        }, 80);
-      }
-      stopMarquee();
-    };
-    const cancel = () => {
-      stopMarquee();
-    };
-    marqueeCleanup.current = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    if (updateMarquee(true)) {
-      scheduleMarquee();
-    }
+      onClick: pick,
+    });
   };
 
   return (
@@ -574,7 +354,7 @@ export function LineSelectionPicker({
         aria-expanded={open}
         onClick={() => {
           if (open) {
-            stopMarquee();
+            marquee.stop();
             setOpen(false);
           } else {
             show();
@@ -688,8 +468,7 @@ export function LineSelectionPicker({
                               aria-current={entry.index === current ? "true" : undefined}
                               onPointerDown={(event) => beginMarquee(event, entry.index)}
                               onClick={(event) => {
-                                if (suppressClick.current) {
-                                  suppressClick.current = false;
+                                if (marquee.consumeSuppressedClick()) {
                                   return;
                                 }
                                 pick(entry.index, event);

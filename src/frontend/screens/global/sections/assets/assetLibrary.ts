@@ -38,6 +38,7 @@ import { openAssetPrompt } from "./assetPrompts.ts";
 import { requestConfirm } from "../../../../overlays/modals/prompts.ts";
 import type { ShaderParameterOverrides } from "../../../../../core/global/chart/shader/shaderEvents.ts";
 import missingImageUrl from "../../../../../core/media/missing-image.png?inline";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** The editor-context slice read and written by the panel. */
 export interface AssetContext {
@@ -312,7 +313,7 @@ export class AssetLibraryPanel {
     try {
       await this.addDroppedAssets(await this.readDroppedFiles(paths));
     } catch (error) {
-      this.notify(error instanceof Error ? error.message : String(error), "error");
+      this.notify(errorMessage(error), "error");
     }
   }
 

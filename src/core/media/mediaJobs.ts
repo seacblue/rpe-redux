@@ -7,6 +7,8 @@
  * artifact by id. Video and other long renders can therefore outlive one cell
  * without keeping a worker or an HTTP request open.
  */
+import { errorMessage } from "../utils/errors.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 /** Render work currently supported by the shared job manager. */
 export type MediaJobKind = "frame" | "data" | "clip" | "audio";
@@ -88,7 +90,7 @@ function nextId(prefix: string): string {
 function dataUrlBytes(dataUrl: string): number {
   const comma = dataUrl.indexOf(",");
   if (comma < 0 || !dataUrl.slice(0, comma).includes("base64")) {
-    return new TextEncoder().encode(dataUrl).byteLength;
+    return utf8ByteLength(dataUrl);
   }
   const payload = dataUrl.slice(comma + 1).replace(/\s+/gu, "");
   return Math.max(0, Math.floor((payload.length * 3) / 4));
@@ -208,7 +210,7 @@ class MediaJobStore {
           typeof (error as { code?: unknown } | null)?.code === "string"
             ? (error as { code: string }).code
             : "render_failed",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       });
       record.updatedAt = Date.now();
     }

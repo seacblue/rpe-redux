@@ -7,6 +7,7 @@
  * the one module feature code calls, so the host split stays here.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { bytesToBase64 } from "../../utils/base64.ts";
 import { isDesktop } from "../environment.ts";
 import {
   BUILTIN_NOTE_SKIN_PACKAGE_ID,
@@ -141,22 +142,15 @@ export async function readExternalNoteSkin(id: string): Promise<ExternalNoteSkin
       Uint8Array.from(binary, (character) => character.charCodeAt(0)),
     );
   }
-  return { files, source: payload.source === "resource" ? "resource" : "portable" };
+  return {
+    files,
+    source: payload.source === "resource" ? "resource" : "portable",
+  };
 }
 
 /** The package id the host designates as the built-in note skin. */
 export async function builtinNoteSkinPackageId(): Promise<string> {
   return isDesktop() ? invoke<string>("builtin_note_skin_id") : BUILTIN_NOTE_SKIN_PACKAGE_ID;
-}
-
-/** Encode package bytes for the guarded native install command. */
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
-  }
-  return btoa(binary);
 }
 
 /**
@@ -177,7 +171,10 @@ export async function installPhiraNoteSkin(
   const manifest = parseNoteSkin(files, options);
   const targetId = id ?? manifest.id ?? packageSlugWithHash(manifest.name);
   if (isDesktop()) {
-    const payload = [...files].map(([name, bytes]) => ({ name, data: base64(bytes) }));
+    const payload = [...files].map(([name, bytes]) => ({
+      name,
+      data: bytesToBase64(bytes),
+    }));
     await invoke<string>("install_note_skin", { id: targetId, files: payload });
   } else {
     await installBrowserNoteSkin(targetId, manifest.name, files);

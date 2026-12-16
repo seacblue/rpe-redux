@@ -4,7 +4,11 @@
  * The batch owns only GPU resources and packed line instances. Text, labels,
  * hit testing, and Canvas2D fallback drawing remain outside this module.
  */
-import { InstancedQuadBatch, type InstanceBatchAttribute } from "./instancedBatch.ts";
+import {
+  FLAT_COLOR_FRAGMENT_SOURCE,
+  InstancedQuadBatch,
+  type InstanceBatchAttribute,
+} from "./instancedBatch.ts";
 import { renderProfileMark } from "../../../../core/diagnostics/renderMetrics.ts";
 
 const INSTANCE_STRIDE = 8;
@@ -90,11 +94,6 @@ export class TimelineLineBatch extends InstancedQuadBatch {
   }
 
   protected fragmentSource(): string {
-    return `#version 300 es
-          precision mediump float;
-          in vec4 v_color;
-          out vec4 outColor;
-          void main() { outColor = v_color; }
-        `;
+    return FLAT_COLOR_FRAGMENT_SOURCE;
   }
 }

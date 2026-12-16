@@ -6,7 +6,8 @@
  * back into the same slots, and assembles the package the guarded installer
  * validates. It owns no React, DOM, or file-dialog code.
  */
-import { validatePngDimensions, type NoteSkinManifest } from "./noteSkin.ts";
+import type { NoteSkinManifest } from "./noteSkin.ts";
+import { validatePngDimensions } from "./png.ts";
 import { parsePhiraRespack, serializePhiraRespack, type PhiraInfo } from "./phiraRespack.ts";
 
 /** Every asset the workbench must fill before it can write a package. */

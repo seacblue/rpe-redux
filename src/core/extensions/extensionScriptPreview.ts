@@ -32,6 +32,7 @@ import {
 import { parameterType, type ExtensionScriptSnapshot } from "./scripts.ts";
 import type { ParamValue } from "./scriptUi.ts";
 import { programFromSteps, StepProgramRefused } from "./stepProgram.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** One normalized compile or parameter diagnostic returned to Agent / MCP callers. */
 export interface ExtensionScriptDiagnostic {
@@ -466,18 +467,14 @@ export async function previewExtensionScript(
           },
         ]);
       }
-      return previewFailure(
-        "compile_error",
-        error instanceof Error ? error.message : String(error),
-        [
-          {
-            severity: "error",
-            code: "invalid_steps",
-            message: error instanceof Error ? error.message : String(error),
-            path: ["steps"],
-          },
-        ],
-      );
+      return previewFailure("compile_error", errorMessage(error), [
+        {
+          severity: "error",
+          code: "invalid_steps",
+          message: errorMessage(error),
+          path: ["steps"],
+        },
+      ]);
     }
   }
 

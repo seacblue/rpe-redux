@@ -10,6 +10,7 @@ import { createChart, parseChart, serializeChart, type Chart } from "../../globa
 import type { ApiError, ApiErrorCode, ApiResult } from "../../contracts/result.ts";
 import { chartFingerprint } from "./chartRevision.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 export type DocumentFormat = "memory" | "json" | "pez";
 export type DocumentStatus = "empty" | "open";
@@ -105,11 +106,6 @@ function detachChart(chart: Chart | null): Chart | null {
   }
 }
 
-/** Extracts a display message from an unknown thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Carries a stable API error code through a failed document operation. */
 class DocumentOperationError extends Error {
   readonly code: ApiErrorCode;
@@ -169,7 +165,10 @@ export function createDocumentApi(host: DocumentApiHost) {
           },
         };
       }
-      return { ok: false, error: { code: "failed", message: errorMessage(error) } };
+      return {
+        ok: false,
+        error: { code: "failed", message: errorMessage(error) },
+      };
     }
   };
 
@@ -207,7 +206,10 @@ export function createDocumentApi(host: DocumentApiHost) {
     ): Promise<ApiResult<DocumentSnapshot>> {
       const trimmed = path.trim();
       if (!trimmed) {
-        return Promise.resolve({ ok: false, error: { code: "invalid_request" } });
+        return Promise.resolve({
+          ok: false,
+          error: { code: "invalid_request" },
+        });
       }
       return action(async () => {
         await host.openPath(trimmed);
@@ -219,7 +221,10 @@ export function createDocumentApi(host: DocumentApiHost) {
       options: OpenBytesOptions = {},
     ): Promise<ApiResult<DocumentSnapshot>> {
       if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
-        return Promise.resolve({ ok: false, error: { code: "invalid_request" } });
+        return Promise.resolve({
+          ok: false,
+          error: { code: "invalid_request" },
+        });
       }
       const name = options.name?.trim() || "chart.json";
       return action(async () => {
@@ -237,7 +242,10 @@ export function createDocumentApi(host: DocumentApiHost) {
       }
       const current = currentState();
       if (current.status === "empty") {
-        return Promise.resolve({ ok: false, error: { code: "invalid_request" } });
+        return Promise.resolve({
+          ok: false,
+          error: { code: "invalid_request" },
+        });
       }
       // A memory/library document has no path and still saves to the library.
       // A path is an explicit export destination for host automation; the

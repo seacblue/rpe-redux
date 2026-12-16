@@ -19,7 +19,6 @@ use tauri::{ipc::Request, AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use zip::ZipArchive;
 
-mod chart_stream;
 mod library;
 mod media;
 mod open;
@@ -28,7 +27,6 @@ mod recovery_store;
 mod save;
 mod watch;
 
-pub use chart_stream::{open_document_stream, read_chart_line_chunk, read_chart_lines};
 pub use library::{import_library_project, inspect_library};
 pub use media::media_response;
 pub use open::{close_document, open_document, read_asset};
@@ -205,8 +203,6 @@ pub struct DocumentHost {
     pub(crate) saves: Mutex<HashMap<String, SaveSession>>,
     pub(crate) recoveries: Mutex<HashMap<String, RecoverySession>>,
     pub(crate) watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
-    /// Random-access chart bytes and line ranges for streaming opens.
-    pub(crate) streams: Mutex<HashMap<String, chart_stream::ChartStreamDocument>>,
 }
 
 /// Open document and the resolved paths of its chart and referenced resources.

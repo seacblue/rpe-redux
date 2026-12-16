@@ -13,6 +13,7 @@ import type {
   HitTestResult,
   HitTestValue,
 } from "../edit/hitTest/api.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Whether a request carries a known surface, finite point, and valid options. */
 function validRequest(request: HitTestRequest): boolean {
@@ -250,7 +251,7 @@ export const hitTest = Object.freeze({
         ok: false,
         error: {
           code: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         },
       };
     }

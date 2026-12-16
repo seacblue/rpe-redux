@@ -3,12 +3,11 @@
  *
  * Phira respacks are the only authored skin format. `phiraRespack.ts` owns
  * package validation and the normalized slot view; this module owns the
- * semantic slot names the runtime renders, the PNG check every skin image
- * passes, and the aligned-texture maths that places a texture rectangle on a
- * note. Runtime callers parse through `parseNoteSkin`, which returns that
- * normalized manifest.
+ * semantic slot names the runtime renders and the aligned-texture maths that
+ * places a texture rectangle on a note. `png.ts` owns the shared PNG header
+ * check every skin image passes. Runtime callers parse through
+ * `parseNoteSkin`, which returns that normalized manifest.
  */
-import { t } from "../../i18n/index.ts";
 import type { PackageName } from "../utils/packageName.ts";
 import { parsePhiraRespack } from "./phiraRespack.ts";
 import type { PhiraInfo } from "./phiraRespack.ts";
@@ -68,25 +67,6 @@ export const NOTE_TEXTURES = [
 export const PHIRA_NOTE_SCALE_DEFAULT = 1;
 export const PHIRA_NOTE_SCALE_MIN = 0.8;
 export const PHIRA_NOTE_SCALE_MAX = 1.2;
-
-/** Validate the PNG signature and IHDR dimensions, rejecting oversized images. */
-export function validatePngDimensions(bytes: Uint8Array): { width: number; height: number } {
-  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (
-    bytes.length < 33 ||
-    signature.some((value, index) => bytes[index] !== value) ||
-    String.fromCharCode(...bytes.subarray(12, 16)) !== "IHDR"
-  ) {
-    throw new Error(t("model.noteSkin.invalidPng"));
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = view.getUint32(16),
-    height = view.getUint32(20);
-  if (!width || !height || width > 4096 || height > 4096 || width * height > 16 * 1024 * 1024) {
-    throw new Error(t("model.noteSkin.invalidSize"));
-  }
-  return { width, height };
-}
 
 /**
  * Phira's simultaneous-note width multiplier.

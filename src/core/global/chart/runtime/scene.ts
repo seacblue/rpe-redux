@@ -27,7 +27,7 @@ import {
 import { noteIsAbove } from "../noteDirection.ts";
 import { CONTROL_TRACKS, type ControlTrackProperty } from "../chartTracks.ts";
 import { trajectoryHasRotation } from "../trajectory/curveTrajectory.ts";
-import { beatValue, compareBeats } from "../timing/beat.ts";
+import { beatValue, sameBeatTuple } from "../timing/beat.ts";
 import { isPlaceholderLine } from "../streaming/chartDocument.ts";
 import { registeredChartDocument } from "../streaming/chartDocumentRegistry.ts";
 import { noteAlpha, noteIsFake } from "../optionalFeatures.ts";
@@ -1251,7 +1251,15 @@ export class LineRuntime {
     if (!isHold && this.simpleNoteState) {
       const target =
         result ??
-        ({ x: 0, y: 0, tail: 0, size: 0, alpha: 0, skew: 0, showHead: false } satisfies NoteState);
+        ({
+          x: 0,
+          y: 0,
+          tail: 0,
+          size: 0,
+          alpha: 0,
+          skew: 0,
+          showHead: false,
+        } satisfies NoteState);
       target.x = positionX;
       target.y = distance * speed * side;
       target.tail = (endFloor - state.floor + offset) * speed * side;
@@ -1275,7 +1283,15 @@ export class LineRuntime {
     }
     const target =
       result ??
-      ({ x: 0, y: 0, tail: 0, size: 0, alpha: 0, skew: 0, showHead: false } satisfies NoteState);
+      ({
+        x: 0,
+        y: 0,
+        tail: 0,
+        size: 0,
+        alpha: 0,
+        skew: 0,
+        showHead: false,
+      } satisfies NoteState);
     target.x = horizontal;
     target.y = vertical;
     target.tail = (endFloor - state.floor + offset) * speed * side;
@@ -1519,32 +1535,6 @@ function extendsNotes(previous: JudgeLine, next: JudgeLine): boolean {
   return true;
 }
 
-/** True when `value` is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is readonly [number, number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    Number.isSafeInteger(value[0]) &&
-    Number.isSafeInteger(value[1]) &&
-    Number.isSafeInteger(value[2]) &&
-    value[2] > 0
-  );
-}
-
-/** True when two beat fields match by reference or represent the same valid rational beat. */
-function sameBeatTuple(left: unknown, right: unknown): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (!isDenseBeat(left) || !isDenseBeat(right)) {
-    return false;
-  }
-  return (
-    (left[0] === right[0] && left[1] === right[1] && left[2] === right[2]) ||
-    compareBeats(left, right) === 0
-  );
-}
-
 /**
  * Verify in O(k) that every hinted visual note edit preserves timing,
  * playability, and visibility broad-phase inputs against `runtime.line`.
@@ -1690,7 +1680,11 @@ export class SceneRuntime {
   private worldStateVersions = new Uint32Array();
   private lineSamples = new WeakMap<
     LineRuntime,
-    { seconds: number; state: SampledLineState; includeFloorForEmptyLines: boolean }
+    {
+      seconds: number;
+      state: SampledLineState;
+      includeFloorForEmptyLines: boolean;
+    }
   >();
   /** Parent-before-child order used by the allocation-free frame sampler. */
   private parentOrder: number[] | null = null;
@@ -2245,7 +2239,11 @@ export class SceneRuntime {
     if (done) {
       this.finishIncrementalCompile(state);
     }
-    return { done, completedLines: state.index, totalLines: sourceLines.length };
+    return {
+      done,
+      completedLines: state.index,
+      totalLines: sourceLines.length,
+    };
   }
 
   /** Publish a fully compiled incremental scene and rebuild its derived orders. */

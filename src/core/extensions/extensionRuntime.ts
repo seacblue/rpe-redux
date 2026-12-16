@@ -103,6 +103,7 @@ import {
   writeExtensionOrder,
   writePersistedExtensionState,
 } from "./extensionRuntimeSupport.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 export type {
   ExtensionConsent,
@@ -570,7 +571,7 @@ export class ExtensionRuntime {
         if (!source || typeof source.source !== "string" || !source.source.trim()) {
           throw new Error("Extension entry source is empty");
         }
-        if (new TextEncoder().encode(source.source).byteLength > MAX_ENTRY_SOURCE_BYTES) {
+        if (utf8ByteLength(source.source) > MAX_ENTRY_SOURCE_BYTES) {
           throw new Error(`Extension entry source exceeds ${MAX_ENTRY_SOURCE_BYTES} bytes`);
         }
         record.sandboxSource = source;
@@ -1551,7 +1552,7 @@ export class ExtensionRuntime {
       if (typeof value !== "string") {
         throw new TypeError("Extension store values must be strings");
       }
-      if (new TextEncoder().encode(value).byteLength > MAX_STORE_VALUE_BYTES) {
+      if (utf8ByteLength(value) > MAX_STORE_VALUE_BYTES) {
         throw new RangeError(`Extension store value exceeds ${MAX_STORE_VALUE_BYTES} bytes`);
       }
       return value;
@@ -1809,7 +1810,7 @@ export class ExtensionRuntime {
           if (typeof cssText !== "string" || !cssText.trim()) {
             throw new TypeError("Extension style must be a non-empty string");
           }
-          if (new TextEncoder().encode(cssText).byteLength > MAX_STYLE_BYTES) {
+          if (utf8ByteLength(cssText) > MAX_STYLE_BYTES) {
             throw new RangeError(`Extension style exceeds ${MAX_STYLE_BYTES} bytes`);
           }
           if (activeStyles >= MAX_EXTENSION_STYLES) {

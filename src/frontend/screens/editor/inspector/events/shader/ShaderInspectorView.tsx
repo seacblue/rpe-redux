@@ -33,6 +33,7 @@ import { requestConfirm } from "../../../../../overlays/modals/prompts.ts";
 import { Field, BeatControl, SelectField } from "./ShaderPanelFields.tsx";
 import type { SelectOption } from "./ShaderPanelFields.tsx";
 import { ShaderInspectorFocusProvider } from "./shaderFocus.tsx";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** One parameter declared by a shader source. */
 export interface ShaderDefinition {
@@ -169,7 +170,7 @@ export function ShaderInspectorView({
           setLoaded({
             identity,
             definitions: [],
-            failure: error instanceof Error ? error.message : String(error),
+            failure: errorMessage(error),
           });
         }
       });
@@ -214,7 +215,7 @@ export function ShaderInspectorView({
       apply(text);
       input.setCustomValidity("");
     } catch (error) {
-      input.setCustomValidity(error instanceof Error ? error.message : String(error));
+      input.setCustomValidity(errorMessage(error));
       if (!quiet) {
         reportError(error);
       }

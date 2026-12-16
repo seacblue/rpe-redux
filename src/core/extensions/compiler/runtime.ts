@@ -62,6 +62,7 @@ import {
   type TransactionNoteMove,
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
+import { errorMessage } from "../../utils/errors.ts";
 export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
 import { expressionRegistry } from "../expressionRegistry.ts";
@@ -659,7 +660,7 @@ function failure(error: unknown): RuntimePlanResult {
           : undefined;
     return { ok: false, reason: error.message, ...(code ? { code } : {}) };
   }
-  return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  return { ok: false, reason: errorMessage(error) };
 }
 
 /** The state one run mutates; `frames` is indexed by the ids lowering allocated. */

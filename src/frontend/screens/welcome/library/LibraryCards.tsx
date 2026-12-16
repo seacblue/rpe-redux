@@ -38,6 +38,7 @@ import {
   type ContextMenuSnapshot,
 } from "../../../overlays/contextMenu/ContextMenuPopup.tsx";
 import { ContextMenuRows } from "../../../overlays/contextMenu/ContextMenuRows.tsx";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Stable key for the presence list; defined once so the hook's effect is stable. */
 const entryKey = (entry: LibraryEntry): string => entry.key;
@@ -322,7 +323,7 @@ export function LibraryCards({
           run: () => {
             void openRestorePrompt(entry.source.project.id).catch((error) => {
               showToast({
-                message: error instanceof Error ? error.message : String(error),
+                message: errorMessage(error),
                 level: "error",
               });
             });

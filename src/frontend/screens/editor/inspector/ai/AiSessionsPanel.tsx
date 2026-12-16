@@ -30,40 +30,17 @@ import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
 import { useEditorRuntimeValue } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { relativeTime } from "../relativeTime.ts";
 import { notifySelectiveUndoFailure } from "../history/HistoryPanel.tsx";
+import {
+  readSelectionHistory,
+  subscribeSelectionHistory as subscribeHistory,
+} from "../history/selectionHistory.ts";
 import { useHistoryClock } from "../history/useHistoryClock.ts";
-
-const emptyEntries: HistoryEntries = Object.freeze({
-  undo: Object.freeze([]),
-  redo: Object.freeze([]),
-  discarded: 0,
-  discardedEntries: Object.freeze([]),
-});
 
 type AiHistoryStack = "undo" | "redo" | "discarded";
 
 interface AiHistoryRow {
   readonly summary: HistoryEntrySummary;
   readonly stack: AiHistoryStack;
-}
-
-/** Subscribes to the selection session's history cell and change events. */
-function subscribeHistory(listener: () => void): () => void {
-  const session = getSelectionSession();
-  if (!session) {
-    return () => {};
-  }
-  const disposeHistory = session.history.subscribe(listener);
-  const onChange = () => listener();
-  session.addEventListener("change", onChange);
-  return () => {
-    disposeHistory();
-    session.removeEventListener("change", onChange);
-  };
-}
-
-/** Reads the live history entries, or the frozen empty set. */
-function historyEntries(): HistoryEntries {
-  return getSelectionSession()?.historyEntries() ?? emptyEntries;
 }
 
 /** Session bucket used when an origin has no clientId. */
@@ -226,7 +203,9 @@ function RequestCard({
           proposalId: record.id,
           ...(allSelected
             ? {}
-            : { sections: record.sections.filter((value) => selected.includes(value)) }),
+            : {
+                sections: record.sections.filter((value) => selected.includes(value)),
+              }),
         },
       });
       showToast(
@@ -375,7 +354,11 @@ export function AiSessionsPanel() {
     getAiProposalRequests,
     getAiProposalRequests,
   );
-  const entries = useSyncExternalStore(subscribeHistory, historyEntries, historyEntries);
+  const entries = useSyncExternalStore(
+    subscribeHistory,
+    readSelectionHistory,
+    readSelectionHistory,
+  );
   const activeProposal = useSyncExternalStore(
     subscribeActiveMcpProposal,
     getActiveMcpProposal,

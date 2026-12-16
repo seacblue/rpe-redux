@@ -18,6 +18,7 @@ import {
   judgeLineModes,
   judgeLineValueLines,
   judgeLineValueMode,
+  parameterKeys,
   parseJudgeLineList,
   validateParameterValues,
   type ExtensionJudgeLineMode,
@@ -235,7 +236,9 @@ export function readRememberedParameterValues(
   }
   const effectiveLineCount = lineCount ?? getSelectionSession()?.chart.judgeLineList?.length;
   const cleaned = sanitizeRememberedForChart(schema, parsed, effectiveLineCount);
-  const full = validateFormParameterValues(schema, cleaned, { lineCount: effectiveLineCount });
+  const full = validateFormParameterValues(schema, cleaned, {
+    lineCount: effectiveLineCount,
+  });
   if (full.ok) {
     return Object.freeze({ ...full.values });
   }
@@ -280,25 +283,6 @@ function rememberParameterValues(
 export function forgetRememberedParameterValues(owner: string, scriptId: string): void {
   const id = ensureMemoryValue(owner, scriptId);
   values.byId.set(id, "{}");
-}
-
-/** Declared schema order first, then any keys the order omits. */
-function parameterKeys(schema: ExtensionParameterSchema): string[] {
-  const keys: string[] = [];
-  const seen = new Set<string>();
-  for (const key of schema.order ?? []) {
-    if (Object.hasOwn(schema.parameters, key) && !seen.has(key)) {
-      seen.add(key);
-      keys.push(key);
-    }
-  }
-  for (const key of Object.keys(schema.parameters)) {
-    if (!seen.has(key)) {
-      seen.add(key);
-      keys.push(key);
-    }
-  }
-  return keys;
 }
 
 /** Initial form values: supplied value, schema default, or aligned initial value by kind. */
@@ -368,10 +352,14 @@ function numberDraftError(
     });
   }
   if (parameter.min !== undefined && numeric < parameter.min) {
-    return t("workspace.scripts.parameters.numberMinError", { min: parameter.min });
+    return t("workspace.scripts.parameters.numberMinError", {
+      min: parameter.min,
+    });
   }
   if (parameter.max !== undefined && numeric > parameter.max) {
-    return t("workspace.scripts.parameters.numberMaxError", { max: parameter.max });
+    return t("workspace.scripts.parameters.numberMaxError", {
+      max: parameter.max,
+    });
   }
   return null;
 }
@@ -515,7 +503,10 @@ function remapSubmittedJudgeLines(
     } else if (Array.isArray(value)) {
       next[key] = Object.freeze(value.map(mapIndex));
     } else if (value && typeof value === "object" && "mode" in value && value.mode === "range") {
-      next[key] = Object.freeze({ mode: "range", lines: Object.freeze(value.lines.map(mapIndex)) });
+      next[key] = Object.freeze({
+        mode: "range",
+        lines: Object.freeze(value.lines.map(mapIndex)),
+      });
     }
   }
   return Object.freeze(next);
@@ -724,7 +715,9 @@ function ParameterControl({
           <span className="redux-parameter-line-row">
             {draft.mode === "global" ? (
               <span className="redux-parameter-line-hint" role="status">
-                {tRaw("workspace.scripts.parameters.judgeLine.globalHint", { count })}
+                {tRaw("workspace.scripts.parameters.judgeLine.globalHint", {
+                  count,
+                })}
               </span>
             ) : draft.mode === "range" || multiple ? (
               listControl
@@ -782,9 +775,15 @@ function ExpressionLegend({
   const legend = expressionLegend(parameter.vocabulary);
   return (
     <span className="redux-parameter-legend">
-      <small>{t("workspace.scripts.parameters.fields", { value: legend.fields.join(", ") })}</small>
       <small>
-        {t("workspace.scripts.parameters.functions", { value: legend.functions.join(", ") })}
+        {t("workspace.scripts.parameters.fields", {
+          value: legend.fields.join(", "),
+        })}
+      </small>
+      <small>
+        {t("workspace.scripts.parameters.functions", {
+          value: legend.functions.join(", "),
+        })}
       </small>
       {legend.hints.map((hint, index) => (
         <small key={`${typeof hint === "string" ? hint : hint.key}-${index}`}>

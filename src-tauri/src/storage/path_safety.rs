@@ -230,4 +230,27 @@ mod tests {
             assert_eq!(relative_path(relative).as_deref(), Some(relative));
         }
     }
+
+    #[test]
+    fn shared_relative_path_policy_vectors_hold() {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../src/test/fixtures/relativePathPolicy.json"
+        ))
+        .expect("decode shared path policy fixtures");
+        for value in fixtures["accept"].as_array().expect("accept vectors") {
+            let value = value.as_str().expect("accept vector string");
+            assert_eq!(
+                relative_path(value).as_deref(),
+                Some(value),
+                "{value:?} should be accepted"
+            );
+        }
+        for value in fixtures["reject"].as_array().expect("reject vectors") {
+            let value = value.as_str().expect("reject vector string");
+            assert!(
+                relative_path(value).is_none(),
+                "{value:?} should be rejected"
+            );
+        }
+    }
 }
