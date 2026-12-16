@@ -8,6 +8,7 @@
  */
 import { isPackageName, type PackageName } from "../utils/packageName.ts";
 import { isSafeIdentifier } from "../utils/safeIdentifier.ts";
+import { record } from "../utils/guards.ts";
 
 /** Slots a theme may replace wholesale. */
 export const THEME_UI_SLOTS = ["inspector.empty"] as const;
@@ -135,13 +136,6 @@ const NODE_KEYS: ReadonlySet<string> = new Set([
   "items",
 ]);
 const CONTAINER_KINDS: ReadonlySet<ThemeUiNodeKind> = new Set(["stack", "surface"]);
-
-/** Read an unknown value as a plain object, or null for arrays and primitives. */
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 /** Read one member of a closed enum, applying the default when absent. */
 function uiEnum<T extends string>(

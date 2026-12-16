@@ -11,6 +11,7 @@ import { useTranslation } from "../../../../i18n/react.ts";
 import { openDocsSite } from "../../../../core/platform/desktop/docsSite.ts";
 import { registerSettingControl } from "../settingsContributions.ts";
 import type { SettingControlProps } from "../settingsContributions.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Open the local docs site and report a rejected URL, blocked popup, or opener failure. */
 export function DocsOpenControl({ field }: SettingControlProps) {
@@ -28,7 +29,7 @@ export function DocsOpenControl({ field }: SettingControlProps) {
           void openDocsSite().catch((reason: unknown) => {
             showToast({
               message: t("settings.field.docs.openFailed", {
-                message: reason instanceof Error ? reason.message : String(reason),
+                message: errorMessage(reason),
               }),
               level: "error",
               source: label,

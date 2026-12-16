@@ -102,11 +102,55 @@ import {
   validateWorkspaceShaderCommit,
   type WorkspaceShaderCommitResult,
 } from "./advancedOps.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 const NOTE_PATCH_BLOCKLIST = new Set(["id"]);
 const EVENT_PATCH_BLOCKLIST = new Set(["id", "line", "lineIndex", "eventType", "layer"]);
 const UNSAFE_PATCH_FIELDS = new Set(["__proto__", "prototype", "constructor"]);
 const LINE_GROUP_NAME_FORBIDDEN = /[，,()（）]/gu;
+
+interface RemovalIndexShift {
+  readonly removed: ReadonlySet<number>;
+  shiftFor(index: number): number;
+}
+
+interface NoteRemovalBatch {
+  readonly indices: number[];
+  readonly ids: ChartObjectId[];
+  readonly notes: JudgeLineNote[];
+}
+
+interface EventRemovalEntry {
+  readonly events: Record<string, unknown>[];
+  readonly lineIndex: number | null;
+  readonly layerIndex: number | null;
+  readonly track: string | null;
+  readonly eventIndex: number;
+  readonly id: ChartObjectId;
+}
+
+/** Prepare one deduplicated, ascending removal plan for index rebasing. */
+function removalIndexShift(removedIndices: readonly number[]): RemovalIndexShift | null {
+  const sortedRemoved = [...new Set(removedIndices)].sort((left, right) => left - right);
+  if (!sortedRemoved.length) {
+    return null;
+  }
+  const removed = new Set(sortedRemoved);
+  return {
+    removed,
+    shiftFor(index: number): number {
+      let shift = 0;
+      for (const removedIndex of sortedRemoved) {
+        if (removedIndex < index) {
+          shift += 1;
+        } else {
+          break;
+        }
+      }
+      return shift;
+    },
+  };
+}
 
 /** Rebase tracked note indexes after splicing entries out of one line's notes array. */
 function adjustNoteTrackingAfterSplice(
@@ -114,32 +158,20 @@ function adjustNoteTrackingAfterSplice(
   lineIndex: number,
   removedIndices: readonly number[],
 ): void {
-  const sortedRemoved = [...new Set(removedIndices)].sort((left, right) => left - right);
-  if (!sortedRemoved.length) {
+  const rebase = removalIndexShift(removedIndices);
+  if (!rebase) {
     return;
   }
-  const removedSet = new Set(sortedRemoved);
-  const shiftFor = (index: number): number => {
-    let shift = 0;
-    for (const removed of sortedRemoved) {
-      if (removed < index) {
-        shift += 1;
-      } else {
-        break;
-      }
-    }
-    return shift;
-  };
   if (state.changedNotes) {
     for (const entry of [...state.changedNotes]) {
       if (entry.lineIndex !== lineIndex) {
         continue;
       }
-      if (removedSet.has(entry.noteIndex)) {
+      if (rebase.removed.has(entry.noteIndex)) {
         state.changedNotes.delete(entry);
         continue;
       }
-      entry.noteIndex -= shiftFor(entry.noteIndex);
+      entry.noteIndex -= rebase.shiftFor(entry.noteIndex);
     }
   }
   const hints = (state.noteChangeHints ??= new Map());
@@ -147,8 +179,8 @@ function adjustNoteTrackingAfterSplice(
   const nextIndexes = new Set<number>();
   if (previous) {
     for (const noteIndex of previous.noteIndexes) {
-      if (!removedSet.has(noteIndex)) {
-        nextIndexes.add(noteIndex - shiftFor(noteIndex));
+      if (!rebase.removed.has(noteIndex)) {
+        nextIndexes.add(noteIndex - rebase.shiftFor(noteIndex));
       }
     }
   }
@@ -167,31 +199,108 @@ function adjustEventTrackingAfterSplice(
   track: string,
   removedIndices: readonly number[],
 ): void {
-  if (!state.changedEvents || !removedIndices.length) {
+  if (!state.changedEvents) {
     return;
   }
-  const sortedRemoved = [...new Set(removedIndices)].sort((left, right) => left - right);
-  const removedSet = new Set(sortedRemoved);
-  const shiftFor = (index: number): number => {
-    let shift = 0;
-    for (const removed of sortedRemoved) {
-      if (removed < index) {
-        shift += 1;
-      } else {
-        break;
-      }
-    }
-    return shift;
-  };
+  const rebase = removalIndexShift(removedIndices);
+  if (!rebase) {
+    return;
+  }
   for (const entry of [...state.changedEvents]) {
     if (entry.lineIndex !== lineIndex || entry.layerIndex !== layerIndex || entry.track !== track) {
       continue;
     }
-    if (removedSet.has(entry.eventIndex)) {
+    if (rebase.removed.has(entry.eventIndex)) {
       state.changedEvents.delete(entry);
       continue;
     }
-    entry.eventIndex -= shiftFor(entry.eventIndex);
+    entry.eventIndex -= rebase.shiftFor(entry.eventIndex);
+  }
+}
+
+/**
+ * Remove one line's deleted notes and update every derived view in one step.
+ *
+ * Moves and deletes share the UUID view inheritance, content-fingerprint
+ * invalidation, scoring-weight adjustment, reverse splice, normalized marker,
+ * splice notification, and index rebase order.
+ */
+function finalizeNoteRemoval(
+  state: MutableTransactionState,
+  lineIndex: number,
+  line: JudgeLine,
+  removed: NoteRemovalBatch,
+): void {
+  const sourceNotes = mutableNotes(state, line, lineIndex);
+  inheritObjectIdView(removed.notes, sourceNotes);
+  removeValueContentFingerprint(sourceNotes, sourceNotes, removed.indices);
+  let removedWeight = 0;
+  for (const noteIndex of removed.indices) {
+    removedWeight += noteScoringWeight(sourceNotes[noteIndex]);
+  }
+  for (const noteIndex of [...removed.indices].sort((left, right) => right - left)) {
+    sourceNotes.splice(noteIndex, 1);
+  }
+  line.notes = sourceNotes;
+  markChartObjectCollectionNormalized(sourceNotes);
+  noteLineSpliced(state.chart, lineIndex, removed.indices, removed.ids);
+  adjustNoteTrackingAfterSplice(state, lineIndex, removed.indices);
+  adjustNoteCount(line, -removedWeight);
+}
+
+/**
+ * Splice every event removal plan from its owning track array.
+ *
+ * Entries are grouped by array identity, sorted in descending index order,
+ * notified to the fingerprint cache, and then rebased in the event index.
+ */
+function finalizeEventRemovals(
+  state: MutableTransactionState,
+  removals: readonly EventRemovalEntry[],
+): void {
+  if (!removals.length) {
+    return;
+  }
+  const byList = new Map<
+    Record<string, unknown>[],
+    {
+      readonly lineIndex: number | null;
+      readonly layerIndex: number | null;
+      readonly track: string | null;
+      readonly indexes: number[];
+      readonly ids: ChartObjectId[];
+    }
+  >();
+  for (const removal of removals) {
+    const list = byList.get(removal.events);
+    if (list) {
+      list.indexes.push(removal.eventIndex);
+      list.ids.push(removal.id);
+      continue;
+    }
+    byList.set(removal.events, {
+      lineIndex: removal.lineIndex,
+      layerIndex: removal.layerIndex,
+      track: removal.track,
+      indexes: [removal.eventIndex],
+      ids: [removal.id],
+    });
+  }
+  for (const [events, removed] of byList) {
+    removed.indexes.sort((left, right) => right - left);
+    for (const eventIndex of removed.indexes) {
+      events.splice(eventIndex, 1);
+    }
+    eventTrackSpliced(state.chart, events, removed.indexes, removed.ids);
+    if (removed.lineIndex !== null && removed.layerIndex !== null && removed.track !== null) {
+      adjustEventTrackingAfterSplice(
+        state,
+        removed.lineIndex,
+        removed.layerIndex,
+        removed.track,
+        removed.indexes,
+      );
+    }
   }
 }
 
@@ -457,12 +566,7 @@ function applyPatch(
       target[key] = cloned;
     } catch (error) {
       issues.push(
-        issue(
-          "patch.value.uncloneable",
-          `${path}.${key}`,
-          undefined,
-          error instanceof Error ? error.message : String(error),
-        ),
+        issue("patch.value.uncloneable", `${path}.${key}`, undefined, errorMessage(error)),
       );
     }
   }
@@ -530,7 +634,11 @@ function validateObjectId(
 /** Rejects a changed note or event whose stored time begins before beat zero. */
 function appendNegativeBeatIssue(
   state: MutableTransactionState,
-  item: { readonly startTime?: unknown; readonly endTime?: unknown; readonly id?: unknown },
+  item: {
+    readonly startTime?: unknown;
+    readonly endTime?: unknown;
+    readonly id?: unknown;
+  },
   path: string,
 ): void {
   const endpoint =
@@ -725,7 +833,10 @@ function updateNotes(
     const previousWeight = noteScoringWeight(located.note);
     const previousNotes = located.notes;
     const cloneStarted = performance.now();
-    const line = mutableLine(state, { line: located.line, index: located.lineIndex });
+    const line = mutableLine(state, {
+      line: located.line,
+      index: located.lineIndex,
+    });
     const notes = mutableNotes(state, line, located.lineIndex);
     inheritObjectIdView(previousNotes, notes);
     reportApplyTiming("apply.notes.clone", performance.now() - cloneStarted);
@@ -810,7 +921,10 @@ function updateNotes(
       }
       const previousWeight = noteScoringWeight(located.note);
       const previousNotes = located.notes;
-      const line = mutableLine(state, { line: located.line, index: located.lineIndex });
+      const line = mutableLine(state, {
+        line: located.line,
+        index: located.lineIndex,
+      });
       const notes = mutableNotes(state, line, located.lineIndex);
       inheritObjectIdView(previousNotes, notes);
       applyPatch(
@@ -870,22 +984,11 @@ function updateNotes(
     if (!sourceLineRef) {
       continue;
     }
-    const sourceLine = mutableLine(state, { line: sourceLineRef, index: sourceLineIndex });
-    const sourceNotes = mutableNotes(state, sourceLine, sourceLineIndex);
-    inheritObjectIdView(removed.notes, sourceNotes);
-    removeValueContentFingerprint(sourceNotes, sourceNotes, removed.indices);
-    let removedWeight = 0;
-    for (const noteIndex of removed.indices) {
-      removedWeight += noteScoringWeight(sourceNotes[noteIndex]);
-    }
-    for (const noteIndex of [...removed.indices].sort((left, right) => right - left)) {
-      sourceNotes.splice(noteIndex, 1);
-    }
-    sourceLine.notes = sourceNotes;
-    markChartObjectCollectionNormalized(sourceNotes);
-    noteLineSpliced(state.chart, sourceLineIndex, removed.indices, removed.ids);
-    adjustNoteTrackingAfterSplice(state, sourceLineIndex, removed.indices);
-    adjustNoteCount(sourceLine, -removedWeight);
+    const sourceLine = mutableLine(state, {
+      line: sourceLineRef,
+      index: sourceLineIndex,
+    });
+    finalizeNoteRemoval(state, sourceLineIndex, sourceLine, removed);
   }
   for (const [targetLineIndex, incoming] of movedInByLine) {
     const targetLineRef = state.chart.judgeLineList?.[targetLineIndex];
@@ -893,7 +996,10 @@ function updateNotes(
       continue;
     }
     const previousNotes = targetLineRef.notes;
-    const targetLine = mutableLine(state, { line: targetLineRef, index: targetLineIndex });
+    const targetLine = mutableLine(state, {
+      line: targetLineRef,
+      index: targetLineIndex,
+    });
     const targetNotes = mutableNotes(state, targetLine, targetLineIndex);
     if (previousNotes && previousNotes !== targetNotes) {
       inheritObjectIdView(previousNotes, targetNotes);
@@ -959,28 +1065,17 @@ function updateNotes(
     if (!line) {
       continue;
     }
-    const sourceNotes = mutableNotes(state, line, lineIndex);
-    inheritObjectIdView(deleted.notes, sourceNotes);
-    removeValueContentFingerprint(sourceNotes, sourceNotes, deleted.indices);
-    let removedWeight = 0;
-    for (const noteIndex of deleted.indices) {
-      removedWeight += noteScoringWeight(sourceNotes[noteIndex]);
-    }
-    for (const noteIndex of [...deleted.indices].sort((left, right) => right - left)) {
-      sourceNotes.splice(noteIndex, 1);
-    }
-    line.notes = sourceNotes;
-    markChartObjectCollectionNormalized(sourceNotes);
-    noteLineSpliced(state.chart, lineIndex, deleted.indices, deleted.ids);
-    adjustNoteTrackingAfterSplice(state, lineIndex, deleted.indices);
-    adjustNoteCount(line, -removedWeight);
+    finalizeNoteRemoval(state, lineIndex, line, deleted);
   }
 }
 
 /** Resolves a located event's index after copy-on-write replaced the track array. */
 function currentEventIndex(
   events: Record<string, unknown>[],
-  located: { readonly event: Record<string, unknown>; readonly eventIndex: number },
+  located: {
+    readonly event: Record<string, unknown>;
+    readonly eventIndex: number;
+  },
 ): number {
   return events[located.eventIndex] === located.event
     ? located.eventIndex
@@ -1162,7 +1257,10 @@ function updateEvents(
     if (sourceIndex < 0) {
       continue;
     }
-    const movedEvent: Record<string, unknown> = { ...sourceEvents[sourceIndex], id };
+    const movedEvent: Record<string, unknown> = {
+      ...sourceEvents[sourceIndex],
+      id,
+    };
     if (move.patch !== undefined) {
       applyPatch(movedEvent, move.patch, EVENT_PATCH_BLOCKLIST, `${path}.patch`, state.issues);
     }
@@ -1214,45 +1312,7 @@ function updateEvents(
     addAffected(state, targetLine.line.id);
   }
   if (moveRemovals.length) {
-    const byList = new Map<
-      Record<string, unknown>[],
-      {
-        readonly lineIndex: number;
-        readonly layerIndex: number;
-        readonly track: string;
-        readonly indexes: number[];
-        readonly ids: ChartObjectId[];
-      }
-    >();
-    for (const removal of moveRemovals) {
-      const list = byList.get(removal.events);
-      if (list) {
-        list.indexes.push(removal.eventIndex);
-        list.ids.push(removal.id);
-      } else {
-        byList.set(removal.events, {
-          lineIndex: removal.lineIndex,
-          layerIndex: removal.layerIndex,
-          track: removal.track,
-          indexes: [removal.eventIndex],
-          ids: [removal.id],
-        });
-      }
-    }
-    for (const [events, removed] of byList) {
-      removed.indexes.sort((left, right) => right - left);
-      for (const eventIndex of removed.indexes) {
-        events.splice(eventIndex, 1);
-      }
-      eventTrackSpliced(state.chart, events, removed.indexes, removed.ids);
-      adjustEventTrackingAfterSplice(
-        state,
-        removed.lineIndex,
-        removed.layerIndex,
-        removed.track,
-        removed.indexes,
-      );
-    }
+    finalizeEventRemovals(state, moveRemovals);
     for (const insertion of moveInsertions) {
       const targetLine = mutableLine(state, insertion.targetLine);
       const targetEvents = mutableEventTrack(
@@ -1332,47 +1392,7 @@ function updateEvents(
     addAffected(state, located.line?.line.id);
   }
   if (deletions.length) {
-    const byList = new Map<
-      Record<string, unknown>[],
-      {
-        readonly lineIndex: number | null;
-        readonly layerIndex: number | null;
-        readonly track: string | null;
-        readonly indexes: number[];
-        readonly ids: ChartObjectId[];
-      }
-    >();
-    for (const deletion of deletions) {
-      const list = byList.get(deletion.events);
-      if (list) {
-        list.indexes.push(deletion.eventIndex);
-        list.ids.push(deletion.id);
-      } else {
-        byList.set(deletion.events, {
-          lineIndex: deletion.lineIndex,
-          layerIndex: deletion.layerIndex,
-          track: deletion.track,
-          indexes: [deletion.eventIndex],
-          ids: [deletion.id],
-        });
-      }
-    }
-    for (const [events, deleted] of byList) {
-      deleted.indexes.sort((left, right) => right - left);
-      for (const eventIndex of deleted.indexes) {
-        events.splice(eventIndex, 1);
-      }
-      eventTrackSpliced(state.chart, events, deleted.indexes, deleted.ids);
-      if (deleted.lineIndex !== null && deleted.layerIndex !== null && deleted.track !== null) {
-        adjustEventTrackingAfterSplice(
-          state,
-          deleted.lineIndex,
-          deleted.layerIndex,
-          deleted.track,
-          deleted.indexes,
-        );
-      }
-    }
+    finalizeEventRemovals(state, deletions);
     if (deletions.length > 1) {
       rebuildChartLocations(state.chart);
     }
@@ -1700,7 +1720,10 @@ function assignLineGroups(
       if (Number(target.line.Group ?? 0) === group) {
         continue;
       }
-      const mutable = mutableLine(state, { line: target.line, index: target.index });
+      const mutable = mutableLine(state, {
+        line: target.line,
+        index: target.index,
+      });
       mutable.Group = group;
       addAffected(state, id);
     }
@@ -2081,7 +2104,10 @@ export function commitTransaction(
     metadata,
     commitOptions,
   );
-  timingProbe?.({ stage: "commit.session", durationMs: performance.now() - commitStarted });
+  timingProbe?.({
+    stage: "commit.session",
+    durationMs: performance.now() - commitStarted,
+  });
   if (!committed) {
     shaderCommit?.sideEffect?.undo();
     adoptChartLocations(chart, locations);

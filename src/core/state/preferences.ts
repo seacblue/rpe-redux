@@ -13,6 +13,7 @@ import {
   type PreferenceMirror,
 } from "../platform/browser/preferenceMirror.ts";
 import { isRecord } from "../utils/guards.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Known top-level keys of the preference document. */
 export const PREFERENCE_SECTIONS = Object.freeze({
@@ -371,7 +372,7 @@ export class PreferenceStore {
       }
     } catch (error) {
       this.durable = false;
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = errorMessage(error);
       this.publishStatus();
     }
   }
@@ -483,7 +484,7 @@ export class PreferenceStore {
       return { adopted, uploaded: missing.length };
     } catch (error) {
       this.durable = false;
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = errorMessage(error);
       this.publishStatus();
       return { adopted: 0, uploaded: 0 };
     }

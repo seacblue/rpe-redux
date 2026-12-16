@@ -10,6 +10,7 @@ import { BATCH_EXPRESSION_FUNCTION_NAMES, compileExpression } from "../utils/bat
 import { expressionScopeFields, expressionScopeFor } from "../edit/multiEdit/plan.ts";
 import { isRecord } from "../utils/guards.ts";
 import type { ExtensionText } from "./i18n.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** A value that reaches a script after judge-line selections have been resolved. */
 export type ExtensionParameterValue = string | number | boolean | readonly number[];
@@ -188,11 +189,17 @@ export type ExtensionParameterIssue = {
 };
 
 export type ParameterValidationResult =
-  | { readonly ok: true; readonly values: Readonly<Record<string, ExtensionParameterInput>> }
+  | {
+      readonly ok: true;
+      readonly values: Readonly<Record<string, ExtensionParameterInput>>;
+    }
   | { readonly ok: false; readonly issues: readonly ExtensionParameterIssue[] };
 
 export type ParameterResolutionResult =
-  | { readonly ok: true; readonly values: Readonly<Record<string, ExtensionParameterValue>> }
+  | {
+      readonly ok: true;
+      readonly values: Readonly<Record<string, ExtensionParameterValue>>;
+    }
   | { readonly ok: false; readonly issues: readonly ExtensionParameterIssue[] };
 
 /** Build a localized issue for one parameter key. */
@@ -207,7 +214,7 @@ function hasDefault(parameter: ExtensionParameter): boolean {
 }
 
 /** Declared order first, then remaining keys in declaration order. */
-function parameterKeys(schema: ExtensionParameterSchema): string[] {
+export function parameterKeys(schema: ExtensionParameterSchema): string[] {
   const keys: string[] = [];
   const seen = new Set<string>();
   for (const key of schema.order ?? []) {
@@ -451,7 +458,9 @@ function validateJudgeLine(
   const modes = judgeLineModes(parameter);
   if (lineCount !== undefined && lineCount < need) {
     return {
-      issue: issue(key, "extensions.parameters.judgeLine.unavailable", { count: need }),
+      issue: issue(key, "extensions.parameters.judgeLine.unavailable", {
+        count: need,
+      }),
     };
   }
   if (parsed.mode === "global") {
@@ -465,15 +474,23 @@ function validateJudgeLine(
       return { issue: issue(key, "extensions.parameters.judgeLine.invalid") };
     }
     if (parsed.lines.length < need) {
-      return { issue: issue(key, "extensions.parameters.judgeLine.range", { count: need }) };
+      return {
+        issue: issue(key, "extensions.parameters.judgeLine.range", {
+          count: need,
+        }),
+      };
     }
     if (lineCount !== undefined && parsed.lines.some((index) => index >= lineCount)) {
       return { issue: issue(key, "extensions.parameters.judgeLine.invalid") };
     }
-    return { value: { mode: "range", lines: Object.freeze([...parsed.lines]) } };
+    return {
+      value: { mode: "range", lines: Object.freeze([...parsed.lines]) },
+    };
   }
   if (count !== undefined && parsed.lines.length !== count) {
-    return { issue: issue(key, "extensions.parameters.judgeLine.count", { count }) };
+    return {
+      issue: issue(key, "extensions.parameters.judgeLine.count", { count }),
+    };
   }
   if (!multiple && parsed.lines.length !== 1) {
     return {
@@ -499,17 +516,29 @@ function validateNumber(
     return { issue: issue(key, "extensions.parameters.number.invalid") };
   }
   if (parameter.min !== undefined && value < parameter.min) {
-    return { issue: issue(key, "extensions.parameters.number.minimum", { min: parameter.min }) };
+    return {
+      issue: issue(key, "extensions.parameters.number.minimum", {
+        min: parameter.min,
+      }),
+    };
   }
   if (parameter.max !== undefined && value > parameter.max) {
-    return { issue: issue(key, "extensions.parameters.number.maximum", { max: parameter.max }) };
+    return {
+      issue: issue(key, "extensions.parameters.number.maximum", {
+        max: parameter.max,
+      }),
+    };
   }
   if (parameter.step !== undefined && Number.isFinite(parameter.step) && parameter.step > 0) {
     const origin = parameter.min ?? 0;
     const steps = (value - origin) / parameter.step;
     const nearest = Math.round(steps);
     if (Math.abs(steps - nearest) > 1e-9 * Math.max(1, Math.abs(steps))) {
-      return { issue: issue(key, "extensions.parameters.number.step", { step: parameter.step }) };
+      return {
+        issue: issue(key, "extensions.parameters.number.step", {
+          step: parameter.step,
+        }),
+      };
     }
   }
   return { value };
@@ -565,13 +594,15 @@ function validateParameter(
       } catch (error) {
         return {
           issue: issue(key, "extensions.parameters.beat.invalid", {
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           }),
         };
       }
     case "expression":
       if (typeof raw !== "string") {
-        return { issue: issue(key, "extensions.parameters.expression.invalid") };
+        return {
+          issue: issue(key, "extensions.parameters.expression.invalid"),
+        };
       }
       try {
         const expression = compileExpression(raw);
@@ -580,7 +611,7 @@ function validateParameter(
       } catch (error) {
         return {
           issue: issue(key, "extensions.parameters.expression.invalid", {
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           }),
         };
       }
@@ -706,7 +737,11 @@ export function resolveParameterValues(
     const multiple = judgeLineIsMultiple(parameter);
     if (parsed.mode === "global") {
       if (context.lineCount < need) {
-        issues.push(issue(key, "extensions.parameters.judgeLine.unavailable", { count: need }));
+        issues.push(
+          issue(key, "extensions.parameters.judgeLine.unavailable", {
+            count: need,
+          }),
+        );
         continue;
       }
       const all = Array.from({ length: context.lineCount }, (unused, index) => index);

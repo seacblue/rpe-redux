@@ -6,7 +6,6 @@
  * extended layer. A noise line carries scale X/Y as size tracks on its base
  * layers, so those targets stay available even with the extended layer off.
  */
-import { t } from "../../../../../i18n/index.ts";
 import type { JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
 import { judgeLineTraits } from "../../../../../core/global/chart/line/lineTraits.ts";
@@ -16,6 +15,7 @@ import {
   type ConvertibleEventType,
 } from "../../../../../core/edit/events/eventTypeConversion.ts";
 import { eventTypesForLine } from "../../workspace/timeline/drawing/tracks.ts";
+import { eventTypeLabel } from "./eventTypeLabel.ts";
 
 /** Whether the optional layer cells are visible; mirrors the layer strip. */
 export interface EventTypeLayerVisibility {
@@ -75,34 +75,6 @@ export function convertibleEventTypes(
     found.delete("speedEvents");
   }
   return CONVERTIBLE_EVENT_TYPES.filter((type) => found.has(type));
-}
-
-/** Label one track the way the timeline names it on this line. */
-function eventTypeLabel(type: ConvertibleEventType, noise: boolean): string {
-  switch (type) {
-    case "moveXEvents":
-      return "X";
-    case "moveYEvents":
-      return "Y";
-    case "rotateEvents":
-      return t("editorPanels.timeline.track.rotation");
-    case "alphaEvents":
-      return t("editorPanels.timeline.track.opacity");
-    case "speedEvents":
-      return t("editorPanels.timeline.track.speed");
-    case "scaleXEvents":
-      return t(
-        noise
-          ? "editor.display.editorDisplay.trackSizeX"
-          : "editor.display.editorDisplay.trackScaleX",
-      );
-    case "scaleYEvents":
-      return t(
-        noise
-          ? "editor.display.editorDisplay.trackSizeY"
-          : "editor.display.editorDisplay.trackScaleY",
-      );
-  }
 }
 
 /**

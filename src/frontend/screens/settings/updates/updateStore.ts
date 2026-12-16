@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- update state, persistence, and release notes share one external store. */
 /**
  * Update-check state, changelog data, and the signed update flow.
  *
@@ -51,6 +52,7 @@ import { requestChangelog, requestUpdateChangelog } from "./changelogLauncher.ts
 import { requestUpdatePrompt } from "./updatePromptLauncher.ts";
 import { classifyUpdateFailure } from "./updateFailure.ts";
 import { isReleaseDesktopBuild } from "./updateAvailability.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 export { UPDATE_SETTING_KEYS };
 declarePersistedValue(UPDATE_SETTING_KEYS.autoCheck, DEFAULT_UPDATE_AUTO_CHECK);
 declarePersistedValue(UPDATE_SETTING_KEYS.prereleases, false);
@@ -461,7 +463,7 @@ export async function checkForUpdates(): Promise<void> {
     set({
       phase: "error",
       errorCode: code,
-      errorDetail: error instanceof Error ? error.message : String(error),
+      errorDetail: errorMessage(error),
     });
   }
 }

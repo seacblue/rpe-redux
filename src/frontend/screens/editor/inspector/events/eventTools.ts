@@ -12,6 +12,7 @@ import {
 import { t } from "../../../../../i18n/index.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import type { TempoGrid } from "../../../../../core/global/chart/editing/editGrid.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 export type EventToolAction = "cut" | "stickNext" | "stickPrevious";
 
@@ -78,6 +79,6 @@ export function runEventTool(
       summary.changed ? "success" : "warning",
     );
   } catch (error) {
-    notify(error instanceof Error ? error.message : String(error), "error");
+    notify(errorMessage(error), "error");
   }
 }

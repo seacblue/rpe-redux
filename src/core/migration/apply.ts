@@ -12,6 +12,7 @@ import { canonicalText } from "../shortcuts/keys.ts";
 import { PREFERENCE_SECTIONS, writePreference } from "../state/preferences.ts";
 import { values } from "../state/values.ts";
 import type { RpeMigrationPlan } from "./rpe.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Wheel and pointer gestures are Redux defaults; RPE's Hotkey.txt only lists keys. */
 const POINTER_BINDING = /^(?:WHEEL|MOUSE)/u;
@@ -37,11 +38,7 @@ export function applyRpeMigrationPlan(plan: RpeMigrationPlan): RpeApplyResult {
       values.byId.set(setting.key, setting.value);
       settings += 1;
     } catch (error) {
-      warnings.push(
-        `Setting could not be applied: ${setting.key} (${
-          error instanceof Error ? error.message : String(error)
-        })`,
-      );
+      warnings.push(`Setting could not be applied: ${setting.key} (${errorMessage(error)})`);
     }
   }
   for (const shortcut of plan.shortcuts) {

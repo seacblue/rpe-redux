@@ -16,7 +16,6 @@ import { beatValue, fromNumber } from "../../../core/global/chart/timing/beat.ts
 import {
   addTimelineMarker,
   createTimelineMarkerId,
-  normalizeMarkerColor,
   readTimelineMarkers,
   removeTimelineMarker,
   updateTimelineMarker,
@@ -27,16 +26,7 @@ import {
 import { useTranslation } from "../../../i18n/react.ts";
 import { useEditorHostRuntime, useEditorHostValue } from "../../contracts/editorHostReact.tsx";
 import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./markerDialogs.ts";
-
-/** Dark-theme marker colour, used when the active theme's warning is not a hex value. */
-const FALLBACK_MARKER_COLOR = "#ffcc66";
-
-/** The theme's marker colour, read from the same token the marker strip uses. */
-function defaultMarkerColor(): string {
-  const root = globalThis.document?.documentElement;
-  const value = root ? getComputedStyle(root).getPropertyValue("--warning").trim() : "";
-  return normalizeMarkerColor(value) ?? FALLBACK_MARKER_COLOR;
-}
+import { defaultMarkerColor } from "./markerDefaults.ts";
 
 type MarkerRowError = "invalidName" | null;
 
@@ -236,7 +226,9 @@ export function MarkerManagerDialog() {
     const marker: TimelineMarker = {
       id: createTimelineMarkerId(),
       beat,
-      name: t("chrome.transport.markerManager.defaultName", { index: current.length + 1 }),
+      name: t("chrome.transport.markerManager.defaultName", {
+        index: current.length + 1,
+      }),
     };
     const next = addTimelineMarker(current, marker);
     if (!commit(t("workspace.dialogs.addMarker"), next)) {

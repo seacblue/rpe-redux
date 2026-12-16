@@ -5,6 +5,8 @@
  * cross the sandbox bridge on demand, either as a byte array or a data URL.
  */
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
+import { readPngDimensions } from "../media/png.ts";
+import { bytesToBase64 } from "../utils/base64.ts";
 
 export const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 export const MAX_ASSET_TOTAL_BYTES = 12 * 1024 * 1024;
@@ -103,18 +105,7 @@ export function assetDimensions(
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const type = assetMime(path);
   if (type === "image/png") {
-    if (
-      bytes.length >= 24 &&
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47
-    ) {
-      const width = readUint(view, 16, 4, false);
-      const height = readUint(view, 20, 4, false);
-      return width && height ? { width, height } : null;
-    }
-    return null;
+    return readPngDimensions(bytes);
   }
   if (type === "image/gif") {
     if (bytes.length >= 10 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
@@ -192,7 +183,10 @@ export function assetDimensions(
       if (bits === null) {
         return null;
       }
-      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+      return {
+        width: (bits & 0x3fff) + 1,
+        height: ((bits >>> 14) & 0x3fff) + 1,
+      };
     }
     if (chunk === "VP8 " && bytes.length >= 30) {
       const width = readUint(view, 26, 2, true);
@@ -248,12 +242,7 @@ export function assetDimensions(
 
 /** Encode host bytes as a data URL the opaque sandbox can render. */
 export function assetDataUrl(path: string, bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return `data:${assetMime(path)};base64,${btoa(binary)}`;
+  return `data:${assetMime(path)};base64,${bytesToBase64(bytes)}`;
 }
 
 /** The declared asset names, stable in manifest order. */

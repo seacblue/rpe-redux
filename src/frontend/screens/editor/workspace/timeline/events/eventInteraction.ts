@@ -52,6 +52,7 @@ import {
   syncEventDragPreview,
 } from "./eventEdgeDrag.ts";
 import { drawPendingEvent } from "./eventOverlayDrawing.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** Event hit rectangle, matching an element of `timeline.eventRects`. */
 interface EventRect {
@@ -455,10 +456,7 @@ export class EventInteraction implements EventInteractionHandle {
       try {
         this.place(null);
       } catch (error) {
-        this.timeline.gestures.notify?.(
-          error instanceof Error ? error.message : String(error),
-          "error",
-        );
+        this.timeline.gestures.notify?.(errorMessage(error), "error");
       }
       return;
     }
@@ -466,10 +464,7 @@ export class EventInteraction implements EventInteractionHandle {
       try {
         this.place();
       } catch (error) {
-        this.timeline.gestures.notify?.(
-          error instanceof Error ? error.message : String(error),
-          "error",
-        );
+        this.timeline.gestures.notify?.(errorMessage(error), "error");
       }
       return;
     }

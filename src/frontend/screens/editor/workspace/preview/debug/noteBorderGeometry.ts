@@ -7,6 +7,7 @@
  */
 import type { PreviewObject, PreviewPoint } from "../../../../../../core/edit/preview/api.ts";
 import { isAboveFlag } from "../../../../../../core/global/chart/noteDirection.ts";
+import { distanceSquaredToSegment } from "../interaction/previewSpatialIndex.ts";
 
 /** Which part of a preview object one polygon describes. */
 export type NoteBorderPart = "note" | "hold-head" | "hold-body" | "hold-tail";
@@ -126,27 +127,6 @@ export function pointInPolygon(point: PreviewPoint, polygon: readonly PreviewPoi
     }
   }
   return inside;
-}
-
-/** Squared distance from a point to one line segment. */
-function distanceSquaredToSegment(
-  point: PreviewPoint,
-  start: PreviewPoint,
-  end: PreviewPoint,
-): number {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) {
-    return (point.x - start.x) ** 2 + (point.y - start.y) ** 2;
-  }
-  const t = Math.max(
-    0,
-    Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared),
-  );
-  const x = start.x + t * dx;
-  const y = start.y + t * dy;
-  return (point.x - x) ** 2 + (point.y - y) ** 2;
 }
 
 /** Whether a point is inside a polygon or within `tolerance` of its edge. */

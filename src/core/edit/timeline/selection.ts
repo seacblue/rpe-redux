@@ -263,8 +263,11 @@ function sameNoteSelection(
 }
 
 /** Compare two note-index sets without allocating a sorted selection snapshot. */
-function sameIndexSet(left: ReadonlySet<number>, right: ReadonlySet<number>): boolean {
-  if (left.size !== right.size) {
+export function sameIndexSet(
+  left: ReadonlySet<number> | undefined,
+  right: ReadonlySet<number>,
+): boolean {
+  if (!left || left.size !== right.size) {
     return false;
   }
   for (const value of left) {
@@ -686,7 +689,13 @@ function multiLineEventHits(
       if (hit.x + scroll >= right || hit.x + hit.width + scroll <= left) {
         continue;
       }
-      hits.push({ lineIndex, type: hit.type, index: hit.index, item, x: hit.x + scroll });
+      hits.push({
+        lineIndex,
+        type: hit.type,
+        index: hit.index,
+        item,
+        x: hit.x + scroll,
+      });
     }
     return hits;
   }
@@ -845,7 +854,12 @@ export function selectEventsInRectangle(
     if (multi) {
       const next = new Map<number, Set<string>>();
       let lastAdded: { lineIndex: number; key: string; x: number } | null = null;
-      for (const hit of multiLineEventHits(session, geometry, { left, right, bottom, top })) {
+      for (const hit of multiLineEventHits(session, geometry, {
+        left,
+        right,
+        bottom,
+        top,
+      })) {
         matched = true;
         const selected = next.get(hit.lineIndex) ?? new Set<string>();
         const key = eventKey(hit.type, hit.index);
@@ -918,7 +932,11 @@ export function selectEventsInRectangle(
       }
     });
     const changed = !sameStringSet(session.eventSelection, next);
-    const anchor = lastAdded as { lineIndex: number; key: string; x: number } | null;
+    const anchor = lastAdded as {
+      lineIndex: number;
+      key: string;
+      x: number;
+    } | null;
     if (anchor) {
       rememberEventSelection(session, session.lineIndex, anchor.key);
     } else if (!next.size) {
@@ -938,7 +956,12 @@ export function selectEventsInRectangle(
   let lastAdded: { lineIndex: number; key: string; x: number } | null = null;
   dirty = pruneEventBaseline(session) || dirty;
   if (session.multiLineActive && session.multiLineMode === "events") {
-    for (const hit of multiLineEventHits(session, geometry, { left, right, bottom, top })) {
+    for (const hit of multiLineEventHits(session, geometry, {
+      left,
+      right,
+      bottom,
+      top,
+    })) {
       const { lineIndex, type, index } = hit;
       const selected =
         lineIndex === session.lineIndex

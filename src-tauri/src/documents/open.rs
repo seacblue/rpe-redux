@@ -600,7 +600,6 @@ pub async fn read_asset(
 #[tauri::command]
 pub fn close_document(state: State<'_, DocumentHost>, id: String) -> Result<()> {
     state.watchers.lock().map_err(error)?.remove(&id);
-    state.streams.lock().map_err(error)?.remove(&id);
     state.documents.lock().map_err(error)?.remove(&id);
     Ok(())
 }

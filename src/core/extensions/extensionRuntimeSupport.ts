@@ -31,6 +31,7 @@ import {
   type ExtensionCapability,
 } from "./capabilities.ts";
 import { isSafeAssetPath, MAX_ASSETS } from "./assets.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 /** One package lifetime: its abort signal and reverse-ordered cleanups. */
 export class ExtensionScope {
@@ -582,19 +583,12 @@ export function registrationName(
   return translations === undefined ? (manifest.name ?? { key: "name" }) : { key: "name" };
 }
 
-/** Readable text from any thrown value. */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export { errorMessage } from "../utils/errors.ts";
 
 const DEFAULT_I18N_FILE = "i18n.json";
 
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
 /** Accept a relative `.json` path with no empty, `.` or `..` segments. */
-function isSafePackageFilePath(value: string): boolean {
+export function isSafePackageFilePath(value: string): boolean {
   if (
     !value ||
     utf8ByteLength(value) > 256 ||
@@ -617,7 +611,9 @@ function invalidTranslations(value: unknown): {
 } {
   const displayValue = typeof value === "string" ? value : String(value);
   return {
-    reason: t("settings.extensions.error.invalidTranslations", { value: displayValue }),
+    reason: t("settings.extensions.error.invalidTranslations", {
+      value: displayValue,
+    }),
     code: "invalidTranslations",
     value: displayValue,
   };
@@ -732,9 +728,11 @@ function invalidProvenance(value: string): {
 }
 
 /** Provenance is shape-checked only; it never contributes to trust. */
-function validateProvenance(
-  manifest: TrustedExtensionManifest,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
+function validateProvenance(manifest: TrustedExtensionManifest): {
+  reason: string;
+  code: ExtensionOperationErrorCode;
+  value?: string;
+} | null {
   for (const field of PROVENANCE_URL_FIELDS) {
     const value = manifest[field];
     if (value === undefined) {
@@ -810,7 +808,9 @@ function invalidCollaboration(value: unknown): {
 } {
   const displayValue = String(value);
   return {
-    reason: t("settings.extensions.error.invalidCollaboration", { value: displayValue }),
+    reason: t("settings.extensions.error.invalidCollaboration", {
+      value: displayValue,
+    }),
     code: "invalidCollaboration",
     value: displayValue,
   };
@@ -854,9 +854,16 @@ function validateCapabilities(manifest: TrustedExtensionManifest): {
 export function validateManifest(
   manifest: TrustedExtensionManifest,
   hostVersion: string | number,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
+): {
+  reason: string;
+  code: ExtensionOperationErrorCode;
+  value?: string;
+} | null {
   if (!manifest || typeof manifest !== "object") {
-    return { reason: "Extension manifest is required", code: "manifestRequired" };
+    return {
+      reason: "Extension manifest is required",
+      code: "manifestRequired",
+    };
   }
   if (typeof manifest.id !== "string" || !/^[a-z][a-z0-9._-]{1,63}$/.test(manifest.id)) {
     return {
@@ -871,7 +878,10 @@ export function validateManifest(
     !manifest.name.trim() ||
     !manifest.version.trim()
   ) {
-    return { reason: "Extension name and version are required", code: "nameVersionRequired" };
+    return {
+      reason: "Extension name and version are required",
+      code: "nameVersionRequired",
+    };
   }
   const kind = (manifest as unknown as { kind?: unknown }).kind;
   if (kind !== undefined) {
@@ -1040,12 +1050,18 @@ export function validateManifest(
   }
   for (const dependency of manifest.dependencies ?? []) {
     if (dependency === manifest.id) {
-      return { reason: "Extension cannot depend on itself", code: "selfDependency" };
+      return {
+        reason: "Extension cannot depend on itself",
+        code: "selfDependency",
+      };
     }
   }
   for (const conflict of manifest.conflicts ?? []) {
     if (conflict === manifest.id) {
-      return { reason: "Extension cannot conflict with itself", code: "selfConflict" };
+      return {
+        reason: "Extension cannot conflict with itself",
+        code: "selfConflict",
+      };
     }
   }
   return null;
@@ -1097,9 +1113,11 @@ export function isDataOnlyManifest(manifest: TrustedExtensionManifest): boolean 
  * declare UI, panel, or sidebar capabilities. Shortcut metadata is still
  * host-owned and may be declared when the package grants `shortcuts`.
  */
-export function validateDataOnlyManifest(
-  manifest: TrustedExtensionManifest,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
+export function validateDataOnlyManifest(manifest: TrustedExtensionManifest): {
+  reason: string;
+  code: ExtensionOperationErrorCode;
+  value?: string;
+} | null {
   if (!hasDeclarativeScripts(manifest)) {
     return {
       reason: "Extension entry must provide an activate function or declarative scripts",

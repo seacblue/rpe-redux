@@ -18,10 +18,11 @@ import {
 import { preferences } from "../../../../core/state/preferences.ts";
 import { isStorageFailure } from "../../../../core/platform/storageFailure.ts";
 import { requestConfirm } from "../../../overlays/modals/prompts.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Render an unknown failure as its message text. */
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 /** Export or restore selected application-data parts and report the outcome inline. */

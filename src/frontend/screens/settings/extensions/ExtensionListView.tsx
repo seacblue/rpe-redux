@@ -33,6 +33,7 @@ import { getExtensionReview } from "../../../platform/extensionReview.ts";
 import { resolveExtensionCardControls } from "./extensionCardControls.ts";
 import { installFailureMessage } from "./ExtensionInstallError.tsx";
 import { useSetting } from "../useSetting.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Translate one structured operation failure into its user-facing reason. */
 export function operationErrorMessage(
@@ -48,9 +49,13 @@ export function operationErrorMessage(
     case "dependencyDisabled":
       return translate("settings.extensions.error.dependencyDisabled");
     case "dependencyCycle":
-      return translate("settings.extensions.error.dependencyCycle", { value: result.value ?? "?" });
+      return translate("settings.extensions.error.dependencyCycle", {
+        value: result.value ?? "?",
+      });
     case "conflictEnabled":
-      return translate("settings.extensions.error.conflictEnabled", { value: result.value ?? "?" });
+      return translate("settings.extensions.error.conflictEnabled", {
+        value: result.value ?? "?",
+      });
     case "dependentEnabled":
       return translate("settings.extensions.error.dependentEnabled", {
         value: result.value ?? "?",
@@ -255,7 +260,11 @@ function ExtensionCard({
           )}
           {review && review.files.length > 0 && (
             <>
-              <h3>{t("settings.extensions.install.files", { count: review.files.length })}</h3>
+              <h3>
+                {t("settings.extensions.install.files", {
+                  count: review.files.length,
+                })}
+              </h3>
               <div className="redux-extension-review-files">
                 {review.files.map((file) => (
                   <details className="redux-extension-review-file" key={file.path}>
@@ -425,9 +434,7 @@ export function ExtensionListView() {
       setError(
         isExtensionInstallFailure(error)
           ? [installFailureMessage(error, t), error.detail].filter(Boolean).join(" ")
-          : error instanceof Error
-            ? error.message
-            : String(error),
+          : errorMessage(error),
       );
     } finally {
       setBusyId(null);

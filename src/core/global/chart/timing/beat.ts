@@ -25,6 +25,13 @@ export function isBeat(value: unknown): value is Beat {
   );
 }
 
+/** Whether a beat triple has all three own entries, rejecting sparse array holes. */
+export function isDenseBeat(value: unknown): value is Beat {
+  return (
+    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+  );
+}
+
 /** Whether two beat values form a drawable range, allowing zero duration. */
 export function isOrderedBeatRange(start: unknown, end: unknown): boolean {
   if (typeof start === "number" && typeof end === "number") {
@@ -289,6 +296,20 @@ export function compareBeats(left: readonly number[], right: readonly number[]):
   const a = (aw * ad + an) * bd;
   const b = (bw * bd + bn) * ad;
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Whether two beat fields match by reference or represent the same valid rational beat. */
+export function sameBeatTuple(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!isDenseBeat(left) || !isDenseBeat(right)) {
+    return false;
+  }
+  return (
+    (left[0] === right[0] && left[1] === right[1] && left[2] === right[2]) ||
+    compareBeats(left, right) === 0
+  );
 }
 
 /** The smaller of two beats, normalized to a triple. */

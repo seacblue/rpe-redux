@@ -39,6 +39,7 @@ import {
   sensitiveCapabilities,
   type ConsentDecision,
 } from "./capabilityConsent.ts";
+import { utf8ByteLength } from "../../../../core/utils/text.ts";
 
 /** Localized headings and badges for the three consent risk tiers. */
 const CONSENT_RISK_LABEL: Record<ExtensionMethodRisk, MessageKey> = {
@@ -473,7 +474,7 @@ function ExtensionReview({
             <code>{file.path}</code>
             <span>
               {t("settings.extensions.install.bytes", {
-                count: file.bytes ?? new TextEncoder().encode(file.text ?? "").byteLength,
+                count: file.bytes ?? utf8ByteLength(file.text ?? ""),
               })}
             </span>
           </li>

@@ -8,6 +8,7 @@
  */
 import { isRecord } from "../utils/guards.ts";
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Where an install request failed before it could reach the runtime. */
 export type ExtensionInstallPhase =
@@ -99,11 +100,6 @@ export function asExtensionInstallFailure(
   });
 }
 
-/** Readable text from any thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** A GitHub repository, optionally pinned to a ref and a package subdirectory. */
 export interface GitHubPackageSource {
   owner: string;
@@ -122,15 +118,48 @@ const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/u;
 const REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/u;
 const REF_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/u;
 
-/** Reject empty, absolute, traversal, and Windows-specific path segments. */
+/** Whether one path segment names a reserved Windows console or port device. */
+function isWindowsDeviceName(segment: string): boolean {
+  const stem = (segment.split(".", 1)[0] ?? "").replace(/ +$/u, "").toUpperCase();
+  if (["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].includes(stem)) {
+    return true;
+  }
+  return /^(?:COM|LPT)[1-9]$/u.test(stem);
+}
+
+/** Whether a filename segment contains an invalid Windows or control character. */
+function hasInvalidFilenameCharacter(segment: string): boolean {
+  for (const character of segment) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || '<>:"|?*'.includes(character)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** One non-reserved, non-trailing-dot or space, Windows-safe filename segment. */
+function validRelativeSegment(segment: string): boolean {
+  return (
+    segment !== "" &&
+    segment !== "." &&
+    segment !== ".." &&
+    !segment.endsWith(".") &&
+    !segment.endsWith(" ") &&
+    !hasInvalidFilenameCharacter(segment) &&
+    !isWindowsDeviceName(segment)
+  );
+}
+
+/** Reject empty, absolute, traversal, invalid Windows, and device-name segments. */
 function safeRelativePath(value: string): boolean {
-  if (!value || value.length > 512 || value.includes("\\") || value.includes("\0")) {
+  if (!value || value.length > 512 || value.includes("\\")) {
     return false;
   }
-  if (value.startsWith("/") || /^[A-Za-z]:/u.test(value)) {
+  if (value.startsWith("/")) {
     return false;
   }
-  return value.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+  return value.split("/").every(validRelativeSegment);
 }
 
 /** Whether a package-relative path stays inside its package and uses `/`. */

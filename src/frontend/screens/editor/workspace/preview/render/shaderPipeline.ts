@@ -26,6 +26,7 @@ import {
 } from "../../../canvas/webgl.ts";
 import { VERTEX_SOURCE, fragmentSource } from "./shaderSource.ts";
 import { normalizeUniformValue, shaderDefaults } from "./shaderUniforms.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** Upper bound for the shader render target's device-pixel width. */
 export const SHADER_MAX_TEXTURE_WIDTH = 1920;
@@ -622,7 +623,7 @@ export class ShaderPipeline {
     try {
       program = linkProgram(gl, this.vertexSource(), fragmentSource(source, this.webgl2));
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       this.failedSources.add(key);
       recordShaderCompile("preview", false);
       return null;
@@ -707,7 +708,7 @@ export class ShaderPipeline {
     try {
       return this.record(source, program);
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       this.failedSources.add(source);
       this.gl?.deleteProgram(program);
       return null;
@@ -771,7 +772,7 @@ export class ShaderPipeline {
       }
       return program;
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       gl.deleteProgram(program);
       return null;
     } finally {

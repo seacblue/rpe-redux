@@ -7,6 +7,7 @@
  * nothing usable. The store owns those transitions and cancellation; the
  * surface owns the skeleton, stale badge, and retry affordance.
  */
+import { errorMessage } from "../utils/errors.ts";
 
 /** Lifecycle of one resource load. */
 export type ResourcePhase = "idle" | "loading" | "ready" | "degraded" | "failed";
@@ -41,7 +42,7 @@ export interface ResourceStateOptions<T> {
 
 /** Current message for a thrown value. */
 function failureMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 /** One resource with a single in-flight load at a time. */

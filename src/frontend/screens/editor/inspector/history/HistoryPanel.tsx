@@ -27,34 +27,11 @@ import { EmptyState } from "../../../../../design/components/empty-state/EmptySt
 import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
 import { useEditorRuntimeValue } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { relativeTime } from "../relativeTime.ts";
+import {
+  readSelectionHistory,
+  subscribeSelectionHistory as subscribeHistory,
+} from "./selectionHistory.ts";
 import { useHistoryClock } from "./useHistoryClock.ts";
-
-const emptyEntries: HistoryEntries = Object.freeze({
-  undo: Object.freeze([]),
-  redo: Object.freeze([]),
-  discarded: 0,
-  discardedEntries: Object.freeze([]),
-});
-
-/** Subscribes to the selection session's history cell and change events. */
-function subscribeHistory(listener: () => void): () => void {
-  const session = getSelectionSession();
-  if (!session) {
-    return () => {};
-  }
-  const disposeHistory = session.history.subscribe(listener);
-  const onChange = () => listener();
-  session.addEventListener("change", onChange);
-  return () => {
-    disposeHistory();
-    session.removeEventListener("change", onChange);
-  };
-}
-
-/** Reads history entries, falling back to the frozen empty set. */
-function historyEntries(): HistoryEntries {
-  return getSelectionSession()?.historyEntries() ?? emptyEntries;
-}
 
 /** Surface a selective-undo conflict, unavailability, or rejection as a toast. */
 export function notifySelectiveUndoFailure(
@@ -66,7 +43,9 @@ export function notifySelectiveUndoFailure(
   }
   if (result.status === "conflict") {
     showToast(
-      translate("workspace.history.undoConflict", { paths: result.paths.join(", ") }),
+      translate("workspace.history.undoConflict", {
+        paths: result.paths.join(", "),
+      }),
       "warning",
     );
     return;
@@ -185,7 +164,11 @@ function HistoryRowView({
 /** Renders every history row in one list with a divider between neighbours. */
 export function HistoryPanel() {
   const { t } = useTranslation();
-  const entries = useSyncExternalStore(subscribeHistory, historyEntries, historyEntries);
+  const entries = useSyncExternalStore(
+    subscribeHistory,
+    readSelectionHistory,
+    readSelectionHistory,
+  );
   const session = getSelectionSession();
   const collaborative = session?.collaborationActive === true;
   const actorId = session?.collaborationActorId ?? "";

@@ -1,4 +1,4 @@
-﻿/* eslint-disable max-lines -- onset analysis, candidate scoring, and phase refitting share one detector. */
+/* eslint-disable max-lines -- onset analysis, candidate scoring, and phase refitting share one detector. */
 /**
  * Fixed-tempo and beat-phase detection for chart timing.
  *
@@ -12,6 +12,7 @@
  */
 import type { AudioBufferLike } from "./audioAnalysis.ts";
 import { buildBeatActivation } from "./beatActivation.ts";
+import { clampNumber, fftRadix2, resampleLinear } from "./beatDsp.ts";
 import { decodeBeats, decodeTempoCandidates } from "./beatDbn.ts";
 
 /** The decoded buffer fields the detector reads, including the optional rate. */
@@ -285,7 +286,7 @@ function buildAnalysis(
   }
   const { minBpm, maxBpm, maxCandidates, targetRate } = resolveTimingLimits(options);
   const rate = Math.min(sampleRate, targetRate);
-  const envelope = buildOnsetEnvelope(resample(samples, sampleRate, rate), rate);
+  const envelope = buildOnsetEnvelope(resampleLinear(samples, sampleRate, rate), rate);
   if (!envelope || envelope.frames < 16) {
     return null;
   }
@@ -371,7 +372,10 @@ export function detectBeatGridWithDbnFromSamples(
   if (!activation) {
     return null;
   }
-  const beats = decodeBeats(activation.values, activation.fps, { minBpm, maxBpm });
+  const beats = decodeBeats(activation.values, activation.fps, {
+    minBpm,
+    maxBpm,
+  });
   if (!beats || beats.length < 4) {
     return null;
   }
@@ -790,25 +794,6 @@ function fixedFromEnvelope(
   };
 }
 
-/** Linear resampling into the detector's analysis rate. */
-function resample(samples: Float32Array, sourceRate: number, targetRate: number): Float32Array {
-  if (!Number.isFinite(sourceRate) || sourceRate <= 0 || sourceRate === targetRate) {
-    return samples;
-  }
-  const length = Math.max(1, Math.round((samples.length * targetRate) / sourceRate));
-  const result = new Float32Array(length);
-  const step = sourceRate / targetRate;
-  for (let index = 0; index < length; index++) {
-    const position = index * step;
-    const floor = Math.floor(position);
-    const fraction = position - floor;
-    const left = samples[floor] ?? 0;
-    const right = samples[floor + 1] ?? left;
-    result[index] = left + (right - left) * fraction;
-  }
-  return result;
-}
-
 /** Build the low, mid, high, and combined spectral-flux envelopes. */
 function buildOnsetEnvelope(samples: Float32Array, sampleRate: number): OnsetEnvelope | null {
   const frameSize = sampleRate >= 16000 ? 1024 : 512;
@@ -837,7 +822,7 @@ function buildOnsetEnvelope(samples: Float32Array, sampleRate: number): OnsetEnv
       odd[index] = 0;
       energy += value * value;
     }
-    fft(even, odd);
+    fftRadix2(even, odd);
     let lowFlux = 0;
     let midFlux = 0;
     let highFlux = 0;
@@ -897,45 +882,6 @@ function buildOnsetEnvelope(samples: Float32Array, sampleRate: number): OnsetEnv
     frames,
     centre: frameSize / 2 / sampleRate,
   };
-}
-
-/** In-place radix-2 FFT; the detector only needs magnitude, not phase. */
-function fft(even: Float64Array, odd: Float64Array): void {
-  const length = even.length;
-  for (let index = 1, reverse = 0; index < length; index++) {
-    let bit = length >> 1;
-    for (; reverse & bit; bit >>= 1) {
-      reverse ^= bit;
-    }
-    reverse ^= bit;
-    if (index < reverse) {
-      [even[index], even[reverse]] = [even[reverse], even[index]];
-      [odd[index], odd[reverse]] = [odd[reverse], odd[index]];
-    }
-  }
-  for (let size = 2; size <= length; size <<= 1) {
-    const angle = (-2 * Math.PI) / size;
-    const cosine = Math.cos(angle);
-    const sine = Math.sin(angle);
-    const half = size >> 1;
-    for (let start = 0; start < length; start += size) {
-      let cos = 1;
-      let sin = 0;
-      for (let offset = 0; offset < half; offset++) {
-        const target = start + offset;
-        const paired = target + half;
-        const real = even[paired] * cos - odd[paired] * sin;
-        const imaginary = even[paired] * sin + odd[paired] * cos;
-        even[paired] = even[target] - real;
-        odd[paired] = odd[target] - imaginary;
-        even[target] += real;
-        odd[target] += imaginary;
-        const nextCos = cos * cosine - sin * sine;
-        sin = cos * sine + sin * cosine;
-        cos = nextCos;
-      }
-    }
-  }
 }
 
 /**
@@ -1737,12 +1683,6 @@ function max(values: readonly number[]): number {
     maximum = Math.max(maximum, value);
   }
   return maximum;
-}
-
-/** Clamp a value into [minimum, maximum], using a fallback for non-finite input. */
-function clampNumber(value: unknown, fallback: number, minimum: number, maximum: number): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(minimum, Math.min(maximum, number)) : fallback;
 }
 
 /** Clamp a detected BPM into the configured range. */

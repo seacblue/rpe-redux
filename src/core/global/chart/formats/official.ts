@@ -18,10 +18,9 @@ import {
 import { noteIsAbove, NOTE_ABOVE, NOTE_BELOW } from "../noteDirection.ts";
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
-import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
-import { beatValue, isBeat, type Beat } from "../timing/beat.ts";
+import { beatValue } from "../timing/beat.ts";
 import { TempoMap } from "../timing/tempo.ts";
 import { isRecord } from "../../../utils/guards.ts";
 import {
@@ -46,6 +45,15 @@ import {
   updateNoteCount,
 } from "./common.ts";
 import { LinearTrack, MoveTrack, SpeedTrack } from "./sampling.ts";
+import {
+  chartSeconds,
+  forEachNoteSpan,
+  noteTimeSpan,
+  ownChartLines,
+  resolveRpeNoteType,
+  shadowProp,
+  type IndexedJudgeLine,
+} from "./exportShared.ts";
 
 /** Official time units per beat (the format divides a beat into 32 steps). */
 const OFFICIAL_UNITS_PER_BEAT = 32;
@@ -381,71 +389,6 @@ interface LineSampleBuilder {
   first: boolean;
 }
 
-/** One own valid judge line together with its original chart slot index. */
-interface IndexedJudgeLine {
-  line: JudgeLine;
-  index: number;
-  hasInvalidNotes: boolean;
-}
-
-/** Neutral judge line used to fill missing slots when compiling sparse charts. */
-const EMPTY_COMPILE_LINE: JudgeLine = Object.freeze<JudgeLine>({
-  Name: "",
-  bpmfactor: 1,
-  father: -1,
-  zOrder: 0,
-  eventLayers: [],
-  notes: [],
-});
-
-/** Shadow one property on `obj` via prototype delegation without mutating it. */
-function shadowProp<T extends object, K extends string & keyof T>(obj: T, key: K, val: T[K]): T {
-  return Object.create(obj, {
-    [key]: { value: val, enumerable: true, configurable: true, writable: true },
-  }) as T;
-}
-
-/**
- * Collect own valid judge-line objects from `chart.judgeLineList`, skipping
- * sparse holes, nullish/non-object entries, and `Array.prototype` properties.
- *
- * When any slot is missing, invalid, or has non-array `notes`, also returns an
- * index-preserving sanitized line list for `SceneRuntime.compile` without mutating the chart.
- */
-function ownChartLines(chart: Chart): {
-  entries: IndexedJudgeLine[];
-  compileLines: JudgeLine[] | null;
-} {
-  const rawLines = chart.judgeLineList;
-  if (!Array.isArray(rawLines)) {
-    return { entries: [], compileLines: [] };
-  }
-  const entries: IndexedJudgeLine[] = [];
-  let needsSanitized = false;
-  for (let index = 0; index < rawLines.length; index += 1) {
-    const line = Object.hasOwn(rawLines, index) ? rawLines[index] : null;
-    if (!line || typeof line !== "object") {
-      needsSanitized = true;
-      continue;
-    }
-    const notes = line.notes;
-    const hasInvalidNotes = notes != null && !Array.isArray(notes);
-    needsSanitized ||= hasInvalidNotes;
-    entries.push({ line, index, hasInvalidNotes });
-  }
-  if (!needsSanitized) {
-    return { entries, compileLines: null };
-  }
-  if (!entries.length) {
-    return { entries, compileLines: [] };
-  }
-  const compileLines = Array.from({ length: rawLines.length }, () => EMPTY_COMPILE_LINE);
-  for (const { line, index, hasInvalidNotes } of entries) {
-    compileLines[index] = hasInvalidNotes ? shadowProp(line, "notes", []) : line;
-  }
-  return { entries, compileLines };
-}
-
 /** Create the builders for every exported line. */
 function createBuilders(entries: readonly Pick<IndexedJudgeLine, "index">[]): LineSampleBuilder[] {
   return entries.map(({ index }) => ({
@@ -466,7 +409,13 @@ function pushFrame(
   builder: LineSampleBuilder,
   time: number,
   seconds: number,
-  state: { x: number; y: number; rotation: number; alpha: number; floor: number },
+  state: {
+    x: number;
+    y: number;
+    rotation: number;
+    alpha: number;
+    floor: number;
+  },
 ): void {
   builder.move.push(
     time,
@@ -495,107 +444,6 @@ function pushFrame(
   builder.lastTime = time;
   builder.lastSeconds = seconds;
   builder.lastFloor = state.floor;
-}
-
-/** Whether a value is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is Beat {
-  return (
-    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
-  );
-}
-
-/** Resolve an RPE note type into a canonical known numeric code, or null when unrecognized. */
-function resolveRpeNoteType(rawType: unknown): number | null {
-  let parsed: number;
-  if (typeof rawType === "number") {
-    parsed = rawType;
-  } else if (typeof rawType === "string") {
-    const trimmed = rawType.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    parsed = Number(trimmed);
-  } else {
-    return null;
-  }
-  return Number.isInteger(parsed) && Object.hasOwn(RPE_NOTE_TO_OFFICIAL, parsed) ? parsed : null;
-}
-
-/**
- * Resolve one note's `[start, end]` seconds without reading `endTime` on non-Holds.
- *
- * Returns `null` for nullish/non-object entries, unrecognized note types, or notes
- * without a valid finite `startTime`. Holds clamp missing, malformed, or reversed
- * `endTime` values to `start`.
- */
-function noteTimeSpan(
-  note: JudgeLineNote | null | undefined,
-  tempo: TempoMap,
-): { start: number; end: number } | null {
-  if (!note || typeof note !== "object") {
-    return null;
-  }
-  const noteType = resolveRpeNoteType(note.type);
-  if (noteType === null) {
-    return null;
-  }
-  const startTime = note.startTime;
-  if (!isDenseBeat(startTime)) {
-    return null;
-  }
-  const start = tempo.seconds(startTime);
-  if (!Number.isFinite(start)) {
-    return null;
-  }
-  if (noteType !== 2) {
-    return { start, end: start };
-  }
-  const endTime = note.endTime;
-  if (isDenseBeat(endTime)) {
-    const rawEnd = tempo.seconds(endTime);
-    if (Number.isFinite(rawEnd) && rawEnd > start) {
-      return { start, end: rawEnd };
-    }
-  }
-  return { start, end: start };
-}
-
-/** Visit every playable note span on a non-noise line, skipping sparse holes. */
-function forEachNoteSpan(
-  line: JudgeLine,
-  tempo: TempoMap,
-  visit: (span: { start: number; end: number }) => void,
-): void {
-  if (isNoiseLine(line) || !Array.isArray(line.notes)) {
-    return;
-  }
-  for (let noteIndex = 0; noteIndex < line.notes.length; noteIndex += 1) {
-    if (!Object.hasOwn(line.notes, noteIndex)) {
-      continue;
-    }
-    const span = noteTimeSpan(line.notes[noteIndex], tempo);
-    if (span) {
-      visit(span);
-    }
-  }
-}
-
-/** The maximum chart time in seconds, using each line's own BPM factor. */
-function chartSeconds(entries: readonly IndexedJudgeLine[], tempo: TempoMap): number {
-  let maximum = 0;
-  for (const { line } of entries) {
-    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
-      for (const event of Object.values(layer ?? {})) {
-        for (const entry of event ?? []) {
-          maximum = Math.max(maximum, tempo.seconds(entry.endTime));
-        }
-      }
-    }
-    forEachNoteSpan(line, tempo, (span) => {
-      maximum = Math.max(maximum, span.end);
-    });
-  }
-  return maximum;
 }
 
 /** Collect the sample times used by the exporter, in official time units. */

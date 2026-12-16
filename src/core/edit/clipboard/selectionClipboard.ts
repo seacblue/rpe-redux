@@ -22,6 +22,7 @@ import {
   deleteObjects,
   pasteObjects,
 } from "./operations.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 export interface SelectionClipboardDependencies {
   session(): EditorSession;
@@ -53,7 +54,7 @@ export function createSelectionClipboard(deps: SelectionClipboardDependencies) {
   let pendingWrite: Promise<void> = Promise.resolve();
 
   /** Turns an unknown failure into a display-safe diagnostic message. */
-  const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  const failure = (error: unknown) => errorMessage(error);
 
   /** Writes the active selection clipboard as JSON without blocking the edit. */
   function writeSystemClipboard(): void {

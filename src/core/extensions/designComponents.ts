@@ -5,6 +5,7 @@
  * catalog that both the sandbox bridge and the frontend renderer consume.
  * React and product-domain values stay behind the host adapter.
  */
+import { record } from "../utils/guards.ts";
 
 /** The first published design-component SDK version. */
 export const EXTENSION_DESIGN_SDK_VERSION = "1.0.0" as const;
@@ -89,8 +90,16 @@ export class ExtensionDesignValidationError extends Error {
 }
 
 const SLOT_CATALOG: readonly ExtensionDesignSlotCatalogEntry[] = Object.freeze([
-  { id: "inspector.panel", sdkVersion: EXTENSION_DESIGN_SDK_VERSION, capability: "ui.panel" },
-  { id: "editor.drawer", sdkVersion: EXTENSION_DESIGN_SDK_VERSION, capability: "ui.panel" },
+  {
+    id: "inspector.panel",
+    sdkVersion: EXTENSION_DESIGN_SDK_VERSION,
+    capability: "ui.panel",
+  },
+  {
+    id: "editor.drawer",
+    sdkVersion: EXTENSION_DESIGN_SDK_VERSION,
+    capability: "ui.panel",
+  },
 ]);
 
 const COMPONENT_CATALOG: readonly ExtensionDesignComponentCatalogEntry[] = Object.freeze([
@@ -139,13 +148,6 @@ export function extensionDesignCatalog(): ExtensionDesignCatalog {
     slots: SLOT_CATALOG,
     components: COMPONENT_CATALOG,
   });
-}
-
-/** Read a plain record while rejecting arrays and null. */
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 /** Validate a bounded local id used for event routing and ownership. */
@@ -360,6 +362,8 @@ export function normalizeExtensionDesignPanel(value: unknown): ExtensionDesignPa
     component,
     ...(input.onEvent === undefined
       ? {}
-      : { onEvent: input.onEvent as ExtensionDesignPanelDefinition["onEvent"] }),
+      : {
+          onEvent: input.onEvent as ExtensionDesignPanelDefinition["onEvent"],
+        }),
   });
 }

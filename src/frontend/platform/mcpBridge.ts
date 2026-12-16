@@ -25,6 +25,7 @@ import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import { browserDevPorts } from "../../core/platform/runtimePorts.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../core/state/preferences.ts";
+import { errorMessage } from "../../core/utils/errors.ts";
 
 const INITIAL_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 15_000;
@@ -384,7 +385,7 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
         ok: false,
         error: {
           code: aborted ? "cancelled" : "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         },
         revisions: null,
       };

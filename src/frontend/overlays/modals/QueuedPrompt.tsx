@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { InputActions } from "./PromptContent.tsx";
 import { InlineAlert } from "../../../design/components/alert/InlineAlert.tsx";
 import { ModalRequest } from "./ModalRequest.ts";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** Last request and open flag for one queued prompt store. */
 export interface QueuedPromptState<T> {
@@ -40,7 +41,7 @@ export function useQueuedPrompt<T>(
 
 /** What a rejected submit shows: the caller's own check or failure message. */
 export function promptFailureMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
+  return errorMessage(reason);
 }
 
 /** Submit state and callbacks exposed to a prompt body. */

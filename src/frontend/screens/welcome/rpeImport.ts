@@ -29,6 +29,7 @@ import { requestRpeImportReview } from "./rpeImportReview.ts";
 import { chooseRpeFolder, readRpeFolder } from "../../platform/desktop/rpeFolder.ts";
 import { importLoadProgress, importWriteProgress, throwIfAborted } from "./importProgress.ts";
 import { ImportTaskScheduler } from "./importTaskScheduler.ts";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** Host callbacks the migration needs from the mounted editor. */
 export interface RpeImportDeps {
@@ -159,7 +160,7 @@ export async function migrateRpeScan(
                 if (!signal.aborted) {
                   issues.push({
                     scope: chart.name,
-                    detail: error instanceof Error ? error.message : String(error),
+                    detail: errorMessage(error),
                   });
                 }
                 throw error;
@@ -173,7 +174,7 @@ export async function migrateRpeScan(
         } catch (error) {
           issues.push({
             scope: chart.name,
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           });
           resolve();
         }

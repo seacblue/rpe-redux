@@ -1,22 +1,10 @@
 /** Caches the preview's immutable selection projection between render frames. */
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import { sameIndexSet } from "../../../../../../core/edit/timeline/selection.ts";
 import { cloneSelection } from "./previewNoteSelection.ts";
 
 const selectionMapCache = new WeakMap<object, Map<number, Set<number>>>();
 const selectionMapRevisionCache = new WeakMap<object, number>();
-
-/** Whether two index sets hold the same selected indices. */
-function sameIndexSet(left: ReadonlySet<number> | undefined, right: ReadonlySet<number>): boolean {
-  if (!left || left.size !== right.size) {
-    return false;
-  }
-  for (const index of left) {
-    if (!right.has(index)) {
-      return false;
-    }
-  }
-  return true;
-}
 
 /**
  * Whether `value` still equals what `cloneSelection(session)` would return.

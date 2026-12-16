@@ -5,14 +5,14 @@
  * writer samples the runtime on a beat grid, bakes parenting, event layers and
  * easing into linear commands, and warns when a feature cannot be represented.
  */
-import { lineParentIndex, type Chart, type JudgeLine, type JudgeLineNote } from "../chart.ts";
+import { lineParentIndex, type Chart } from "../chart.ts";
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { NOTE_ABOVE, NOTE_BELOW, noteIsAbove } from "../noteDirection.ts";
 import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
-import { beatValue, isBeat, type Beat } from "../timing/beat.ts";
+import { beatValue, isDenseBeat } from "../timing/beat.ts";
 import { TempoMap } from "../timing/tempo.ts";
 import {
   PEC_MAX_LINES,
@@ -27,6 +27,14 @@ import {
 } from "./common.ts";
 import { LinearTrack, MoveTrack, SpeedTrack } from "./sampling.ts";
 import { PEC_OFFSET_BIAS, WarningLog, toPecLineX, toPecLineY } from "./pecParse.ts";
+import {
+  chartSeconds,
+  noteTimeSpan,
+  ownChartLines,
+  resolveRpeNoteType,
+  shadowProp,
+  type IndexedJudgeLine,
+} from "./exportShared.ts";
 
 export { parsePecChart } from "./pecParse.ts";
 
@@ -54,7 +62,13 @@ function pushPecFrame(
   builder: PecBuilder,
   time: number,
   seconds: number,
-  state: { x: number; y: number; rotation: number; alpha: number; floor: number },
+  state: {
+    x: number;
+    y: number;
+    rotation: number;
+    alpha: number;
+    floor: number;
+  },
 ): void {
   builder.move.push(time, toPecLineX(state.x), toPecLineY(state.y));
   builder.rotate.push(time, state.rotation);
@@ -74,165 +88,6 @@ function pushPecFrame(
   builder.lastTime = time;
   builder.lastSeconds = seconds;
   builder.lastFloor = state.floor;
-}
-
-/** Whether a value is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is Beat {
-  return (
-    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
-  );
-}
-
-/** Resolve an RPE note type into a canonical known numeric code, or null when unrecognized. */
-function resolveRpeNoteType(rawType: unknown): number | null {
-  let parsed: number;
-  if (typeof rawType === "number") {
-    parsed = rawType;
-  } else if (typeof rawType === "string") {
-    const trimmed = rawType.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    parsed = Number(trimmed);
-  } else {
-    return null;
-  }
-  return Number.isInteger(parsed) && Object.hasOwn(RPE_NOTE_TO_PEC, parsed) ? parsed : null;
-}
-
-/**
- * Resolve one note's `[start, end]` seconds without reading `endTime` on non-Holds.
- *
- * Returns `null` for nullish/non-object entries, unrecognized note types, or notes
- * without a valid finite `startTime`. Holds clamp missing, malformed, or reversed
- * `endTime` values to `start`.
- */
-function noteTimeSpan(
-  note: JudgeLineNote | null | undefined,
-  tempo: TempoMap,
-): { start: number; end: number } | null {
-  if (!note || typeof note !== "object") {
-    return null;
-  }
-  const noteType = resolveRpeNoteType(note.type);
-  if (noteType === null) {
-    return null;
-  }
-  const startTime = note.startTime;
-  if (!isDenseBeat(startTime)) {
-    return null;
-  }
-  const start = tempo.seconds(startTime);
-  if (!Number.isFinite(start)) {
-    return null;
-  }
-  if (noteType !== 2) {
-    return { start, end: start };
-  }
-  const endTime = note.endTime;
-  if (isDenseBeat(endTime)) {
-    const rawEnd = tempo.seconds(endTime);
-    if (Number.isFinite(rawEnd) && rawEnd > start) {
-      return { start, end: rawEnd };
-    }
-  }
-  return { start, end: start };
-}
-
-/** One own valid judge line together with its original chart slot index. */
-interface IndexedJudgeLine {
-  line: JudgeLine;
-  index: number;
-  hasInvalidNotes: boolean;
-}
-
-/** Neutral judge line used to fill missing slots when compiling sparse charts. */
-const EMPTY_COMPILE_LINE: JudgeLine = Object.freeze<JudgeLine>({
-  Name: "",
-  bpmfactor: 1,
-  father: -1,
-  zOrder: 0,
-  eventLayers: [],
-  notes: [],
-});
-
-/** Shadow one property on `obj` via prototype delegation without mutating it. */
-function shadowProp<T extends object, K extends string & keyof T>(obj: T, key: K, val: T[K]): T {
-  return Object.create(obj, {
-    [key]: { value: val, enumerable: true, configurable: true, writable: true },
-  }) as T;
-}
-
-/**
- * Collect own valid judge-line objects from `chart.judgeLineList`, skipping
- * sparse holes, nullish/non-object entries, and `Array.prototype` properties.
- *
- * When any slot is missing, invalid, or has non-array `notes`, also returns an
- * index-preserving sanitized line list for `SceneRuntime.compile` without mutating the chart.
- */
-function ownChartLines(chart: Chart): {
-  entries: IndexedJudgeLine[];
-  compileLines: JudgeLine[] | null;
-} {
-  const rawLines = chart.judgeLineList;
-  if (!Array.isArray(rawLines)) {
-    return { entries: [], compileLines: [] };
-  }
-  const entries: IndexedJudgeLine[] = [];
-  let needsSanitized = false;
-  for (let index = 0; index < rawLines.length; index += 1) {
-    const line = Object.hasOwn(rawLines, index) ? rawLines[index] : null;
-    if (!line || typeof line !== "object") {
-      needsSanitized = true;
-      continue;
-    }
-    const notes = line.notes;
-    const hasInvalidNotes = notes != null && !Array.isArray(notes);
-    needsSanitized ||= hasInvalidNotes;
-    entries.push({ line, index, hasInvalidNotes });
-  }
-  if (!needsSanitized) {
-    return { entries, compileLines: null };
-  }
-  if (!entries.length) {
-    return { entries, compileLines: [] };
-  }
-  const compileLines = Array.from({ length: rawLines.length }, () => EMPTY_COMPILE_LINE);
-  for (const { line, index, hasInvalidNotes } of entries) {
-    compileLines[index] = hasInvalidNotes ? shadowProp(line, "notes", []) : line;
-  }
-  return { entries, compileLines };
-}
-
-/** Maximum chart time in seconds across every event layer and note. */
-function chartSeconds(entries: readonly IndexedJudgeLine[], tempo: TempoMap): number {
-  let maximum = 0;
-  for (const { line } of entries) {
-    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
-      for (const events of Object.values(layer ?? {})) {
-        for (const event of events ?? []) {
-          maximum = Math.max(maximum, tempo.seconds(event.endTime));
-        }
-      }
-    }
-    if (isNoiseLine(line)) {
-      continue;
-    }
-    const notes = Array.isArray(line.notes) ? line.notes : null;
-    if (!notes) {
-      continue;
-    }
-    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
-      if (!Object.hasOwn(notes, noteIndex)) {
-        continue;
-      }
-      const span = noteTimeSpan(notes[noteIndex], tempo);
-      if (span) {
-        maximum = Math.max(maximum, span.end);
-      }
-    }
-  }
-  return maximum;
 }
 
 /** Sample beats for PEC export, including exact event and note boundaries. */

@@ -37,6 +37,7 @@ import { mediaType } from "../../../core/media/mime.ts";
 import { toBlobPart } from "../../../core/utils/bytes.ts";
 import { openExternalUrl } from "../../../core/platform/desktop/openExternal.ts";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** One image stored in application data, ready to paint or flagged as failed. */
 interface ApplicationDataImage {
@@ -304,7 +305,7 @@ export function SettingControl({
               void openExternalUrl(field.action.url).catch((reason: unknown) => {
                 showToast({
                   message: t("settings.action.openLinkFailed", {
-                    message: reason instanceof Error ? reason.message : String(reason),
+                    message: errorMessage(reason),
                   }),
                   level: "error",
                   source: settingText(field.label),
