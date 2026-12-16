@@ -7,6 +7,7 @@ import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { createChartApi } from "../../../core/edit/chart/api.ts";
 import { connectPlaybackApi } from "../../../core/edit/playback/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
+import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { selection } from "../../../core/api/selection.ts";
@@ -37,6 +38,7 @@ test("editor.context returns the current selection and playback state read-only"
   const selectedId = line.notes[0].id;
   const session = new EditorSession(chart);
   const disconnectSelection = connectSelectionApi({ session: () => session });
+  const disconnectTransaction = connectTransactionApi({ session: () => session });
   const playbackState = {
     loaded: true,
     playing: false,
@@ -73,12 +75,15 @@ test("editor.context returns the current selection and playback state read-only"
     assert.equal(result.value.playback.beat, 1);
     assert.equal(result.value.playback.chartSeconds, 0.5);
     assert.equal(result.value.playback.playing, false);
+    assert.equal(typeof result.value.history, "object");
+    assert.equal(result.value.history.canUndo, true);
     assert.equal(
       JSON.stringify(chart),
       beforeFingerprint,
       "context read must not mutate the chart",
     );
   } finally {
+    disconnectTransaction();
     disconnectPlayback();
     disconnectSelection();
   }

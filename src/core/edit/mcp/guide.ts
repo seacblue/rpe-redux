@@ -17,7 +17,7 @@ const FALLBACK_GUIDE = [
   "",
   "Call `redux_status` and `redux_instances` first, then `redux_document_state`",
   "for the active document's revisions and `redux_editor_context` for the",
-  "read-only selection and playback state. Orient with `redux_chart_summary`,",
+  "read-only selection, playback, and undo/redo state. Orient with `redux_chart_summary`,",
   "then read targeted pages with `redux_chart_read`; notes and events accept",
   "`lineId`/`lineIndex`, `fromBeat`/`toBeat`, `eventType`, `layer`, and `noteType`",
   "filters.",

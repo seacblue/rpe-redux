@@ -246,7 +246,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_editor_context",
-		Description: "Read the user's current editor context without changing it: the current selection (active line index, event layer, focus, selected notes and selected events with stable ids) and the playback transport state (playing, beat, chartSeconds, rate, duration, offsetSeconds, lineIndex). Use this before interpreting phrases like 'here', 'the selected notes', or 'at the playhead'. Read-only: it has no seek, select, delete, or other mutation operations.",
+		Description: "Read the user's current editor context without changing it: the current selection (active line index, event layer, focus, selected notes and selected events with stable ids), the playback transport state (playing, beat, chartSeconds, rate, duration, offsetSeconds, lineIndex), and undo/redo availability with the next undo and redo labels. Use this before interpreting phrases like 'here', 'the selected notes', or 'at the playhead'. Read-only: it has no seek, select, undo, redo, delete, or other mutation operations.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),

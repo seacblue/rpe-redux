@@ -57,6 +57,7 @@ import { chart as chartApi } from "../../api/chart.ts";
 import { scripts as scriptsApi } from "../../api/scripts.ts";
 import { playback as playbackApi } from "../../api/playback.ts";
 import { selection as selectionApi } from "../../api/selection.ts";
+import { transaction as transactionApi } from "../../api/transaction.ts";
 
 export type McpRevisions = DocumentRevisions;
 
@@ -533,8 +534,13 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!playback.ok) {
         return failed(playback.error.code, current, playback.error.message);
       }
+      const history = transactionApi.history();
       return success(
-        Object.freeze({ selection: selection.value, playback: playback.value }),
+        Object.freeze({
+          selection: selection.value,
+          playback: playback.value,
+          history: history.ok ? history.value : null,
+        }),
         current,
       );
     }
