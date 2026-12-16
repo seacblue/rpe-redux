@@ -379,24 +379,6 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler: s.mcpToolChartPropose,
 	})
 	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_transform",
-		Description: "Create a reviewable high-level chart proposal from the current snapshot. Actions: mirror notes in a beat range around x=0; quantize notes/events to grid; shift notes/events by deltaBeat; repeat notes/events by count × deltaBeat. Returns the normal proposal result (proposalId, diff, issues) and opens the review flow; nothing is committed until acceptance.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"action":                   map[string]any{"type": "string", "enum": []string{"mirror", "quantize", "shift", "repeat"}},
-			"expectedChartFingerprint": map[string]any{"type": "string", "description": "Required current base fingerprint from redux_document_state."},
-			"fromBeat":                 map[string]any{"anyOf": []map[string]any{{"type": "number"}, {"type": "array", "items": map[string]any{"type": "number"}}}, "description": "Inclusive source start beat as a number or beat triple."},
-			"toBeat":                   map[string]any{"anyOf": []map[string]any{{"type": "number"}, {"type": "array", "items": map[string]any{"type": "number"}}}, "description": "Inclusive source end beat as a number or beat triple."},
-			"grid":                     map[string]any{"anyOf": []map[string]any{{"type": "number"}, {"type": "array", "items": map[string]any{"type": "number"}}}, "description": "Quantize grid in beats (positive)."},
-			"deltaBeat":                map[string]any{"anyOf": []map[string]any{{"type": "number"}, {"type": "array", "items": map[string]any{"type": "number"}}}, "description": "Shift or repeat offset in beats (non-zero)."},
-			"count":                    map[string]any{"type": "integer", "minimum": 1, "maximum": 64, "description": "Repeat count; defaults to 1."},
-			"lineIndices":              map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 0}, "description": "Optional judge-line indices to transform; omitted means all lines."},
-			"label":                    map[string]any{"type": "string", "description": "Optional proposal label."},
-			"origin":                   map[string]any{"type": "object", "description": "Optional audit origin { clientId, requestId }."},
-			"instanceId":               map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}, "action", "expectedChartFingerprint", "fromBeat", "toBeat"),
-		Handler: s.mcpToolChartTransform,
-	})
-	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_proposal_accept",
 		Description: "Apply the pending chart proposal after the user accepted it. Pass the proposalId returned by redux_chart_propose; an optional expectedChartFingerprint rechecks the proposal base. Pass sections to accept only chosen top-level transaction sections (partial acceptance); omit to accept all. Commits atomically through the normal MCP history origin and does not save the file.",
 		InputSchema: mcpSchemaObject(map[string]any{
@@ -718,15 +700,6 @@ func (s *Server) mcpToolChartPropose(ctx context.Context, args map[string]any) (
 		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
 	}
 	return s.mcpForwardTool(ctx, instanceID, "proposal.create", params)
-}
-
-func (s *Server) mcpToolChartTransform(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
-	params := cloneMap(args)
-	instanceID, err := resolveRequestInstanceID(nil, params)
-	if err != nil {
-		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
-	}
-	return s.mcpForwardTool(ctx, instanceID, "chart.transform", params)
 }
 
 func (s *Server) mcpToolProposalAccept(ctx context.Context, args map[string]any) (*MCPToolResult, error) {

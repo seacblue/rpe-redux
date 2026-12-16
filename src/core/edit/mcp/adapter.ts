@@ -59,7 +59,6 @@ import {
   updateAiProposalRequest,
   type ProposalSectionId,
 } from "./aiSessions.ts";
-import { buildChartTransformRequest, type ChartTransformAction } from "./chartTransform.ts";
 import { AI_ROOM_BLOCKED_MESSAGE, aiRoomBlocked } from "../../mcp/roomGate.ts";
 import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
@@ -806,81 +805,6 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       } finally {
         pending.release();
       }
-    }
-
-    if (method === "chart.transform") {
-      if (!isRecord(request.params) || typeof request.params.action !== "string") {
-        return failed("invalid_request", current, "chart.transform requires action and beat range");
-      }
-      const params = request.params;
-      const actions: readonly ChartTransformAction[] = ["mirror", "quantize", "shift", "repeat"];
-      if (!actions.includes(params.action as ChartTransformAction)) {
-        return failed("invalid_request", current, "Unsupported chart.transform action");
-      }
-      if (typeof params.expectedChartFingerprint !== "string") {
-        return failed(
-          "invalid_request",
-          current,
-          "chart.transform requires expectedChartFingerprint",
-        );
-      }
-      const chart = options.chart?.();
-      if (!chart) {
-        return failed("unavailable", current, "No editor chart runtime connected");
-      }
-      const lineIndices =
-        params.lineIndices === undefined
-          ? undefined
-          : Array.isArray(params.lineIndices) &&
-              params.lineIndices.every(
-                (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-              )
-            ? (params.lineIndices as number[])
-            : null;
-      if (lineIndices === null) {
-        return failed("invalid_request", current, "lineIndices must be non-negative integers");
-      }
-      if (
-        params.grid !== undefined &&
-        typeof params.grid !== "number" &&
-        !Array.isArray(params.grid)
-      ) {
-        return failed("invalid_request", current, "grid must be a beat number or triple");
-      }
-      if (
-        params.deltaBeat !== undefined &&
-        typeof params.deltaBeat !== "number" &&
-        !Array.isArray(params.deltaBeat)
-      ) {
-        return failed("invalid_request", current, "deltaBeat must be a beat number or triple");
-      }
-      if (params.count !== undefined && typeof params.count !== "number") {
-        return failed("invalid_request", current, "count must be an integer");
-      }
-      const built = buildChartTransformRequest(chart, {
-        action: params.action as ChartTransformAction,
-        fromBeat: params.fromBeat as number | readonly number[],
-        toBeat: params.toBeat as number | readonly number[],
-        ...(params.grid === undefined ? {} : { grid: params.grid as number | readonly number[] }),
-        ...(params.deltaBeat === undefined
-          ? {}
-          : { deltaBeat: params.deltaBeat as number | readonly number[] }),
-        ...(params.count === undefined ? {} : { count: params.count as number }),
-        ...(lineIndices === undefined ? {} : { lineIndices }),
-        ...(typeof params.label === "string" ? { label: params.label } : {}),
-      });
-      if (!built.ok) {
-        return failed("invalid_request", current, built.message);
-      }
-      return handle({
-        method: "proposal.create",
-        params: {
-          request: built.request,
-          expectedChartFingerprint: params.expectedChartFingerprint,
-          label: typeof params.label === "string" ? params.label : built.summary,
-          ...(params.origin === undefined ? {} : { origin: params.origin }),
-        },
-      });
     }
 
     if (method === "proposal.create") {

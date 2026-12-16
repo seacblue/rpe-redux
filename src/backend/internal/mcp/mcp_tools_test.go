@@ -32,7 +32,6 @@ func TestDefaultToolCatalogUsesDirectMcpTools(t *testing.T) {
 		"redux_chart_apply",
 		"redux_undo_ai",
 		"redux_chart_propose",
-		"redux_chart_transform",
 		"redux_proposal_accept",
 		"redux_proposal_reject",
 	}
