@@ -173,6 +173,8 @@ export interface McpAdapterOptions extends McpHost {
   readonly allowScriptWrite?: () => boolean;
   /** Supplies the active editor session for detached workbench script previews. */
   readonly session?: () => EditorSession | null;
+  /** Current visible timeline beat range, or null while no timeline is mounted. */
+  readonly viewport?: () => { readonly startBeat: number; readonly endBeat: number } | null;
 }
 
 export interface McpAdapter {
@@ -280,10 +282,16 @@ function readOptions(value: unknown): McpReadParams | null {
     limit: value.limit as number | undefined,
     ...(value.lineId !== undefined ? { lineId: value.lineId as McpReadParams["lineId"] } : {}),
     ...(value.lineIndex !== undefined ? { lineIndex: value.lineIndex as number } : {}),
+    ...(value.lineIds !== undefined ? { lineIds: value.lineIds as McpReadParams["lineIds"] } : {}),
+    ...(value.lineIndices !== undefined
+      ? { lineIndices: value.lineIndices as readonly number[] }
+      : {}),
     ...(value.fromBeat !== undefined
       ? { fromBeat: value.fromBeat as number | readonly number[] }
       : {}),
     ...(value.toBeat !== undefined ? { toBeat: value.toBeat as number | readonly number[] } : {}),
+    ...(value.fromSeconds !== undefined ? { fromSeconds: value.fromSeconds as number } : {}),
+    ...(value.toSeconds !== undefined ? { toSeconds: value.toSeconds as number } : {}),
     ...(value.eventType !== undefined ? { eventType: value.eventType as string } : {}),
     ...(value.layer !== undefined ? { layer: value.layer as number | "extended" } : {}),
     ...(value.noteType !== undefined ? { noteType: value.noteType as number } : {}),
@@ -535,11 +543,42 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed(playback.error.code, current, playback.error.message);
       }
       const history = transactionApi.history();
+      const session = options.session?.() ?? null;
+      const historyEntries = session?.history.entries();
+      /** Keep only the small fields an AI caller needs for recent-edit context. */
+      const recentEntries = (
+        entries: readonly import("../session/history.ts").HistoryEntrySummary[] | undefined,
+      ) =>
+        Object.freeze(
+          (entries ?? [])
+            .slice(-5)
+            .reverse()
+            .map((entry) =>
+              Object.freeze({
+                id: entry.id,
+                label: entry.label,
+                at: entry.at,
+                affectedCount: entry.affectedCount,
+                ...(entry.beatRange ? { beatRange: Object.freeze({ ...entry.beatRange }) } : {}),
+                ...(entry.origin ? { origin: Object.freeze({ ...entry.origin }) } : {}),
+              }),
+            ),
+        );
       return success(
         Object.freeze({
           selection: selection.value,
           playback: playback.value,
-          history: history.ok ? history.value : null,
+          history: history.ok
+            ? Object.freeze({
+                ...history.value,
+                undoEntries: recentEntries(historyEntries?.undo),
+                redoEntries: recentEntries(historyEntries?.redo),
+                lastEditBeatRange: session?.lastEditBeatRange
+                  ? Object.freeze({ ...session.lastEditBeatRange })
+                  : null,
+              })
+            : null,
+          viewport: options.viewport?.() ? Object.freeze({ ...options.viewport() }) : null,
         }),
         current,
       );

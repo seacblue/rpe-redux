@@ -49,6 +49,29 @@ function extend(
   bounds.timed = true;
 }
 
+/** Parse a beat tuple/number for line bounds, ignoring malformed values. */
+function beatOf(value: unknown): number | null {
+  try {
+    const beat = Array.isArray(value) ? beatValue(value) : Number(value);
+    return Number.isFinite(beat) ? beat : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extend one finite beat bound. */
+function extendBeatBounds(
+  bounds: { start: number; end: number; timed: boolean },
+  beat: number | null,
+): void {
+  if (beat === null) {
+    return;
+  }
+  bounds.start = Math.min(bounds.start, beat);
+  bounds.end = Math.max(bounds.end, beat);
+  bounds.timed = true;
+}
+
 /** Add one finite interval to a line's activity list. */
 function addInterval(
   intervals: [number, number][],
@@ -126,6 +149,8 @@ export function summarizeChartLine(
       speedEventCount: 0,
       startSeconds: null,
       endSeconds: null,
+      startBeat: null,
+      endBeat: null,
       digest,
       childDigests,
       flags: LINE_FLAG_INVALID | LINE_FLAG_UNBOUNDED,
@@ -135,6 +160,11 @@ export function summarizeChartLine(
   }
 
   const bounds = { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY, timed: false };
+  const beatBounds = {
+    start: Number.POSITIVE_INFINITY,
+    end: Number.NEGATIVE_INFINITY,
+    timed: false,
+  };
   const intervals: [number, number][] = [];
   let eventCount = 0;
   let speedEventCount = 0;
@@ -156,8 +186,12 @@ export function summarizeChartLine(
     }
     const start = secondsOf(note.startTime, tempo);
     const end = Number(note.type) === 2 ? secondsOf(note.endTime, tempo) : start;
+    const startBeat = beatOf(note.startTime);
+    const endBeat = Number(note.type) === 2 ? beatOf(note.endTime) : startBeat;
     extend(bounds, start);
     extend(bounds, end);
+    extendBeatBounds(beatBounds, startBeat);
+    extendBeatBounds(beatBounds, endBeat);
     const visibleTime = Number(note.visibleTime ?? 999999);
     if (start !== null && Number.isFinite(visibleTime)) {
       extend(bounds, start - visibleTime);
@@ -192,6 +226,8 @@ export function summarizeChartLine(
         }
         const start = secondsOf(event.startTime, tempo);
         const end = secondsOf(event.endTime, tempo);
+        extendBeatBounds(beatBounds, beatOf(event.startTime));
+        extendBeatBounds(beatBounds, beatOf(event.endTime));
         extend(bounds, start);
         extend(bounds, end);
         addInterval(intervals, start, end);
@@ -230,6 +266,8 @@ export function summarizeChartLine(
 
   const startSeconds = bounds.timed ? Math.max(0, bounds.start) : null;
   const endSeconds = unbounded || !bounds.timed ? null : Math.max(bounds.start, bounds.end);
+  const startBeat = beatBounds.timed ? beatBounds.start : null;
+  const endBeat = beatBounds.timed ? beatBounds.end : null;
   if (unbounded) {
     intervals.push([
       lastAlphaEnd === null ? 0 : Math.max(0, lastAlphaEnd),
@@ -245,6 +283,8 @@ export function summarizeChartLine(
     speedEventCount,
     startSeconds,
     endSeconds,
+    startBeat,
+    endBeat,
     intervals: mergeIntervals(intervals),
     digest,
     childDigests,
@@ -318,6 +358,8 @@ export function summarizeChartLineIncremental(
     speedEventCount,
     startSeconds: null,
     endSeconds: null,
+    startBeat: null,
+    endBeat: null,
     intervals: undefined,
     digest,
     childDigests,

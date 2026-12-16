@@ -561,6 +561,18 @@ func mcpChartReadInputSchema() map[string]any {
 			"minimum":     0,
 			"description": "Optional zero-based judge-line index; narrows notes and events to that line.",
 		},
+		"lineIds": map[string]any{
+			"type":        "array",
+			"minItems":    1,
+			"items":       map[string]any{"type": "string"},
+			"description": "Optional judge-line ids; narrows notes and events to these lines.",
+		},
+		"lineIndices": map[string]any{
+			"type":        "array",
+			"minItems":    1,
+			"items":       map[string]any{"type": "integer", "minimum": 0},
+			"description": "Optional zero-based judge-line indices; narrows notes and events to these lines.",
+		},
 		"fromBeat": map[string]any{
 			"anyOf": []any{
 				map[string]any{"type": "number"},
@@ -584,6 +596,14 @@ func mcpChartReadInputSchema() map[string]any {
 				},
 			},
 			"description": "Optional inclusive upper beat bound for notes and events, as a number or rational beat triple [whole, numerator, denominator].",
+		},
+		"fromSeconds": map[string]any{
+			"type":        "number",
+			"description": "Optional inclusive lower chart-time bound in seconds. Converted to the equivalent beat bound and cannot be combined with fromBeat/toBeat.",
+		},
+		"toSeconds": map[string]any{
+			"type":        "number",
+			"description": "Optional inclusive upper chart-time bound in seconds. Converted to the equivalent beat bound and cannot be combined with fromBeat/toBeat.",
 		},
 		"eventType": map[string]any{
 			"type":        "string",

@@ -427,6 +427,18 @@ export function createDocumentRuntime(options: {
     },
     accessMode: mcpAccessMode,
     session: () => getSession(),
+    viewport: () => {
+      if (!options.hasDocument()) {
+        return null;
+      }
+      const viewport = timeline.timeline.viewport;
+      const first = viewport.beatAt(0);
+      const second = viewport.beatAt(viewport.viewHeight());
+      if (!Number.isFinite(first) || !Number.isFinite(second)) {
+        return null;
+      }
+      return { startBeat: Math.min(first, second), endBeat: Math.max(first, second) };
+    },
   });
   let disconnectMcpApi: (() => void) | null = null;
   let closingDocument = false;
@@ -435,6 +447,7 @@ export function createDocumentRuntime(options: {
     notifyMcpBridgeState({
       hasDocument,
       chartName: hasDocument ? getChartName() : "",
+      chartTitle: hasDocument ? (getSession().chart.META.name ?? "") : "",
       projectId: hasDocument ? (options.document.libraryProject?.id ?? null) : null,
       mcpEnabled: mcpEnabled(),
     });

@@ -172,6 +172,8 @@ export interface HistoryEntrySummary {
   readonly label: string;
   readonly at: number;
   readonly affectedCount: number;
+  /** Bounded authored beat span when the edit owner supplied one. */
+  readonly beatRange?: HistoryBeatRange;
   readonly discarded: boolean;
   /** Safe actor and compensation metadata; chart snapshots stay private. */
   readonly origin?: HistoryEntryOrigin;
@@ -286,6 +288,7 @@ export class History {
         label: command.label,
         at: command.at,
         affectedCount: command.affectedObjectIds.length,
+        ...(command.beatRange ? { beatRange: Object.freeze({ ...command.beatRange }) } : {}),
         discarded,
         ...(command.origin ? { origin: Object.freeze({ ...command.origin }) } : {}),
         ...(command.macro ? { macro: command.macro } : {}),
@@ -679,6 +682,7 @@ function detail(command: HistoryCommand, discarded: boolean): HistoryEntryDetail
     label: command.label,
     at: command.at,
     affectedCount: command.affectedObjectIds.length,
+    ...(command.beatRange ? { beatRange: Object.freeze({ ...command.beatRange }) } : {}),
     discarded,
     affectedObjectIds: Object.freeze([...command.affectedObjectIds]),
     issues: Object.freeze([...command.issues]),

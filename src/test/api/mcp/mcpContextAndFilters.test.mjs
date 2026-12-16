@@ -9,10 +9,10 @@ import { connectPlaybackApi } from "../../../core/edit/playback/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { createChart, createNote } from "../../../core/global/chart/chart.ts";
+import { createChart, createLine, createNote } from "../../../core/global/chart/chart.ts";
 import { selection } from "../../../core/api/selection.ts";
 
-function makeAdapter(chart) {
+function makeAdapter(chart, extras = {}) {
   const chartApi = createChartApi({ chart: () => chart });
   return createMcpAdapter({
     state: () => ({
@@ -28,6 +28,7 @@ function makeAdapter(chart) {
     }),
     hasDocument: () => true,
     chart: () => chartApi,
+    ...extras,
   });
 }
 
@@ -67,7 +68,10 @@ test("editor.context returns the current selection and playback state read-only"
     const selected = selection.notes.select({ lineIndex: 0, indices: [0] });
     assert.equal(selected.ok, true);
     const beforeFingerprint = JSON.stringify(chart);
-    const adapter = makeAdapter(chart);
+    const adapter = makeAdapter(chart, {
+      session: () => session,
+      viewport: () => ({ startBeat: 2, endBeat: 20 }),
+    });
     const result = await adapter.handle({ method: "editor.context" });
     assert.equal(result.ok, true);
     assert.deepEqual(result.value.selection.notes, [{ id: selectedId, lineIndex: 0, index: 0 }]);
@@ -77,6 +81,9 @@ test("editor.context returns the current selection and playback state read-only"
     assert.equal(result.value.playback.playing, false);
     assert.equal(typeof result.value.history, "object");
     assert.equal(result.value.history.canUndo, true);
+    assert.ok(Array.isArray(result.value.history.undoEntries));
+    assert.ok(result.value.history.undoEntries.length > 0);
+    assert.deepEqual(result.value.viewport, { startBeat: 2, endBeat: 20 });
     assert.equal(
       JSON.stringify(chart),
       beforeFingerprint,
@@ -128,8 +135,78 @@ test("chart.summary exposes line summaries without cloning notes", async () => {
   assert.equal(result.ok, true);
   assert.equal(result.value.lineSummaries.length, 1);
   assert.equal(result.value.lineSummaries[0].noteCount, 2);
+  assert.ok(result.value.lineSummaries[0].startBeat <= 1);
+  assert.ok(result.value.lineSummaries[0].endBeat >= 4);
   assert.equal(result.value.lineSummaries[0].id, chart.judgeLineList[0].id);
   assert.equal(result.value.metadata.name, chart.META.name);
   assert.equal(typeof result.value.range.startBeat, "number");
   assert.equal(result.value.revisions.chartFingerprint, "fixture-fp");
+});
+
+test("filtered reads sort by beat, filter multiple lines, and accept seconds", async () => {
+  const chart = createChart();
+  const line0 = chart.judgeLineList[0];
+  // Store beats out of order to prove the filtered result is beat-sorted.
+  line0.notes.push(createNote(1, 4, 0), createNote(1, 0, 10), createNote(1, 2, 20));
+  const line1 = createLine("Line 1");
+  line1.notes.push(createNote(1, 1, 0));
+  chart.judgeLineList.push(line1);
+  const adapter = makeAdapter(chart);
+
+  const filtered = await adapter.handle({
+    method: "chart.read",
+    params: { collection: "notes", fromBeat: [0, 0, 1], toBeat: [5, 0, 1], limit: 10 },
+  });
+  assert.equal(filtered.ok, true);
+  assert.deepEqual(
+    filtered.value.items.map((item) => item.note.startTime[0]),
+    [0, 1, 2, 4],
+  );
+
+  const multiLine = await adapter.handle({
+    method: "chart.read",
+    params: {
+      collection: "notes",
+      lineIds: [line0.id, line1.id],
+      fromBeat: [0, 0, 1],
+      toBeat: [2, 0, 1],
+      limit: 10,
+    },
+  });
+  assert.equal(multiLine.ok, true);
+  assert.deepEqual(
+    multiLine.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
+    [
+      [0, 0],
+      [1, 1],
+      [0, 2],
+    ],
+  );
+
+  const multiIndex = await adapter.handle({
+    method: "chart.read",
+    params: {
+      collection: "notes",
+      lineIndices: [0, 1],
+      fromBeat: [0, 0, 1],
+      toBeat: [2, 0, 1],
+      limit: 10,
+    },
+  });
+  assert.equal(multiIndex.ok, true);
+  assert.deepEqual(
+    multiIndex.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
+    multiLine.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
+  );
+
+  // At 120 BPM, 0.5..1.5 seconds maps to beats 1..3: only beats 1 and 2 match.
+  const seconds = await adapter.handle({
+    method: "chart.read",
+    params: { collection: "notes", fromSeconds: 0.5, toSeconds: 1.5, limit: 10 },
+  });
+  assert.equal(seconds.ok, true);
+  assert.deepEqual(
+    seconds.value.items.map((item) => item.note.startTime[0]),
+    [1, 2],
+  );
 });

@@ -185,6 +185,8 @@ type mcpSession struct {
 	inflight  map[uint64]*mcpInflightEntry
 	// toolsets holds optional tool groups enabled for this session.
 	toolsets map[string]bool
+	// subscribers receive server-initiated JSON-RPC notifications over HTTP SSE.
+	subscribers map[uint64]chan []byte
 }
 
 type jsonRPCRequest struct {
@@ -279,7 +281,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_tools",
-		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, extensions, and workbench stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result.",
+		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, extensions, and workbench stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result and notifies supported transports.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"action": map[string]any{
 				"type":        "string",
@@ -303,7 +305,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_editor_context",
-		Description: "Read the user's current editor context without changing it: selection (active line, focus, selected note/event IDs), playback (beat, chartSeconds, playing, rate, active line), and undo/redo state (available flags and next labels). Read-only; no seek, select, undo, or edit operations.",
+		Description: "Read the user's current editor context without changing it: selection (active line, focus, selected note/event IDs), playback (beat, chartSeconds, playing, rate, active line), viewport (visible startBeat/endBeat), and recent edits (undo/redo entries with labels, affected counts and optional beatRange, plus lastEditBeatRange). Read-only; no seek, select, undo, or edit operations.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),
@@ -311,7 +313,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_summary",
-		Description: "Read a compact overview of the chart: metadata, content range, line groups, lightweight line summaries (IDs, counts, ranges, flags), resource references, and revisions.",
+		Description: "Read a compact overview of the chart: metadata, content range, line groups, lightweight line summaries (IDs, counts, startBeat/endBeat, startSeconds/endSeconds, flags), resource references, and revisions.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),
@@ -319,7 +321,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_read",
-		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Notes/events accept lineId or lineIndex, fromBeat/toBeat, eventType, layer, and noteType filters. Pass chartFingerprint to pin the revision; page with cursor/nextCursor.",
+		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Notes/events accept lineId/lineIndex or lineIds/lineIndices, fromBeat/toBeat or fromSeconds/toSeconds, eventType, layer, and noteType filters. Filtered notes/events are sorted by authored beat. Pass chartFingerprint to pin the revision; page with cursor/nextCursor.",
 		InputSchema: mcpChartReadInputSchema(),
 		Handler:     s.mcpToolChartRead,
 	})
@@ -1083,11 +1085,12 @@ func (s *Server) ensureMCPSessionLocked(sessionID string, now time.Time) (*mcpSe
 		}
 	}
 	session := &mcpSession{
-		id:        sessionID,
-		createdAt: now,
-		lastSeen:  now,
-		inflight:  make(map[uint64]*mcpInflightEntry),
-		toolsets:  make(map[string]bool),
+		id:          sessionID,
+		createdAt:   now,
+		lastSeen:    now,
+		inflight:    make(map[uint64]*mcpInflightEntry),
+		toolsets:    make(map[string]bool),
+		subscribers: make(map[uint64]chan []byte),
 	}
 	s.mcpSessions[sessionID] = session
 	return session, cancels
@@ -1220,6 +1223,9 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		s.handleMCPNotificationStream(w, r)
+		return
 	case http.MethodDelete:
 		sessionID := strings.TrimSpace(r.Header.Get(mcpSessionHeader))
 		s.deleteMCPSession(sessionID)
@@ -1228,7 +1234,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 	case http.MethodPost:
 		// Handled below.
 	default:
-		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
+		w.Header().Set("Allow", "GET, POST, DELETE, OPTIONS")
 		writeCellHTTPError(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			"Method "+r.Method+" is not allowed", nil, nil)
 		return
@@ -1329,6 +1335,59 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 	writeMCPJSON(w, http.StatusOK, sessionID, resp)
 }
 
+// handleMCPNotificationStream serves the optional MCP Streamable HTTP GET
+// stream that carries server-initiated notifications such as tools/list_changed.
+func (s *Server) handleMCPNotificationStream(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.Header.Get(mcpSessionHeader))
+	if sessionID == "" {
+		writeCellHTTPError(w, http.StatusBadRequest, "invalid_request",
+			"Mcp-Session-Id header is required for the notification stream", nil, nil)
+		return
+	}
+	subscriber, unsubscribe := s.subscribeMCPNotifications(sessionID)
+	if subscriber == nil {
+		writeCellHTTPError(w, http.StatusNotFound, "not_found", "Unknown MCP session", nil, nil)
+		return
+	}
+	defer unsubscribe()
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeCellHTTPError(w, http.StatusInternalServerError, "failed",
+			"Streaming notifications are unavailable", nil, nil)
+		return
+	}
+	controller := http.NewResponseController(w)
+	_ = controller.SetWriteDeadline(time.Time{})
+	header := w.Header()
+	header.Set("Content-Type", "text/event-stream; charset=utf-8")
+	header.Set("Cache-Control", "no-cache")
+	header.Set("Connection", "keep-alive")
+	header.Set(mcpSessionHeader, sessionID)
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	keepalive := time.NewTicker(25 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case payload, open := <-subscriber:
+			if !open {
+				return
+			}
+			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", payload); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-keepalive.C:
+			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
 func writeMCPJSON(w http.ResponseWriter, status int, sessionID string, payload any) {
 	if sessionID != "" {
 		w.Header().Set(mcpSessionHeader, sessionID)
@@ -1396,7 +1455,7 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 			Result: map[string]any{
 				"protocolVersion": MCPProtocolVersion,
 				"capabilities": map[string]any{
-					"tools":     map[string]any{},
+					"tools":     map[string]any{"listChanged": true},
 					"resources": map[string]any{},
 				},
 				"serverInfo": map[string]any{
@@ -1728,13 +1787,63 @@ func (s *Server) setMCPToolGroup(sessionID, group string, enabled bool) bool {
 		return false
 	}
 	s.mcpMu.Lock()
-	if enabled {
-		session.toolsets[group] = true
-	} else {
-		delete(session.toolsets, group)
+	changed := session.toolsets[group] != enabled
+	if changed {
+		if enabled {
+			session.toolsets[group] = true
+		} else {
+			delete(session.toolsets, group)
+		}
+		s.notifyMCPToolsChangedLocked(session)
 	}
 	s.mcpMu.Unlock()
 	return true
+}
+
+// mcpToolsListChangedMessage is the server-initiated notification sent after a
+// session's optional tool group changes.
+var mcpToolsListChangedMessage = []byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
+
+// notifyMCPToolsChangedLocked queues a tools/list_changed notification for
+// every live subscriber of the session. The caller holds mcpMu.
+func (s *Server) notifyMCPToolsChangedLocked(session *mcpSession) {
+	for _, subscriber := range session.subscribers {
+		select {
+		case subscriber <- append([]byte(nil), mcpToolsListChangedMessage...):
+		default:
+			// A slow stream may miss a coalesced change; the next explicit
+			// tools/list call still returns the current group state.
+		}
+	}
+}
+
+// subscribeMCPNotifications registers one HTTP SSE stream for a session.
+func (s *Server) subscribeMCPNotifications(sessionID string) (chan []byte, func()) {
+	if sessionID == "" {
+		return nil, func() {}
+	}
+	s.mcpMu.Lock()
+	session := s.mcpSessions[sessionID]
+	if session == nil {
+		s.mcpMu.Unlock()
+		return nil, func() {}
+	}
+	s.nextMCPSubscriber += 1
+	id := s.nextMCPSubscriber
+	subscriber := make(chan []byte, 8)
+	session.subscribers[id] = subscriber
+	s.mcpMu.Unlock()
+	var once sync.Once
+	return subscriber, func() {
+		once.Do(func() {
+			s.mcpMu.Lock()
+			if current, ok := session.subscribers[id]; ok && current == subscriber {
+				delete(session.subscribers, id)
+				close(subscriber)
+			}
+			s.mcpMu.Unlock()
+		})
+	}
 }
 
 // mcpToolGroupSnapshot returns the optional groups, their tools, and their state.
@@ -1982,6 +2091,11 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 			return
 		}
 		writeLine(body)
+		if isMCPToolsGroupMutation(line) && mcpResponseSucceeded(body) {
+			// MCP stdio clients receive server notifications as independent
+			// JSON-RPC lines. Emit the same change signal HTTP SSE delivers.
+			writeLine(mcpToolsListChangedMessage)
+		}
 	}
 
 	type stdioReadItem struct {
@@ -2106,6 +2220,39 @@ func isDialOrConnectError(err error) bool {
 	}
 	var dnsErr *net.DNSError
 	return errors.As(err, &dnsErr)
+}
+
+// isMCPToolsGroupMutation recognizes a tools/call that may change the session's
+// optional tool groups, so the stdio bridge can emit a list_changed notification.
+func isMCPToolsGroupMutation(line []byte) bool {
+	var req struct {
+		Method string `json:"method"`
+		Params struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(line, &req); err != nil || req.Method != "tools/call" || strings.TrimSpace(req.Params.Name) != "redux_tools" {
+		return false
+	}
+	action, _ := req.Params.Arguments["action"].(string)
+	group, _ := req.Params.Arguments["group"].(string)
+	return (action == "enable" || action == "disable") && strings.TrimSpace(group) != ""
+}
+
+// mcpResponseSucceeded reports whether one tools/call response completed without
+// a JSON-RPC error or an isError tool result.
+func mcpResponseSucceeded(body []byte) bool {
+	var response struct {
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return false
+	}
+	return len(bytes.TrimSpace(response.Error)) == 0 && !response.Result.IsError
 }
 
 func isNonIdempotentMCPMessage(raw json.RawMessage) bool {

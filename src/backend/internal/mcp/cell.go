@@ -142,6 +142,7 @@ type BridgeInstance struct {
 	InstanceID     string     `json:"instanceId"`
 	Label          string     `json:"label,omitempty"`
 	ChartName      string     `json:"chartName,omitempty"`
+	ChartTitle     string     `json:"chartTitle,omitempty"`
 	ProjectID      string     `json:"projectId,omitempty"`
 	HasDocument    bool       `json:"hasDocument"`
 	McpEnabled     bool       `json:"mcpEnabled"`
@@ -165,6 +166,7 @@ type bridgeConn struct {
 	pending        map[string]chan map[string]any
 	label          string
 	chartName      string
+	chartTitle     string
 	projectID      string
 	hasDocument    bool
 	mcpEnabled     bool
@@ -196,6 +198,7 @@ func (b *bridgeConn) snapshotLocked(activeID string) BridgeInstance {
 		InstanceID:     b.id,
 		Label:          b.label,
 		ChartName:      b.chartName,
+		ChartTitle:     b.chartTitle,
 		ProjectID:      b.projectID,
 		HasDocument:    b.hasDocument,
 		McpEnabled:     b.mcpEnabled,
@@ -246,15 +249,16 @@ type Server struct {
 	workbenchStore     WorkbenchStore
 	broadcastSem       chan struct{}
 
-	mcpMu           sync.Mutex
-	mcpTools        map[string]MCPTool
-	mcpToolOrder    []string
-	mcpSessions     map[string]*mcpSession
-	mcpInflight     map[uint64]*mcpInflightEntry
-	nextMCPInflight uint64
-	mcpSessionTTL   time.Duration
-	mcpMaxSessions  int
-	nowFunc         func() time.Time
+	mcpMu             sync.Mutex
+	mcpTools          map[string]MCPTool
+	mcpToolOrder      []string
+	mcpSessions       map[string]*mcpSession
+	mcpInflight       map[uint64]*mcpInflightEntry
+	nextMCPInflight   uint64
+	nextMCPSubscriber uint64
+	mcpSessionTTL     time.Duration
+	mcpMaxSessions    int
+	nowFunc           func() time.Time
 }
 
 // NewServer returns a MCP server wired with default Tauri origins and built-in MCP tools.
@@ -1155,6 +1159,13 @@ func (s *Server) applyControlFrameLocked(conn *bridgeConn, message map[string]an
 			conn.chartName = strings.TrimSpace(str)
 		} else if value == nil {
 			conn.chartName = ""
+		}
+	}
+	if value, exists := message["chartTitle"]; exists {
+		if str, ok := value.(string); ok {
+			conn.chartTitle = strings.TrimSpace(str)
+		} else if value == nil {
+			conn.chartTitle = ""
 		}
 	}
 	if value, exists := message["projectId"]; exists {

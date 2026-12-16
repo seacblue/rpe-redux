@@ -42,6 +42,8 @@ const DEFAULT_INSTANCE_LABEL = "RPE Redux";
 export interface McpBridgeState {
   readonly hasDocument: boolean;
   readonly chartName: string;
+  /** Human-readable chart META name, when a document is open. */
+  readonly chartTitle: string;
   readonly projectId: string | null;
   readonly mcpEnabled: boolean;
 }
@@ -117,6 +119,7 @@ interface InFlightRequest {
 let latestBridgeState: McpBridgeState = {
   hasDocument: false,
   chartName: "",
+  chartTitle: "",
   projectId: null,
   mcpEnabled: false,
 };
@@ -223,6 +226,7 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
   let state: McpBridgeState = {
     hasDocument: deps.initialState?.hasDocument ?? false,
     chartName: deps.initialState?.chartName ?? "",
+    chartTitle: deps.initialState?.chartTitle ?? "",
     projectId: deps.initialState?.projectId ?? null,
     mcpEnabled: deps.initialState?.mcpEnabled ?? false,
   };
@@ -513,6 +517,7 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
           focused: currentFocused,
           hasDocument: state.hasDocument,
           chartName: state.chartName,
+          chartTitle: state.chartTitle,
           projectId: state.projectId,
           mcpEnabled: state.mcpEnabled,
         });
@@ -556,6 +561,7 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
         instanceId,
         hasDocument: state.hasDocument,
         chartName: state.chartName,
+        chartTitle: state.chartTitle,
         projectId: state.projectId,
         mcpEnabled: state.mcpEnabled,
       });
