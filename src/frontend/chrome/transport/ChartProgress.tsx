@@ -24,7 +24,7 @@ import {
   getActiveMcpProposal,
   subscribeActiveMcpProposal,
 } from "../../../core/edit/mcp/proposal.ts";
-import { McpProposalBar } from "../../platform/McpProposalBar.tsx";
+import { McpProposalNotifier } from "../../platform/McpProposalNotifier.tsx";
 
 const MemoizedTimelineMarkers = memo(TimelineMarkersView);
 
@@ -176,7 +176,7 @@ export function ChartProgress() {
         {proposalStyle && (
           <span className="scrubber-proposal-range" style={proposalStyle} aria-hidden="true" />
         )}
-        <McpProposalBar />
+        <McpProposalNotifier />
       </div>
       <ProgressContextMenu store={progressMenu.store} />
       <JumpToTimeDialog />

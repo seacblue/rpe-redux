@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/store"
 )
 
@@ -145,7 +145,13 @@ func TestHealthStaysOKWhenCollaborationIsDisabled(t *testing.T) {
 }
 
 func TestMCPStdioModeForwardsWithoutOpeningDatabase(t *testing.T) {
-	cellSrv := mcp.NewServer(filepath.Join(t.TempDir(), "unused.db"))
+	serverDB := filepath.Join(t.TempDir(), "unused.db")
+	cellSrv := mcp.NewServer(serverDB)
+	clientToken, tokenErr := mcp.EnsureClientToken(serverDB)
+	if tokenErr != nil {
+		t.Fatalf("client token: %v", tokenErr)
+	}
+	t.Setenv("REDUX_MCP_CLIENT_TOKEN", clientToken)
 	ts := httptest.NewServer(nil)
 	ts.Config.Handler = cellSrv.HandlerForListener(ts.Listener.Addr())
 	defer ts.Close()

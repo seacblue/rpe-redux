@@ -241,7 +241,7 @@ func mcpChartTransactionDefinitions() map[string]any {
 		"beat":          mcpSchemaBeat("A chart position."),
 		"bpmEntry":      bpmEntry,
 		"controlPoint":  controlPoint,
-		"chartObjectId": mcpSchemaString("Stable object id returned by redux_chart_read."),
+		"chartObjectId": mcpSchemaString("Stable object id returned by redux_read view=\"page\"."),
 		"chartMetadata": chartMetadata,
 		"notePatch": func() map[string]any {
 			node := mcpSchemaPatchObject(mcpSchemaWithout(noteValue, "id"))
@@ -259,7 +259,7 @@ func mcpChartTransactionDefinitions() map[string]any {
 				map[string]any{
 					"lineId": map[string]any{
 						"$ref":        "#/$defs/chartObjectId",
-						"description": "Owning judge line id from redux_chart_read. Provide lineId or lineIndex; when both are present they must match.",
+						"description": "Owning judge line id from redux_read view=\"page\". Provide lineId or lineIndex; when both are present they must match.",
 					},
 					"lineIndex": map[string]any{
 						"type":        "integer",
@@ -289,7 +289,7 @@ func mcpChartTransactionDefinitions() map[string]any {
 				map[string]any{
 					"lineId": map[string]any{
 						"$ref":        "#/$defs/chartObjectId",
-						"description": "Owning judge line id from redux_chart_read. Provide lineId or lineIndex; when both are present they must match.",
+						"description": "Owning judge line id from redux_read view=\"page\". Provide lineId or lineIndex; when both are present they must match.",
 					},
 					"lineIndex": map[string]any{
 						"type":        "integer",
@@ -471,7 +471,7 @@ func mcpChartApplyInputSchema() map[string]any {
 				"description":          "One atomic chart transaction. Read the complete JSON Schema at redux://schema/transaction before building the request.",
 			},
 			"expectedChartFingerprint": mcpSchemaString(
-				"revisions.chartFingerprint read from redux_document_state. The write is rejected as a conflict when the chart no longer matches.",
+				"revisions.chartFingerprint read from redux_context document state. The write is rejected as a conflict when the chart no longer matches.",
 			),
 			"origin": mcpSchemaOrigin(
 				"Optional audit origin recorded on the history entry and echoed as history.origin in the apply response.",

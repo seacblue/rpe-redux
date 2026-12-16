@@ -4,6 +4,60 @@
  * `easing` maps normalized progress through a numbered curve, `easingParameters`
  * exposes the adjustable range, and `bezier` evaluates control points.
  */
+
+/**
+ * Canonical RPE easing preset names indexed by `easingType - 1`.
+ *
+ * Ids 1-29 are the authored chart values; ids outside that table evaluate as
+ * linear. Keep this list aligned with the editor's easing picker.
+ */
+export const EASING_TYPE_NAMES = Object.freeze([
+  "Linear",
+  "Sine Out",
+  "Sine In",
+  "Quad Out",
+  "Quad In",
+  "Sine InOut",
+  "Quad InOut",
+  "Cubic Out",
+  "Cubic In",
+  "Quart Out",
+  "Quart In",
+  "Cubic InOut",
+  "Quart InOut",
+  "Quint Out",
+  "Quint In",
+  "Expo Out",
+  "Expo In",
+  "Circ Out",
+  "Circ In",
+  "Back Out",
+  "Back In",
+  "Circ InOut",
+  "Back InOut",
+  "Elastic Out",
+  "Elastic In",
+  "Bounce Out",
+  "Bounce In",
+  "Bounce InOut",
+  "Elastic InOut",
+] as const);
+
+/** Lowest authored RPE easing id. */
+export const EASING_TYPE_MIN = 1;
+
+/** Highest authored RPE easing id. */
+export const EASING_TYPE_MAX = EASING_TYPE_NAMES.length;
+
+/** Valid authored easing ids in ascending order. */
+export const EASING_TYPE_IDS = Object.freeze(
+  EASING_TYPE_NAMES.map((_, index) => index + EASING_TYPE_MIN),
+);
+
+/** Compact human-readable list of every authored easing id and name. */
+export const EASING_TYPE_GUIDE = EASING_TYPE_NAMES.map(
+  (name, index) => `${index + EASING_TYPE_MIN} ${name}`,
+).join("; ");
 const halfPi = Math.PI / 2;
 const back = 1.70158;
 const backInOut = back * 1.525;

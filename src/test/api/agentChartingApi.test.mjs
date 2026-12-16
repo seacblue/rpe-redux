@@ -561,6 +561,7 @@ test("base event layer >= 4 is rejected with event.layer.invalid", () => {
     assert.equal(result.ok, true);
     assert.equal(result.value.status, "rejected");
     assert.equal(result.value.issues[0].code, "event.layer.invalid");
+    assert.match(result.value.issues[0].message ?? "", /integers from 0 to 3/u);
   } finally {
     disconnect();
   }

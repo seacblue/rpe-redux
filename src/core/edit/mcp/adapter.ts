@@ -46,6 +46,7 @@ import {
 import { clearActiveMcpProposal, setActiveMcpProposal } from "./proposal.ts";
 import {
   PROPOSAL_SECTION_IDS,
+  getAiProposalRequests,
   proposalSectionsFromRequest,
   recordAiProposalRequest,
   supersedePendingAiProposalRequests,
@@ -53,6 +54,11 @@ import {
   type ProposalSectionId,
 } from "./aiSessions.ts";
 import { AI_ROOM_BLOCKED_MESSAGE, aiRoomBlocked } from "../../mcp/roomGate.ts";
+import {
+  mcpAcceptanceState,
+  mcpShouldAutoAcceptProposal,
+  type McpAccessMode,
+} from "../../mcp/enabled.ts";
 import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
 import { chart as chartApi } from "../../api/chart.ts";
@@ -170,9 +176,14 @@ export interface McpTransactionHost {
 }
 
 export interface McpAdapterOptions extends McpHost {
-  /** A boolean or a live probe; the Settings toggle is the consent boundary. */
+  /**
+   * Live access-mode ceiling (`off` | `read` | `write`); takes precedence over
+   * `enabled` and is the consent/write boundary for every tool.
+   */
+  readonly accessMode?: () => McpAccessMode;
+  /** Legacy boolean consent probe, used only when `accessMode` is not supplied. */
   readonly enabled?: boolean | (() => boolean);
-  /** Room authorization: false blocks chart.apply without touching the session. */
+  /** Room authorization: false refuses every AI write without touching the session. */
   readonly writeAllowed?: () => boolean;
   /** Supplies the active editor session for ordered history context reads. */
   readonly session?: () => EditorSession | null;
@@ -344,6 +355,37 @@ function parseOrigin(value: unknown): Parsed<McpTransactionOrigin> {
   return { ok: true, value: value as McpTransactionOrigin };
 }
 
+/**
+ * Validates the optional undo selectors so a malformed field never falls back
+ * to the "undo the newest AI edit" default.
+ */
+function undoSelfSelectors(
+  value: Record<string, unknown>,
+): Parsed<{ readonly entryId?: number; readonly requestId?: string; readonly clientId?: string }> {
+  const selectors: { entryId?: number; requestId?: string; clientId?: string } = {};
+  if (value.entryId !== undefined) {
+    if (
+      typeof value.entryId !== "number" ||
+      !Number.isSafeInteger(value.entryId) ||
+      value.entryId < 1
+    ) {
+      return { ok: false };
+    }
+    selectors.entryId = value.entryId;
+  }
+  for (const key of ["requestId", "clientId"] as const) {
+    const raw = value[key];
+    if (raw === undefined) {
+      continue;
+    }
+    if (typeof raw !== "string" || raw.trim() === "") {
+      return { ok: false };
+    }
+    selectors[key] = raw;
+  }
+  return { ok: true, value: selectors };
+}
+
 /** Validates chart.validate parameters, including the optional revision pin. */
 function validateOptions(value: unknown): McpValidateParams | null {
   if (!isRecord(value) || !("request" in value)) {
@@ -495,12 +537,79 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
     readonly sections: readonly ProposalSectionId[];
     readonly sessionId: string;
   } | null = null;
-  /** Resolves the live consent flag. */
-  const isEnabled = () =>
-    typeof options.enabled === "function" ? options.enabled() : options.enabled !== false;
+  /** Resolves the live access-mode ceiling, failing closed when a probe throws. */
+  const accessMode = (): McpAccessMode => {
+    try {
+      if (options.accessMode) {
+        const mode = options.accessMode();
+        return mode === "read" || mode === "write" ? mode : "off";
+      }
+      const enabled =
+        typeof options.enabled === "function" ? options.enabled() : options.enabled !== false;
+      return enabled ? "write" : "off";
+    } catch {
+      return "off";
+    }
+  };
   const hasDocument = () => (options.hasDocument ? options.hasDocument() : true);
   const readRevisions = (): McpRevisions => revisionsFrom(options.state());
   const guide = () => Object.freeze({ text: getMcpGuide() });
+  /** Refuses a read-capable method while MCP consent is off. */
+  const requireEnabled = (revisions: McpRevisions): McpResponse<never> | null =>
+    accessMode() === "off"
+      ? failed("disabled", revisions, "MCP access is disabled in Settings")
+      : null;
+  /**
+   * Gates every chart mutation and edit workflow: consent must be on, the
+   * access mode must be `write`, no collaboration room may be open, and the
+   * active room role must permit writes.
+   */
+  const requireWrite = (revisions: McpRevisions): McpResponse<never> | null => {
+    const mode = accessMode();
+    if (mode === "off") {
+      return failed("disabled", revisions, "MCP access is disabled in Settings");
+    }
+    if (aiRoomBlocked()) {
+      return failed("disabled", revisions, AI_ROOM_BLOCKED_MESSAGE);
+    }
+    let roleAllowed: boolean;
+    try {
+      roleAllowed = !options.writeAllowed || options.writeAllowed();
+    } catch {
+      roleAllowed = false;
+    }
+    if (!roleAllowed) {
+      return failed("rejected", revisions, "The active room role is read-only");
+    }
+    if (mode !== "write") {
+      return failed("disabled", revisions, "MCP access is read-only in Settings");
+    }
+    return null;
+  };
+  /**
+   * Proposals queue a reviewable preview without mutating the chart, so they
+   * stay available in read-only access mode. Off, room, and read-only room
+   * role gates still apply; acceptance remains behind requireWrite.
+   */
+  const requireProposal = (revisions: McpRevisions): McpResponse<never> | null => {
+    const mode = accessMode();
+    if (mode === "off") {
+      return failed("disabled", revisions, "MCP access is disabled in Settings");
+    }
+    if (aiRoomBlocked()) {
+      return failed("disabled", revisions, AI_ROOM_BLOCKED_MESSAGE);
+    }
+    let roleAllowed: boolean;
+    try {
+      roleAllowed = !options.writeAllowed || options.writeAllowed();
+    } catch {
+      roleAllowed = false;
+    }
+    if (!roleAllowed) {
+      return failed("rejected", revisions, "The active room role is read-only");
+    }
+    return null;
+  };
 
   const handle = async (request: unknown, signal?: AbortSignal): Promise<McpResponse<unknown>> => {
     let currentState: McpDocumentState;
@@ -533,34 +642,81 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       return success(chartSchema(kind as ChartSchemaKind), current);
     }
 
+    // Rejecting a proposal only discards a retained preview. Keep this cleanup
+    // available while consent is off, the access mode is read-only, or a room is open.
+    if (method === "proposal.reject") {
+      if (!isRecord(request.params) || typeof request.params.proposalId !== "string") {
+        return failed("invalid_request", current, "proposal.reject requires proposalId");
+      }
+      const proposalId = request.params.proposalId;
+      if (!activeProposal || activeProposal.previewId !== proposalId) {
+        return failed("not_found", current, "No matching pending proposal");
+      }
+      options.transaction.cancelPreview?.(proposalId);
+      activeProposal = null;
+      clearActiveMcpProposal(proposalId);
+      updateAiProposalRequest(proposalId, { status: "rejected" });
+      return success(Object.freeze({ proposalId, rejected: true, revisions: current }), current);
+    }
+
+    const disabled = requireEnabled(current);
+    if (disabled) {
+      return disabled;
+    }
+
     if (method === "history.undoSelf") {
       if (!isRecord(request.params)) {
         return failed("invalid_request", current, "history.undoSelf requires an object payload");
       }
-      if (options.writeAllowed && !options.writeAllowed()) {
-        return failed("rejected", current, "The active room role is read-only");
+      const writeGate = requireWrite(current);
+      if (writeGate) {
+        return writeGate;
       }
-      const params = request.params;
-      const result = transactionApi.undoSelf({
-        ...(typeof params.entryId === "number" ? { entryId: params.entryId } : {}),
-        ...(typeof params.requestId === "string" ? { requestId: params.requestId } : {}),
-        ...(typeof params.clientId === "string" ? { clientId: params.clientId } : {}),
-      });
+      const selectors = undoSelfSelectors(request.params);
+      if (!selectors.ok) {
+        return failed(
+          "invalid_request",
+          current,
+          "history.undoSelf accepts only a positive integer entryId and non-empty string clientId/requestId",
+        );
+      }
+      const result = transactionApi.undoSelf(selectors.value);
       if (!result.ok) {
         return failed(result.error.code, current, result.error.message);
       }
       return success(result.value, current);
     }
 
-    if (!isEnabled()) {
-      return failed("disabled", current, "MCP access is disabled in Settings");
-    }
-
     if (method === "document.state") {
       if (request.params !== undefined) {
         return failed("invalid_request", current, "document.state does not accept params");
       }
-      return success(Object.freeze({ ...currentState, revisions: current }), current);
+      const chartKey =
+        currentState.path?.trim() ||
+        currentState.name?.trim() ||
+        currentState.title?.trim() ||
+        "untitled";
+      const review = Object.freeze({
+        acceptance: mcpAcceptanceState(),
+        pendingProposals: Object.freeze(
+          getAiProposalRequests()
+            .filter((entry) => entry.status === "pending")
+            .map((entry) =>
+              Object.freeze({
+                id: entry.id,
+                label: entry.label,
+                sessionId: entry.sessionId,
+                createdAt: entry.createdAt,
+                affectedLineIndices: entry.affectedLineIndices,
+                willAutoAccept: mcpShouldAutoAcceptProposal({
+                  sessionId: entry.sessionId,
+                  chartKey,
+                }),
+              }),
+            ),
+        ),
+      });
+      return success(Object.freeze({ ...currentState, revisions: current, review }), current);
     }
 
     if (method === "editor.context") {
@@ -724,8 +880,9 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           "chart.apply requires request and expectedChartFingerprint",
         );
       }
-      if (options.writeAllowed && !options.writeAllowed()) {
-        return failed("rejected", current, "The active room role is read-only");
+      const writeGate = requireWrite(current);
+      if (writeGate) {
+        return writeGate;
       }
       const restricted = options.aiPolicy?.(params.request) ?? [];
       if (restricted.length) {
@@ -799,24 +956,32 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       }
       const params = request.params;
       const proposalRequest = params.request as Record<string, unknown>;
-      if (options.writeAllowed && !options.writeAllowed()) {
-        return failed("rejected", current, "The active room role is read-only");
+      const proposalGate = requireProposal(current);
+      if (proposalGate) {
+        return proposalGate;
       }
       if (!options.transaction.preview) {
         return failed("unavailable", current, "Transaction proposals are unavailable");
       }
       if (
-        typeof params.expectedChartFingerprint === "string" &&
-        params.expectedChartFingerprint !== current.chartFingerprint
+        typeof params.expectedChartFingerprint !== "string" ||
+        params.expectedChartFingerprint.trim() === ""
       ) {
+        return failed(
+          "invalid_request",
+          current,
+          "proposal.create requires expectedChartFingerprint",
+        );
+      }
+      if (current.chartFingerprint === null) {
+        return failed("unavailable", current, "The active chart has no fingerprint yet");
+      }
+      if (params.expectedChartFingerprint !== current.chartFingerprint) {
         return failed("conflict", current, "Proposal base fingerprint is stale", {
           conflicts: ["chartFingerprint"],
           expectedFingerprint: params.expectedChartFingerprint,
           currentFingerprint: current.chartFingerprint,
         });
-      }
-      if (current.chartFingerprint === null) {
-        return failed("unavailable", current, "The active chart has no fingerprint yet");
       }
       const origin = parseOrigin(params.origin);
       if (!origin.ok) {
@@ -853,6 +1018,15 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           : "AI chart proposal";
       const requestSections = proposalSectionsFromRequest(proposalRequest);
       const sessionId = origin.value?.clientId?.trim() || "unassigned";
+      const chartKey =
+        currentState.path?.trim() ||
+        currentState.name?.trim() ||
+        currentState.title?.trim() ||
+        "untitled";
+      const review = Object.freeze({
+        acceptance: mcpAcceptanceState(),
+        willAutoAccept: mcpShouldAutoAcceptProposal({ sessionId, chartKey }),
+      });
       activeProposal = Object.freeze({
         previewId: preview.previewId,
         expectedFingerprint: current.chartFingerprint,
@@ -867,6 +1041,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       setActiveMcpProposal({
         id: preview.previewId,
         label,
+        chartKey,
         createdAt: Date.now(),
         status: preview.status === "unchanged" ? "unchanged" : "previewed",
         affectedCount: preview.affectedObjectIds.length,
@@ -898,6 +1073,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           affectedObjectIds: preview.affectedObjectIds,
           issues: preview.issues,
           diff: preview.diff,
+          review,
           revisions: current,
         }),
         current,
@@ -909,8 +1085,9 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed("invalid_request", current, "proposal.accept requires proposalId");
       }
       const proposalId = request.params.proposalId;
-      if (options.writeAllowed && !options.writeAllowed()) {
-        return failed("rejected", current, "The active room role is read-only");
+      const writeGate = requireWrite(current);
+      if (writeGate) {
+        return writeGate;
       }
       if (!activeProposal || activeProposal.previewId !== proposalId) {
         return failed("not_found", current, "No matching pending proposal");
@@ -918,15 +1095,22 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!options.transaction.applyPreview) {
         return failed("unavailable", current, "Proposal commit is unavailable");
       }
-      if (
-        typeof request.params.expectedChartFingerprint === "string" &&
-        request.params.expectedChartFingerprint !== activeProposal.expectedFingerprint
-      ) {
-        return failed("conflict", current, "Proposal base fingerprint is stale", {
-          conflicts: ["chartFingerprint"],
-          expectedFingerprint: request.params.expectedChartFingerprint,
-          currentFingerprint: activeProposal.expectedFingerprint,
-        });
+      if (request.params.expectedChartFingerprint !== undefined) {
+        const expected = request.params.expectedChartFingerprint;
+        if (typeof expected !== "string" || expected.trim() === "") {
+          return failed(
+            "invalid_request",
+            current,
+            "proposal.accept expectedChartFingerprint must be a non-empty string",
+          );
+        }
+        if (expected !== activeProposal.expectedFingerprint) {
+          return failed("conflict", current, "Proposal base fingerprint is stale", {
+            conflicts: ["chartFingerprint"],
+            expectedFingerprint: expected,
+            currentFingerprint: activeProposal.expectedFingerprint,
+          });
+        }
       }
       const originResult = parseOrigin(request.params.origin);
       if (!originResult.ok) {
@@ -1044,30 +1228,27 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       }
     }
 
-    if (method === "proposal.reject") {
-      if (!isRecord(request.params) || typeof request.params.proposalId !== "string") {
-        return failed("invalid_request", current, "proposal.reject requires proposalId");
-      }
-      const proposalId = request.params.proposalId;
-      if (!activeProposal || activeProposal.previewId !== proposalId) {
-        return failed("not_found", current, "No matching pending proposal");
-      }
-      options.transaction.cancelPreview?.(proposalId);
-      activeProposal = null;
-      clearActiveMcpProposal(proposalId);
-      updateAiProposalRequest(proposalId, { status: "rejected" });
-      return success(Object.freeze({ proposalId, rejected: true, revisions: current }), current);
-    }
-
     if (method === "chart.inspect") {
       if (!hasDocument()) {
         return failed("unavailable", current, "No chart document is open");
       }
-      const params = isRecord(request.params) ? request.params : {};
-      const result = await chartApi.inspect(params);
-      return result.ok
-        ? success(result.value, current)
-        : failed(result.error.code, current, result.error.message);
+      // The MCP expose only a fixed structural diagnostic; density is an
+      // analysis task for read-only scripts over paged notes, not a scan knob.
+      const result = await chartApi.inspect({ checks: { density: false } });
+      if (!result.ok) {
+        return failed(result.error.code, current, result.error.message);
+      }
+      const counts = Object.fromEntries(
+        Object.entries(result.value.counts).filter(([kind]) => kind !== "density"),
+      );
+      return success(
+        Object.freeze({
+          chartFingerprint: result.value.chartFingerprint,
+          issues: result.value.issues,
+          counts: Object.freeze(counts),
+        }),
+        current,
+      );
     }
 
     if (method === "scripts.extensions") {

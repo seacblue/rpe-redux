@@ -26,6 +26,45 @@ test("transaction schema exposes its top-level contract", () => {
   assert.throws(() => chartSchema("script"), /Unknown chart schema kind/u);
 });
 
+test("transaction schema guides event and note inserts without source context", () => {
+  const transaction = chartSchema("transaction");
+  const schema = transaction.jsonSchema;
+  const eventInsert = schema.$defs.EventInsert;
+  const noteInsert = schema.$defs.NoteInsert;
+  assert.deepEqual(schema.properties.events.properties.insert.items, {
+    $ref: "#/$defs/EventInsert",
+  });
+  assert.equal(eventInsert.properties.eventType.enum.includes("rotateEvents"), true);
+  assert.equal(eventInsert.properties.eventType.enum.includes("scaleXEvents"), true);
+  assert.match(eventInsert.properties.layer.description, /extended/iu);
+  assert.equal(eventInsert.properties.event.required.includes("startTime"), true);
+  const easing = eventInsert.properties.event.properties.easingType;
+  assert.equal(easing.enum.length, 29);
+  assert.equal(easing.enum[0], 1);
+  assert.equal(easing.enum[28], 29);
+  assert.match(easing.description, /Cubic Out/iu);
+  assert.match(easing.description, /Elastic InOut/iu);
+  assert.match(easing.description, /Out.+start fast and settle/iu);
+  assert.deepEqual(noteInsert.properties.note.properties.type.enum, [1, 2, 3, 4]);
+  assert.match(transaction.notes.join(" "), /extended/iu);
+  assert.match(transaction.notes.join(" "), /scaleXEvents/iu);
+  const example = transaction.examples[0];
+  assert.ok(example.events?.insert?.length > 0, "event example must contain an insert entry");
+  assert.equal(example.events.insert[0].eventType, "rotateEvents");
+  assert.ok(transaction.examples[1].events.insert[0].layer === "extended");
+});
+
+test("chart schema documents every easing preset on Event and in its notes", () => {
+  const document = chartSchema();
+  const easing = document.jsonSchema.$defs.Event.properties.easingType;
+  assert.equal(easing.type, "integer");
+  assert.equal(easing.enum.length, 29);
+  assert.match(easing.description, /2 Sine Out/iu);
+  assert.match(easing.description, /26 Bounce Out/iu);
+  assert.match(easing.description, /outside the range render as Linear/iu);
+  assert.match(document.notes.join(" "), /29 Elastic InOut/iu);
+});
+
 test("the editor bridge exposes the chart schema without a document", async () => {
   const adapter = createMcpAdapter({
     state: () => ({

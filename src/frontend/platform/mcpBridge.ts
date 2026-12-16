@@ -125,16 +125,24 @@ function normalizePath(value: unknown): string {
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
-/** Reads the sidecar's bridge token and path for desktop or browser development hosts. */
-async function readBridgeEndpoint(origin: string): Promise<ParsedMcpEndpoint | null> {
+/**
+ * Reads the sidecar's endpoint record for desktop or browser development hosts,
+ * including the external MCP client token shown in Settings when present.
+ */
+export async function readMcpEndpoint(origin: string): Promise<ParsedMcpEndpoint | null> {
   if (!isDesktop()) {
     const dev = browserDevRuntime();
     if (!dev?.mcpToken || !dev.mcpToken.trim()) {
       return null;
     }
+    const clientToken =
+      typeof dev.mcpClientToken === "string" && dev.mcpClientToken.trim()
+        ? dev.mcpClientToken.trim()
+        : undefined;
     return Object.freeze({
       token: dev.mcpToken.trim(),
       bridge: normalizePath(dev.mcpBridgePath),
+      ...(clientToken ? { clientToken } : {}),
     });
   }
   try {
@@ -160,6 +168,7 @@ async function readBridgeEndpoint(origin: string): Promise<ParsedMcpEndpoint | n
       return Object.freeze({
         token: parsed.token,
         bridge: normalizePath(payload.bridge),
+        ...(parsed.clientToken ? { clientToken: parsed.clientToken } : {}),
       });
     }
     return parsed;
@@ -185,7 +194,7 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
   const resolveOrigin = deps.origin ?? aiServiceOrigin;
   const resolveInstanceId = deps.instanceId ?? currentInstanceId;
   const label = deps.label ?? DEFAULT_INSTANCE_LABEL;
-  const readEndpoint = deps.readEndpoint ?? readBridgeEndpoint;
+  const readEndpoint = deps.readEndpoint ?? readMcpEndpoint;
   const createWebSocket: (url: string, protocols: readonly string[]) => McpBridgeSocket =
     deps.createWebSocket ??
     ((url: string, protocols: readonly string[]) => new WebSocket(url, [...protocols]));

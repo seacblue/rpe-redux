@@ -91,7 +91,7 @@ import {
 import { clearActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
 import { clearAiProposalRequests } from "../../../../../../core/edit/mcp/aiSessions.ts";
 import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
-import { mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
+import { mcpAccessMode, mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
 import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
 import type {
   PreviewFrameImage,
@@ -420,7 +420,7 @@ export function createDocumentRuntime(options: {
             ),
         }
       : {}),
-    enabled: mcpEnabled,
+    accessMode: mcpAccessMode,
     writeAllowed: () => {
       const room = collaborationRoom.get();
       return !(room.roomId && room.role === "viewer");

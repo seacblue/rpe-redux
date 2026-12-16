@@ -6,7 +6,7 @@
  * supports copying either the saved or draft prompt, and resets to the default
  * template that targets the active Streamable HTTP endpoint.
  */
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MCP_CUSTOM_PROMPT_KEY, MCP_ENABLED_KEY } from "../../../core/mcp/enabled.ts";
 import { isDesktop } from "../../../core/platform/environment.ts";
 import {
@@ -19,6 +19,7 @@ import { EDITING_FEATURES } from "../../../core/settings/editingFeatureKeys.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../core/state/preferences.ts";
 import { values } from "../../../core/state/values.ts";
 import { subscribeRuntimePorts } from "../../platform/desktop/runtimePorts.ts";
+import { readMcpEndpoint } from "../../platform/mcpBridge.ts";
 import type { MessageKey } from "../../../i18n/index.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { Button } from "../../../design/components/button/Button.tsx";
@@ -99,15 +100,17 @@ export function buildMcpEndpoints(aiPort: number): McpEndpoints {
  * Build a ready-to-paste `mcpServers` JSON snippet targeting the active
  * Streamable HTTP `/mcp` endpoint.
  */
-export function buildMcpConfigJson(mcpEndpoint: string): string {
+export function buildMcpConfigJson(mcpEndpoint: string, clientToken?: string): string {
   const normalizedEndpoint =
     mcpEndpoint.trim() || buildMcpEndpoints(DEFAULT_RUNTIME_PORTS.aiPort).mcp;
+  const token = clientToken?.trim();
   return JSON.stringify(
     {
       mcpServers: {
         "rpe-redux": {
           type: "http",
           url: normalizedEndpoint,
+          ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
         },
       },
     },
@@ -220,11 +223,43 @@ export function McpAccessControl() {
   );
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
+  /** Credential read result keyed by origin; null token means unavailable. */
+  const [clientCredential, setClientCredential] = useState<{
+    readonly origin: string;
+    readonly token: string | null;
+  } | null>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const caretRef = useRef<number | null>(null);
   const activePorts = useSyncExternalStore(subscribeRuntimePorts, getRuntimePorts, getRuntimePorts);
   const endpoints = buildMcpEndpoints(activePorts.aiPort);
-  const mcpConfigJson = buildMcpConfigJson(endpoints.mcp);
+  const clientToken =
+    mcpEnabled && clientCredential?.origin === endpoints.origin
+      ? clientCredential.token
+      : undefined;
+  const mcpConfigJson = clientToken ? buildMcpConfigJson(endpoints.mcp, clientToken) : null;
+
+  useEffect(() => {
+    if (!mcpEnabled) {
+      return;
+    }
+    let cancelled = false;
+    const origin = endpoints.origin;
+    void readMcpEndpoint(endpoints.origin).then(
+      (endpoint) => {
+        if (!cancelled) {
+          setClientCredential({ origin, token: endpoint?.clientToken ?? null });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setClientCredential({ origin, token: null });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [mcpEnabled, endpoints.origin]);
 
   // Focus the editor when the dialog opens so a paste shortcut targets the
   // draft instead of the dialog chrome.
@@ -295,6 +330,9 @@ export function McpAccessControl() {
 
   /** Copy the ready-to-paste `mcpServers` JSON snippet. */
   const copyMcpConfig = () => {
+    if (!mcpConfigJson) {
+      return;
+    }
     copyText(
       mcpConfigJson,
       t("settings.mcp.copyMcpConfigSuccess"),
@@ -382,7 +420,7 @@ export function McpAccessControl() {
             ))}
           </ol>
 
-          {mcpEnabled ? (
+          {mcpEnabled && mcpConfigJson ? (
             <>
               <div className="mcp-onboarding-actions">
                 <Button
@@ -414,9 +452,18 @@ export function McpAccessControl() {
                 <pre className="mcp-config-json" data-mcp-config-json="">
                   <code>{mcpConfigJson}</code>
                 </pre>
+                <p className="mcp-stdio-note">{t("settings.mcp.mcpAuthNote")}</p>
                 <p className="mcp-stdio-note">{t("settings.mcp.stdioNote")}</p>
               </div>
             </>
+          ) : mcpEnabled ? (
+            <p className="mcp-disabled-note">
+              {t(
+                clientToken === null
+                  ? "settings.mcp.clientTokenUnavailable"
+                  : "settings.mcp.clientTokenLoading",
+              )}
+            </p>
           ) : (
             <p className="mcp-disabled-note">{t("settings.mcp.nothingEnabled")}</p>
           )}

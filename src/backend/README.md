@@ -87,26 +87,42 @@ by default). It serves Streamable HTTP at `POST`/`DELETE /mcp` on the AI
 listener and `redux-service --mcp-stdio` bridges newline-delimited JSON-RPC to
 that endpoint through `runtime-endpoints.json` beside the database.
 
-The default tool list is `redux_status`, `redux_guide`, `redux_tools`,
-`redux_document_state`, `redux_editor_context`, `redux_chart_summary`,
-`redux_chart_read`, `redux_chart_validate`, and `redux_chart_apply`.
-`redux_tools` enables optional session groups for preview/media, chart
-inspection, and Extension scripts; their tools are omitted from `tools/list`
-until enabled. Full chart and transaction schemas are read on demand from
-`redux://schema/chart` and `redux://schema/transaction`, keeping the default
-tool catalog compact. `redux_chart_apply` commits one atomic chart transaction
+Every `/mcp` request must carry `Authorization: Bearer <client token>`.
+The sidecar generates that token once in owner-only `mcp-client-token.json`
+beside the database and keeps it across restarts (deleting the file while the
+service is stopped rotates it); `mcp-endpoint.json` repeats it for Settings
+config copying and stdio discovery. Requests without a valid bearer token get
+HTTP 401 `unauthorized` with a `WWW-Authenticate: Bearer` challenge; tokens in
+URL queries are never read. `redux-service --mcp-stdio` discovers the token
+from `mcp-endpoint.json` beside the database and sends the header itself
+(`REDUX_MCP_CLIENT_TOKEN` overrides discovery).
+
+The default tool list is `redux_guide`, `redux_read`, and `redux_edit`.
+`redux_read` returns context (document, editor, review) and
+chart views (summary/page/inspect/frame); `redux_edit` applies with
+automatic validation (falling back to a reviewable proposal in read-only
+access), undoes edits or cancels a pending proposal, and accepts/rejects
+proposals. Image rendering, media jobs, and Extension script preview
+remain outside this minimal MCP surface. Full chart and transaction
+schemas are read on demand from `redux://schema/chart` and
+`redux://schema/transaction`, keeping the default tool catalog compact. `redux_edit action="apply"` commits one atomic chart transaction
 to the connected editor; tool calls never execute arbitrary code. MCP resources
-also expose `redux://status`, `redux://instances`, `redux://guide`,
-`redux://guide/index`, and `redux://guide/{section}`.
+include `redux://schema/chart` and `redux://schema/transaction` as the only MCP resources; the guide is read through `redux_guide`.
 
 
 The private multi-window editor WebSocket is `/api/mcp/bridge`; its per-process
-token is stored in `mcp-endpoint.json` beside the database, discovered through
-`GET /api/mcp/endpoint`, and sent via header or `Sec-WebSocket-Protocol` (never
-in the URL query string). Each window registers its own `instanceId`, reports
+token is stored in `mcp-endpoint.json` beside the database (distinct from the
+external `/mcp` client token), discovered through `GET /api/mcp/endpoint`, and
+sent via header or `Sec-WebSocket-Protocol` (never in the URL query string).
+Each window registers its own `instanceId`, reports
 focus/document state, responds to ping/pong heartbeats, and receives
 `{ "type": "cancel", "id": ... }` frames when a client cancels or times out.
-MCP access is enabled separately in Settings.
+MCP access is enabled separately in Settings. Each window reports its
+`mcpEnabled` state; chart and preview calls route only to windows that report
+it enabled, and an explicit `instanceId` whose window has MCP off is rejected
+with `disabled`. Discovery and cleanup methods (`mcp.guide`, `chart.schema`,
+and `proposal.reject`) remain reachable without consent so a client can read
+the guide and discard a pending preview.
 ## Build and run
 
 ```sh

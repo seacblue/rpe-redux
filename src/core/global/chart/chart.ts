@@ -71,6 +71,7 @@ export interface JudgeLineEvent {
   endTime: Beat;
   start: LineEventValue;
   end: LineEventValue;
+  /** RPE easing preset 1-29 (see `EASING_TYPE_NAMES`); 1 is linear. */
   easingType?: number;
   easingLeft?: number;
   easingRight?: number;

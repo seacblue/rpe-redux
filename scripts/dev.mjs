@@ -92,9 +92,13 @@ async function readMcpCredential(dataDirectory) {
         ? value.bridge.trim()
         : DEFAULT_MCP_BRIDGE_PATH;
     const bridge = rawBridge.startsWith("/") ? rawBridge : `/${rawBridge}`;
-    return { token, bridge };
+    const clientToken =
+      typeof value.clientToken === "string" && value.clientToken.trim()
+        ? value.clientToken.trim()
+        : null;
+    return { token, bridge, clientToken };
   } catch {
-    return { token: null, bridge: DEFAULT_MCP_BRIDGE_PATH };
+    return { token: null, bridge: DEFAULT_MCP_BRIDGE_PATH, clientToken: null };
   }
 }
 
@@ -325,6 +329,7 @@ async function main() {
       preferenceHeader: credential.header,
       mcpToken: mcpCredential.token,
       mcpBridgePath: mcpCredential.bridge,
+      mcpClientToken: mcpCredential.clientToken,
     };
 
     process.env.REDUX_FRONTEND_PORT = String(ports.frontendPort);

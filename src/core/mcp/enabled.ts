@@ -6,6 +6,7 @@
  * all read these shared keys and helpers.
  */
 import { PREFERENCE_SECTIONS, preferences } from "../state/preferences.ts";
+import { values } from "../state/values.ts";
 
 /** Master boolean consent switch (kept boolean for backend preference validation). */
 export const MCP_ENABLED_KEY = "code-execution-enabled";
@@ -17,6 +18,15 @@ export const MCP_ALLOW_LINE_DELETION_KEY = "code-cell-allow-line-deletion";
 export const MCP_ALLOW_ASSET_MUTATION_KEY = "code-cell-allow-asset-mutation";
 /** Persisted user-edited AI prompt draft. */
 export const MCP_CUSTOM_PROMPT_KEY = "code-cell-custom-prompt";
+/** Persisted default scope used when the reviewer accepts a proposal. */
+export const MCP_ACCEPT_SCOPE_KEY = "mcp-proposal-accept-scope";
+/** Persisted AI-session id trusted for automatic proposal acceptance. */
+export const MCP_TRUSTED_SESSION_KEY = "mcp-proposal-trusted-session";
+/** Persisted chart key trusted for automatic proposal acceptance. */
+export const MCP_TRUSTED_CHART_KEY = "mcp-proposal-trusted-chart";
+
+/** Acceptance scope for MCP proposals, from one-off to global trust. */
+export type McpProposalAcceptScope = "once" | "session" | "chart" | "global";
 
 /** User-controlled AI access mode ceiling. */
 export type McpAccessMode = "off" | "read" | "write";
@@ -84,4 +94,82 @@ export function mcpPolicyFlags(): McpPolicyFlags {
     allowLineDeletion: settings[MCP_ALLOW_LINE_DELETION_KEY] === true,
     allowAssetMutation: settings[MCP_ALLOW_ASSET_MUTATION_KEY] === true,
   });
+}
+
+/** Read the saved acceptance scope; malformed values fall back to one-off review. */
+export function mcpAcceptScope(): McpProposalAcceptScope {
+  const value = readSettings()[MCP_ACCEPT_SCOPE_KEY];
+  return value === "session" || value === "chart" || value === "global" ? value : "once";
+}
+
+/** Snapshot of the acceptance policy for MCP document-state and proposal replies. */
+export interface McpAcceptanceState {
+  readonly scope: McpProposalAcceptScope;
+  readonly trustedSession: string;
+  readonly trustedChart: string;
+}
+
+/** Read the saved scope and the grants effective under that scope. */
+export function mcpAcceptanceState(): McpAcceptanceState {
+  const settings = readSettings();
+  const scope = mcpAcceptScope();
+  return Object.freeze({
+    scope,
+    trustedSession:
+      scope === "session" && typeof settings[MCP_TRUSTED_SESSION_KEY] === "string"
+        ? settings[MCP_TRUSTED_SESSION_KEY]
+        : "",
+    trustedChart:
+      scope === "chart" && typeof settings[MCP_TRUSTED_CHART_KEY] === "string"
+        ? settings[MCP_TRUSTED_CHART_KEY]
+        : "",
+  });
+}
+
+/** Update the persisted acceptance scope shown in Settings and proposal rows. */
+export function setMcpAcceptScope(scope: McpProposalAcceptScope): void {
+  values.byId.set(MCP_ACCEPT_SCOPE_KEY, scope);
+}
+
+/**
+ * Whether one incoming proposal may bypass manual review under the saved scope.
+ * Session and chart grants only cover the identity recorded by an earlier
+ * acceptance; changing the scope away from them clears those grants.
+ */
+export function mcpShouldAutoAcceptProposal(input: {
+  readonly sessionId: string;
+  readonly chartKey: string;
+}): boolean {
+  const scope = mcpAcceptScope();
+  if (scope === "global") {
+    return true;
+  }
+  const settings = readSettings();
+  if (scope === "session") {
+    return (
+      input.sessionId !== "unassigned" &&
+      typeof settings[MCP_TRUSTED_SESSION_KEY] === "string" &&
+      settings[MCP_TRUSTED_SESSION_KEY] === input.sessionId
+    );
+  }
+  if (scope === "chart") {
+    return (
+      input.chartKey.length > 0 &&
+      typeof settings[MCP_TRUSTED_CHART_KEY] === "string" &&
+      settings[MCP_TRUSTED_CHART_KEY] === input.chartKey
+    );
+  }
+  return false;
+}
+
+/** Record the session or chart grant selected with an accepted proposal. */
+export function grantMcpProposalAcceptance(
+  scope: McpProposalAcceptScope,
+  input: { readonly sessionId: string; readonly chartKey: string },
+): void {
+  if (scope === "session" && input.sessionId !== "unassigned") {
+    values.byId.set(MCP_TRUSTED_SESSION_KEY, input.sessionId);
+  } else if (scope === "chart" && input.chartKey.length > 0) {
+    values.byId.set(MCP_TRUSTED_CHART_KEY, input.chartKey);
+  }
 }

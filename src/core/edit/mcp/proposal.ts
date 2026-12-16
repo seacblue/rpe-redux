@@ -12,6 +12,8 @@ import type { TransactionDiffSummary } from "../transaction/contract.ts";
 export interface ActiveMcpProposal {
   readonly id: string;
   readonly label: string;
+  /** Document identity used by chart-scoped automatic acceptance. */
+  readonly chartKey: string;
   readonly createdAt: number;
   readonly status: "previewed" | "unchanged";
   readonly affectedCount: number;

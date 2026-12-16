@@ -18,6 +18,7 @@ interface ReduxBrowserDevRuntime {
   readonly preferenceHeader: string;
   readonly mcpToken?: string | null;
   readonly mcpBridgePath?: string | null;
+  readonly mcpClientToken?: string | null;
 }
 
 /** Browser-development settings; undefined when the page was not served by `scripts/dev.mjs`. */

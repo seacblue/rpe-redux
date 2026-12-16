@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -17,7 +18,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -138,37 +138,8 @@ type MCPTool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
-	// Group names an optional toolset. Tools with an empty group are always listed.
-	Group   string         `json:"-"`
-	Handler MCPToolHandler `json:"-"`
+	Handler     MCPToolHandler `json:"-"`
 }
-
-// mcpToolGroupDefinition describes one optional toolset exposed through redux_tools.
-type mcpToolGroupDefinition struct {
-	name        string
-	description string
-}
-
-// mcpToolGroupDefinitions is the fixed vocabulary of optional MCP tool groups.
-var mcpToolGroupDefinitions = []mcpToolGroupDefinition{
-	{name: "preview", description: "Preview and media: render frames, sample frame data, and queue media jobs."},
-	{name: "inspect", description: "Run the editor's built-in chart issue scan."},
-	{name: "extensions", description: "List enabled Extension scripts and preview one without writing the chart."},
-}
-
-// mcpToolGroupDefinitionByName resolves one optional group name.
-func mcpToolGroupDefinitionByName(name string) (mcpToolGroupDefinition, bool) {
-	for _, definition := range mcpToolGroupDefinitions {
-		if definition.name == name {
-			return definition, true
-		}
-	}
-	return mcpToolGroupDefinition{}, false
-}
-
-// mcpSessionContextKey carries the active MCP session to tool handlers that
-// change that session's optional tool groups.
-type mcpSessionContextKey struct{}
 
 type mcpInflightEntry struct {
 	seq       uint64
@@ -182,8 +153,6 @@ type mcpSession struct {
 	createdAt time.Time
 	lastSeen  time.Time
 	inflight  map[uint64]*mcpInflightEntry
-	// toolsets holds optional tool groups enabled for this session.
-	toolsets map[string]bool
 	// subscribers receive server-initiated JSON-RPC notifications over HTTP SSE.
 	subscribers map[uint64]chan []byte
 }
@@ -229,39 +198,21 @@ func (s *Server) RegisterMCPTool(tool MCPTool) {
 	s.mcpMu.Unlock()
 }
 
-// mcpToolsForSession returns the visible tools for one session in stable registration order.
-func (s *Server) mcpToolsForSession(sessionID string) []MCPTool {
+// mcpToolsForSession returns every registered tool in stable registration order.
+func (s *Server) mcpToolsForSession(_ string) []MCPTool {
 	s.mcpMu.Lock()
 	defer s.mcpMu.Unlock()
-	var enabledToolsets map[string]bool
-	if session := s.mcpSessions[sessionID]; session != nil {
-		enabledToolsets = session.toolsets
-	}
 	tools := make([]MCPTool, 0, len(s.mcpToolOrder))
 	for _, name := range s.mcpToolOrder {
-		tool := s.mcpTools[name]
-		if tool.Group != "" && (enabledToolsets == nil || !enabledToolsets[tool.Group]) {
-			continue
-		}
-		tools = append(tools, tool)
+		tools = append(tools, s.mcpTools[name])
 	}
 	return tools
 }
 
 func (s *Server) registerDefaultMCPTools() {
 	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_status",
-		Description: "Return the local RPE Redux service status, ports, MCP URL, and connected editor instances with the active instance ID.",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{},
-			"additionalProperties": false,
-		},
-		Handler: s.mcpToolStatus,
-	})
-	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_guide",
-		Description: "Read the MCP guide on demand: full markdown, section index ('index'/'toc'), or one ## section by slug. Request only the sections you need.",
+		Description: "Read the MCP guide on demand: full markdown, section index ('index'/'toc'), or one ##/### section by slug. Start with the index and read 'How to work' plus the Playbook matching the task (find an edit window, design a performance, change speed without overlap, verify, permissions/recovery).",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -279,358 +230,70 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler: s.mcpToolGuide,
 	})
 	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_tools",
-		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, and extensions stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result and notifies supported transports.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"action": map[string]any{
-				"type":        "string",
-				"enum":        []string{"list", "enable", "disable"},
-				"description": "list returns optional groups and enabled state; enable/disable changes one group for this session.",
-			},
-			"group": map[string]any{
-				"type":        "string",
-				"description": "Group for enable/disable: preview, inspect, or extensions.",
-			},
-		}, "action"),
-		Handler: s.mcpToolTools,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_document_state",
-		Description: "Read the active document's identity, lifecycle, dirty state, format, and revisions {chartFingerprint, diskSnapshot, generation}. Call before validate/apply and after a conflict.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}),
-		Handler: s.mcpToolDocumentState,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_editor_context",
-		Description: "Read the user's current editor context without changing it: selection (active line, focus, selected note/event IDs), playback (beat, chartSeconds, playing, rate, active line), viewport (visible startBeat/endBeat), and recent edits (undo/redo entries with labels, affected counts and optional beatRange, plus lastEditBeatRange). Read-only; no seek, select, undo, or edit operations.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}),
-		Handler: s.mcpToolEditorContext,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_summary",
-		Description: "Read a compact overview of the chart: metadata, content range, line groups, lightweight line summaries (IDs, counts, startBeat/endBeat, startSeconds/endSeconds, flags), resource references, and revisions.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}),
-		Handler: s.mcpToolChartSummary,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_read",
-		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Notes/events accept lineId/lineIndex or lineIds/lineIndices, fromBeat/toBeat or fromSeconds/toSeconds, eventType, layer, and noteType filters. Filtered notes/events are sorted by authored beat. Pass chartFingerprint to pin the revision; page with cursor/nextCursor.",
-		InputSchema: mcpChartReadInputSchema(),
-		Handler:     s.mcpToolChartRead,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_validate",
-		Description: "Dry-run a chart transaction without committing it. Request schema: redux://schema/transaction. Returns status, affectedObjectIds, and issues.",
-		InputSchema: mcpChartValidateInputSchema(),
-		Handler:     s.mcpToolChartValidate,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_apply",
-		Description: "Commit one atomic chart transaction to the active document. Request schema: redux://schema/transaction. Requires expectedChartFingerprint from redux_document_state; stale writes are rejected. Does not save the file.",
-		InputSchema: mcpChartApplyInputSchema(),
-		Handler:     s.mcpToolChartApply,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_undo_ai",
-		Description: "Undo AI/MCP-authored edits without touching human edits. Pass requestId for one AI transaction, clientId for the newest edit from that client/session, entryId for a history entry, or omit all to undo the newest AI edit. Returns changed, status, entryId, and current revisions.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"entryId":    map[string]any{"type": "integer", "minimum": 1, "description": "Specific undoable AI history entry id."},
-			"requestId":  map[string]any{"type": "string", "description": "Undo the newest AI transaction with this requestId."},
-			"clientId":   map[string]any{"type": "string", "description": "Undo the newest AI transaction from this client/session."},
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}),
-		Handler: s.mcpToolUndoAi,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_chart_propose",
-		Description: "Create a reviewable chart transaction proposal without changing the chart. Validates the request, retains a preview plan with a structured diff, and shows an Accept/Reject bar in the editor. Request schema: redux://schema/transaction. Requires expectedChartFingerprint from redux_document_state. Settle it with redux_proposal_accept or redux_proposal_reject.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"request": map[string]any{
-				"type":                 "object",
-				"additionalProperties": true,
-				"description":          "One atomic chart transaction; read redux://schema/transaction for the full request schema.",
-			},
-			"expectedChartFingerprint": map[string]any{
-				"type":        "string",
-				"description": "Base revisions.chartFingerprint from redux_document_state; a stale base is rejected as conflict.",
-			},
-			"label": map[string]any{
-				"type":        "string",
-				"description": "Short human-readable title shown in the editor review bar.",
-			},
-			"origin": map[string]any{
-				"type":                 "object",
-				"additionalProperties": false,
-				"description":          "Optional audit origin { clientId, requestId } attached to the history entry when accepted.",
-				"properties": map[string]any{
-					"clientId":  map[string]any{"type": "string"},
-					"requestId": map[string]any{"type": "string"},
-				},
-			},
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}, "request", "expectedChartFingerprint"),
-		Handler: s.mcpToolChartPropose,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_proposal_accept",
-		Description: "Apply the pending chart proposal after the user accepted it. Pass the proposalId returned by redux_chart_propose; an optional expectedChartFingerprint rechecks the proposal base. Pass sections to accept only chosen top-level transaction sections (partial acceptance); omit to accept all. Commits atomically through the normal MCP history origin and does not save the file.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"proposalId": map[string]any{"type": "string", "description": "Proposal/preview id returned by redux_chart_propose."},
-			"expectedChartFingerprint": map[string]any{
-				"type":        "string",
-				"description": "Optional base fingerprint recheck; defaults to the fingerprint captured when the proposal was created.",
-			},
-			"sections": map[string]any{
-				"type":        "array",
-				"description": "Optional subset of top-level transaction sections to accept, such as metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, curveNotes, or workspaceShaders. Omit to accept the whole proposal.",
-				"items":       map[string]any{"type": "string"},
-			},
-			"origin": map[string]any{
-				"type":        "object",
-				"description": "Optional audit origin { clientId, requestId }; defaults to the proposal origin.",
-			},
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}, "proposalId"),
-		Handler: s.mcpToolProposalAccept,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_proposal_reject",
-		Description: "Discard the pending chart proposal without changing the chart. Pass the proposalId returned by redux_chart_propose.",
-		InputSchema: mcpSchemaObject(map[string]any{
-			"proposalId": map[string]any{"type": "string", "description": "Proposal/preview id returned by redux_chart_propose."},
-			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
-		}, "proposalId"),
-		Handler: s.mcpToolProposalReject,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "preview_frame",
-		Description: "Render one chart preview frame at a given time or beat and return the encoded image and frame metadata.",
+		Name:        "redux_read",
+		Description: "Read-only gateway. Optional view (default context): context returns {document, editor, review} for orientation, including acceptance scope and pending proposals (documentError only when no document is usable); summary returns a compact chart overview; page reads paged metadata/timing/lines/notes/events with filters (item.note/event envelopes); inspect runs the fixed structural chart issue scan (overlap, invalid-range, negative-beat, missing-resource; no density ranking); frame returns evaluated frame data with visible/alpha line state and defaults visibleOnly:true (pass false to inspect hidden candidates). Prefer a local read-only script or host PTC using only the read-only tools for repeated pages or aggregation. Every view accepts optional instanceId; flat arguments and Playbooks are in redux_guide.",
 		InputSchema: map[string]any{
-			"type": "object",
+			"type":        "object",
+			"description": "All views are read-only. Flat arguments are documented by redux_guide: page uses collection/limit/cursor/chartFingerprint and line/time/type filters and returns items[].note / items[].event envelopes; inspect takes no tuning options and runs fixed structural checks (no density ranking); frame uses seconds/beat/ranges/fps/include/visibleOnly/lineIds/lineIndices; visibleOnly defaults to true, so pass false to inspect hidden lines.",
 			"properties": map[string]any{
-				"seconds": map[string]any{
-					"type":        "number",
-					"description": "Timestamp in seconds.",
-				},
-				"beat": map[string]any{
-					"anyOf": []map[string]any{
-						{"type": "number"},
-						{
-							"type":     "array",
-							"items":    map[string]any{"type": "number"},
-							"minItems": 3,
-							"maxItems": 3,
-						},
-					},
-					"description": "Beat triple [measure, numerator, denominator] or numeric beat.",
-				},
-				"width": map[string]any{
-					"type":        "integer",
-					"description": "Frame width in pixels.",
-				},
-				"height": map[string]any{
-					"type":        "integer",
-					"description": "Frame height in pixels.",
-				},
-				"format": map[string]any{
+				"view": map[string]any{
 					"type":        "string",
-					"enum":        []string{"png", "jpeg", "webp"},
-					"description": "Image format (defaults to 'png').",
-				},
-				"quality": map[string]any{
-					"type":        "number",
-					"description": "Encoding quality between 0 and 1 for jpeg/webp.",
+					"enum":        []string{"context", "summary", "page", "inspect", "frame"},
+					"description": "Optional read view; default context (service/document/editor/review).",
 				},
 				"instanceId": map[string]any{
 					"type":        "string",
 					"description": "Optional target editor instance ID.",
 				},
 			},
+			"additionalProperties": true,
 		},
-		Group:   "preview",
-		Handler: s.mcpToolPreviewFrame,
-	})
-	beatOrTripleSchema := func(description string) map[string]any {
-		return map[string]any{
-			"anyOf": []map[string]any{
-				{"type": "number"},
-				{
-					"type":     "array",
-					"items":    map[string]any{"type": "number"},
-					"minItems": 3,
-					"maxItems": 3,
-				},
-			},
-			"description": description,
-		}
-	}
-	s.RegisterMCPTool(MCPTool{
-		Name:        "preview_frame_data",
-		Description: "Sample structured chart frame data (lines, notes, events, timing) at a single time/beat or across a range and return JSON.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"seconds": map[string]any{
-					"type":        "number",
-					"description": "Single-frame timestamp in seconds.",
-				},
-				"beat": beatOrTripleSchema("Single-frame beat triple [measure, numerator, denominator] or numeric beat."),
-				"fromSeconds": map[string]any{
-					"type":        "number",
-					"description": "Range start timestamp in seconds.",
-				},
-				"toSeconds": map[string]any{
-					"type":        "number",
-					"description": "Range end timestamp in seconds.",
-				},
-				"fromBeat": beatOrTripleSchema("Range start beat triple [measure, numerator, denominator] or numeric beat."),
-				"toBeat":   beatOrTripleSchema("Range end beat triple [measure, numerator, denominator] or numeric beat."),
-				"fps": map[string]any{
-					"type":        "number",
-					"description": "Sampling rate in frames per second for range queries.",
-				},
-				"stepSeconds": map[string]any{
-					"type":        "number",
-					"description": "Fixed sampling step in seconds for range queries.",
-				},
-				"stepBeats": beatOrTripleSchema("Fixed sampling step in beats as a beat triple [measure, numerator, denominator] or positive number."),
-				"maxFrames": map[string]any{
-					"type":        "integer",
-					"description": "Maximum number of frames to sample.",
-				},
-				"visibleOnly": map[string]any{
-					"type":        "boolean",
-					"description": "When true, include only visible judge lines and notes.",
-				},
-				"lineIndices": map[string]any{
-					"type":        "array",
-					"items":       map[string]any{"type": "integer"},
-					"description": "Optional zero-based judge line indices to include.",
-				},
-				"lineIds": map[string]any{
-					"type":        "array",
-					"items":       map[string]any{"type": "string"},
-					"description": "Optional judge line identifiers to include.",
-				},
-				"include": map[string]any{
-					"type": "array",
-					"items": map[string]any{
-						"type": "string",
-						"enum": []string{"lines", "notes", "events", "timing"},
-					},
-					"description": "Optional data sections to include: lines, notes, events, timing.",
-				},
-				"previewId": map[string]any{
-					"type":        "string",
-					"description": "Optional script preview session ID to sample instead of the committed chart.",
-				},
-				"instanceId": map[string]any{
-					"type":        "string",
-					"description": "Optional target editor instance ID.",
-				},
-			},
-		},
-		Group:   "preview",
-		Handler: s.mcpToolPreviewFrameData,
+		Handler: s.mcpToolRead,
 	})
 	s.RegisterMCPTool(MCPTool{
-		Name:        "media",
-		Description: "One asynchronous media pipeline for frames, structured frame data, video clips, and audio files. action=render queues a job; action=job/cancel/artifact addresses it by id. Frames/data use the preview runtime; clips/audio use the desktop recorder.",
+		Name:        "redux_edit",
+		Description: "Edit gateway. Required action: apply (automatically validates before committing; if the saved access mode is read-only, queues a reviewable proposal instead and returns fallback:'proposal'), undo (with no selector, rejects a pending proposal when one exists, otherwise undoes the newest applied AI edit), accept, or reject (handle a pending proposal). Read the matching Playbook in redux_guide first; assemble one transaction and call apply once, never in a PTC loop. Never saves the file; full transaction schema is at redux://schema/transaction.",
 		InputSchema: map[string]any{
-			"type":     "object",
-			"required": []string{"action"},
+			"type":        "object",
+			"description": "Flat action arguments are documented by redux_guide. apply uses request (label goes in request.label) and expectedChartFingerprint plus optional origin; undo uses entryId, requestId, or clientId (omit all for the newest AI edit or a pending proposal); accept uses proposalId plus optional expectedChartFingerprint/sections/origin; reject uses proposalId. All actions accept instanceId.",
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
-					"enum":        []string{"render", "job", "cancel", "artifact"},
-					"description": "render queues a job; job/cancel/artifact address an existing job or artifact.",
-				},
-				"kind": map[string]any{
-					"type":        "string",
-					"enum":        []string{"frame", "data", "clip", "audio"},
-					"description": "Render kind for action=render: one frame image, structured frame data, a video clip, or an audio file.",
+					"enum":        []string{"apply", "undo", "accept", "reject"},
+					"description": "Edit action: apply, undo, accept, or reject.",
 				},
 				"request": map[string]any{
 					"type":        "object",
-					"description": "The preview.frame or preview.frameData request for action=render.",
+					"description": "Atomic chart transaction for apply; read redux://schema/transaction.",
 				},
-				"jobId": map[string]any{
+				"expectedChartFingerprint": map[string]any{
 					"type":        "string",
-					"description": "Job id returned by action=render.",
+					"description": "Base revisions.chartFingerprint for apply/accept; a stale base is rejected as conflict.",
 				},
-				"artifactId": map[string]any{
-					"type":        "string",
-					"description": "Artifact id reported by a completed job.",
-				},
-				"instanceId": map[string]any{
-					"type":        "string",
-					"description": "Optional target editor instance ID.",
-				},
-			},
-		},
-		Group:   "preview",
-		Handler: s.mcpToolMedia,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "chart_inspect",
-		Description: "Run the editor's built-in chart issue scan: overlaps, invalid ranges, negative beats, density, and missing resources. Returns located issues with line/object ids and beat ranges.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"checks": map[string]any{
+				"origin": map[string]any{
 					"type":        "object",
-					"description": "Optional per-kind switches: missing-resource, overlap, invalid-range, negative-beat, density.",
+					"description": "Optional audit origin { clientId, requestId } for apply/accept.",
 				},
-				"density": map[string]any{
-					"type":        "object",
-					"description": "Optional density model overrides such as caution, radius, bucketSeconds, holdWeight, includeFake, maxLookbackSeconds, maxIssues.",
-				},
-				"instanceId": map[string]any{
+				"entryId":   map[string]any{"type": "integer", "description": "Undo one specific undoable AI history entry."},
+				"requestId": map[string]any{"type": "string", "description": "Undo the newest AI transaction with this requestId."},
+				"clientId":  map[string]any{"type": "string", "description": "Undo the newest AI transaction from this client/session."},
+				"proposalId": map[string]any{
 					"type":        "string",
-					"description": "Optional target editor instance ID.",
+					"description": "Proposal id returned by apply fallback/propose for accept or reject.",
 				},
+				"sections": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "Optional subset of top-level transaction sections to accept partially.",
+				},
+				"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 			},
+			"required":             []string{"action"},
+			"additionalProperties": true,
 		},
-		Group:   "inspect",
-		Handler: s.mcpToolChartInspect,
-	})
-	s.RegisterMCPTool(MCPTool{
-		Name:        "extension_scripts",
-		Description: "List enabled Extension declarative scripts or preview one as a reusable operation. Preview is detached and never writes the chart.",
-		InputSchema: map[string]any{
-			"type":     "object",
-			"required": []string{"action"},
-			"properties": map[string]any{
-				"action": map[string]any{
-					"type":        "string",
-					"enum":        []string{"list", "preview"},
-					"description": "list returns enabled Extension scripts; preview runs one detached with optional values.",
-				},
-				"key": map[string]any{
-					"type":        "string",
-					"description": "Owner-qualified script key from action=list, such as owner:scriptId.",
-				},
-				"values": map[string]any{
-					"type":        "object",
-					"description": "Optional parameter values for action=preview.",
-				},
-				"instanceId": map[string]any{
-					"type":        "string",
-					"description": "Optional target editor instance ID.",
-				},
-			},
-		},
-		Group:   "extensions",
-		Handler: s.mcpToolExtensionScripts,
+		Handler: s.mcpToolEdit,
 	})
 }
-
 func (s *Server) mcpToolDocumentState(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
 	instanceID, err := resolveRequestInstanceID(nil, cloneMap(args))
 	if err != nil {
@@ -1204,7 +867,6 @@ func (s *Server) ensureMCPSessionLocked(sessionID string, now time.Time) (*mcpSe
 		createdAt:   now,
 		lastSeen:    now,
 		inflight:    make(map[uint64]*mcpInflightEntry),
-		toolsets:    make(map[string]bool),
 		subscribers: make(map[uint64]chan []byte),
 	}
 	s.mcpSessions[sessionID] = session
@@ -1333,8 +995,34 @@ func (s *Server) cancelAllMCPInflight() {
 	}
 }
 
+// mcpClientTokenValid verifies the persistent external-client token from an
+// Authorization: Bearer header using a constant-time comparison. Query
+// parameters are never accepted as credentials.
+func (s *Server) mcpClientTokenValid(r *http.Request) bool {
+	expected := strings.TrimSpace(s.clientToken)
+	if expected == "" {
+		return false
+	}
+	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+	const bearer = "Bearer "
+	if len(authorization) <= len(bearer) || !strings.EqualFold(authorization[:len(bearer)], bearer) {
+		return false
+	}
+	supplied := strings.TrimSpace(authorization[len(bearer):])
+	if supplied == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(supplied), []byte(expected)) == 1
+}
+
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopback bool) {
 	if !s.checkCellAccess(w, r, listenerLoopback) {
+		return
+	}
+	if !s.mcpClientTokenValid(r) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="rpe-redux-mcp"`)
+		writeCellHTTPError(w, http.StatusUnauthorized, "unauthorized",
+			"MCP requests require a valid client token in the Authorization: Bearer header", nil, nil)
 		return
 	}
 	switch r.Method {
@@ -1417,7 +1105,12 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		}
 		responses := make([]jsonRPCResponse, 0, len(batch))
 		for _, entry := range batch {
+			started := time.Now()
+			callID, tracked := s.beginMCPCall(started, entry)
 			resp, newSession := s.dispatchMCPMessage(r.Context(), sessionID, entry)
+			if tracked {
+				s.finishMCPCall(callID, resp)
+			}
 			if newSession != "" {
 				sessionID = newSession
 			}
@@ -1436,7 +1129,12 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, listenerLoopb
 		return
 	}
 
+	started := time.Now()
+	callID, tracked := s.beginMCPCall(started, trimmed)
 	resp, newSession := s.dispatchMCPMessage(r.Context(), sessionID, trimmed)
+	if tracked {
+		s.finishMCPCall(callID, resp)
+	}
 	if newSession != "" {
 		sessionID = newSession
 	}
@@ -1596,30 +1294,6 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 			Result: map[string]any{
 				"resources": []map[string]any{
 					{
-						"uri":         "redux://status",
-						"name":        "status",
-						"description": "Current sidecar endpoints and connected editor instances.",
-						"mimeType":    "application/json",
-					},
-					{
-						"uri":         "redux://instances",
-						"name":        "instances",
-						"description": "List of connected editor windows and the active instance.",
-						"mimeType":    "application/json",
-					},
-					{
-						"uri":         "redux://guide",
-						"name":        "guide",
-						"description": "Full MCP runtime and API guide from the connected editor.",
-						"mimeType":    "text/markdown",
-					},
-					{
-						"uri":         "redux://guide/index",
-						"name":        "guide-index",
-						"description": "Table of contents of MCP guide sections.",
-						"mimeType":    "application/json",
-					},
-					{
 						"uri":         "redux://schema/chart",
 						"name":        "chart-schema",
 						"description": "Machine-readable RPE chart schema, examples, and authoring notes.",
@@ -1643,14 +1317,7 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"resourceTemplates": []map[string]any{
-					{
-						"uriTemplate": "redux://guide/{section}",
-						"name":        "guide-section",
-						"description": "Read a single ## section of the MCP guide by slug.",
-						"mimeType":    "text/markdown",
-					},
-				},
+				"resourceTemplates": []map[string]any{},
 			},
 		}, ""
 
@@ -1685,7 +1352,6 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 		cleanup := s.trackMCPInflight(sessionID, req.ID, cancel)
 		defer cleanup()
 		defer cancel()
-		reqCtx = context.WithValue(reqCtx, mcpSessionContextKey{}, sessionID)
 
 		result, rpcErr := s.handleMCPToolCall(reqCtx, req.Params)
 		if isNotification {
@@ -1720,80 +1386,6 @@ func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMe
 	}
 	uri := strings.TrimSpace(params.URI)
 	switch {
-	case uri == "redux://status":
-		encoded, _ := json.Marshal(s.statusPayload())
-		return map[string]any{
-			"contents": []map[string]any{{
-				"uri":      uri,
-				"mimeType": "application/json",
-				"text":     string(encoded),
-			}},
-		}, nil
-
-	case uri == "redux://instances":
-		encoded, _ := json.Marshal(s.instancesPayload())
-		return map[string]any{
-			"contents": []map[string]any{{
-				"uri":      uri,
-				"mimeType": "application/json",
-				"text":     string(encoded),
-			}},
-		}, nil
-
-	case uri == "redux://guide":
-		text, err := s.fetchGuide(ctx, "")
-		if err != nil {
-			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
-		}
-		return map[string]any{
-			"contents": []map[string]any{{
-				"uri":      uri,
-				"mimeType": "text/markdown",
-				"text":     text,
-			}},
-		}, nil
-
-	case uri == "redux://guide/index" || uri == "redux://guide/toc":
-		text, err := s.fetchGuide(ctx, "")
-		if err != nil {
-			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
-		}
-		sections := ParseGuideSections(text)
-		encoded, _ := json.Marshal(map[string]any{"sections": sections})
-		return map[string]any{
-			"contents": []map[string]any{{
-				"uri":      uri,
-				"mimeType": "application/json",
-				"text":     string(encoded),
-			}},
-		}, nil
-
-	case strings.HasPrefix(uri, "redux://guide/"):
-		rawSection := strings.TrimPrefix(uri, "redux://guide/")
-		if unescaped, err := url.PathUnescape(rawSection); err == nil {
-			rawSection = unescaped
-		}
-		text, err := s.fetchGuide(ctx, "")
-		if err != nil {
-			return nil, &jsonRPCError{Code: jsonRPCServerError, Message: err.Error()}
-		}
-		sections := ParseGuideSections(text)
-		section, found := findGuideSection(sections, rawSection)
-		if !found {
-			return nil, &jsonRPCError{
-				Code:    jsonRPCResourceNotFound,
-				Message: fmt.Sprintf("Guide section %q not found", rawSection),
-				Data:    map[string]any{"sections": sections},
-			}
-		}
-		return map[string]any{
-			"contents": []map[string]any{{
-				"uri":      uri,
-				"mimeType": "text/markdown",
-				"text":     section.Content,
-			}},
-		}, nil
-
 	case strings.HasPrefix(uri, "redux://schema/"):
 		kind := strings.TrimPrefix(uri, "redux://schema/")
 		if kind != "chart" && kind != "transaction" {
@@ -1853,14 +1445,6 @@ func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessag
 			Message: fmt.Sprintf("Unknown tool %q", params.Name),
 		}
 	}
-	sessionID, _ := ctx.Value(mcpSessionContextKey{}).(string)
-	if tool.Group != "" && !s.mcpToolGroupEnabled(sessionID, tool.Group) {
-		return mcpToolErrorResult(
-			"disabled",
-			fmt.Sprintf("Optional MCP tool group %q is not enabled for this session; call redux_tools action=enable group=%s first", tool.Group, tool.Group),
-			map[string]any{"group": tool.Group, "tool": tool.Name},
-		), nil
-	}
 	result, err := tool.Handler(ctx, params.Arguments)
 	if err != nil {
 		var rpcErr *jsonRPCError
@@ -1873,57 +1457,6 @@ func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessag
 		result = &MCPToolResult{Content: []MCPContent{}}
 	}
 	return result, nil
-}
-
-// mcpToolGroupEnabled reports whether the session has enabled an optional group.
-func (s *Server) mcpToolGroupEnabled(sessionID, group string) bool {
-	if group == "" {
-		return true
-	}
-	s.mcpMu.Lock()
-	defer s.mcpMu.Unlock()
-	session := s.mcpSessions[sessionID]
-	return session != nil && session.toolsets[group]
-}
-
-// setMCPToolGroup enables or disables one optional group on a session.
-func (s *Server) setMCPToolGroup(sessionID, group string, enabled bool) bool {
-	if sessionID == "" {
-		return false
-	}
-	session := s.ensureMCPSession(sessionID)
-	if session == nil {
-		return false
-	}
-	s.mcpMu.Lock()
-	changed := session.toolsets[group] != enabled
-	if changed {
-		if enabled {
-			session.toolsets[group] = true
-		} else {
-			delete(session.toolsets, group)
-		}
-		s.notifyMCPToolsChangedLocked(session)
-	}
-	s.mcpMu.Unlock()
-	return true
-}
-
-// mcpToolsListChangedMessage is the server-initiated notification sent after a
-// session's optional tool group changes.
-var mcpToolsListChangedMessage = []byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
-
-// notifyMCPToolsChangedLocked queues a tools/list_changed notification for
-// every live subscriber of the session. The caller holds mcpMu.
-func (s *Server) notifyMCPToolsChangedLocked(session *mcpSession) {
-	for _, subscriber := range session.subscribers {
-		select {
-		case subscriber <- append([]byte(nil), mcpToolsListChangedMessage...):
-		default:
-			// A slow stream may miss a coalesced change; the next explicit
-			// tools/list call still returns the current group state.
-		}
-	}
 }
 
 // subscribeMCPNotifications registers one HTTP SSE stream for a session.
@@ -1955,76 +1488,12 @@ func (s *Server) subscribeMCPNotifications(sessionID string) (chan []byte, func(
 	}
 }
 
-// mcpToolGroupSnapshot returns the optional groups, their tools, and their state.
-func (s *Server) mcpToolGroupSnapshot(sessionID string) []map[string]any {
-	s.mcpMu.Lock()
-	defer s.mcpMu.Unlock()
-	var enabled map[string]bool
-	if session := s.mcpSessions[sessionID]; session != nil {
-		enabled = session.toolsets
-	}
-	groups := make([]map[string]any, 0, len(mcpToolGroupDefinitions))
-	for _, definition := range mcpToolGroupDefinitions {
-		tools := make([]string, 0)
-		for _, name := range s.mcpToolOrder {
-			if s.mcpTools[name].Group == definition.name {
-				tools = append(tools, name)
-			}
-		}
-		groups = append(groups, map[string]any{
-			"name":        definition.name,
-			"description": definition.description,
-			"tools":       tools,
-			"enabled":     enabled != nil && enabled[definition.name],
-		})
-	}
-	return groups
-}
-
-// mcpToolGroupNames lists the valid optional group names for error details.
-func mcpToolGroupNames() []string {
-	names := make([]string, 0, len(mcpToolGroupDefinitions))
-	for _, definition := range mcpToolGroupDefinitions {
-		names = append(names, definition.name)
-	}
-	return names
-}
-
-// mcpToolTools lists the optional groups and changes one group's session state.
-func (s *Server) mcpToolTools(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
-	action, _ := args["action"].(string)
-	sessionID, _ := ctx.Value(mcpSessionContextKey{}).(string)
-	switch action {
-	case "list":
-		return mcpJSONToolResult(map[string]any{
-			"groups": s.mcpToolGroupSnapshot(sessionID),
-			"hint":   "Enable a group with redux_tools action=enable group=<name>; tools/list then includes its tools.",
-		}, false), nil
-	case "enable", "disable":
-		group, _ := args["group"].(string)
-		if _, ok := mcpToolGroupDefinitionByName(group); !ok {
-			return mcpToolErrorResult("invalid_request", fmt.Sprintf("Unknown tool group %q", group), map[string]any{"groups": mcpToolGroupNames()}), nil
-		}
-		if !s.setMCPToolGroup(sessionID, group, action == "enable") {
-			return mcpToolErrorResult("unavailable", "An initialized MCP session is required to change optional tool groups", nil), nil
-		}
-		return mcpJSONToolResult(map[string]any{
-			"ok":      true,
-			"group":   group,
-			"enabled": action == "enable",
-			"groups":  s.mcpToolGroupSnapshot(sessionID),
-			"hint":    "Refresh tools/list to see the changed group.",
-		}, false), nil
-	default:
-		return mcpToolErrorResult("invalid_request", "action must be list, enable, or disable", nil), nil
-	}
-}
-
 // MCPStdioConfig configures the stdio-to-HTTP MCP bridge process mode.
 type MCPStdioConfig struct {
 	MCPURL           string
 	EndpointsFile    string
 	DataDir          string
+	ClientToken      string
 	DefaultURL       string
 	HTTPClient       *http.Client
 	MaxResponseBytes int64
@@ -2059,6 +1528,39 @@ func resolveMCPTargetURL(cfg MCPStdioConfig) string {
 		return fallback
 	}
 	return DefaultMCPURL
+}
+
+// resolveMCPClientToken returns the bearer token stdio requests send to the
+// local /mcp endpoint: explicit config, REDUX_MCP_CLIENT_TOKEN, then the
+// sidecar's mcp-endpoint.json beside the database.
+func resolveMCPClientToken(cfg MCPStdioConfig) string {
+	if explicit := strings.TrimSpace(cfg.ClientToken); explicit != "" {
+		return explicit
+	}
+	if envToken := strings.TrimSpace(os.Getenv("REDUX_MCP_CLIENT_TOKEN")); envToken != "" {
+		return envToken
+	}
+	var directories []string
+	if dataDir := strings.TrimSpace(cfg.DataDir); dataDir != "" {
+		directories = append(directories, dataDir)
+	}
+	if endpointsFile := strings.TrimSpace(cfg.EndpointsFile); endpointsFile != "" {
+		directories = append(directories, filepath.Dir(endpointsFile))
+	}
+	for _, directory := range directories {
+		raw, err := os.ReadFile(filepath.Join(directory, endpointName))
+		if err != nil {
+			continue
+		}
+		var endpoint endpointFile
+		if json.Unmarshal(raw, &endpoint) != nil {
+			continue
+		}
+		if token := strings.TrimSpace(endpoint.ClientToken); token != "" {
+			return token
+		}
+	}
+	return ""
 }
 
 // RunMCPStdio bridges newline-delimited JSON-RPC 2.0 frames on stdin/stdout to
@@ -2138,6 +1640,9 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 			}
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
+			if token := resolveMCPClientToken(cfg); token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
 			if sess != "" {
 				req.Header.Set(mcpSessionHeader, sess)
 			}
@@ -2195,16 +1700,19 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 		if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent || len(bytes.TrimSpace(body)) == 0 {
 			return
 		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			emitStdioError(
+				line,
+				"MCP client authentication failed; copy the current MCP config from RPE Redux Settings → General → AI-assisted development",
+				writeLine,
+			)
+			return
+		}
 		if resp.StatusCode >= 400 && !looksLikeJSONRPC(body) {
 			emitStdioUnreachableError(line, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), writeLine)
 			return
 		}
 		writeLine(body)
-		if isMCPToolsGroupMutation(line) && mcpResponseSucceeded(body) {
-			// MCP stdio clients receive server notifications as independent
-			// JSON-RPC lines. Emit the same change signal HTTP SSE delivers.
-			writeLine(mcpToolsListChangedMessage)
-		}
 	}
 
 	type stdioReadItem struct {
@@ -2331,39 +1839,6 @@ func isDialOrConnectError(err error) bool {
 	return errors.As(err, &dnsErr)
 }
 
-// isMCPToolsGroupMutation recognizes a tools/call that may change the session's
-// optional tool groups, so the stdio bridge can emit a list_changed notification.
-func isMCPToolsGroupMutation(line []byte) bool {
-	var req struct {
-		Method string `json:"method"`
-		Params struct {
-			Name      string         `json:"name"`
-			Arguments map[string]any `json:"arguments"`
-		} `json:"params"`
-	}
-	if err := json.Unmarshal(line, &req); err != nil || req.Method != "tools/call" || strings.TrimSpace(req.Params.Name) != "redux_tools" {
-		return false
-	}
-	action, _ := req.Params.Arguments["action"].(string)
-	group, _ := req.Params.Arguments["group"].(string)
-	return (action == "enable" || action == "disable") && strings.TrimSpace(group) != ""
-}
-
-// mcpResponseSucceeded reports whether one tools/call response completed without
-// a JSON-RPC error or an isError tool result.
-func mcpResponseSucceeded(body []byte) bool {
-	var response struct {
-		Result struct {
-			IsError bool `json:"isError"`
-		} `json:"result"`
-		Error json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(body, &response); err != nil {
-		return false
-	}
-	return len(bytes.TrimSpace(response.Error)) == 0 && !response.Result.IsError
-}
-
 func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 	var req struct {
 		Method string          `json:"method"`
@@ -2382,18 +1857,8 @@ func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 		return true
 	}
 	switch strings.TrimSpace(params.Name) {
-	case "redux_status",
-		"redux_guide",
-		"redux_tools",
-		"redux_document_state",
-		"redux_editor_context",
-		"redux_chart_summary",
-		"redux_chart_read",
-		"redux_chart_validate",
-		"preview_frame",
-		"preview_frame_data",
-		"chart_inspect",
-		"extension_scripts":
+	case "redux_guide",
+		"redux_read":
 		return false
 	default:
 		return true

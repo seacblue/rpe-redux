@@ -15,7 +15,11 @@ import {
   type JudgeLineNote,
   type MutableEventLayer,
 } from "../../global/chart/chart.ts";
-import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
+import {
+  EVENT_TRACKS,
+  EXTENDED_TYPES,
+  MAX_BASE_EVENT_LAYERS,
+} from "../../global/chart/chartVocabulary.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import type { TransactionIssue, TransactionWorkspaceShaderOperations } from "./contract.ts";
 import type { NoteChangeKind } from "../../global/chart/runtime/noteChangeHints.ts";
@@ -236,7 +240,14 @@ export function resolveEventLayerIndex(
   state: MutableTransactionState,
 ): number | null {
   if (!isEventTrack(eventType)) {
-    state.issues.push(issue("event.type.unsupported", `${path}.eventType`));
+    state.issues.push(
+      issue(
+        "event.type.unsupported",
+        `${path}.eventType`,
+        undefined,
+        `eventType must be one of: ${EVENT_TRACKS.join(", ")}`,
+      ),
+    );
     return null;
   }
   const isBaseTrack = EVENT_TYPES.includes(eventType as (typeof EVENT_TYPES)[number]);
@@ -247,13 +258,27 @@ export function resolveEventLayerIndex(
         (layer as number) < 0 ||
         (layer as number) >= MAX_BASE_EVENT_LAYERS)
     ) {
-      state.issues.push(issue("event.layer.invalid", `${path}.layer`));
+      state.issues.push(
+        issue(
+          "event.layer.invalid",
+          `${path}.layer`,
+          undefined,
+          `Base event layers must be integers from 0 to ${MAX_BASE_EVENT_LAYERS - 1}`,
+        ),
+      );
       return null;
     }
     return typeof layer === "number" ? layer : 0;
   }
   if (layer !== undefined && layer !== "extended") {
-    state.issues.push(issue("event.layer.extendedRequired", `${path}.layer`));
+    state.issues.push(
+      issue(
+        "event.layer.extendedRequired",
+        `${path}.layer`,
+        undefined,
+        `Extended tracks (${EXTENDED_TYPES.join(", ")}) must omit layer or pass "extended", never a numeric layer`,
+      ),
+    );
     return null;
   }
   return -1;
