@@ -76,6 +76,8 @@ export default {
   "shortcuts.editor.timelineZoomOut": "Zoom timeline out",
   "shortcuts.editor.timelineZoomIn": "Zoom timeline in",
   "shortcuts.editor.lineJump": "Jump to a judge line",
+  "shortcuts.editor.prefixSequenceAriaLabel": "Judge-line jump input",
+  "shortcuts.editor.prefixSequenceHint": "Release to jump · Esc to cancel",
   "shortcuts.editor.timelineBackward": "Seek timeline backward",
   "shortcuts.editor.timelineForward": "Seek timeline forward",
   "shortcuts.editor.timelineFastBackward": "Fast seek timeline backward (one beat)",

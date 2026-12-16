@@ -117,7 +117,7 @@ test("prototype chain keys are blocked in notice expressions, ChartEntityIndex, 
     program([
       {
         op: "notice",
-        message: "m={metadata.constructor} t={trigger.constructor} p={params.__proto__}",
+        message: "m={metadata.constructor} p={params.__proto__}",
         range: R,
       },
     ]),
@@ -125,9 +125,7 @@ test("prototype chain keys are blocked in notice expressions, ChartEntityIndex, 
     { params: { safe: "ok" } },
   );
   assert.equal(noticeResult.ok, true, noticeResult.ok ? "" : noticeResult.reason);
-  assert.deepEqual(noticeResult.plan.notices, [
-    "m={metadata.constructor} t={trigger.constructor} p={params.__proto__}",
-  ]);
+  assert.deepEqual(noticeResult.plan.notices, ["m={metadata.constructor} p={params.__proto__}"]);
   assert.equal(noticeResult.plan.notices[0].includes("function"), false);
 
   // 2) ChartEntityIndex.readField refuses prototype keys.
@@ -550,20 +548,7 @@ test("coerceControlCurve disambiguates length-6 flat triples vs nested tuples an
   assert.match(badFlat.reason, /\[x, value, easing\]/u);
 });
 
-test("validateStepProgram accepts trigger identifier and rejects malformed entityId/target shapes", () => {
-  const validTrigger = validateStepProgram([
-    {
-      op: "define",
-      name: "k",
-      value: {
-        kind: "member",
-        receiver: { kind: "identifier", name: "trigger" },
-        name: "kind",
-      },
-    },
-  ]);
-  assert.equal(validTrigger, null);
-
+test("validateStepProgram rejects malformed entityId/target shapes", () => {
   const badEntityId = validateStepProgram([
     {
       op: "define",

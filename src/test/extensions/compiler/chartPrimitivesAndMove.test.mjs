@@ -2,7 +2,7 @@
 /**
  * Comprehensive verification for PR-4 chart transaction UUID-preserving `move`,
  * writable ownership fields, judge-line control curves, high-frequency charting
- * script primitives, and optional trigger context.
+ * script primitives.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -22,7 +22,6 @@ import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { readTimelineMarkers } from "../../../core/global/chart/timelineMarkers.ts";
 import { setNoiseLineMode } from "../../../core/global/chart/noise/noiseLine.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { programFromSteps, stepsFromProgram } from "../../../core/extensions/stepProgram.ts";
 import { validateStepProgram } from "../../../core/extensions/steps.ts";
 import {
@@ -34,7 +33,6 @@ import {
   runProgram,
   runProgramAsync,
 } from "../../../core/extensions/compiler/index.ts";
-import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 
 /** Build an empty normal event layer with all five standard tracks. */
 function emptyLayer() {
@@ -109,7 +107,6 @@ function runSteps(session, steps, options = {}) {
   );
   const result = runProgram(session, { ...program, name: options.name ?? "test" }, env, {
     params: options.params ?? {},
-    trigger: options.trigger,
     label: options.label ?? "Test script",
     onNotice: options.onNotice,
   });
@@ -849,200 +846,6 @@ test("setBpm / timing, lineGroup, marker, shaderEvent, and effect ops mutate cha
   assert.deepEqual(notices, ["groups=3 markers=1 shaders=1 fx=1"]);
 });
 
-// 5. Optional triggers & read-only trigger runtime context + legacy compatibility
-// ---------------------------------------------------------------------------
-
-test("trigger context exposes kind/text/number/tokens/key/phase read-only in sync and async execution", async () => {
-  const session = new EditorSession(createRichTestChart());
-  const notices = [];
-
-  const steps = [
-    {
-      op: "define",
-      name: "targetIdx",
-      value: { kind: "member", receiver: { kind: "trigger" }, name: "number" },
-    },
-    {
-      op: "define",
-      name: "firstToken",
-      value: {
-        kind: "index",
-        receiver: { kind: "member", receiver: { kind: "trigger" }, name: "tokens" },
-        index: 0,
-      },
-    },
-    {
-      op: "forEach",
-      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-      binding: "note",
-      steps: [
-        {
-          op: "move",
-          object: "notes",
-          id: { kind: "identifier", name: "note" },
-          lineIndex: { kind: "identifier", name: "targetIdx" },
-        },
-      ],
-    },
-    {
-      op: "notice",
-      message:
-        "{trigger.kind}:{firstToken}:{trigger.text}:{trigger.number}:{trigger.key}:{trigger.phase}",
-    },
-  ];
-  session.selection = new Set([0]);
-  const note0Id = session.chart.judgeLineList[0].notes[0].id;
-
-  // Test async runner (worker/chunked) with trigger payload auto-parsing tokens & number from text!
-  const program = programFromSteps(steps);
-  const asyncResult = await runProgramAsync(
-    session,
-    { ...program, name: "trigger-test" },
-    compileEnv(),
-    {
-      trigger: { kind: "command", text: "split 2", key: "KeyS", phase: "submit" },
-      onNotice: (msg) => notices.push(msg),
-    },
-  );
-  assert.equal(asyncResult.ok, true, asyncResult.ok ? "" : asyncResult.reason);
-  assert.equal(
-    session.chart.judgeLineList[2].notes.some((n) => n.id === note0Id),
-    true,
-  );
-  assert.deepEqual(notices, ["command:split:split 2:2:KeyS:submit"]);
-
-  // Writing to `trigger.text` MUST be rejected at compile time with `target.readOnly`.
-  const badProgram = programFromSteps([
-    {
-      op: "assign",
-      target: { kind: "member", receiver: { kind: "trigger" }, name: "text" },
-      value: "mutated",
-    },
-  ]);
-  const compiledBad = compileProgram({ ...badProgram, name: "bad-trigger-write" }, compileEnv());
-  assert.equal(compiledBad.canExecute, false);
-  assert.equal(compiledBad.diagnostics[0].code, "target.readOnly");
-});
-
-test("scriptRegistry preserves optional triggers and remains 100% backward compatible with legacy scripts without triggers", async () => {
-  const session = new EditorSession(createRichTestChart());
-  const disconnect = connectSelectionApi({ session: () => session });
-  const controller = new AbortController();
-  const manifest = {
-    id: "test.pr4.compat",
-    name: "PR4 Compat",
-    version: "1.0.0",
-    kind: "data-only",
-    engines: { "rpe-redux": 1 },
-    capabilities: ["scripts", "chart.read", "chart.write", "selection.read", "selection.write"],
-  };
-  const disposers = [];
-  try {
-    // 1. Legacy script without `triggers`
-    disposers.push(
-      scriptRegistry.register(
-        manifest.id,
-        manifest,
-        {
-          id: "legacy-noop",
-          label: "Legacy Script",
-          steps: [
-            {
-              op: "forEach",
-              source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-              binding: "note",
-              steps: [
-                {
-                  op: "assign",
-                  target: {
-                    kind: "member",
-                    receiver: { kind: "identifier", name: "note" },
-                    name: "positionX",
-                  },
-                  value: 88,
-                },
-              ],
-            },
-          ],
-        },
-        controller.signal,
-        undefined,
-        () => ({}),
-      ),
-    );
-    // 2. New script WITH optional `triggers`
-    disposers.push(
-      scriptRegistry.register(
-        manifest.id,
-        manifest,
-        {
-          id: "triggered-split",
-          label: "Triggered Split",
-          triggers: [{ kind: "modifier-sequence", modifier: "CTRL", inputKind: "digits" }],
-          steps: [
-            {
-              op: "forEach",
-              source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-              binding: "note",
-              steps: [
-                {
-                  op: "move",
-                  object: "notes",
-                  id: { kind: "identifier", name: "note" },
-                  lineIndex: { kind: "member", receiver: { kind: "trigger" }, name: "number" },
-                },
-              ],
-            },
-          ],
-        },
-        controller.signal,
-        undefined,
-        () => ({}),
-      ),
-    );
-
-    const list = scriptRegistry.list();
-    const legacyEntry = list.find((s) => s.id === `${manifest.id}:legacy-noop`);
-    const triggerEntry = list.find((s) => s.id === `${manifest.id}:triggered-split`);
-    assert.ok(legacyEntry);
-    assert.equal(legacyEntry.triggers, undefined);
-    assert.ok(triggerEntry);
-    assert.equal(triggerEntry.triggers?.length, 1);
-    assert.equal(triggerEntry.triggers?.[0].kind, "modifier-sequence");
-    assert.equal(triggerEntry.triggers?.[0].modifier, "CTRL");
-
-    // Run legacy script without trigger options
-    session.selection = new Set([0]);
-    const legacyRes = await scriptRegistry.run(
-      `${manifest.id}:legacy-noop`,
-      {},
-      { interactive: false },
-    );
-    assert.equal(legacyRes.ok, true);
-    assert.equal(session.chart.judgeLineList[0].notes[0].positionX, 88);
-
-    // Run triggered script passing trigger context
-    const movedId = session.chart.judgeLineList[0].notes[0].id;
-    const triggerRes = await scriptRegistry.run(
-      `${manifest.id}:triggered-split`,
-      {},
-      { interactive: false, trigger: { kind: "command", text: "split 2", number: 2 } },
-    );
-    assert.equal(triggerRes.ok, true);
-    assert.equal(
-      session.chart.judgeLineList[2].notes.some((n) => n.id === movedId),
-      true,
-    );
-  } finally {
-    controller.abort();
-    for (const dispose of disposers) {
-      dispose();
-    }
-    disconnect();
-  }
-});
-
-// ---------------------------------------------------------------------------
 test("boundary & error paths: invalid handles, non-positive BPM, removing last BPM, and missing marker/shader are cleanly refused", () => {
   const session = new EditorSession(createRichTestChart());
 
@@ -1520,7 +1323,7 @@ test("Node Worker backend executes all new charting primitives off-thread", asyn
     },
     { op: "setSelection", mode: "set", target: { kind: "variable", name: "clonedEvs" } },
     { op: "switchLine", target: 2 },
-    { op: "notice", message: "worker={trigger.text}:{trigger.number}" },
+    { op: "notice", message: "worker=ok" },
   ]);
 
   const workerResult = await runProgramAsync(
@@ -1529,7 +1332,6 @@ test("Node Worker backend executes all new charting primitives off-thread", asyn
     compileEnv(),
     {
       executionMode: "worker",
-      trigger: { kind: "command", text: "go 9", key: "KeyG", phase: "submit" },
       onNotice: (msg) => notices.push(msg),
     },
   );
@@ -1544,5 +1346,5 @@ test("Node Worker backend executes all new charting primitives off-thread", asyn
   assert.equal(session.chart.shaderEvents.length, 1);
   assert.equal(session.chart.effects.length, 1);
   assert.equal(session.lineIndex, 2);
-  assert.deepEqual(notices, ["worker=go 9:9"]);
+  assert.deepEqual(notices, ["worker=ok"]);
 });

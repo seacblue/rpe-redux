@@ -681,20 +681,6 @@ class Lowering {
         object: undefined,
       };
     }
-    if (
-      schemaReceiver.name === "trigger" &&
-      (name === "kind" ||
-        name === "text" ||
-        name === "number" ||
-        name === "tokens" ||
-        name === "key" ||
-        name === "phase")
-    ) {
-      return {
-        target: Object.freeze({ kind: "triggerField", hostKey: name }),
-        object: undefined,
-      };
-    }
     if (resolution.status === "read" && chartArrayOfType(resolution.type)) {
       const object = chartObjectOf(resolution.type);
       return { target: Object.freeze({ kind: "chartArray", object }), object };
@@ -758,8 +744,7 @@ class Lowering {
         if (
           expression.name === "selection" ||
           expression.name === "chart" ||
-          expression.name === "metadata" ||
-          expression.name === "trigger"
+          expression.name === "metadata"
         ) {
           return Object.freeze({ kind: "constant", type: resolved, name: expression.name });
         }

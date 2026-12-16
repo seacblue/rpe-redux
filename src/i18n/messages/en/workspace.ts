@@ -107,12 +107,7 @@ export default {
   "workspace.timeline.historyTooltip": "{label}, {count} affected objects",
   "workspace.scripts.searchPlaceholder": "Search scripts",
   "workspace.scripts.noMatch": "No matching scripts",
-  "workspace.scripts.triggerFailed": "Failed to run “{name}”: {reason}",
   "workspace.scripts.run": "Run",
-  "workspace.scripts.trigger.hudAriaLabel": "Active script trigger sequence",
-  "workspace.scripts.trigger.hudHint": "Release to run · Esc to cancel",
-  "workspace.scripts.trigger.hudOverflow": "Sequence too long",
-  "workspace.scripts.trigger.hudMultiple": "{count} scripts",
   "workspace.scripts.parameters.title": "Run {script} with parameters",
   "workspace.scripts.parameters.fields": "Fields: {value}",
   "workspace.scripts.parameters.functions": "Functions: {value}",
@@ -126,6 +121,9 @@ export default {
   "workspace.scripts.parameters.judgeLine.mode.exact": "Exact",
   "workspace.scripts.parameters.judgeLine.mode.range": "Range",
   "workspace.scripts.parameters.judgeLine.mode.global": "Global",
+  "workspace.scripts.parameters.judgeLine.mode.idle": "Free judge line",
+  "workspace.scripts.parameters.judgeLine.mode.idleHint":
+    "Automatically allocate the required free judge lines; create them at run time when none are free.",
   "workspace.scripts.parameters.judgeLine.mode.exactHint":
     "Use exactly the lines written here, in this order.",
   "workspace.scripts.parameters.judgeLine.mode.rangeHint":

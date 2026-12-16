@@ -17,17 +17,14 @@ import type { Shortcut } from "../../../core/shortcuts/types.ts";
 import { matches, released, shortcutKey } from "../../../core/shortcuts/keyMatching.ts";
 import {
   clearShortcutKeys,
-  heldShortcutKeys,
   pressShortcutKey,
   releaseShortcutKey,
 } from "../../../core/shortcuts/inputKeys.ts";
 import type {
-  PrefixSequenceModifier,
   PrefixSequenceSubmission,
   PrefixSequenceTokenReader,
 } from "../../../core/shortcuts/prefixSequence.ts";
-import { normalizeShortcutKey } from "../../../core/shortcuts/keys.ts";
-import { createEditorScriptGestureBridge } from "../extensionShortcutBridge.ts";
+import { createPrefixSequenceBridge } from "./prefixSequenceBridge.ts";
 import { isWindowBlur, releaseShortcutFocus } from "./focus.ts";
 import {
   fixedCancelAction,
@@ -103,22 +100,10 @@ function trackInputUp(event: KeyboardEvent | PointerEvent): void {
   releaseShortcutKey(inputIdentity(event));
 }
 
-/** Resolve the configured bare modifier for one prefix-sequence shortcut. */
-function configuredPrefix(id: string): PrefixSequenceModifier | null {
-  const modifiers = new Set<PrefixSequenceModifier>(["CTRL", "ALT", "SHIFT", "META"]);
-  return (
-    shortcutRegistry
-      .bindingsOf(id)
-      .map((binding) => normalizeShortcutKey(binding.key))
-      .find((key): key is PrefixSequenceModifier => modifiers.has(key as PrefixSequenceModifier)) ??
-    null
-  );
-}
-
 /** Registers the one keyboard dispatcher and its pointer/wheel canvas routing. */
 export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDependencies): void {
-  const gestureBridge = createEditorScriptGestureBridge();
-  deps.scope.add(() => gestureBridge.cancel());
+  const prefixBridge = createPrefixSequenceBridge(deps.prefixSequenceShortcut);
+  deps.scope.add(() => prefixBridge.cancel());
   const keyboardDeps: EditorKeyboardActionDependencies = {
     ...deps,
     timeline: {
@@ -203,7 +188,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         // The recorder and urgent dialogs own their input; a key they capture
         // must not leak into the next chord the editor sees.
         clearShortcutKeys();
-        gestureBridge.cancel();
+        prefixBridge.cancel();
         return;
       }
       trackInputDown(event);
@@ -212,7 +197,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         context.modal === "none" &&
         (claimKey(event, context) || deps.claimDraftShortcut?.(event))
       ) {
-        gestureBridge.cancel();
+        prefixBridge.cancel();
         event.preventDefault();
         return;
       }
@@ -222,7 +207,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         context.modal === "none" &&
         !context.textEntry &&
         context.surface === null &&
-        gestureBridge.handleEscape(event)
+        prefixBridge.handleEscape(event)
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -296,13 +281,13 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         scope !== "app" &&
         scope !== "instrument"
       ) {
-        gestureBridge.cancel();
+        prefixBridge.cancel();
         event.preventDefault();
         return;
       }
       const shortcutId = editorAction ?? registered?.id ?? "";
       if (shortcutId) {
-        gestureBridge.cancel();
+        prefixBridge.cancel();
       } else if (
         context.documentOpen &&
         !context.atHome &&
@@ -310,22 +295,14 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         !context.textEntry &&
         context.surface === null
       ) {
-        const gesture = gestureBridge.handleKeyDown(
-          event,
-          {
-            prefix: configuredPrefix(deps.prefixSequenceShortcut.id),
-            tokenOf: deps.prefixSequenceShortcut.tokenOf,
-            submit: deps.prefixSequenceShortcut.submit,
-          },
-          heldShortcutKeys(),
-        );
+        const gesture = prefixBridge.handleKeyDown(event);
         if (gesture.handled) {
           event.preventDefault();
           event.stopPropagation();
           return;
         }
       } else {
-        gestureBridge.cancel();
+        prefixBridge.cancel();
       }
       if (shortcutId) {
         window.dispatchEvent(new Event(SHORTCUT_DISPATCHED_EVENT));
@@ -418,14 +395,10 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
         context.textEntry ||
         context.surface !== null
       ) {
-        gestureBridge.cancel();
+        prefixBridge.cancel();
         return;
       }
-      const gesture = gestureBridge.handleKeyUp(event, {
-        prefix: configuredPrefix(deps.prefixSequenceShortcut.id),
-        tokenOf: deps.prefixSequenceShortcut.tokenOf,
-        submit: deps.prefixSequenceShortcut.submit,
-      });
+      const gesture = prefixBridge.handleKeyUp(event);
       if (gesture.handled) {
         event.preventDefault();
         event.stopPropagation();
@@ -445,7 +418,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       clearShortcutKeys();
       releaseHeldShortcuts();
       deferredZ = null;
-      gestureBridge.cancel();
+      prefixBridge.cancel();
     },
     true,
   );
@@ -456,7 +429,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       if (document.visibilityState === "hidden") {
         deferredZ = null;
         clearShortcutKeys();
-        gestureBridge.cancel();
+        prefixBridge.cancel();
       }
     },
     true,
@@ -469,7 +442,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
     "pointerdown",
     (event) => {
       deferredZ = null;
-      gestureBridge.cancelSequencesOnly();
+      prefixBridge.cancel();
       const context = readShortcutContext(event.target);
       if (context.capturing || context.modal === "urgent") {
         clearShortcutKeys();
@@ -488,7 +461,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
     window,
     "wheel",
     () => {
-      gestureBridge.cancelSequencesOnly();
+      prefixBridge.cancel();
     },
     { capture: true, passive: true },
   );

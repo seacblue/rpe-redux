@@ -1052,8 +1052,7 @@ function resolveTarget(
     );
     return { status: "invalid" };
   }
-  const isConstant =
-    owner.name === "selection" || owner.name === "chart" || owner.name === "trigger";
+  const isConstant = owner.name === "selection" || owner.name === "chart";
   return {
     status: "writable",
     writeType: write.writeType,

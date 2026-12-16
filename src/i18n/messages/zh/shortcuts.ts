@@ -75,6 +75,8 @@ export default {
   "shortcuts.editor.timelineZoomOut": "时间轴缩小",
   "shortcuts.editor.timelineZoomIn": "时间轴放大",
   "shortcuts.editor.lineJump": "跳转到指定判定线",
+  "shortcuts.editor.prefixSequenceAriaLabel": "判定线跳转输入",
+  "shortcuts.editor.prefixSequenceHint": "松开跳转 · Esc 取消",
   "shortcuts.editor.timelineBackward": "时间轴后退",
   "shortcuts.editor.timelineForward": "时间轴前进",
   "shortcuts.editor.timelineFastBackward": "时间轴快退（一整个节拍）",

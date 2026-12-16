@@ -1,19 +1,12 @@
 /**
- * Extension emergency recovery and editor script gesture dispatcher bridge.
+ * Extension emergency recovery chord.
  *
  * The stop chord (`Ctrl+Alt+Shift+F11`) stays outside the shortcut registry so
- * it still works when a third-party package breaks ordinary input. Script
- * trigger failure reporting reuses the shared `ToastHost` while keeping
- * `core/extensions/` host-independent.
+ * it still works when a third-party package breaks ordinary input.
  */
 import { matches } from "../../core/shortcuts/keyMatching.ts";
 import type { Shortcut } from "../../core/shortcuts/types.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
-import { ScriptGestureDispatcher } from "../../core/extensions/scriptGestureDispatcher.ts";
-import {
-  scriptTriggerRegistry,
-  setActiveSequencePreview,
-} from "../../core/extensions/scriptTriggers.ts";
 import { showToast } from "../../design/patterns/ToastHost.tsx";
 import { tRaw } from "../../i18n/index.ts";
 
@@ -22,33 +15,6 @@ const EXTENSION_EMERGENCY_BINDING: Shortcut = {
   key: "F11",
   modifiers: ["CTRL", "ALT", "SHIFT"],
 };
-
-/**
- * Create the editor's gesture dispatcher backed by `scriptTriggerRegistry` and
- * the live sequence HUD preview store.
- */
-export function createEditorScriptGestureBridge(): ScriptGestureDispatcher {
-  return new ScriptGestureDispatcher({
-    registry: scriptTriggerRegistry,
-    publishPreview: setActiveSequencePreview,
-    onError: (error, entry) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      console.error("[redux.scripts] gesture trigger failed", {
-        scriptKey: entry.scriptKey,
-        error,
-      });
-      showToast({
-        level: "error",
-        key: `script.trigger.${entry.scriptKey}`,
-        message: tRaw("workspace.scripts.triggerFailed", {
-          name: tRaw(entry.label),
-          reason,
-        }),
-        duration: 6000,
-      });
-    },
-  });
-}
 
 /**
  * Install the emergency recovery chord.

@@ -118,7 +118,7 @@ React owns DOM layout and low-frequency state. Canvas hosts are rendered by the 
 
 ### Extension scripts
 
-Scripts are Extension-provided. An Extension registers its scripts through the Extension script API, and the Extension scripts inspector lists and runs registered Extension scripts through the existing parameter and trigger surfaces.
+Scripts are Extension-provided. An Extension registers its scripts through the Extension script API, and the Extension scripts inspector lists and runs registered Extension scripts through the parameter dialog, shortcut bindings, and line-jump prefix shortcut HUD.
 
 ## Rules
 

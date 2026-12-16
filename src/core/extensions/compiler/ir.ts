@@ -56,10 +56,6 @@ export type MemberTarget =
       readonly hostKey: "id" | "shader" | "line" | "startTime" | "endTime" | "global" | "order";
     }
   | {
-      readonly kind: "triggerField";
-      readonly hostKey: "kind" | "text" | "number" | "tokens" | "key" | "phase";
-    }
-  | {
       readonly kind: "objectField";
       readonly object: ChartObjectName;
       readonly field: string;
@@ -91,7 +87,7 @@ export type IrExpression =
   | {
       readonly kind: "constant";
       readonly type: Type;
-      readonly name: "selection" | "chart" | "metadata" | "trigger";
+      readonly name: "selection" | "chart" | "metadata";
     }
   | {
       readonly kind: "member";

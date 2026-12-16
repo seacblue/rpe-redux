@@ -310,17 +310,14 @@ export function fieldRegistration(object: string, name: string): boolean {
   return snapshot.fields.some((field) => field.name === name && field.object === object);
 }
 
-/** The context marker one `selection`, `chart`, `metadata`, or `trigger` value carries before it is read. */
-export function contextOf(
-  value: unknown,
-): "selection" | "chart" | "metadata" | "trigger" | undefined {
+/** The context marker one `selection`, `chart`, or `metadata` value carries before it is read. */
+export function contextOf(value: unknown): "selection" | "chart" | "metadata" | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   return value.__scriptContext === "selection" ||
     value.__scriptContext === "chart" ||
-    value.__scriptContext === "metadata" ||
-    value.__scriptContext === "trigger"
+    value.__scriptContext === "metadata"
     ? value.__scriptContext
     : undefined;
 }

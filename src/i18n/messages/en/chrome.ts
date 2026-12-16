@@ -71,6 +71,8 @@ export default {
   "chrome.toolbar.lineSelectionGroupClearAll": "Clear every judge line in {name}",
   "chrome.toolbar.scrollStart": "Scroll toolbar left",
   "chrome.toolbar.scrollEnd": "Scroll toolbar right",
+  "chrome.sidebar.scrollStart": "Scroll sidebar up",
+  "chrome.sidebar.scrollEnd": "Scroll sidebar down",
   "chrome.global.timing.emptyTitle": "No timing points yet",
   "chrome.global.timing.empty": "Add a BPM point at the playhead to start timing this chart.",
   "chrome.developer.devtools": "Toggle DevTools",
