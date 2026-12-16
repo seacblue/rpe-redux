@@ -1,9 +1,10 @@
 /** Localized explanations for recording preparation and encoder failures. */
 import { t } from "../../../../../i18n/index.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Turn host error codes into actionable text without losing unknown diagnostics. */
 export function recordingError(reason: unknown): string {
-  const detail = reason instanceof Error ? reason.message : String(reason);
+  const detail = errorMessage(reason);
   if (detail.includes("long_tasks_blocked_for_update")) {
     return t("editor.recording.updateBusy");
   }

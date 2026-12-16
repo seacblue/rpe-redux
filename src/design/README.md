@@ -76,7 +76,7 @@ The media column is fixed at 56×36 CSS pixels; clips loop, stay muted, and use 
 
 ## Media
 
-`VideoPlayer` and `AudioPlayer` share one transport: the play button, seek rail, time readout, drag state, and keyboard stepping live in `components/media/mediaTransport.less` and the `mediaTime` helpers. `VideoPlayer` is deliberately silent; `AudioPlayer` is audible and previews an asset. Neither renders native media controls.
+`VideoPlayer` and `AudioPlayer` share one transport through `useClipTransport` in `components/media/useClipTransport.ts`: the hook owns the clip range, loop and end state, rail pointer capture, and keyboard stepping. The play button, seek rail, and time readout live in `components/media/mediaTransport.less` with the `mediaTime` helpers. Each player owns its native element and surface-specific controls. `VideoPlayer` is deliberately silent; `AudioPlayer` is audible and previews an asset. Neither renders native media controls.
 
 ## Progress
 

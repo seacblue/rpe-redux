@@ -1,9 +1,16 @@
 /** Shared Canvas 2D preparation for preview, timeline, and inspector surfaces. */
 import { t } from "../../../../i18n/index.ts";
+import { canvasPixelRatio, type CanvasMeasurement } from "./canvasBackingStore.ts";
 import { Canvas2DRenderBackend } from "./renderBackend.ts";
 
-/** Highest device-pixel ratio used for a canvas backing store. */
-export const MAX_CANVAS_PIXEL_RATIO = 2;
+export {
+  MAX_CANVAS_PIXEL_RATIO,
+  canvasBackingStoreSize,
+  canvasPixelRatio,
+  sizeCanvasBackingStore,
+  type CanvasBackingStore,
+  type CanvasMeasurement,
+} from "./canvasBackingStore.ts";
 
 /**
  * Highest device-pixel ratio used by software-only surfaces.
@@ -13,17 +20,6 @@ export const MAX_CANVAS_PIXEL_RATIO = 2;
  * software rasterizer from paying for a 2x surface on every paint.
  */
 export const MAX_FALLBACK_CANVAS_PIXEL_RATIO = 1.25;
-
-/**
- * Device-pixel ratio capped for canvas backing stores.
- *
- * A 250–300% display would otherwise allocate a surface two to three times
- * larger than a 200% display for no visible sharpness gain.
- */
-export function canvasPixelRatio(ratio = globalThis.devicePixelRatio || 1): number {
-  const value = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
-  return Math.min(MAX_CANVAS_PIXEL_RATIO, value);
-}
 
 /** Device-pixel ratio used for Canvas2D-only surfaces. */
 export function fallbackCanvasPixelRatio(ratio = globalThis.devicePixelRatio || 1): number {
@@ -40,12 +36,6 @@ export function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     throw new Error(t("editorPanels.timeline.canvasContext"));
   }
   return context;
-}
-
-/** Logical canvas size in CSS pixels. */
-export interface CanvasMeasurement {
-  readonly width: number;
-  readonly height: number;
 }
 
 interface CachedMeasurement extends CanvasMeasurement {
@@ -97,7 +87,10 @@ function ensureLayoutListener(): void {
   layoutListenerAttached = true;
   const invalidate = () => invalidateElementMeasurements();
   window.addEventListener("resize", invalidate, { passive: true });
-  window.addEventListener("scroll", invalidate, { passive: true, capture: true });
+  window.addEventListener("scroll", invalidate, {
+    passive: true,
+    capture: true,
+  });
 }
 
 /**
@@ -166,50 +159,6 @@ export function measureCanvas(canvas: HTMLCanvasElement): CanvasMeasurement {
   };
   measurements.set(canvas, next);
   return next;
-}
-
-/** Physical backing-store dimensions plus the capped ratio that produced them. */
-export interface CanvasBackingStore extends CanvasMeasurement {
-  readonly ratio: number;
-}
-
-/**
- * Compute the physical backing-store size for one logical measurement.
- *
- * The ratio is capped by `canvasPixelRatio`, and every axis keeps at least one
- * physical pixel so a zero-sized layout never produces an invalid store.
- */
-export function canvasBackingStoreSize(
-  measurement: CanvasMeasurement,
-  ratio = canvasPixelRatio(),
-): CanvasBackingStore {
-  const capped = canvasPixelRatio(ratio);
-  return {
-    width: Math.max(1, Math.round(measurement.width * capped)),
-    height: Math.max(1, Math.round(measurement.height * capped)),
-    ratio: capped,
-  };
-}
-
-/**
- * Apply a capped backing-store size without touching the 2D transform.
- * An explicit ratio is reserved for adaptive GPU layers that can reduce pixel
- * work without changing their logical CSS geometry.
- *
- * GPU and cached-layer paths own their own viewport and transform, so they only
- * share the size calculation and the `MAX_CANVAS_PIXEL_RATIO` clamp.
- */
-export function sizeCanvasBackingStore(
-  canvas: HTMLCanvasElement,
-  measurement: CanvasMeasurement,
-  ratio = canvasPixelRatio(),
-): CanvasBackingStore {
-  const size = canvasBackingStoreSize(measurement, ratio);
-  if (canvas.width !== size.width || canvas.height !== size.height) {
-    canvas.width = size.width;
-    canvas.height = size.height;
-  }
-  return size;
 }
 
 /**

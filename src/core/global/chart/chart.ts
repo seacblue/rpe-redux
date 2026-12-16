@@ -8,7 +8,13 @@
  * of what a chart document contains.
  */
 import { t } from "../../../i18n/index.ts";
-import { addBeatFraction, isBeat, isOrderedBeatRange, toBeat, type Beat } from "./timing/beat.ts";
+import {
+  addBeatFraction,
+  isDenseBeat,
+  isOrderedBeatRange,
+  toBeat,
+  type Beat,
+} from "./timing/beat.ts";
 import type { EditableTrajectoryOptions } from "./trajectory/curveTrajectory.ts";
 import type { TrajectorySplitInput } from "./trajectory/trajectorySimplify.ts";
 import {
@@ -26,6 +32,7 @@ import { containsCycle } from "./cycles.ts";
 import { assertChartStructure } from "./chartValidation.ts";
 import type { BlockArea } from "./noise/blockArea.ts";
 import { normalizeLineGroupNames } from "./line/lineGroups.ts";
+import { stringifyJsonPreservingNegativeZero } from "./jsonPreserve.ts";
 
 export {
   EVENT_TYPES,
@@ -932,13 +939,6 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
   return chart;
 }
 
-/** Whether a value is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is Beat {
-  return (
-    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
-  );
-}
-
 /**
  * Whether a note carries a playable beat range for compilation and playback.
  *
@@ -948,7 +948,11 @@ function isDenseBeat(value: unknown): value is Beat {
  */
 export function isPlayableNoteRange(
   note:
-    | { readonly type?: unknown; readonly startTime?: unknown; readonly endTime?: unknown }
+    | {
+        readonly type?: unknown;
+        readonly startTime?: unknown;
+        readonly endTime?: unknown;
+      }
     | undefined,
 ): boolean {
   if (!note || typeof note !== "object") {
@@ -1012,54 +1016,7 @@ export function serializeChart(chart: unknown): string {
   }
   stripLegacyTrajectory(output.chart);
   assertChart(output.chart);
-  return stringifyPreservingNumbers(output.chart) + "\n";
-}
-
-/** True when the value graph contains a negative zero that JSON would drop. */
-function containsNegativeZero(value: unknown, seen = new WeakSet<object>()): boolean {
-  if (typeof value === "number") {
-    return Object.is(value, -0);
-  }
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
-  if (Array.isArray(value)) {
-    for (const child of value) {
-      if (containsNegativeZero(child, seen)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  for (const key in record) {
-    if (Object.hasOwn(record, key) && containsNegativeZero(record[key], seen)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Serialize JSON while keeping negative zero as `-0`. */
-function stringifyPreservingNumbers(value: unknown): string {
-  // Use the native path whenever the graph contains no negative zero.
-  if (!containsNegativeZero(value)) {
-    return JSON.stringify(value, null, 2);
-  }
-  const ordinary = JSON.stringify(value, null, 2);
-  let marker = "\u0000rpe-negative-zero\u0000";
-  while (ordinary.includes(JSON.stringify(marker))) {
-    marker += "#";
-  }
-  return JSON.stringify(
-    value,
-    (key, entry) => (Object.is(entry, -0) ? marker : entry),
-    2,
-  ).replaceAll(JSON.stringify(marker), "-0");
+  return stringifyJsonPreservingNegativeZero(output.chart, 2) + "\n";
 }
 
 /** Throw a descriptive error when a chart fails the shared structural rules. */

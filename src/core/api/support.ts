@@ -3,6 +3,7 @@
  * values used by every public API handle.
  */
 import type { ApiAvailability, ApiError, ApiResult } from "./contract.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Available when the runtime is connected; otherwise the handle's stable reason. */
 export function availabilityFor(runtime: unknown, message: string): ApiAvailability {
@@ -23,7 +24,7 @@ export function errorResult<T>(error: unknown): ApiResult<T> {
       ? { code: "invalid_request", message: error.message }
       : {
           code: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         };
   return { ok: false, error: mapped };
 }

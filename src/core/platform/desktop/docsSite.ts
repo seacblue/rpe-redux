@@ -9,6 +9,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DEFAULT_SERVER_ORIGIN } from "../../global/library/client.ts";
 import { isDesktop } from "../environment.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Path prefix the local service reserves for the documentation site. */
 const DOCS_PATH = "/docs";
@@ -92,7 +93,7 @@ export async function openDocsSite(): Promise<void> {
   try {
     await docsOpener(url);
   } catch (reason) {
-    const detail = reason instanceof Error ? reason.message : String(reason);
+    const detail = errorMessage(reason);
     throw new Error(`The system opener failed: ${detail}`, { cause: reason });
   }
 }

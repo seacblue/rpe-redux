@@ -51,6 +51,7 @@ import {
 } from "./sandboxBridge.ts";
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
 import { getLanguage, t } from "../../i18n/index.ts";
+import { errorMessage } from "../../core/utils/errors.ts";
 import type {
   ExtensionScriptDefinition,
   ExtensionScriptStep,
@@ -253,11 +254,6 @@ interface Surface {
   setVisible?(visible: boolean): void;
 }
 
-/** Returns an error's message, or the string form of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Normalizes the log entries an iframe or worker sends across the bridge. */
 function normalizeCellLogs(value: unknown): SandboxCellResult["logs"] {
   if (!Array.isArray(value)) {
@@ -287,7 +283,11 @@ function normalizeCellLogs(value: unknown): SandboxCellResult["logs"] {
 }
 
 /** Serializes an error message, stable code, and structured details for the iframe. */
-function describeError(error?: Error): { message: string; code?: string; details?: unknown } {
+function describeError(error?: Error): {
+  message: string;
+  code?: string;
+  details?: unknown;
+} {
   const record = error as { code?: unknown; details?: unknown } | undefined;
   const code = record?.code;
   const details = record?.details;
@@ -715,7 +715,12 @@ interface SurfacePointerEvent {
   readonly clientY: number;
   readonly button: number;
   readonly currentTarget: {
-    getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+    getBoundingClientRect(): {
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+    };
   };
 }
 
@@ -969,7 +974,11 @@ function renderNode(
       if (!node.id) {
         return;
       }
-      onEvent({ nodeId: node.id, kind: "change", value: event.currentTarget.value });
+      onEvent({
+        nodeId: node.id,
+        kind: "change",
+        value: event.currentTarget.value,
+      });
     };
   } else if (node.tag === "button") {
     props.type = "button";
@@ -1030,7 +1039,12 @@ function SandboxTreeView({
         : "extension-sandbox-content",
       "data-extension-tree-version": state.version,
       style: surfaceRoot
-        ? { position: "relative", width: "100%", height: "100%", overflow: "visible" }
+        ? {
+            position: "relative",
+            width: "100%",
+            height: "100%",
+            overflow: "visible",
+          }
         : undefined,
     },
     renderNode(state.tree, 0, onEvent, onPickImage),
@@ -1497,7 +1511,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const runScript = async (runId: number, params: unknown): Promise<void> => {
     const requestId = nextId++;
     const result = await new Promise<{ ok?: boolean; error?: string }>((resolve, reject) => {
-      pending.set(requestId, { resolve: resolve as (value: unknown) => void, reject });
+      pending.set(requestId, {
+        resolve: resolve as (value: unknown) => void,
+        reject,
+      });
       send({
         type: "script-run",
         runId,
@@ -1532,15 +1549,23 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     const requestId = nextId++;
     return new Promise((resolve, reject) => {
       pendingCallbacks.set(requestId, { resolve, reject });
-      send({ type: "callback", id: callbackId, requestId, args: cloneForSandbox(args) });
+      send({
+        type: "callback",
+        id: callbackId,
+        requestId,
+        args: cloneForSandbox(args),
+      });
     });
   };
 
   /** Resolves a bridged API path to its owning object and callable member. */
   const resolveApi = (
     path: unknown,
-  ): { target: object; method: (...args: unknown[]) => unknown; label: string } =>
-    resolveSandboxApiPath(input.context.api, path, cellMode);
+  ): {
+    target: object;
+    method: (...args: unknown[]) => unknown;
+    label: string;
+  } => resolveSandboxApiPath(input.context.api, path, cellMode);
 
   /** Decodes bridged arguments, restoring byte payloads and callbacks. */
   const decodeArgs = (value: unknown): unknown =>
@@ -1661,7 +1686,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     let disposeSurface: () => void;
     if (kind === "panel") {
       const component = () =>
-        createElement(SandboxTreeView, { store, onEvent: dispatch, onPickImage: pickImage });
+        createElement(SandboxTreeView, {
+          store,
+          onEvent: dispatch,
+          onPickImage: pickImage,
+        });
       disposeSurface = input.context.ui.registerPanel({
         id: rawDefinition.id,
         component,
@@ -1783,7 +1812,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
             }
           };
           if (surface.anchor?.kind === "pointer") {
-            window.addEventListener("pointermove", pointerMove, { passive: true });
+            window.addEventListener("pointermove", pointerMove, {
+              passive: true,
+            });
           }
           const outside = (event: PointerEvent) => {
             if (event.target instanceof Node && !host.contains(event.target)) {
@@ -1873,7 +1904,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     const surface = sanitizeSurface(definition);
     const eventId = typeof definition.eventId === "number" ? definition.eventId : undefined;
     const closeId = typeof definition.closeId === "number" ? definition.closeId : undefined;
-    const store = createValue<TreeState>({ initial: { tree: surface.tree, version: 0 } });
+    const store = createValue<TreeState>({
+      initial: { tree: surface.tree, version: 0 },
+    });
     const values = surfaceValues(surface.tree);
     const buttonIds = surfaceButtonIds(surface.tree);
     const modalId = `surface-modal:${nextId++}`;
@@ -1906,7 +1939,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         }
         recordModalSurfaceEventValue(values, event);
         if (event.kind === "click" && buttonIds.has(event.nodeId)) {
-          settle({ action: event.nodeId, values: { ...values }, dismissed: false });
+          settle({
+            action: event.nodeId,
+            values: { ...values },
+            dismissed: false,
+          });
           return;
         }
         if (eventId !== undefined) {
@@ -1924,7 +1961,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         dismissOnScrim: surface.dismissible,
         ...(surface.dismissible
           ? {}
-          : { onCancel: (event: { preventDefault(): void }) => event.preventDefault() }),
+          : {
+              onCancel: (event: { preventDefault(): void }) => event.preventDefault(),
+            }),
         onClose: () => settle({ action: null, values: { ...values }, dismissed: true }),
         children: createElement(
           "div",
@@ -2076,7 +2115,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       const path = await save({
         defaultPath: name,
         ...(extension
-          ? { filters: [{ name: t("system.files.fileFilter"), extensions: [extension] }] }
+          ? {
+              filters: [{ name: t("system.files.fileFilter"), extensions: [extension] }],
+            }
           : {}),
       });
       if (!path) {
@@ -2276,13 +2317,19 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       case "ui.registerPanel":
         registerSurface(
           "panel",
-          args[0] as { surfaceId?: string; definition?: Record<string, unknown> },
+          args[0] as {
+            surfaceId?: string;
+            definition?: Record<string, unknown>;
+          },
         );
         return undefined;
       case "ui.registerOverlay":
         registerSurface(
           "overlay",
-          args[0] as { surfaceId?: string; definition?: Record<string, unknown> },
+          args[0] as {
+            surfaceId?: string;
+            definition?: Record<string, unknown>;
+          },
         );
         return undefined;
       case "ui.registerSurface": {
@@ -2297,7 +2344,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       case "ui.openModalSurface":
         return openModalSurface(args[0] as { definition?: Record<string, unknown> });
       case "ui.update": {
-        const payload = args[0] as { surfaceId?: unknown; tree?: unknown; replace?: unknown };
+        const payload = args[0] as {
+          surfaceId?: unknown;
+          tree?: unknown;
+          replace?: unknown;
+        };
         const surfaceId = String(payload?.surfaceId);
         const surface = surfaces.get(surfaceId);
         if (!surface) {
@@ -2351,7 +2402,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         return undefined;
       }
       case "ui.registerSidebar": {
-        const payload = args[0] as { surfaceId?: unknown; definition?: Record<string, unknown> };
+        const payload = args[0] as {
+          surfaceId?: unknown;
+          definition?: Record<string, unknown>;
+        };
         const localId = typeof payload?.surfaceId === "string" ? payload.surfaceId : "";
         if (!localId || !payload.definition) {
           throw new Error("Extension sidebar definition is invalid");
@@ -2505,7 +2559,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         );
       case "services.provide": {
         const localId = String(args[0]);
-        const payload = args[1] as { id?: unknown; version?: unknown; methods?: unknown };
+        const payload = args[1] as {
+          id?: unknown;
+          version?: unknown;
+          methods?: unknown;
+        };
         const callbackIds = args[2] as Record<string, unknown>;
         if (
           !payload ||
@@ -2555,14 +2613,22 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         disposers.set(
           localId,
           input.context.services.onChange(serviceId, (info: ExtensionServiceInfo | null) => {
-            send({ type: "callback", id: callbackId, args: [cloneForSandbox(info)] });
+            send({
+              type: "callback",
+              id: callbackId,
+              args: [cloneForSandbox(info)],
+            });
           }),
         );
         return undefined;
       }
       case "services.provideData": {
         const localId = String(args[0]);
-        const payload = args[1] as { id?: unknown; version?: unknown; initial?: unknown };
+        const payload = args[1] as {
+          id?: unknown;
+          version?: unknown;
+          initial?: unknown;
+        };
         if (!payload || typeof payload.id !== "string" || typeof payload.version !== "string") {
           throw new Error("Extension data provider definition is invalid");
         }
@@ -2594,7 +2660,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         disposers.set(
           localId,
           input.context.services.onDataChange(providerId, (info: ExtensionDataInfo | null) => {
-            send({ type: "callback", id: callbackId, args: [cloneForSandbox(info)] });
+            send({
+              type: "callback",
+              id: callbackId,
+              args: [cloneForSandbox(info)],
+            });
           }),
         );
         return undefined;

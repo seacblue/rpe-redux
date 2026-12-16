@@ -48,6 +48,7 @@ import {
   type MacroNotePatch,
   type MacroNoteSnapshot,
 } from "./macroPayload.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** One local chart edit captured during a recording session. */
 export interface MacroRecorderStep {
@@ -1322,7 +1323,7 @@ export function replayMacro(
       appliedSteps: 0,
       skippedSteps: steps.length,
       affectedCount: 0,
-      reason: error instanceof Error ? error.message : String(error),
+      reason: errorMessage(error),
     };
   }
 }

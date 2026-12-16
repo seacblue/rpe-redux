@@ -6,6 +6,8 @@
  * and treat unparseable stored text as a missing value rather than a package
  * crash.
  */
+import { isPlainJsonValue } from "./plainJsonValue.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 /** Maximum byte length of one stored Extension value, shared with string writes. */
 export const MAX_EXTENSION_STORE_VALUE_BYTES = 256_000;
@@ -25,51 +27,6 @@ export class ExtensionStorageJsonError extends Error {
   }
 }
 
-/** Maximum nesting accepted before serialization, matching the bridge depth. */
-const MAX_JSON_DEPTH = 32;
-
-/** Whether a value is a plain object with only own enumerable data properties. */
-function isPlainObject(value: object): boolean {
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/** Reject circular graphs, host objects, and non-JSON primitives before stringify. */
-function isJsonValue(value: unknown, ancestors: Set<object>, depth: number): boolean {
-  if (depth > MAX_JSON_DEPTH) {
-    return false;
-  }
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return true;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  if (typeof value !== "object") {
-    return false;
-  }
-  if (ancestors.has(value)) {
-    return false;
-  }
-  if (!Array.isArray(value) && !isPlainObject(value)) {
-    return false;
-  }
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      for (let index = 0; index < value.length; index += 1) {
-        if (!(index in value) || !isJsonValue(value[index], ancestors, depth + 1)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return Object.values(value).every((entry) => isJsonValue(entry, ancestors, depth + 1));
-  } finally {
-    ancestors.delete(value);
-  }
-}
-
 /**
  * Serialize one JSON value for storage.
  *
@@ -77,7 +34,7 @@ function isJsonValue(value: unknown, ancestors: Set<object>, depth: number): boo
  * throws `storageValueTooLarge` before it reaches the preference store.
  */
 export function encodeExtensionStorageJson(value: unknown): string {
-  if (!isJsonValue(value, new Set(), 0)) {
+  if (!isPlainJsonValue(value)) {
     throw new ExtensionStorageJsonError(
       "storageValueNotJson",
       "Extension storage value must be JSON data",
@@ -90,7 +47,7 @@ export function encodeExtensionStorageJson(value: unknown): string {
       "Extension storage value must be JSON data",
     );
   }
-  if (new TextEncoder().encode(text).byteLength > MAX_EXTENSION_STORE_VALUE_BYTES) {
+  if (utf8ByteLength(text) > MAX_EXTENSION_STORE_VALUE_BYTES) {
     throw new ExtensionStorageJsonError(
       "storageValueTooLarge",
       `Extension stored JSON exceeds ${MAX_EXTENSION_STORE_VALUE_BYTES} bytes`,
@@ -110,7 +67,7 @@ export function decodeExtensionStorageJson(text: string | null): unknown | null 
   if (typeof text !== "string") {
     return null;
   }
-  if (new TextEncoder().encode(text).byteLength > MAX_EXTENSION_STORE_VALUE_BYTES) {
+  if (utf8ByteLength(text) > MAX_EXTENSION_STORE_VALUE_BYTES) {
     return null;
   }
   try {

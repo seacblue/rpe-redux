@@ -62,6 +62,7 @@ import {
   selectedEventTypes,
   sourceLineIndex,
 } from "./multiEditCommit.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 type MultiEditTimeline = Pick<
   Timeline,
@@ -395,7 +396,7 @@ export class MultiEditPanel {
             );
             this.invalidate();
           } catch (error) {
-            this.notify(error instanceof Error ? error.message : String(error), "error");
+            this.notify(errorMessage(error), "error");
           } finally {
             this.committing = false;
           }
@@ -623,7 +624,7 @@ export class MultiEditPanel {
         this.form?.setReady?.(false);
       }
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorMessage(error);
       if (message === t("editor.commands.multiEdit.error.noMatch")) {
         message = "";
       } else {

@@ -16,7 +16,7 @@ import {
 import { SimultaneousNotesCache } from "../../../../../../core/global/chart/line/simultaneousNotes.ts";
 import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
 import type { NoteChangeHint } from "../../../../../../core/global/chart/runtime/noteChangeHints.ts";
-import { compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
+import { sameBeatTuple } from "../../../../../../core/global/chart/timing/beat.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
 import { linePasses, type RenderPass } from "../drawing/previewLines.ts";
 import { CompletionTimesCache, type CompletionTimesLineRuntime } from "./completionTimes.ts";
@@ -87,32 +87,6 @@ function collectChangedIndexes(
     }
   }
   return [...changed].sort((left, right) => left - right);
-}
-
-/** True when `value` is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is readonly [number, number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    Number.isSafeInteger(value[0]) &&
-    Number.isSafeInteger(value[1]) &&
-    Number.isSafeInteger(value[2]) &&
-    value[2] > 0
-  );
-}
-
-/** True when two beat fields match by reference or represent the same valid rational beat. */
-function sameBeatTuple(left: unknown, right: unknown): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (!isDenseBeat(left) || !isDenseBeat(right)) {
-    return false;
-  }
-  return (
-    (left[0] === right[0] && left[1] === right[1] && left[2] === right[2]) ||
-    compareBeats(left, right) === 0
-  );
 }
 
 /**

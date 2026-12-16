@@ -22,6 +22,7 @@ import type { CurveFieldValues } from "./CurveFieldsView.tsx";
 import { createCurveGhostCache } from "./ghostCache.ts";
 import type { CurveAnchor } from "../../../../../core/edit/timeline/types.ts";
 import type { TimelineNote } from "../../../../../core/edit/timeline/types.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Host callbacks the curve editor uses without owning the session or timeline. */
 export interface CurveEditorDependencies {
@@ -429,7 +430,7 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
       notes: deps.getNotes(),
       onError: (error) => {
         failed = true;
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         if (message !== lastGhostError) {
           lastGhostError = message;
           deps.reportError(error);

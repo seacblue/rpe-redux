@@ -22,6 +22,7 @@ import {
 } from "../../../../../../core/global/document/resources.ts";
 import { attachExternalEffects } from "../../../../../../core/global/document/effects.ts";
 import { type AssetMap } from "../../../../../../core/global/document/types.ts";
+import { reportOpenTiming } from "../../../../../../core/global/document/openTiming.ts";
 import type {
   ChartDocument,
   ChartMaterializeProgress,
@@ -35,16 +36,6 @@ import type { LibraryProjectRef } from "../../../../../../core/global/library/ty
 import { t } from "../../../../../../i18n/index.ts";
 
 const YIELD_INTERVAL = 512;
-/** Report one open-stage duration to the optional browser benchmark probe. */
-function reportOpenTiming(stage: string, durationMs: number): void {
-  const probe = (
-    globalThis as typeof globalThis & {
-      __reduxDocumentLoadTimingProbe?: (sample: { stage: string; durationMs: number }) => void;
-    }
-  ).__reduxDocumentLoadTimingProbe;
-  probe?.({ stage, durationMs });
-}
-
 /** Yield while visiting large note/event collections so loading progress can paint. */
 async function reportChartObjectProgress(chart: Chart, task: LoadTask): Promise<void> {
   const lines = chart.judgeLineList ?? [];
@@ -235,7 +226,9 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
         chartDocument.startFingerprintHydration?.();
         fingerprintReady = chartDocument.whenFingerprintReady();
         audioPromise = loadAudio(chart, nextAssets, candidate.name);
-        await chartDocument.materializeAll({ onProgress: publishMaterializeProgress });
+        await chartDocument.materializeAll({
+          onProgress: publishMaterializeProgress,
+        });
         reportOpenTiming("chart.materializeAll", performance.now() - started);
       } catch (error) {
         candidate.disposeDocument?.();

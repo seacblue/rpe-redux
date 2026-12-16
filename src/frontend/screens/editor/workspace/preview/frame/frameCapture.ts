@@ -22,6 +22,7 @@ import {
   type PreviewFrameSpec,
 } from "../../../../../../core/edit/preview/frame.ts";
 import { chartFingerprint } from "../../../../../../core/edit/document/chartRevision.ts";
+import { createAbortError as createSharedAbortError } from "../../../../../../core/utils/abort.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { getPreviewTransactionChart } from "../../../../../../core/edit/transaction/preview.ts";
 import type { Preview } from "../scene/preview.ts";
@@ -123,15 +124,7 @@ function previewAppearance(preview: Preview, skin: RpeSkin): OffscreenPreviewApp
 
 /** Build a standard `AbortError` for cancelled frame capture requests. */
 function createAbortError(signal?: AbortSignal): Error {
-  const reason = signal?.reason;
-  if (reason instanceof Error && reason.name === "AbortError") {
-    return reason;
-  }
-  const error = new Error(
-    typeof reason === "string" && reason ? reason : "Preview frame capture was aborted",
-  );
-  error.name = "AbortError";
-  return error;
+  return createSharedAbortError(signal, "Preview frame capture was aborted");
 }
 
 /**

@@ -19,6 +19,7 @@ import { HELP_SURVEY_URL } from "../../../core/platform/desktop/helpLinks.ts";
 import { openExternalUrl } from "../../../core/platform/desktop/openExternal.ts";
 import { ChartInfoView } from "./ChartInfoView.tsx";
 import { getChartInfoRows, subscribeChartInfoRows } from "./chartInfoPresenter.ts";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** Bottom status bar showing chart-info rows and the feedback link; modes may hide it. */
 export function StatusBar({ hidden = false }: { hidden?: boolean }) {
@@ -45,7 +46,7 @@ export function StatusBar({ hidden = false }: { hidden?: boolean }) {
           void openExternalUrl(HELP_SURVEY_URL).catch((reason: unknown) => {
             showToast({
               message: t("settings.action.openLinkFailed", {
-                message: reason instanceof Error ? reason.message : String(reason),
+                message: errorMessage(reason),
               }),
               level: "error",
               source: feedbackLabel,

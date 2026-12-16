@@ -49,6 +49,7 @@ import type {
 import { appendObjectIdView, registerNoteInIndex } from "./locations.ts";
 import { issue, mutableLine, mutableNotes, type MutableTransactionState } from "./mutable.ts";
 import type { AdvancedTransactionHelpers } from "./advancedOps.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 const ID_BLOCKLIST = new Set(["id"]);
 const WORKSPACE_PASS_ID = /^[a-z][a-z0-9._-]{1,127}$/u;
@@ -268,14 +269,7 @@ export function applyCurveNotes(
           ? planCurveNotes({ ...options, existing: line.notes ?? [] }).notes
           : generateCurveNotes(options);
     } catch (error) {
-      state.issues.push(
-        issue(
-          "curveNotes.invalid",
-          path,
-          undefined,
-          error instanceof Error ? error.message : String(error),
-        ),
-      );
+      state.issues.push(issue("curveNotes.invalid", path, undefined, errorMessage(error)));
       continue;
     }
     const notes = mutableNotes(state, line, located.index);

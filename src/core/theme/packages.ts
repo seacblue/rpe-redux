@@ -16,6 +16,8 @@
  */
 
 import { normalizeIconMap } from "../platform/browser/iconOverrides.ts";
+import { parseHexColor as parseSharedHexColor } from "../utils/colors.ts";
+import { record } from "../utils/guards.ts";
 import { isPackageName, type PackageName } from "../utils/packageName.ts";
 import { isSafePngDataUrl } from "../utils/pngDataSource.ts";
 import { parseChrome, type ThemeChrome } from "./chrome.ts";
@@ -139,13 +141,6 @@ function isSafeThemeIconSource(value: string): boolean {
   );
 }
 
-/** Read an unknown value as a plain object, or null for arrays and primitives. */
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 /** Trim a string field, returning an empty string for any other value. */
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -173,18 +168,13 @@ function parseActionForegroundRule(value: unknown): ThemeActionForegroundRule | 
 
 type Rgb = readonly [number, number, number];
 
-/** Parse `#rgb` or `#rrggbb` into channel values, or null for other formats. */
+/** Parse CSS `#rgb` or `#rrggbb` into channel values, rejecting explicit alpha. */
 function parseHexColor(value: string): Rgb | null {
-  const hex = value.trim().replace(/^#/, "");
-  if (![3, 6].includes(hex.length) || !/^[\da-f]+$/i.test(hex)) {
+  const parsed = parseSharedHexColor(value);
+  if (!parsed || parsed.hasAlpha) {
     return null;
   }
-  const expanded = hex.length === 3 ? hex.replace(/./g, (channel) => channel + channel) : hex;
-  return [
-    Number.parseInt(expanded.slice(0, 2), 16),
-    Number.parseInt(expanded.slice(2, 4), 16),
-    Number.parseInt(expanded.slice(4, 6), 16),
-  ];
+  return [parsed.red, parsed.green, parsed.blue];
 }
 
 /** WCAG relative luminance of an sRGB color. */

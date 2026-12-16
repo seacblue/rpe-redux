@@ -29,6 +29,7 @@ import {
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../../i18n/index.ts";
+import { noteTypeLabel } from "../../noteTypeLabel.ts";
 import type {
   TimelineNote,
   TimelineNoteEntry,
@@ -183,22 +184,6 @@ export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent)
         : this.gestures.tool || this.gestures.pendingHold
           ? "crosshair"
           : "default";
-  }
-}
-
-/** Localized label for a note type. */
-function noteTypeLabel(type: unknown): string {
-  switch (type) {
-    case 1:
-      return t("editorPanels.inspector.noteType.tap");
-    case 2:
-      return t("editorPanels.inspector.noteType.hold");
-    case 3:
-      return t("editorPanels.inspector.noteType.flick");
-    case 4:
-      return t("editorPanels.inspector.noteType.drag");
-    default:
-      return String(type ?? "Note");
   }
 }
 
@@ -419,7 +404,10 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
   // A split multi-line timeline owns every sweep-free press: the primary button
   // pans, and both sweep buttons stay off so the gesture cannot be reintroduced
   // on the secondary button or through a modifier.
-  const sweepMode = timelineSweepEnabled({ multiLineActive: multiMode, panelCount })
+  const sweepMode = timelineSweepEnabled({
+    multiLineActive: multiMode,
+    panelCount,
+  })
     ? timelineSweepMode(session, event, "notes")
     : null;
   if (

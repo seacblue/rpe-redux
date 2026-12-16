@@ -2,7 +2,7 @@
  * Note-skin packages stored in the browser library database.
  *
  * Skins travel with themes, Extensions, preferences, and the chart library in
- * one SQLite file, so a browser export and a library backup carry them together.
+ * one SQLite file, so a browser SQLite export carries them together.
  */
 import { isPackageName, type PackageName } from "../../utils/packageName.ts";
 import { t } from "../../../i18n/index.ts";

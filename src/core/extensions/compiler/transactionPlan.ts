@@ -31,6 +31,7 @@ import type { ParamValue } from "../scriptUi.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { originalObjectIds } from "./commit.ts";
 import type { RuntimePlan, RuntimePlanResult } from "./runtime.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Options for planning one transaction request. */
 export interface PlanTransactionOptions {
@@ -138,7 +139,7 @@ export function planChartTransaction(
     });
     return { ok: true, plan };
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    return { ok: false, reason: errorMessage(error) };
   }
 }
 

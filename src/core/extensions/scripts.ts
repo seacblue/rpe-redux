@@ -99,6 +99,7 @@ import {
   type ScriptRunStatus,
 } from "./scriptRunHistory.ts";
 import { tRaw } from "../../i18n/index.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 export type { ScriptBody, ScriptProgram } from "./scriptProgram.ts";
 export type { ExtensionScriptStep } from "./steps.ts";
@@ -1308,7 +1309,7 @@ export const scriptRegistry = {
         // neither consumes the failure budget nor writes a failed run record.
         return { ok: false, cancelled: true, reason: error.message };
       }
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       if (error instanceof ScriptCompileError && error.diagnostic && !failedDiagnostic) {
         failedDiagnostic = error.diagnostic;
         failedDiagnosticCode ??= error.diagnostic.code;

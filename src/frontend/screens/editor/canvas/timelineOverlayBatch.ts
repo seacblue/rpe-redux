@@ -6,7 +6,7 @@
  * a transparent label texture and composited by WebGL; Canvas2D remains the
  * fallback when WebGL2 or the texture surface is unavailable.
  */
-import { WebGlBatchSurface } from "./instancedBatch.ts";
+import { FLAT_COLOR_FRAGMENT_SOURCE, WebGlBatchSurface } from "./instancedBatch.ts";
 import { configureTextureSampling, createCornerBuffer, linkProgram } from "./webgl.ts";
 
 const GEOMETRY_STRIDE = 6;
@@ -358,12 +358,7 @@ export class TimelineOverlayBatch extends WebGlBatchSurface {
             v_color = a_color;
           }
         `,
-        `#version 300 es
-          precision mediump float;
-          in vec4 v_color;
-          out vec4 outColor;
-          void main() { outColor = v_color; }
-        `,
+        FLAT_COLOR_FRAGMENT_SOURCE,
       );
       this.labelProgram = linkProgram(
         gl,

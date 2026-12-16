@@ -12,6 +12,7 @@ import { openExternalUrl } from "../../../../core/platform/desktop/openExternal.
 import { showToast } from "../../../../design/patterns/ToastHost.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { parseReleaseNoteBlocks, type ReleaseNoteInline } from "./releaseNotes.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Render one parsed inline run, recursing into colour spans. */
 function ReleaseNoteSpans({
@@ -60,7 +61,7 @@ export function ReleaseNotesBody({ notes, sourceUrl }: { notes: string; sourceUr
     void openExternalUrl(sourceUrl).catch((reason: unknown) => {
       showToast({
         message: t("settings.action.openLinkFailed", {
-          message: reason instanceof Error ? reason.message : String(reason),
+          message: errorMessage(reason),
         }),
         level: "error",
         source: t("settings.updates.releaseLink"),

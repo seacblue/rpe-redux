@@ -10,7 +10,7 @@ import { upperBound } from "../../../utils/search.ts";
 import { isRecord } from "../../../utils/guards.ts";
 import { EVENT_TYPES } from "../chart.ts";
 import type { JudgeLine, JudgeLineNote, LineEventLayer } from "../chart.ts";
-import { isBeat, type Beat } from "../timing/beat.ts";
+import { isDenseBeat } from "../timing/beat.ts";
 import type { TempoSource } from "../timing/events.ts";
 
 /** True when a value carries the beat pair the overview timeline needs. */
@@ -112,13 +112,6 @@ export interface OverviewEntry<TItem extends OverviewTimedItem = OverviewTimedIt
   channel: number;
   layer: number;
   item: TItem;
-}
-
-/** Whether a value is a dense beat tuple with no sparse array holes. */
-function isDenseBeat(value: unknown): value is Beat {
-  return (
-    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
-  );
 }
 
 /**

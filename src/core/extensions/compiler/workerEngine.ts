@@ -26,6 +26,7 @@ import {
   type RunProgramResult,
   type RuntimePlanResult,
 } from "./runtime.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Default wall-clock budget for async worker execution when callers omit `timeoutMs`. */
 export const DEFAULT_ASYNC_SCRIPT_TIMEOUT_MS = 30_000;
@@ -413,7 +414,7 @@ async function runInNodeWorker(
     worker.on("error", (error) => {
       finish({
         ok: false,
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
         code: "generic",
       });
     });

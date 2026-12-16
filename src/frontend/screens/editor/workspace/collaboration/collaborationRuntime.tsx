@@ -150,6 +150,7 @@ import {
   type CollaborationHostMode,
   type CollaborationSettings,
 } from "./collaborationSettings.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 export type { CollaborationHostMode, CollaborationSettings } from "./collaborationSettings.ts";
 
 const DEFAULT_SETTINGS: CollaborationSettings = Object.freeze({
@@ -1177,7 +1178,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           }
         } catch (error) {
           const message = t("workspace.collaboration.hostFailed", {
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           });
           const progress = collaborationProgress.get();
           if (progress.visible && !progress.ready) {
@@ -1340,7 +1341,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       showToast(
         t("editor.app.notice.backupFailed", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
         "warning",
       );
@@ -1593,7 +1594,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           assertChart(chart);
           parsed = normalizeChartObjectIds(chart);
         } catch (error) {
-          const detail = error instanceof Error ? error.message : String(error);
+          const detail = errorMessage(error);
           const message = t("workspace.collaboration.invalidSnapshot", { detail });
           if (collaborationProgress.get().visible) {
             failProgress(message);
@@ -2423,7 +2424,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         void invoke("release_collab_session").catch(() => undefined);
       }
       setStartingRoom(false);
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       if (attempt === roomAttempt.current && collaborationProgress.get().visible) {
         failProgress(t("workspace.collaboration.hostFailed", { detail }));
       } else {
@@ -2605,7 +2606,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       showToast(
         t("workspace.collaboration.invalidRemoteChange", {
-          detail: error instanceof Error ? error.message : String(error),
+          detail: errorMessage(error),
         }),
         "error",
       );

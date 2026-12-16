@@ -37,6 +37,7 @@ import { requestRpeImportReview } from "./rpeImportReview.ts";
 import type { RpeImportDeps } from "./rpeImport.ts";
 import { importWriteProgress, throwIfAborted } from "./importProgress.ts";
 import { ImportTaskScheduler } from "./importTaskScheduler.ts";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** Counts reported after one confirmed PhiEditer import. */
 export interface PeImportSummary {
@@ -200,7 +201,7 @@ async function migratePeScan(
                 if (!signal.aborted) {
                   issues.push({
                     scope: chart.name,
-                    detail: error instanceof Error ? error.message : String(error),
+                    detail: errorMessage(error),
                   });
                 }
                 throw error;
@@ -214,7 +215,7 @@ async function migratePeScan(
         } catch (error) {
           issues.push({
             scope: chart.name,
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           });
           resolve();
         }

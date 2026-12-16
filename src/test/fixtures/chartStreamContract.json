@@ -1,0 +1,376 @@
+{
+  "description": "Shared Go/TypeScript chart-stream contract vectors. Both remaining implementations load this file. Frame vectors pin the little-endian u32 length prefix, kind byte, payload prefixes, and raw payload bytes; index vectors pin the shared summary and index fields. Source offsets stay implementation-relative (UTF-8 bytes for Go, UTF-16 code units for TypeScript).",
+  "frameKinds": {
+    "header": 1,
+    "index": 2,
+    "line": 3,
+    "lines": 4,
+    "effects": 5,
+    "block": 6,
+    "end": 7,
+    "error": 8
+  },
+  "lineFlags": {
+    "invalid": 1,
+    "unbounded": 2,
+    "static": 4,
+    "shader": 8,
+    "noise": 16
+  },
+  "sharedLineFlagMask": 31,
+  "indexVersion": 1,
+  "frames": [
+    {
+      "name": "header-unicode",
+      "kind": "header",
+      "encoding": "raw",
+      "payload": "{\"META\":{\"name\":\"流式\",\"song\":\"夜曲🎵.ogg\"},\"lineCount\":0}",
+      "frameHex": "40000000017b224d455441223a7b226e616d65223a22e6b581e5bc8f222c22736f6e67223a22e5a49ce69bb2f09f8eb52e6f6767227d2c226c696e65436f756e74223a307d"
+    },
+    {
+      "name": "index-raw",
+      "kind": "index",
+      "encoding": "raw",
+      "payload": "{\"version\":1,\"headerDigest\":\"af27ae5b\",\"lines\":[],\"assetNames\":[\"audio.ogg\"],\"totalBytes\":1092,\"canonical\":false}",
+      "frameHex": "71000000027b2276657273696f6e223a312c22686561646572446967657374223a226166323761653562222c226c696e6573223a5b5d2c2261737365744e616d6573223a5b22617564696f2e6f6767225d2c22746f74616c4279746573223a313039322c2263616e6f6e6963616c223a66616c73657d"
+    },
+    {
+      "name": "line-unicode",
+      "kind": "line",
+      "encoding": "line",
+      "index": 7,
+      "payload": "{\"Name\":\"音符🎵\",\"notes\":[]}",
+      "frameHex": "2400000003070000007b224e616d65223a22e99fb3e7aca6f09f8eb5222c226e6f746573223a5b5d7d"
+    },
+    {
+      "name": "line-max-index",
+      "kind": "line",
+      "encoding": "line",
+      "index": 4294967295,
+      "payload": "{\"Name\":\"L\"}",
+      "frameHex": "1000000003ffffffff7b224e616d65223a224c227d"
+    },
+    {
+      "name": "lines-batch",
+      "kind": "lines",
+      "encoding": "lines",
+      "start": 4,
+      "count": 2,
+      "payload": "[{\"Name\":\"A\"}, {\"Name\":\"音符\"}]",
+      "frameHex": "290000000404000000020000005b7b224e616d65223a2241227d2c207b224e616d65223a22e99fb3e7aca6227d5d"
+    },
+    {
+      "name": "lines-u32-max",
+      "kind": "lines",
+      "encoding": "lines",
+      "start": 4294967295,
+      "count": 4294967295,
+      "payload": "[]",
+      "frameHex": "0a00000004ffffffffffffffff5b5d"
+    },
+    {
+      "name": "lines-large-utf8",
+      "kind": "lines",
+      "encoding": "lines",
+      "start": 258,
+      "count": 1,
+      "payload": "[{\"Name\":\"音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音音\"}]",
+      "frameHex": "410100000402010000010000005b7b224e616d65223a22e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3e99fb3227d5d"
+    },
+    {
+      "name": "effects-raw",
+      "kind": "effects",
+      "encoding": "raw",
+      "payload": "[{\"startTime\":[0,0,1],\"endTime\":[1,0,1]}]",
+      "frameHex": "29000000055b7b22737461727454696d65223a5b302c302c315d2c22656e6454696d65223a5b312c302c315d7d5d"
+    },
+    {
+      "name": "block-raw",
+      "kind": "block",
+      "encoding": "raw",
+      "payload": "[{\"name\":\"Block A\"}]",
+      "frameHex": "14000000065b7b226e616d65223a22426c6f636b2041227d5d"
+    },
+    {
+      "name": "header-json",
+      "kind": "header",
+      "encoding": "json",
+      "payload": "{\"META\":{\"name\":\"流式\"},\"lineCount\":0}",
+      "frameHex": "28000000017b224d455441223a7b226e616d65223a22e6b581e5bc8f227d2c226c696e65436f756e74223a307d"
+    },
+    {
+      "name": "index-json",
+      "kind": "index",
+      "encoding": "json",
+      "payload": "{\"assetNames\":[\"audio.ogg\",\"cover.png\"],\"canonical\":false,\"headerDigest\":\"af27ae5b\",\"lines\":[],\"totalBytes\":1092,\"version\":1}",
+      "frameHex": "7d000000027b2261737365744e616d6573223a5b22617564696f2e6f6767222c22636f7665722e706e67225d2c2263616e6f6e6963616c223a66616c73652c22686561646572446967657374223a226166323761653562222c226c696e6573223a5b5d2c22746f74616c4279746573223a313039322c2276657273696f6e223a317d"
+    },
+    {
+      "name": "end-json",
+      "kind": "end",
+      "encoding": "json",
+      "payload": "{\"bytes\":1092,\"digest\":\"af27ae5b\"}",
+      "frameHex": "22000000077b226279746573223a313039322c22646967657374223a226166323761653562227d"
+    },
+    {
+      "name": "error",
+      "kind": "error",
+      "encoding": "error",
+      "code": "chart_too_large",
+      "message": "too large",
+      "path": "$",
+      "payload": "{\"code\":\"chart_too_large\",\"message\":\"too large\",\"path\":\"$\"}",
+      "frameHex": "3b000000087b22636f6465223a2263686172745f746f6f5f6c61726765222c226d657373616765223a22746f6f206c61726765222c2270617468223a2224227d"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ascii",
+      "description": "ASCII chart: source offsets count the same units in every implementation.",
+      "chart": "{\"META\":{\"name\":\"stream\",\"song\":\"audio.ogg\",\"background\":\"cover.png\"},\"BPMList\":[{\"bpm\":120,\"startTime\":[0,0,1]},{\"bpm\":240,\"startTime\":[4,0,1]}],\"judgeLineList\":[{\"Name\":\"first\",\"Group\":3,\"father\":0,\"id\":\"line-0\",\"Texture\":\"line.png\",\"attachUI\":\"ui.png\",\"notes\":[{\"type\":2,\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"positionX\":0,\"visibleTime\":0.5,\"hitSound\":\"tap.wav\"}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[0,0,1],\"endTime\":[6,0,1],\"start\":1,\"end\":0}],\"speedEvents\":[{\"startTime\":[0,0,1],\"endTime\":[1,0,1],\"start\":1,\"end\":1}]}],\"extended\":{\"paintEvents\":[{\"startTime\":[0,0,1],\"endTime\":[4,0,1],\"start\":0,\"end\":1}]}},{\"Name\":\"second\",\"notes\":[{\"type\":2,\"startTime\":[0,0,1],\"endTime\":[1,0,1],\"positionX\":0,\"visibleTime\":0}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[0,0,1],\"endTime\":[6,0,1],\"start\":1,\"end\":0}]}]},{\"Name\":\"third\",\"notes\":[{\"type\":1,\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"positionX\":0,\"visibleTime\":0}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"start\":1,\"end\":0}]}]},{},{\"_reduxNoiseLine\":true,\"notes\":[],\"eventLayers\":[]},42],\"custom\":true}",
+      "expected": {
+        "headerDigest": "af27ae5b",
+        "assetNames": ["audio.ogg", "cover.png", "line.png", "tap.wav", "ui.png"],
+        "canonical": false,
+        "totalBytes": {
+          "utf8": 1092,
+          "utf16": 1092
+        },
+        "lines": [
+          {
+            "index": 0,
+            "noteCount": 1,
+            "eventCount": 3,
+            "speedEventCount": 1,
+            "startSeconds": 0,
+            "endSeconds": 2.5,
+            "intervals": [[0, 2.5]],
+            "digest": "b41de708",
+            "flags": 8,
+            "group": 3,
+            "father": 0,
+            "id": "line-0",
+            "sourceRange": {
+              "utf8": [163, 457],
+              "utf16": [163, 457]
+            }
+          },
+          {
+            "index": 1,
+            "noteCount": 1,
+            "eventCount": 1,
+            "speedEventCount": 0,
+            "startSeconds": 0,
+            "endSeconds": 2.5,
+            "intervals": [[0, 2.5]],
+            "digest": "348d7645",
+            "flags": 0,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [621, 198],
+              "utf16": [621, 198]
+            }
+          },
+          {
+            "index": 2,
+            "noteCount": 1,
+            "eventCount": 1,
+            "speedEventCount": 0,
+            "startSeconds": 1,
+            "endSeconds": 1.5,
+            "intervals": [[1, 1.5]],
+            "digest": "d78a519a",
+            "flags": 0,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [820, 197],
+              "utf16": [820, 197]
+            }
+          },
+          {
+            "index": 3,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [[0, 9007199254740991]],
+            "digest": "5465b825",
+            "flags": 6,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1018, 2],
+              "utf16": [1018, 2]
+            }
+          },
+          {
+            "index": 4,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [[0, 9007199254740991]],
+            "digest": "b7a61714",
+            "flags": 22,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1021, 52],
+              "utf16": [1021, 52]
+            }
+          },
+          {
+            "index": 5,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [],
+            "digest": "87e38583",
+            "flags": 3,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1074, 2],
+              "utf16": [1074, 2]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "unicode",
+      "description": "Non-ASCII chart: Go/Rust offsets count UTF-8 bytes while TypeScript counts UTF-16 code units; summaries, flags, and digests stay equal.",
+      "chart": "{\"META\":{\"name\":\"流式\",\"song\":\"audio.ogg\",\"background\":\"cover.png\"},\"BPMList\":[{\"bpm\":120,\"startTime\":[0,0,1]},{\"bpm\":240,\"startTime\":[4,0,1]}],\"judgeLineList\":[{\"Name\":\"第一\",\"Group\":3,\"father\":0,\"id\":\"line-0\",\"Texture\":\"line.png\",\"attachUI\":\"ui.png\",\"notes\":[{\"type\":2,\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"positionX\":0,\"visibleTime\":0.5,\"hitSound\":\"tap.wav\"}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[0,0,1],\"endTime\":[6,0,1],\"start\":1,\"end\":0}],\"speedEvents\":[{\"startTime\":[0,0,1],\"endTime\":[1,0,1],\"start\":1,\"end\":1}]}],\"extended\":{\"paintEvents\":[{\"startTime\":[0,0,1],\"endTime\":[4,0,1],\"start\":0,\"end\":1}]}},{\"Name\":\"第二\",\"notes\":[{\"type\":2,\"startTime\":[0,0,1],\"endTime\":[1,0,1],\"positionX\":0,\"visibleTime\":0}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[0,0,1],\"endTime\":[6,0,1],\"start\":1,\"end\":0}]}]},{\"Name\":\"third\",\"notes\":[{\"type\":1,\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"positionX\":0,\"visibleTime\":0}],\"eventLayers\":[{\"alphaEvents\":[{\"startTime\":[2,0,1],\"endTime\":[3,0,1],\"start\":1,\"end\":0}]}]},{},{\"_reduxNoiseLine\":true,\"notes\":[],\"eventLayers\":[]},42],\"custom\":true}",
+      "expected": {
+        "headerDigest": "357e8029",
+        "assetNames": ["audio.ogg", "cover.png", "line.png", "tap.wav", "ui.png"],
+        "canonical": false,
+        "totalBytes": {
+          "utf8": 1093,
+          "utf16": 1081
+        },
+        "lines": [
+          {
+            "index": 0,
+            "noteCount": 1,
+            "eventCount": 3,
+            "speedEventCount": 1,
+            "startSeconds": 0,
+            "endSeconds": 2.5,
+            "intervals": [[0, 2.5]],
+            "digest": "fadb3ae2",
+            "flags": 8,
+            "group": 3,
+            "father": 0,
+            "id": "line-0",
+            "sourceRange": {
+              "utf8": [163, 458],
+              "utf16": [159, 454]
+            }
+          },
+          {
+            "index": 1,
+            "noteCount": 1,
+            "eventCount": 1,
+            "speedEventCount": 0,
+            "startSeconds": 0,
+            "endSeconds": 2.5,
+            "intervals": [[0, 2.5]],
+            "digest": "78a6ff28",
+            "flags": 0,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [622, 198],
+              "utf16": [614, 194]
+            }
+          },
+          {
+            "index": 2,
+            "noteCount": 1,
+            "eventCount": 1,
+            "speedEventCount": 0,
+            "startSeconds": 1,
+            "endSeconds": 1.5,
+            "intervals": [[1, 1.5]],
+            "digest": "d78a519a",
+            "flags": 0,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [821, 197],
+              "utf16": [809, 197]
+            }
+          },
+          {
+            "index": 3,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [[0, 9007199254740991]],
+            "digest": "5465b825",
+            "flags": 6,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1019, 2],
+              "utf16": [1007, 2]
+            }
+          },
+          {
+            "index": 4,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [[0, 9007199254740991]],
+            "digest": "b7a61714",
+            "flags": 22,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1022, 52],
+              "utf16": [1010, 52]
+            }
+          },
+          {
+            "index": 5,
+            "noteCount": 0,
+            "eventCount": 0,
+            "speedEventCount": 0,
+            "startSeconds": null,
+            "endSeconds": null,
+            "intervals": [],
+            "digest": "87e38583",
+            "flags": 3,
+            "group": 0,
+            "father": -1,
+            "id": null,
+            "sourceRange": {
+              "utf8": [1075, 2],
+              "utf16": [1063, 2]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

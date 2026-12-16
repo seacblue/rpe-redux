@@ -16,6 +16,7 @@ import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
 import { readFloatingHost } from "../../../../overlays/floatingHost.ts";
+import { measuredElementSize } from "../../elementSize.ts";
 import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
 import {
   useEditorRuntime,
@@ -99,8 +100,14 @@ function CurveQuickPanelView({
   const { t } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState(() => quickAnchorPoint(timeline, quick));
-  const [size, setSize] = useState<QuickPanelSize>({ width: PANEL_WIDTH, height: 320 });
-  const [manualPosition, setManualPosition] = useState<{ left: number; top: number } | null>(null);
+  const [size, setSize] = useState<QuickPanelSize>({
+    width: PANEL_WIDTH,
+    height: 320,
+  });
+  const [manualPosition, setManualPosition] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
 
   // Follow timeline scrolling, zoom, and camera changes while the panel is up.
   useEffect(() => {
@@ -140,11 +147,7 @@ function CurveQuickPanelView({
     if (!element) {
       return;
     }
-    const measure = () =>
-      setSize((previous) => {
-        const next = { width: element.offsetWidth, height: element.offsetHeight };
-        return previous.width === next.width && previous.height === next.height ? previous : next;
-      });
+    const measure = () => setSize((previous) => measuredElementSize(previous, element));
     measure();
     if (typeof ResizeObserver === "undefined") {
       return;
@@ -173,7 +176,12 @@ function CurveQuickPanelView({
     y: viewport.top + viewport.height / 2,
   };
   const position = manualPosition ?? quickPanelPosition(anchorPoint, viewport, measured);
-  const style: CSSProperties = { left: position.left, top: position.top, width, maxHeight };
+  const style: CSSProperties = {
+    left: position.left,
+    top: position.top,
+    width,
+    maxHeight,
+  };
 
   return (
     <FloatingPanel

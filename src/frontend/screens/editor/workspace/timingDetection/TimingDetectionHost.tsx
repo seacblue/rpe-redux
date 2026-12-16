@@ -35,6 +35,7 @@ import {
   subscribeTimingDetectionAudio,
   subscribeTimingDetectionRequest,
 } from "./timingDetectionState.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Resolve the song bytes/URL the open chart names, if the editor has them. */
 async function chartAudio(runtime: EditorRuntime, chart: Chart): Promise<AudioBuffer | null> {
@@ -126,7 +127,7 @@ export function TimingDetectionHost() {
         setStatus("ready");
       } catch (failure) {
         if (active) {
-          setError(failure instanceof Error ? failure.message : String(failure));
+          setError(errorMessage(failure));
           setStatus("error");
         }
       }
@@ -167,7 +168,7 @@ export function TimingDetectionHost() {
       runtime.providers.playback.playback.seek(Math.max(0, applied.seekMs / 1000), true);
       closeTimingDetection();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   return (

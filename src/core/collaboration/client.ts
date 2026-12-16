@@ -19,7 +19,8 @@ import {
   encodeBinaryAssetFrame,
 } from "./transfer.ts";
 import { Outbox } from "./outbox.ts";
-import { base64ToBytes, bytesToBase64, randomToken, sha256Hex } from "./digest.ts";
+import { randomToken, sha256Hex } from "./digest.ts";
+import { base64ToBytes, bytesToBase64 } from "../utils/base64.ts";
 import {
   CHANGES_GZIP_THRESHOLD_BYTES,
   decodeChartWire,
@@ -59,6 +60,8 @@ import {
   type RoomSnapshot,
   type ServerMessage,
 } from "./types.ts";
+import { errorMessage } from "../utils/errors.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 /** A committed wire message after any encrypted payload has been decrypted. */
 export type CommittedMessage = Omit<Extract<ServerMessage, { type: "committed" }>, "changes"> & {
@@ -203,7 +206,7 @@ function randomId(): string {
 /** Returns the WebSocket payload size in bytes without decoding its contents. */
 function wireByteLength(value: unknown): number {
   if (typeof value === "string") {
-    return new TextEncoder().encode(value).byteLength;
+    return utf8ByteLength(value);
   }
   if (value instanceof ArrayBuffer) {
     return value.byteLength;
@@ -254,7 +257,10 @@ export class CollaborationClient {
   private appliedRevision = -1;
   private appliedFingerprint = "";
   /** Room and token supplied before the first socket open, for restart recovery. */
-  private resumeTarget: { readonly roomId: string; readonly token: string } | null = null;
+  private resumeTarget: {
+    readonly roomId: string;
+    readonly token: string;
+  } | null = null;
   private profile: CollaborationProfile = { name: "", color: "#77b7ff" };
   private hostChart: {
     chart: unknown;
@@ -307,7 +313,10 @@ export class CollaborationClient {
   private requestedHashes = new Set<string>();
   private lockRequests = new Map<
     string,
-    { resolve: (granted: boolean) => void; timer: ReturnType<typeof setTimeout> }
+    {
+      resolve: (granted: boolean) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
   >();
   private readonly reconnectBackoff = new Backoff();
   /** Serializes lease acquisition and retry order for queued batches. */
@@ -366,7 +375,11 @@ export class CollaborationClient {
     this.clearConnectTimer();
     this.clearHandshakeTimer();
     this.heartbeat.stop();
-    this.setState({ status: "connecting", error: "", serverUrl: this.serverUrl });
+    this.setState({
+      status: "connecting",
+      error: "",
+      serverUrl: this.serverUrl,
+    });
     this.openSocket();
   }
 
@@ -394,7 +407,10 @@ export class CollaborationClient {
   /** Send an action now when the socket is open, otherwise on the next open. */
   private sendWhenOpen(action: () => void): void {
     if (!this.socketUrl) {
-      this.setState({ status: "error", error: "No collaboration server configured" });
+      this.setState({
+        status: "error",
+        error: "No collaboration server configured",
+      });
       return;
     }
     if (this.socket && this.socketOpen) {
@@ -454,7 +470,11 @@ export class CollaborationClient {
       roomKey: this.roomKey,
     });
     if (!encrypted) {
-      this.hostChart = { chart, fingerprint, chartEncoding: options.chartEncoding };
+      this.hostChart = {
+        chart,
+        fingerprint,
+        chartEncoding: options.chartEncoding,
+      };
       this.sendWhenOpen(() => {
         this.send({
           type: "create",
@@ -660,7 +680,7 @@ export class CollaborationClient {
       return transactionId;
     }
     const serialized = JSON.stringify(input.changes);
-    const large = new TextEncoder().encode(serialized).byteLength > CHANGES_GZIP_THRESHOLD_BYTES;
+    const large = utf8ByteLength(serialized) > CHANGES_GZIP_THRESHOLD_BYTES;
     const pending: PendingTransaction = {
       ...input,
       transactionId,
@@ -718,7 +738,7 @@ export class CollaborationClient {
       pending.wireChanges = await encodeGzipJson(serialized);
       pending.wireEncoding = "gzip";
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.rejectPreparedTransaction(pending, message, "compression_failed");
       return;
     }
@@ -747,7 +767,7 @@ export class CollaborationClient {
         pending.wireChanges = await encryptJson(key, pending.changes);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.rejectPreparedTransaction(pending, message, "encryption_failed");
       return;
     }
@@ -1116,7 +1136,7 @@ export class CollaborationClient {
     if (this.disposed || this.manualClose) {
       return;
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     const hasRoom = Boolean(this.state.get().roomId);
     const socket = this.socket;
     this.socket = null;
@@ -1458,7 +1478,10 @@ export class CollaborationClient {
       try {
         const changes = await decodeGzipJson(message.changes as string);
         if (!this.disposed) {
-          this.dispatchMessage({ ...message, changes: changes as ChartChange[] });
+          this.dispatchMessage({
+            ...message,
+            changes: changes as ChartChange[],
+          });
         }
       } catch {
         if (!this.disposed) {
@@ -1630,7 +1653,10 @@ export class CollaborationClient {
           this.socketOpen = false;
           socket?.close(1000, "rejected");
           this.clearRoom();
-          this.setState({ status: "idle", error: message.message ?? message.reason });
+          this.setState({
+            status: "idle",
+            error: message.message ?? message.reason,
+          });
         } else {
           this.setState({
             status: this.state.get().roomId ? "connected" : "idle",
@@ -1707,7 +1733,11 @@ export class CollaborationClient {
           this.appliedRevision = message.revision;
           this.appliedFingerprint = message.fingerprint;
         }
-        this.setState({ revision: message.revision, error: "", queued: this.outbox.size });
+        this.setState({
+          revision: message.revision,
+          error: "",
+          queued: this.outbox.size,
+        });
         if (this.encrypted) {
           const generation = this.roomGeneration;
           this.enqueueEncrypted(() => this.deliverEncryptedCommitted(message, generation));
@@ -2094,7 +2124,7 @@ export class CollaborationClient {
 
   /** Surface a decryption failure and mark the room as errored. */
   private handleDecryptFailure(error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     this.setState({ status: "error", error: message });
     this.options.onError?.(message);
   }
@@ -2173,7 +2203,7 @@ export class CollaborationClient {
         }
       })
       .catch((error) => {
-        this.options.onError?.(error instanceof Error ? error.message : String(error));
+        this.options.onError?.(errorMessage(error));
       })
       .finally(() => {
         pending.locksPending = false;
@@ -2210,7 +2240,10 @@ export class CollaborationClient {
   }
 
   /** Advertise transport capabilities during create, join, and resume. */
-  private transportFields(): { readonly binaryChunks: boolean; readonly chartChunks: boolean } {
+  private transportFields(): {
+    readonly binaryChunks: boolean;
+    readonly chartChunks: boolean;
+  } {
     return { binaryChunks: true, chartChunks: true };
   }
 

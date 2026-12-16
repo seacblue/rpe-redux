@@ -14,6 +14,7 @@ import { pickFiles } from "../../../platform/filePicker.ts";
 import { download } from "../../../platform/download.ts";
 import type { BrowserLibrary } from "../../../../core/platform/browser/library/browserLibrary.ts";
 import { registerSettingsPage } from "../settingsContributions.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 interface StorageStatus {
   readonly persisted: boolean;
@@ -65,7 +66,7 @@ export function WebStorageSettings() {
         }
       } catch (failure) {
         if (active) {
-          setError(failure instanceof Error ? failure.message : String(failure));
+          setError(errorMessage(failure));
         }
       }
     })();
@@ -96,7 +97,7 @@ export function WebStorageSettings() {
       );
       await refresh(library);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ export function WebStorageSettings() {
       setMessage(t("settings.webStorage.restoreDone"));
       window.location.reload();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
@@ -151,7 +152,7 @@ export function WebStorageSettings() {
       );
       setMessage(t("settings.webStorage.downloaded"));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }

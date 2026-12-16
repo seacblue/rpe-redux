@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- fixed skin slots and their validation, editing, and save workflow share one workbench. */
 /**
  * The skin workbench: one Phira package's fixed slots at a glance.
  *
@@ -37,7 +38,7 @@ import {
   type PhiraWorkbenchDraft,
   type PhiraWorkbenchSlot,
 } from "../../../../core/media/phiraSkinDraft.ts";
-import { validatePngDimensions } from "../../../../core/media/noteSkin.ts";
+import { PngValidationError, validatePngDimensions } from "../../../../core/media/png.ts";
 import {
   parsePhiraRespack,
   type ParsedPhiraRespack,
@@ -118,7 +119,10 @@ export function SkinWorkbench({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reuseMenuSlot, setReuseMenuSlot] = useState<PhiraWorkbenchSlot | null>(null);
-  const [reusePreview, setReusePreview] = useState<{ id: string; top: number } | null>(null);
+  const [reusePreview, setReusePreview] = useState<{
+    id: string;
+    top: number;
+  } | null>(null);
   const [cutSlot, setCutSlot] = useState<PhiraWorkbenchSlot | null>(null);
   const [dropSlot, setDropSlot] = useState<PhiraWorkbenchSlot | null>(null);
   const reusable = useReusableSkins(reuseMenuSlot, mode === "edit" ? skinId : undefined);
@@ -259,7 +263,15 @@ export function SkinWorkbench({
           ...(kind === "hitFx" ? { grid: guessHitGrid(width, height) } : {}),
         });
       } catch (cause) {
-        setError(t("settings.skin.workbench.file.invalid", { message: String(cause) }));
+        const message =
+          cause instanceof PngValidationError
+            ? t(
+                cause.code === "invalidImage"
+                  ? "model.noteSkin.invalidPng"
+                  : "model.noteSkin.invalidSize",
+              )
+            : String(cause);
+        setError(t("settings.skin.workbench.file.invalid", { message }));
       }
     },
     [draft, readOnly, setAsset, t],
@@ -294,7 +306,9 @@ export function SkinWorkbench({
         });
       } catch (cause) {
         showToast({
-          message: t("settings.skin.workbench.drop.invalid", { message: String(cause) }),
+          message: t("settings.skin.workbench.drop.invalid", {
+            message: String(cause),
+          }),
           level: "warning",
           key: "skin-workbench-import",
         });
@@ -316,7 +330,9 @@ export function SkinWorkbench({
         });
       } catch (cause) {
         showToast({
-          message: t("settings.skin.workbench.drop.failed", { message: String(cause) }),
+          message: t("settings.skin.workbench.drop.failed", {
+            message: String(cause),
+          }),
           level: "warning",
           key: "skin-workbench-import",
         });
@@ -468,7 +484,9 @@ export function SkinWorkbench({
     const displayName = name.trim();
     const confirmed = await requestConfirm({
       title: t("settings.skin.workbench.delete.title"),
-      description: t("settings.skin.workbench.delete.description", { name: displayName }),
+      description: t("settings.skin.workbench.delete.description", {
+        name: displayName,
+      }),
       label: t("settings.skin.workbench.delete.confirm"),
       destructive: true,
       priority: MODAL_PRIORITY.closePrompt,
@@ -683,7 +701,9 @@ export function SkinWorkbench({
         <p className="redux-skin-workbench-loading">{t("settings.skin.workbench.loading")}</p>
       ) : effectiveLoadError ? (
         <InlineAlert className="redux-skin-workbench-alert">
-          {t("settings.skin.workbench.loadError", { message: effectiveLoadError })}
+          {t("settings.skin.workbench.loadError", {
+            message: effectiveLoadError,
+          })}
         </InlineAlert>
       ) : (
         <div

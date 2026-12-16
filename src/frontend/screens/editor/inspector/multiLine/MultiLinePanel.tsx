@@ -1,11 +1,9 @@
 /** Multi-line pane with an expression field, line list, and timeline window. */
 import { flushSync } from "react-dom";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -56,16 +54,10 @@ import { groupLineEntries } from "../../lineSelection/lineGroupEntries.ts";
 import { toggleGroupSelection } from "../../toolbar/lineSelectionGroupSelection.ts";
 import { LineSelectionGroupHeader } from "../../lineSelection/LineSelectionGroupHeader.tsx";
 import {
-  createMarqueeDrag,
-  listContentX,
-  listContentY,
-  marqueeBox,
   resolveMarqueeFocusLine,
-  type MarqueeBox,
-  type MarqueeDrag,
-  type MarqueePoint,
   type MarqueePreview,
 } from "../../toolbar/lineSelectionMarquee.ts";
+import { useListMarquee } from "../../lineSelection/useListMarquee.ts";
 import {
   createListSelectionState,
   type ListSelectionModifiers,
@@ -73,8 +65,6 @@ import {
 } from "../../../../../design/patterns/list/listSelection.ts";
 import type { MultiLinePanelState } from "./model.ts";
 type MultiLineTimeline = Pick<Timeline, "changed" | "cancelPlacement">;
-const MARQUEE_EDGE = 28;
-const MARQUEE_SCROLL_STEP = 14;
 interface MultiLinePanelOptions {
   state: MultiLinePanelState;
   render?: () => void;
@@ -138,17 +128,6 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
   const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const lineListRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
-  const marqueeCleanup = useRef<(() => void) | null>(null);
-  const marqueeActive = useRef(false);
-  const marqueePointer = useRef({ x: 0, y: 0 });
-  const marqueeStartContent = useRef<MarqueePoint>({ x: 0, y: 0 });
-  const marqueeDrag = useRef<MarqueeDrag | null>(null);
-  const marqueeFrame = useRef<number | null>(null);
-  const marqueeMoved = useRef(false);
-  const suppressClick = useRef(false);
-  const [marqueeRect, setMarqueeRect] = useState<MarqueeBox | null>(null);
-  const [marqueePreview, setMarqueePreview] = useState<ReadonlySet<number> | null>(null);
-  const [marqueeTouched, setMarqueeTouched] = useState<ReadonlySet<number> | null>(null);
   const selectionPreferences = useLineSelectionPreferences();
   const collapsedGroups = useMemo(
     () => new Set(selectionPreferences.collapsedFolders),
@@ -280,21 +259,8 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     selectionStateRef.current = createListSelectionState(available, safe, result.focus);
     renderSession();
   };
-  const stopMarquee = useCallback(() => {
-    if (marqueeFrame.current !== null) {
-      cancelAnimationFrame(marqueeFrame.current);
-      marqueeFrame.current = null;
-    }
-    marqueeCleanup.current?.();
-    marqueeCleanup.current = null;
-    marqueeDrag.current?.cancel();
-    marqueeDrag.current = null;
-    marqueeActive.current = false;
-    setMarqueeRect(null);
-    setMarqueePreview(null);
-    setMarqueeTouched(null);
-  }, []);
-  useEffect(() => stopMarquee, [stopMarquee]);
+  const marquee = useListMarquee({ containerRef: lineListRef, rowRefs });
+  const { rect: marqueeRect, preview: marqueePreview, touched: marqueeTouched } = marquee;
   const applyMarqueeSelection = (preview: MarqueePreview, modifiers: ListSelectionModifiers) => {
     const baseTokens = tokensForSelection(
       session.multiLineTokens,
@@ -332,172 +298,11 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     editorLine.set(String(focused));
     renderSession();
   };
-  const rowsInMarquee = (from: MarqueePoint, to: MarqueePoint): number[] => {
-    const container = lineListRef.current;
-    if (!container) {
-      return [];
-    }
-    const listRect = container.getBoundingClientRect();
-    const originX = listRect.left + container.clientLeft;
-    const originY = listRect.top + container.clientTop;
-    const left = Math.min(from.x, to.x);
-    const right = Math.max(from.x, to.x);
-    const top = Math.min(from.y, to.y);
-    const bottom = Math.max(from.y, to.y);
-    const rows: { index: number; top: number }[] = [];
-    for (const row of rowRefs.current.values()) {
-      const index = Number(row.dataset.lineIndex);
-      const rect = row.getBoundingClientRect();
-      const rowLeft = rect.left - originX;
-      const rowTop = rect.top - originY + container.scrollTop;
-      const rowRight = rowLeft + rect.width;
-      const rowBottom = rowTop + rect.height;
-      if (
-        Number.isInteger(index) &&
-        rowRight >= left &&
-        rowLeft <= right &&
-        rowBottom >= top &&
-        rowTop <= bottom
-      ) {
-        rows.push({ index, top: rowTop });
-      }
-    }
-    return rows.sort((leftRow, rightRow) => leftRow.top - rightRow.top).map((row) => row.index);
-  };
-  const updateMarquee = (allowScroll: boolean): boolean => {
-    const container = lineListRef.current;
-    const drag = marqueeDrag.current;
-    if (!container || !drag || !marqueeActive.current) {
-      return false;
-    }
-    const rect = container.getBoundingClientRect();
-    const pointer = marqueePointer.current;
-    let delta = 0;
-    if (allowScroll) {
-      if (pointer.y < rect.top + MARQUEE_EDGE) {
-        delta = -MARQUEE_SCROLL_STEP;
-      } else if (pointer.y > rect.bottom - MARQUEE_EDGE) {
-        delta = MARQUEE_SCROLL_STEP;
-      }
-    }
-    let scrolling = false;
-    if (delta) {
-      const before = container.scrollTop;
-      container.scrollTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, before + delta),
-      );
-      scrolling = container.scrollTop !== before;
-    }
-    const contentY = listContentY(pointer.y, rect.top, container.clientTop, container.scrollTop);
-    const contentX = listContentX(pointer.x, rect.left, container.clientLeft);
-    const start = marqueeStartContent.current;
-    const rows = rowsInMarquee(start, { x: contentX, y: contentY });
-    const preview = drag.update(rows, contentY >= start.y);
-    setMarqueeRect(marqueeBox(start, { x: contentX, y: contentY }));
-    setMarqueePreview(new Set(preview.selection));
-    setMarqueeTouched(new Set(rows));
-    return scrolling;
-  };
-  const runMarqueeFrame = () => {
-    marqueeFrame.current = null;
-    if (!marqueeActive.current) {
-      return;
-    }
-    if (updateMarquee(true)) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-  const scheduleMarquee = () => {
-    if (marqueeFrame.current === null) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-  const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number): boolean => {
-    if (event.button !== 0) {
-      return false;
-    }
-    stopMarquee();
-    event.preventDefault();
-    const container = lineListRef.current;
-    if (!container) {
-      return true;
-    }
-    const rect = container.getBoundingClientRect();
-    const modifiers: ListSelectionModifiers = {
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      shiftKey: event.shiftKey,
-    };
-    const drag = createMarqueeDrag(
-      selectionRef.current,
-      index,
-      (preview) => {
-        applyMarqueeSelection(preview, modifiers);
-      },
-      modifiers,
-    );
-    marqueeActive.current = true;
-    marqueeDrag.current = drag;
-    marqueeMoved.current = false;
-    const start = {
-      x: listContentX(event.clientX, rect.left, container.clientLeft),
-      y: listContentY(event.clientY, rect.top, container.clientTop, container.scrollTop),
-    };
-    marqueeStartContent.current = start;
-    marqueePointer.current = { x: event.clientX, y: event.clientY };
-    suppressClick.current = true;
-    setMarqueePreview(new Set(drag.preview().selection));
-    setMarqueeTouched(new Set([index]));
-    setMarqueeRect(marqueeBox(start, start));
-    const pointerId = event.pointerId;
-    const move = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) {
-        return;
-      }
-      if (Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) >= 4) {
-        marqueeMoved.current = true;
-      }
-      marqueePointer.current = { x: moveEvent.clientX, y: moveEvent.clientY };
-      scheduleMarquee();
-    };
-    const finish = (finishEvent: PointerEvent) => {
-      if (finishEvent.pointerId !== pointerId) {
-        return;
-      }
-      const active = marqueeDrag.current;
-      if (active) {
-        marqueePointer.current = { x: finishEvent.clientX, y: finishEvent.clientY };
-        if (marqueeMoved.current) {
-          updateMarquee(false);
-          active.finish();
-        } else {
-          active.cancel();
-          commitLineClick(index, modifiers);
-        }
-        suppressClick.current = true;
-        window.setTimeout(() => {
-          suppressClick.current = false;
-        }, 80);
-      }
-      stopMarquee();
-    };
-    const cancel = () => stopMarquee();
-    marqueeCleanup.current = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    if (updateMarquee(true)) {
-      scheduleMarquee();
-    }
-    return true;
-  };
+  const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number): boolean =>
+    marquee.begin(event, index, selectionRef.current, {
+      onPreview: applyMarqueeSelection,
+      onClick: commitLineClick,
+    });
   /** Folds or unfolds one folder, sharing the toolbar picker's persisted state. */
   const toggleGroupFold = (name: string) => {
     const next = new Set(collapsedGroups);
@@ -525,8 +330,7 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     });
   };
   const handleLineClick = (event: ReactMouseEvent<HTMLElement>, index: number) => {
-    if (suppressClick.current && event.detail > 0) {
-      suppressClick.current = false;
+    if (event.detail > 0 && marquee.consumeSuppressedClick()) {
       pointerHandledIndexRef.current = null;
       return;
     }

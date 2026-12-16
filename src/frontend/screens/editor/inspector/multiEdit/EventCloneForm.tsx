@@ -24,6 +24,7 @@ import {
   type CloneChannelType,
   type CloneParameters,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
+import { loadHistoryIndex } from "./historyNavigation.ts";
 
 /** Localized short name for each channel section. */
 const CHANNEL_LABEL_KEYS: Readonly<Record<CloneChannelType, MessageKey>> = {
@@ -174,20 +175,21 @@ export function EventCloneForm({
   const historyPosition = activeIndex + 1;
   const canLoadPrevious = activeIndex > 0;
   const canLoadNext = activeIndex < currentIndex;
-  const loadHistory = (index: number) => {
-    if (index < 0 || index > currentIndex) {
-      return;
-    }
-    if (index === currentIndex) {
-      const value = currentValues.current;
-      setValues(value);
-      setHistorySelection("");
-      onChange(value);
-      return;
-    }
-    setHistorySelection(String(index));
-    onHistory(index);
-  };
+  const loadHistory = (index: number) =>
+    loadHistoryIndex({
+      index,
+      currentIndex,
+      readCurrent: () => currentValues.current,
+      applyCurrent: (value) => {
+        setValues(value);
+        setHistorySelection("");
+        onChange(value);
+      },
+      selectStoredEntry: (entryIndex) => {
+        setHistorySelection(String(entryIndex));
+        onHistory(entryIndex);
+      },
+    });
   /** Reset the draft fields while keeping the remembered keep-source choice. */
   const reset = () => {
     const next = defaultCloneParameters(defaultTargets);

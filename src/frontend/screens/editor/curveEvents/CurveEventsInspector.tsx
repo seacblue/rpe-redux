@@ -38,6 +38,7 @@ import {
   CURVE_PREVIEW_RESET_DEFAULTS,
   type CurveEditMode,
 } from "./store.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 const MODE_OPTIONS = [
   { value: "draw", label: "editorPanels.curvePreview.mode.draw" },
@@ -139,7 +140,7 @@ export function CurveEventsInspector() {
         status: t("editorPanels.curvePreview.authoring.generated", { count: result.count }),
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       const keys: Record<string, MessageKey> = {
         "curve.range.invalid": "editorPanels.curvePreview.authoring.error.range",
         "curve.range.occupied": "editorPanels.curvePreview.authoring.error.occupied",

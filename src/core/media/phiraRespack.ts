@@ -9,6 +9,7 @@
  */
 import { isPackageId, isPackageName, type PackageName } from "../utils/packageName.ts";
 import type { NoteSkinManifest, NoteTexture } from "./noteSkin.ts";
+import { PngValidationError, validatePngDimensions as validateSharedPngDimensions } from "./png.ts";
 
 const SKIN_MAX_BYTES = 64 * 1024 * 1024;
 const SKIN_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
@@ -202,19 +203,24 @@ function normalizeInfo(raw: Record<string, unknown>): PhiraInfo {
   return info;
 }
 
-/** Validate the PNG signature and dimensions before the browser decodes it. */
-function validatePngDimensions(bytes: Uint8Array): { width: number; height: number } {
-  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (bytes.length < 24 || !signature.every((value, index) => bytes[index] === value)) {
-    throw new Error("Phira image is not a PNG");
+/** Keep the package's established diagnostics around the shared PNG policy. */
+function validatePngDimensions(bytes: Uint8Array): {
+  width: number;
+  height: number;
+} {
+  try {
+    return validateSharedPngDimensions(bytes);
+  } catch (error) {
+    if (!(error instanceof PngValidationError)) {
+      throw error;
+    }
+    throw new Error(
+      error.code === "invalidImage"
+        ? "Phira image is not a PNG"
+        : "Phira image dimensions exceed the limit",
+      { cause: error },
+    );
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
-  if (!width || !height || width > 4096 || height > 4096 || width * height > 16 * 1024 * 1024) {
-    throw new Error("Phira image dimensions exceed the limit");
-  }
-  return { width, height };
 }
 
 /** A safe relative package path. */

@@ -1,4 +1,5 @@
-﻿/**
+/* eslint-disable max-lines -- the line tree owns row rendering, grouping, focus, and marquee wiring for one list. */
+/**
  * The judge-line folder tree: one flat folder level, multi-select rows, hover
  * delete actions, inline creation, and stable-id multi-select.
  */
@@ -48,6 +49,7 @@ import { useLineTreeMarquee } from "./useLineTreeMarquee.ts";
 import { useLineTreeReveal, type LineTreeReveal } from "./useLineTreeReveal.ts";
 import { FolderDropSection, LineCard, LineFolderSection, LineRow } from "./LineTreeRows.tsx";
 import type { GlobalView } from "../../globalView.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 /** Props supplied by the mounted line panel; selection ids stay stable across edits. */
 interface LineTreeProps {
   session: EditorSession;
@@ -499,7 +501,7 @@ export const LineTree = memo(function LineTree({
         );
         onSelectFolder(labels.length > 1 ? Math.max(0, activeGroup - 1) : null);
       } catch (error) {
-        onNotify(error instanceof Error ? error.message : String(error), "error");
+        onNotify(errorMessage(error), "error");
       }
       return;
     }
