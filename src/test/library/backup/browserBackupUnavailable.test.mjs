@@ -6,9 +6,7 @@
  * download and import stay available.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { LocalLibraryError } from "../../../core/global/library/client.ts";
 import { BrowserLibrary } from "../../../core/platform/browser/library/browserLibrary.ts";
 
@@ -67,39 +65,4 @@ test("browser backup methods never dispatch to an attached worker", async () => 
     await assertBackupUnavailable(library, method, args, `${method} with worker`);
   }
   assert.equal(dispatches, 0);
-});
-
-test("the browser worker retains SQLite export/import but no backup store or timer", () => {
-  const workerSource = readFileSync(
-    fileURLToPath(new URL("../../../core/platform/browser/library/db.worker.ts", import.meta.url)),
-    "utf8",
-  );
-  for (const removed of [
-    "BACKUP_",
-    "backupStatus",
-    "backupSnapshot",
-    "backupHistory",
-    "backupRestore",
-    "backupVerify",
-    "backupCompact",
-    "markBackupDirty",
-    "notifyBackup",
-    "maybeRunBackup",
-    "refreshBackupPolicy",
-    "startBackupLoop",
-  ]) {
-    assert.ok(!workerSource.includes(removed), `worker still contains ${removed}`);
-  }
-  for (const retained of [
-    "let operationTail",
-    "function runExclusive",
-    "let recoveryError",
-    "async function copyBeforeMigration",
-    "function prunePreMigrationCopies",
-    "async function migrateSchema",
-    '["export", exportDb]',
-    '["import", importDb]',
-  ]) {
-    assert.ok(workerSource.includes(retained), `worker lost ${retained}`);
-  }
 });

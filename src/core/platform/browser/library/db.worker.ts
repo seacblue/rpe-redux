@@ -17,7 +17,7 @@ import type {
 } from "../../../global/library/client.ts";
 import { extractMeta, type ChartMeta } from "./chartMeta.ts";
 import { errorMessage } from "../../../utils/errors.ts";
-import librarySchema from "../../../../backend/internal/store/librarySchema.sql?raw";
+import librarySchema from "../../../global/library/librarySchema.sql?raw";
 
 const DB_PATH = "/redux.db";
 const POOL_DIR = "/rpe-redux-pool";
