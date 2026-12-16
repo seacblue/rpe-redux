@@ -627,3 +627,40 @@ func TestCommitAccumulatesEditSeconds(t *testing.T) {
 		t.Fatalf("revision = %d, want %d", summary.Revision, project.Revision+1)
 	}
 }
+
+// A v8 library must lose the retired workbench_scripts table when it opens.
+func TestOpenDropsRetiredWorkbenchScriptsTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-workbench.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("create library: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("close library: %v", err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open raw library: %v", err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE workbench_scripts (id TEXT PRIMARY KEY); PRAGMA user_version = 8;`); err != nil {
+		_ = raw.Close()
+		t.Fatalf("create legacy table: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw library: %v", err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("migrate library: %v", err)
+	}
+	defer store.Close()
+	var count int
+	if err := store.db.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'workbench_scripts'`,
+	).Scan(&count); err != nil {
+		t.Fatalf("inspect migrated library: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("retired workbench_scripts table still exists")
+	}
+}

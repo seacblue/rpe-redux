@@ -27,7 +27,6 @@ import { disposeProperties } from "../../../inspector/notes/noteInspector.ts";
 import { requestActionChoice, requestExitChoice } from "../../../../../overlays/modals/prompts.ts";
 import { MODAL_PRIORITY } from "../../../../../overlays/modals/modalQueue.ts";
 import { registerEditorShortcuts } from "../../../../../../core/edit/shortcuts/shortcutCatalog.ts";
-import { installWorkbenchLocalBindings } from "../../../inspector/scripts/workbenchLocalBindings.ts";
 import { shortcutRegistry } from "../../../../../../core/shortcuts/registry.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
@@ -170,7 +169,6 @@ function decodeLineJumpTokens(
 }
 
 registerEditorShortcuts();
-installWorkbenchLocalBindings();
 
 /** Optional host hooks injected into one mounted editor assembly. */
 export interface EditorAssemblyOptions {
@@ -438,17 +436,6 @@ export function createEditorAssembly(
       throw new Error("No chart document is open");
     }
     return frameCapture.capture(request, signal);
-  };
-  /** Renders one validated frame from a detached preview chart without touching the live chart. */
-  const captureFrameForChart = (
-    chart: Parameters<typeof frameCapture.captureForChart>[0],
-    request: Parameters<typeof frameCapture.captureForChart>[1],
-    signal?: AbortSignal,
-  ) => {
-    if (!hasDocument()) {
-      throw new Error("No chart document is open");
-    }
-    return frameCapture.captureForChart(chart, request, signal);
   };
   const frameDataScene = createMemorySceneAdapter();
   scope.add(() => frameDataScene.clear());
@@ -1167,7 +1154,6 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
-        captureFrameForChart,
         captureFrameData,
         clearFrameDataScene: () => frameDataScene.clear(),
       },

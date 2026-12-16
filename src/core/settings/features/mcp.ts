@@ -11,7 +11,6 @@ import {
   MCP_ACCESS_MODE_KEY,
   MCP_ALLOW_ASSET_MUTATION_KEY,
   MCP_ALLOW_LINE_DELETION_KEY,
-  MCP_ALLOW_SCRIPT_WRITE_KEY,
   MCP_CUSTOM_PROMPT_KEY,
   MCP_ENABLED_KEY,
 } from "../../mcp/enabled.ts";
@@ -85,24 +84,6 @@ const fields: SettingDefinition[] = [
     default: false,
     hosts: ["desktop"],
     enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
-  },
-  {
-    key: MCP_ALLOW_SCRIPT_WRITE_KEY,
-    navigation: "general.mcp",
-    group: "",
-    label: "settings.field.mcp-allow-script-write.label",
-    description: "settings.field.mcp-allow-script-write.description",
-    control: "toggle",
-    default: false,
-    hosts: ["desktop"],
-    enabledWhen: { key: MCP_ACCESS_MODE_KEY, equals: "write" },
-    disabledWhen: { key: MCP_ENABLED_KEY, equals: false },
-    confirm: {
-      title: "settings.mcp.allowScriptWriteWarning.title",
-      description: "settings.mcp.allowScriptWriteWarning.description",
-      label: "settings.mcp.allowScriptWriteWarning.confirm",
-      cancelLabel: "common.action.cancel",
-    },
   },
   {
     key: "mcp-access",

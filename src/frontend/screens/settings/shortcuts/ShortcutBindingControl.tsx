@@ -1,10 +1,9 @@
 /**
  * Reusable shortcut binding control and capture-modal session shared by the
- * Settings shortcut editor and standalone surfaces such as the script
- * workbench header.
+ * Settings shortcut editor and standalone compact surfaces.
  *
  * Every instance reads and writes the single `shortcutRegistry`, so changes
- * made in the script workbench and in Settings stay bidirectionally synced and
+ * made in standalone controls and in Settings stay bidirectionally synced and
  * share the exact same key-capture state machine (`shortcutCapture.ts`),
  * conflict tooltips, and persistence.
  */
@@ -407,7 +406,7 @@ export interface ShortcutBindingControlProps {
   readonly shortcutId: string;
   /** Optional fallback title displayed in the capture modal if the shortcut has no title. */
   readonly fallbackLabel?: string;
-  /** Compact standalone styling (e.g. script workbench top-right header). */
+  /** Compact standalone styling for tight header layouts. */
   readonly compact?: boolean;
   /** Custom label for the empty-state bind button in compact mode. */
   readonly emptyLabel?: string;

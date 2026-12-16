@@ -9,7 +9,7 @@
  * both desktop hosts and the browser development loop.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { mcpAccessMode, mcpEnabled, type McpAccessMode } from "../../core/mcp/enabled.ts";
+import { mcpEnabled } from "../../core/mcp/enabled.ts";
 import { getMcpApi, type MountedMcpApi } from "../../core/edit/mcp/api.ts";
 import {
   mcpBridgeProtocols,
@@ -19,19 +19,12 @@ import {
   type ParsedMcpEndpoint,
 } from "../../core/edit/mcp/bridgeEndpoint.ts";
 import { getMcpGuide } from "../../core/edit/mcp/guide.ts";
-import {
-  authorizeWorkbenchScriptSave,
-  compileWorkbenchScript,
-  notifyWorkbenchScriptsChanged,
-  type WorkbenchScriptInteropInput,
-} from "../../core/edit/mcp/workbenchScriptInterop.ts";
 import { aiServiceOrigin } from "../../core/global/library/client.ts";
 import { currentInstanceId } from "../../core/global/library/instances.ts";
 import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import { browserDevPorts } from "../../core/platform/runtimePorts.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../core/state/preferences.ts";
-import { isRecord } from "../../core/utils/guards.ts";
 
 const INITIAL_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 15_000;
@@ -79,10 +72,6 @@ export interface McpBridgeDocumentTarget {
 /** Injectable host seams for constructing a testable bridge instance. */
 export interface McpBridgeDeps {
   readonly enabled?: () => boolean;
-  /** Checks whether MCP access is enabled in Settings (used for unmounted workbench requests). */
-  readonly mcpEnabled?: () => boolean;
-  /** Checks the user's AI access mode ceiling (used for unmounted workbench save authorization). */
-  readonly accessMode?: () => McpAccessMode;
   readonly origin?: () => string;
   readonly instanceId?: () => string;
   readonly label?: string;
@@ -200,8 +189,6 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
     deps.createWebSocket ??
     ((url: string, protocols: readonly string[]) => new WebSocket(url, [...protocols]));
   const getApi = deps.getApi ?? getMcpApi;
-  const isMcpEnabled = deps.mcpEnabled ?? mcpEnabled;
-  const getAccessMode = deps.accessMode ?? (deps.mcpEnabled ? undefined : mcpAccessMode);
   const getGuide = deps.getGuide ?? getMcpGuide;
   const initialRetryMs = Math.max(1, deps.initialRetryMs ?? INITIAL_RECONNECT_MS);
   const maxRetryMs = Math.max(initialRetryMs, deps.maxRetryMs ?? MAX_RECONNECT_MS);
@@ -342,20 +329,6 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
       return;
     }
     if (message.type === "event") {
-      if (message.event === "workbench_scripts.changed") {
-        const payload = isRecord(message.payload) ? message.payload : {};
-        const action =
-          payload.action === "saved" ||
-          payload.action === "deleted" ||
-          payload.action === "imported"
-            ? payload.action
-            : "changed";
-        notifyWorkbenchScriptsChanged({
-          action,
-          ...(typeof payload.id === "string" ? { id: payload.id } : {}),
-          ...(payload.script !== undefined ? { script: payload.script } : {}),
-        });
-      }
       return;
     }
     if (message.type === "cancel" && typeof message.id === "string") {
@@ -396,60 +369,11 @@ export function createMcpBridge(deps: McpBridgeDeps = {}): McpBridgeHandle {
       } else {
         const api = getApi();
         if (!api) {
-          if (method === "workbench.compile") {
-            if (!isMcpEnabled()) {
-              response = {
-                ok: false,
-                error: {
-                  code: "disabled",
-                  message: "MCP access is disabled in Settings",
-                },
-                revisions: null,
-              };
-            } else {
-              const params = isRecord(request) ? request.params : undefined;
-              response = isRecord(params)
-                ? {
-                    ok: true,
-                    value: compileWorkbenchScript(params as WorkbenchScriptInteropInput),
-                    revisions: null,
-                  }
-                : {
-                    ok: false,
-                    error: {
-                      code: "invalid_request",
-                      message: "workbench.compile requires an object payload",
-                    },
-                    revisions: null,
-                  };
-            }
-          } else if (method === "workbench.authorizeSave") {
-            const params = isRecord(request) ? request.params : undefined;
-            if (!isRecord(params)) {
-              response = {
-                ok: false,
-                error: {
-                  code: "invalid_request",
-                  message: "workbench.authorizeSave requires an object payload",
-                },
-                revisions: null,
-              };
-            } else {
-              const auth = authorizeWorkbenchScriptSave(params as WorkbenchScriptInteropInput, {
-                mcpEnabled: isMcpEnabled,
-                ...(getAccessMode ? { accessMode: getAccessMode } : {}),
-              });
-              response = auth.ok
-                ? { ok: true, value: auth, revisions: null }
-                : { ok: false, error: auth.error, revisions: null };
-            }
-          } else {
-            response = {
-              ok: false,
-              error: { code: "unavailable", message: "No editor chart runtime is mounted" },
-              revisions: null,
-            };
-          }
+          response = {
+            ok: false,
+            error: { code: "unavailable", message: "No editor chart runtime is mounted" },
+            revisions: null,
+          };
         } else {
           response = await api.handle(request, abortController.signal);
         }

@@ -154,7 +154,6 @@ var mcpToolGroupDefinitions = []mcpToolGroupDefinition{
 	{name: "preview", description: "Preview and media: render frames, sample frame data, and queue media jobs."},
 	{name: "inspect", description: "Run the editor's built-in chart issue scan."},
 	{name: "extensions", description: "List enabled Extension scripts and preview one without writing the chart."},
-	{name: "workbench", description: "List, read, compile, preview, and save declarative Workbench scripts."},
 }
 
 // mcpToolGroupDefinitionByName resolves one optional group name.
@@ -281,7 +280,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_tools",
-		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, extensions, and workbench stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result and notifies supported transports.",
+		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, and extensions stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result and notifies supported transports.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"action": map[string]any{
 				"type":        "string",
@@ -290,7 +289,7 @@ func (s *Server) registerDefaultMCPTools() {
 			},
 			"group": map[string]any{
 				"type":        "string",
-				"description": "Group for enable/disable: preview, inspect, extensions, or workbench.",
+				"description": "Group for enable/disable: preview, inspect, or extensions.",
 			},
 		}, "action"),
 		Handler: s.mcpToolTools,
@@ -630,7 +629,6 @@ func (s *Server) registerDefaultMCPTools() {
 		Group:   "extensions",
 		Handler: s.mcpToolExtensionScripts,
 	})
-	s.registerWorkbenchMCPTools()
 }
 
 func (s *Server) mcpToolDocumentState(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
@@ -1018,6 +1016,15 @@ func (s *Server) mcpToolExtensionScripts(ctx context.Context, args map[string]an
 		return mcpToolErrorResult("runtime", "Failed to encode Extension script response", nil), nil
 	}
 	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: string(encoded)}}}, nil
+}
+
+// mcpJSONToolResult encodes payload as the text content of one MCP tool result.
+func mcpJSONToolResult(payload any, isError bool) *MCPToolResult {
+	encoded, _ := json.Marshal(payload)
+	return &MCPToolResult{
+		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
+		IsError: isError,
+	}
 }
 
 func mcpToolErrorResult(code, message string, details any) *MCPToolResult {
@@ -1624,12 +1631,6 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 						"description": "Machine-readable chart transaction schema and operation families.",
 						"mimeType":    "application/json",
 					},
-					{
-						"uri":         "redux://schema/script",
-						"name":        "script-schema",
-						"description": "Machine-readable declarative Workbench script schema.",
-						"mimeType":    "application/json",
-					},
 				},
 			},
 		}, ""
@@ -1795,7 +1796,7 @@ func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMe
 
 	case strings.HasPrefix(uri, "redux://schema/"):
 		kind := strings.TrimPrefix(uri, "redux://schema/")
-		if kind != "chart" && kind != "transaction" && kind != "script" {
+		if kind != "chart" && kind != "transaction" {
 			return nil, &jsonRPCError{
 				Code:    jsonRPCResourceNotFound,
 				Message: fmt.Sprintf("Unknown schema kind %q", kind),
@@ -2392,11 +2393,7 @@ func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 		"preview_frame",
 		"preview_frame_data",
 		"chart_inspect",
-		"extension_scripts",
-		"workbench_scripts_list",
-		"workbench_script_get",
-		"workbench_script_compile",
-		"workbench_script_preview":
+		"extension_scripts":
 		return false
 	default:
 		return true

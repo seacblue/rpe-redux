@@ -1,19 +1,14 @@
 /**
- * Extension emergency recovery, quick-run toast wiring, and editor script
- * gesture dispatcher bridge.
+ * Extension emergency recovery and editor script gesture dispatcher bridge.
  *
  * The stop chord (`Ctrl+Alt+Shift+F11`) stays outside the shortcut registry so
  * it still works when a third-party package breaks ordinary input. Script
- * trigger dispatching and quick-run notifications reuse the same host surface
- * (`ToastHost`) while keeping `core/extensions/` host-independent.
+ * trigger failure reporting reuses the shared `ToastHost` while keeping
+ * `core/extensions/` host-independent.
  */
 import { matches } from "../../core/shortcuts/keyMatching.ts";
 import type { Shortcut } from "../../core/shortcuts/types.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
-import {
-  connectActiveWorkbenchScriptNotifier,
-  type ActiveWorkbenchScriptNotice,
-} from "../../core/extensions/activeWorkbenchScript.ts";
 import { ScriptGestureDispatcher } from "../../core/extensions/scriptGestureDispatcher.ts";
 import {
   scriptTriggerRegistry,
@@ -27,18 +22,6 @@ const EXTENSION_EMERGENCY_BINDING: Shortcut = {
   key: "F11",
   modifiers: ["CTRL", "ALT", "SHIFT"],
 };
-
-/** Connect quick-run summary notices from `core/extensions` to the shared Toast stack. */
-export function installActiveWorkbenchScriptNotifier(): () => void {
-  return connectActiveWorkbenchScriptNotifier((notice: ActiveWorkbenchScriptNotice) => {
-    showToast({
-      message: notice.message,
-      level: notice.level,
-      ...(notice.key ? { key: notice.key } : {}),
-      ...(notice.durationMs !== undefined ? { duration: notice.durationMs } : {}),
-    });
-  });
-}
 
 /**
  * Create the editor's gesture dispatcher backed by `scriptTriggerRegistry` and
@@ -57,7 +40,7 @@ export function createEditorScriptGestureBridge(): ScriptGestureDispatcher {
       showToast({
         level: "error",
         key: `script.trigger.${entry.scriptKey}`,
-        message: tRaw("workspace.scripts.quickRun.failed", {
+        message: tRaw("workspace.scripts.triggerFailed", {
           name: tRaw(entry.label),
           reason,
         }),
@@ -68,13 +51,12 @@ export function createEditorScriptGestureBridge(): ScriptGestureDispatcher {
 }
 
 /**
- * Install the emergency recovery chord and quick-run toast bridge.
+ * Install the emergency recovery chord.
  *
  * The recovery chord runs before scopes and modals so a broken third-party
  * package cannot lock the user out of recovery.
  */
 export function installExtensionRecovery(): () => void {
-  const disconnectNotifier = installActiveWorkbenchScriptNotifier();
   const onKeyDown = (event: KeyboardEvent) => {
     if (!matches(event, EXTENSION_EMERGENCY_BINDING)) {
       return;
@@ -99,6 +81,5 @@ export function installExtensionRecovery(): () => void {
   window.addEventListener("keydown", onKeyDown, true);
   return () => {
     window.removeEventListener("keydown", onKeyDown, true);
-    disconnectNotifier();
   };
 }

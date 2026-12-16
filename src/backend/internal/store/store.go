@@ -52,7 +52,7 @@ const applicationID = 1380992338
 
 // schemaVersion is the library layout this build creates and expects. Older
 // databases are migrated additively; derived counts may be backfilled.
-const schemaVersion = 8
+const schemaVersion = 9
 
 // timeLayout is the canonical timestamp format (RFC3339, UTC).
 const timeLayout = time.RFC3339
@@ -330,24 +330,7 @@ CREATE TABLE IF NOT EXISTS revision_assets (
     PRIMARY KEY(revision_id, name)
 );
 CREATE INDEX IF NOT EXISTS idx_revision_assets_hash ON revision_assets(hash);
-
-CREATE TABLE IF NOT EXISTS workbench_scripts (
-    id              TEXT PRIMARY KEY,
-    name            TEXT NOT NULL,
-    description     TEXT NOT NULL DEFAULT '',
-    scope           TEXT NOT NULL CHECK (scope IN ('global', 'project')),
-    project_id      TEXT NOT NULL DEFAULT '',
-    folder          TEXT NOT NULL DEFAULT '',
-    program_json    TEXT NOT NULL,
-    parameters_json TEXT NOT NULL DEFAULT '[]',
-    triggers_json   TEXT NOT NULL DEFAULT '[]',
-    origin          TEXT NOT NULL DEFAULT 'user' CHECK (origin IN ('user', 'ai')),
-    version         INTEGER NOT NULL DEFAULT 1,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_workbench_scripts_scope
-    ON workbench_scripts(scope, project_id, updated_at DESC);`
+`
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin v%d schema migration: %w", schemaVersion, err)
@@ -356,6 +339,9 @@ CREATE INDEX IF NOT EXISTS idx_workbench_scripts_scope
 
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("create v%d schema: %w", schemaVersion, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS workbench_scripts`); err != nil {
+		return fmt.Errorf("drop retired workbench scripts table: %w", err)
 	}
 	if err := s.ensureAssetStagingColumn(ctx, tx); err != nil {
 		return err
@@ -376,9 +362,6 @@ CREATE INDEX IF NOT EXISTS idx_workbench_scripts_scope
 		return err
 	}
 	if err := s.ensureSnapshotEditSecondsColumn(ctx, tx); err != nil {
-		return err
-	}
-	if err := s.ensureWorkbenchScriptColumns(ctx, tx); err != nil {
 		return err
 	}
 	if err := s.ensureLibraryMeta(ctx, tx); err != nil {
@@ -528,20 +511,6 @@ func (s *Store) ensureRevisionChartHashColumn(ctx context.Context, tx *sql.Tx) e
 	return err
 }
 
-// ensureWorkbenchScriptColumns adds additive columns introduced for triggers
-// and provenance on databases that already created an earlier workbench_scripts table.
-func (s *Store) ensureWorkbenchScriptColumns(ctx context.Context, tx *sql.Tx) error {
-	if _, err := s.ensureTableColumn(ctx, tx, "workbench_scripts", "triggers_json",
-		`ALTER TABLE workbench_scripts ADD COLUMN triggers_json TEXT NOT NULL DEFAULT '[]'`); err != nil {
-		return err
-	}
-	if _, err := s.ensureTableColumn(ctx, tx, "workbench_scripts", "origin",
-		`ALTER TABLE workbench_scripts ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`); err != nil {
-		return err
-	}
-	return nil
-}
-
 // ensureLibraryMeta records stable library identity and the origin of the
 // schema. The values are advisory for snapshots and imports; the live database
 // remains the source of truth.
@@ -657,7 +626,7 @@ func (s *Store) ensureTableColumn(ctx context.Context, tx *sql.Tx, table, name, 
 	// Table names are internal constants; rejecting anything else keeps the
 	// interpolated pragma argument from becoming a query injection point.
 	switch table {
-	case "assets", "projects", "revisions", "chart_snapshots", "workbench_scripts":
+	case "assets", "projects", "revisions", "chart_snapshots":
 	default:
 		return false, fmt.Errorf("unsupported table %q", table)
 	}
@@ -1392,14 +1361,6 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	if _, err := tx.ExecContext(
-		ctx,
-		`DELETE FROM workbench_scripts WHERE scope = ? AND project_id = ?`,
-		WorkbenchScopeProject,
-		id,
-	); err != nil {
-		return fmt.Errorf("delete project workbench scripts: %w", err)
-	}
 	if err := gcAssets(ctx, tx); err != nil {
 		return err
 	}
@@ -2079,14 +2040,6 @@ func (s *Store) DeleteRevision(ctx context.Context, id string) error {
 	}
 	if n == 0 {
 		return ErrNotFound
-	}
-	if _, err := tx.ExecContext(
-		ctx,
-		`DELETE FROM workbench_scripts WHERE scope = ? AND project_id = ?`,
-		WorkbenchScopeProject,
-		id,
-	); err != nil {
-		return fmt.Errorf("delete project workbench scripts: %w", err)
 	}
 	if err := gcAssets(ctx, tx); err != nil {
 		return err

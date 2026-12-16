@@ -5,7 +5,7 @@
  * The loopback WebSocket bridge forwards one JSON-RPC request to `handle`.
  * Chart reads come from the detached read model; writes go through the
  * document coordinator with optimistic revisions and the AI write policy.
- * Preview, media, inspection, extension, and workbench methods reuse the same
+ * Preview, media, inspection, and extension methods reuse the same
  * mounted editor services without executing arbitrary code.
  */
 import type {
@@ -31,7 +31,6 @@ import type { DocumentRevisions } from "../../contracts/revisions.ts";
 import { revisionConflicts } from "../../contracts/revisions.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { getMcpGuide } from "./guide.ts";
-import type { McpAccessMode } from "../../mcp/enabled.ts";
 import type { EditorSession } from "../session/session.ts";
 import {
   normalizePreviewFrameRequest,
@@ -44,12 +43,6 @@ import {
   type PreviewFrameDataResult,
   type PreviewFrameDataSpec,
 } from "../preview/frameData.ts";
-import {
-  authorizeWorkbenchScriptSave,
-  compileWorkbenchScript,
-  previewWorkbenchScript,
-  type WorkbenchScriptInteropInput,
-} from "./workbenchScriptInterop.ts";
 import { clearActiveMcpProposal, setActiveMcpProposal } from "./proposal.ts";
 import {
   PROPOSAL_SECTION_IDS,
@@ -140,12 +133,6 @@ export interface McpHost {
   readonly aiPolicy?: (request: unknown) => readonly TransactionIssue[];
   /** Present while the editor mount can render chart frames. */
   readonly frame?: (request: PreviewFrameSpec, signal?: AbortSignal) => Promise<PreviewFrameImage>;
-  /** Present while the mounted editor can render a frame from a detached preview chart. */
-  readonly frameForChart?: (
-    chart: import("../../global/chart/chart.ts").Chart,
-    request: PreviewFrameSpec,
-    signal?: AbortSignal,
-  ) => Promise<PreviewFrameImage>;
   /** Present while the mounted editor can sample structured chart frame data. */
   readonly frameData?: (
     request: PreviewFrameDataSpec,
@@ -187,11 +174,7 @@ export interface McpAdapterOptions extends McpHost {
   readonly enabled?: boolean | (() => boolean);
   /** Room authorization: false blocks chart.apply without touching the session. */
   readonly writeAllowed?: () => boolean;
-  /** Rechecks the user's AI access mode (`off` | `read` | `write`) for script writes. */
-  readonly accessMode?: () => McpAccessMode;
-  /** Optional override for the `allowScriptWrite` policy gate. */
-  readonly allowScriptWrite?: () => boolean;
-  /** Supplies the active editor session for detached workbench script previews. */
+  /** Supplies the active editor session for ordered history context reads. */
   readonly session?: () => EditorSession | null;
   /** Current visible timeline beat range, or null while no timeline is mounted. */
   readonly viewport?: () => { readonly startBeat: number; readonly endBeat: number } | null;
@@ -516,7 +499,6 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
   const isEnabled = () =>
     typeof options.enabled === "function" ? options.enabled() : options.enabled !== false;
   const hasDocument = () => (options.hasDocument ? options.hasDocument() : true);
-  const requireEnabled = () => isEnabled();
   const readRevisions = (): McpRevisions => revisionsFrom(options.state());
   const guide = () => Object.freeze({ text: getMcpGuide() });
 
@@ -545,7 +527,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         isRecord(request.params) && typeof request.params.kind === "string"
           ? request.params.kind
           : "chart";
-      if (kind !== "chart" && kind !== "transaction" && kind !== "script") {
+      if (kind !== "chart" && kind !== "transaction") {
         return failed("invalid_request", current, "Unknown chart schema kind");
       }
       return success(chartSchema(kind as ChartSchemaKind), current);
@@ -1154,58 +1136,6 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       return result.ok
         ? success(result.value, current)
         : failed(result.error.code, current, result.error.message);
-    }
-
-    if (method === "workbench.compile") {
-      if (aiRoomBlocked()) {
-        return failed("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
-      }
-      if (!isRecord(request.params)) {
-        return failed("invalid_request", current, "workbench.compile requires an object payload");
-      }
-      const compiled = compileWorkbenchScript(request.params as WorkbenchScriptInteropInput);
-      return success(Object.freeze(compiled), current);
-    }
-
-    if (method === "workbench.authorizeSave") {
-      if (aiRoomBlocked()) {
-        return failed("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
-      }
-      if (!isRecord(request.params)) {
-        return failed(
-          "invalid_request",
-          current,
-          "workbench.authorizeSave requires an object payload",
-        );
-      }
-      const auth = authorizeWorkbenchScriptSave(request.params as WorkbenchScriptInteropInput, {
-        mcpEnabled: requireEnabled,
-        accessMode: options.accessMode,
-        allowScriptWrite: options.allowScriptWrite,
-      });
-      if (!auth.ok) {
-        return failed(auth.error.code, current, auth.error.message, auth.error.details);
-      }
-      return success(Object.freeze(auth), current);
-    }
-
-    if (method === "workbench.preview") {
-      if (aiRoomBlocked()) {
-        return failed("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
-      }
-      if (!hasDocument()) {
-        return failed("unavailable", current, "No chart document is open");
-      }
-      if (!isRecord(request.params)) {
-        return failed("invalid_request", current, "workbench.preview requires an object payload");
-      }
-      const preview = await previewWorkbenchScript(request.params as WorkbenchScriptInteropInput, {
-        session: options.session ? options.session() : undefined,
-        ...(options.frameForChart ? { captureFrameForChart: options.frameForChart } : {}),
-        ...(options.frame ? { captureFrame: options.frame } : {}),
-        signal,
-      });
-      return success(Object.freeze(preview), current);
     }
 
     if (method === "preview.frame" || method === "cell.frame") {

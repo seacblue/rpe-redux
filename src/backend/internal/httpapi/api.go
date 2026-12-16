@@ -13,11 +13,10 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/instances"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -52,10 +51,6 @@ type CollabHealth struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// WorkbenchChangeHook receives notifications after HTTP routes mutate
-// workbench scripts so callers can broadcast updates to connected editors.
-type WorkbenchChangeHook func(action, id string, script *store.WorkbenchScript)
-
 // API wires the store into an http.Handler.
 type API struct {
 	store             *store.Store
@@ -68,41 +63,6 @@ type API struct {
 	chartIndexes      *chartIndexCache
 	commitSessions    *commitSessionManager
 	revisionSnapshots *revisionSnapshotCache
-	handler           http.Handler
-
-	workbenchHookMu sync.RWMutex
-	workbenchHook   WorkbenchChangeHook
-}
-
-// ServeHTTP dispatches incoming requests through the CORS, method guard, and
-// route table assembled for this API instance.
-func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.handler.ServeHTTP(w, r)
-}
-
-// SetWorkbenchChangeHook registers an optional callback invoked after HTTP
-// workbench script mutations succeed.
-func (a *API) SetWorkbenchChangeHook(hook WorkbenchChangeHook) {
-	a.workbenchHookMu.Lock()
-	a.workbenchHook = hook
-	a.workbenchHookMu.Unlock()
-}
-
-// SetWorkbenchChangeHook attaches an optional workbench mutation callback to an
-// http.Handler returned by any NewAPI* constructor.
-func SetWorkbenchChangeHook(handler http.Handler, hook WorkbenchChangeHook) {
-	if api, ok := handler.(*API); ok {
-		api.SetWorkbenchChangeHook(hook)
-	}
-}
-
-func (a *API) notifyWorkbenchChanged(action, id string, script *store.WorkbenchScript) {
-	a.workbenchHookMu.RLock()
-	hook := a.workbenchHook
-	a.workbenchHookMu.RUnlock()
-	if hook != nil {
-		hook(action, id, script)
-	}
 }
 
 // NewAPI builds the HTTP handler tree. extraOrigins adds CORS origins on top of
@@ -227,17 +187,11 @@ func newAPI(
 	mux.HandleFunc("GET /api/preferences", a.handleGetPreferences)
 	mux.HandleFunc("GET /api/preferences/endpoint", a.handlePreferencesEndpoint)
 	mux.HandleFunc("PUT /api/preferences", a.handlePutPreferences)
-	mux.HandleFunc("GET /api/workbench-scripts", a.handleListWorkbenchScripts)
-	mux.HandleFunc("POST /api/workbench-scripts/import", a.handleImportWorkbenchScripts)
-	mux.HandleFunc("GET /api/workbench-scripts/{id}", a.handleGetWorkbenchScript)
-	mux.HandleFunc("PUT /api/workbench-scripts/{id}", a.handlePutWorkbenchScript)
-	mux.HandleFunc("DELETE /api/workbench-scripts/{id}", a.handleDeleteWorkbenchScript)
 	mux.HandleFunc("POST /api/maintenance/checkpoint", a.handleCheckpoint)
 	mux.Handle(docsRoute, a.docs)
 	mux.Handle(docsRoute+"/", a.docs)
 
-	a.handler = withCORS(methodGuard(mux), a.origins)
-	return a
+	return withCORS(methodGuard(mux), a.origins)
 }
 
 // methodGuard re-renders ServeMux's plain-text 404/405 responses as the

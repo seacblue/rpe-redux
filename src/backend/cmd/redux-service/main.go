@@ -20,12 +20,12 @@ import (
 	"syscall"
 	"time"
 
-	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/collab"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
 	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -130,7 +130,6 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	mcpServer := mcp.NewServer(absDB)
 	mcpServer.SetAllowedOrigins(cfg.Origins...)
-	mcpServer.SetWorkbenchStore(data)
 	defer mcpServer.CloseAll()
 
 	// Mint the MCP bridge credential before serving so a file left by an
@@ -257,16 +256,6 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 	}
 	apiHandler := httpapi.NewAPIWithFullRuntime(data, liveInstances, collabStatus, requestShutdown, cfg.DocsDir, actualAIPort, cfg.Origins...)
-	httpapi.SetWorkbenchChangeHook(apiHandler, func(action, id string, script *store.WorkbenchScript) {
-		payload := map[string]any{"action": action}
-		if id != "" {
-			payload["id"] = id
-		}
-		if script != nil {
-			payload["script"] = script
-		}
-		mcpServer.BroadcastEvent("workbench_scripts.changed", payload)
-	})
 	mainMcpHandler := mcpServer.HandlerForListener(listener.Addr())
 	aiMcpHandler := mcpServer.HandlerForListener(aiListener.Addr())
 	root := http.NewServeMux()

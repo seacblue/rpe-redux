@@ -8,10 +8,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import React from "react";
 import {
-  clearActiveWorkbenchScript,
-  setActiveWorkbenchScript,
-} from "../../../core/extensions/activeWorkbenchScript.ts";
-import {
   LINE_JUMP_SHORTCUT_ID,
   registerEditorShortcuts,
 } from "../../../core/edit/shortcuts/shortcutCatalog.ts";
@@ -193,7 +189,7 @@ test("ScriptSequenceHud renders live modifier + sequence tokens, overflow state,
   }
 });
 
-test("Standalone ShortcutBindingControl releases recording lock on unregister, prop change, and captures Ctrl+Shift+Enter without firing quick-run", async () => {
+test("Standalone ShortcutBindingControl releases recording lock on unregister, prop change, and captures Ctrl+Shift+Enter", async () => {
   setLanguage("en");
   const dom = await createInteractiveDom();
   const prevMatchMedia = globalThis.matchMedia;
@@ -306,24 +302,10 @@ test("Standalone ShortcutBindingControl releases recording lock on unregister, p
     },
   });
 
-  let quickRunCalls = 0;
-  setActiveWorkbenchScript({
-    key: "workbench:capture-test",
-    label: "Capture Test",
-    run: () => {
-      quickRunCalls += 1;
-      return { ok: true, affectedCount: 0 };
-    },
-  });
-
   try {
-    // 1. Recording inside [data-redux-local-shortcuts] captures Ctrl+Shift+Enter without invoking quick-run.
+    // 1. Recording captures Ctrl+Shift+Enter.
     await dom.render(
-      React.createElement(
-        "div",
-        { "data-redux-local-shortcuts": "true" },
-        React.createElement(ShortcutBindingControl, { shortcutId: idA, compact: true }),
-      ),
+      React.createElement(ShortcutBindingControl, { shortcutId: idA, compact: true }),
     );
     const bindBtn = dom.container.querySelector('[data-shortcut-empty-trigger="true"]');
     assert.ok(bindBtn);
@@ -344,7 +326,6 @@ test("Standalone ShortcutBindingControl releases recording lock on unregister, p
         new KeyboardEvent("keyup", { key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true }),
       );
     });
-    assert.equal(quickRunCalls, 0, "quick-run must not fire while capture modal is recording");
     const saveButton = [
       ...dom.document.querySelectorAll("dialog[open] [data-shortcut-actions] button"),
     ].at(-1);
@@ -365,11 +346,7 @@ test("Standalone ShortcutBindingControl releases recording lock on unregister, p
     });
     assert.equal(isShortcutRecording(), true);
     await dom.render(
-      React.createElement(
-        "div",
-        { "data-redux-local-shortcuts": "true" },
-        React.createElement(ShortcutBindingControl, { shortcutId: idB, compact: true }),
-      ),
+      React.createElement(ShortcutBindingControl, { shortcutId: idB, compact: true }),
     );
     assert.equal(isShortcutRecording(), false, "changing shortcutId must cancel recording lock");
 
@@ -404,7 +381,6 @@ test("Standalone ShortcutBindingControl releases recording lock on unregister, p
     }
   } finally {
     await dom.cleanup();
-    clearActiveWorkbenchScript();
     scope.dispose();
     disposeEditorShortcuts();
     setEditorVisibility({ atHome: true, hasDocument: false, dirty: false, readOnly: false });

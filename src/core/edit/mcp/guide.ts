@@ -36,7 +36,7 @@ const FALLBACK_GUIDE = [
   "events atomically. Times are reduced beat triples, not seconds. Chart edits",
   "update the open editor session; they do not save the file.",
   "",
-  "Optional tool groups (preview, inspect, extensions, workbench) stay out of",
+  "Optional tool groups (preview, inspect, extensions) stay out of",
   "`tools/list` until enabled with `redux_tools action=enable group=<name>`.",
   "Use `redux_tools` with `action=list` to discover their tools. Every tool",
   "accepts an optional `instanceId`.",

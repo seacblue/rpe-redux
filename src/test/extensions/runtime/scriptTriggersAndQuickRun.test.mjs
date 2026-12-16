@@ -1,8 +1,7 @@
 /**
  * Verifies declarative script triggers, hold-modifier sequence capture, live
- * HUD preview state, key down/up triggers, active workbench script quick-run
- * (including live drafts, built-in read-only scripts, and local-shortcuts
- * passthrough), legacy script compatibility, and reusable shortcut binding UI.
+ * HUD preview state, key down/up triggers, legacy script compatibility, and
+ * reusable shortcut binding UI.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,18 +11,10 @@ import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import {
   LINE_JUMP_SHORTCUT_ID,
-  QUICK_RUN_ACTIVE_SCRIPT_SHORTCUT_ID,
   registerEditorShortcuts,
 } from "../../../core/edit/shortcuts/shortcutCatalog.ts";
 import { setEditorVisibility } from "../../../core/edit/state/visibility.ts";
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
-import {
-  clearActiveWorkbenchScript,
-  connectActiveWorkbenchScriptNotifier,
-  getActiveWorkbenchScript,
-  runActiveWorkbenchScript,
-  setActiveWorkbenchScript,
-} from "../../../core/extensions/activeWorkbenchScript.ts";
 import { dataOnlyDefinition } from "../../../core/extensions/extensionRuntimeSupport.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { ScriptGestureDispatcher } from "../../../core/extensions/scriptGestureDispatcher.ts";
@@ -35,12 +26,9 @@ import {
   setActiveSequencePreview,
   validateScriptTrigger,
 } from "../../../core/extensions/scriptTriggers.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
-import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 import { ResourceScope } from "../../../core/utils/resourceScope.ts";
 import { registerDeferredCatalogs } from "../../../i18n/deferred.ts";
-import { setLanguage } from "../../../i18n/index.ts";
 import { createInteractiveDom, installTsxLoader } from "../ui/tsxDomTestHarness.mjs";
 
 installTsxLoader();
@@ -550,214 +538,5 @@ test("scriptRegistry wires declarative triggers and injects trigger context into
     assert.equal(scriptTriggerRegistry.listByScript(`${owner}:jump-trigger`).length, 0);
     clearActiveSequencePreview();
     cleanup();
-  }
-});
-
-test("activeWorkbenchScript quick-run executes live draft, supports built-in read-only, and emits affected-count Toast", async () => {
-  setLanguage("en");
-  const { session, cleanup: cleanupSession } = bindSessionWithNotes();
-
-  const notices = [];
-  const disconnectNotifier = connectActiveWorkbenchScriptNotifier((notice) => notices.push(notice));
-  const owner = uniqueOwner("quickrun");
-  const controller = new AbortController();
-
-  // Registered program flips selected notes to Fake (`isFake = 1`).
-  const savedProgram = programFromSteps([
-    {
-      op: "forEach",
-      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-      binding: "note",
-      steps: [
-        {
-          op: "assign",
-          target: {
-            kind: "member",
-            receiver: { kind: "identifier", name: "note" },
-            name: "isFake",
-          },
-          value: 1,
-        },
-      ],
-    },
-  ]);
-  // Live unsaved draft instead mirrors X (`positionX = -positionX`).
-  const liveDraftProgram = programFromSteps([
-    {
-      op: "forEach",
-      source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-      binding: "note",
-      steps: [
-        {
-          op: "assign",
-          target: {
-            kind: "member",
-            receiver: { kind: "identifier", name: "note" },
-            name: "positionX",
-          },
-          value: {
-            kind: "unary",
-            operator: "negate",
-            value: {
-              kind: "member",
-              receiver: { kind: "identifier", name: "note" },
-              name: "positionX",
-            },
-          },
-        },
-      ],
-    },
-  ]);
-
-  const disposeScript = scriptRegistry.register(
-    owner,
-    manifestFor(owner),
-    {
-      id: "editable-script",
-      label: "Mirror Draft",
-      program: savedProgram,
-    },
-    controller.signal,
-    undefined,
-    () => redux,
-  );
-
-  try {
-    // 1. No active script -> info toast.
-    clearActiveWorkbenchScript();
-    const emptyOutcome = await runActiveWorkbenchScript();
-    assert.equal(emptyOutcome.ok, false);
-    assert.equal(notices.at(-1)?.level, "info");
-
-    // 2. Editable script with live draft `programOverride` runs the draft, not the saved program.
-    const key = `${owner}:editable-script`;
-    setActiveWorkbenchScript({
-      key,
-      label: "Mirror Draft",
-      getProgramOverride: () => liveDraftProgram,
-    });
-    assert.equal(getActiveWorkbenchScript()?.key, key);
-
-    const draftOutcome = await runActiveWorkbenchScript();
-    assert.equal(draftOutcome.ok, true, `draftOutcome failed: ${draftOutcome.reason ?? ""}`);
-    assert.ok((draftOutcome.affectedCount ?? 0) >= 2);
-    assert.equal(session.chart.judgeLineList[0].notes[0].positionX, -100);
-    assert.equal(session.chart.judgeLineList[0].notes[1].positionX, 120);
-    assert.equal(session.chart.judgeLineList[0].notes[0].isFake, 0, "saved program must not run");
-    assert.equal(notices.at(-1)?.level, "success");
-    assert.match(notices.at(-1)?.message ?? "", /Mirror Draft/);
-    assert.match(notices.at(-1)?.message ?? "", new RegExp(String(draftOutcome.affectedCount)));
-
-    // 3. Built-in read-only script ignores draft overrides and runs its registered program.
-    setActiveWorkbenchScript({
-      key,
-      label: "Built-in Fake",
-      readOnly: true,
-      getProgramOverride: () => liveDraftProgram,
-    });
-    const builtinOutcome = await runActiveWorkbenchScript();
-    assert.equal(builtinOutcome.ok, true, `builtinOutcome failed: ${builtinOutcome.reason ?? ""}`);
-    assert.ok((builtinOutcome.affectedCount ?? 0) >= 2);
-    assert.equal(session.chart.judgeLineList[0].notes[0].isFake, 1);
-    assert.equal(session.chart.judgeLineList[0].notes[0].positionX, -100);
-
-    // 4. clearActiveWorkbenchScript(otherKey) preserves active target; matching key clears it.
-    clearActiveWorkbenchScript("unrelated:key");
-    assert.equal(getActiveWorkbenchScript()?.key, key);
-    clearActiveWorkbenchScript(key);
-    assert.equal(getActiveWorkbenchScript(), null);
-
-    // 5. Concurrent quick-run call is rejected cleanly while a run is already in flight.
-    let finishFirst;
-    setActiveWorkbenchScript({
-      key: "workbench-local:slow",
-      label: "Slow Script",
-      run: () =>
-        new Promise((resolve) => {
-          finishFirst = () => resolve({ ok: true, affectedCount: 1 });
-        }),
-    });
-    const first = runActiveWorkbenchScript();
-    const second = await runActiveWorkbenchScript();
-    assert.equal(second.ok, false);
-    assert.match(second.reason ?? "", /already running/i);
-    finishFirst();
-    const firstResult = await first;
-    assert.equal(firstResult.ok, true);
-    assert.equal(firstResult.affectedCount, 1);
-  } finally {
-    clearActiveWorkbenchScript();
-    disconnectNotifier();
-    disposeScript();
-    cleanupSession();
-  }
-});
-
-test("Ctrl+Shift+Enter quick-run works on both main chart and inside script workbench local-shortcuts", async () => {
-  setLanguage("en");
-  const dom = await createInteractiveDom();
-  const { session, cleanup: cleanupSession } = bindSessionWithNotes();
-  const keyboard = await mountEditorKeyboard(session);
-  const notices = [];
-  const disconnectNotifier = connectActiveWorkbenchScriptNotifier((notice) => notices.push(notice));
-
-  try {
-    let customRuns = 0;
-    setActiveWorkbenchScript({
-      key: "workbench-local:custom-1",
-      label: "Local Flow",
-      run: () => {
-        customRuns += 1;
-        return { ok: true, affectedCount: 0, status: "unchanged" };
-      },
-    });
-    assert.ok(shortcutRegistry.has(QUICK_RUN_ACTIVE_SCRIPT_SHORTCUT_ID));
-
-    // Main chart surface.
-    window.dispatchEvent(
-      keyEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(customRuns, 1);
-    assert.match(notices.at(-1)?.message ?? "", /0 affected/);
-
-    // Key repeat must not trigger duplicate runs.
-    window.dispatchEvent(
-      keyEvent("keydown", {
-        key: "Enter",
-        code: "Enter",
-        ctrlKey: true,
-        shiftKey: true,
-        repeat: true,
-      }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(customRuns, 1);
-
-    // Inside script workbench local-shortcut container: Ctrl+Shift+Enter runs, Ctrl+Z stays isolated!
-    const workbenchCanvas = document.createElement("div");
-    workbenchCanvas.setAttribute("data-redux-local-shortcuts", "true");
-    document.body.appendChild(workbenchCanvas);
-
-    window.dispatchEvent(
-      keyEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true }, workbenchCanvas),
-    );
-    assert.equal(keyboard.undoCalls.length, 0, "global Ctrl+Z must remain isolated in workbench");
-
-    window.dispatchEvent(
-      keyEvent(
-        "keydown",
-        { key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true },
-        workbenchCanvas,
-      ),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(customRuns, 2);
-  } finally {
-    clearActiveWorkbenchScript();
-    disconnectNotifier();
-    keyboard.cleanup();
-    cleanupSession();
-    await dom.cleanup();
   }
 });

@@ -1,7 +1,6 @@
 /**
  * End-to-end tests for structured macro recording, undo sync, session draft
- * isolation, v1/v2 JSON serialization, single-transaction replay, workbench
- * bridge export, and real declarative script compilation + execution.
+ * isolation, v1/v2 JSON serialization, and single-transaction replay.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -13,7 +12,6 @@ import {
   clearMacroRecording,
   getMacroRecorderSnapshot,
   loadImportedMacroSteps,
-  macroStepsToDeclarativeScript,
   replayMacro,
   startMacroRecording,
   stopMacroRecording,
@@ -22,14 +20,7 @@ import {
   parseMacroDocument,
   serializeMacroDocument,
 } from "../../../core/edit/session/macroPayload.ts";
-import {
-  exportMacroToWorkbenchScript,
-  registerMacroToWorkbenchHandler,
-} from "../../../core/edit/session/macroWorkbenchBridge.ts";
-import {
-  placeNoteAtTarget,
-  updateNotesAtTarget,
-} from "../../../core/edit/timeline/noteCommands.ts";
+import { placeNoteAtTarget } from "../../../core/edit/timeline/noteCommands.ts";
 import { placeEventAtTarget } from "../../../core/edit/events/eventCommands.ts";
 import {
   commitSelectionEdit,
@@ -39,17 +30,6 @@ import {
 } from "../../../core/edit/selection/edits.ts";
 import { captureSelection } from "../../../core/edit/selection/snapshot.ts";
 import { applyChartTransaction } from "../../../core/edit/transaction/preview.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
-import {
-  EMPTY_DECLARATIONS,
-  compileProgram,
-  runProgram,
-} from "../../../core/extensions/compiler/index.ts";
-
-const EMPTY_COMPILE_ENV = {
-  declarations: EMPTY_DECLARATIONS,
-  parameters: new Map(),
-};
 
 function makeSessionWithSeedChart(metaId = "macro-test-chart") {
   const chart = createChart();
@@ -307,136 +287,6 @@ test("replays multiple recorded steps with beatOffset in a single atomic undoabl
   assert.equal(targetSession.chart.judgeLineList[0].notes.length, 0);
 
   clearMacroRecording();
-});
-
-test("converts recorded macro steps into real declarative scripts that compile and run", () => {
-  const sourceSession = makeSessionWithSeedChart("script-source");
-  bindMacroRecorderSession(sourceSession);
-  startMacroRecording(6000);
-
-  // Create a tap note and a hold note
-  placeNoteAtTarget(sourceSession, 1, { lineIndex: 0, from: { beat: 1, positionX: 150 } });
-  placeNoteAtTarget(sourceSession, 2, {
-    lineIndex: 0,
-    from: { beat: 2, positionX: -150 },
-    to: { beat: 3, positionX: -150 },
-  });
-  // Update notes via updateNotesAtTarget (explicit note update)
-  updateNotesAtTarget(sourceSession, {
-    target: { lineIndex: 0, from: { beat: 1, positionX: 150 } },
-    payload: { positionX: 180 },
-  });
-  // Move selected note via commitSelectionEdit
-  const snap = captureSelection(sourceSession);
-  commitSelectionEdit(
-    sourceSession,
-    editCapturedSelection(snap, {
-      note: (note) => ({
-        ...shiftedTime(note, [1, 0, 1]),
-        positionX: Number(note.positionX ?? 0) + 25,
-      }),
-    }),
-    "Shift note",
-  );
-  // Mirror selected note (notes.transform: mirrorX)
-  sourceSession.transformSelection("Mirror X", (note) => ({
-    ...note,
-    positionX: -Number(note.positionX ?? 0),
-  }));
-  // Create a moveX event and a new judge line
-  placeEventAtTarget(sourceSession, {
-    target: {
-      lineIndex: 0,
-      layer: 0,
-      eventType: "moveXEvents",
-      from: { beat: 2, positionX: 0 },
-      to: { beat: 4, positionX: 0 },
-    },
-    payload: { start: 0, end: 320, easingType: 2 },
-  });
-  applyChartTransaction(sourceSession, {
-    label: "Add scripted line",
-    lines: { insert: [{ line: { Name: "Scripted Line", zOrder: 5 } }] },
-  });
-
-  stopMacroRecording();
-  const recorded = getMacroRecorderSnapshot().steps;
-  assert.equal(recorded.length, 7);
-
-  const converted = macroStepsToDeclarativeScript(recorded);
-  assert.equal(converted.convertedCount, 7);
-  assert.equal(converted.skipped.length, 0);
-  assert.ok(converted.steps.length >= 7);
-
-  // Compile through the real compiler pipeline
-  const program = programFromSteps(converted.steps, { name: "Recorded macro" });
-  const compiled = compileProgram(program, EMPTY_COMPILE_ENV);
-  assert.deepEqual(compiled.diagnostics, []);
-  assert.equal(compiled.canExecute, true);
-  assert.ok(compiled.typedProgram);
-
-  // Execute through the real runtime on a fresh target chart with one selected note
-  const targetSession = makeSessionWithSeedChart("script-target");
-  targetSession.insertNotesAt(0, [createNote(1, [4, 0, 1], 50)]);
-  targetSession.selection = new Set([0]);
-  const existingNoteId = targetSession.chart.judgeLineList[0].notes[0].id;
-
-  const runResult = runProgram(targetSession, program, EMPTY_COMPILE_ENV, {
-    label: "Run macro script",
-  });
-  assert.equal(runResult.ok, true);
-  assert.equal(runResult.status, "committed");
-
-  // Verify newly created notes, event, line, and mutations on the selected note
-  const targetNotes = targetSession.chart.judgeLineList[0].notes;
-  assert.equal(targetNotes.length, 3);
-  const mutatedExisting = targetNotes.find((note) => note.id === existingNoteId);
-  assert.ok(mutatedExisting);
-  // Selected note was set to X=180, moved +25 X & +1 beat -> 205, then mirrored -> -205
-  assert.equal(mutatedExisting.positionX, -205);
-  assert.deepEqual(mutatedExisting.startTime, [5, 0, 1]);
-
-  const moveXEvents = targetSession.chart.judgeLineList[0].eventLayers[0].moveXEvents;
-  assert.equal(moveXEvents.length, 2);
-  assert.deepEqual(moveXEvents[1].startTime, [2, 0, 1]);
-  assert.deepEqual(moveXEvents[1].endTime, [4, 0, 1]);
-  assert.equal(moveXEvents[1].end, 320);
-
-  assert.equal(targetSession.chart.judgeLineList.length, 3);
-  assert.equal(targetSession.chart.judgeLineList[2].Name, "Scripted Line");
-  assert.equal(targetSession.chart.judgeLineList[2].zOrder, 5);
-
-  clearMacroRecording();
-});
-
-test("routes macro script exports through macroWorkbenchBridge and cleans up on dispose", async () => {
-  const unregistered = await exportMacroToWorkbenchScript({
-    name: "Test Macro",
-    steps: [],
-  });
-  assert.equal(unregistered.ok, false);
-
-  let received = null;
-  const dispose = registerMacroToWorkbenchHandler((input) => {
-    received = input;
-    return { ok: true, scriptId: "macro-script-1" };
-  });
-
-  const exported = await exportMacroToWorkbenchScript({
-    name: "Exported Macro",
-    steps: [{ op: "notice", message: "ok" }],
-    openWorkbench: true,
-  });
-  assert.deepEqual(exported, { ok: true, scriptId: "macro-script-1" });
-  assert.equal(received.name, "Exported Macro");
-  assert.equal(received.openWorkbench, true);
-
-  dispose();
-  const afterDispose = await exportMacroToWorkbenchScript({
-    name: "After Dispose",
-    steps: [],
-  });
-  assert.equal(afterDispose.ok, false);
 });
 
 test("rejects unsafe, prototype-polluting, or out-of-bounds macro JSON payloads", () => {

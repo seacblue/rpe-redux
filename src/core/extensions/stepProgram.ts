@@ -1,19 +1,18 @@
 /* eslint-disable max-lines -- bidirectional step/program projection shares one lossless translation table. */
 /**
- * The bridge between the editor's step vocabulary and a canonical program.
+ * The bridge between the declarative step vocabulary and a canonical program.
  *
- * A script is stored as a program. The block editor still speaks steps, so the
- * workbench needs both directions: a step list becomes a program before it runs,
- * and a program becomes a step list so the editor can open it. The conversion
+ * A script is stored as a program. Extension packages may author steps, so this
+ * module converts in both directions: a step list becomes a program before it
+ * runs, and a program becomes a step list for inspection and tests. The conversion
  * lives here because it is a projection, not a semantic step: nothing in this
  * file decides what a script means, and the compiler never reads a step.
  *
  * Two rules keep the mapping honest. A step shape the language cannot express is
  * refused with the operation named, rather than approximated, so a script either
  * runs with the meaning its author wrote or fails where the author can see it.
- * And a conversion to steps is allowed to return `undefined`, which the workbench
- * already renders as a read-only block projection; that is the truthful answer
- * for a program whose shape the editor has no control for.
+ * And a conversion to steps is allowed to return `undefined`: that is the
+ * truthful answer for a program whose shape has no step representation.
  */
 
 import type {

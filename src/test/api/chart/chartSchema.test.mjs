@@ -19,13 +19,11 @@ test("unknown schema kinds are rejected", () => {
   assert.throws(() => chartSchema("bogus"), /Unknown chart schema kind/u);
 });
 
-test("transaction and script schemas expose their top-level contracts", () => {
+test("transaction schema exposes its top-level contract", () => {
   const transaction = chartSchema("transaction");
   assert.equal(transaction.id, "transaction");
   assert.ok(transaction.jsonSchema.properties.notes);
-  const script = chartSchema("script");
-  assert.equal(script.id, "script");
-  assert.deepEqual(script.jsonSchema.$defs.Step.required, ["op"]);
+  assert.throws(() => chartSchema("script"), /Unknown chart schema kind/u);
 });
 
 test("the editor bridge exposes the chart schema without a document", async () => {

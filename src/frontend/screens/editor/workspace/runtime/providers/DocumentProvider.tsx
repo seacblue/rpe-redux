@@ -91,7 +91,7 @@ import {
 import { clearActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
 import { clearAiProposalRequests } from "../../../../../../core/edit/mcp/aiSessions.ts";
 import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
-import { mcpAccessMode, mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
+import { mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
 import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
 import type {
   PreviewFrameImage,
@@ -188,12 +188,6 @@ type DocumentPreviewResources = Pick<
 > & {
   /** Renders one detached chart frame for the MCP frame route. */
   readonly captureFrame: (
-    request: PreviewFrameSpec,
-    signal?: AbortSignal,
-  ) => Promise<PreviewFrameImage>;
-  /** Renders one detached preview-plan chart frame without reading the live chart. */
-  readonly captureFrameForChart?: (
-    chart: Chart,
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
@@ -366,7 +360,6 @@ export function createDocumentRuntime(options: {
       format: current.packed ? ("pez" as const) : ("json" as const),
     };
   };
-  const captureFrameForChart = options.resources.preview.captureFrameForChart;
   const captureFrameData = options.resources.preview.captureFrameData;
   const mcpAdapter = createMcpAdapter({
     state: () => {
@@ -418,15 +411,6 @@ export function createDocumentRuntime(options: {
         (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
         signal,
       ),
-    ...(captureFrameForChart
-      ? {
-          frameForChart: (chart, request, signal) =>
-            runDocumentCapture(
-              (combinedSignal) => captureFrameForChart(chart, request, combinedSignal),
-              signal,
-            ),
-        }
-      : {}),
     ...(captureFrameData
       ? {
           frameData: (request, signal) =>
@@ -441,7 +425,6 @@ export function createDocumentRuntime(options: {
       const room = collaborationRoom.get();
       return !(room.roomId && room.role === "viewer");
     },
-    accessMode: mcpAccessMode,
     session: () => getSession(),
     viewport: () => {
       if (!options.hasDocument()) {

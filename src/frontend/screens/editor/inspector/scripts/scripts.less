@@ -1,15 +1,8 @@
 /*
- * Script workbench style entry point.
+ * Scripts inspector style entry point.
  *
- * Each imported module owns one visual surface. Keep this file as the stable
- * import seam used by the global design stylesheet; add rules to the owning
- * module instead of rebuilding a second cross-surface stylesheet here.
+ * The shared design stylesheet imports this file; feature-local presentation
+ * lives in the scriptsPanel module.
  */
 
-@import "scriptsLibrary.less";
-@import "scriptsLayout.less";
-@import "scriptsFlow.less";
-@import "scriptsEditor.less";
-@import "scriptsActions.less";
-@import "scriptsLegacy.less";
-@import "scriptsResponsive.less";
+@import "scriptsPanel.less";

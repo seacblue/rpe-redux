@@ -91,10 +91,9 @@ The default tool list is `redux_status`, `redux_guide`, `redux_tools`,
 `redux_document_state`, `redux_editor_context`, `redux_chart_summary`,
 `redux_chart_read`, `redux_chart_validate`, and `redux_chart_apply`.
 `redux_tools` enables optional session groups for preview/media, chart
-inspection, Extension scripts, and stored Workbench script tools; their tools
-are omitted from `tools/list` until enabled. Full chart, transaction, and
-script schemas are read on demand from `redux://schema/chart`,
-`redux://schema/transaction`, and `redux://schema/script`, keeping the default
+inspection, and Extension scripts; their tools are omitted from `tools/list`
+until enabled. Full chart and transaction schemas are read on demand from
+`redux://schema/chart` and `redux://schema/transaction`, keeping the default
 tool catalog compact. `redux_chart_apply` commits one atomic chart transaction
 to the connected editor; tool calls never execute arbitrary code. MCP resources
 also expose `redux://status`, `redux://instances`, `redux://guide`,

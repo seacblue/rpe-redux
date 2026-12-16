@@ -1,4 +1,4 @@
-/** Renders the macro recorder's controls, replay options, script export, and step inspector. */
+/** Renders the macro recorder's controls, replay options, and step inspector. */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   InlineAlert,
@@ -19,7 +19,6 @@ import {
   clearMacroRecording,
   getMacroRecorderSnapshot,
   loadImportedMacroSteps,
-  macroStepsToDeclarativeScript,
   replayMacro,
   startMacroRecording,
   stopMacroRecording,
@@ -30,7 +29,6 @@ import {
   parseMacroDocument,
   serializeMacroDocument,
 } from "../../../../../core/edit/session/macroPayload.ts";
-import { exportMacroToWorkbenchScript } from "../../../../../core/edit/session/macroWorkbenchBridge.ts";
 import { pickFiles } from "../../../../platform/filePicker.ts";
 import { writeExportBytes } from "../../../../platform/desktop/externalChart.ts";
 import { useEditorSession } from "../../../editor/workspace/runtime/providers/SessionProvider.tsx";
@@ -132,7 +130,6 @@ function MacroRecorderList({
   onTargetLineChange,
   onSelect,
   onReplay,
-  onConvertToScript,
   onImport,
   onExport,
   onClear,
@@ -150,7 +147,6 @@ function MacroRecorderList({
   onTargetLineChange(value: string): void;
   onSelect(id: number): void;
   onReplay(): void;
-  onConvertToScript(): void;
   onImport(): void;
   onExport(): void;
   onClear(): void;
@@ -191,14 +187,6 @@ function MacroRecorderList({
             onClick={onReplay}
           >
             {t("editorPanels.macroRecorder.replay")}
-          </Button>
-          <Button
-            variant="outlined"
-            size="sm"
-            disabled={recording || !hasReplayable}
-            onClick={onConvertToScript}
-          >
-            {t("editorPanels.macroRecorder.convertToScript")}
           </Button>
           <Button variant="outlined" size="sm" disabled={recording} onClick={onImport}>
             {t("editorPanels.macroRecorder.import")}
@@ -439,58 +427,6 @@ export function MacroRecorderPanel() {
     });
   };
 
-  const handleConvertToScript = async () => {
-    const parsed = parseReplayInputs(beatOffsetText, targetLineText);
-    if (!parsed.ok) {
-      setFeedback({
-        tone: "danger",
-        message: t(
-          parsed.errorKey === "beatOffset"
-            ? "editorPanels.macroRecorder.replayBeatOffsetInvalid"
-            : "editorPanels.macroRecorder.replayTargetLineInvalid",
-        ),
-      });
-      return;
-    }
-    const converted = macroStepsToDeclarativeScript(snapshot.steps, {
-      beatOffset: parsed.beatOffset,
-      targetLineIndex: parsed.targetLineIndex,
-    });
-    if (converted.steps.length === 0) {
-      setFeedback({
-        tone: "warning",
-        message: t("editorPanels.macroRecorder.scriptExportEmpty"),
-      });
-      return;
-    }
-    const exported = await exportMacroToWorkbenchScript({
-      name: t("editorPanels.macroRecorder.scriptName"),
-      steps: converted.steps,
-      openWorkbench: true,
-    });
-    if (!exported.ok) {
-      setFeedback({
-        tone: "danger",
-        message: t("editorPanels.macroRecorder.scriptExportFailed", {
-          reason: exported.reason ?? "",
-        }),
-      });
-      return;
-    }
-    setFeedback({
-      tone: converted.skipped.length > 0 ? "warning" : "success",
-      message:
-        converted.skipped.length > 0
-          ? t("editorPanels.macroRecorder.scriptExportedWithSkipped", {
-              converted: converted.convertedCount,
-              skipped: converted.skipped.length,
-            })
-          : t("editorPanels.macroRecorder.scriptExported", {
-              converted: converted.convertedCount,
-            }),
-    });
-  };
-
   const handleImport = async () => {
     try {
       const files = await pickFiles({ accept: ".json,application/json" });
@@ -571,7 +507,6 @@ export function MacroRecorderPanel() {
             onTargetLineChange={setTargetLineText}
             onSelect={setSelectedId}
             onReplay={handleReplay}
-            onConvertToScript={() => void handleConvertToScript()}
             onImport={() => void handleImport()}
             onExport={() => void handleExport()}
             onClear={handleClear}

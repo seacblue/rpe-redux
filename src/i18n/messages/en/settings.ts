@@ -47,13 +47,6 @@ export default {
   "settings.mcp.enableWarning.description":
     "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
   "settings.mcp.enableWarning.confirm": "Allow MCP access",
-  "settings.field.mcp-allow-script-write.label": "Allow AI to save workbench scripts",
-  "settings.field.mcp-allow-script-write.description":
-    "Allow connected AI and MCP tools to create or update declarative scripts in the workbench library.",
-  "settings.mcp.allowScriptWriteWarning.title": "Allow AI workbench script writes",
-  "settings.mcp.allowScriptWriteWarning.description":
-    "Connected AI and MCP clients will be able to add or overwrite declarative scripts in your workbench library. Saved AI scripts remain subject to your AI editing feature restrictions when executed.",
-  "settings.mcp.allowScriptWriteWarning.confirm": "Allow script writes",
   "settings.field.mcp-access.label": "AI access details",
   "settings.mcp.onboarding.title": "Connect an external AI Agent",
   "settings.mcp.onboarding.description":

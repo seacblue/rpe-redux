@@ -185,9 +185,9 @@ function EditorShellContent({
       }
       const context = readShortcutContext(event.target);
       const element = event.target instanceof Element ? event.target : null;
-      const escapeThroughLocalOrPopover =
+      const escapeThroughPopover =
         !context.textEntry &&
-        (context.localShortcuts === true || isShortcutPopoverOpen()) &&
+        isShortcutPopoverOpen() &&
         !element?.closest(
           '[role="menu"], [role="menubar"], [role="listbox"]:not([data-inline-shortcut-surface])',
         );
@@ -195,7 +195,7 @@ function EditorShellContent({
         context.modal !== "none" ||
         context.capturing ||
         context.textEntry ||
-        (context.surface !== null && !escapeThroughLocalOrPopover)
+        (context.surface !== null && !escapeThroughPopover)
       ) {
         return;
       }

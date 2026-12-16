@@ -43,7 +43,6 @@ export default {
   "editorPanels.macroRecorder.export": "Export JSON",
   "editorPanels.macroRecorder.import": "Import JSON",
   "editorPanels.macroRecorder.replay": "Replay",
-  "editorPanels.macroRecorder.convertToScript": "Convert to script",
   "editorPanels.macroRecorder.beatOffset": "Beat offset",
   "editorPanels.macroRecorder.targetLine": "Target line",
   "editorPanels.macroRecorder.targetLineAuto": "Auto",
@@ -62,14 +61,6 @@ export default {
   "editorPanels.macroRecorder.replayTargetLineInvalid":
     "Target line index must be a non-negative integer.",
   "editorPanels.macroRecorder.replayBeatOffsetInvalid": "Beat offset must be a finite number.",
-  "editorPanels.macroRecorder.scriptExported":
-    "Exported {converted} steps to the Script Workbench.",
-  "editorPanels.macroRecorder.scriptExportedWithSkipped":
-    "Exported {converted} steps to the Script Workbench ({skipped} skipped).",
-  "editorPanels.macroRecorder.scriptExportEmpty":
-    "No recorded steps could be converted into declarative script blocks.",
-  "editorPanels.macroRecorder.scriptExportFailed": "Could not export to Script Workbench: {reason}",
-  "editorPanels.macroRecorder.scriptName": "Recorded macro",
   "editorPanels.macroRecorder.importDone": "Imported {count} steps ({replayable} replayable).",
   "editorPanels.macroRecorder.importLegacyDone":
     "Imported {count} legacy v1 audit steps (not replayable).",

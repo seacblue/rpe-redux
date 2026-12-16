@@ -45,18 +45,16 @@ func TestDefaultToolCatalogUsesDirectMcpTools(t *testing.T) {
 		"media",
 		"chart_inspect",
 		"extension_scripts",
-		"workbench_scripts_list",
-		"workbench_script_get",
-		"workbench_script_compile",
-		"workbench_script_save",
-		"workbench_script_preview",
 	}
 	for _, name := range optional {
 		if _, ok := server.mcpTools[name]; !ok {
 			t.Errorf("missing optional MCP tool %q", name)
 		}
 	}
-	for _, removed := range []string{"redux_instances", "codecell_run", "codecell_status", "codecell_instances", "codecell_guide"} {
+	for _, removed := range []string{
+		"redux_instances", "codecell_run", "codecell_status", "codecell_instances", "codecell_guide",
+		"workbench_scripts_list", "workbench_script_get", "workbench_script_compile", "workbench_script_save", "workbench_script_preview",
+	} {
 		if _, ok := server.mcpTools[removed]; ok {
 			t.Errorf("obsolete tool %q is still registered", removed)
 		}
