@@ -44,6 +44,8 @@ export interface ChartReadLineSummary {
   readonly speedEventCount: number;
   readonly startSeconds: number | null;
   readonly endSeconds: number | null;
+  readonly startBeat: number | null;
+  readonly endBeat: number | null;
   readonly hasShader: boolean;
   readonly isNoise: boolean;
 }
@@ -52,8 +54,16 @@ export interface ChartReadLineSummary {
 export interface ChartReadFilterOptions {
   readonly lineId?: ChartObjectId;
   readonly lineIndex?: number;
+  /** Read notes and events from any of these judge-line ids. */
+  readonly lineIds?: readonly ChartObjectId[];
+  /** Read notes and events from any of these zero-based judge-line indices. */
+  readonly lineIndices?: readonly number[];
   readonly fromBeat?: number | readonly number[];
   readonly toBeat?: number | readonly number[];
+  /** Inclusive lower chart-time bound in seconds; converted to beats for the cursor. */
+  readonly fromSeconds?: number;
+  /** Inclusive upper chart-time bound in seconds; converted to beats for the cursor. */
+  readonly toSeconds?: number;
   readonly eventType?: string;
   readonly layer?: number | "extended";
   readonly noteType?: number;
@@ -63,6 +73,8 @@ export interface ChartReadFilterOptions {
 export interface NormalizedChartReadFilter {
   readonly lineId?: ChartObjectId;
   readonly lineIndex?: number;
+  readonly lineIds?: readonly ChartObjectId[];
+  readonly lineIndices?: readonly number[];
   readonly fromBeat?: number;
   readonly toBeat?: number;
   readonly eventType?: string;
@@ -101,6 +113,8 @@ export function normalizeReadFilter(
   let hasAny = false;
   let lineId: ChartObjectId | undefined;
   let lineIndex: number | undefined;
+  let lineIds: readonly ChartObjectId[] | undefined;
+  let lineIndices: readonly number[] | undefined;
   let fromBeat: number | undefined;
   let toBeat: number | undefined;
   let eventType: string | undefined;
@@ -123,6 +137,34 @@ export function normalizeReadFilter(
       return "invalid";
     }
     lineIndex = options.lineIndex;
+    hasAny = true;
+  }
+  if (options.lineIds !== undefined) {
+    if (!Array.isArray(options.lineIds) || options.lineIds.length === 0) {
+      return "invalid";
+    }
+    const ids = new Set<ChartObjectId>();
+    for (const id of options.lineIds) {
+      if (typeof id !== "string" || !id.trim()) {
+        return "invalid";
+      }
+      ids.add(id as ChartObjectId);
+    }
+    lineIds = Object.freeze([...ids].sort());
+    hasAny = true;
+  }
+  if (options.lineIndices !== undefined) {
+    if (!Array.isArray(options.lineIndices) || options.lineIndices.length === 0) {
+      return "invalid";
+    }
+    const indices = new Set<number>();
+    for (const index of options.lineIndices) {
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0) {
+        return "invalid";
+      }
+      indices.add(index);
+    }
+    lineIndices = Object.freeze([...indices].sort((left, right) => left - right));
     hasAny = true;
   }
   if (options.fromBeat !== undefined) {
@@ -177,6 +219,8 @@ export function normalizeReadFilter(
   return {
     ...(lineId === undefined ? {} : { lineId }),
     ...(lineIndex === undefined ? {} : { lineIndex }),
+    ...(lineIds === undefined ? {} : { lineIds }),
+    ...(lineIndices === undefined ? {} : { lineIndices }),
     ...(fromBeat === undefined ? {} : { fromBeat }),
     ...(toBeat === undefined ? {} : { toBeat }),
     ...(eventType === undefined ? {} : { eventType }),
@@ -199,12 +243,25 @@ export function sameReadFilter(
   return (
     left.lineId === right.lineId &&
     left.lineIndex === right.lineIndex &&
+    sameList(left.lineIds, right.lineIds) &&
+    sameList(left.lineIndices, right.lineIndices) &&
     left.fromBeat === right.fromBeat &&
     left.toBeat === right.toBeat &&
     left.eventType === right.eventType &&
     left.layer === right.layer &&
     left.noteType === right.noteType
   );
+}
+
+/** True when two optional primitive lists are identical in order and content. */
+function sameList<T>(left: readonly T[] | undefined, right: readonly T[] | undefined): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right || left.length !== right.length) {
+    return false;
+  }
+  return left.every((value, index) => value === right[index]);
 }
 
 /** Whether a timed beat interval overlaps `[fromBeat, toBeat]`. */
@@ -247,6 +304,15 @@ export function matchesLineFilter(
     return false;
   }
   if (filter.lineId !== undefined && line.id !== filter.lineId) {
+    return false;
+  }
+  if (
+    filter.lineIds !== undefined &&
+    (line.id === undefined || !filter.lineIds.includes(line.id))
+  ) {
+    return false;
+  }
+  if (filter.lineIndices !== undefined && !filter.lineIndices.includes(lineIndex)) {
     return false;
   }
   return true;
@@ -361,6 +427,8 @@ export function readLineSummaries(
       speedEventCount: raw?.speedEventCount ?? 0,
       startSeconds: raw?.startSeconds ?? null,
       endSeconds: raw?.endSeconds ?? null,
+      startBeat: raw?.startBeat ?? null,
+      endBeat: raw?.endBeat ?? null,
       hasShader: Boolean((raw?.flags ?? 0) & LINE_FLAG_SHADER),
       isNoise: Boolean((raw?.flags ?? 0) & LINE_FLAG_NOISE),
     });
@@ -448,8 +516,12 @@ export function drainChartPages<Collection extends ChartReadCollectionName, Item
   const filterOptions: ChartReadFilterOptions = {
     ...(options.lineId === undefined ? {} : { lineId: options.lineId }),
     ...(options.lineIndex === undefined ? {} : { lineIndex: options.lineIndex }),
+    ...(options.lineIds === undefined ? {} : { lineIds: options.lineIds }),
+    ...(options.lineIndices === undefined ? {} : { lineIndices: options.lineIndices }),
     ...(options.fromBeat === undefined ? {} : { fromBeat: options.fromBeat }),
     ...(options.toBeat === undefined ? {} : { toBeat: options.toBeat }),
+    ...(options.fromSeconds === undefined ? {} : { fromSeconds: options.fromSeconds }),
+    ...(options.toSeconds === undefined ? {} : { toSeconds: options.toSeconds }),
     ...(options.eventType === undefined ? {} : { eventType: options.eventType }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
     ...(options.noteType === undefined ? {} : { noteType: options.noteType }),

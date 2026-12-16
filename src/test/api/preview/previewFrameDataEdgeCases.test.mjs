@@ -12,7 +12,7 @@ import test from "node:test";
 import { createChart, normalizeChartObjectIds } from "../../../core/global/chart/chart.ts";
 import { noiseLineBounds } from "../../../core/global/chart/noise/noiseLineSettings.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { chartFingerprint } from "../../../core/edit/document/chartRevision.ts";
 import { connectPreviewApi } from "../../../core/edit/preview/api.ts";
 import { evaluatePreviewFrameData } from "../../../core/edit/preview/frameData.ts";
@@ -256,7 +256,7 @@ test("out-of-safe-integer beats and timestamps throw RangeError and map to inval
     dispose();
   }
 
-  const adapter = createCodeCellAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       revisions: { chartFingerprint: chartFingerprint(chart), diskSnapshot: null, generation: 1 },
     }),
@@ -540,7 +540,7 @@ test("active textEvents evaluate cleanly at their start boundary, reversed event
 test("codeCellAdapter deeply freezes cell.frameData payloads returned by a custom host", async () => {
   const chart = buildBasicChart();
   const mutablePayload = structuredClone(evaluatePreviewFrameData({ seconds: 0 }, { chart }));
-  const adapter = createCodeCellAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       revisions: { chartFingerprint: chartFingerprint(chart), diskSnapshot: null, generation: 1 },
     }),

@@ -73,7 +73,6 @@ const SIDEBAR_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
   curve: "onboarding.sidebar.curve",
   "curve-preview": "onboarding.sidebar.trajectory",
   scripts: "onboarding.sidebar.scripts",
-  "code-cell": "onboarding.sidebar.codeCell",
   collaboration: "onboarding.sidebar.collaboration",
   recording: "onboarding.sidebar.recording",
 };

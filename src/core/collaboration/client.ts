@@ -125,7 +125,7 @@ export interface TransactionInput {
   readonly undoOf?: string;
   /** Leases held for this batch; released when it settles. */
   readonly lockIds?: readonly string[];
-  /** Originating subsystem marker (for example `"code-cell"`) echoed to peers. */
+  /** Originating subsystem marker (for example `"MCP"`) echoed to peers. */
   readonly originKind?: string;
 }
 

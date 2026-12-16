@@ -10,7 +10,7 @@ import type {
   TransactionHistoryState,
   TransactionUndoSelfOptions,
 } from "./contract.ts";
-import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import type { EditorSession } from "../session/session.ts";
 import { selectiveUndo } from "../session/selectiveUndo.ts";
@@ -107,12 +107,16 @@ function createTransactionApi(host: TransactionApiHost) {
       const stack = session.history.undoStack;
       const entryId = options.entryId;
       const requestId = options.requestId;
+      const clientId = options.clientId;
       let targetIndex = -1;
 
       const matchesRequestId = (
         origin: { readonly requestId?: string; readonly cellId?: string } | undefined,
       ): boolean =>
         requestId === undefined || origin?.requestId === requestId || origin?.cellId === requestId;
+
+      const matchesClientId = (origin: { readonly clientId?: string } | undefined): boolean =>
+        clientId === undefined || origin?.clientId === clientId;
 
       const isOwnCollaborativeEntry = (
         origin: { readonly clientId?: string } | undefined,
@@ -133,11 +137,12 @@ function createTransactionApi(host: TransactionApiHost) {
         const entry = index >= 0 ? stack[index] : undefined;
         if (
           !entry ||
-          entry.origin?.kind !== CODE_CELL_HISTORY_ORIGIN ||
+          entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
           entry.origin?.remote === true ||
           entry.origin?.compensated ||
           !isOwnCollaborativeEntry(entry.origin) ||
-          !matchesRequestId(entry.origin)
+          !matchesRequestId(entry.origin) ||
+          !matchesClientId(entry.origin)
         ) {
           return {
             changed: false,
@@ -152,14 +157,14 @@ function createTransactionApi(host: TransactionApiHost) {
         for (let index = stack.length - 1; index >= 0; index -= 1) {
           const entry = stack[index];
           if (
-            entry.origin?.kind !== CODE_CELL_HISTORY_ORIGIN ||
+            entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
             entry.origin?.remote === true ||
             entry.origin?.compensated ||
             !isOwnCollaborativeEntry(entry.origin)
           ) {
             continue;
           }
-          if (!matchesRequestId(entry.origin)) {
+          if (!matchesRequestId(entry.origin) || !matchesClientId(entry.origin)) {
             continue;
           }
           targetIndex = index;

@@ -21,7 +21,7 @@ import "./issues.ts";
 import "./files.ts";
 import "./webStorage.ts";
 import "./libraryBackup.ts";
-import "./codeCell.ts";
+import "./mcp.ts";
 import "./updates.ts";
 import "./extensions.ts";
 import "./shortcuts.ts";

@@ -6,6 +6,7 @@
  * belong to the timeline engine.
  */
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import type { TimelinePointerCanvasBindings, TimelineStripBindings } from "./tim
 import { NoteTimelineRangeOverlay } from "../notes/NoteTimelineRangeOverlay.tsx";
 import type { MultiLineScrollSnapshot } from "../multiLine/multiLineScrollBinding.ts";
 import { TimelineMarkerRail } from "./TimelineMarkerRail.tsx";
+import { subscribeActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
 
 /** One overview strip canvas with its pointer bindings. */
 function OverviewStrip({
@@ -227,6 +229,15 @@ export function TimelineCanvases() {
   const densityBarsEnabled = useSetting("timeline-density-bars-enabled", true);
   useCanvasWheel(notes, activeBindings?.notes);
   useCanvasWheel(events, activeBindings?.events);
+  useEffect(() => {
+    if (!runtime) {
+      return undefined;
+    }
+    const invalidate = () => runtime.timeline.changed();
+    const unsubscribe = subscribeActiveMcpProposal(invalidate);
+    invalidate();
+    return unsubscribe;
+  }, [runtime]);
   return (
     <>
       <OverviewStrip

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMediaHandle } from "../../../core/api/media.ts";
 import { connectPreviewApi } from "../../../core/edit/preview/api.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { connectMediaRecordingHost } from "../../../core/media/mediaRecording.ts";
 
 const image = Object.freeze({
@@ -91,7 +91,7 @@ test("the editor bridge queues the same media job", async () => {
     frame: async () => image,
     frameData: async () => ({ chartFingerprint: "chart-1", frames: [] }),
   });
-  const adapter = createCodeCellAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       revisions: { chartFingerprint: "chart-1", diskSnapshot: null, generation: 1 },
     }),

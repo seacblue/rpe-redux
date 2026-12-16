@@ -3,8 +3,8 @@
  * Serializable macro action payloads, chart-diff inference, and v1/v2 JSON codec.
  *
  * Every payload is plain JSON data with no closures, DOM handles, or live chart
- * references so recorded steps can persist across sessions, replay deterministically
- * in one transaction, or convert into declarative workbench scripts.
+ * references so recorded steps can persist across sessions and replay
+ * deterministically in one transaction.
  */
 import {
   EVENT_TRACKS,

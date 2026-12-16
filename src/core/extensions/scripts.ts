@@ -1,7 +1,6 @@
 /* eslint-disable max-lines -- script registration, execution, parameters, and UI capabilities share one registry. */
 /** Extension-owned script registration, parameter resolution, shortcuts, and run history. */
 import { chartFingerprint } from "../edit/document/chartRevision.ts";
-import { captureAiTransactionPolicySnapshot } from "../edit/aiEditingPolicy.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
 import { chart as chartApi, type ChartHandle } from "../api/chart.ts";
 import { selection as selectionApi, type SelectionHandle } from "../api/selection.ts";
@@ -220,8 +219,6 @@ export interface ExtensionScriptDefinition {
    * a program reaches the compiler and only a program can run.
    */
   readonly steps?: readonly ExtensionScriptStep[];
-  /** Optional provenance distinguishing AI-authored scripts from user-authored scripts. */
-  readonly origin?: "user" | "ai";
   readonly run?: (context: ExtensionScriptContext) => void | Promise<void>;
 }
 
@@ -240,8 +237,6 @@ export interface ExtensionScriptSnapshot {
   readonly program?: ScriptProgram;
   /** The editor's step view of the program, when the editor can show it. */
   readonly steps?: readonly ExtensionScriptStep[];
-  /** Provenance recorded when an AI / MCP client authored the script. */
-  readonly origin?: "user" | "ai";
 }
 
 /** Execution metrics delivered to internal callers such as quick-run. */
@@ -433,13 +428,7 @@ function notify(): void {
   }
 }
 
-/**
- * The editor projection of a program, or an empty object when it has none.
- *
- * The workbench opens a block editor for a script it can show as steps. A program
- * whose shape the editor has no control for yields no projection, and the panel
- * falls back to the read-only block view rather than showing an empty editor.
- */
+/** The step view of a declarative program, or an empty object when it has none. */
 function stepProjectionOf(program: ScriptProgram): { steps?: readonly ExtensionScriptStep[] } {
   const steps = stepsFromProgram(program);
   return steps === undefined ? {} : { steps };
@@ -470,7 +459,6 @@ function refreshSnapshot(): void {
           : record.definition.steps
             ? { steps: record.definition.steps }
             : {}),
-        ...(record.definition.origin ? { origin: record.definition.origin } : {}),
       }),
     ),
   );
@@ -891,8 +879,6 @@ type ParameterResolution =
 /** Options for one script invocation; interactive prompts default to enabled. */
 export interface ScriptRunOptions {
   readonly interactive?: boolean;
-  /** Host-owned workbench override for a locally saved program draft. */
-  readonly programOverride?: ScriptProgram;
   /** Declarative gesture or partial runtime trigger context for this invocation. */
   readonly trigger?: ScriptTriggerContext | Partial<ScriptTriggerRuntimeContext>;
   /** Optional completion hook exposing affected counts without altering `ExtensionScriptResult`. */
@@ -1295,13 +1281,12 @@ export const scriptRegistry = {
       try {
         await withScriptTimeout(
           async () => {
-            const program = options.programOverride ?? record.definition.program;
+            const program = record.definition.program;
             const trigger = normalizeScriptTriggerContext(options.trigger);
             if (program !== undefined) {
               requireProgramCapabilities(program, record.manifest, record.definition);
               const session = getSelectionSession();
               const beforeChart = session?.chart;
-              const isAiAuthored = record.definition.origin === "ai";
               const runOptions: RunProgramOptions = {
                 params: params.values,
                 trigger,
@@ -1315,20 +1300,7 @@ export const scriptRegistry = {
                     version: Number.parseInt(record.manifest.version, 10) || 1,
                     params: params.values,
                   },
-                  ...(isAiAuthored
-                    ? {
-                        origin: {
-                          kind: "ai-workbench-script",
-                          requestId: record.definition.id,
-                        },
-                      }
-                    : {}),
                 },
-                ...(isAiAuthored
-                  ? {
-                      aiPolicy: captureAiTransactionPolicySnapshot(),
-                    }
-                  : {}),
                 onNotice: (message) =>
                   createExtensionUiContext(
                     record.manifest,

@@ -1,0 +1,151 @@
+/*
+ * Scripts inspector list and Extension parameter-form presentation.
+ *
+ * Owns the registered Extension script rows, their per-row run action, and the
+ * parameter dialog controls that collect Extension script inputs.
+ */
+
+.redux-scripts-panel {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.redux-script-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.redux-script-toolbar .redux-search-field {
+  width: min(100%, 24rem);
+}
+
+.redux-script-list {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.redux-script-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  transition: background-color var(--design-dur-tint) ease;
+}
+
+.redux-script-row:hover,
+.redux-script-row:focus-within {
+  background: var(--surface-hover);
+}
+
+.redux-script-row .redux-script-run {
+  flex: none;
+  opacity: 0.78;
+  pointer-events: auto;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.redux-script-row:hover .redux-script-run,
+.redux-script-row:focus-within .redux-script-run {
+  opacity: 1;
+}
+
+.redux-script-main {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.redux-script-title,
+.redux-script-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-source {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-scripts-empty {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  place-items: center;
+}
+
+.redux-parameter-form,
+.redux-parameter-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.redux-parameter-range-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-parameter-range-control > .redux-setting-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-parameter-range-input {
+  flex: none;
+  width: 5.5rem;
+}
+
+.redux-parameter-line-control {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.redux-parameter-line-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-parameter-line-row .redux-select,
+.redux-parameter-line-row .redux-schema-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-parameter-line-hint,
+.redux-parameter-legend small {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-parameter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.redux-parameter-actions-spacer {
+  flex: 1 1 auto;
+}

@@ -20,7 +20,7 @@ import { isDesktop } from "../../core/platform/environment.ts";
 import { dismissModal, presentModal } from "../overlays/modals/modalQueue.ts";
 import { pickFiles } from "./filePicker.ts";
 import { writeExportBytes } from "./desktop/externalChart.ts";
-import { CELL_WORKER_SOURCE } from "../../core/codecell/workerSource.ts";
+import { EXTENSION_WORKER_SOURCE } from "./extensionSandboxWorkerSource.ts";
 import { EXTENSION_TIMER_LIMITS } from "../../core/extensions/extensionRuntime.ts";
 import {
   logExtensionCapabilityDenial,
@@ -3009,7 +3009,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       send({
         type: "load",
         source: input.source,
-        ...(cellMode ? { workerSource: CELL_WORKER_SOURCE } : {}),
+        ...(cellMode ? { workerSource: EXTENSION_WORKER_SOURCE } : {}),
         manifest: input.manifest,
         translations: input.translations,
         language: getLanguage(),

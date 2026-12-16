@@ -400,7 +400,7 @@ test("another route lands the frame without an exit of its own", () => {
     inspectorSource,
     /if \(!requestWorkspaceModeLeave\(activeWorkspaceMode\.id, proceedToDrawer\)\) \{[\s\S]*?closeDrawer\(\);[\s\S]*?return;/u,
   );
-  // Custom-body panes (such as the script workbench) opt out of the single InspectorPage wrapper explicitly.
+  // Custom-body panes opt out of the single InspectorPage wrapper explicitly.
   assert.match(inspectorSource, /layout === "split" \|\| layout === "custom"/u);
   for (const name of ["workspacePaneForMode", "workspaceModeForPane", "switchWorkspaceMode"]) {
     assert.match(modeActionsSource, new RegExp(`export function ${name}`, "u"), name);

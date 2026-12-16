@@ -342,7 +342,7 @@ function rootShaderRecords(chart: Chart): readonly unknown[] {
  * Compute one structured transaction diff summary between `before` and `after`.
  *
  * The output is deeply frozen and safe to expose through transaction previews,
- * commit summaries, and Code Cell runtime audit events.
+ * commit summaries, and MCP runtime audit events.
  */
 export function computeTransactionDiff(before: Chart, after: Chart): TransactionDiffSummary {
   const lineCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };

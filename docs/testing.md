@@ -11,7 +11,6 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 - [Unit suite](#unit-suite)
 - [Streaming chart pipeline](#streaming-chart-pipeline)
 - [Desktop smoke suite](#desktop-smoke-suite)
-- [Script editor baseline](#script-editor-baseline)
 - [Quick audio check](#quick-audio-check)
 - [Platform checks](#platform-checks)
 - [Fixtures](#fixtures)
@@ -27,7 +26,6 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 | Formatting gate | `npm run verify` | `check` plus Prettier over source and docs | `npm ci` |
 | Unit suite | `npm run test:unit` | `src/test/**/*.test.mjs` | Node.js 22.18+ |
 | Smoke suite | `npm run smoke` | Contract journeys and experience journeys against the packaged window | `npm run build -- --debug`; Windows |
-| Script editor baseline | `npm run test:script-editor-baseline` | Refresh recovery, chart availability, Script Editor navigation, expanded workbench, and a screenshot artifact | `npm run build -- --debug`; Windows |
 | Go service | `npm run test:server` | `src/backend/**/*_test.go` | Go 1.25.3+ |
 | Rust | `npm run check:native` | `cargo fmt --check` and `cargo check` | Rust stable |
 | Docs site | `npm run build:docs` | Extension SDK site into `docs-site-dist/` | `npm ci` |
@@ -78,7 +76,7 @@ Each file owns one contract and starts with a header comment naming it. Tests ar
 | `makeFixtures.mjs` | Regenerates and verifies the shared binary fixtures (see [Fixtures](#fixtures)). |
 | `e2eJourneySmoke.mjs` | The smoke command-line entry point; `scripts/smoke.mjs` drives it. |
 
-Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `codeCellTransport.test.mjs`. They skip when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include them. Both start the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so they do not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
+The `collaborationDesktop.test.mjs` suite needs the packaged Go sidecar. It skips when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include it. It starts the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so it does not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
 
 ### Streaming chart pipeline
 
@@ -95,7 +93,7 @@ Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `co
 
 The render-equivalence suite is the correctness gate for paging: it compares `SceneRuntime` sampling and `visibleNotes` against the full chart for deterministic tricky and randomized corpora. Do not replace it with a pixel snapshot; the scene data is the renderer's shared input.
 
-`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, Code Cell, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
+`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, MCP, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
 
 Use the benchmark for scale comparisons, not as a unit test:
 
@@ -141,10 +139,6 @@ npm run smoke -- --scenario=experience-create
 The runner creates an isolated profile under `.scratch/e2e-smoke-quality/runs/` and writes screenshots and round-trip artifacts under `.scratch/e2e-smoke-quality/artifacts/`. It drives the real window through the WebView2 debugging protocol, so it runs on Windows only; Linux acceptance stays manual until an equivalent driver exists.
 
 Treat the smoke suite as a final acceptance check, not an edit loop. It needs a fresh debug build, so run it after the browser checks and the source gate are green.
-
-### Script editor baseline
-
-The script-editor baseline is a focused packaged-window journey for the visual workflow that must remain easy to reproduce. Build the debug executable with `VITE_ENABLE_DEV_FIXTURES=true` so the development AST fixture scripts are available. The journey starts from the home screen, refreshes the WebView when the page is stuck, recreates a blank chart through the real New-chart path when no document is open, opens the Script Editor pane, selects a script, expands the workbench, and writes `script-editor-baseline-expanded.png` under `.scratch/e2e-smoke-quality/artifacts/`. Run it with `npm run test:script-editor-baseline`.
 
 A journey is an async function that receives the runner. Use `runner.callApi` for product API calls, `runner.evaluate` for DOM probes, `runner.waitFor` instead of fixed sleeps, and `runner.assert` for checks. Contract journeys start with `startupPath`, experience journeys with `startAtHome`; a journey that drives window input marks itself with `startsAtHome = true`. Feature-specific journeys are not part of the default run: unit-test the extracted rule, and add a journey only for a P0 interaction that must be proven end to end.
 

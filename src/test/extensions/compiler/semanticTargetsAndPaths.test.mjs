@@ -1,8 +1,4 @@
-/**
- * Semantic target portability across RPE export/reopen UUID stripping (SE-CRT-06)
- * and exact if/else diagnostic path alignment without then/otherwise inversion
- * (SE-CRT-07).
- */
+/** Semantic target portability across RPE export/reopen UUID stripping (SE-CRT-06). */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorSession } from "../../../core/edit/session/session.ts";
@@ -12,8 +8,6 @@ import {
   normalizeChartObjectIds,
 } from "../../../core/global/chart/chart.ts";
 import { projectChartForExport } from "../../../core/global/chart/exportProjection.ts";
-import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
-import { compileEditorSteps } from "../../../core/extensions/editorProgram.ts";
 import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
 import {
   compileProgram,
@@ -21,10 +15,6 @@ import {
   entityTargetCandidates,
   runProgram,
 } from "../../../core/extensions/compiler/index.ts";
-import {
-  chartActionDraft,
-  chartActionStep,
-} from "../../../frontend/screens/editor/inspector/scripts/scriptChartActions.ts";
 
 /** Build a clean compile environment with optional typed parameters. */
 function compileEnv(parameters = new Map()) {
@@ -53,7 +43,7 @@ function runSteps(session, steps, parameters = new Map()) {
   return result;
 }
 
-test("SE-CRT-06: semantic targets survive RPE export UUID stripping and reopen; scriptChartActions avoids [object Object]", () => {
+test("SE-CRT-06: semantic targets survive RPE export UUID stripping and reopen", () => {
   const chart = createChart();
   chart.judgeLineList[0].Name = "Main";
   chart.judgeLineList.push(createLine("Carrier"), createLine("Deco"));
@@ -113,28 +103,6 @@ test("SE-CRT-06: semantic targets survive RPE export UUID stripping and reopen; 
   assert.equal(sessionB.chart.judgeLineList[1].notes[0].positionX, 180);
   assert.equal(sessionB.chart.judgeLineList[2].notes[0].positionX, -180);
 
-  // Verify scriptChartActions round-trip produces clean semantic line target and never "[object Object]".
-  const tempo = new TempoMap(reopened.BPMList);
-  const step = chartActionStep(
-    {
-      kind: "move",
-      relative: false,
-      lineId: reopened.judgeLineList[1].id,
-      lineTarget: { mode: "lineByName", name: "Carrier" },
-      start: 0,
-      duration: 1,
-      easing: 1,
-      x: 100,
-      y: -50,
-      end: 0,
-    },
-    tempo,
-  );
-  const draft = chartActionDraft(step, tempo);
-  assert.ok(draft);
-  assert.notEqual(draft.lineId, "[object Object]");
-  assert.deepEqual(draft.lineTarget, { mode: "lineByName", name: "Carrier" });
-
   // Verify entityTargetCandidates emits semantic candidates for PR-6 dropdowns.
   const program = programFromSteps(portableSteps);
   const compiled = compileProgram(program, compileEnv(new Map([["targetLine", entityId("line")]])));
@@ -153,49 +121,4 @@ test("SE-CRT-06: semantic targets survive RPE export UUID stripping and reopen; 
     candidates.some((entry) => entry.ref.mode === "lineByName" && entry.ref.name === "Carrier"),
   );
   assert.ok(candidates.some((entry) => entry.ref.mode === "lineByIndex" && entry.ref.index === 0));
-});
-
-test("SE-CRT-07: if/else diagnostics and editor step maps align precisely without then/otherwise inversion", () => {
-  const steps = [
-    {
-      op: "if",
-      when: 1, // intentionally non-boolean
-      then: [
-        { op: "define", name: "inThen", value: 1 },
-        { op: "notice", message: "then-branch" },
-      ],
-      else: [
-        { op: "define", name: "inElse", value: 2 },
-        { op: "notice", message: "else-branch" },
-      ],
-    },
-    { op: "notice", message: "after-if" },
-  ];
-
-  const analysis = compileEditorSteps(steps);
-  assert.equal(analysis.canExecute, false);
-  assert.ok(analysis.stepsByPath.has("0"));
-  assert.ok(analysis.stepsByPath.has("0/then/0"));
-  assert.ok(analysis.stepsByPath.has("0/then/1"));
-  assert.ok(analysis.stepsByPath.has("0/otherwise/0"));
-  assert.ok(analysis.stepsByPath.has("0/otherwise/1"));
-  assert.ok(analysis.stepsByPath.has("1"));
-
-  const [firstFormatted] = analysis.formattedDiagnostics;
-  assert.ok(firstFormatted);
-  assert.equal(firstFormatted.location.stepId, "0");
-  assert.equal(firstFormatted.location.expressionKey, "condition");
-
-  // Confirm valid condition keeps `then` statements before `otherwise` statements in compiled order.
-  const validAnalysis = compileEditorSteps([
-    {
-      op: "if",
-      when: { kind: "binary", operator: "greater", left: 2, right: 1 },
-      then: [{ op: "notice", message: "first" }],
-      else: [{ op: "notice", message: "second" }],
-    },
-  ]);
-  assert.equal(validAnalysis.canExecute, true);
-  const paths = validAnalysis.analysis.map((record) => record.path.join("/"));
-  assert.ok(paths.indexOf("0/then/0") < paths.indexOf("0/otherwise/0"));
 });

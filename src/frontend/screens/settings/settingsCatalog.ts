@@ -13,6 +13,7 @@ import type {
   SettingsNavigation,
 } from "../../../core/settings/types.ts";
 import { hostKind } from "../../../core/platform/environment.ts";
+import { browserDevPorts } from "../../../core/platform/runtimePorts.ts";
 import { settingsRegistry } from "../../../core/settings/settings.ts";
 import { values } from "../../../core/state/values.ts";
 import "../../../core/settings/features/index.ts";
@@ -21,7 +22,12 @@ import { matchesSettingsSearch } from "./settingsSearch.ts";
 
 /** Whether a schema row or page has an effect on the current host. */
 function availableOnHost(hosts: readonly SettingHost[] | undefined): boolean {
-  return hosts === undefined || hosts.includes(hostKind());
+  if (hosts === undefined || hosts.includes(hostKind())) {
+    return true;
+  }
+  // The browser development loop supplies a real local sidecar and bridge
+  // token, so desktop-only local tooling (including MCP settings) is usable.
+  return hostKind() === "web" && browserDevPorts() && hosts.includes("desktop");
 }
 
 /** Registry navigation readers bound for the settings UI and current host. */

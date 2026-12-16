@@ -33,7 +33,7 @@ export const DEFAULT_SERVER_ORIGIN = "http://127.0.0.1:47821";
 /** Synthetic origin used by the in-browser SQLite library. */
 export const BROWSER_LIBRARY_ORIGIN = "opfs://rpe-redux";
 
-/** Origin of the configured local Code Cell listener. */
+/** Origin of the configured local MCP listener. */
 export function aiServiceOrigin(): string {
   return `http://127.0.0.1:${getRuntimePorts().aiPort}`;
 }

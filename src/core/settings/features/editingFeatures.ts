@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The optional editing capabilities page.
  *
  * The core chart model keeps every RPE field so existing projects remain
@@ -13,7 +13,7 @@ import { declarePersistedValue, settingsRegistry } from "../settings.ts";
 import { values } from "../../state/values.ts";
 import { workspaceShaderPasses } from "../../global/chart/shader/workspacePasses.ts";
 import type { SettingDefinition, SettingsNavigation } from "../types.ts";
-import { CODE_EXECUTION_KEY } from "../../codecell/enabled.ts";
+import { MCP_ENABLED_KEY } from "../../mcp/enabled.ts";
 import {
   EDITING_FEATURE_AI_KEYS,
   EDITING_FEATURE_KEYS,
@@ -41,7 +41,7 @@ function editingFeatureToggle(
     pairedReset: {
       key: EDITING_FEATURE_AI_KEYS[feature],
       default: true,
-      activeWhen: { key: CODE_EXECUTION_KEY, equals: true },
+      activeWhen: { key: MCP_ENABLED_KEY, equals: true },
     },
   };
 }
@@ -180,7 +180,7 @@ values.byId.subscribe(WORKSPACE_SHADER_EXPORT_MODE_KEY, syncWorkspaceShaderExpor
 
 // The AI switch is drawn by the human row, so its value is declared without a
 // definition. An undefined initial value keeps the stored preference absent
-// until the first code-cell enable seeds it from the human switch.
+// until the first MCP enable seeds it from the human switch.
 for (const feature of EDITING_FEATURES) {
   declarePersistedValue(EDITING_FEATURE_AI_KEYS[feature], undefined, (value) => {
     if (value !== undefined && typeof value !== "boolean") {

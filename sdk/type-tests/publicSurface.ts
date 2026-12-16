@@ -13,7 +13,7 @@ import type {
   ChartReadItem,
   ChartReadLineSummary,
   ChartReadState,
-  CodeCellApi,
+  McpApi,
   EntityDeltaStats,
   ExtensionDesignCatalog,
   ExtensionDesignNode,
@@ -162,7 +162,7 @@ const designCatalog: ExtensionDesignCatalog = {
 
 /**
  * The package facade omits the host-only handles; `workspace` and `extensions`
- * must stay outside both `ReduxApi` and `CodeCellApi`. `help` is available when
+ * must stay outside both `ReduxApi` and `McpApi`. `help` is available when
  * the package holds `ui.guide`.
  */
 type AssertNever<T extends never> = T;
@@ -183,18 +183,15 @@ type ExcludedCellHandle = AssertNever<
     | "persistence"
     | "noteFields"
     | "shader",
-    keyof CodeCellApi
+    keyof McpApi
   >
 >;
 type ExcludedCellMethods = AssertNever<
-  | Extract<"save" | "create" | "openPath" | "openBytes" | "close", keyof CodeCellApi["document"]>
-  | Extract<"undo" | "redo", keyof CodeCellApi["transaction"]>
-  | Extract<
-      "play" | "pause" | "stop" | "seek" | "seekBeat" | "setRate",
-      keyof CodeCellApi["playback"]
-    >
+  | Extract<"save" | "create" | "openPath" | "openBytes" | "close", keyof McpApi["document"]>
+  | Extract<"undo" | "redo", keyof McpApi["transaction"]>
+  | Extract<"play" | "pause" | "stop" | "seek" | "seekBeat" | "setRate", keyof McpApi["playback"]>
 >;
-declare const cellApi: CodeCellApi;
+declare const cellApi: McpApi;
 async function checkCodeCellSurface(): Promise<void> {
   void (await cellApi.capabilities());
   const summaries = await cellApi.chart.lineSummaries();
@@ -251,7 +248,7 @@ type RemovedPackageMethod =
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;
 type AssertRemovedCellPreviewMethods = AssertNever<
-  Extract<"frameForChart", keyof CodeCellApi["preview"]>
+  Extract<"frameForChart", keyof McpApi["preview"]>
 >;
 
 /** A whole-collection read resolves to one array without any page fields. */

@@ -13,11 +13,10 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"rperedux/server/internal/codecell"
 	"rperedux/server/internal/instances"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -52,10 +51,6 @@ type CollabHealth struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// WorkbenchChangeHook receives notifications after HTTP routes mutate
-// workbench scripts so callers can broadcast updates to connected editors.
-type WorkbenchChangeHook func(action, id string, script *store.WorkbenchScript)
-
 // API wires the store into an http.Handler.
 type API struct {
 	store             *store.Store
@@ -68,41 +63,6 @@ type API struct {
 	chartIndexes      *chartIndexCache
 	commitSessions    *commitSessionManager
 	revisionSnapshots *revisionSnapshotCache
-	handler           http.Handler
-
-	workbenchHookMu sync.RWMutex
-	workbenchHook   WorkbenchChangeHook
-}
-
-// ServeHTTP dispatches incoming requests through the CORS, method guard, and
-// route table assembled for this API instance.
-func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.handler.ServeHTTP(w, r)
-}
-
-// SetWorkbenchChangeHook registers an optional callback invoked after HTTP
-// workbench script mutations succeed.
-func (a *API) SetWorkbenchChangeHook(hook WorkbenchChangeHook) {
-	a.workbenchHookMu.Lock()
-	a.workbenchHook = hook
-	a.workbenchHookMu.Unlock()
-}
-
-// SetWorkbenchChangeHook attaches an optional workbench mutation callback to an
-// http.Handler returned by any NewAPI* constructor.
-func SetWorkbenchChangeHook(handler http.Handler, hook WorkbenchChangeHook) {
-	if api, ok := handler.(*API); ok {
-		api.SetWorkbenchChangeHook(hook)
-	}
-}
-
-func (a *API) notifyWorkbenchChanged(action, id string, script *store.WorkbenchScript) {
-	a.workbenchHookMu.RLock()
-	hook := a.workbenchHook
-	a.workbenchHookMu.RUnlock()
-	if hook != nil {
-		hook(action, id, script)
-	}
 }
 
 // NewAPI builds the HTTP handler tree. extraOrigins adds CORS origins on top of
@@ -186,7 +146,7 @@ func newAPI(
 
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("POST /api/intake/classify", a.handleClassifyIntake)
-	mux.HandleFunc("GET /api/cell/endpoint", a.handleCodeCellEndpoint)
+	mux.HandleFunc("GET /api/mcp/endpoint", a.handleCodeCellEndpoint)
 	mux.HandleFunc("POST /api/shutdown", a.handleShutdown)
 	mux.HandleFunc("GET /api/instances", a.handleListInstances)
 	mux.HandleFunc("POST /api/instances/register", a.handleRegisterInstance)
@@ -227,17 +187,11 @@ func newAPI(
 	mux.HandleFunc("GET /api/preferences", a.handleGetPreferences)
 	mux.HandleFunc("GET /api/preferences/endpoint", a.handlePreferencesEndpoint)
 	mux.HandleFunc("PUT /api/preferences", a.handlePutPreferences)
-	mux.HandleFunc("GET /api/workbench-scripts", a.handleListWorkbenchScripts)
-	mux.HandleFunc("POST /api/workbench-scripts/import", a.handleImportWorkbenchScripts)
-	mux.HandleFunc("GET /api/workbench-scripts/{id}", a.handleGetWorkbenchScript)
-	mux.HandleFunc("PUT /api/workbench-scripts/{id}", a.handlePutWorkbenchScript)
-	mux.HandleFunc("DELETE /api/workbench-scripts/{id}", a.handleDeleteWorkbenchScript)
 	mux.HandleFunc("POST /api/maintenance/checkpoint", a.handleCheckpoint)
 	mux.Handle(docsRoute, a.docs)
 	mux.Handle(docsRoute+"/", a.docs)
 
-	a.handler = withCORS(methodGuard(mux), a.origins)
-	return a
+	return withCORS(methodGuard(mux), a.origins)
 }
 
 // methodGuard re-renders ServeMux's plain-text 404/405 responses as the
@@ -389,7 +343,7 @@ func errorSource(code string) string {
 // meaningful without first changing the request or recovering the database.
 func errorRetryable(code string) bool {
 	switch code {
-	case "unavailable", "transport", "codecell_endpoint_unavailable", "session_unavailable":
+	case "unavailable", "transport", "mcp_endpoint_unavailable", "session_unavailable":
 		return true
 	default:
 		return false
@@ -510,7 +464,7 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 // exposing its token. The token stays in the user's data directory and travels
 // from the desktop host to the editor over the native file bridge.
 func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "the Code Cell endpoint is only available on loopback")
 		return
 	}
@@ -518,19 +472,19 @@ func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects this origin")
 		return
 	}
-	path, err := codecell.EnsureEndpoint(a.store.Path)
+	path, err := mcp.EnsureEndpoint(a.store.Path)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "codecell_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
+		writeError(w, http.StatusServiceUnavailable, "mcp_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": codecell.BridgePath})
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": mcp.BridgePath})
 }
 
 // handleShutdown asks the desktop-owned sidecar to stop gracefully. The route
 // stays loopback-only and requires the internal write token because the main
 // listener may be exposed for rooms.
 func (a *API) handleShutdown(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "shutdown is only available on loopback")
 		return
 	}

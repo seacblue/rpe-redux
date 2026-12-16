@@ -28,7 +28,7 @@
   opacity: 1;
 }
 
-.code-cell-access {
+.mcp-access {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
@@ -36,7 +36,7 @@
   min-width: 0;
 }
 
-.code-cell-access-header {
+.mcp-access-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -44,12 +44,12 @@
   gap: var(--space-2);
 }
 
-.code-cell-access-title {
+.mcp-access-title {
   .meta-text();
   font-weight: 600;
 }
 
-.code-cell-access-origin {
+.mcp-access-origin {
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
@@ -63,19 +63,19 @@
   -webkit-user-select: text;
 }
 
-.code-cell-onboarding {
+.mcp-onboarding {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
 }
 
-.code-cell-onboarding-head {
+.mcp-onboarding-head {
   display: grid;
   gap: var(--space-1-5);
 }
 
-.code-cell-onboarding-title {
+.mcp-onboarding-title {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -85,20 +85,20 @@
   line-height: var(--line-label);
 }
 
-.code-cell-onboarding-icon {
+.mcp-onboarding-icon {
   flex: none;
   --icon-color: var(--accent);
   color: var(--accent);
 }
 
-.code-cell-onboarding-description {
+.mcp-onboarding-description {
   margin: 0;
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   line-height: var(--line-body);
 }
 
-.code-cell-onboarding-steps {
+.mcp-onboarding-steps {
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -106,7 +106,7 @@
   list-style: none;
 }
 
-.code-cell-onboarding-step {
+.mcp-onboarding-step {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
@@ -117,7 +117,7 @@
   background: var(--surface);
 }
 
-.code-cell-onboarding-step-index {
+.mcp-onboarding-step-index {
   display: grid;
   place-items: center;
   width: var(--space-5);
@@ -132,34 +132,34 @@
   line-height: 1;
 }
 
-.code-cell-onboarding-step-body {
+.mcp-onboarding-step-body {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.code-cell-onboarding-step-title {
+.mcp-onboarding-step-title {
   color: var(--foreground);
   font-size: var(--type-label);
   font-weight: 600;
   line-height: var(--line-label);
 }
 
-.code-cell-onboarding-step-detail {
+.mcp-onboarding-step-detail {
   margin: 0;
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   line-height: var(--line-body);
 }
 
-.code-cell-onboarding-actions {
+.mcp-onboarding-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.code-cell-mcp-preview {
+.mcp-mcp-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1-5);
@@ -168,12 +168,12 @@
   border-top: 1px solid var(--edge-divider);
 }
 
-.code-cell-mcp-label {
+.mcp-mcp-label {
   .meta-text();
   font-weight: 500;
 }
 
-.code-cell-mcp-json {
+.mcp-mcp-json {
   margin: 0;
   min-width: 0;
   padding: var(--space-2) var(--space-3);
@@ -193,18 +193,18 @@
 
 // Native `<code>` carries a UA `font-family: monospace` rule that overrides
 // `<pre>`'s `--font-mono` stack on Windows WebViews unless explicitly inherited.
-.code-cell-mcp-json code {
+.mcp-mcp-json code {
   font-family: inherit;
   font-size: inherit;
 }
 
-.code-cell-mcp-stdio-note {
+.mcp-mcp-stdio-note {
   margin: 0;
   .meta-text();
   line-height: var(--line-body);
 }
 
-.code-cell-disabled-note {
+.mcp-disabled-note {
   margin: 0;
   padding: var(--space-2) var(--space-2-5);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--edge-divider));
@@ -217,7 +217,7 @@
 
 // Hidden textarea used as the synchronous clipboard fallback when the host
 // denies async `navigator.clipboard.writeText`.
-.code-cell-copy-sink {
+.mcp-copy-sink {
   position: fixed;
   top: 0;
   left: 0;
@@ -229,7 +229,7 @@
   pointer-events: none;
 }
 
-.code-cell-advanced {
+.mcp-advanced {
   width: 100%;
   min-width: 0;
   margin: 0;
@@ -239,7 +239,7 @@
   overflow: hidden;
 }
 
-.code-cell-advanced-summary {
+.mcp-advanced-summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -251,34 +251,34 @@
   list-style: none;
 }
 
-.code-cell-advanced-summary::-webkit-details-marker {
+.mcp-advanced-summary::-webkit-details-marker {
   display: none;
 }
 
-.code-cell-advanced-summary:hover {
+.mcp-advanced-summary:hover {
   background: var(--surface-hover);
   color: var(--foreground);
 }
 
-.code-cell-advanced-chevron {
+.mcp-advanced-chevron {
   flex: none;
   --icon-color: var(--foreground-muted);
   color: var(--foreground-muted);
   transition: transform var(--design-dur-tint) ease;
 }
 
-.code-cell-advanced[open] .code-cell-advanced-chevron {
+.mcp-advanced[open] .mcp-advanced-chevron {
   transform: rotate(90deg);
 }
 
-.code-cell-advanced-count {
+.mcp-advanced-count {
   .meta-text();
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.code-cell-advanced-body {
+.mcp-advanced-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2-5);
@@ -288,22 +288,22 @@
   background: var(--surface);
 }
 
-.code-cell-advanced-description {
+.mcp-advanced-description {
   margin: 0;
   .meta-text();
   line-height: var(--line-body);
 }
 
-.code-cell-endpoint-list {
+.mcp-endpoint-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
   container-type: inline-size;
-  container-name: code-cell-endpoints;
+  container-name: mcp-endpoints;
 }
 
-.code-cell-endpoint-row {
+.mcp-endpoint-row {
   display: grid;
   grid-template-columns: minmax(140px, 210px) minmax(0, 1fr);
   align-items: center;
@@ -312,20 +312,20 @@
   .meta-text();
 }
 
-.code-cell-endpoint-label {
+.mcp-endpoint-label {
   min-width: 0;
   color: var(--foreground-muted);
   line-height: var(--line-label);
 }
 
-.code-cell-endpoint-value {
+.mcp-endpoint-value {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
 }
 
-.code-cell-endpoint-url {
+.mcp-endpoint-url {
   display: flex;
   align-items: center;
   flex: 1 1 auto;
@@ -348,12 +348,12 @@
   -webkit-user-select: text;
 }
 
-.code-cell-endpoint-copy {
+.mcp-endpoint-copy {
   flex: none;
 }
 
 // Match the adjacent compact URL pill height so the copy button sits flush.
-.redux-app-root .code-cell-endpoint-copy.redux-icon-button-small {
+.redux-app-root .mcp-endpoint-copy.redux-icon-button-small {
   width: var(--control-height-compact);
   height: var(--control-height-compact);
   min-width: var(--control-height-compact);
@@ -361,7 +361,7 @@
   padding: 0;
 }
 
-.code-cell-access-permissions {
+.mcp-access-permissions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -371,7 +371,7 @@
   border-top: 1px solid var(--edge-divider);
 }
 
-.code-cell-access-permissions-summary {
+.mcp-access-permissions-summary {
   .meta-text();
 }
 
@@ -379,11 +379,11 @@
 // starts wide, follows its content up to the viewport cap, and never exposes a
 // manual resize handle. The `.redux-app-root` qualifier outranks the shared textarea
 // control rule, which otherwise wins on the native element's id selector.
-.redux-app-root .code-cell-prompt {
+.redux-app-root .mcp-prompt {
   width: min(960px, calc(100vw - 32px));
 }
 
-.redux-app-root .code-cell-prompt .code-cell-prompt-text {
+.redux-app-root .mcp-prompt .mcp-prompt-text {
   width: 100%;
   min-height: 14rem;
   max-height: 50vh;
@@ -401,14 +401,14 @@
   white-space: pre-wrap;
 }
 
-@container code-cell-endpoints (max-width: 580px) {
-  .code-cell-endpoint-row {
+@container mcp-endpoints (max-width: 580px) {
+  .mcp-endpoint-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 720px) {
-  .code-cell-endpoint-row {
+  .mcp-endpoint-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

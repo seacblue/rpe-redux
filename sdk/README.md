@@ -25,7 +25,7 @@ Map the SDK entry and import types by name:
 import type { TrustedExtensionContext, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
 ```
 
-`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, a data-only package, a code-cell example, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. A package registers as many scripts as it needs; data-only packages list them under `scripts` in the manifest.
+`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, a data-only package, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. A package registers as many scripts as it needs; data-only packages list them under `scripts` in the manifest.
 
 ## First complete package
 
@@ -74,15 +74,13 @@ An Extension runs in an opaque-origin iframe. Its `context.api` is an asynchrono
 
 Right-click menu rows use `context.api.contextMenu` and require the `ui.contextMenu` capability. The gated handle keeps ids under `extension.<owner>.`, returns only the package's own rows, and strips `shortcutId` so a package can display a key hint without claiming a host binding.
 
-## Code cells
+## MCP
 
-`sdk/llm-guide.md` is the runtime guide served at `GET /api/cell/guide`. It describes the write-capable cell profile, chart shapes, beat triples, limits, the transaction grammar, asset handling, and frame rendering. The served copy omits passages that the user has disabled for AI in **Editor → Advanced editing**; the source file keeps the complete reference. `POST /api/cell/run` executes a cell, and `POST /api/cell/frame` renders one chart frame by time or beat. `sdk/examples/code-cell.ts` mirrors the cell shape and is type-checked with the SDK.
+`sdk/llm-guide.md` is the runtime guide served by the `redux_guide` MCP tool. It describes the direct chart, preview, inspection, and Extension script tools, plus chart shapes, beat triples, limits, and the transaction grammar. The served copy omits passages that the user has disabled for AI in **Editor → Advanced editing**; the source file keeps the complete reference. `redux_chart_read` reads chart pages, `redux_chart_propose` / `redux_proposal_accept` review and commit one atomic transaction, and `preview_frame` / `preview_frame_data` inspect rendered output. Full chart and transaction schemas are served on demand from `redux://schema/chart` and `redux://schema/transaction` instead of being embedded in the tool list.
 
-The embedded MCP server also exposes `workbench_scripts_list`, `workbench_script_get`, `workbench_script_compile`, `workbench_script_preview`, and `workbench_script_save` for declarative Workbench scripts stored in SQLite. Compile, preview, and save use the connected editor's compiler and policy; save additionally requires the user's `allowScriptWrite` authorization. Each AI run additionally publishes an ephemeral AI collaborator presence (cursor, probe beat, working set, last action) to the human editor without writing the human selection or transport playhead.
+The default `tools/list` exposes only the core chart workflow. `redux_tools` enables optional session groups for preview/media, chart inspection, and Extension scripts. The `extensions` group exposes `extension_scripts`, which lists enabled Extension-provided scripts and previews one in a detached operation.
 
-Collaboration rooms are human-only: while a room is open, `cell.run`, Workbench compile/preview/save, and offscreen frame capture are refused with `disabled`, the first refusal raises one host warning, and no AI presence is published or kept on screen.
-
-A cell receives `redux`, `input`, and `console`, and returns one JSON value. It can read the open document, apply chart transactions, and add or remove project assets. It cannot save, open, close, create, or delete a document, delete a project, or access the network or host DOM.
+Collaboration rooms are human-only: while a room is open, Extension script previews and offscreen frame capture are refused with `disabled`. MCP edits run directly in the mounted editor under the active access mode; they cannot create, open, save, close, or delete a document or project, and they cannot access the network or host DOM.
 
 ## Check
 

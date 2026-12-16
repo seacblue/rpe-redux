@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"rperedux/server/internal/codecell"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/intake"
 )
 
@@ -21,7 +21,7 @@ type intakeRequest struct {
 // handleClassifyIntake reports the owner and chart format for every dropped
 // path, preserving input order. Per-path failures stay in the item list.
 func (a *API) handleClassifyIntake(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "drop classification is only available on loopback")
 		return
 	}

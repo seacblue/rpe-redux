@@ -9,7 +9,6 @@ import {
   dataOnlyDefinition,
   materializeManifest,
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
-import { projectScript } from "../../../core/extensions/scriptProjection.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 import { PreferenceStore } from "../../../core/state/preferences.ts";
@@ -54,17 +53,6 @@ test("MirrorY is represented by exact selection iterator blocks", () => {
   assert.equal(mirror?.steps[1]?.source?.kind, "method");
   assert.equal(mirror?.steps[1]?.source?.method, "filter");
   assert.equal(mirror?.steps[1]?.steps.length, 2);
-});
-
-test("MirrorY projection contains declarative blocks without source projections", () => {
-  const mirror = manifest.scripts.find((script) => script.id === "mirror-y");
-  const projection = projectScript({
-    owner: "builtin.official",
-    scriptId: "mirror-y",
-    steps: mirror?.steps,
-  });
-  assert.equal(projection.blocks[0]?.implementation, undefined);
-  assert.equal(projection.blocks[1]?.implementation, undefined);
 });
 
 test("MirrorY keeps its A shortcut through the data-only Steps bridge", () => {

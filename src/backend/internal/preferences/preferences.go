@@ -165,8 +165,7 @@ var preferenceSections = map[string]preferenceSectionRule{
 // preferenceBooleanSettings are consent switches whose value must stay boolean.
 // The write token is the authorization boundary for the whole settings section.
 var preferenceBooleanSettings = map[string]bool{
-	"code-execution-enabled":       true,
-	"code-cell-allow-script-write": true,
+	"code-execution-enabled": true,
 }
 
 // ValidateDocument checks the section allowlist and each section's

@@ -20,12 +20,12 @@ import (
 	"syscall"
 	"time"
 
-	"rperedux/server/internal/codecell"
 	"rperedux/server/internal/collab"
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
 	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -84,7 +84,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 
 	httpapi.Version = version
-	codecell.Version = version
+	mcp.Version = version
 
 	if cfg.MCPStdio {
 		dataDir := ""
@@ -93,7 +93,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return codecell.RunMCPStdio(ctx, codecell.MCPStdioConfig{
+		return mcp.RunMCPStdio(ctx, mcp.MCPStdioConfig{
 			MCPURL:        cfg.MCPURL,
 			EndpointsFile: cfg.EndpointsFile,
 			DataDir:       dataDir,
@@ -128,15 +128,14 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		backup.Start(context.Background())
 		defer backup.Close()
 	}
-	cellServer := codecell.NewServer(absDB)
-	cellServer.SetAllowedOrigins(cfg.Origins...)
-	cellServer.SetWorkbenchStore(data)
-	defer cellServer.CloseAll()
+	mcpServer := mcp.NewServer(absDB)
+	mcpServer.SetAllowedOrigins(cfg.Origins...)
+	defer mcpServer.CloseAll()
 
-	// Mint the Code Cell bridge credential before serving so a file left by an
+	// Mint the MCP bridge credential before serving so a file left by an
 	// earlier process can never authorize this one.
-	if _, err := codecell.EnsureEndpoint(absDB); err != nil {
-		fmt.Fprintf(os.Stderr, "Code Cell bridge credential unavailable: %v\n", err)
+	if _, err := mcp.EnsureEndpoint(absDB); err != nil {
+		fmt.Fprintf(os.Stderr, "MCP bridge credential unavailable: %v\n", err)
 	}
 	if _, err := preferences.EnsureEndpoint(absDB); err != nil {
 		fmt.Fprintf(os.Stderr, "preference write credential unavailable: %v\n", err)
@@ -164,13 +163,13 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		actualAIPort = tcpAddr.Port
 	}
 	mcpURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", actualAIPort)
-	cellServer.SetRuntimeEndpoints(actualPort, actualAIPort, mcpURL)
+	mcpServer.SetRuntimeEndpoints(actualPort, actualAIPort, mcpURL)
 
-	// Code cells are a locally privileged surface. Keep them off the main
+	// MCP bridge routes are a locally privileged surface. Keep them off the main
 	// listener whenever it is reachable beyond loopback; the dedicated
 	// 127.0.0.1 AI listener stays active through HandlerForListener.
-	if !cellServer.RestrictCellsToListener(listener.Addr()) {
-		fmt.Fprintln(os.Stderr, "WARNING: code-cell endpoints are disabled on the main listener because it is not bound to a loopback address.")
+	if !mcpServer.RestrictMCPToListener(listener.Addr()) {
+		fmt.Fprintln(os.Stderr, "WARNING: MCP bridge endpoints are disabled on the main listener because it is not bound to a loopback address.")
 	}
 
 	var collabServer *collab.Server
@@ -257,26 +256,10 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 	}
 	apiHandler := httpapi.NewAPIWithFullRuntime(data, liveInstances, collabStatus, requestShutdown, cfg.DocsDir, actualAIPort, cfg.Origins...)
-	httpapi.SetWorkbenchChangeHook(apiHandler, func(action, id string, script *store.WorkbenchScript) {
-		payload := map[string]any{"action": action}
-		if id != "" {
-			payload["id"] = id
-		}
-		if script != nil {
-			payload["script"] = script
-		}
-		cellServer.BroadcastEvent("workbench_scripts.changed", payload)
-	})
-	mainCellHandler := cellServer.HandlerForListener(listener.Addr())
-	aiCellHandler := cellServer.HandlerForListener(aiListener.Addr())
+	mainMcpHandler := mcpServer.HandlerForListener(listener.Addr())
+	aiMcpHandler := mcpServer.HandlerForListener(aiListener.Addr())
 	root := http.NewServeMux()
-	root.Handle("/api/cell/bridge", mainCellHandler)
-	root.Handle("/api/cell/guide", mainCellHandler)
-	root.Handle("/api/cell/run", mainCellHandler)
-	root.Handle("/api/cell/frame", mainCellHandler)
-	root.Handle("/api/cell/frame-data", mainCellHandler)
-	root.Handle("/api/cell/status", mainCellHandler)
-	root.Handle("/api/cell/instances", mainCellHandler)
+	root.Handle("/api/mcp/bridge", mainMcpHandler)
 	if backup != nil {
 		root.Handle("/api/library/backups/", http.StripPrefix(
 			"/api/library/backups",
@@ -293,7 +276,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		IdleTimeout:       httpIdleTimeout,
 	}
 	aiServer := &http.Server{
-		Handler:           aiCellHandler,
+		Handler:           aiMcpHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       httpReadTimeout,
 		WriteTimeout:      httpWriteTimeout,
@@ -326,7 +309,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	startedAt := time.Now().UTC().Format(time.RFC3339)
-	endpointsPath, epErr := codecell.WriteRuntimeEndpoints(absDB, codecell.RuntimeEndpoints{
+	endpointsPath, epErr := mcp.WriteRuntimeEndpoints(absDB, mcp.RuntimeEndpoints{
 		Version:    1,
 		PID:        os.Getpid(),
 		Port:       actualPort,
@@ -343,7 +326,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	if epErr != nil {
 		fmt.Fprintf(os.Stderr, "runtime endpoints discovery file unavailable: %v\n", epErr)
 	} else {
-		defer codecell.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
+		defer mcp.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
 	}
 	line, err := json.Marshal(listeningEvent{
 		Event:      "listening",
@@ -384,7 +367,7 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	// runs before run returns. A host restart that waits for the port to close
 	// therefore also waits for the room snapshot write.
 	shutdown := func() error {
-		codecell.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
+		mcp.RemoveRuntimeEndpointsIfOwned(endpointsPath, os.Getpid())
 		stopCollab()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()

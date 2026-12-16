@@ -43,7 +43,6 @@ export default {
   "editorPanels.macroRecorder.export": "Export JSON",
   "editorPanels.macroRecorder.import": "Import JSON",
   "editorPanels.macroRecorder.replay": "Replay",
-  "editorPanels.macroRecorder.convertToScript": "Convert to script",
   "editorPanels.macroRecorder.beatOffset": "Beat offset",
   "editorPanels.macroRecorder.targetLine": "Target line",
   "editorPanels.macroRecorder.targetLineAuto": "Auto",
@@ -62,14 +61,6 @@ export default {
   "editorPanels.macroRecorder.replayTargetLineInvalid":
     "Target line index must be a non-negative integer.",
   "editorPanels.macroRecorder.replayBeatOffsetInvalid": "Beat offset must be a finite number.",
-  "editorPanels.macroRecorder.scriptExported":
-    "Exported {converted} steps to the Script Workbench.",
-  "editorPanels.macroRecorder.scriptExportedWithSkipped":
-    "Exported {converted} steps to the Script Workbench ({skipped} skipped).",
-  "editorPanels.macroRecorder.scriptExportEmpty":
-    "No recorded steps could be converted into declarative script blocks.",
-  "editorPanels.macroRecorder.scriptExportFailed": "Could not export to Script Workbench: {reason}",
-  "editorPanels.macroRecorder.scriptName": "Recorded macro",
   "editorPanels.macroRecorder.importDone": "Imported {count} steps ({replayable} replayable).",
   "editorPanels.macroRecorder.importLegacyDone":
     "Imported {count} legacy v1 audit steps (not replayable).",
@@ -95,7 +86,7 @@ export default {
   "editorPanels.aiActivity.emptyTitle": "No AI activity yet",
   "editorPanels.aiActivity.empty": "Requests from AI clients will appear here.",
   "editorPanels.aiActivity.disabledHint":
-    "AI code cells are off. Enable them in Settings so AI clients can connect.",
+    "AI MCPs are off. Enable them in Settings so AI clients can connect.",
   "editorPanels.aiActivity.openSettings": "Open AI settings",
   "editorPanels.aiActivity.clear": "Clear activity",
   "editorPanels.aiActivity.request": "Request",
@@ -108,7 +99,7 @@ export default {
   "editorPanels.aiActivity.status.ok": "Succeeded",
   "editorPanels.aiActivity.status.error": "Failed",
   "editorPanels.aiActivity.status.rejected": "Rejected",
-  "editorPanels.aiActivity.runningBanner": "AI code cell running ({profile})",
+  "editorPanels.aiActivity.runningBanner": "AI MCP running ({profile})",
   "editorPanels.aiActivity.emergencyStop": "Emergency stop",
   "editorPanels.aiActivity.filter.all": "All",
   "editorPanels.aiActivity.filter.writes": "Writes",
@@ -883,4 +874,12 @@ export default {
   "editorPanels.sampling.cancel": "Cancel",
   "editorPanels.sampling.eventMissing": "The sampled event no longer exists.",
   "editorPanels.sampling.readOnly": "This chart is read-only.",
+  "editorPanels.mcpProposal.title": "AI proposal",
+  "editorPanels.mcpProposal.summary": "{count} chart object(s) would change",
+  "editorPanels.mcpProposal.accept": "Accept and apply",
+  "editorPanels.mcpProposal.reject": "Reject",
+  "editorPanels.mcpProposal.accepted": "AI proposal applied",
+  "editorPanels.mcpProposal.rejected": "AI proposal rejected",
+  "editorPanels.mcpProposal.failed": "AI proposal could not be applied",
+  "editorPanels.mcpProposal.unavailable": "The editor is not ready to apply this proposal",
 } as const;

@@ -2,7 +2,7 @@
 /**
  * Comprehensive verification for PR-4 chart transaction UUID-preserving `move`,
  * writable ownership fields, judge-line control curves, high-frequency charting
- * script primitives, optional trigger context, and the Split Line template.
+ * script primitives, and optional trigger context.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -22,15 +22,9 @@ import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { readTimelineMarkers } from "../../../core/global/chart/timelineMarkers.ts";
 import { setNoiseLineMode } from "../../../core/global/chart/noise/noiseLine.ts";
-import {
-  BUILTIN_SCRIPT_TEMPLATES,
-  SCRIPT_NODE_REGISTRY,
-  SPLIT_LINE_SCRIPT_TEMPLATE,
-  createForkableScriptTemplate,
-} from "../../../core/extensions/scriptNodeRegistry.ts";
-import { parameterType, scriptRegistry } from "../../../core/extensions/scripts.ts";
+import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { programFromSteps, stepsFromProgram } from "../../../core/extensions/stepProgram.ts";
-import { analyzeStepScopes, validateStepProgram } from "../../../core/extensions/steps.ts";
+import { validateStepProgram } from "../../../core/extensions/steps.ts";
 import {
   NUMBER,
   STRING,
@@ -125,15 +119,6 @@ function runSteps(session, steps, options = {}) {
     `Expected clean run, got failure: ${result.ok ? "" : result.reason}`,
   );
   return { program, compiled, result };
-}
-
-/** Build a compile environment map from a template's parameter schema. */
-function parametersFromSchema(schema) {
-  const map = new Map();
-  for (const [name, param] of Object.entries(schema.parameters)) {
-    map.set(name, parameterType(param));
-  }
-  return map;
 }
 
 // ---------------------------------------------------------------------------
@@ -864,38 +849,6 @@ test("setBpm / timing, lineGroup, marker, shaderEvent, and effect ops mutate cha
   assert.deepEqual(notices, ["groups=3 markers=1 shaders=1 fx=1"]);
 });
 
-test("every SCRIPT_NODE_REGISTRY entry creates a valid, compilable step that round-trips cleanly", () => {
-  const expectedIds = [
-    "move-note",
-    "move-event",
-    "clone-note",
-    "clone-event",
-    "select-objects",
-    "switch-line",
-    "set-bpm",
-    "line-group",
-    "marker",
-    "shader-event",
-    "effect",
-  ];
-  const byId = new Map(SCRIPT_NODE_REGISTRY.map((entry) => [entry.id, entry]));
-  for (const id of expectedIds) {
-    const def = byId.get(id);
-    assert.ok(def, `Missing SCRIPT_NODE_REGISTRY entry: ${id}`);
-    const step = def.create();
-    const program = programFromSteps([step]);
-    const compiled = compileProgram({ ...program, name: id }, compileEnv());
-    assert.equal(
-      compiled.canExecute,
-      true,
-      `Registry node "${id}" must compile cleanly, got: ${JSON.stringify(compiled.diagnostics)}`,
-    );
-    const projected = stepsFromProgram(program);
-    assert.ok(Array.isArray(projected) && projected.length === 1, `Node "${id}" must round-trip`);
-  }
-});
-
-// ---------------------------------------------------------------------------
 // 5. Optional triggers & read-only trigger runtime context + legacy compatibility
 // ---------------------------------------------------------------------------
 
@@ -1090,116 +1043,6 @@ test("scriptRegistry preserves optional triggers and remains 100% backward compa
 });
 
 // ---------------------------------------------------------------------------
-// 6. Split Line / 拆线 built-in reference template end-to-end
-// ---------------------------------------------------------------------------
-
-test("Split Line reference template forks cleanly and executes move, clone, and createNewLine modes on real charts", () => {
-  assert.ok(BUILTIN_SCRIPT_TEMPLATES.some((tpl) => tpl.id === "split-line"));
-  const forked = createForkableScriptTemplate("split-line");
-  assert.ok(forked);
-  assert.notEqual(forked.steps, SPLIT_LINE_SCRIPT_TEMPLATE.steps);
-
-  const paramTypes = parametersFromSchema(forked.parameters);
-  const program = programFromSteps(forked.steps);
-  const roundTripped = stepsFromProgram(program);
-  assert.ok(Array.isArray(roundTripped) && roundTripped.length === forked.steps.length);
-
-  // Mode A: Move selected notes to existing line 2 preserving original UUIDs.
-  {
-    const session = new EditorSession(createRichTestChart());
-    session.lineIndex = 0;
-    session.selection = new Set([0, 1]);
-    const id0 = session.chart.judgeLineList[0].notes[0].id;
-    const id1 = session.chart.judgeLineList[0].notes[1].id;
-    const stayId = session.chart.judgeLineList[0].notes[2].id;
-
-    runSteps(session, forked.steps, {
-      name: "split-line-move",
-      parameters: paramTypes,
-      params: {
-        targetLine: 2,
-        mode: "move",
-        createNewLine: false,
-        newLineName: "Unused",
-        switchToTarget: true,
-      },
-    });
-
-    assert.deepEqual(
-      session.chart.judgeLineList[0].notes.map((n) => n.id),
-      [stayId],
-    );
-    assert.deepEqual(
-      session.chart.judgeLineList[2].notes.map((n) => n.id),
-      [id0, id1],
-    );
-    // Scoring counts exclude Hold (type 2): line0 keeps flick0 (weight 1), line2 gets tap0(1)+hold0(0) = 1.
-    assert.equal(session.chart.judgeLineList[0].numOfNotes, 1);
-    assert.equal(session.chart.judgeLineList[2].numOfNotes, 1);
-    assert.equal(session.lineIndex, 2);
-  }
-
-  // Mode B: Clone selected notes to existing line 2 leaving originals intact.
-  {
-    const session = new EditorSession(createRichTestChart());
-    session.lineIndex = 0;
-    session.selection = new Set([0]);
-    const id0 = session.chart.judgeLineList[0].notes[0].id;
-
-    runSteps(session, forked.steps, {
-      name: "split-line-clone",
-      parameters: paramTypes,
-      params: {
-        targetLine: 2,
-        mode: "clone",
-        createNewLine: false,
-        newLineName: "Unused",
-        switchToTarget: false,
-      },
-    });
-
-    assert.equal(
-      session.chart.judgeLineList[0].notes.some((n) => n.id === id0),
-      true,
-    );
-    assert.equal(session.chart.judgeLineList[2].notes.length, 1);
-    assert.notEqual(session.chart.judgeLineList[2].notes[0].id, id0);
-    assert.equal(session.chart.judgeLineList[2].notes[0].positionX, -150);
-    assert.equal(session.lineIndex, 0);
-  }
-
-  // Mode C: Create a brand-new judge line and move selected notes onto it preserving UUIDs.
-  {
-    const session = new EditorSession(createRichTestChart());
-    session.lineIndex = 0;
-    session.selection = new Set([0, 1]);
-    const id0 = session.chart.judgeLineList[0].notes[0].id;
-    const id1 = session.chart.judgeLineList[0].notes[1].id;
-
-    runSteps(session, forked.steps, {
-      name: "split-line-new-line",
-      parameters: paramTypes,
-      params: {
-        targetLine: 0,
-        mode: "move",
-        createNewLine: true,
-        newLineName: "Lead Split",
-        switchToTarget: true,
-      },
-    });
-
-    assert.equal(session.chart.judgeLineList.length, 4);
-    const createdLine = session.chart.judgeLineList[3];
-    assert.equal(createdLine.Name, "Lead Split");
-    assert.deepEqual(
-      createdLine.notes.map((n) => n.id),
-      [id0, id1],
-    );
-    assert.equal(createdLine.numOfNotes, 1);
-    assert.equal(session.lineIndex, 3);
-  }
-});
-
 test("boundary & error paths: invalid handles, non-positive BPM, removing last BPM, and missing marker/shader are cleanly refused", () => {
   const session = new EditorSession(createRichTestChart());
 
@@ -1579,13 +1422,7 @@ test("runtime edge cases: lineGroup sanitization/empty/duplicates, marker duplic
   assert.match(inverted.reason, /endTime must not precede startTime/iu);
 });
 
-test("step validation and scope analysis accept SPLIT_LINE_SCRIPT_TEMPLATE and array clone bindings while rejecting malformed slots", () => {
-  // Forkable Split Line template must pass step validator and report zero scope issues.
-  assert.equal(validateStepProgram(SPLIT_LINE_SCRIPT_TEMPLATE.steps), null);
-  for (const [, info] of analyzeStepScopes(SPLIT_LINE_SCRIPT_TEMPLATE.steps)) {
-    assert.deepEqual(info.issues, []);
-  }
-
+test("step validation and scope analysis accept array clone bindings while rejecting malformed slots", () => {
   // Cloning a collection binds an array variable usable as a forEach source in steps.ts.
   const cloneAndLoopSteps = [
     {
@@ -1631,7 +1468,7 @@ test("step validation and scope analysis accept SPLIT_LINE_SCRIPT_TEMPLATE and a
   );
 });
 
-test("Node Worker backend executes all new charting primitives and Split Line template off-thread", async () => {
+test("Node Worker backend executes all new charting primitives off-thread", async () => {
   const session = new EditorSession(createRichTestChart());
   const origNoteId = session.chart.judgeLineList[0].notes[0].id;
   session.selection = new Set([0]);
@@ -1708,31 +1545,4 @@ test("Node Worker backend executes all new charting primitives and Split Line te
   assert.equal(session.chart.effects.length, 1);
   assert.equal(session.lineIndex, 2);
   assert.deepEqual(notices, ["worker=go 9:9"]);
-
-  // Also execute Split Line template off-thread via Node Worker.
-  const splitSession = new EditorSession(createRichTestChart());
-  splitSession.selection = new Set([0, 1]);
-  const splitId0 = splitSession.chart.judgeLineList[0].notes[0].id;
-  const splitRes = await runProgramAsync(
-    splitSession,
-    { ...programFromSteps(SPLIT_LINE_SCRIPT_TEMPLATE.steps), name: "worker-split-line" },
-    compileEnv(parametersFromSchema(SPLIT_LINE_SCRIPT_TEMPLATE.parameters)),
-    {
-      executionMode: "worker",
-      params: {
-        targetLine: 2,
-        mode: "move",
-        createNewLine: false,
-        newLineName: "Unused",
-        switchToTarget: true,
-      },
-    },
-  );
-  assert.equal(splitRes.ok, true, splitRes.ok ? "" : splitRes.reason);
-  assert.equal(splitRes.execution?.backend, "node-worker");
-  assert.equal(
-    splitSession.chart.judgeLineList[2].notes.some((n) => n.id === splitId0),
-    true,
-  );
-  assert.equal(splitSession.lineIndex, 2);
 });

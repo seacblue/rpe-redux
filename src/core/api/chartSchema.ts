@@ -7,7 +7,7 @@
  */
 
 /** Schema documents currently published by `redux.chart.schema`. */
-export type ChartSchemaKind = "chart" | "transaction" | "script";
+export type ChartSchemaKind = "chart" | "transaction";
 
 /** One versioned schema document with examples and authoring notes. */
 export interface ChartSchemaDocument {
@@ -214,34 +214,6 @@ const TRANSACTION_SCHEMA = Object.freeze({
   },
 });
 
-const SCRIPT_SCHEMA = Object.freeze({
-  $schema: "https://json-schema.org/draft/2020-12/schema",
-  $id: "https://rpe-redux.local/schema/script@1",
-  title: "RPE Redux declarative script",
-  type: "object",
-  additionalProperties: true,
-  properties: {
-    name: { type: "string" },
-    steps: { type: "array", items: { $ref: "#/$defs/Step" } },
-    program: { type: "object", additionalProperties: true },
-    parameters: { type: "object", additionalProperties: true },
-  },
-  $defs: {
-    Step: {
-      type: "object",
-      required: ["op"],
-      additionalProperties: true,
-      properties: {
-        op: {
-          type: "string",
-          description:
-            "Declarative operation name; use the Workbench step catalog for the current vocabulary.",
-        },
-      },
-    },
-  },
-});
-
 /** Return one versioned schema document. */
 export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocument {
   if (kind === "chart") {
@@ -277,24 +249,6 @@ export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocumen
         "The top level groups operations by family: metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, curveNotes, workspaceShaders.",
         "Each operation group follows the transaction contract; inspect an existing preview result before applying.",
         "Use expectedGeneration when the caller has already read a specific revision.",
-      ]),
-    });
-  }
-  if (kind === "script") {
-    return Object.freeze({
-      id: "script",
-      version: "script@1",
-      jsonSchema: SCRIPT_SCHEMA,
-      examples: Object.freeze([
-        {
-          name: "Shift selected notes",
-          steps: [{ op: "assign", target: {}, value: 0 }],
-        },
-      ]),
-      notes: Object.freeze([
-        "A declarative script carries steps or a compiled program; steps are the editable source of truth.",
-        "Step operations are intentionally open-ended here; use the Workbench catalog and compiler diagnostics for the exact vocabulary.",
-        "Preview a script before saving or running it; the preview is detached and never mutates the live chart.",
       ]),
     });
   }

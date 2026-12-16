@@ -417,10 +417,10 @@ export const EXTENSION_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
 ]);
 
 /**
- * Extra host-inspection entries reachable only from CodeCell runs.
+ * Extra host-inspection entries reachable only from Mcp runs.
  *
  * These stay outside `EXTENSION_METHODS` and `lookupMethod` so installed
- * Extension packages keep their narrower surface, while CodeCell mode resolves
+ * Extension packages keep their narrower surface, while Mcp mode resolves
  * them through `lookupCellMethod` without bypassing registration checks.
  */
 const CODE_CELL_EXTRA_SEEDS: readonly (readonly [
@@ -438,7 +438,7 @@ const CODE_CELL_EXTRA_SEEDS: readonly (readonly [
   ["hitTest", "geometry", "preview.read", "read", false],
 ];
 
-/** CodeCell-only method registrations that supplement `EXTENSION_METHODS`. */
+/** Mcp-only method registrations that supplement `EXTENSION_METHODS`. */
 export const CODE_CELL_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
   CODE_CELL_EXTRA_SEEDS.map(([handle, method, capability, risk, writesHostState]) =>
     Object.freeze({
@@ -518,9 +518,9 @@ export function lookupMethod(handle: string, method: string): ExtensionMethodEnt
 }
 
 /**
- * Look up one method registered for CodeCell execution.
+ * Look up one method registered for Mcp execution.
  *
- * Includes every package method plus the CodeCell inspection entries
+ * Includes every package method plus the Mcp inspection entries
  * (`capabilities`, `chart.snapshot`, `chart.metadata`, `preview.frame`,
  * `preview.frameData`, and `hitTest.geometry`).
  */

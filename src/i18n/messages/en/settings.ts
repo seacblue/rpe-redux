@@ -26,89 +26,75 @@ export default {
   "settings.field.backend-port.label": "Backend port",
   "settings.field.backend-port.description": "Port used by the local chart service.",
   "settings.field.ai-port.label": "AI service port",
-  "settings.field.ai-port.description": "Loopback port used by the Code Cell bridge.",
+  "settings.field.ai-port.description": "Loopback port used by the MCP server.",
   "settings.restartRequired": "Takes effect after restarting the application",
-  "settings.field.code-execution-enabled.label": "Allow AI code cells",
-  "settings.field.code-execution-enabled.description":
-    "Allow sandboxed JavaScript cells to read or edit this chart under the selected access tier; they cannot read or change other library projects, or save or delete documents.",
-  "settings.field.code-cell-access-mode.label": "AI access mode",
-  "settings.field.code-cell-access-mode.description":
-    "Sets the highest permission tier available to AI code cells; switching to Off cancels any active cell immediately.",
-  "settings.option.code-cell-access-mode.off": "Off",
-  "settings.option.code-cell-access-mode.read": "Read only",
-  "settings.option.code-cell-access-mode.write": "Read and write",
-  "settings.field.code-cell-allow-line-deletion.label": "Allow AI to delete judge lines",
-  "settings.field.code-cell-allow-line-deletion.description":
+  "settings.field.mcp-enabled.label": "Allow MCP access",
+  "settings.field.mcp-enabled.description":
+    "Let connected MCP clients read or edit the current chart under the selected access mode. MCP cannot open, save, or delete documents.",
+  "settings.field.mcp-access-mode.label": "AI access mode",
+  "settings.field.mcp-access-mode.description":
+    "Sets the highest permission tier available to MCP tools; switching to Off stops new MCP calls immediately.",
+  "settings.option.mcp-access-mode.off": "Off",
+  "settings.option.mcp-access-mode.read": "Read only",
+  "settings.option.mcp-access-mode.write": "Read and write",
+  "settings.field.mcp-allow-line-deletion.label": "Allow AI to delete judge lines",
+  "settings.field.mcp-allow-line-deletion.description":
     "Allow AI transactions to remove judge lines via lines.delete; when off, line deletions are rejected.",
-  "settings.field.code-cell-allow-asset-mutation.label": "Allow AI to modify project assets",
-  "settings.field.code-cell-allow-asset-mutation.description":
-    "Allow AI cells to add or remove assets such as textures and audio files on the current library project.",
-  "settings.codeCell.enableWarning.title": "Allow code cells",
-  "settings.codeCell.enableWarning.description":
-    "Code cells run sandboxed JavaScript that can read or edit this chart under your selected access mode, but cannot read or change other library projects, access the network or host DOM, or save or delete documents. Enable only if you trust the code.",
-  "settings.codeCell.enableWarning.confirm": "Allow code cells",
-  "settings.field.code-cell-allow-script-write.label": "Allow AI to save workbench scripts",
-  "settings.field.code-cell-allow-script-write.description":
-    "Allow connected AI and MCP tools to create or update declarative scripts in the workbench library.",
-  "settings.codeCell.allowScriptWriteWarning.title": "Allow AI workbench script writes",
-  "settings.codeCell.allowScriptWriteWarning.description":
-    "Connected AI and MCP clients will be able to add or overwrite declarative scripts in your workbench library. Saved AI scripts remain subject to your AI editing feature restrictions when executed.",
-  "settings.codeCell.allowScriptWriteWarning.confirm": "Allow script writes",
-  "settings.field.code-cell-access.label": "AI access details",
-  "settings.codeCell.onboarding.title": "Connect an external AI Agent",
-  "settings.codeCell.onboarding.description":
+  "settings.field.mcp-allow-asset-mutation.label": "Allow AI to modify project assets",
+  "settings.field.mcp-allow-asset-mutation.description":
+    "Allow AI tooling to add or remove assets such as textures and audio files on the current library project.",
+  "settings.mcp.enableWarning.title": "Allow MCP access",
+  "settings.mcp.enableWarning.description":
+    "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
+  "settings.mcp.enableWarning.confirm": "Allow MCP access",
+  "settings.field.mcp-access.label": "AI access details",
+  "settings.mcp.onboarding.title": "Connect an external AI Agent",
+  "settings.mcp.onboarding.description":
     "This local bridge is meant for external AI Agents (Claude Code, Codex, Cursor, Antigravity, etc.), not web pages to open in a browser. Configure it in your Agent so it can inspect and edit the currently open chart under your permission limits.",
-  "settings.codeCell.onboarding.step1.title": "Keep RPE Redux running and open a chart",
-  "settings.codeCell.onboarding.step1.detail":
-    "Enable “Allow AI code cells” above, choose your access mode, and open the chart you want the Agent to edit.",
-  "settings.codeCell.onboarding.step2.title": "Paste the MCP config into your AI Agent",
-  "settings.codeCell.onboarding.step2.detail":
+  "settings.mcp.onboarding.step1.title": "Keep RPE Redux running and open a chart",
+  "settings.mcp.onboarding.step1.detail":
+    "Enable “Allow MCP access” above, choose your access mode, and open the chart you want the Agent to edit.",
+  "settings.mcp.onboarding.step2.title": "Paste the MCP config into your AI Agent",
+  "settings.mcp.onboarding.step2.detail":
     "Click “Copy MCP config (JSON)” below and paste it into your Agent’s MCP configuration file.",
-  "settings.codeCell.onboarding.step3.title": "Send the full prompt to your Agent",
-  "settings.codeCell.onboarding.step3.detail":
+  "settings.mcp.onboarding.step3.title": "Send the full prompt to your Agent",
+  "settings.mcp.onboarding.step3.detail":
     "Click “Copy full prompt for Agent” and paste it into the conversation so the Agent knows the tools, limits, and safe edit workflow.",
-  "settings.codeCell.copyMcpConfig": "Copy MCP config (JSON)",
-  "settings.codeCell.copyMcpConfigSuccess": "MCP config copied",
-  "settings.codeCell.copyMcpConfigFailed": "Could not copy the MCP config",
-  "settings.codeCell.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
-  "settings.codeCell.stdioNote":
+  "settings.mcp.copyMcpConfig": "Copy MCP config (JSON)",
+  "settings.mcp.copyMcpConfigSuccess": "MCP config copied",
+  "settings.mcp.copyMcpConfigFailed": "Could not copy the MCP config",
+  "settings.mcp.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
+  "settings.mcp.stdioNote":
     "For stdio-only MCP clients, launch redux-service --mcp-stdio (discovers the active port via runtime-endpoints.json).",
-  "settings.codeCell.advancedEndpoints.title": "Advanced / Manual endpoints",
-  "settings.codeCell.advancedEndpoints.count": "{count} local URLs",
-  "settings.codeCell.advancedEndpoints.description":
+  "settings.mcp.advancedEndpoints.title": "Advanced / Manual endpoints",
+  "settings.mcp.advancedEndpoints.count": "{count} local URLs",
+  "settings.mcp.advancedEndpoints.description":
     "Only needed for scripts, curl, or clients without MCP JSON import. Do not open these URLs in a web browser.",
-  "settings.codeCell.cellGuide": "Code-cell guide",
-  "settings.codeCell.cellRun": "Code-cell run",
-  "settings.codeCell.cellFrame": "Preview frame",
-  "settings.codeCell.cellFrameData": "Preview frame data",
-  "settings.codeCell.mcpEndpoint": "MCP endpoint (Streamable HTTP)",
-  "settings.codeCell.copyEndpoint": "Copy {label}",
-  "settings.codeCell.copyEndpointSuccess": "Copied {label}",
-  "settings.codeCell.copyEndpointFailed": "Could not copy {label}",
-  "settings.codeCell.editingPermissionsSummary":
+  "settings.mcp.cellGuide": "MCP guide",
+  "settings.mcp.cellRun": "MCP chart route",
+  "settings.mcp.cellFrame": "Preview frame",
+  "settings.mcp.cellFrameData": "Preview frame data",
+  "settings.mcp.mcpEndpoint": "MCP endpoint (Streamable HTTP)",
+  "settings.mcp.copyEndpoint": "Copy {label}",
+  "settings.mcp.copyEndpointSuccess": "Copied {label}",
+  "settings.mcp.copyEndpointFailed": "Could not copy {label}",
+  "settings.mcp.editingPermissionsSummary":
     "AI write access enabled for {enabled} / {total} advanced editing fields",
-  "settings.codeCell.openEditingPermissions": "Manage advanced editing AI permissions",
-  "settings.codeCell.nothingEnabled":
-    "Enable “Allow AI code cells” above to expose the local Agent bridge and one-click setup.",
-  "settings.codeCell.copyPrompt": "Copy full prompt for Agent",
-  "settings.codeCell.copyPromptSuccess": "Prompt copied",
-  "settings.codeCell.copyPromptFailed": "Could not copy the prompt",
-  "settings.codeCell.promptEdit": "Customize prompt",
-  "settings.codeCell.promptTitle": "AI prompt",
-  "settings.codeCell.promptCopyDraft": "Copy draft",
-  "settings.codeCell.promptReset": "Restore default",
-  "settings.codeCell.promptSaved": "Custom AI prompt saved",
-  "settings.codeCell.promptResetSuccess": "Restored the default AI prompt",
-  "settings.codeCell.aiPrompt":
-    "You are helping edit a chart in RPE Redux through the local code-cell API / MCP.\n" +
-    "1. Read the guide at {guide} (or connect via MCP at {mcp}); it contains the SDK, chart field names, active permission flags, and transaction grammar available to this installation.\n" +
-    '2. Run a cell with POST {run}, header "Content-Type: application/json", body {"source":"..."}. To inspect rendered frames, call POST {frame} (image) or POST {frameData} (structured frame data), or call redux.preview.frame(...) inside a cell. Inspect ok; for a transaction inspect value.status and value.issues.\n' +
-    "3. Read the chart first with redux.document.state(), redux.chart.snapshot(), and read-only redux.playback.state(); check BPMList and META.offset. Use redux.document.state().fingerprint as the revision you are editing, and pass it as expected.chartFingerprint in the run body when a stale write must fail before it starts.\n" +
-    "4. To edit, call redux.transaction.apply(request) inside the cell (or validate first with preview()). It can replace timing.bpmList, patch metadata, manage judge lines and line groups, and insert/update/delete notes and events; judge-line deletion (lines.delete) is gated by the 'Allow AI to delete judge lines' switch, and advanced field writes follow the Advanced Editing AI permissions. Creating, opening, saving, closing, or deleting documents is not available. Notes and events use beat triples, not seconds.\n" +
-    "5. To manage assets, enable 'Allow AI to modify project assets', then use redux.library.current to call addAsset / removeAsset on the open document's library project. Other library projects are not readable or writable. Update metadata or line Texture references in a transaction when an asset changes. Project deletion is not available.\n" +
-    "6. Inspect the returned status, diff, and issues, re-read the changed objects, then summarize what changed. A conflict or stale_read means the chart changed: re-read and rebuild the request instead of retrying the stale one.",
-  "settings.codeCell.desktopOnly":
-    "AI-assisted development is available in the desktop application.",
+  "settings.mcp.openEditingPermissions": "Manage advanced editing AI permissions",
+  "settings.mcp.nothingEnabled":
+    "Enable “Allow MCP access” above to expose the local MCP endpoint and one-click setup.",
+  "settings.mcp.copyPrompt": "Copy full prompt for Agent",
+  "settings.mcp.copyPromptSuccess": "Prompt copied",
+  "settings.mcp.copyPromptFailed": "Could not copy the prompt",
+  "settings.mcp.promptEdit": "Customize prompt",
+  "settings.mcp.promptTitle": "AI prompt",
+  "settings.mcp.promptCopyDraft": "Copy draft",
+  "settings.mcp.promptReset": "Restore default",
+  "settings.mcp.promptSaved": "Custom AI prompt saved",
+  "settings.mcp.promptResetSuccess": "Restored the default AI prompt",
+  "settings.mcp.aiPrompt":
+    "You are helping edit a chart in RPE Redux through the local MCP server at {mcp}.\n1. Connect with the copied MCP config. Call redux_guide for the tool reference, redux_status to check the service and target window, redux_tools when you need optional preview/inspection/script tools, then redux_document_state to read revisions.\n2. Read the chart with redux_chart_read (metadata, timing, lines, notes, events). Enable the preview or inspect group through redux_tools when you need rendered output from preview_frame/preview_frame_data or chart issues from chart_inspect.\n3. To edit, create a reviewable proposal with redux_chart_propose (request + expectedChartFingerprint from the latest redux_document_state). The user sees Accept and Reject controls in the editor. After the user accepts, call redux_proposal_accept with proposalId; if they reject, call redux_proposal_reject. Use redux_chart_apply directly only when the user explicitly asks for immediate application without review. Use redux_chart_validate first for multi-step edits. Notes and events use beat triples, not seconds. A conflict or stale fingerprint means the chart changed: re-read and rebuild. Use redux_undo_ai with requestId or clientId to roll back AI-authored edits without touching human edits.\n4. Advanced field writes follow the Advanced Editing AI permissions. Judge-line deletion requires ",
+  "settings.mcp.desktopOnly": "AI-assisted development is available in the desktop application.",
   "settings.startup.reportTitle": "RPE Redux — startup failure",
   "settings.startup.reportTime": "Time: {time}",
   "settings.startup.reportRuntime": "Runtime: {runtime}",

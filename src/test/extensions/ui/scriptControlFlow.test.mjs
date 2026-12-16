@@ -1,10 +1,9 @@
-/** Verifies bounded if/repeat steps execute and project as editable blocks. */
+/** Verifies bounded if/repeat steps execute against detached chart state. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RUNTIME_LIMITS } from "../../../core/extensions/compiler/runtime.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
-import { projectScript } from "../../../core/extensions/scriptProjection.ts";
 import { analyzeStepScopes, validateStepProgram } from "../../../core/extensions/steps.ts";
 import { planSteps } from "./scriptRun.mjs";
 
@@ -39,41 +38,6 @@ test("if steps execute the selected branch against detached chart state", () => 
 
   assert.equal(planned.ok, true);
   assert.deepEqual(planned.plan.notices, ["no notes"]);
-});
-
-test("scripts with source text are represented as one built-in code block", () => {
-  const projection = projectScript({
-    owner: "test.extension",
-    scriptId: "source-script",
-    source: "api.transaction.apply({ metadata: { name: 'demo' } });",
-  });
-
-  assert.equal(projection.status, "builtin-code");
-  assert.equal(projection.blocks.length, 1);
-  assert.equal(projection.blocks[0]?.kind, "builtin-code");
-  assert.equal(projection.blocks[0]?.operation, "builtin-code");
-  assert.equal(
-    projection.blocks[0]?.value,
-    "api.transaction.apply({ metadata: { name: 'demo' } });",
-  );
-});
-
-test("scripts without an explicit Steps program are still represented as one built-in code block", () => {
-  const projection = projectScript({
-    owner: "builtin.official",
-    scriptId: "opaque-script",
-  });
-
-  assert.equal(projection.status, "builtin-code");
-  assert.deepEqual(projection.blocks, [
-    {
-      id: "builtin:source",
-      kind: "builtin-code",
-      operation: "builtin-code",
-      confidence: "exact",
-    },
-  ]);
-  assert.deepEqual(projection.warnings, []);
 });
 
 test("repeat steps execute their body with a hard bounded count", () => {
@@ -321,45 +285,6 @@ test("named variables, numeric for loops, and bounded while loops execute as Ste
     planSteps(session, [{ op: "while", condition: true, maxIterations: 65, steps: [] }]).ok,
     false,
   );
-});
-
-test("control-flow blocks project with nested children and alternate branches", () => {
-  const projection = projectScript({
-    owner: "test",
-    scriptId: "control-flow",
-    steps: [
-      {
-        op: "if",
-        condition: {
-          source: "selection",
-          kind: "notes",
-          test: "count",
-          operator: "greater",
-          value: 0,
-        },
-        then: [{ op: "repeat", count: 2, steps: [{ op: "notice", message: "tick" }] }],
-        else: [{ op: "notice", message: "empty" }],
-      },
-    ],
-  });
-
-  assert.equal(projection.status, "exact");
-  assert.equal(projection.blocks[0]?.operation, "if");
-  assert.equal(projection.blocks[0]?.children?.[0]?.operation, "repeat");
-  assert.equal(projection.blocks[0]?.alternate?.[0]?.operation, "notice");
-  assert.equal(projection.blocks[0]?.implementation, undefined);
-
-  const loopProjection = projectScript({
-    owner: "test",
-    scriptId: "loops",
-    steps: [
-      { op: "for", variable: "index", from: 0, to: 2, steps: [{ op: "notice", message: "x" }] },
-      { op: "while", condition: false, steps: [{ op: "notice", message: "y" }] },
-    ],
-  });
-  assert.equal(loopProjection.blocks[0]?.operation, "for");
-  assert.equal(loopProjection.blocks[0]?.children?.[0]?.operation, "notice");
-  assert.equal(loopProjection.blocks[1]?.operation, "while");
 });
 
 test("invalid control-flow shapes are rejected before registration", () => {

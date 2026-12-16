@@ -75,6 +75,19 @@
   pointer-events: none;
 }
 
+.scrubber-proposal-range {
+  position: absolute;
+  top: calc(16px * var(--ui-scale, 1));
+  bottom: 0;
+  left: var(--scrubber-proposal-left);
+  width: var(--scrubber-proposal-width);
+  z-index: 2;
+  border-top: 1px solid color-mix(in srgb, var(--warning) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 65%, transparent);
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  pointer-events: none;
+}
+
 .redux-app-root .transport-scrubber-spectrum {
   position: absolute;
   inset: 0;

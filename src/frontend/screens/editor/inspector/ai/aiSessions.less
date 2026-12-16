@@ -1,0 +1,159 @@
+/*
+ * AI sessions inspector pane: one folder per external AI session with request
+ * review cards, structured diff summaries, AI history actions, and advanced
+ * charting prompt recipes.
+ */
+.redux-ai-panel {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.redux-ai-folders {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.redux-ai-folder {
+  overflow: hidden;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.redux-ai-folder-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-hover);
+  cursor: pointer;
+}
+
+.redux-ai-folder-summary strong {
+  .truncate();
+}
+
+.redux-ai-folder-summary small {
+  flex: none;
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-folder-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.redux-ai-subsection {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.redux-ai-subsection h3 {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.redux-ai-request,
+.redux-ai-operation {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.redux-ai-request[data-status="pending"] {
+  border-color: color-mix(in srgb, var(--warning) 60%, var(--edge-divider));
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+
+.redux-ai-request-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.redux-ai-request-label {
+  overflow: hidden;
+  font-size: var(--type-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-ai-status {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-request[data-status="pending"] .redux-ai-status {
+  border-color: color-mix(in srgb, var(--warning) 60%, var(--edge-divider));
+  color: var(--warning);
+}
+
+.redux-ai-request-diff {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.redux-ai-request-meta,
+.redux-ai-diff-parts,
+.redux-ai-request-sections {
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+}
+
+.redux-ai-diff-parts {
+  line-height: 1.45;
+}
+
+.redux-ai-section-picker,
+.redux-ai-request-actions,
+.redux-ai-advanced-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.redux-ai-request-actions {
+  justify-content: flex-end;
+}
+
+.redux-ai-operation {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.redux-ai-operation-main {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-ai-operation-main strong {
+  .truncate();
+  font-size: var(--type-caption);
+}
+
+.redux-ai-operation-stack {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+}

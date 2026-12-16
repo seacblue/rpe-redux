@@ -94,11 +94,7 @@ import {
   subscribeToEditorRegions,
 } from "../runtime/commands/viewControls.ts";
 import { BUILD_APP_VERSION } from "../../../../../core/platform/buildInfo.ts";
-import { CODE_CELL_HISTORY_ORIGIN } from "../../../../../core/codecell/contract.ts";
-import {
-  getFreshAiPresence,
-  subscribeAiPresence,
-} from "../../../../../core/edit/codecell/presence.ts";
+import { MCP_HISTORY_ORIGIN } from "../../../../../core/mcp/constants.ts";
 import { changeLockKeys } from "../../../../../core/collaboration/changes.ts";
 import { bindCollaborationLockChecker } from "../../../../../core/collaboration/lockCheck.ts";
 import { bindLibraryAssetSync } from "../../../../../core/collaboration/libraryAssetSync.ts";
@@ -801,19 +797,19 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     const sync = () => {
       const current = stateCell.get();
       const now = Date.now();
-      const ai = getFreshAiPresence(now);
-      const presence = ai ? [...current.presence, ai] : current.presence;
-      timeline.setRemoteSelectedNoteIds(remoteSelectedNoteIds(presence, current.memberId, now));
-      timeline.setRemoteSelectedEventIds(remoteSelectedEventIds(presence, current.memberId, now));
+      timeline.setRemoteSelectedNoteIds(
+        remoteSelectedNoteIds(current.presence, current.memberId, now),
+      );
+      timeline.setRemoteSelectedEventIds(
+        remoteSelectedEventIds(current.presence, current.memberId, now),
+      );
     };
     sync();
     const unsubscribe = stateCell.subscribe(sync);
-    const unsubscribeAi = subscribeAiPresence(sync);
     // Presence expires by age rather than by an explicit removal message.
     const timer = window.setInterval(sync, 1000);
     return () => {
       unsubscribe();
-      unsubscribeAi();
       window.clearInterval(timer);
       timeline.setRemoteSelectedNoteIds(new Set());
       timeline.setRemoteSelectedEventIds(new Set());
@@ -1943,9 +1939,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           affectedObjectIds: entry.affectedObjectIds.map((id) => String(id)),
           transactionId: historyTransactionId(entry),
           ...(entry.origin?.undoOf ? { undoOf: entry.origin.undoOf } : {}),
-          ...(entry.origin?.kind === CODE_CELL_HISTORY_ORIGIN
-            ? { originKind: entry.origin.kind }
-            : {}),
+          ...(entry.origin?.kind === MCP_HISTORY_ORIGIN ? { originKind: entry.origin.kind } : {}),
         };
         const publish = chartChangesMayAffectAssets(changes)
           ? publishChartAssets(

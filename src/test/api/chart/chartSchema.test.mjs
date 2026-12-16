@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chartSchema } from "../../../core/api/chartSchema.ts";
-import { createCodeCellAdapter } from "../../../core/edit/codecell/adapter.ts";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 
 test("the chart schema names required fields and keeps extension fields open", () => {
   const document = chartSchema();
@@ -19,17 +19,15 @@ test("unknown schema kinds are rejected", () => {
   assert.throws(() => chartSchema("bogus"), /Unknown chart schema kind/u);
 });
 
-test("transaction and script schemas expose their top-level contracts", () => {
+test("transaction schema exposes its top-level contract", () => {
   const transaction = chartSchema("transaction");
   assert.equal(transaction.id, "transaction");
   assert.ok(transaction.jsonSchema.properties.notes);
-  const script = chartSchema("script");
-  assert.equal(script.id, "script");
-  assert.deepEqual(script.jsonSchema.$defs.Step.required, ["op"]);
+  assert.throws(() => chartSchema("script"), /Unknown chart schema kind/u);
 });
 
 test("the editor bridge exposes the chart schema without a document", async () => {
-  const adapter = createCodeCellAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       revisions: { chartFingerprint: null, diskSnapshot: null, generation: 0 },
     }),

@@ -432,7 +432,7 @@ export default {
   "editorPanels.aiActivity.roomBlocked":
     "AI is disabled while a collaboration room is open; the AI request was blocked.",
   "editorPanels.aiActivity.roomBlockedHint":
-    "AI code cells and recipe templates are disabled while this collaboration room is open. They resume after you leave the room.",
+    "AI MCPs and recipe templates are disabled while this collaboration room is open. They resume after you leave the room.",
   "editorPanels.aiActivity.cursorTitle": "AI cursor",
   "editorPanels.aiActivity.cursorShow": "Show the AI cursor",
   "editorPanels.aiActivity.cursorHide": "Hide the AI cursor",

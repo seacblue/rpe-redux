@@ -16,6 +16,8 @@ import {
   type JudgeLineNote,
 } from "../../global/chart/chart.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
+import { beatValue } from "../../global/chart/timing/beat.ts";
+import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
 import type { ChartContentRange } from "../../global/chart/chartRange.ts";
@@ -298,6 +300,18 @@ interface ChartCapture {
 type SourceItem = ChartNoteReadRef | ChartEventReadRef;
 type SourceItemFactory = () => SourceItem;
 
+/** Beat used to order a filtered page; malformed times sort after valid ones. */
+function sourceItemStartBeat(item: SourceItem): number {
+  const payload = "note" in item ? item.note : item.event;
+  const startTime = (payload as { readonly startTime?: unknown }).startTime;
+  try {
+    const beat = Array.isArray(startTime) ? beatValue(startTime) : Number(startTime);
+    return Number.isFinite(beat) ? beat : Number.MAX_SAFE_INTEGER;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
 /** Visit source items lazily so skipped pages never clone their payloads. */
 function visitSourceItems(
   source: Chart | null,
@@ -472,6 +486,24 @@ function readPageFromSource(
     return Object.freeze(page);
   }
 
+  // A filtered page is ordered by authored beat, not by note/event storage
+  // order. Materialize only the matching refs so sort order stays stable
+  // across cursor pages.
+  if (filter) {
+    const matched: SourceItem[] = [];
+    visitSourceItems(
+      source,
+      collection,
+      (_id, create) => {
+        matched.push(create());
+        return false;
+      },
+      filter,
+    );
+    matched.sort((left, right) => sourceItemStartBeat(left) - sourceItemStartBeat(right));
+    return Object.freeze(matched.slice(offset, offset + size));
+  }
+
   const items: SourceItem[] = [];
   let seen = 0;
   visitSourceItems(
@@ -629,7 +661,39 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     if (size === null) {
       return { status: "invalid_request", reason: "invalid_limit" };
     }
-    const requestedFilter = normalizeReadFilter(options);
+    const captureResult = capture();
+    let filterOptions = options;
+    if (options.fromSeconds !== undefined || options.toSeconds !== undefined) {
+      if (options.fromBeat !== undefined || options.toBeat !== undefined) {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+      const fromSeconds = options.fromSeconds;
+      const toSeconds = options.toSeconds;
+      if (
+        (fromSeconds !== undefined &&
+          (typeof fromSeconds !== "number" || !Number.isFinite(fromSeconds))) ||
+        (toSeconds !== undefined &&
+          (typeof toSeconds !== "number" || !Number.isFinite(toSeconds))) ||
+        (fromSeconds !== undefined && toSeconds !== undefined && fromSeconds > toSeconds)
+      ) {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+      try {
+        const tempo = new TempoMap(
+          captureResult.source?.BPMList?.length
+            ? captureResult.source.BPMList
+            : [{ bpm: 120, startTime: [0, 0, 1] }],
+        );
+        filterOptions = {
+          ...options,
+          ...(fromSeconds === undefined ? {} : { fromBeat: tempo.beat(fromSeconds) }),
+          ...(toSeconds === undefined ? {} : { toBeat: tempo.beat(toSeconds) }),
+        };
+      } catch {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+    }
+    const requestedFilter = normalizeReadFilter(filterOptions);
     if (requestedFilter === "invalid") {
       return { status: "invalid_request", reason: "invalid_filter" };
     }
@@ -638,7 +702,6 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     }
     const filter = cursor ? (cursor.filter ?? null) : requestedFilter;
 
-    const captureResult = capture();
     const requestedFingerprint = cursor?.chartFingerprint ?? options.chartFingerprint ?? null;
     const requestedGeneration = cursor?.generation ?? null;
     if (

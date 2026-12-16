@@ -39,6 +39,7 @@ import { drawNoteLanes } from "./noteLaneDrawing.ts";
 import { drawNoteTimelineCues } from "./noteOffscreenCueDrawing.ts";
 import { projectClipboardGhost } from "../clipboardGhost.ts";
 import { NOTE_GHOST_FILTER } from "../../../canvas/noteGhostVisual.ts";
+import { drawProposalBeatBands } from "../proposal/proposalBands.ts";
 
 interface MultiLineNoteScratch {
   readonly lineLabelCuller: TimelineLabelCuller;
@@ -468,6 +469,7 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     measurement,
     noteBatchActive || solidBatchActive ? undefined : fallbackCanvasPixelRatio(),
   );
+  drawProposalBeatBands(this, context, width, height, "notes", palette.proposalHighlight);
   const cueCanvas = prepareCanvas(this.notesCue, true, measurement, fallbackCanvasPixelRatio());
   this.viewport.syncMultiLineChrome("notes", width);
   // The note backdrop is anchored to the live viewport, so repaint it with the

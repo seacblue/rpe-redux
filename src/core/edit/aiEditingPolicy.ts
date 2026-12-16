@@ -1,14 +1,14 @@
 /**
  * Field-level AI write policy for optional chart data.
  *
- * A Code Cell client can only touch an advanced field while its AI
+ * A MCP client can only touch an advanced field while its AI
  * permission is on. The check lives here rather than in the transaction kernel
  * so a human edit, an extension, and an AI client keep the same transaction
  * grammar; only the AI entry points add this policy.
  */
 import { EXTENDED_TYPES } from "../global/chart/chart.ts";
 import type { ChartObjectId } from "../global/chart/identity.ts";
-import { codeCellAllowLineDeletion } from "../codecell/enabled.ts";
+import { mcpAllowLineDeletion } from "../mcp/enabled.ts";
 import type { EditingFeature } from "../settings/editingFeatureKeys.ts";
 import { aiEditingFeatureStates } from "../settings/editingAiAccess.ts";
 import { isRecord } from "../utils/guards.ts";
@@ -20,15 +20,15 @@ export interface AiPolicyChart {
   readonly judgeLineList?: readonly unknown[];
 }
 
-/** Optional high-risk gate overrides used by `CodeCellRuntime` and tests. */
+/** Optional high-risk gate overrides used by `McpRuntime` and tests. */
 export interface AiTransactionPolicyOptions {
   /** Pre-captured per-feature AI permission map (used by isolated worker runs). */
   readonly allowedFeatures?: Readonly<Record<EditingFeature, boolean>>;
-  /** Overrides `codeCellAllowLineDeletion()` for this policy evaluation. */
+  /** Overrides `mcpAllowLineDeletion()` for this policy evaluation. */
   readonly allowLineDeletion?: boolean;
   /**
    * Whether `transaction.workspaceShaders` mutations are permitted. Defaults to
-   * `false` because AI code cells never hold the `"workspace.shader"` grant.
+   * `false` because AI MCPs never hold the `"workspace.shader"` grant.
    */
   readonly allowWorkspaceShaders?: boolean;
 }
@@ -46,7 +46,7 @@ export function captureAiTransactionPolicySnapshot(
 ): AiTransactionPolicySnapshot {
   return Object.freeze({
     allowedFeatures: Object.freeze({ ...(options.allowedFeatures ?? aiEditingFeatureStates()) }),
-    allowLineDeletion: options.allowLineDeletion ?? codeCellAllowLineDeletion(),
+    allowLineDeletion: options.allowLineDeletion ?? mcpAllowLineDeletion(),
     allowWorkspaceShaders: options.allowWorkspaceShaders ?? false,
   });
 }
@@ -315,7 +315,7 @@ export function aiTransactionIssues(
     return Object.freeze([]);
   }
   const allowed = options.allowedFeatures ?? aiEditingFeatureStates();
-  const allowLineDeletion = options.allowLineDeletion ?? codeCellAllowLineDeletion();
+  const allowLineDeletion = options.allowLineDeletion ?? mcpAllowLineDeletion();
   const allowWorkspaceShaders = options.allowWorkspaceShaders ?? false;
   const issues: TransactionIssue[] = [];
 

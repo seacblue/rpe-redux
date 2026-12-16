@@ -10,6 +10,7 @@ import { createChart, type Chart } from "../../../../../../core/global/chart/cha
 import { createStarterChart } from "../../../../../../core/global/chart/starterChart.ts";
 import {
   bumpCollaborationAssetRevision,
+  collaborationRoom,
   collaborationRoomDocument,
 } from "../../../../../../core/collaboration/ui.ts";
 import { bindLibraryAssetSync } from "../../../../../../core/collaboration/libraryAssetSync.ts";
@@ -78,14 +79,20 @@ import {
   createDiskChangeResolver,
   type DiskChangeAction,
 } from "../../../../../../core/edit/document/diskChangeResolution.ts";
-import { connectCodeCellApi } from "../../../../../../core/edit/codecell/api.ts";
-import { createCodeCellAdapter } from "../../../../../../core/edit/codecell/adapter.ts";
-import { codeCellRuntime } from "../../../../../../core/codecell/runtime.ts";
+import { connectMcpApi } from "../../../../../../core/edit/mcp/api.ts";
+import { createMcpAdapter } from "../../../../../../core/edit/mcp/adapter.ts";
+import { getChartApi } from "../../../../../../core/edit/chart/api.ts";
 import {
-  codeCellAccessMode,
-  codeExecutionEnabled,
-} from "../../../../../../core/codecell/enabled.ts";
-import { notifyCodeCellBridgeState } from "../../../../../platform/codeCellBridge.ts";
+  applyChartTransaction,
+  cancelPreviewTransaction,
+  previewChartTransaction,
+  validateChartTransaction,
+} from "../../../../../../core/edit/transaction/preview.ts";
+import { clearActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
+import { clearAiProposalRequests } from "../../../../../../core/edit/mcp/aiSessions.ts";
+import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
+import { mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
+import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
 import type {
   PreviewFrameImage,
   PreviewFrameSpec,
@@ -179,18 +186,12 @@ type DocumentPreviewResources = Pick<
   PreviewRuntime,
   "audio" | "hitSounds" | "images" | "lineInfoScene" | "realtimePreview"
 > & {
-  /** Renders one detached chart frame for the Code Cell frame route. */
+  /** Renders one detached chart frame for the MCP frame route. */
   readonly captureFrame: (
     request: PreviewFrameSpec,
     signal?: AbortSignal,
   ) => Promise<PreviewFrameImage>;
-  /** Renders one detached preview-plan chart frame without reading the live chart. */
-  readonly captureFrameForChart?: (
-    chart: Chart,
-    request: PreviewFrameSpec,
-    signal?: AbortSignal,
-  ) => Promise<PreviewFrameImage>;
-  /** Evaluates structured chart frame data for the Code Cell frame-data route. */
+  /** Evaluates structured chart frame data for the MCP frame-data route. */
   readonly captureFrameData?: (
     request: PreviewFrameDataSpec,
     signal?: AbortSignal,
@@ -338,28 +339,78 @@ export function createDocumentRuntime(options: {
       documentSignal.removeEventListener("abort", abort);
     }
   };
-  const captureFrameForChart = options.resources.preview.captureFrameForChart;
+  /** Describes the open document for the public document API. */
+  const documentDescriptor = () => {
+    const current = options.documents?.current;
+    if (!options.hasDocument()) {
+      return { status: "empty" as const, path: null, name: "", format: "memory" as const };
+    }
+    if (!current) {
+      return {
+        status: "open" as const,
+        path: null,
+        name: options.document.chartName,
+        format: "memory" as const,
+      };
+    }
+    return {
+      status: "open" as const,
+      path: current.path,
+      name: current.chart_name,
+      format: current.packed ? ("pez" as const) : ("json" as const),
+    };
+  };
   const captureFrameData = options.resources.preview.captureFrameData;
-  const codeCellAdapter = createCodeCellAdapter({
-    state: () => ({ revisions: toDocumentRevisions(documentCoordinator.snapshot().revisions) }),
+  const mcpAdapter = createMcpAdapter({
+    state: () => {
+      const current = documentCoordinator.snapshot();
+      const descriptor = documentDescriptor();
+      return {
+        lifecycle: current.lifecycle,
+        operation: current.operation,
+        source: current.source,
+        dirty: current.dirty,
+        name: descriptor.name,
+        title: options.hasDocument() ? (getSession().chart.META.name ?? "") : "",
+        path: descriptor.path,
+        format: descriptor.format,
+        revisions: toDocumentRevisions(current.revisions),
+      };
+    },
     hasDocument: options.hasDocument,
-    code: {
-      run: (request, signal) => codeCellRuntime.run(request, signal),
+    chart: () => getChartApi(),
+    validate: (request) =>
+      validateChartTransaction(options.hasDocument() ? getSession() : null, request, {
+        currentGeneration: documentCoordinator.snapshot().revisions.generation,
+      }),
+    aiPolicy: (request) =>
+      aiTransactionIssues(request, options.hasDocument() ? getSession().chart : null),
+    transaction: {
+      coordinator: documentCoordinator,
+      apply: (request, context) =>
+        applyChartTransaction(options.hasDocument() ? getSession() : null, request, undefined, {
+          expectedFingerprint: context.expectedChartFingerprint,
+          currentGeneration: documentCoordinator.snapshot().revisions.generation,
+          origin: context.origin,
+        }),
+      preview: (request) =>
+        previewChartTransaction(options.hasDocument() ? getSession() : null, request, {
+          currentGeneration: documentCoordinator.snapshot().revisions.generation,
+        }),
+      applyPreview: (previewId, context) =>
+        applyChartTransaction(options.hasDocument() ? getSession() : null, previewId, undefined, {
+          expectedFingerprint: context.expectedChartFingerprint,
+          currentGeneration: documentCoordinator.snapshot().revisions.generation,
+          origin: context.origin,
+        }),
+      cancelPreview: (previewId) =>
+        cancelPreviewTransaction(options.hasDocument() ? getSession() : null, previewId),
     },
     frame: (request, signal) =>
       runDocumentCapture(
         (combinedSignal) => options.resources.preview.captureFrame(request, combinedSignal),
         signal,
       ),
-    ...(captureFrameForChart
-      ? {
-          frameForChart: (chart, request, signal) =>
-            runDocumentCapture(
-              (combinedSignal) => captureFrameForChart(chart, request, combinedSignal),
-              signal,
-            ),
-        }
-      : {}),
     ...(captureFrameData
       ? {
           frameData: (request, signal) =>
@@ -369,29 +420,45 @@ export function createDocumentRuntime(options: {
             ),
         }
       : {}),
-    enabled: codeExecutionEnabled,
-    accessMode: codeCellAccessMode,
+    enabled: mcpEnabled,
+    writeAllowed: () => {
+      const room = collaborationRoom.get();
+      return !(room.roomId && room.role === "viewer");
+    },
     session: () => getSession(),
+    viewport: () => {
+      if (!options.hasDocument()) {
+        return null;
+      }
+      const viewport = timeline.timeline.viewport;
+      const first = viewport.beatAt(0);
+      const second = viewport.beatAt(viewport.viewHeight());
+      if (!Number.isFinite(first) || !Number.isFinite(second)) {
+        return null;
+      }
+      return { startBeat: Math.min(first, second), endBeat: Math.max(first, second) };
+    },
   });
-  let disconnectCodeCellApi: (() => void) | null = null;
+  let disconnectMcpApi: (() => void) | null = null;
   let closingDocument = false;
-  /** Report the current open-document status to the multi-window Code Cell bridge. */
-  const publishCodeCellBridgeState = (hasDocument: boolean): void => {
-    notifyCodeCellBridgeState({
+  /** Report the current open-document status to the multi-window MCP bridge. */
+  const publishMcpBridgeState = (hasDocument: boolean): void => {
+    notifyMcpBridgeState({
       hasDocument,
       chartName: hasDocument ? getChartName() : "",
+      chartTitle: hasDocument ? (getSession().chart.META.name ?? "") : "",
       projectId: hasDocument ? (options.document.libraryProject?.id ?? null) : null,
-      codeEnabled: codeExecutionEnabled(),
+      mcpEnabled: mcpEnabled(),
     });
   };
-  /** Bind the mounted Code Cell adapter while a real chart document is open. */
-  const bindCodeCellApi = (): void => {
-    disconnectCodeCellApi ??= connectCodeCellApi(codeCellAdapter);
+  /** Bind the mounted MCP adapter while a real chart document is open. */
+  const bindMcpApi = (): void => {
+    disconnectMcpApi ??= connectMcpApi(mcpAdapter);
   };
-  /** Release the mounted Code Cell adapter on document close or replacement teardown. */
-  const unbindCodeCellApi = (): void => {
-    disconnectCodeCellApi?.();
-    disconnectCodeCellApi = null;
+  /** Release the mounted MCP adapter on document close or replacement teardown. */
+  const unbindMcpApi = (): void => {
+    disconnectMcpApi?.();
+    disconnectMcpApi = null;
   };
   /**
    * Point the document at a library project, or clear it.
@@ -403,7 +470,7 @@ export function createDocumentRuntime(options: {
     options.document.libraryProject = project;
     editorProjectId.set(project?.id ?? "");
     if (options.hasDocument() && !closingDocument) {
-      publishCodeCellBridgeState(true);
+      publishMcpBridgeState(true);
     }
   };
   const mediaState: { current?: ReturnType<typeof createMetadataMedia> } = {};
@@ -434,10 +501,9 @@ export function createDocumentRuntime(options: {
   });
   const replaceChart = createDocumentReplacer({
     releasePrevious: () => {
-      codeCellRuntime.cancel();
       abortDocumentCaptures();
-      unbindCodeCellApi();
-      publishCodeCellBridgeState(false);
+      unbindMcpApi();
+      publishMcpBridgeState(false);
       preview.clearFrameDataScene?.();
       getSession().revertSideEffects();
       releaseDocument();
@@ -497,8 +563,8 @@ export function createDocumentRuntime(options: {
     synchronize: (name) => {
       presentDocument(name);
       if (!closingDocument) {
-        bindCodeCellApi();
-        publishCodeCellBridgeState(true);
+        bindMcpApi();
+        publishMcpBridgeState(true);
       }
     },
   });
@@ -728,7 +794,7 @@ export function createDocumentRuntime(options: {
       options.document.chartName = name;
       preview.realtimePreview.setShaderChartName(name);
       if (options.hasDocument()) {
-        publishCodeCellBridgeState(true);
+        publishMcpBridgeState(true);
       }
     },
     renderSession: options.renderSession,
@@ -1055,11 +1121,11 @@ export function createDocumentRuntime(options: {
         options.setHasDocument(hadDocument);
         options.setHome(wasAtHome);
         if (hadDocument) {
-          bindCodeCellApi();
-          publishCodeCellBridgeState(true);
+          bindMcpApi();
+          publishMcpBridgeState(true);
         } else {
-          unbindCodeCellApi();
-          publishCodeCellBridgeState(false);
+          unbindMcpApi();
+          publishMcpBridgeState(false);
         }
         options.renderSession();
       }
@@ -1089,9 +1155,8 @@ export function createDocumentRuntime(options: {
   /** Installs the blank placeholder and publishes the closed-document state. */
   const finishClose = (coordinatorAlreadyClosed = false) => {
     clearTimingDetectionPending();
-    codeCellRuntime.cancel();
     abortDocumentCaptures();
-    unbindCodeCellApi();
+    unbindMcpApi();
     closingDocument = true;
     try {
       installBlankChart();
@@ -1104,7 +1169,7 @@ export function createDocumentRuntime(options: {
     options.setHasDocument(false);
     preview.hitSounds.setProject(null, new Map(), "");
     options.setHome(true);
-    publishCodeCellBridgeState(false);
+    publishMcpBridgeState(false);
     extensionRegistry.emitEvent("document:closed", {
       name: "",
       path: null,
@@ -1138,27 +1203,6 @@ export function createDocumentRuntime(options: {
         finishClose(true);
       })
       .catch(options.reportError);
-  };
-  /** Describes the open document for the public document API. */
-  const documentDescriptor = () => {
-    const current = options.documents?.current;
-    if (!options.hasDocument()) {
-      return { status: "empty" as const, path: null, name: "", format: "memory" as const };
-    }
-    if (!current) {
-      return {
-        status: "open" as const,
-        path: null,
-        name: options.document.chartName,
-        format: "memory" as const,
-      };
-    }
-    return {
-      status: "open" as const,
-      path: current.path,
-      name: current.chart_name,
-      format: current.packed ? ("pez" as const) : ("json" as const),
-    };
   };
   /** Closes the document for the public API, rejecting when the close is refused. */
   const closeForApi = async () => {
@@ -1323,20 +1367,16 @@ export function createDocumentRuntime(options: {
     }),
   );
   if (options.hasDocument()) {
-    bindCodeCellApi();
+    bindMcpApi();
   }
-  publishCodeCellBridgeState(options.hasDocument());
+  publishMcpBridgeState(options.hasDocument());
   options.scope.add(() => {
-    codeCellRuntime.cancel();
+    clearActiveMcpProposal();
+    clearAiProposalRequests();
     abortDocumentCaptures();
-    unbindCodeCellApi();
-    publishCodeCellBridgeState(false);
+    unbindMcpApi();
+    publishMcpBridgeState(false);
   });
-  options.scope.add(
-    codeCellRuntime.connectRevisions(() =>
-      toDocumentRevisions(documentCoordinator.snapshot().revisions),
-    ),
-  );
   options.scope.add(
     connectDocumentService({
       documents: options.documents,

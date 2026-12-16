@@ -1,5 +1,5 @@
 /**
- * Public media facade: one render pipeline for Code Cells and MCP.
+ * Public media facade: one render pipeline for MCPs and MCP.
  *
  * `render` queues a frame or frame-data render and returns a job immediately;
  * `job`, `cancel`, and `artifact` address that job by id. The actual rendering

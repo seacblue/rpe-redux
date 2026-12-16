@@ -15,7 +15,7 @@ import {
   type Chart,
   type JudgeLine,
 } from "../../global/chart/chart.ts";
-import { CODE_CELL_HISTORY_ORIGIN } from "../../codecell/contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { applyChartChanges, diffCharts } from "../../collaboration/changes.ts";
 import type { ChartDocument } from "../../global/chart/streaming/chartDocument.ts";
 import type { ChartHeader } from "../../global/chart/streaming/chartStreamTypes.ts";
@@ -71,7 +71,7 @@ export interface HistoryEntryOrigin {
   readonly kind: string;
   readonly clientId?: string;
   readonly requestId?: string;
-  /** Owning code-cell run id shared across serial transactions from the same cell. */
+  /** Owning MCP run id shared across serial transactions from the same cell. */
   readonly cellId?: string;
   /** The room transaction this entry compensates, when it is a collaborative undo. */
   readonly undoOf?: string;
@@ -172,6 +172,8 @@ export interface HistoryEntrySummary {
   readonly label: string;
   readonly at: number;
   readonly affectedCount: number;
+  /** Bounded authored beat span when the edit owner supplied one. */
+  readonly beatRange?: HistoryBeatRange;
   readonly discarded: boolean;
   /** Safe actor and compensation metadata; chart snapshots stay private. */
   readonly origin?: HistoryEntryOrigin;
@@ -286,6 +288,7 @@ export class History {
         label: command.label,
         at: command.at,
         affectedCount: command.affectedObjectIds.length,
+        ...(command.beatRange ? { beatRange: Object.freeze({ ...command.beatRange }) } : {}),
         discarded,
         ...(command.origin ? { origin: Object.freeze({ ...command.origin }) } : {}),
         ...(command.macro ? { macro: command.macro } : {}),
@@ -324,7 +327,7 @@ export class History {
     const shouldPreserveRedo =
       options.preserveRedo === true ||
       (options.preserveRedo !== false &&
-        metadata.origin?.kind === CODE_CELL_HISTORY_ORIGIN &&
+        metadata.origin?.kind === MCP_HISTORY_ORIGIN &&
         metadata.origin?.remote !== true &&
         !metadata.origin?.clientId);
     this.pendingInitialFingerprint = false;
@@ -679,6 +682,7 @@ function detail(command: HistoryCommand, discarded: boolean): HistoryEntryDetail
     label: command.label,
     at: command.at,
     affectedCount: command.affectedObjectIds.length,
+    ...(command.beatRange ? { beatRange: Object.freeze({ ...command.beatRange }) } : {}),
     discarded,
     affectedObjectIds: Object.freeze([...command.affectedObjectIds]),
     issues: Object.freeze([...command.issues]),
