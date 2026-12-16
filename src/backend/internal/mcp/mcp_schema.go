@@ -463,11 +463,12 @@ func mcpSchemaOrigin(description string) map[string]any {
 // mcpChartApplyInputSchema documents the write tool: one transaction plus the
 // base fingerprint the write is checked against.
 func mcpChartApplyInputSchema() map[string]any {
-	schema := mcpSchemaObject(
+	return mcpSchemaObject(
 		map[string]any{
 			"request": map[string]any{
-				"$ref":        "#/$defs/chartTransaction",
-				"description": "One atomic chart transaction; see $defs.chartTransaction.",
+				"type":                 "object",
+				"additionalProperties": true,
+				"description":          "One atomic chart transaction. Read the complete JSON Schema at redux://schema/transaction before building the request.",
 			},
 			"expectedChartFingerprint": mcpSchemaString(
 				"revisions.chartFingerprint read from redux_document_state. The write is rejected as a conflict when the chart no longer matches.",
@@ -478,24 +479,21 @@ func mcpChartApplyInputSchema() map[string]any {
 		},
 		"request", "expectedChartFingerprint",
 	)
-	schema["$defs"] = mcpChartTransactionDefinitionsWithRoot()
-	return schema
 }
 
 // mcpChartValidateInputSchema documents the dry-run tool: the same transaction
 // plus an optional expected revision.
 func mcpChartValidateInputSchema() map[string]any {
-	schema := mcpSchemaObject(map[string]any{
+	return mcpSchemaObject(map[string]any{
 		"request": map[string]any{
-			"$ref":        "#/$defs/chartTransaction",
-			"description": "Transaction to validate without applying it.",
+			"type":                 "object",
+			"additionalProperties": true,
+			"description":          "Transaction to validate without applying it. Read the complete JSON Schema at redux://schema/transaction.",
 		},
 		"expected": mcpSchemaExpectedRevisions(
 			"Optional revision pins; each supplied field must match the current document or the call returns stale_read.",
 		),
 	}, "request")
-	schema["$defs"] = mcpChartTransactionDefinitionsWithRoot()
-	return schema
 }
 
 // mcpCodeRunInputSchema documents the one-shot code cell. The description

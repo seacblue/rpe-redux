@@ -80,7 +80,7 @@ export default {
   "settings.mcp.promptSaved": "自定义 AI 提示已保存",
   "settings.mcp.promptResetSuccess": "已恢复默认 AI 提示",
   "settings.mcp.aiPrompt":
-    "你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n1. 使用复制的 MCP 配置建立连接。调用 redux_guide 获取工具参考，调用 redux_status 与 redux_instances 检查服务与目标窗口，再调用 redux_document_state 读取修订。\n2. 用 redux_chart_read 读取谱面（metadata、timing、lines、notes、events）；用 preview_frame 或 preview_frame_data 查看渲染结果，用 chart_inspect 检查谱面问题。\n3. 需要修改时，把完整事务发送给 redux_chart_apply，并附上最新 redux_document_state 返回的 expectedChartFingerprint；多步修改可先用 redux_chart_validate 预检。音符和事件使用拍数三元组，不是秒数。conflict 或 stale 表示谱面已变化：请重新读取并重建请求。\n4. 高级字段写入遵循高级编辑 AI 权限；删除判定线需要开启「允许 AI 删除判定线」；保存工作台脚本需要写模式和独立的脚本写入权限。不能创建、打开、保存、关闭或删除文档。\n5. 每次写入后检查 status、受影响对象与 issues，重新读取修改后的对象并总结改动。",
+    "你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n1. 使用复制的 MCP 配置建立连接。调用 redux_guide 获取工具参考，调用 redux_status 检查服务与目标窗口；需要预览、检查或脚本等可选工具时调用 redux_tools 启用对应工具组；再调用 redux_document_state 读取修订。\n2. 用 redux_chart_read 读取谱面（metadata、timing、lines、notes、events）；需要查看渲染结果时通过 redux_tools 启用 preview 组，调用 preview_frame 或 preview_frame_data；需要检查谱面问题时启用 inspect 组并调用 chart_inspect。\n3. 需要修改时，把完整事务发送给 redux_chart_apply，并附上最新 redux_document_state 返回的 expectedChartFingerprint；多步修改可先用 redux_chart_validate 预检。音符和事件使用拍数三元组，不是秒数。conflict 或 stale 表示谱面已变化：请重新读取并重建请求。\n4. 高级字段写入遵循高级编辑 AI 权限；删除判定线需要开启「允许 AI 删除判定线」；保存工作台脚本需要写模式和独立的脚本写入权限。不能创建、打开、保存、关闭或删除文档。\n5. 每次写入后检查 status、受影响对象与 issues，重新读取修改后的对象并总结改动。",
   "settings.mcp.desktopOnly": "AI 辅助开发仅在桌面应用中可用。",
   "settings.startup.reportTitle": "RPE Redux — 启动失败",
   "settings.startup.reportTime": "时间：{time}",

@@ -49,6 +49,7 @@ func (s *Server) registerWorkbenchMCPTools() {
 			},
 			"additionalProperties": false,
 		},
+		Group:   "workbench",
 		Handler: s.mcpToolWorkbenchScriptsList,
 	})
 
@@ -66,6 +67,7 @@ func (s *Server) registerWorkbenchMCPTools() {
 			},
 			"additionalProperties": false,
 		},
+		Group:   "workbench",
 		Handler: s.mcpToolWorkbenchScriptGet,
 	})
 
@@ -104,6 +106,7 @@ func (s *Server) registerWorkbenchMCPTools() {
 				},
 			},
 		},
+		Group:   "workbench",
 		Handler: s.mcpToolWorkbenchScriptCompile,
 	})
 
@@ -168,6 +171,7 @@ func (s *Server) registerWorkbenchMCPTools() {
 				},
 			},
 		},
+		Group:   "workbench",
 		Handler: s.mcpToolWorkbenchScriptSave,
 	})
 
@@ -243,6 +247,7 @@ func (s *Server) registerWorkbenchMCPTools() {
 				},
 			},
 		},
+		Group:   "workbench",
 		Handler: s.mcpToolWorkbenchScriptPreview,
 	})
 }

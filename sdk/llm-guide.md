@@ -12,8 +12,8 @@ RPE Redux exposes a local Model Context Protocol server for reading and editing 
 
 ## Start here
 
-1. Call `redux_status` and `redux_instances` to confirm the service and choose a window. Every tool accepts an optional `instanceId` argument.
-2. Call `redux_guide` with no arguments for this document, or with `{ "section": "index" }` for the heading list, followed by a single section slug.
+1. Call `redux_status` to confirm the service and see connected windows with the active instance ID. Every tool accepts an optional `instanceId` argument.
+2. Call `redux_guide` with no arguments for this document, or with `{ "section": "index" }` for the heading list, followed by a single section slug. Optional tool groups are hidden from `tools/list` by default; call `redux_tools` with `action: "list"` only when you need preview/media, chart inspection, Extension scripts, or Workbench scripts, then enable one with `action: "enable"` and `group`.
 3. Call `redux_document_state` for the active document's identity and its `revisions`: `{ chartFingerprint, diskSnapshot, generation }`. Call `redux_editor_context` for the user's current selection (active line, selected note/event ids, focus), playback position (beat, chart seconds, playing, rate, active line index), and undo/redo availability with the next undo/redo labels.
 4. Call `redux_chart_summary` for a compact overview of the chart, then use targeted `redux_chart_read` calls. `notes` and `events` accept `lineId` or `lineIndex`, `fromBeat`/`toBeat` (number or beat triple), `eventType`, `layer`, and `noteType` filters.
 5. For multi-step or risky edits, call `redux_chart_validate` with the same `request` that will be sent to `redux_chart_apply`.
@@ -26,8 +26,8 @@ A stale fingerprint or generation is rejected as `conflict` or `stale_read`. The
 ### Service and discovery
 
 - `redux_status` — service ports, MCP URL, and connected editor count.
-- `redux_instances` — connected editor windows, labels, focus, and the active instance ID.
 - `redux_guide` — this reference. Arguments: `section` (optional heading slug or `index`/`toc`) and `instanceId` (optional).
+- `redux_tools` — manage optional tool groups for this session. Arguments: `action` (`list`, `enable`, or `disable`) and the `group` to enable/disable. Core chart tools are always listed; optional groups are described below.
 - `redux_document_state` — identity, lifecycle, dirty state, format, and `revisions`. Arguments: `instanceId` (optional).
 - `redux_editor_context` — **read-only** user context. Returns `selection` (`lineIndex`, `eventLayer`, `focus`, `notes`, `events`), `playback` (`loaded`, `playing`, `pending`, `beat`, `chartSeconds`, `audioSeconds`, `duration`, `rate`, `offsetSeconds`, `lineIndex`), and `history` (`canUndo`, `canRedo`, `undoLabel`, `redoLabel`). After an undo, `redoLabel` names the action that was just undone. Use it before resolving "here", "the selected notes", or "at the playhead". It never selects, seeks, undoes, redoes, or edits anything.
 - `redux_chart_summary` — a compact overview without cloning the full document: `metadata`, `range` (start/end beat and seconds), `lineGroups`, `lineSummaries` (id, index, name, group, parent, note/event/speed counts, start/end seconds, shader/noise flags), `resources`, and `revisions`.
@@ -35,7 +35,7 @@ A stale fingerprint or generation is rejected as `conflict` or `stale_read`. The
 
 ### Charts and transactions
 
-- `redux_chart_validate` — dry-run a transaction. Arguments: `request` and optional `expected` revision pins (`chartFingerprint`, `diskSnapshot`, `generation`). Returns `status` (`previewed`, `unchanged`, `rejected`, or `unavailable`), `affectedObjectIds`, and `issues`.
+- `redux_chart_validate` — dry-run a transaction. Arguments: `request` and optional `expected` revision pins (`chartFingerprint`, `diskSnapshot`, `generation`). Returns `status` (`previewed`, `unchanged`, `rejected`, or `unavailable`), `affectedObjectIds`, and `issues`. Read the full request schema from `redux://schema/transaction`.
 - `redux_chart_apply` — commit one atomic transaction. Arguments: `request`, required `expectedChartFingerprint`, optional `origin` (`{ clientId, requestId }`) for the audit history, and optional `instanceId`. Returns the committed result (or `unchanged`), the new revisions, and the affected objects. It does not save the file.
 
 A transaction `request` is an object with optional sections:
@@ -47,9 +47,20 @@ A transaction `request` is an object with optional sections:
 - `events.insert` / `events.update` / `events.delete` — insert an event (`eventType`, optional `layer`, `lineId` or `lineIndex`, plus `event`), patch an event by `id`, or delete ids.
 - `label` — optional undo-history label.
 
-Times and positions are reduced rational beat triples `[whole, numerator, denominator]`, for example `[3, 1, 2]` for 3.5 beats. Seconds are never used for chart edits. Note `type` is `1` tap, `2` hold, `3` flick, or `4` drag. `positionX` uses chart units from `-675` (left) to `675` (right). Structural fields such as note/event ids, note ownership, event layers, and judge-line `extended`/`notes` arrays are owned by the editor and are not patchable. The `redux_chart_apply` input schema documents every accepted field and its limits.
+Times and positions are reduced rational beat triples `[whole, numerator, denominator]`, for example `[3, 1, 2]` for 3.5 beats. Seconds are never used for chart edits. Note `type` is `1` tap, `2` hold, `3` flick, or `4` drag. `positionX` uses chart units from `-675` (left) to `675` (right). Structural fields such as note/event ids, note ownership, event layers, and judge-line `extended`/`notes` arrays are owned by the editor and are not patchable. Read the complete request schema and its limits at `redux://schema/transaction`; it is served on demand instead of being embedded in the tool list.
 
 Judge-line deletion (`lines.delete`) <!-- ai-line:allowLineDeletion --> is available only while the user has enabled **Allow AI to delete judge lines**; otherwise it is rejected. Advanced field writes follow the user's Advanced Editing AI permissions. The full tool schema is always authoritative.
+
+### Optional tool groups
+
+The default `tools/list` contains only the core chart workflow plus `redux_tools` and `redux_guide`. The following groups are discoverable through `redux_tools action="list"` and stay out of the listed tools until enabled for the session:
+
+- `preview` — `preview_frame`, `preview_frame_data`, and `media`.
+- `inspect` — `chart_inspect`.
+- `extensions` — `extension_scripts`.
+- `workbench` — `workbench_scripts_list`, `workbench_script_get`, `workbench_script_compile`, `workbench_script_save`, and `workbench_script_preview`.
+
+Call `redux_tools` with `{ "action": "enable", "group": "preview" }` (or another group name), then refresh `tools/list` to see the optional tools. Use `{ "action": "disable", "group": "preview" }` to hide them again.
 
 ### Preview, inspection, and extensions
 
@@ -66,4 +77,4 @@ The master switch and access mode (`off`, `read`, or `write`) bound every tool. 
 
 ## Resources
 
-`redux://status`, `redux://instances`, and `redux://guide` expose the same data as their tools. `redux://guide/index` lists guide sections, and `redux://guide/{section}` returns one section.
+`redux://status` and `redux://instances` expose service and window state. `redux://guide` and `redux://guide/index` provide this reference, and `redux://guide/{section}` returns one section. The full machine-readable schemas live at `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script`; read them only when needed instead of embedding them in tool calls.

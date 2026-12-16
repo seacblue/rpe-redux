@@ -87,14 +87,19 @@ by default). It serves Streamable HTTP at `POST`/`DELETE /mcp` on the AI
 listener and `redux-service --mcp-stdio` bridges newline-delimited JSON-RPC to
 that endpoint through `runtime-endpoints.json` beside the database.
 
-The built-in tools are `redux_status`, `redux_instances`, `redux_guide`,
-`redux_document_state`, `redux_chart_read`, `redux_chart_validate`,
-`redux_chart_apply`, `preview_frame`, `preview_frame_data`, `media`,
-`chart_inspect`, `extension_scripts`, and the stored Workbench script tools.
-`redux_chart_apply` commits one atomic chart transaction to the connected
-editor; tool calls never execute arbitrary code. MCP resources expose
-`redux://status`, `redux://instances`, `redux://guide`, `redux://guide/index`,
-and `redux://guide/{section}`.
+The default tool list is `redux_status`, `redux_guide`, `redux_tools`,
+`redux_document_state`, `redux_editor_context`, `redux_chart_summary`,
+`redux_chart_read`, `redux_chart_validate`, and `redux_chart_apply`.
+`redux_tools` enables optional session groups for preview/media, chart
+inspection, Extension scripts, and stored Workbench script tools; their tools
+are omitted from `tools/list` until enabled. Full chart, transaction, and
+script schemas are read on demand from `redux://schema/chart`,
+`redux://schema/transaction`, and `redux://schema/script`, keeping the default
+tool catalog compact. `redux_chart_apply` commits one atomic chart transaction
+to the connected editor; tool calls never execute arbitrary code. MCP resources
+also expose `redux://status`, `redux://instances`, `redux://guide`,
+`redux://guide/index`, and `redux://guide/{section}`.
+
 
 The private multi-window editor WebSocket is `/api/mcp/bridge`; its per-process
 token is stored in `mcp-endpoint.json` beside the database, discovered through

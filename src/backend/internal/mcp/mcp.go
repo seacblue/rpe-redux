@@ -138,8 +138,38 @@ type MCPTool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
-	Handler     MCPToolHandler `json:"-"`
+	// Group names an optional toolset. Tools with an empty group are always listed.
+	Group   string         `json:"-"`
+	Handler MCPToolHandler `json:"-"`
 }
+
+// mcpToolGroupDefinition describes one optional toolset exposed through redux_tools.
+type mcpToolGroupDefinition struct {
+	name        string
+	description string
+}
+
+// mcpToolGroupDefinitions is the fixed vocabulary of optional MCP tool groups.
+var mcpToolGroupDefinitions = []mcpToolGroupDefinition{
+	{name: "preview", description: "Preview and media: render frames, sample frame data, and queue media jobs."},
+	{name: "inspect", description: "Run the editor's built-in chart issue scan."},
+	{name: "extensions", description: "List enabled Extension scripts and preview one without writing the chart."},
+	{name: "workbench", description: "List, read, compile, preview, and save declarative Workbench scripts."},
+}
+
+// mcpToolGroupDefinitionByName resolves one optional group name.
+func mcpToolGroupDefinitionByName(name string) (mcpToolGroupDefinition, bool) {
+	for _, definition := range mcpToolGroupDefinitions {
+		if definition.name == name {
+			return definition, true
+		}
+	}
+	return mcpToolGroupDefinition{}, false
+}
+
+// mcpSessionContextKey carries the active MCP session to tool handlers that
+// change that session's optional tool groups.
+type mcpSessionContextKey struct{}
 
 type mcpInflightEntry struct {
 	seq       uint64
@@ -153,6 +183,8 @@ type mcpSession struct {
 	createdAt time.Time
 	lastSeen  time.Time
 	inflight  map[uint64]*mcpInflightEntry
+	// toolsets holds optional tool groups enabled for this session.
+	toolsets map[string]bool
 }
 
 type jsonRPCRequest struct {
@@ -196,10 +228,29 @@ func (s *Server) RegisterMCPTool(tool MCPTool) {
 	s.mcpMu.Unlock()
 }
 
+// mcpToolsForSession returns the visible tools for one session in stable registration order.
+func (s *Server) mcpToolsForSession(sessionID string) []MCPTool {
+	s.mcpMu.Lock()
+	defer s.mcpMu.Unlock()
+	var enabledToolsets map[string]bool
+	if session := s.mcpSessions[sessionID]; session != nil {
+		enabledToolsets = session.toolsets
+	}
+	tools := make([]MCPTool, 0, len(s.mcpToolOrder))
+	for _, name := range s.mcpToolOrder {
+		tool := s.mcpTools[name]
+		if tool.Group != "" && (enabledToolsets == nil || !enabledToolsets[tool.Group]) {
+			continue
+		}
+		tools = append(tools, tool)
+	}
+	return tools
+}
+
 func (s *Server) registerDefaultMCPTools() {
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_status",
-		Description: "Return the local RPE Redux service status, ports, MCP URL, and connected editor instances.",
+		Description: "Return the local RPE Redux service status, ports, MCP URL, and connected editor instances with the active instance ID.",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"properties":           map[string]any{},
@@ -208,18 +259,8 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler: s.mcpToolStatus,
 	})
 	s.RegisterMCPTool(MCPTool{
-		Name:        "redux_instances",
-		Description: "List connected RPE Redux editor windows and the currently active instance ID.",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{},
-			"additionalProperties": false,
-		},
-		Handler: s.mcpToolInstances,
-	})
-	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_guide",
-		Description: "Read the MCP guide: full markdown, section index ('index' or 'toc'), or a single ## section by slug.",
+		Description: "Read the MCP guide on demand: full markdown, section index ('index'/'toc'), or one ## section by slug. Request only the sections you need.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -237,8 +278,24 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler: s.mcpToolGuide,
 	})
 	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_tools",
+		Description: "Manage optional MCP tool groups for this session. Core chart tools are always available; preview, inspect, extensions, and workbench stay out of tools/list until enabled. action=list describes them; action=enable/disable with group changes the next tools/list result.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"action": map[string]any{
+				"type":        "string",
+				"enum":        []string{"list", "enable", "disable"},
+				"description": "list returns optional groups and enabled state; enable/disable changes one group for this session.",
+			},
+			"group": map[string]any{
+				"type":        "string",
+				"description": "Group for enable/disable: preview, inspect, extensions, or workbench.",
+			},
+		}, "action"),
+		Handler: s.mcpToolTools,
+	})
+	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_document_state",
-		Description: "Read the active document without changing it: identity, lifecycle, dirty state, format, and revisions {chartFingerprint, diskSnapshot, generation}. Use revisions.chartFingerprint as the base for redux_chart_apply. Call it after a conflict or before a multi-step edit.",
+		Description: "Read the active document's identity, lifecycle, dirty state, format, and revisions {chartFingerprint, diskSnapshot, generation}. Call before validate/apply and after a conflict.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),
@@ -246,7 +303,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_editor_context",
-		Description: "Read the user's current editor context without changing it: the current selection (active line index, event layer, focus, selected notes and selected events with stable ids), the playback transport state (playing, beat, chartSeconds, rate, duration, offsetSeconds, lineIndex), and undo/redo availability with the next undo and redo labels. Use this before interpreting phrases like 'here', 'the selected notes', or 'at the playhead'. Read-only: it has no seek, select, undo, redo, delete, or other mutation operations.",
+		Description: "Read the user's current editor context without changing it: selection (active line, focus, selected note/event IDs), playback (beat, chartSeconds, playing, rate, active line), and undo/redo state (available flags and next labels). Read-only; no seek, select, undo, or edit operations.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),
@@ -254,7 +311,7 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_summary",
-		Description: "Read a compact overview of the open chart without cloning the full document: metadata, the chart content range, judge line groups, lightweight judge-line summaries (id, index, name, group, parent, note/event/speed counts, start/end seconds, shader/noise flags) and resource references. Use it to orient yourself in a partially written chart before targeted redux_chart_read calls with filters.",
+		Description: "Read a compact overview of the chart: metadata, content range, line groups, lightweight line summaries (IDs, counts, ranges, flags), resource references, and revisions.",
 		InputSchema: mcpSchemaObject(map[string]any{
 			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
 		}),
@@ -262,19 +319,19 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_read",
-		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Optional filters narrow notes/events to a lineId or lineIndex, a beat range (fromBeat/toBeat, number or rational beat triple), eventType, layer, and noteType. Pass chartFingerprint from redux_document_state to fail instead of reading a different revision. Paging: limit defaults to 50 (max 100); pass nextCursor back as cursor until it is null.",
+		Description: "Read one page of chart data: metadata, timing (BPMList), lines, notes, or events. Notes/events accept lineId or lineIndex, fromBeat/toBeat, eventType, layer, and noteType filters. Pass chartFingerprint to pin the revision; page with cursor/nextCursor.",
 		InputSchema: mcpChartReadInputSchema(),
 		Handler:     s.mcpToolChartRead,
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_validate",
-		Description: "Dry-run a chart transaction without committing it. Returns status (previewed, unchanged, rejected, unavailable), affectedObjectIds and issues. `request` uses the transaction grammar documented in the redux_chart_apply input schema. `expected` may pin chartFingerprint, diskSnapshot, or generation.",
+		Description: "Dry-run a chart transaction without committing it. Request schema: redux://schema/transaction. Returns status, affectedObjectIds, and issues.",
 		InputSchema: mcpChartValidateInputSchema(),
 		Handler:     s.mcpToolChartValidate,
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_chart_apply",
-		Description: "Commit one atomic chart transaction to the active document. Requires expectedChartFingerprint from redux_document_state. Metadata, timing.bpmList, judge-line patches, notes, and events are supported; judge-line deletion requires the AI delete-lines permission. A conflict or stale fingerprint is rejected: re-read, rebuild, and retry. The transaction updates the open session, not the file on disk.",
+		Description: "Commit one atomic chart transaction to the active document. Request schema: redux://schema/transaction. Requires expectedChartFingerprint from redux_document_state; stale writes are rejected. Does not save the file.",
 		InputSchema: mcpChartApplyInputSchema(),
 		Handler:     s.mcpToolChartApply,
 	})
@@ -323,6 +380,7 @@ func (s *Server) registerDefaultMCPTools() {
 				},
 			},
 		},
+		Group:   "preview",
 		Handler: s.mcpToolPreviewFrame,
 	})
 	beatOrTripleSchema := func(description string) map[string]any {
@@ -405,6 +463,7 @@ func (s *Server) registerDefaultMCPTools() {
 				},
 			},
 		},
+		Group:   "preview",
 		Handler: s.mcpToolPreviewFrameData,
 	})
 	s.RegisterMCPTool(MCPTool{
@@ -442,6 +501,7 @@ func (s *Server) registerDefaultMCPTools() {
 				},
 			},
 		},
+		Group:   "preview",
 		Handler: s.mcpToolMedia,
 	})
 	s.RegisterMCPTool(MCPTool{
@@ -464,6 +524,7 @@ func (s *Server) registerDefaultMCPTools() {
 				},
 			},
 		},
+		Group:   "inspect",
 		Handler: s.mcpToolChartInspect,
 	})
 	s.RegisterMCPTool(MCPTool{
@@ -492,6 +553,7 @@ func (s *Server) registerDefaultMCPTools() {
 				},
 			},
 		},
+		Group:   "extensions",
 		Handler: s.mcpToolExtensionScripts,
 	})
 	s.registerWorkbenchMCPTools()
@@ -571,14 +633,6 @@ func (s *Server) mcpForwardTool(ctx context.Context, instanceID, method string, 
 }
 func (s *Server) mcpToolStatus(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
 	payload := s.statusPayload()
-	encoded, _ := json.Marshal(payload)
-	return &MCPToolResult{
-		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
-	}, nil
-}
-
-func (s *Server) mcpToolInstances(_ context.Context, _ map[string]any) (*MCPToolResult, error) {
-	payload := s.instancesPayload()
 	encoded, _ := json.Marshal(payload)
 	return &MCPToolResult{
 		Content: []MCPContent{{Type: "text", Text: string(encoded)}},
@@ -1033,6 +1087,7 @@ func (s *Server) ensureMCPSessionLocked(sessionID string, now time.Time) (*mcpSe
 		createdAt: now,
 		lastSeen:  now,
 		inflight:  make(map[uint64]*mcpInflightEntry),
+		toolsets:  make(map[string]bool),
 	}
 	s.mcpSessions[sessionID] = session
 	return session, cancels
@@ -1450,12 +1505,7 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 		if isNotification {
 			return nil, ""
 		}
-		s.mcpMu.Lock()
-		tools := make([]MCPTool, 0, len(s.mcpToolOrder))
-		for _, name := range s.mcpToolOrder {
-			tools = append(tools, s.mcpTools[name])
-		}
-		s.mcpMu.Unlock()
+		tools := s.mcpToolsForSession(sessionID)
 		return &jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -1467,6 +1517,7 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 		cleanup := s.trackMCPInflight(sessionID, req.ID, cancel)
 		defer cleanup()
 		defer cancel()
+		reqCtx = context.WithValue(reqCtx, mcpSessionContextKey{}, sessionID)
 
 		result, rpcErr := s.handleMCPToolCall(reqCtx, req.Params)
 		if isNotification {
@@ -1634,6 +1685,14 @@ func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessag
 			Message: fmt.Sprintf("Unknown tool %q", params.Name),
 		}
 	}
+	sessionID, _ := ctx.Value(mcpSessionContextKey{}).(string)
+	if tool.Group != "" && !s.mcpToolGroupEnabled(sessionID, tool.Group) {
+		return mcpToolErrorResult(
+			"disabled",
+			fmt.Sprintf("Optional MCP tool group %q is not enabled for this session; call redux_tools action=enable group=%s first", tool.Group, tool.Group),
+			map[string]any{"group": tool.Group, "tool": tool.Name},
+		), nil
+	}
 	result, err := tool.Handler(ctx, params.Arguments)
 	if err != nil {
 		var rpcErr *jsonRPCError
@@ -1646,6 +1705,101 @@ func (s *Server) handleMCPToolCall(ctx context.Context, rawParams json.RawMessag
 		result = &MCPToolResult{Content: []MCPContent{}}
 	}
 	return result, nil
+}
+
+// mcpToolGroupEnabled reports whether the session has enabled an optional group.
+func (s *Server) mcpToolGroupEnabled(sessionID, group string) bool {
+	if group == "" {
+		return true
+	}
+	s.mcpMu.Lock()
+	defer s.mcpMu.Unlock()
+	session := s.mcpSessions[sessionID]
+	return session != nil && session.toolsets[group]
+}
+
+// setMCPToolGroup enables or disables one optional group on a session.
+func (s *Server) setMCPToolGroup(sessionID, group string, enabled bool) bool {
+	if sessionID == "" {
+		return false
+	}
+	session := s.ensureMCPSession(sessionID)
+	if session == nil {
+		return false
+	}
+	s.mcpMu.Lock()
+	if enabled {
+		session.toolsets[group] = true
+	} else {
+		delete(session.toolsets, group)
+	}
+	s.mcpMu.Unlock()
+	return true
+}
+
+// mcpToolGroupSnapshot returns the optional groups, their tools, and their state.
+func (s *Server) mcpToolGroupSnapshot(sessionID string) []map[string]any {
+	s.mcpMu.Lock()
+	defer s.mcpMu.Unlock()
+	var enabled map[string]bool
+	if session := s.mcpSessions[sessionID]; session != nil {
+		enabled = session.toolsets
+	}
+	groups := make([]map[string]any, 0, len(mcpToolGroupDefinitions))
+	for _, definition := range mcpToolGroupDefinitions {
+		tools := make([]string, 0)
+		for _, name := range s.mcpToolOrder {
+			if s.mcpTools[name].Group == definition.name {
+				tools = append(tools, name)
+			}
+		}
+		groups = append(groups, map[string]any{
+			"name":        definition.name,
+			"description": definition.description,
+			"tools":       tools,
+			"enabled":     enabled != nil && enabled[definition.name],
+		})
+	}
+	return groups
+}
+
+// mcpToolGroupNames lists the valid optional group names for error details.
+func mcpToolGroupNames() []string {
+	names := make([]string, 0, len(mcpToolGroupDefinitions))
+	for _, definition := range mcpToolGroupDefinitions {
+		names = append(names, definition.name)
+	}
+	return names
+}
+
+// mcpToolTools lists the optional groups and changes one group's session state.
+func (s *Server) mcpToolTools(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	action, _ := args["action"].(string)
+	sessionID, _ := ctx.Value(mcpSessionContextKey{}).(string)
+	switch action {
+	case "list":
+		return mcpJSONToolResult(map[string]any{
+			"groups": s.mcpToolGroupSnapshot(sessionID),
+			"hint":   "Enable a group with redux_tools action=enable group=<name>; tools/list then includes its tools.",
+		}, false), nil
+	case "enable", "disable":
+		group, _ := args["group"].(string)
+		if _, ok := mcpToolGroupDefinitionByName(group); !ok {
+			return mcpToolErrorResult("invalid_request", fmt.Sprintf("Unknown tool group %q", group), map[string]any{"groups": mcpToolGroupNames()}), nil
+		}
+		if !s.setMCPToolGroup(sessionID, group, action == "enable") {
+			return mcpToolErrorResult("unavailable", "An initialized MCP session is required to change optional tool groups", nil), nil
+		}
+		return mcpJSONToolResult(map[string]any{
+			"ok":      true,
+			"group":   group,
+			"enabled": action == "enable",
+			"groups":  s.mcpToolGroupSnapshot(sessionID),
+			"hint":    "Refresh tools/list to see the changed group.",
+		}, false), nil
+	default:
+		return mcpToolErrorResult("invalid_request", "action must be list, enable, or disable", nil), nil
+	}
 }
 
 // MCPStdioConfig configures the stdio-to-HTTP MCP bridge process mode.
@@ -1973,10 +2127,17 @@ func isNonIdempotentMCPMessage(raw json.RawMessage) bool {
 	}
 	switch strings.TrimSpace(params.Name) {
 	case "redux_status",
-		"redux_instances",
 		"redux_guide",
+		"redux_tools",
+		"redux_document_state",
+		"redux_editor_context",
+		"redux_chart_summary",
+		"redux_chart_read",
+		"redux_chart_validate",
 		"preview_frame",
 		"preview_frame_data",
+		"chart_inspect",
+		"extension_scripts",
 		"workbench_scripts_list",
 		"workbench_script_get",
 		"workbench_script_compile",
