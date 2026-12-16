@@ -1,0 +1,173 @@
+/**
+ * Adapter-level checks for the reviewable MCP proposal workflow.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
+import { clearActiveMcpProposal, getActiveMcpProposal } from "../../../core/edit/mcp/proposal.ts";
+
+const documentState = () => ({
+  lifecycle: "open",
+  operation: "idle",
+  source: "unknown",
+  dirty: false,
+  name: "fixture.json",
+  title: "Fixture",
+  path: null,
+  format: "memory",
+  revisions: { chartFingerprint: "fp-1", diskSnapshot: null, generation: 1 },
+});
+
+const committed = {
+  status: "committed",
+  beforeFingerprint: "fp-1",
+  afterFingerprint: "fp-2",
+  affectedObjectIds: ["obj-1"],
+  issues: [],
+  history: null,
+  conflict: null,
+};
+
+function makeHarness() {
+  const calls = { preview: 0, apply: 0, cancel: 0, appliedContext: null };
+  let previewCounter = 0;
+  const coordinator = {
+    trackPending: () => ({ change: { id: "change-1" }, release: () => {} }),
+    submit: async (request) => {
+      const decision = await request.run({ kind: "mcp", state: {}, isCurrent: () => true });
+      return { ...decision, state: {} };
+    },
+  };
+  const transaction = {
+    coordinator,
+    apply: async () => {
+      throw new Error("direct apply should not be used by the proposal workflow");
+    },
+    preview: async () => {
+      calls.preview += 1;
+      previewCounter += 1;
+      return {
+        status: "previewed",
+        previewId: `proposal-${previewCounter}`,
+        affectedObjectIds: ["obj-1"],
+        issues: [],
+        diff: { changed: true },
+      };
+    },
+    applyPreview: async (previewId, context) => {
+      calls.apply += 1;
+      calls.appliedContext = { previewId, ...context };
+      return committed;
+    },
+    cancelPreview: () => {
+      calls.cancel += 1;
+      return true;
+    },
+  };
+  const adapter = createMcpAdapter({
+    state: documentState,
+    hasDocument: () => true,
+    validate: () => {
+      throw new Error("validate should not be called by proposal.create");
+    },
+    transaction,
+    aiPolicy: () => [],
+    writeAllowed: () => true,
+    enabled: true,
+  });
+  return { adapter, calls };
+}
+
+test("proposal.create publishes a reviewable proposal without writing", async () => {
+  clearActiveMcpProposal();
+  const { adapter, calls } = makeHarness();
+  try {
+    const response = await adapter.handle({
+      method: "proposal.create",
+      params: {
+        request: { metadata: { name: "Proposed" } },
+        expectedChartFingerprint: "fp-1",
+        label: "Rename chart",
+        origin: { clientId: "ai-session-1", requestId: "req-1" },
+      },
+    });
+    assert.equal(response.ok, true);
+    assert.equal(response.value.proposalId, "proposal-1");
+    assert.equal(response.value.status, "previewed");
+    assert.equal(calls.preview, 1);
+    assert.equal(calls.apply, 0);
+    assert.equal(getActiveMcpProposal()?.id, "proposal-1");
+    assert.equal(getActiveMcpProposal()?.label, "Rename chart");
+    assert.equal(getActiveMcpProposal()?.affectedCount, 1);
+
+    const stale = await adapter.handle({
+      method: "proposal.create",
+      params: {
+        request: { metadata: { name: "Stale" } },
+        expectedChartFingerprint: "fp-old",
+      },
+    });
+    assert.equal(stale.ok, false);
+    assert.equal(stale.error.code, "conflict");
+    assert.equal(calls.preview, 1);
+  } finally {
+    clearActiveMcpProposal();
+  }
+});
+
+test("proposal.accept commits the retained preview with its audit origin", async () => {
+  clearActiveMcpProposal();
+  const { adapter, calls } = makeHarness();
+  try {
+    const created = await adapter.handle({
+      method: "proposal.create",
+      params: {
+        request: { metadata: { name: "Proposed" } },
+        expectedChartFingerprint: "fp-1",
+        label: "Rename chart",
+        origin: { clientId: "ai-session-1", requestId: "req-1" },
+      },
+    });
+    assert.equal(created.ok, true);
+    const accepted = await adapter.handle({
+      method: "proposal.accept",
+      params: { proposalId: "proposal-1" },
+    });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.value.status, "committed");
+    assert.equal(calls.apply, 1);
+    assert.equal(calls.appliedContext.previewId, "proposal-1");
+    assert.equal(calls.appliedContext.expectedChartFingerprint, "fp-1");
+    assert.equal(calls.appliedContext.origin.kind, "mcp");
+    assert.equal(calls.appliedContext.origin.clientId, "ai-session-1");
+    assert.equal(calls.appliedContext.origin.requestId, "req-1");
+    assert.equal(getActiveMcpProposal(), null);
+  } finally {
+    clearActiveMcpProposal();
+  }
+});
+
+test("proposal.reject cancels the preview and clears the review bar", async () => {
+  clearActiveMcpProposal();
+  const { adapter, calls } = makeHarness();
+  try {
+    await adapter.handle({
+      method: "proposal.create",
+      params: {
+        request: { metadata: { name: "Proposed" } },
+        expectedChartFingerprint: "fp-1",
+      },
+    });
+    const rejected = await adapter.handle({
+      method: "proposal.reject",
+      params: { proposalId: "proposal-1" },
+    });
+    assert.equal(rejected.ok, true);
+    assert.equal(rejected.value.rejected, true);
+    assert.equal(calls.cancel, 1);
+    assert.equal(calls.apply, 0);
+    assert.equal(getActiveMcpProposal(), null);
+  } finally {
+    clearActiveMcpProposal();
+  }
+});

@@ -883,4 +883,12 @@ export default {
   "editorPanels.sampling.cancel": "Cancel",
   "editorPanels.sampling.eventMissing": "The sampled event no longer exists.",
   "editorPanels.sampling.readOnly": "This chart is read-only.",
+  "editorPanels.mcpProposal.title": "AI proposal",
+  "editorPanels.mcpProposal.summary": "{count} chart object(s) would change",
+  "editorPanels.mcpProposal.accept": "Accept and apply",
+  "editorPanels.mcpProposal.reject": "Reject",
+  "editorPanels.mcpProposal.accepted": "AI proposal applied",
+  "editorPanels.mcpProposal.rejected": "AI proposal rejected",
+  "editorPanels.mcpProposal.failed": "AI proposal could not be applied",
+  "editorPanels.mcpProposal.unavailable": "The editor is not ready to apply this proposal",
 } as const;

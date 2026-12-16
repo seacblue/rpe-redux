@@ -277,6 +277,8 @@ export interface TransactionUndoSelfOptions {
   readonly entryId?: number;
   /** Roll back the newest AI-authored history entry matching this MCP request id. */
   readonly requestId?: string;
+  /** Roll back the newest AI-authored history entry from this MCP client/session. */
+  readonly clientId?: string;
 }
 
 export interface TransactionHistorySummary {

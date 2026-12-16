@@ -829,4 +829,12 @@ export default {
   "editorPanels.sampling.cancel": "取消",
   "editorPanels.sampling.eventMissing": "采样的事件已不存在。",
   "editorPanels.sampling.readOnly": "当前谱面为只读。",
+  "editorPanels.mcpProposal.title": "AI 提议",
+  "editorPanels.mcpProposal.summary": "将修改 {count} 个谱面对象",
+  "editorPanels.mcpProposal.accept": "接受并应用",
+  "editorPanels.mcpProposal.reject": "拒绝",
+  "editorPanels.mcpProposal.accepted": "已应用 AI 提议",
+  "editorPanels.mcpProposal.rejected": "已拒绝 AI 提议",
+  "editorPanels.mcpProposal.failed": "无法应用 AI 提议",
+  "editorPanels.mcpProposal.unavailable": "编辑器尚未准备好应用此提议",
 } as const;

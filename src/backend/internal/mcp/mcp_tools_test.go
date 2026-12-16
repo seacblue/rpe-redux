@@ -30,6 +30,10 @@ func TestDefaultToolCatalogUsesDirectMcpTools(t *testing.T) {
 		"redux_chart_read",
 		"redux_chart_validate",
 		"redux_chart_apply",
+		"redux_undo_ai",
+		"redux_chart_propose",
+		"redux_proposal_accept",
+		"redux_proposal_reject",
 	}
 	visible := toolNames(server.mcpToolsForSession(""))
 	if strings.Join(visible, ",") != strings.Join(core, ",") {

@@ -50,6 +50,7 @@ import {
   previewWorkbenchScript,
   type WorkbenchScriptInteropInput,
 } from "./workbenchScriptInterop.ts";
+import { clearActiveMcpProposal, setActiveMcpProposal } from "./proposal.ts";
 import { AI_ROOM_BLOCKED_MESSAGE, aiRoomBlocked } from "../../mcp/roomGate.ts";
 import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
@@ -160,6 +161,17 @@ export interface McpTransactionHost {
     request: unknown,
     context: McpTransactionApplyContext,
   ) => ChartTransactionResult | Promise<ChartTransactionResult>;
+  /** Retain one diffed transaction preview without committing it. */
+  readonly preview?: (
+    request: unknown,
+  ) => ChartTransactionPreviewResult | Promise<ChartTransactionPreviewResult>;
+  /** Commit one retained transaction preview by preview id. */
+  readonly applyPreview?: (
+    previewId: string,
+    context: McpTransactionApplyContext,
+  ) => ChartTransactionResult | Promise<ChartTransactionResult>;
+  /** Cancel one retained transaction preview. */
+  readonly cancelPreview?: (previewId: string) => boolean;
 }
 
 export interface McpAdapterOptions extends McpHost {
@@ -480,6 +492,15 @@ function failed(code: string, revisions: McpRevisions | null, message?: string, 
 
 /** Builds the transport-neutral MCP adapter over a mounted editor. */
 export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
+  /** Pending proposal owned by this mount; only one current preview per session. */
+  let activeProposal: {
+    readonly previewId: string;
+    readonly expectedFingerprint: string;
+    readonly expectedDiskSnapshot: string | null;
+    readonly expectedGeneration: number;
+    readonly label: string;
+    readonly origin?: McpTransactionOrigin;
+  } | null = null;
   /** Resolves the live consent flag. */
   const isEnabled = () =>
     typeof options.enabled === "function" ? options.enabled() : options.enabled !== false;
@@ -517,6 +538,25 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed("invalid_request", current, "Unknown chart schema kind");
       }
       return success(chartSchema(kind as ChartSchemaKind), current);
+    }
+
+    if (method === "history.undoSelf") {
+      if (!isRecord(request.params)) {
+        return failed("invalid_request", current, "history.undoSelf requires an object payload");
+      }
+      if (options.writeAllowed && !options.writeAllowed()) {
+        return failed("rejected", current, "The active room role is read-only");
+      }
+      const params = request.params;
+      const result = transactionApi.undoSelf({
+        ...(typeof params.entryId === "number" ? { entryId: params.entryId } : {}),
+        ...(typeof params.requestId === "string" ? { requestId: params.requestId } : {}),
+        ...(typeof params.clientId === "string" ? { clientId: params.clientId } : {}),
+      });
+      if (!result.ok) {
+        return failed(result.error.code, current, result.error.message);
+      }
+      return success(result.value, current);
     }
 
     if (!isEnabled()) {
@@ -740,10 +780,204 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
             };
           },
         });
-        return transactionResponse(queued, options.state, params.expectedChartFingerprint);
+        const response = transactionResponse(
+          queued,
+          options.state,
+          params.expectedChartFingerprint,
+        );
+        if (response.ok) {
+          activeProposal = null;
+          clearActiveMcpProposal();
+        }
+        return response;
       } finally {
         pending.release();
       }
+    }
+
+    if (method === "proposal.create") {
+      if (
+        !isRecord(request.params) ||
+        !("request" in request.params) ||
+        !isRecord(request.params.request)
+      ) {
+        return failed("invalid_request", current, "proposal.create requires a transaction request");
+      }
+      const params = request.params;
+      if (options.writeAllowed && !options.writeAllowed()) {
+        return failed("rejected", current, "The active room role is read-only");
+      }
+      if (!options.transaction.preview) {
+        return failed("unavailable", current, "Transaction proposals are unavailable");
+      }
+      if (
+        typeof params.expectedChartFingerprint === "string" &&
+        params.expectedChartFingerprint !== current.chartFingerprint
+      ) {
+        return failed("conflict", current, "Proposal base fingerprint is stale", {
+          conflicts: ["chartFingerprint"],
+          expectedFingerprint: params.expectedChartFingerprint,
+          currentFingerprint: current.chartFingerprint,
+        });
+      }
+      if (current.chartFingerprint === null) {
+        return failed("unavailable", current, "The active chart has no fingerprint yet");
+      }
+      const origin = parseOrigin(params.origin);
+      if (!origin.ok) {
+        return failed("invalid_request", current, "proposal.create origin must contain string ids");
+      }
+      const restricted = options.aiPolicy?.(params.request) ?? [];
+      if (restricted.length) {
+        return failed(
+          "rejected",
+          current,
+          "The proposal is restricted by the user's AI access settings",
+          { issues: restricted },
+        );
+      }
+      let preview: ChartTransactionPreviewResult;
+      try {
+        preview = await options.transaction.preview(params.request);
+      } catch (error) {
+        return failed("failed", current, errorMessage(error));
+      }
+      const after = readRevisions();
+      if (!sameRevisions(current, after)) {
+        return failed("stale_read", after, "Document changed during proposal validation", {
+          requested: current,
+          current: after,
+        });
+      }
+      if (preview.status === "rejected" || preview.status === "unavailable" || !preview.previewId) {
+        return failed("rejected", current, "Proposal was rejected by the editor", preview);
+      }
+      const label =
+        typeof params.label === "string" && params.label.trim()
+          ? params.label.trim()
+          : "AI chart proposal";
+      activeProposal = Object.freeze({
+        previewId: preview.previewId,
+        expectedFingerprint: current.chartFingerprint,
+        expectedDiskSnapshot: current.diskSnapshot,
+        expectedGeneration: current.generation,
+        label,
+        ...(origin.value ? { origin: origin.value } : {}),
+      });
+      setActiveMcpProposal({
+        id: preview.previewId,
+        label,
+        createdAt: Date.now(),
+        status: preview.status === "unchanged" ? "unchanged" : "previewed",
+        affectedCount: preview.affectedObjectIds.length,
+        diff: preview.diff ?? null,
+      });
+      return success(
+        Object.freeze({
+          proposalId: preview.previewId,
+          label,
+          status: preview.status,
+          affectedObjectIds: preview.affectedObjectIds,
+          issues: preview.issues,
+          diff: preview.diff,
+          revisions: current,
+        }),
+        current,
+      );
+    }
+
+    if (method === "proposal.accept") {
+      if (!isRecord(request.params) || typeof request.params.proposalId !== "string") {
+        return failed("invalid_request", current, "proposal.accept requires proposalId");
+      }
+      const proposalId = request.params.proposalId;
+      if (options.writeAllowed && !options.writeAllowed()) {
+        return failed("rejected", current, "The active room role is read-only");
+      }
+      if (!activeProposal || activeProposal.previewId !== proposalId) {
+        return failed("not_found", current, "No matching pending proposal");
+      }
+      if (!options.transaction.applyPreview) {
+        return failed("unavailable", current, "Proposal commit is unavailable");
+      }
+      if (
+        typeof request.params.expectedChartFingerprint === "string" &&
+        request.params.expectedChartFingerprint !== activeProposal.expectedFingerprint
+      ) {
+        return failed("conflict", current, "Proposal base fingerprint is stale", {
+          conflicts: ["chartFingerprint"],
+          expectedFingerprint: request.params.expectedChartFingerprint,
+          currentFingerprint: activeProposal.expectedFingerprint,
+        });
+      }
+      const originResult = parseOrigin(request.params.origin);
+      if (!originResult.ok) {
+        return failed("invalid_request", current, "proposal.accept origin must contain string ids");
+      }
+      const acceptedOrigin = mcpOrigin({
+        ...(activeProposal.origin ?? {}),
+        ...(originResult.value ?? {}),
+      });
+      const proposal = activeProposal;
+      const pending = options.transaction.coordinator.trackPending({
+        kind: "mcp",
+        origin: { ...acceptedOrigin },
+        base: {
+          chartFingerprint: proposal.expectedFingerprint,
+          diskSnapshot: proposal.expectedDiskSnapshot,
+          generation: proposal.expectedGeneration,
+        },
+        payload: { proposalId },
+      });
+      try {
+        const queued = await options.transaction.coordinator.submit<ChartTransactionResult>({
+          kind: "mcp",
+          pendingId: pending.change.id,
+          origin: { ...acceptedOrigin },
+          payload: { proposalId },
+          expected: {
+            chartFingerprint: proposal.expectedFingerprint,
+            diskSnapshot: proposal.expectedDiskSnapshot,
+            generation: proposal.expectedGeneration,
+          },
+          run: async () => {
+            const value = await options.transaction.applyPreview!(proposal.previewId, {
+              expectedChartFingerprint: proposal.expectedFingerprint,
+              origin: acceptedOrigin,
+            });
+            return {
+              status: "accepted",
+              value,
+              revisions:
+                value.status === "committed"
+                  ? { chartFingerprint: value.afterFingerprint }
+                  : undefined,
+            };
+          },
+        });
+        const response = transactionResponse(queued, options.state, proposal.expectedFingerprint);
+        if (response.ok) {
+          activeProposal = null;
+          clearActiveMcpProposal(proposalId);
+        }
+        return response;
+      } finally {
+        pending.release();
+      }
+    }
+
+    if (method === "proposal.reject") {
+      if (!isRecord(request.params) || typeof request.params.proposalId !== "string") {
+        return failed("invalid_request", current, "proposal.reject requires proposalId");
+      }
+      const proposalId = request.params.proposalId;
+      if (!activeProposal || activeProposal.previewId !== proposalId) {
+        return failed("not_found", current, "No matching pending proposal");
+      }
+      options.transaction.cancelPreview?.(proposalId);
+      activeProposal = null;
+      clearActiveMcpProposal(proposalId);
+      return success(Object.freeze({ proposalId, rejected: true, revisions: current }), current);
     }
 
     if (method === "chart.inspect") {

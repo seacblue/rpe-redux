@@ -107,12 +107,16 @@ function createTransactionApi(host: TransactionApiHost) {
       const stack = session.history.undoStack;
       const entryId = options.entryId;
       const requestId = options.requestId;
+      const clientId = options.clientId;
       let targetIndex = -1;
 
       const matchesRequestId = (
         origin: { readonly requestId?: string; readonly cellId?: string } | undefined,
       ): boolean =>
         requestId === undefined || origin?.requestId === requestId || origin?.cellId === requestId;
+
+      const matchesClientId = (origin: { readonly clientId?: string } | undefined): boolean =>
+        clientId === undefined || origin?.clientId === clientId;
 
       const isOwnCollaborativeEntry = (
         origin: { readonly clientId?: string } | undefined,
@@ -137,7 +141,8 @@ function createTransactionApi(host: TransactionApiHost) {
           entry.origin?.remote === true ||
           entry.origin?.compensated ||
           !isOwnCollaborativeEntry(entry.origin) ||
-          !matchesRequestId(entry.origin)
+          !matchesRequestId(entry.origin) ||
+          !matchesClientId(entry.origin)
         ) {
           return {
             changed: false,
@@ -159,7 +164,7 @@ function createTransactionApi(host: TransactionApiHost) {
           ) {
             continue;
           }
-          if (!matchesRequestId(entry.origin)) {
+          if (!matchesRequestId(entry.origin) || !matchesClientId(entry.origin)) {
             continue;
           }
           targetIndex = index;

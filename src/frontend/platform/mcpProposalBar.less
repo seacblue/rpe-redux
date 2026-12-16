@@ -1,0 +1,55 @@
+// Floating review bar for a pending MCP chart proposal. Styled with shared
+// design tokens so it follows the active theme and the popover layering rung.
+
+.redux-mcp-proposal-bar {
+  position: fixed;
+  z-index: var(--z-popover);
+  bottom: var(--space-4);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: min(720px, 92vw);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-panel);
+  transform: translateX(-50%);
+}
+
+.redux-mcp-proposal-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-mcp-proposal-title {
+  color: var(--accent);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.redux-mcp-proposal-label {
+  overflow: hidden;
+  font-size: var(--type-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-mcp-proposal-summary {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+}
+
+.redux-mcp-proposal-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+}

@@ -84,8 +84,11 @@ import { createMcpAdapter } from "../../../../../../core/edit/mcp/adapter.ts";
 import { getChartApi } from "../../../../../../core/edit/chart/api.ts";
 import {
   applyChartTransaction,
+  cancelPreviewTransaction,
+  previewChartTransaction,
   validateChartTransaction,
 } from "../../../../../../core/edit/transaction/preview.ts";
+import { clearActiveMcpProposal } from "../../../../../../core/edit/mcp/proposal.ts";
 import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
 import { mcpAccessMode, mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
 import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
@@ -396,6 +399,18 @@ export function createDocumentRuntime(options: {
           currentGeneration: documentCoordinator.snapshot().revisions.generation,
           origin: context.origin,
         }),
+      preview: (request) =>
+        previewChartTransaction(options.hasDocument() ? getSession() : null, request, {
+          currentGeneration: documentCoordinator.snapshot().revisions.generation,
+        }),
+      applyPreview: (previewId, context) =>
+        applyChartTransaction(options.hasDocument() ? getSession() : null, previewId, undefined, {
+          expectedFingerprint: context.expectedChartFingerprint,
+          currentGeneration: documentCoordinator.snapshot().revisions.generation,
+          origin: context.origin,
+        }),
+      cancelPreview: (previewId) =>
+        cancelPreviewTransaction(options.hasDocument() ? getSession() : null, previewId),
     },
     frame: (request, signal) =>
       runDocumentCapture(
@@ -1372,6 +1387,7 @@ export function createDocumentRuntime(options: {
   }
   publishMcpBridgeState(options.hasDocument());
   options.scope.add(() => {
+    clearActiveMcpProposal();
     abortDocumentCaptures();
     unbindMcpApi();
     publishMcpBridgeState(false);

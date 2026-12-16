@@ -338,6 +338,73 @@ func (s *Server) registerDefaultMCPTools() {
 		Handler:     s.mcpToolChartApply,
 	})
 	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_undo_ai",
+		Description: "Undo AI/MCP-authored edits without touching human edits. Pass requestId for one AI transaction, clientId for the newest edit from that client/session, entryId for a history entry, or omit all to undo the newest AI edit. Returns changed, status, entryId, and current revisions.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"entryId":    map[string]any{"type": "integer", "minimum": 1, "description": "Specific undoable AI history entry id."},
+			"requestId":  map[string]any{"type": "string", "description": "Undo the newest AI transaction with this requestId."},
+			"clientId":   map[string]any{"type": "string", "description": "Undo the newest AI transaction from this client/session."},
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}),
+		Handler: s.mcpToolUndoAi,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_chart_propose",
+		Description: "Create a reviewable chart transaction proposal without changing the chart. Validates the request, retains a preview plan with a structured diff, and shows an Accept/Reject bar in the editor. Request schema: redux://schema/transaction. Requires expectedChartFingerprint from redux_document_state. Settle it with redux_proposal_accept or redux_proposal_reject.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"request": map[string]any{
+				"type":                 "object",
+				"additionalProperties": true,
+				"description":          "One atomic chart transaction; read redux://schema/transaction for the full request schema.",
+			},
+			"expectedChartFingerprint": map[string]any{
+				"type":        "string",
+				"description": "Base revisions.chartFingerprint from redux_document_state; a stale base is rejected as conflict.",
+			},
+			"label": map[string]any{
+				"type":        "string",
+				"description": "Short human-readable title shown in the editor review bar.",
+			},
+			"origin": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"description":          "Optional audit origin { clientId, requestId } attached to the history entry when accepted.",
+				"properties": map[string]any{
+					"clientId":  map[string]any{"type": "string"},
+					"requestId": map[string]any{"type": "string"},
+				},
+			},
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}, "request", "expectedChartFingerprint"),
+		Handler: s.mcpToolChartPropose,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_proposal_accept",
+		Description: "Apply the pending chart proposal after the user accepted it. Pass the proposalId returned by redux_chart_propose; an optional expectedChartFingerprint rechecks the proposal base. Commits atomically through the normal MCP history origin and does not save the file.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"proposalId": map[string]any{"type": "string", "description": "Proposal/preview id returned by redux_chart_propose."},
+			"expectedChartFingerprint": map[string]any{
+				"type":        "string",
+				"description": "Optional base fingerprint recheck; defaults to the fingerprint captured when the proposal was created.",
+			},
+			"origin": map[string]any{
+				"type":        "object",
+				"description": "Optional audit origin { clientId, requestId }; defaults to the proposal origin.",
+			},
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}, "proposalId"),
+		Handler: s.mcpToolProposalAccept,
+	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_proposal_reject",
+		Description: "Discard the pending chart proposal without changing the chart. Pass the proposalId returned by redux_chart_propose.",
+		InputSchema: mcpSchemaObject(map[string]any{
+			"proposalId": map[string]any{"type": "string", "description": "Proposal/preview id returned by redux_chart_propose."},
+			"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+		}, "proposalId"),
+		Handler: s.mcpToolProposalReject,
+	})
+	s.RegisterMCPTool(MCPTool{
 		Name:        "preview_frame",
 		Description: "Render one chart preview frame at a given time or beat and return the encoded image and frame metadata.",
 		InputSchema: map[string]any{
@@ -610,6 +677,42 @@ func (s *Server) mcpToolChartApply(ctx context.Context, args map[string]any) (*M
 		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
 	}
 	return s.mcpForwardTool(ctx, instanceID, "chart.apply", params)
+}
+
+func (s *Server) mcpToolUndoAi(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "history.undoSelf", params)
+}
+
+func (s *Server) mcpToolChartPropose(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "proposal.create", params)
+}
+
+func (s *Server) mcpToolProposalAccept(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "proposal.accept", params)
+}
+
+func (s *Server) mcpToolProposalReject(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+	params := cloneMap(args)
+	instanceID, err := resolveRequestInstanceID(nil, params)
+	if err != nil {
+		return mcpToolErrorResult("invalid_request", err.Error(), nil), nil
+	}
+	return s.mcpForwardTool(ctx, instanceID, "proposal.reject", params)
 }
 
 func (s *Server) mcpForwardTool(ctx context.Context, instanceID, method string, params map[string]any) (*MCPToolResult, error) {
