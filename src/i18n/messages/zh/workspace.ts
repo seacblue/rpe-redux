@@ -1465,21 +1465,4 @@ export default {
   "workspace.ai.review.rejected": "已拒绝 AI 提议",
   "workspace.ai.review.failed": "无法应用此 AI 提议",
   "workspace.ai.review.partialDetail": "已接受的部分：{sections}",
-  "workspace.ai.advanced.title": "高阶写谱指令",
-  "workspace.ai.advanced.description":
-    "把结构化请求复制到你的外部 AI 客户端。它会读取谱面并创建可审阅的提议；编辑器内不会运行 AI。",
-  "workspace.ai.recipe.copied": "已复制指令",
-  "workspace.ai.recipe.copyFailed": "无法复制指令",
-  "workspace.ai.recipe.repeat.title": "重复一个段落",
-  "workspace.ai.recipe.repeat.prompt":
-    "你正在通过 MCP 协助编辑 RPE Redux 中打开的谱面。先调用 redux_guide 和 redux_document_state。向我询问源拍区间、目标区间、重复次数，以及需要重复音符、事件还是两者。用 redux_chart_read 读取拍数三元组，必要时用 redux_chart_validate 预检，然后用 redux_chart_propose 创建一个可审阅的事务提议。保留我的人类编辑，直到我在编辑器中接受提议前不要直接应用。",
-  "workspace.ai.recipe.mirror.title": "镜像或变体",
-  "workspace.ai.recipe.mirror.prompt":
-    "你正在通过 MCP 协助编辑 RPE Redux 中打开的谱面。先调用 redux_guide 和 redux_document_state。向我询问拍区间、判定线，以及需要镜像还是变体。用 redux_chart_read 读取音符和事件，说明变换意图，验证后用 redux_chart_propose 提交一个可审阅的提议。使用拍数三元组，在我接受前不要改动现有人类编辑。",
-  "workspace.ai.recipe.inspect.title": "检查并修复问题",
-  "workspace.ai.recipe.inspect.prompt":
-    "你正在通过 MCP 协助编辑 RPE Redux 中打开的谱面。先调用 redux_guide、redux_document_state，并通过 redux_tools 启用 inspect 工具组。调用 chart_inspect，用证据总结真实存在的问题。提出保留谱面音乐意图的修复；优先创建可审阅的提议而不是直接应用，并把无关修复拆成多个可分别审阅的提议。",
-  "workspace.ai.recipe.align.title": "检查时间轴与对齐",
-  "workspace.ai.recipe.align.prompt":
-    "你正在通过 MCP 协助编辑 RPE Redux 中打开的谱面。先调用 redux_guide 和 redux_document_state。读取时间轴、元数据与相关拍区间。结合当前可用的谱面与音频证据检查 BPM、offset 和重拍对齐。改动前先说明不确定性，然后用 redux_chart_propose 创建可审阅的时间轴调整提议，等我接受。",
 } as const;

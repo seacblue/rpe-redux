@@ -367,36 +367,6 @@ function OperationRow({
   );
 }
 
-const ADVANCED_RECIPES = ["repeat", "mirror", "inspect", "align"] as const;
-
-/** Copyable external-AI prompts for the first advanced charting recipes. */
-function AdvancedRecipes() {
-  const { t, tRaw } = useTranslation();
-  const copy = async (id: (typeof ADVANCED_RECIPES)[number]) => {
-    try {
-      await navigator.clipboard.writeText(tRaw(`workspace.ai.recipe.${id}.prompt`));
-      showToast(t("workspace.ai.recipe.copied"), "success");
-    } catch {
-      showToast(t("workspace.ai.recipe.copyFailed"), "error");
-    }
-  };
-  return (
-    <section className="redux-ai-advanced" aria-label={t("workspace.ai.advanced.title")}>
-      <div className="redux-ai-advanced-head">
-        <strong>{t("workspace.ai.advanced.title")}</strong>
-        <small>{t("workspace.ai.advanced.description")}</small>
-      </div>
-      <div className="redux-ai-advanced-actions">
-        {ADVANCED_RECIPES.map((id) => (
-          <Button key={id} variant="outlined" size="sm" onClick={() => void copy(id)}>
-            {t(`workspace.ai.recipe.${id}.title`)}
-          </Button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /** Render the AI sessions inspector pane. */
 export function AiSessionsPanel() {
   const { t } = useTranslation();
@@ -513,7 +483,6 @@ export function AiSessionsPanel() {
           ))}
         </div>
       )}
-      <AdvancedRecipes />
     </section>
   );
 }

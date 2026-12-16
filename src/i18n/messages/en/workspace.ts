@@ -1566,21 +1566,4 @@ export default {
   "workspace.ai.review.rejected": "AI proposal rejected",
   "workspace.ai.review.failed": "The AI proposal could not be applied",
   "workspace.ai.review.partialDetail": "Accepted sections: {sections}",
-  "workspace.ai.advanced.title": "Advanced charting prompts",
-  "workspace.ai.advanced.description":
-    "Copy a structured request into your external AI client. It will read the chart and create a reviewable proposal; nothing runs inside the editor.",
-  "workspace.ai.recipe.copied": "Prompt copied",
-  "workspace.ai.recipe.copyFailed": "Could not copy the prompt",
-  "workspace.ai.recipe.repeat.title": "Repeat a section",
-  "workspace.ai.recipe.repeat.prompt":
-    "You are helping edit the open RPE Redux chart through MCP. Call redux_guide and redux_document_state first. Ask me for the source beat range, target range, repeat count, and whether notes, events, or both should repeat. Read the beat triples with redux_chart_read, use redux_chart_validate for a multi-step plan, then create one reviewable transaction with redux_chart_propose. Preserve human edits and do not apply until I accept the proposal in the editor.",
-  "workspace.ai.recipe.mirror.title": "Mirror or vary a section",
-  "workspace.ai.recipe.mirror.prompt":
-    "You are helping edit the open RPE Redux chart through MCP. Call redux_guide and redux_document_state first. Ask me for the beat range, judge lines, and whether I want a mirror or a variation. Read the notes and events with redux_chart_read, describe the intended transformation, validate it, and send it as one reviewable proposal with redux_chart_propose. Use beat triples and leave my existing human edits intact until I accept.",
-  "workspace.ai.recipe.inspect.title": "Inspect and fix issues",
-  "workspace.ai.recipe.inspect.prompt":
-    "You are helping edit the open RPE Redux chart through MCP. Call redux_guide, redux_document_state, and enable the inspect tool group through redux_tools. Run chart_inspect and summarize the real issues with evidence. Propose fixes that preserve the chart's musical intent; create reviewable proposals instead of direct applies, and split unrelated fixes into separate proposals I can review.",
-  "workspace.ai.recipe.align.title": "Check timing and alignment",
-  "workspace.ai.recipe.align.prompt":
-    "You are helping edit the open RPE Redux chart through MCP. Call redux_guide and redux_document_state. Read the timing, metadata, and the relevant beat ranges. Check BPM, offset, and downbeat alignment against the available chart and audio evidence. Explain uncertainty before changing anything, then create one reviewable timing proposal with redux_chart_propose for my approval.",
 } as const;

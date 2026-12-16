@@ -9,6 +9,8 @@ import {
   clearAiProposalRequests,
   getAiProposalRequests,
 } from "../../../core/edit/mcp/aiSessions.ts";
+import { createChartApi } from "../../../core/edit/chart/api.ts";
+import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 
 const documentState = () => ({
   lifecycle: "open",
@@ -32,7 +34,7 @@ const committed = {
   conflict: null,
 };
 
-function makeHarness() {
+function makeHarness(extras = {}) {
   const calls = { preview: 0, apply: 0, cancel: 0, appliedContext: null, directRequest: null };
   let previewCounter = 0;
   const coordinator = {
@@ -81,6 +83,7 @@ function makeHarness() {
     aiPolicy: () => [],
     writeAllowed: () => true,
     enabled: true,
+    ...extras,
   });
   return { adapter, calls };
 }
@@ -226,6 +229,38 @@ test("proposal.reject cancels the preview and clears the review bar", async () =
     assert.equal(calls.apply, 0);
     assert.equal(getActiveMcpProposal(), null);
     assert.equal(getAiProposalRequests()[0]?.status, "rejected");
+  } finally {
+    clearActiveMcpProposal();
+    clearAiProposalRequests();
+  }
+});
+
+test("chart.transform creates a reviewable proposal from a high-level action", async () => {
+  clearActiveMcpProposal();
+  clearAiProposalRequests();
+  const chart = createChart();
+  chart.judgeLineList[0].notes.push(createNote(1, 1, 90), createNote(1, 2, -45));
+  const chartApi = createChartApi({ chart: () => chart });
+  const { adapter, calls } = makeHarness({ chart: () => chartApi });
+  try {
+    const response = await adapter.handle({
+      method: "chart.transform",
+      params: {
+        action: "mirror",
+        fromBeat: 0,
+        toBeat: 4,
+        expectedChartFingerprint: "fp-1",
+        label: "Mirror intro",
+        origin: { clientId: "ai-session-2", requestId: "req-mirror" },
+      },
+    });
+    assert.equal(response.ok, true);
+    assert.equal(response.value.proposalId, "proposal-1");
+    assert.equal(calls.preview, 1);
+    assert.equal(calls.apply, 0);
+    assert.equal(getAiProposalRequests()[0]?.label, "Mirror intro");
+    assert.equal(getAiProposalRequests()[0]?.sessionId, "ai-session-2");
+    assert.deepEqual(getAiProposalRequests()[0]?.sections, ["notes"]);
   } finally {
     clearActiveMcpProposal();
     clearAiProposalRequests();
