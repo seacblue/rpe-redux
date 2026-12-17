@@ -141,21 +141,15 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
                 const label = tRaw(script.label);
                 return (
                   <ListRow
-                    as="div"
+                    as="button"
+                    type="button"
                     className="redux-script-row"
                     key={script.id}
                     role="treeitem"
                     selected={selectedId === script.id}
                     aria-selected={selectedId === script.id}
-                    tabIndex={0}
                     data-extension-script-id={script.id}
                     onClick={() => onOpen(script)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        onOpen(script);
-                      }
-                    }}
                   >
                     <strong className="redux-script-title">{label}</strong>
                   </ListRow>
