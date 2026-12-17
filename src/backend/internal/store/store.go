@@ -51,9 +51,38 @@ func (e *RevisionConflictError) Error() string {
 // reading any table.
 const applicationID = 1380992338
 
-// schemaVersion is the library layout this build creates and expects. Older
-// databases are migrated additively; derived counts may be backfilled.
-const schemaVersion = 9
+// schemaVersion is the UTC date (YYYYMMDD) on which the library layout last
+// changed. This build creates and expects that layout. Older databases are
+// migrated additively; derived counts may be backfilled.
+const schemaVersion = 20261217
+
+// legacySchemaVersion is the last release that stored a plain increment in
+// PRAGMA user_version instead of a date. It remains accepted so existing
+// libraries can migrate in place.
+const legacySchemaVersion = 9
+
+// firstDateSchemaVersion separates unknown increment values from date stamps.
+const firstDateSchemaVersion = 20260101
+
+// schemaVersionLabel formats a schema marker for diagnostics and backup names.
+func schemaVersionLabel(version int) string {
+	if version >= firstDateSchemaVersion && version <= 29991231 {
+		return fmt.Sprintf("%04d-%02d-%02d", version/10000, (version/100)%100, version%100)
+	}
+	return fmt.Sprintf("v%d", version)
+}
+
+// schemaVersionTooNew reports whether a library was written by a newer build,
+// including unrecognized increment values between the legacy and dated series.
+func schemaVersionTooNew(version int) bool {
+	if version <= legacySchemaVersion {
+		return false
+	}
+	if version < firstDateSchemaVersion {
+		return true
+	}
+	return version > schemaVersion
+}
 
 // librarySchema is shared with the browser library worker at build time.
 //
@@ -229,12 +258,12 @@ func (s *Store) initSchema(ctx context.Context) error {
 	schema := librarySchema
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin v%d schema migration: %w", schemaVersion, err)
+		return fmt.Errorf("begin %s schema migration: %w", schemaVersionLabel(schemaVersion), err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
-		return fmt.Errorf("create v%d schema: %w", schemaVersion, err)
+		return fmt.Errorf("create %s schema: %w", schemaVersionLabel(schemaVersion), err)
 	}
 	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS workbench_scripts`); err != nil {
 		return fmt.Errorf("drop retired workbench scripts table: %w", err)
@@ -275,7 +304,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 		return fmt.Errorf("set library schema version: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit v%d schema migration: %w", schemaVersion, err)
+		return fmt.Errorf("commit %s schema migration: %w", schemaVersionLabel(schemaVersion), err)
 	}
 	return nil
 }
@@ -304,9 +333,9 @@ func (s *Store) checkSchemaCompatibility(ctx context.Context) (int, error) {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, fmt.Errorf("read library schema version: %w", err)
 	}
-	if version > schemaVersion {
-		return 0, fmt.Errorf("%w: schema version %d, supported %d",
-			ErrLibrarySchemaTooNew, version, schemaVersion)
+	if schemaVersionTooNew(version) {
+		return 0, fmt.Errorf("%w: schema version %s, supported %s",
+			ErrLibrarySchemaTooNew, schemaVersionLabel(version), schemaVersionLabel(schemaVersion))
 	}
 	return version, nil
 }
@@ -333,7 +362,7 @@ func (s *Store) backupBeforeMigration(ctx context.Context, version int) error {
 		return fmt.Errorf("create pre-migration backup directory: %w", err)
 	}
 	target := filepath.Join(directory,
-		fmt.Sprintf("pre-migration-v%d-%d.sqlite", version, time.Now().UnixNano()))
+		fmt.Sprintf("pre-migration-%s-%d.sqlite", schemaVersionLabel(version), time.Now().UnixNano()))
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?1", target); err != nil {
 		return fmt.Errorf("write pre-migration backup: %w", err)
 	}
@@ -353,7 +382,7 @@ func prunePreMigrationBackups(directory string, keep int) {
 			continue
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, "pre-migration-v") && strings.HasSuffix(name, ".sqlite") {
+		if strings.HasPrefix(name, "pre-migration-") && strings.HasSuffix(name, ".sqlite") {
 			names = append(names, name)
 		}
 	}

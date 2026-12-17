@@ -23,9 +23,33 @@ const DB_PATH = "/redux.db";
 const POOL_DIR = "/rpe-redux-pool";
 const POOL_NAME = "rpe-redux-browser";
 const LIBRARY_APPLICATION_ID = 1380992338;
-const LIBRARY_SCHEMA_VERSION = 6;
+// UTC change date (YYYYMMDD) of the browser library layout. Existing plain
+// increment values through the last legacy release migrate in place.
+const LIBRARY_SCHEMA_VERSION = 20261217;
+const LEGACY_LIBRARY_SCHEMA_VERSION = 9;
+const FIRST_DATE_SCHEMA_VERSION = 20260101;
 const DEFAULT_LIBRARY_GROUP = "Default";
 const LIBRARY_THUMBNAIL_ASSET = "__redux/thumbnail.png";
+
+/** Format a dated schema marker, falling back to the legacy increment form. */
+function schemaVersionLabel(version: number): string {
+  if (version >= FIRST_DATE_SCHEMA_VERSION && version <= 29991231) {
+    const date = String(version).padStart(8, "0");
+    return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+  }
+  return `v${version}`;
+}
+
+/** Reject newer dated layouts and unrecognized values beyond the legacy series. */
+function schemaVersionTooNew(version: number): boolean {
+  if (version <= LEGACY_LIBRARY_SCHEMA_VERSION) {
+    return false;
+  }
+  if (version < FIRST_DATE_SCHEMA_VERSION) {
+    return true;
+  }
+  return version > LIBRARY_SCHEMA_VERSION;
+}
 
 const PROJECT_COLUMNS = `id, name, grp, archived, charter, composer, level, background, thumbnail, song,
   note_count, event_count, edit_seconds, revision, view_state, asset_folders, created_at,
@@ -260,7 +284,7 @@ async function prunePreMigrationCopies(
 ): Promise<void> {
   const names: string[] = [];
   for await (const [name] of directory.entries()) {
-    if (name.startsWith("pre-migration-v") && name.endsWith(".sqlite")) {
+    if (name.startsWith("pre-migration-") && name.endsWith(".sqlite")) {
       names.push(name);
     }
   }
@@ -292,8 +316,9 @@ async function copyBeforeMigration(version: number): Promise<void> {
     throw new DbError("not_ready", "the browser library is not open");
   }
   const stamp = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
-  const poolName = `/pre-migration-v${version}-${stamp}.db`;
-  const fileName = `pre-migration-v${version}-${stamp}.sqlite`;
+  const versionName = schemaVersionLabel(version);
+  const poolName = `/pre-migration-${versionName}-${stamp}.db`;
+  const fileName = `pre-migration-${versionName}-${stamp}.sqlite`;
   try {
     run(`VACUUM INTO '${poolName}'`);
     const bytes = pool.exportFile(poolName);
@@ -328,10 +353,10 @@ async function migrateSchema(): Promise<void> {
     throw new DbError("library_not_recognized", "the database is not an RPE Redux library");
   }
   const version = Number(requireDb().selectValue("PRAGMA user_version")) || 0;
-  if (version > LIBRARY_SCHEMA_VERSION) {
+  if (schemaVersionTooNew(version)) {
     throw new DbError(
       "library_schema_too_new",
-      `library schema ${version} is newer than supported ${LIBRARY_SCHEMA_VERSION}`,
+      `library schema ${schemaVersionLabel(version)} is newer than supported ${schemaVersionLabel(LIBRARY_SCHEMA_VERSION)}`,
     );
   }
   await copyBeforeMigration(version);
