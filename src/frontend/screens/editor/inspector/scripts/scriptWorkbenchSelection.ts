@@ -7,7 +7,10 @@
  */
 import type { ExtensionScriptSnapshot } from "../../../../../core/extensions/scripts.ts";
 import type { EditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
-import { expandWorkspaceMode } from "../../workspace/container/workspaceModeActions.ts";
+import {
+  collapseWorkspaceMode,
+  expandWorkspaceMode,
+} from "../../workspace/container/workspaceModeActions.ts";
 import { openInspector } from "../controller.ts";
 const listeners = new Set<() => void>();
 let selectedId: string | null = null;
@@ -48,4 +51,12 @@ export function openScriptWorkbench(
     openInspector("scripts", runtime.ui.activeInspector);
   }
   expandWorkspaceMode("scripts", runtime);
+}
+
+/** Clear the inspected script and return the Scripts page to its compact list. */
+export function closeScriptWorkbench(runtime: EditorRuntime | null): void {
+  selectWorkbenchScript(null);
+  if (runtime) {
+    collapseWorkspaceMode(runtime);
+  }
 }

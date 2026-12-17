@@ -184,6 +184,12 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
   );
   const activeDefinition = panels.find(({ id }) => id === activePane);
   const activeWorkspaceMode = useActiveWorkspaceMode();
+  const surfaceDefinition =
+    activeDefinition ??
+    (activeWorkspaceMode
+      ? panels.find(({ workspaceMode }) => workspaceMode === activeWorkspaceMode.id)
+      : undefined);
+  const canToggleExpansion = surfaceDefinition?.manualExpansion !== false;
   const modeState = useWorkspaceModeState();
   const [modePhase, setModePhase] = useState<InspectorModePhase>(
     activeWorkspaceMode ? "expanded" : "compact",
@@ -612,7 +618,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
             }
           />
           <div className="inspector-status-actions">
-            {(modeSurface || expandMode) && (
+            {(modeSurface || expandMode) && canToggleExpansion && (
               <IconButton
                 className={`inspector-status-expand${modeSurface ? " is-expanded" : ""}`}
                 icon={modeSurface ? "inspectorCollapse" : "inspectorExpand"}

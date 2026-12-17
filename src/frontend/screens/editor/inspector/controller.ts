@@ -68,6 +68,11 @@ export interface InspectorPanelDefinition {
    */
   workspaceMode?: string;
   /**
+   * Whether the Inspector header offers the manual expand/collapse action.
+   * Automatic workspace transitions still work when this is false.
+   */
+  manualExpansion?: boolean;
+  /**
    * Whether the pane holds chart-editing controls.
    *
    * Read-only documents keep the pane visible but make its body inert, so an
