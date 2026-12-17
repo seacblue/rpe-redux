@@ -15,17 +15,19 @@
 
 // The control spans four button cells plus the gaps between them, so its right
 // edge lands on the same rail as the four-button stage cluster. The glyph uses
-// the first cell and the field takes the rest, so its right edge stays on that
-// rail; `toolbarGrid.less` leaves the picker label out of shared cell sizing.
-.line-picker-control > .editor-grid,
-.line-picker-control .line-field {
+// the first cell and the field takes the remaining width after the cluster gap,
+// so its right edge stays on that rail; `toolbarGrid.less` leaves the picker
+// label out of shared cell sizing.
+.line-picker-control > .editor-grid {
   width: 100%;
 }
 
 .line-picker-control .line-field {
   position: relative;
   box-sizing: border-box;
-  flex: none;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
 }
 
 // The chevron is an overlay, so the input's own :hover never sees it. Hover the
@@ -39,7 +41,7 @@
 // cell stays reserved for the chevron, so the value's centred content box is
 // centred on the bordered field rather than on the glyph-plus-field control.
 .redux-app-root .redux-toolbar .line-picker-control .toolbar-field-line-input {
-  width: calc(100% - var(--tool-cell));
+  width: 100%;
   padding-right: var(--tool-cell);
   border-radius: var(--radius-control);
 }
@@ -80,7 +82,6 @@
 
 .line-picker-toggle:hover,
 .line-picker-toggle[aria-expanded="true"] {
-  background: var(--surface-hover);
   color: var(--foreground);
 }
 
