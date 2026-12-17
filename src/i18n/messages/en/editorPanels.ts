@@ -34,6 +34,16 @@ export default {
   "editorPanels.scripts.empty":
     "No scripts are registered yet. Enable a script extension in Settings › Extensions.",
   "editorPanels.scripts.openSettings": "Open settings",
+  "editorPanels.scripts.workbench.title": "Script workbench",
+  "editorPanels.scripts.workbench.selectTitle": "Select a script",
+  "editorPanels.scripts.workbench.select":
+    "Choose a script from the list to inspect its steps on the flow canvas.",
+  "editorPanels.scripts.workbench.parameters": "Parameters",
+  "editorPanels.scripts.workbench.history": "Recent runs",
+  "editorPanels.scripts.workbench.noHistory": "No runs yet",
+  "editorPanels.scripts.workbench.status.committed": "Applied",
+  "editorPanels.scripts.workbench.status.unchanged": "No changes",
+  "editorPanels.scripts.workbench.status.failed": "Failed",
   "editorPanels.aiActivity.title": "AI activity",
   "editorPanels.aiActivity.emptyTitle": "No AI activity yet",
   "editorPanels.aiActivity.empty": "Requests from AI clients will appear here.",

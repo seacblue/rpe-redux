@@ -28,22 +28,57 @@
 }
 
 .redux-script-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
   min-width: 0;
-  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.redux-script-folder.redux-tree-folder {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
+.redux-script-folder > .redux-tree-folder-header {
+  min-height: 30px;
+  padding: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  transition: background-color var(--design-dur-tint) ease;
+}
+
+.redux-script-folder > .redux-tree-folder-header:hover {
+  background: var(--surface-hover);
+}
+
+.redux-script-folder .redux-tree-folder-count {
+  display: none;
+}
+
+.redux-script-folder .redux-tree-folder-rows {
   gap: var(--space-1);
+  margin-left: var(--space-3);
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
 
 .redux-script-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2);
+  min-height: 30px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
   border-radius: var(--radius-control);
-  transition: background-color var(--design-dur-tint) ease;
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
 }
 
 .redux-script-row:hover,
@@ -51,36 +86,11 @@
   background: var(--surface-hover);
 }
 
-.redux-script-row .redux-script-run {
-  flex: none;
-  opacity: 0.78;
-  pointer-events: auto;
-  transition: opacity var(--design-dur-tint) ease;
-}
-
-.redux-script-row:hover .redux-script-run,
-.redux-script-row:focus-within .redux-script-run {
-  opacity: 1;
-}
-
-.redux-script-main {
-  display: grid;
+.redux-script-title {
+  flex: 1;
   min-width: 0;
-  gap: var(--space-1);
-}
-
-.redux-script-title,
-.redux-script-source {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.redux-script-source {
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
-  line-height: var(--line-body);
+  .truncate();
+  font-size: var(--type-body);
 }
 
 .redux-scripts-empty {
@@ -88,6 +98,32 @@
   flex: 1 1 auto;
   min-height: 0;
   place-items: center;
+}
+
+.redux-script-workbench {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.redux-script-workbench.is-compact-list > .redux-script-workbench-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
+  overflow: hidden;
+}
+
+.redux-script-workbench.is-compact-list .redux-script-workbench-list .redux-script-list {
+  flex: 1 1 auto;
 }
 
 .redux-parameter-form,
