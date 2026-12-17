@@ -23,7 +23,7 @@ test("transaction schema exposes its top-level contract", () => {
   const transaction = chartSchema("transaction");
   assert.equal(transaction.id, "transaction");
   assert.ok(transaction.jsonSchema.properties.notes);
-  assert.throws(() => chartSchema("script"), /Unknown chart schema kind/u);
+  assert.equal(chartSchema("script").id, "script");
 });
 
 test("transaction schema guides event and note inserts without source context", () => {

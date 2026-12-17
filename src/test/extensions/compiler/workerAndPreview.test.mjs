@@ -481,7 +481,7 @@ test("SE-CRT-08: all 25 compiler diagnostic codes and runtime error codes locali
       {
         id: "paramless-ping",
         label: "Paramless Ping",
-        program: programFromSteps([{ op: "notice", message: "hello {metadata.name}" }]),
+        steps: [{ op: "notice", message: "hello {metadata.name}" }],
       },
       controller.signal,
       undefined,

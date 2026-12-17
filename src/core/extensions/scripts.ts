@@ -91,7 +91,11 @@ import {
 import type { ExtensionParameter } from "./parameters.ts";
 import type { ScriptProgram } from "./scriptProgram.ts";
 import { programFromSteps, stepsFromProgram, StepProgramRefused } from "./stepProgram.ts";
-import type { ExtensionScriptStep } from "./steps.ts";
+import {
+  requiredStepCapabilities,
+  validateStepProgram,
+  type ExtensionScriptStep,
+} from "./steps.ts";
 import {
   appendScriptRun,
   recentScriptIds,
@@ -101,7 +105,6 @@ import {
 import { tRaw } from "../../i18n/index.ts";
 import { errorMessage } from "../utils/errors.ts";
 
-export type { ScriptBody, ScriptProgram } from "./scriptProgram.ts";
 export type { ExtensionScriptStep } from "./steps.ts";
 
 /** Capability-gated editor handles one script can reach. */
@@ -188,7 +191,7 @@ export interface ExtensionScriptContext {
   readonly ui: ScriptUiContext;
 }
 
-/** A script contribution: a program in the script language, or code the package runs. */
+/** A script contribution written as declarative steps or code the package runs. */
 export interface ExtensionScriptDefinition {
   readonly id: string;
   readonly label: string;
@@ -200,13 +203,9 @@ export interface ExtensionScriptDefinition {
   readonly parameters?: ExtensionParameterSchema;
   /** Optional author-provided source shown when a code script cannot become blocks. */
   readonly source?: string;
-  readonly program?: ScriptProgram;
   /**
-   * The editor's step vocabulary, converted to a program when the script registers.
-   *
-   * A package that authors blocks declares steps; a package that generates its own
-   * AST declares a program. Registration converts the first into the second, so only
-   * a program reaches the compiler and only a program can run.
+   * The declarative step vocabulary. Registration validates these steps and
+   * converts them into the host-owned program; authors never supply an AST.
    */
   readonly steps?: readonly ExtensionScriptStep[];
   readonly run?: (context: ExtensionScriptContext) => void | Promise<void>;
@@ -223,7 +222,6 @@ export interface ExtensionScriptSnapshot {
   readonly icon?: string;
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
-  readonly program?: ScriptProgram;
   /** The editor's step view of the program, when the editor can show it. */
   readonly steps?: readonly ExtensionScriptStep[];
 }
@@ -243,6 +241,8 @@ export type ExtensionScriptResult =
 /** Everything the registry needs to run one registered script. */
 interface ScriptRecord {
   readonly definition: ExtensionScriptDefinition;
+  /** Host-owned compiled form derived from declarative steps; never author input. */
+  readonly program: ScriptProgram | undefined;
   readonly owner: string;
   readonly manifest: TrustedExtensionManifest;
   readonly scriptId: string;
@@ -440,12 +440,7 @@ function refreshSnapshot(): void {
         ...(record.definition.source || typeof record.definition.run === "function"
           ? { source: record.definition.source ?? record.definition.run?.toString() }
           : {}),
-        ...(record.definition.program ? { program: record.definition.program } : {}),
-        ...(record.definition.program
-          ? stepProjectionOf(record.definition.program)
-          : record.definition.steps
-            ? { steps: record.definition.steps }
-            : {}),
+        ...(record.program ? stepProjectionOf(record.program) : {}),
       }),
     ),
   );
@@ -1042,17 +1037,16 @@ function withProgram(
   definition: ExtensionScriptDefinition,
   owner: string,
   translations: ExtensionTranslations | undefined,
-): ExtensionScriptDefinition {
-  if (definition.program !== undefined || definition.steps === undefined) {
-    return definition;
+): { readonly definition: ExtensionScriptDefinition; readonly program?: ScriptProgram } {
+  if (definition.steps === undefined) {
+    return { definition };
   }
   try {
     const program = programFromSteps(definition.steps, {
       source: definition.source ?? "",
       resolveText: (text) => resolveExtensionText(owner, translations, text),
     });
-    const { steps: _authored, ...rest } = definition;
-    return { ...rest, program };
+    return { definition, program };
   } catch (error) {
     if (error instanceof StepProgramRefused) {
       throw new Error(`Extension script ${definition.id}: ${error.message}`, { cause: error });
@@ -1078,15 +1072,15 @@ export const scriptRegistry = {
     api: () => ReduxApi,
     onFailure?: (error: unknown, action: string) => void,
   ): ExtensionDisposer {
-    const definition = withProgram(authored, owner, translations);
+    const { definition, program } = withProgram(authored, owner, translations);
     if (!definition || typeof definition.id !== "string" || !definition.id.trim()) {
       throw new Error("Extension script id must be non-empty");
     }
-    if (typeof definition.run !== "function" && definition.program === undefined) {
-      throw new Error(`Extension script must provide run or program: ${definition.id}`);
+    if (typeof definition.run !== "function" && program === undefined) {
+      throw new Error(`Extension script must provide run or steps: ${definition.id}`);
     }
-    if (typeof definition.run === "function" && definition.program !== undefined) {
-      throw new Error(`Extension script cannot provide both run and program: ${definition.id}`);
+    if (typeof definition.run === "function" && program !== undefined) {
+      throw new Error(`Extension script cannot provide both run and steps: ${definition.id}`);
     }
     if (
       definition.parameters !== undefined &&
@@ -1101,13 +1095,14 @@ export const scriptRegistry = {
     if (records.has(key)) {
       throw new Error(`Extension script id is already registered: ${key}`);
     }
-    if (definition.program !== undefined) {
-      requireProgramCapabilities(definition.program, manifest, definition);
+    if (program !== undefined) {
+      requireProgramCapabilities(program, manifest, definition);
     }
     const group = registerOwnerGroup(owner, manifest);
     const id = scriptId(owner, definition.id);
     const record: ScriptRecord = {
       definition,
+      program,
       owner,
       manifest,
       scriptId: id,
@@ -1206,7 +1201,7 @@ export const scriptRegistry = {
       try {
         await withScriptTimeout(
           async () => {
-            const program = record.definition.program;
+            const program = record.program;
             if (program !== undefined) {
               requireProgramCapabilities(program, record.manifest, record.definition);
               const session = getSelectionSession();
@@ -1365,3 +1360,125 @@ export const scriptRegistry = {
     return [...records.values()].some((record) => record.scriptId === scriptId);
   },
 };
+
+/** Fixed owner for declarative scripts registered from the local MCP bridge. */
+export const TEMPORARY_SCRIPT_OWNER = "mcp.temporary";
+
+const MAX_TEMPORARY_SCRIPTS = 8;
+const temporaryScripts = new Map<string, { dispose: () => void; controller: AbortController }>();
+let nextTemporaryScript = 0;
+
+/** One declarative-only script registered for the local MCP session. */
+export interface TemporaryScriptDefinition {
+  readonly id?: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly parameters?: ExtensionParameterSchema;
+  readonly steps: readonly ExtensionScriptStep[];
+}
+
+/** Stable MCP summary key of one temporary script, independent of its local id. */
+export function temporaryScriptKey(id: string): string {
+  return `${TEMPORARY_SCRIPT_OWNER}:${scriptId(TEMPORARY_SCRIPT_OWNER, id)}`;
+}
+
+/**
+ * Register or replace one in-memory declarative script for MCP callers.
+ *
+ * Author-supplied AST programs and executable `run` callbacks are rejected by
+ * construction; the script receives only the capabilities its validated steps
+ * need. The caller owns its lifetime through `clearTemporaryScripts`.
+ */
+export function registerTemporaryScript(definition: TemporaryScriptDefinition): {
+  readonly key: string;
+  readonly id: string;
+  readonly label: string;
+  readonly steps: readonly ExtensionScriptStep[];
+} {
+  if (!definition.label.trim()) {
+    throw new Error("Temporary script label must not be empty");
+  }
+  if (definition.id !== undefined && !/^[a-z][a-z0-9._-]{0,63}$/.test(definition.id)) {
+    throw new Error(
+      "Temporary script id must use lowercase letters, digits, dots, hyphens, or underscores",
+    );
+  }
+  const issue = validateStepProgram(definition.steps);
+  if (issue) {
+    throw new Error(`Temporary script has invalid steps: ${issue}`);
+  }
+  const id = definition.id ?? `temp.${++nextTemporaryScript}`;
+  const previous = temporaryScripts.get(id);
+  if (previous) {
+    previous.dispose();
+    temporaryScripts.delete(id);
+  } else if (temporaryScripts.size >= MAX_TEMPORARY_SCRIPTS) {
+    const oldest = temporaryScripts.keys().next().value as string | undefined;
+    if (oldest !== undefined) {
+      temporaryScripts.get(oldest)?.dispose();
+      temporaryScripts.delete(oldest);
+    }
+  }
+  const capabilities = new Set<ExtensionCapability>(["scripts"]);
+  for (const requirement of requiredStepCapabilities(definition.steps)) {
+    capabilities.add(requirement.capability);
+  }
+  const manifest: TrustedExtensionManifest = {
+    id: TEMPORARY_SCRIPT_OWNER,
+    name: "MCP temporary scripts",
+    version: "1.0.0",
+    kind: "data-only",
+    engines: { "rpe-redux": 1 },
+    capabilities: [...capabilities],
+  };
+  const controller = new AbortController();
+  const dispose = scriptRegistry.register(
+    TEMPORARY_SCRIPT_OWNER,
+    manifest,
+    {
+      id,
+      label: definition.label,
+      ...(definition.description === undefined ? {} : { description: definition.description }),
+      ...(definition.parameters === undefined ? {} : { parameters: definition.parameters }),
+      steps: definition.steps,
+    },
+    controller.signal,
+    undefined,
+    () => {
+      throw new Error("Temporary scripts are declarative only");
+    },
+  );
+  temporaryScripts.set(id, {
+    controller,
+    dispose: () => {
+      controller.abort();
+      dispose();
+    },
+  });
+  return {
+    key: temporaryScriptKey(id),
+    id,
+    label: definition.label,
+    steps: definition.steps,
+  };
+}
+
+/** Dispose one temporary script, or all of them when no selector is supplied. */
+export function clearTemporaryScripts(selector?: string): number {
+  const target = selector?.trim();
+  let cleared = 0;
+  for (const [id, record] of [...temporaryScripts]) {
+    const matches =
+      target === undefined ||
+      target === "" ||
+      target === id ||
+      target === temporaryScriptKey(id) ||
+      target === `${TEMPORARY_SCRIPT_OWNER}:${id}`;
+    if (matches) {
+      record.dispose();
+      temporaryScripts.delete(id);
+      cleared += 1;
+    }
+  }
+  return cleared;
+}

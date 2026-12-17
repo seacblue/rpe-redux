@@ -449,29 +449,21 @@ test("scriptRegistry preserves compiler diagnostic params so error notices inter
     {
       id: "vanishing-method-script",
       label: "Vanishing Method Script",
-      program: {
-        name: "vanishing",
-        source: "",
-        statements: [
-          {
-            op: "define",
-            name: "m",
-            value: {
-              kind: "method",
-              receiver: {
-                kind: "member",
-                receiver: { kind: "identifier", name: "selection", range: { start: 0, end: 1 } },
-                name: "notes",
-                range: { start: 0, end: 1 },
-              },
-              method: "vanishingMetric",
-              args: [],
-              range: { start: 0, end: 1 },
+      steps: [
+        {
+          op: "define",
+          name: "m",
+          value: {
+            kind: "method",
+            receiver: {
+              kind: "member",
+              receiver: { kind: "selection" },
+              name: "notes",
             },
-            range: { start: 0, end: 1 },
+            method: "vanishingMetric",
           },
-        ],
-      },
+        },
+      ],
     },
     controller.signal,
     undefined,

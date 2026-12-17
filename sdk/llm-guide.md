@@ -13,7 +13,7 @@ RPE Redux exposes a local Model Context Protocol server for reading and editing 
 
 ## Start here
 
-There are exactly three tools: `redux_guide`, `redux_read`, and `redux_edit`. All registered tools are listed directly by `tools/list`; there is no per-session tool-group switch. Every tool accepts an optional `instanceId` argument. There is no bash/script-execution tool: arbitrary code execution remains outside the MCP surface.
+There are exactly four tools: `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`. All registered tools are listed directly by `tools/list`; there is no per-session tool-group switch. Every tool accepts an optional `instanceId` argument. There is no arbitrary code-execution tool: `redux_script` runs declarative Extension scripts or temporary in-memory scripts authored as validated steps, never authored AST programs or `run` callbacks.
 
 1. Call `redux_read` with no arguments (or `view: "context"`) for `{ document, editor, review }` when a document is open. If no document is ready it returns `documentError`. `document` contains identity, revisions (`{ chartFingerprint, diskSnapshot, generation }`), and state; `editor` covers the user's selection, playback, viewport, and recent undo/redo; `review` contains pending proposals and the saved acceptance scope. `redux_read` is always read-only.
 2. Call `redux_guide` with no arguments for this document, or `{ "section": "index" }` for the heading list (both `##` and `###` headings), followed by one slug. Detailed field documentation lives here instead of in `tools/list`. For task work, read `### How to work
@@ -54,7 +54,7 @@ Read `review.acceptance` and `review.pendingProposals` from `view: "context"` be
 
 ### redux_guide
 
-`redux_guide` takes optional `section` (a `##`/`###` heading slug, `index`, or `toc`) and optional `instanceId`. With no `section` it returns this document; with `index` it returns the heading list; with a slug it returns that one section. The machine-readable schemas live at `redux://schema/chart` and `redux://schema/transaction`.
+`redux_guide` takes optional `section` (a `##`/`###` heading slug, `index`, or `toc`) and optional `instanceId`. With no `section` it returns this document; with `index` it returns the heading list; with a slug it returns that one section. The machine-readable schemas live at `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script`.
 
 ### redux_read
 
@@ -84,6 +84,16 @@ Read `review.acceptance` and `review.pendingProposals` from `view: "context"` be
 When `apply` returns a proposal (read-only fallback), the editor lists it in the AI sessions inspector and shows the affected beat span on the timeline. If `review.willAutoAccept` is `true`, the chart will commit automatically once write access allows it; accepted proposals leave the review list.
 
 `request` is a transaction object; `request.label` sets the undo-history title. `expectedGeneration` inside `request` is an optional guard; the tool-level `expectedChartFingerprint` is an independent guard. When both are supplied, both must match or the call is rejected. Use only the documented top-level sections. The full grammar and limits are served at `redux://schema/transaction`; they are not embedded in `tools/list`.
+
+### redux_script
+
+`redux_script` requires `action`: `list`, `preview`, `run`, `register`, or `clear`, with optional `instanceId`. Read `redux://schema/script` before authoring steps.
+
+- `list` — return enabled Extension scripts as `{ key, owner, id, label, description?, parameters?, steps? }`; use `key` for preview/run.
+- `preview` — arguments `key` and optional `values` object; compile and execute the script against a detached chart plan and return impact summaries/diagnostics without mutating the chart. Works in read-only access mode and is refused in a collaboration room.
+- `register` — register an in-memory temporary declarative script accepted only as `{ "definition": { "id"?, "label", "description"?, "parameters"?, "steps": [...] } }`. `program` and `run` are rejected. Up to eight temporary scripts are retained and replace same-id entries. Available to the local editor session only.
+- `clear` — dispose one temporary script by `key` or all of them when `key` is omitted.
+- `run` — arguments `key` and optional `values`; runs the script with explicit parameter values (no interactive prompts) and returns affected counts. Requires MCP write access, no collaboration room, and an open chart. Preview first; failures are reported as tool errors.
 
 ## Events, times, and styles
 
@@ -156,7 +166,7 @@ Judge-line deletion (`lines.delete`) <!-- ai-line:allowLineDeletion --> is avail
 
 ## Preview, media, and extensions
 
-Image rendering, the asynchronous media job pipeline, and Extension script preview are not part of this minimal MCP surface; use the editor UI for them. Structured frame evaluation remains available as `redux_read view: "frame"`, which returns evaluated line state including `visible` and `alpha`, notes, events, and timing.
+Image rendering and the asynchronous media job pipeline are not part of this MCP surface; use the editor UI for them. Declarative Extension scripts can be previewed and run through `redux_script`; Extension script editing and package installation stay in the editor UI. Structured frame evaluation remains available as `redux_read view: "frame"`, which returns evaluated line state including `visible` and `alpha`, notes, events, and timing.
 
 ## Access and safety
 
@@ -164,4 +174,4 @@ The master switch and access mode (`off`, `read`, or `write`) bound every tool. 
 
 ## Resources
 
-The only MCP resources are `redux://schema/chart` and `redux://schema/transaction`, the machine-readable schemas; use `redux_guide` for this guide and `redux_read view: "context"` for document/review state. Read the schemas only when needed instead of embedding them in tool calls.
+The only MCP resources are `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script`, the machine-readable schemas; use `redux_guide` for this guide and `redux_read view: "context"` for document/review state. Read the schemas only when needed instead of embedding them in tool calls.
