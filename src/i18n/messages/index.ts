@@ -37,6 +37,7 @@ import type enLayoutEditor from "./en/layoutEditor.ts";
 import type enSkinWorkbench from "./en/skinWorkbench.ts";
 import type enCapabilities from "./en/capabilities.ts";
 import type enScriptDiagnostics from "./en/scriptDiagnostics.ts";
+import type enScriptWorkbench from "./en/scriptWorkbench.ts";
 
 import zhCommon from "./zh/common.ts";
 import zhDesign from "./zh/design.ts";
@@ -63,6 +64,7 @@ import type zhLayoutEditor from "./zh/layoutEditor.ts";
 import type zhSkinWorkbench from "./zh/skinWorkbench.ts";
 import type zhCapabilities from "./zh/capabilities.ts";
 import type zhScriptDiagnostics from "./zh/scriptDiagnostics.ts";
+import type zhScriptWorkbench from "./zh/scriptWorkbench.ts";
 
 /** Startup graph: the chrome and startup namespaces, no product-page text. */
 export const en = {
@@ -94,7 +96,8 @@ type FullEn = typeof en &
   typeof enLayoutEditor &
   typeof enSkinWorkbench &
   typeof enCapabilities &
-  typeof enScriptDiagnostics;
+  typeof enScriptDiagnostics &
+  typeof enScriptWorkbench;
 export type MessageKey = keyof FullEn;
 
 const zhInitial = {
@@ -129,7 +132,8 @@ type FullZh = typeof zhInitial &
   typeof zhLayoutEditor &
   typeof zhSkinWorkbench &
   typeof zhCapabilities &
-  typeof zhScriptDiagnostics;
+  typeof zhScriptDiagnostics &
+  typeof zhScriptWorkbench;
 type AssertNever<T extends never> = T;
 export type ZhCatalogCheck = AssertNever<Exclude<MessageKey, keyof FullZh>>;
 

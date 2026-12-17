@@ -24,6 +24,7 @@ import enLayoutEditor from "./messages/en/layoutEditor.ts";
 import enSkinWorkbench from "./messages/en/skinWorkbench.ts";
 import enCapabilities from "./messages/en/capabilities.ts";
 import enScriptDiagnostics from "./messages/en/scriptDiagnostics.ts";
+import enScriptWorkbench from "./messages/en/scriptWorkbench.ts";
 
 import zhModel from "./messages/zh/model.ts";
 import zhShortcuts from "./messages/zh/shortcuts.ts";
@@ -43,6 +44,7 @@ import zhLayoutEditor from "./messages/zh/layoutEditor.ts";
 import zhSkinWorkbench from "./messages/zh/skinWorkbench.ts";
 import zhCapabilities from "./messages/zh/capabilities.ts";
 import zhScriptDiagnostics from "./messages/zh/scriptDiagnostics.ts";
+import zhScriptWorkbench from "./messages/zh/scriptWorkbench.ts";
 
 /** Deferred English namespaces, exposed for the catalog parity suite. */
 export const enDeferred = {
@@ -64,6 +66,7 @@ export const enDeferred = {
   ...enSkinWorkbench,
   ...enCapabilities,
   ...enScriptDiagnostics,
+  ...enScriptWorkbench,
 };
 
 /** Deferred Chinese namespaces, paired with `enDeferred`. */
@@ -86,6 +89,7 @@ export const zhDeferred = {
   ...zhSkinWorkbench,
   ...zhCapabilities,
   ...zhScriptDiagnostics,
+  ...zhScriptWorkbench,
 };
 
 /** Merge the deferred namespaces into the live catalogs. */
