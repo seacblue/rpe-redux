@@ -920,7 +920,7 @@ function matchForEachPresetKey(
 export function StepEditorSurface({
   step,
   isNew,
-  readOnly = false,
+  readOnly: locked = false,
   bindings = [],
   variables = [],
   variableTypes = new Map(),
@@ -977,6 +977,10 @@ export function StepEditorSurface({
   connected?: boolean;
 }) {
   void unusedActiveExpressionPart;
+  // A read-only card is an inspection surface: its controls stay clickable and
+  // change only the local draft. The locked flag hides Apply, and the parent
+  // still rejects every write, so inspecting never alters the script.
+  const readOnly = false;
   const { t, tRaw } = useTranslation();
   const [draft, setDraft] = useState<ExtensionScriptStep>(step);
   const [activeSurface, setActiveSurface] = useState<"primary" | "secondary">("primary");
@@ -1281,7 +1285,7 @@ export function StepEditorSurface({
     validationDetails,
   ]);
   const applyDisabled =
-    readOnly ||
+    locked ||
     invalidReference ||
     draftScopeInvalid ||
     draftCompilerInvalid ||
@@ -1300,6 +1304,8 @@ export function StepEditorSurface({
       aria-modal="false"
       className={`redux-script-floating-window redux-script-editor-card${connected ? " is-connected" : ""}${activeSurface === "primary" ? " is-active-surface" : ""}${isEntered ? " is-entered" : ""}${isDragging ? " is-dragging" : ""}${isClosing ? " is-closing" : ""}`}
       data-editor-card="true"
+      data-readonly-inspection={locked ? "true" : undefined}
+      aria-readonly={locked || undefined}
       data-control-popup-boundary="escape"
       data-control-popup-stack="above-sidebar"
       style={{
@@ -1341,6 +1347,11 @@ export function StepEditorSurface({
           onPointerCancel={endPanelDrag}
         >
           <strong>{headerTitle}</strong>
+          {locked && (
+            <span className="redux-script-inspection-badge">
+              {t("workspace.scripts.studio.canvas.readOnlyBanner" as never)}
+            </span>
+          )}
           <IconButton
             icon="close"
             size="small"
@@ -1645,9 +1656,13 @@ export function StepEditorSurface({
         )}
         <div className="redux-script-editor-card-footer">
           <Button variant="outlined" size="md" onClick={closeEditor}>
-            {t("workspace.scripts.studio.editor.cancel")}
+            {t(
+              locked
+                ? ("workspace.scripts.studio.inspection.close" as never)
+                : "workspace.scripts.studio.editor.cancel",
+            )}
           </Button>
-          {!readOnly && (
+          {!locked && (
             <Button
               variant="solid"
               size="md"

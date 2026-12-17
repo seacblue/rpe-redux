@@ -358,6 +358,7 @@ export default {
   "workspace.scripts.studio.editor.ariaLabel": "脚本节点编辑器",
   "workspace.scripts.studio.editor.resize": "调整节点编辑器大小",
   "workspace.scripts.studio.editor.cancel": "取消",
+  "workspace.scripts.studio.inspection.close": "关闭",
   "workspace.scripts.studio.editor.add": "添加",
   "workspace.scripts.studio.editor.apply": "应用",
   "workspace.scripts.studio.editor.entity": "对象",

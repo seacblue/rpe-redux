@@ -368,6 +368,7 @@ export default {
   "workspace.scripts.studio.editor.ariaLabel": "Script node editor",
   "workspace.scripts.studio.editor.resize": "Resize node editor",
   "workspace.scripts.studio.editor.cancel": "Cancel",
+  "workspace.scripts.studio.inspection.close": "Close",
   "workspace.scripts.studio.editor.add": "Add",
   "workspace.scripts.studio.editor.apply": "Apply",
   "workspace.scripts.studio.editor.entity": "Object",
