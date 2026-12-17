@@ -127,7 +127,14 @@ const READONLY_LINE_FIELDS = [
   "speed",
 ] as const;
 const READONLY_METADATA_FIELDS = ["numOfNotes"] as const;
-const TRIGGER_PROPERTY_NAMES: readonly string[] = ["kind", "text", "number", "tokens", "key", "phase"];
+const TRIGGER_PROPERTY_NAMES: readonly string[] = [
+  "kind",
+  "text",
+  "number",
+  "tokens",
+  "key",
+  "phase",
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
