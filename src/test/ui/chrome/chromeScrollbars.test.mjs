@@ -78,6 +78,7 @@ test("rail entries keep their vertical rhythm without a scrollbar inset", () => 
   assert.match(section, /flex-direction: column;/u);
   assert.match(section, /gap: var\(--sidebar-item-gap\);/u);
   assert.match(sidebarStyles, /--sidebar-item-gap: calc\(/u);
+  assert.match(sidebarStyles, /--sidebar-rail-slot: calc\(40\.25px \* var\(--ui-scale\)\);/u);
   assert.match(section, /padding: 0;/u);
   assert.match(sidebarStyles, /\.sidebar-content > \.sidebar-item \{[\s\S]*?margin-inline: auto;/u);
 });
