@@ -521,6 +521,81 @@ func TestOpenRejectsForeignApplicationAndNewerSchema(t *testing.T) {
 	}
 }
 
+func TestOpenRejectsNewerDatedSchemaAndMigratesLegacyIncrement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "future.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(
+		`PRAGMA application_id = %d; PRAGMA user_version = %d`,
+		applicationID, schemaVersion+1,
+	)); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); !errors.Is(err, ErrLibrarySchemaTooNew) {
+		t.Fatalf("future dated database error = %v, want ErrLibrarySchemaTooNew", err)
+	}
+
+	legacy := filepath.Join(t.TempDir(), "legacy-v9.db")
+	db, err = sql.Open("sqlite", legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(
+		`PRAGMA application_id = %d; PRAGMA user_version = %d`,
+		applicationID, legacySchemaVersion,
+	)); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(legacy)
+	if err != nil {
+		t.Fatalf("open legacy v9 database: %v", err)
+	}
+	defer store.Close()
+	var version int
+	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Fatalf("migrated user version = %d, want dated %d", version, schemaVersion)
+	}
+}
+
+func TestDatedSchemaVersionCompatibility(t *testing.T) {
+	if schemaVersion < firstDateSchemaVersion || schemaVersion > 29991231 {
+		t.Fatalf("schema version %d is not a YYYYMMDD date", schemaVersion)
+	}
+	if got := schemaVersionLabel(20261217); got != "2026-12-17" {
+		t.Fatalf("date label = %q, want 2026-12-17", got)
+	}
+	if got := schemaVersionLabel(legacySchemaVersion); got != "v9" {
+		t.Fatalf("legacy label = %q, want v9", got)
+	}
+	for _, tc := range []struct {
+		version int
+		tooNew  bool
+	}{
+		{0, false},
+		{legacySchemaVersion, false},
+		{legacySchemaVersion + 1, true},
+		{schemaVersion, false},
+		{schemaVersion + 1, true},
+	} {
+		if got := schemaVersionTooNew(tc.version); got != tc.tooNew {
+			t.Fatalf("schemaVersionTooNew(%d) = %v, want %v", tc.version, got, tc.tooNew)
+		}
+	}
+}
+
 func TestCreateRevisionStoresChartHash(t *testing.T) {
 	store := testStore(t)
 	project := createTestProject(t, store)
