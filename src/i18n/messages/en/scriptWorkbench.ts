@@ -298,8 +298,7 @@ export default {
   "workspace.scripts.studio.repeatSuffix": "times",
   "workspace.scripts.studio.forEachPrefix": "For each item in",
   "workspace.scripts.studio.forEachInCollection": "from",
-  "workspace.scripts.studio.forEachBinding": "Item variable",
-  "workspace.scripts.studio.forEachCollection": "Collection",
+  "workspace.scripts.studio.editor.forEachUnsupported": "Choose a common collection",
   "workspace.scripts.studio.notice.message": "Notice message",
   "workspace.scripts.studio.expression.variable": "Variable",
   "workspace.scripts.studio.expression.binding": "Loop binding",
@@ -416,9 +415,6 @@ export default {
   "workspace.scripts.studio.editor.target.param": "Parameter: {name}",
   "workspace.scripts.studio.editor.conditionMode.count": "Collection count",
   "workspace.scripts.studio.editor.conditionMode.expression": "Condition expression",
-  "workspace.scripts.studio.editor.forEachSourceMode.preset": "Common collection",
-  "workspace.scripts.studio.editor.forEachSourceMode.expression":
-    "Custom / variable / sub-collection",
   "workspace.scripts.studio.editor.applyBlockedTitle": "Fix these issues before applying:",
   "workspace.scripts.studio.editor.objectType": "Object type",
   "workspace.scripts.studio.editor.eventType": "Event type",
@@ -532,7 +528,6 @@ export default {
   "workspace.scripts.studio.expression.fxTitle": "Expression editor",
   "workspace.scripts.studio.expression.fxClose": "Close expression editor",
   "workspace.scripts.studio.expression.collectionFx": "Edit collection expression",
-  "workspace.scripts.studio.expression.customCollection": "Custom collection",
   "workspace.scripts.studio.expression.references": "Insert a reference",
   "workspace.scripts.studio.expression.conditionInvalid":
     "The condition must return true or false.",

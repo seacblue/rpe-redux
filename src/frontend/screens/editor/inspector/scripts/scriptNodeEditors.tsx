@@ -812,6 +812,7 @@ interface ForEachPresetOption {
   readonly key: string;
   readonly label: string;
   readonly source: StepAssignmentValue;
+  readonly binding: string;
 }
 
 const COMMON_COLLECTIONS = (["selection", "chart"] as const).flatMap((scope) =>
@@ -822,11 +823,8 @@ const COMMON_COLLECTIONS = (["selection", "chart"] as const).flatMap((scope) =>
   })),
 );
 
-/** Build quick collection options covering common scopes, array variables, and bound line children. */
+/** Build the fixed array collections offered by the for-each editor. */
 function buildForEachPresets(
-  bindings: readonly BindingInfo[],
-  variables: readonly string[],
-  variableTypes: ReadonlyMap<string, StepValueType>,
   t: ReturnType<typeof useTranslation>["t"],
 ): readonly ForEachPresetOption[] {
   const options: ForEachPresetOption[] = COMMON_COLLECTIONS.map(({ key, scope, entity }) => ({
@@ -837,59 +835,15 @@ function buildForEachPresets(
       receiver: { kind: scope },
       name: entity,
     },
+    binding: entity === "lines" ? "line" : entity === "notes" ? "note" : "event",
   }));
-  const seenLineNames = new Set<string>();
-  for (const name of variables) {
-    const type = variableTypes.get(name);
-    if (type?.kind === "array") {
-      options.push({
-        key: `var:${name}`,
-        label: name,
-        source: { kind: "identifier", name },
-      });
-    } else if (type?.kind === "object" && type.name === "lines") {
-      seenLineNames.add(name);
-    }
-  }
-  for (const binding of bindings) {
-    if (binding.object === "lines") {
-      seenLineNames.add(binding.name);
-    }
-  }
-  for (const lineName of seenLineNames) {
-    options.push({
-      key: `member:${lineName}.notes`,
-      label: `${lineName}.notes`,
-      source: {
-        kind: "member",
-        receiver: { kind: "identifier", name: lineName },
-        name: "notes",
-      },
-    });
-    options.push({
-      key: `member:${lineName}.events`,
-      label: `${lineName}.events`,
-      source: {
-        kind: "member",
-        receiver: { kind: "identifier", name: lineName },
-        name: "events",
-      },
-    });
-  }
   return options;
 }
 
-/** Match an authored `forEach` source back to one of the quick preset keys, if any. */
-function matchForEachPresetKey(
-  source: StepAssignmentValue,
-  presets: readonly ForEachPresetOption[],
-): string {
+/** Match an authored `forEach` source back to one of the fixed array collections. */
+function matchForEachPresetKey(source: StepAssignmentValue): string {
   if (!isRecord(source)) {
     return "";
-  }
-  if (source.kind === "identifier" || source.kind === "variable") {
-    const key = `var:${String(source.name ?? "")}`;
-    return presets.some((entry) => entry.key === key) ? key : "";
   }
   if (source.kind === "member" && source.extension === undefined && isRecord(source.receiver)) {
     const receiver = source.receiver;
@@ -902,15 +856,6 @@ function matchForEachPresetKey(
     );
     if (common) {
       return common.key;
-    }
-    if (
-      (receiver.kind === "identifier" ||
-        receiver.kind === "variable" ||
-        receiver.kind === "binding") &&
-      (source.name === "notes" || source.name === "events")
-    ) {
-      const key = `member:${String(receiver.name ?? "")}.${source.name}`;
-      return presets.some((entry) => entry.key === key) ? key : "";
     }
   }
   return "";
@@ -1016,15 +961,7 @@ export function StepEditorSurface({
   const expressionCloseHandlers = useRef(new Set<() => void>());
   const activeExpressionClose = useRef<(() => void) | null>(null);
   const onDirtyChangeRef = useRef(onDirtyChange);
-  const forEachPresets = useMemo(
-    () => buildForEachPresets(bindings, variables, variableTypes, t),
-    [bindings, variables, variableTypes, t],
-  );
-  const initialForEachMode: "preset" | "expression" =
-    step.op === "forEach" && matchForEachPresetKey(step.source, forEachPresets) === ""
-      ? "expression"
-      : "preset";
-  const [forEachMode, setForEachMode] = useState<"preset" | "expression">(initialForEachMode);
+  const forEachPresets = useMemo(() => buildForEachPresets(t), [t]);
 
   const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(step), [draft, step]);
 
@@ -1050,7 +987,7 @@ export function StepEditorSurface({
 
   useEffect(() => {
     syncInvalidFormulaState();
-  }, [draft, forEachMode, syncInvalidFormulaState]);
+  }, [draft, syncInvalidFormulaState]);
 
   const registerExpressionClose = useCallback((close: () => void) => {
     expressionCloseHandlers.current.add(close);
@@ -1086,8 +1023,7 @@ export function StepEditorSurface({
     scale: number;
     frame: number | null;
   } | null>(null);
-  const loopCollection =
-    draft.op === "forEach" ? matchForEachPresetKey(draft.source, forEachPresets) : "";
+  const loopCollection = draft.op === "forEach" ? matchForEachPresetKey(draft.source) : "";
   useEffect(() => {
     if (!positionReady) {
       return;
@@ -1463,98 +1399,36 @@ export function StepEditorSurface({
             )}
             {draft.op === "forEach" && (
               <div className="redux-script-for-each-editor">
-                <label className="redux-script-form-field redux-script-for-each-binding-editor">
-                  <span className="redux-script-form-label">
-                    {t("workspace.scripts.studio.forEachBinding")}
-                  </span>
-                  <Input
-                    className="redux-script-for-each-binding-input"
-                    value={draft.binding}
-                    disabled={readOnly}
-                    translate="no"
-                    spellCheck={false}
-                    inputMode="text"
-                    data-expression-role="binding"
-                    data-expression-value-type="string"
-                    aria-label={t("workspace.scripts.studio.forEachBinding")}
-                    onChange={(event) => setDraft({ ...draft, binding: event.currentTarget.value })}
-                  />
-                </label>
-                <Segmented
-                  ariaLabel={t("workspace.scripts.studio.forEachCollection")}
-                  value={forEachMode}
-                  disabled={readOnly}
-                  options={[
-                    {
-                      value: "preset",
-                      label: t("workspace.scripts.studio.editor.forEachSourceMode.preset"),
-                    },
-                    {
-                      value: "expression",
-                      label: t("workspace.scripts.studio.editor.forEachSourceMode.expression"),
-                    },
-                  ]}
-                  onChange={(mode) => {
-                    if (mode === "preset") {
-                      handleSlotValidityChange("source", true, null);
-                    }
-                    setForEachMode(mode);
-                  }}
-                />
                 <div className="redux-script-form-field redux-script-for-each-source">
                   <span className="redux-script-form-label">
                     {t("workspace.scripts.studio.forEachInCollection")}
                   </span>
-                  {forEachMode === "expression" ? (
-                    <ExpressionComposer
-                      value={draft.source}
-                      variable={scopeVariable(bindings)}
-                      expectedType="array"
-                      bindings={bindings}
-                      variables={variables}
-                      variableTypes={variableTypes}
-                      validObjectIds={validObjectIds}
-                      parameterNames={parameterNames}
-                      targetCandidates={targetCandidates}
-                      diagnostics={activeStepDiagnostics}
-                      readOnly={readOnly}
-                      compact
-                      advanced
-                      expressionPath={["source"]}
-                      onValidityChange={(valid, error) =>
-                        handleSlotValidityChange("source", valid, error)
-                      }
-                      onFocus={onExpressionFocus}
-                      onChange={(source) => setDraft({ ...draft, source })}
-                    />
-                  ) : (
-                    <div className="redux-script-for-each-source-controls">
-                      <Select
-                        value={loopCollection}
-                        disabled={readOnly}
-                        aria-label={t("workspace.scripts.studio.forEachInCollection")}
-                        onChange={(event) => {
-                          const option = forEachPresets.find(
-                            ({ key }) => key === event.currentTarget.value,
-                          );
-                          if (option) {
-                            setDraft({ ...draft, source: option.source });
-                          }
-                        }}
-                      >
-                        {loopCollection === "" && (
-                          <option value="">
-                            {t("workspace.scripts.studio.expression.customCollection")}
-                          </option>
-                        )}
-                        {forEachPresets.map(({ key, label }) => (
-                          <option key={key} value={key}>
-                            {label}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  )}
+                  <div className="redux-script-for-each-source-controls">
+                    <Select
+                      value={loopCollection}
+                      disabled={readOnly}
+                      aria-label={t("workspace.scripts.studio.forEachInCollection")}
+                      onChange={(event) => {
+                        const option = forEachPresets.find(
+                          ({ key }) => key === event.currentTarget.value,
+                        );
+                        if (option) {
+                          setDraft({ ...draft, source: option.source, binding: option.binding });
+                        }
+                      }}
+                    >
+                      {loopCollection === "" && (
+                        <option value="">
+                          {t("workspace.scripts.studio.editor.forEachUnsupported")}
+                        </option>
+                      )}
+                      {forEachPresets.map(({ key, label }) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
             )}
