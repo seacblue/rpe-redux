@@ -54,31 +54,32 @@ test("a shorter row is given the longer row's range", () => {
   assert.match(toolbarStyles, /flex: 0 0 var\(--toolbar-scroll-extra, 0px\);/u);
 });
 
-test("the rail owns a vertical bar instead of clipping its entries", () => {
+test("the rail scrolls without reserving native scrollbar width", () => {
   const section = sidebarStyles.match(/\.sidebar-content \{([\s\S]*?)\n\}/u)?.[1] ?? "";
   assert.match(section, /overflow-y: auto;/u);
-  assert.match(section, /&::-webkit-scrollbar-thumb \{/u);
-  // The old rule hid the bar, which silently made extra routes unreachable.
-  assert.doesNotMatch(section, /scrollbar-width: none;/u);
-  assert.doesNotMatch(section, /&::-webkit-scrollbar \{\s*width: 0;/u);
+  assert.match(section, /scrollbar-width: none;/u);
+  assert.match(section, /&::-webkit-scrollbar \{[\s\S]*?display: none;/u);
+  assert.match(sidebarScrollSource, /redux-sidebar-scroll-thumb/u);
+  assert.match(sidebarScrollSource, /onPointerDown=\{beginThumbDrag\}/u);
 });
 
-test("the rail bar has no stepper at either end", () => {
-  const section = sidebarStyles.match(/\.sidebar-content \{([\s\S]*?)\n\}/u)?.[1] ?? "";
-  // A declared `scrollbar-width` switches Chromium to the native bar, which paints
-  // an arrow at each end and ignores the custom track.
-  assert.doesNotMatch(section, /scrollbar-width:/u);
-  assert.doesNotMatch(section, /scrollbar-color:/u);
-  assert.match(section, /&::-webkit-scrollbar-button \{[\s\S]*?display: none;/u);
+test("the rail scrollbar is an overlay thumb in the trailing inset", () => {
+  const section = sidebarStyles.match(/\.redux-sidebar-scroll-thumb \{([\s\S]*?)\n\}/u)?.[1] ?? "";
+  assert.match(section, /position: absolute;/u);
+  assert.match(section, /width: var\(--sidebar-scrollbar-width\);/u);
+  assert.match(section, /pointer-events: none;/u);
+  assert.match(sidebarStyles, /\.redux-sidebar-scroll-thumb\[data-visible="true"\]/u);
+  assert.match(sidebarStyles, /\.redux-sidebar-scroll-thumb\[data-dragging="true"\]/u);
 });
 
-test("rail entries keep their vertical rhythm without squeezing against the scrollbar", () => {
+test("rail entries keep their vertical rhythm without a scrollbar inset", () => {
   const section = sidebarStyles.match(/\.sidebar-content \{([\s\S]*?)\n\}/u)?.[1] ?? "";
   assert.match(section, /display: flex;/u);
   assert.match(section, /flex-direction: column;/u);
   assert.match(section, /gap: var\(--sidebar-item-gap\);/u);
   assert.match(sidebarStyles, /--sidebar-item-gap: calc\(/u);
-  assert.match(section, /padding-right:/u);
+  assert.match(section, /padding: 0;/u);
+  assert.match(sidebarStyles, /\.sidebar-content > \.sidebar-item \{[\s\S]*?margin-inline: auto;/u);
 });
 
 test("rail overflow adds smooth top and bottom chevrons with edge fades", () => {
