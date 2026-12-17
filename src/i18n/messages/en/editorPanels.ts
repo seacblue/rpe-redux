@@ -34,7 +34,6 @@ export default {
   "editorPanels.scripts.empty":
     "No scripts are registered yet. Enable a script extension in Settings › Extensions.",
   "editorPanels.scripts.openSettings": "Open settings",
-  "editorPanels.scripts.workbench.title": "Script workbench",
   "editorPanels.scripts.workbench.selectTitle": "Select a script",
   "editorPanels.scripts.workbench.select":
     "Choose a script from the list to inspect its steps on the flow canvas.",

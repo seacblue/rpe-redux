@@ -1,7 +1,7 @@
 /**
  * Foldered, single-line list of Extension-provided scripts.
  *
- * The Scripts inspector and the workbench share this list so both surfaces
+ * The compact and expanded views of the Scripts page share this list, so both
  * group scripts by their owning Extension and expose only the name on each row.
  */
 import { useMemo, useState, useSyncExternalStore } from "react";
