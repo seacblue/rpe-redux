@@ -17,6 +17,34 @@ import { SearchField } from "../../../../../design/components/input/SearchField.
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
 import { openSettings } from "../../../settings/settingsWindowController.ts";
+import { PREFERENCE_SECTIONS, preferences } from "../../../../../core/state/preferences.ts";
+import { isRecord } from "../../../../../core/utils/guards.ts";
+
+const EXPANDED_FOLDERS_KEY = "scripts.expandedFolders";
+
+/** Read persisted folder disclosure; absent or malformed data means all folders are folded. */
+function readExpandedFolders(): Set<string> {
+  const values = preferences.read<unknown>(PREFERENCE_SECTIONS.values, null);
+  if (!isRecord(values)) {
+    return new Set();
+  }
+  const stored = values[EXPANDED_FOLDERS_KEY];
+  return new Set(
+    Array.isArray(stored)
+      ? stored.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  );
+}
+
+/** Persist only Scripts folder disclosure without touching other values-section keys. */
+function writeExpandedFolders(expanded: ReadonlySet<string>): void {
+  const stored = preferences.read<unknown>(PREFERENCE_SECTIONS.values, null);
+  const values = isRecord(stored) ? stored : {};
+  preferences.write(PREFERENCE_SECTIONS.values, {
+    ...values,
+    [EXPANDED_FOLDERS_KEY]: [...expanded],
+  });
+}
 
 /** Extension definition id without the registry owner prefix required by the parameter host. */
 export function definitionId(script: ExtensionScriptSnapshot): string {
@@ -42,7 +70,7 @@ interface ExtensionScriptListProps {
 export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScriptListProps) {
   const { t, tRaw, language } = useTranslation();
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(readExpandedFolders);
   const scripts = useSyncExternalStore(
     scriptRegistry.subscribe,
     scriptRegistry.list,
@@ -90,20 +118,21 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
               key={group.id}
               label={group.label}
               count={group.scripts.length}
-              folded={collapsed.has(group.id)}
+              folded={normalizedQuery.length === 0 && !expanded.has(group.id)}
               reserveDragSpace={false}
               className="redux-script-folder"
               rowsClassName="redux-script-folder-rows"
               expandLabel={t("common.action.expand")}
               collapseLabel={t("common.action.collapse")}
               onToggle={() =>
-                setCollapsed((current) => {
+                setExpanded((current) => {
                   const next = new Set(current);
                   if (next.has(group.id)) {
                     next.delete(group.id);
                   } else {
                     next.add(group.id);
                   }
+                  writeExpandedFolders(next);
                   return next;
                 })
               }
