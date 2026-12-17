@@ -110,6 +110,7 @@ Tips inside a dialog stay in the browser top layer above the modal stack. The mo
 - `plain` is a transparent reset for menu, list, card, and window-chrome rows that paint their own hover surface. It is not a footer link or a page action.
 - `link` is the true text action: accent ink, no surface, and an underline on hover/focus. Use it for release links and inline help.
 - `size="sm" | "md"`, `density="compact"`, `block`, and `iconText` own the common height, padding, width, and icon-gap overrides. A page should not restyle a button to fit a card or toolbar cell when one of these presets already says it.
+- `SplitAction` joins a primary button to a chevron menu trigger that shares its frame. It accepts the `outlined` and `solid` button variants plus the `sm` and `md` sizes; the caller owns the anchored popup and option behavior, while the action half stays independently clickable.
 - `IconButton` owns icon-only controls; `compact` is the in-field 18px box, and the string sizes are `small` 24, `md` 32, and `caption` 46 (window chrome).
 - Product code renders actions through `Button` or `IconButton`. `check:style` rejects a raw `<button>` under `src/frontend/`; a new control belongs in the design system first.
 - A page or section primary action belongs in the section footer or a list toolbar, never in the heading row. Destructive actions use `danger` and ask for confirmation unless the same surface offers a reliable undo.

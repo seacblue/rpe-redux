@@ -67,9 +67,69 @@
   justify-content: center;
   width: calc(28px * var(--ui-scale, 1));
   color: var(--foreground-muted);
+  --icon-color: var(--foreground-muted);
 
   &[aria-expanded="true"] {
     background: var(--surface-hover);
     color: var(--foreground);
+    --icon-color: var(--foreground);
+  }
+}
+
+.redux-split-action-sm {
+  height: var(--control-height-compact);
+  font-size: var(--type-caption);
+
+  .redux-split-action-main {
+    padding-inline: var(--space-2);
+  }
+
+  .redux-split-action-toggle {
+    width: calc(24px * var(--ui-scale, 1));
+  }
+}
+
+.redux-split-action-solid {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--action-foreground-resting, var(--on-accent));
+  --icon-color: var(--action-foreground-resting, var(--on-accent));
+
+  &:hover {
+    border-color: var(--accent-hover);
+  }
+
+  .redux-split-action-main {
+    font-weight: 500;
+
+    &:hover:not(:disabled) {
+      background: var(--accent-hover);
+      color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
+      --icon-color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
+    }
+
+    &:active:not(:disabled) {
+      background: var(--accent-pressed);
+      color: var(--action-foreground-pressed, var(--on-accent-pressed, var(--on-accent)));
+      --icon-color: var(--action-foreground-pressed, var(--on-accent-pressed, var(--on-accent)));
+    }
+  }
+
+  .redux-split-action-toggle {
+    color: inherit;
+    --icon-color: var(--action-foreground-resting, var(--on-accent));
+
+    &:hover:not(:disabled),
+    &[aria-expanded="true"] {
+      background: var(--accent-hover);
+      color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
+      --icon-color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
+    }
+  }
+
+  .redux-split-action-main:disabled,
+  .redux-split-action-toggle:disabled {
+    color: var(--action-foreground-disabled, var(--foreground-muted));
+    --icon-color: var(--action-foreground-disabled, var(--foreground-muted));
   }
 }

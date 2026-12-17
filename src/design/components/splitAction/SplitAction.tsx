@@ -1,7 +1,7 @@
 /**
- * Split-action primitive: a primary action joined to a menu trigger that shares one
- * border, radius, and background. Only the trigger geometry lives here; the popup
- * and chosen action belong to the caller.
+ * Split-action primitive: a button joined to a chevron menu trigger that shares
+ * one border, radius, and background. The button keeps its semantic variant and
+ * size; the popup and chosen action belong to the caller.
  */
 import { forwardRef, type ReactNode, type Ref } from "react";
 import { Icon } from "../icon/Icon.tsx";
@@ -20,6 +20,10 @@ export interface SplitActionProps {
   actionDisabled?: boolean;
   /** The menu half only. */
   toggleDisabled?: boolean;
+  /** Surface treatment matching the shared button variants. */
+  variant?: "outlined" | "solid";
+  /** Height and label preset matching the shared button sizes. */
+  size?: "sm" | "md";
   className?: string;
   actionData?: Record<string, string | undefined>;
   actionRef?: Ref<HTMLButtonElement>;
@@ -40,6 +44,8 @@ export const SplitAction = forwardRef<HTMLDivElement, SplitActionProps>(function
     disabled = false,
     actionDisabled,
     toggleDisabled,
+    variant = "outlined",
+    size = "md",
     className = "",
     actionData,
     actionRef,
@@ -49,8 +55,16 @@ export const SplitAction = forwardRef<HTMLDivElement, SplitActionProps>(function
   },
   ref,
 ) {
+  const classes = [
+    "redux-split-action",
+    `redux-split-action-${variant}`,
+    `redux-split-action-${size}`,
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <div ref={ref} className={`redux-split-action ${className}`}>
+    <div ref={ref} className={classes}>
       <button
         ref={actionRef}
         id={actionId}

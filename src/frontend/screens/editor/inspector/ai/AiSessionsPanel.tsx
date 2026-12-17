@@ -1,10 +1,19 @@
 /**
  * AI sessions inspector pane: groups AI requests and AI-authored history
- * operations into one folder per external MCP client/session, lets the user
- * accept/reject a pending proposal in full or by top-level section, and offers
- * prompt recipes for advanced charting through the external AI client.
+ * operations into one folder per external MCP client/session, summarizes each
+ * pending proposal in three lines, and accepts it with the selected reuse scope
+ * from the split action's menu. Prompt recipes remain below the list.
  */
-import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { MCP_HISTORY_ORIGIN } from "../../../../../core/mcp/constants.ts";
 import type {
   HistoryEntries,
@@ -27,7 +36,6 @@ import {
   getAiProposalRequests,
   subscribeAiProposalRequests,
   type AiProposalRequestRecord,
-  type ProposalSectionId,
 } from "../../../../../core/edit/mcp/aiSessions.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -37,7 +45,9 @@ import { EmptyState } from "../../../../../design/components/empty-state/EmptySt
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
-import { Select } from "../../../../../design/components/select/Select.tsx";
+import { SplitAction } from "../../../../../design/components/splitAction/SplitAction.tsx";
+import { useListbox } from "../../../../../design/patterns/list/useListbox.ts";
+import { useAnchoredPopover } from "../../../../../design/patterns/useAnchoredPopover.ts";
 import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
 import {
   useEditorRuntime,
@@ -54,6 +64,7 @@ import {
 import { useHistoryClock } from "../history/useHistoryClock.ts";
 
 type AiHistoryStack = "undo" | "redo" | "discarded";
+const ACCEPT_SCOPES = ["once", "session", "chart", "global"] as const;
 
 interface AiHistoryRow {
   readonly summary: HistoryEntrySummary;
@@ -179,13 +190,10 @@ function jumpToChange(
   runtime.timeline.changed();
 }
 
-/** Render colored structured diff counts of one proposal request. */
-function ProposalDiffSummary({ record, now }: { record: AiProposalRequestRecord; now: number }) {
+/** Render colored note, event, and judge-line diff counts for one proposal. */
+function ProposalDiffSummary({ record }: { record: AiProposalRequestRecord }) {
   const { t } = useTranslation();
   const diff = record.diff;
-  if (!diff) {
-    return null;
-  }
   const parts: ReactNode[] = [];
   const collection = (
     key: string,
@@ -210,52 +218,14 @@ function ProposalDiffSummary({ record, now }: { record: AiProposalRequestRecord;
       </span>,
     );
   };
-  collection("notes", t("workspace.ai.diff.notes"), diff.notes);
-  collection("events", t("workspace.ai.diff.events"), diff.events);
-  collection("lines", t("workspace.ai.diff.lines"), diff.lines);
-  if (diff.shaderEvents) {
-    collection("shaderEvents", t("workspace.ai.diff.shaderEvents"), diff.shaderEvents);
-  }
-  if (diff.metadataFields.length) {
-    parts.push(
-      <span className="redux-ai-diff-note" key="metadata">
-        {t("workspace.ai.diff.metadata", { count: diff.metadataFields.length })}
-      </span>,
-    );
-  }
-  if (diff.timingChanged) {
-    parts.push(
-      <span className="redux-ai-diff-note" key="timing">
-        {t("workspace.ai.diff.timing")}
-      </span>,
-    );
-  }
-  if (diff.lineGroupsChanged) {
-    parts.push(
-      <span className="redux-ai-diff-note" key="lineGroups">
-        {t("workspace.ai.diff.lineGroups")}
-      </span>,
-    );
-  }
-  if (record.beatRange) {
-    parts.push(
-      <span className="redux-ai-diff-note" key="beats">
-        {t("workspace.ai.diff.beatRange", {
-          start: record.beatRange.start,
-          end: record.beatRange.end,
-        })}
-      </span>,
-    );
+  if (diff) {
+    collection("notes", t("workspace.ai.diff.notes"), diff.notes);
+    collection("events", t("workspace.ai.diff.events"), diff.events);
+    collection("lines", t("workspace.ai.diff.lines"), diff.lines);
   }
   return (
-    <div className="redux-ai-request-diff">
-      <span className="redux-ai-request-meta">
-        {t("workspace.ai.requestMeta", {
-          time: relativeTime(record.createdAt, now),
-          count: record.affectedCount,
-        })}
-      </span>
-      {parts.length > 0 && <div className="redux-ai-diff-parts">{parts}</div>}
+    <div className="redux-ai-diff-parts">
+      {parts.length > 0 ? parts : <span>{t("workspace.ai.diff.noChanges")}</span>}
     </div>
   );
 }
@@ -265,32 +235,68 @@ function RequestCard({
   record,
   active,
   chartKey,
-  now,
 }: {
   record: AiProposalRequestRecord;
   active: boolean;
   chartKey: string;
-  now: number;
 }) {
   const { t } = useTranslation();
   const runtime = useEditorRuntime();
   const scope = useSetting<McpProposalAcceptScope>(MCP_ACCEPT_SCOPE_KEY, "once");
-  const [selected, setSelected] = useState<readonly ProposalSectionId[]>(record.sections);
   const [busy, setBusy] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const scopeAnchor = useRef<HTMLDivElement>(null);
+  const scopeToggle = useRef<HTMLButtonElement>(null);
+  const scopePanel = useRef<HTMLDivElement>(null);
+  const scopePopupId = useId();
   const pending = record.status === "pending";
   const canReview = pending && active;
   const lines = formatAffectedLines(record.affectedLineIndices);
+  const lineSummary = [
+    lines.count > 0
+      ? t("workspace.ai.affectedLines", { lines: lines.text, count: lines.count })
+      : t("workspace.ai.affectedLinesNone"),
+    ...(record.beatRange
+      ? [
+          t("workspace.ai.diff.beatRange", {
+            start: record.beatRange.start,
+            end: record.beatRange.end,
+          }),
+        ]
+      : []),
+  ].join(" · ");
+  const scopePopover = useAnchoredPopover({
+    open: scopeOpen,
+    anchor: scopeAnchor,
+    panel: scopePanel,
+    onClose: () => setScopeOpen(false),
+    gap: 4,
+    align: "end",
+    focusTarget: scopeToggle,
+    closeOnScroll: true,
+  });
+  const scopeList = useListbox({
+    count: ACCEPT_SCOPES.length,
+    selected: ACCEPT_SCOPES.indexOf(scope),
+    onSelect: (index) => {
+      const next = ACCEPT_SCOPES[index];
+      if (next) {
+        setMcpAcceptScope(next);
+      }
+      setScopeOpen(false);
+      scopeToggle.current?.focus({ preventScroll: true });
+    },
+    idPrefix: `${scopePopupId}-option`,
+  });
 
-  const toggleSection = (section: ProposalSectionId) => {
-    setSelected((current) =>
-      current.includes(section)
-        ? current.filter((value) => value !== section)
-        : record.sections.filter((value) => value === section || current.includes(value)),
-    );
-  };
+  useLayoutEffect(() => {
+    if (scopeOpen) {
+      scopePanel.current?.focus();
+    }
+  }, [scopeOpen]);
 
   const accept = async () => {
-    if (busy || selected.length === 0) {
+    if (busy || record.sections.length === 0) {
       return;
     }
     const api = getMcpApi();
@@ -298,30 +304,18 @@ function RequestCard({
       showToast(t("editorPanels.mcpProposal.unavailable"), "error");
       return;
     }
-    const allSelected = selected.length === record.sections.length;
     setBusy(true);
     try {
       const response = await api.handle({
         method: "proposal.accept",
-        params: {
-          proposalId: record.id,
-          ...(allSelected
-            ? {}
-            : {
-                sections: record.sections.filter((value) => selected.includes(value)),
-              }),
-        },
+        params: { proposalId: record.id },
       });
       if (response.ok) {
         grantMcpProposalAcceptance(scope, { sessionId: record.sessionId, chartKey });
       }
       showToast(
         response.ok
-          ? t(
-              allSelected
-                ? "workspace.ai.review.accepted"
-                : "workspace.ai.review.partiallyAccepted",
-            )
+          ? t("workspace.ai.review.accepted")
           : (response.error?.message ?? t("workspace.ai.review.failed")),
         response.ok ? "success" : "error",
       );
@@ -364,95 +358,85 @@ function RequestCard({
   };
 
   return (
-    <ListRow
-      as="div"
-      className="redux-ai-request"
-      data-ai-request-id={record.id}
-      data-status={record.status}
-    >
-      <header className="redux-ai-request-head">
-        <strong className="redux-ai-request-label">{record.label}</strong>
-        <span className="redux-ai-request-trailing">
-          <IconButton
-            className="redux-ai-locate"
-            icon="paperPlane"
-            size="md"
-            variant="plain"
-            label={t("workspace.ai.locate")}
-            data-tip-title={t("workspace.ai.locate")}
-            onClick={jump}
-          />
-        </span>
-      </header>
-      {lines.count > 0 && (
-        <div className="redux-ai-request-lines">
-          {t("workspace.ai.affectedLines", { lines: lines.text, count: lines.count })}
-        </div>
-      )}
-      <ProposalDiffSummary record={record} now={now} />
-      {record.status === "partial" && record.acceptedSections && (
-        <small className="redux-ai-request-sections">
-          {t("workspace.ai.review.partialDetail", {
-            sections: record.acceptedSections
-              .map((section) => t(`workspace.ai.section.${section}`))
-              .join(", "),
-          })}
-        </small>
-      )}
-      {canReview && record.sections.length > 0 && (
-        <div
-          className="redux-ai-section-picker"
-          role="group"
-          aria-label={t("workspace.ai.review.sections")}
-        >
-          {record.sections.map((section) => (
-            <Button
-              key={section}
+    <>
+      <ListRow
+        as="div"
+        className="redux-ai-request"
+        data-ai-request-id={record.id}
+        data-status={record.status}
+      >
+        <header className="redux-ai-request-head">
+          <strong className="redux-ai-request-label">{record.label}</strong>
+          <span className="redux-ai-request-trailing">
+            <IconButton
+              className="redux-ai-locate"
+              icon="paperPlane"
+              size="md"
               variant="plain"
-              size="sm"
-              className="redux-ai-section-toggle"
-              role="checkbox"
-              aria-checked={selected.includes(section)}
-              disabled={busy}
-              onClick={() => toggleSection(section)}
-            >
-              {t(`workspace.ai.section.${section}`)}
-            </Button>
-          ))}
+              label={t("workspace.ai.locate")}
+              data-tip-title={t("workspace.ai.locate")}
+              onClick={jump}
+            />
+          </span>
+        </header>
+        <div className="redux-ai-request-lines">{lineSummary}</div>
+        <div className="redux-ai-request-summary">
+          <ProposalDiffSummary record={record} />
+          {canReview && (
+            <div className="redux-ai-request-actions">
+              <Button variant="outlined" size="sm" disabled={busy} onClick={() => void reject()}>
+                {t("workspace.ai.review.reject")}
+              </Button>
+              <SplitAction
+                ref={scopeAnchor}
+                className="redux-ai-accept"
+                label={t("workspace.ai.review.accept")}
+                ariaLabel={t("workspace.ai.review.scope")}
+                popupId={scopePopupId}
+                open={scopeOpen}
+                disabled={busy}
+                actionDisabled={busy || record.sections.length === 0}
+                toggleRef={scopeToggle}
+                variant="solid"
+                size="sm"
+                onAction={() => {
+                  setScopeOpen(false);
+                  void accept();
+                }}
+                onToggle={() => setScopeOpen((current) => !current)}
+              />
+            </div>
+          )}
         </div>
-      )}
-      {canReview && (
-        <div className="redux-ai-request-actions">
-          <label className="redux-ai-scope">
-            <span>{t("workspace.ai.review.scope")}</span>
-            <Select
-              value={scope}
-              aria-label={t("workspace.ai.review.scope")}
-              onChange={(event) =>
-                setMcpAcceptScope(event.currentTarget.value as McpProposalAcceptScope)
-              }
-            >
-              {(["once", "session", "chart", "global"] as const).map((option) => (
-                <option key={option} value={option}>
-                  {t(`settings.option.mcp-proposal-accept-scope.${option}`)}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <Button variant="outlined" size="sm" disabled={busy} onClick={() => void reject()}>
-            {t("workspace.ai.review.reject")}
-          </Button>
-          <Button
-            variant="solid"
-            size="sm"
-            disabled={busy || selected.length === 0}
-            onClick={() => void accept()}
+      </ListRow>
+      {scopeOpen &&
+        createPortal(
+          <div
+            ref={scopePanel}
+            id={scopePopupId}
+            className="redux-ai-scope-popup"
+            role="listbox"
+            aria-label={t("workspace.ai.review.scope")}
+            data-placement={scopePopover.side}
+            style={scopePopover.style}
+            {...scopeList.listProps}
           >
-            {t("workspace.ai.review.accept")}
-          </Button>
-        </div>
-      )}
-    </ListRow>
+            {ACCEPT_SCOPES.map((option, index) => (
+              <ListRow
+                as="button"
+                type="button"
+                key={option}
+                selected={option === scope}
+                className="redux-ai-scope-option"
+                {...scopeList.optionProps(index)}
+              >
+                {t(`settings.option.mcp-proposal-accept-scope.${option}`)}
+              </ListRow>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -536,18 +520,16 @@ export function AiSessionsPanel() {
   const active = activeInspector === "ai";
   const folders = buildFolders(requests, aiHistoryRows(entries));
   const now = useHistoryClock(active, folders.length > 0);
-  const [view, setView] = useState<"review" | "edits" | "calls">(() =>
+  const [view, setView] = useState<"review" | "calls">(() =>
     folders.some((folder) => folder.requests.some((request) => request.status === "pending"))
       ? "review"
-      : "edits",
+      : "calls",
   );
-  const visibleFolders = folders.flatMap((folder) => {
+  const reviewFolders = folders.flatMap((folder) => {
     const pending = folder.requests.filter((request) => request.status === "pending");
-    if (view === "review" ? pending.length === 0 : folder.operations.length === 0) {
-      return [];
-    }
-    return [{ ...folder, pending }];
+    return pending.length > 0 ? [{ ...folder, pending }] : [];
   });
+  const operationFolders = folders.filter((folder) => folder.operations.length > 0);
 
   const undoOperation = (summary: HistoryEntrySummary) => {
     if (!session) {
@@ -593,28 +575,69 @@ export function AiSessionsPanel() {
         className="redux-ai-switch"
         ariaLabel={t("workspace.ai.viewSwitch")}
         value={view}
-        onChange={(value) => setView(value as "review" | "edits" | "calls")}
+        onChange={(value) => setView(value as "review" | "calls")}
         options={[
           { value: "review", label: t("workspace.ai.requestsTitle") },
-          { value: "edits", label: t("workspace.ai.operationsTitle") },
           { value: "calls", label: t("workspace.ai.callsTitle") },
         ]}
       />
       {view === "calls" ? (
-        <McpCallLogPanel />
-      ) : visibleFolders.length === 0 ? (
+        <div className="redux-ai-activity">
+          {operationFolders.length > 0 && (
+            <section className="redux-ai-history" aria-label={t("workspace.ai.operationsTitle")}>
+              <h3 className="redux-ai-section-title">{t("workspace.ai.operationsTitle")}</h3>
+              <div className="redux-ai-sessions">
+                {operationFolders.map((folder) => (
+                  <section key={folder.id} className="redux-ai-session" data-ai-session={folder.id}>
+                    <header className="redux-ai-session-head">
+                      <div className="redux-ai-session-title">
+                        <Icon name="bot" size={16} aria-hidden="true" />
+                        <strong>
+                          {folder.id === "unassigned"
+                            ? t("workspace.ai.unassignedSession")
+                            : folder.id}
+                        </strong>
+                      </div>
+                      <span className="redux-ai-session-trailing">
+                        <span className="redux-ai-session-meta">
+                          {t("workspace.ai.editCount", { count: folder.operations.length })}
+                        </span>
+                        <IconButton
+                          className="redux-ai-session-undo"
+                          icon="undo"
+                          size="small"
+                          variant="plain"
+                          label={t("workspace.ai.undoSession")}
+                          onClick={() => undoSession(folder.id)}
+                        />
+                      </span>
+                    </header>
+                    <div className="redux-ai-session-body">
+                      <div className="redux-ai-rows">
+                        {folder.operations.map((row, index) => (
+                          <Fragment key={`${row.stack}:${row.summary.id}`}>
+                            {index > 0 && <Divider axis="x" />}
+                            <OperationRow row={row} now={now} onUndo={undoOperation} />
+                          </Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </section>
+          )}
+          <McpCallLogPanel />
+        </div>
+      ) : reviewFolders.length === 0 ? (
         <EmptyState
           icon="bot"
-          title={t(
-            view === "review" ? "workspace.ai.emptyReviewTitle" : "workspace.ai.emptyEditsTitle",
-          )}
-          description={t(
-            view === "review" ? "workspace.ai.emptyReview" : "workspace.ai.emptyEdits",
-          )}
+          title={t("workspace.ai.emptyReviewTitle")}
+          description={t("workspace.ai.emptyReview")}
         />
       ) : (
         <div className="redux-ai-sessions">
-          {visibleFolders.map((folder) => (
+          {reviewFolders.map((folder) => (
             <section key={folder.id} className="redux-ai-session" data-ai-session={folder.id}>
               <header className="redux-ai-session-head">
                 <div className="redux-ai-session-title">
@@ -625,44 +648,24 @@ export function AiSessionsPanel() {
                 </div>
                 <span className="redux-ai-session-trailing">
                   <span className="redux-ai-session-meta">
-                    {t(view === "review" ? "workspace.ai.reviewCount" : "workspace.ai.editCount", {
-                      count: view === "review" ? folder.pending.length : folder.operations.length,
+                    {t("workspace.ai.reviewCount", {
+                      count: folder.pending.length,
                     })}
                   </span>
-                  {view === "edits" && (
-                    <IconButton
-                      className="redux-ai-session-undo"
-                      icon="undo"
-                      size="small"
-                      variant="plain"
-                      label={t("workspace.ai.undoSession")}
-                      onClick={() => undoSession(folder.id)}
-                    />
-                  )}
                 </span>
               </header>
               <div className="redux-ai-session-body">
                 <div className="redux-ai-rows">
-                  {view === "review"
-                    ? folder.pending.map((request, index) => (
-                        <Fragment key={request.id}>
-                          {index > 0 && <Divider axis="x" />}
-                          <RequestCard
-                            record={request}
-                            active={activeProposal?.id === request.id}
-                            chartKey={
-                              activeProposal?.id === request.id ? activeProposal.chartKey : ""
-                            }
-                            now={now}
-                          />
-                        </Fragment>
-                      ))
-                    : folder.operations.map((row, index) => (
-                        <Fragment key={`${row.stack}:${row.summary.id}`}>
-                          {index > 0 && <Divider axis="x" />}
-                          <OperationRow row={row} now={now} onUndo={undoOperation} />
-                        </Fragment>
-                      ))}
+                  {folder.pending.map((request, index) => (
+                    <Fragment key={request.id}>
+                      {index > 0 && <Divider axis="x" />}
+                      <RequestCard
+                        record={request}
+                        active={activeProposal?.id === request.id}
+                        chartKey={activeProposal?.id === request.id ? activeProposal.chartKey : ""}
+                      />
+                    </Fragment>
+                  ))}
                 </div>
               </div>
             </section>
