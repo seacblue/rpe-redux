@@ -19,7 +19,9 @@
   --sidebar-peek-content-width: calc(var(--sidebar-peek-width) - 2 * var(--space-1-5));
   // The icon slot and the square pill behind it. One token because the two must
   // stay the same size: a pill wider than the slot reads as an off-centre box.
-  --sidebar-rail-slot: calc(35px * var(--ui-scale));
+  // Keep the hit target 15% larger than the original 35px base; the row gap
+  // below stays untouched so buttons grow without stretching the rail rhythm.
+  --sidebar-rail-slot: calc(40.25px * var(--ui-scale));
   // Rail rows are separate tools rather than one stacked slab; keep a small
   // vertical seam even when no divider separates them.
   --sidebar-item-gap: calc(var(--space-1) * 0.5);
