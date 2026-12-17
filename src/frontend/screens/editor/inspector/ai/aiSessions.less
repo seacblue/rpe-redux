@@ -34,6 +34,28 @@
   gap: var(--space-4);
 }
 
+.redux-ai-activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.redux-ai-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-ai-section-title {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
 .redux-ai-session {
   display: flex;
   flex-direction: column;
@@ -115,7 +137,8 @@
 
 .redux-ai-request {
   display: grid;
-  gap: 2px;
+  row-gap: 0;
+  line-height: var(--line-label);
 }
 
 .redux-ai-request-head {
@@ -142,7 +165,7 @@
   overflow: hidden;
   color: var(--foreground-muted);
   font-size: var(--type-micro);
-  line-height: 1.35;
+  line-height: var(--line-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -159,36 +182,33 @@
   pointer-events: auto;
 }
 
-.redux-ai-request-diff {
-  display: grid;
-  gap: 2px;
-}
-
-.redux-ai-request-meta,
-.redux-ai-request-sections {
+.redux-ai-request-meta {
   color: var(--foreground-muted);
   font-size: var(--type-micro);
 }
 
 .redux-ai-diff-parts {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 0 var(--space-2);
+  min-width: 0;
+  overflow: hidden;
   color: var(--foreground-muted);
   font-size: var(--type-micro);
-  line-height: 1.4;
+  line-height: var(--line-label);
 }
 
 .redux-ai-diff-part {
   display: inline-flex;
+  flex: none;
   align-items: baseline;
   gap: 2px;
   white-space: nowrap;
 }
 
-.redux-ai-diff-label,
-.redux-ai-diff-note {
+.redux-ai-diff-label {
   color: var(--foreground-muted);
 }
 
@@ -209,44 +229,52 @@
   color: var(--danger);
 }
 
-.redux-ai-section-picker {
+.redux-ai-request-summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-2);
-}
-
-.redux-ai-section-toggle[aria-checked="true"] {
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.redux-ai-section-toggle[aria-checked="false"] {
-  color: var(--foreground-muted);
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .redux-ai-request-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  margin-inline-start: auto;
 }
 
-.redux-ai-scope {
+.redux-ai-scope-popup {
+  position: fixed;
+  z-index: var(--z-menu);
+  min-width: 160px;
+  max-height: min(320px, calc(100vh - 24px));
+  padding: var(--space-1);
+  overflow: auto;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+  transform-origin: var(--popover-origin-x, 50%) var(--popover-origin-y, 0%);
+  animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
+}
+
+.redux-ai-scope-option {
   display: flex;
-  flex: 1 1 100%;
+  width: 100%;
+  min-height: 30px;
   align-items: center;
   gap: var(--space-1);
-  min-width: 0;
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--type-label);
+  text-align: left;
   white-space: nowrap;
 }
 
-.redux-ai-scope .redux-select-shell {
-  flex: 1 1 auto;
-  min-width: 0;
+@media (prefers-reduced-motion: reduce) {
+  .redux-ai-scope-popup {
+    animation: none;
+  }
 }
 
 .redux-ai-operation {
