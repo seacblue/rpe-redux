@@ -15,7 +15,7 @@ const FALLBACK_GUIDE = [
   "`http://127.0.0.1:47822/mcp`), enable **Allow MCP access** in Settings,",
   "then open the chart you want to edit.",
   "",
-  "Three tools cover the workflow: `redux_guide`, `redux_read`, and `redux_edit`.",
+  "Four tools cover the workflow: `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`.",
   "Every registered tool is listed directly by `tools/list`; there is no",
   "session tool-group opt-in. Every tool accepts an optional `instanceId`.",
   "",
@@ -44,7 +44,8 @@ const FALLBACK_GUIDE = [
   "`timing.bpmList`, judge lines, notes, and events atomically; beat triples",
   "are reduced rational numbers, not seconds. Edits update the open session",
   "and never save the file. Read `sdk/llm-guide.md` or `redux_guide` for the",
-  "complete event, alpha, speed, and transaction rules.",
+  "complete event, alpha, speed, and transaction rules. Declarative Extension",
+  "scripts and temporary MCP scripts use `redux_script` and `redux://schema/script`.",
 ].join("\n");
 
 const guideBinding = createLateBound<string>();

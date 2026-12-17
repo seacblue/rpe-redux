@@ -31,7 +31,6 @@ export interface ExtensionScriptSummary {
   readonly description?: string;
   readonly parameters?: ExtensionScriptSnapshot["parameters"];
   readonly steps?: ExtensionScriptSnapshot["steps"];
-  readonly program?: ExtensionScriptSnapshot["program"];
 }
 
 /** Build one unavailable preview envelope for an unknown Extension script. */
@@ -61,7 +60,6 @@ export const scripts: ScriptsHandle = Object.freeze({
         ...(script.description ? { description: script.description } : {}),
         ...(script.parameters ? { parameters: script.parameters } : {}),
         ...(script.steps ? { steps: script.steps } : {}),
-        ...(script.program ? { program: script.program } : {}),
       }),
     );
   },
@@ -71,7 +69,7 @@ export const scripts: ScriptsHandle = Object.freeze({
   ): Promise<ExtensionScriptPreviewResult> {
     const snapshot = scriptRegistry
       .list()
-      .find((script) => `${script.owner}:${script.scriptId}` === key);
+      .find((script) => `${script.owner}:${script.scriptId}` === key || script.id === key);
     if (!snapshot) {
       return unavailableExtensionPreview("Extension script is not registered");
     }

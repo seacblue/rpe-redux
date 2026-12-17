@@ -63,6 +63,12 @@ import { media, type MediaRenderRequest } from "../../api/media.ts";
 import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
 import { chart as chartApi } from "../../api/chart.ts";
 import { scripts as scriptsApi } from "../../api/scripts.ts";
+import {
+  clearTemporaryScripts,
+  registerTemporaryScript,
+  scriptRegistry,
+  type TemporaryScriptDefinition,
+} from "../../extensions/scripts.ts";
 import { playback as playbackApi } from "../../api/playback.ts";
 import { selection as selectionApi } from "../../api/selection.ts";
 import { transaction as transactionApi } from "../../api/transaction.ts";
@@ -636,7 +642,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         isRecord(request.params) && typeof request.params.kind === "string"
           ? request.params.kind
           : "chart";
-      if (kind !== "chart" && kind !== "transaction") {
+      if (kind !== "chart" && kind !== "transaction" && kind !== "script") {
         return failed("invalid_request", current, "Unknown chart schema kind");
       }
       return success(chartSchema(kind as ChartSchemaKind), current);
@@ -1270,6 +1276,111 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       const values = isRecord(params.values) ? params.values : {};
       const preview = await scriptsApi.previewExtension(key, values);
       return success(preview, current);
+    }
+
+    if (method === "scripts.runExtension") {
+      if (!hasDocument()) {
+        return failed("unavailable", current, "No chart document is open");
+      }
+      const writeGate = requireWrite(current);
+      if (writeGate) {
+        return writeGate;
+      }
+      const params = isRecord(request.params) ? request.params : {};
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      if (!key) {
+        return failed("invalid_request", current, "An Extension script key is required");
+      }
+      const values = isRecord(params.values) ? params.values : {};
+      const snapshot = scriptRegistry
+        .list()
+        .find((script) => `${script.owner}:${script.scriptId}` === key || script.id === key);
+      if (!snapshot) {
+        return failed("not_found", current, "Extension script is not registered");
+      }
+      let summary:
+        | {
+            readonly status: string;
+            readonly affectedCount: number;
+            readonly counts?: {
+              readonly lines: number;
+              readonly notes: number;
+              readonly events: number;
+            };
+          }
+        | undefined;
+      const result = await scriptRegistry.run(snapshot.id, values, {
+        interactive: false,
+        notifyOnError: false,
+        onComplete: (value) => {
+          summary = value;
+        },
+      });
+      const after = readRevisions();
+      if (!result.ok) {
+        return failed(result.cancelled ? "cancelled" : "runtime", after, result.reason);
+      }
+      return success(
+        Object.freeze({
+          key,
+          executed: true,
+          ...(summary
+            ? {
+                status: summary.status,
+                affectedCount: summary.affectedCount,
+                ...(summary.counts ? { counts: summary.counts } : {}),
+              }
+            : {}),
+        }),
+        after,
+      );
+    }
+
+    if (method === "scripts.registerTemporary") {
+      if (!hasDocument()) {
+        return failed("unavailable", current, "No chart document is open");
+      }
+      if (aiRoomBlocked()) {
+        return failed("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      }
+      const params = isRecord(request.params) ? request.params : {};
+      const definition = isRecord(params.definition) ? params.definition : null;
+      if (
+        !definition ||
+        "program" in definition ||
+        "run" in definition ||
+        typeof definition.label !== "string" ||
+        !Array.isArray(definition.steps)
+      ) {
+        return failed(
+          "invalid_request",
+          current,
+          "Temporary scripts require label and declarative steps; program and run are not accepted",
+        );
+      }
+      try {
+        const script = registerTemporaryScript(definition as unknown as TemporaryScriptDefinition);
+        return success(
+          Object.freeze({
+            script,
+            temporary: true,
+            message:
+              "Temporary script registered in memory; preview it, then run it if appropriate.",
+          }),
+          current,
+        );
+      } catch (error) {
+        return failed("invalid_request", current, errorMessage(error));
+      }
+    }
+
+    if (method === "scripts.clearTemporary") {
+      const params = isRecord(request.params) ? request.params : {};
+      const selector = typeof params.key === "string" ? params.key : undefined;
+      return success(
+        Object.freeze({ cleared: clearTemporaryScripts(selector), revisions: current }),
+        current,
+      );
     }
 
     if (method === "media.render") {

@@ -433,7 +433,7 @@ export async function previewExtensionScript(
   script: ExtensionScriptSnapshot,
   values?: Readonly<Record<string, unknown>>,
 ): Promise<ExtensionScriptPreviewResult> {
-  if (script.program === undefined && script.steps === undefined) {
+  if (script.steps === undefined) {
     return previewFailure("unavailable", "Extension script has no declarative source");
   }
   const name = script.label || script.id || "extension-script";
@@ -442,40 +442,32 @@ export async function previewExtensionScript(
     readonly source: string;
     readonly statements: readonly Statement[];
   };
-  if (script.program) {
-    program = {
-      name,
-      source: script.program.source,
-      statements: script.program.statements,
-    };
-  } else {
-    try {
-      const converted = programFromSteps(script.steps ?? [], {
-        source: script.source ?? "",
-        resolveText: (text) => (typeof text === "string" ? text : text.key),
-      });
-      program = { name, source: converted.source, statements: converted.statements };
-    } catch (error) {
-      if (error instanceof StepProgramRefused) {
-        return previewFailure("compile_error", error.message, [
-          {
-            severity: "error",
-            code: "step_program_refused",
-            message: error.message,
-            path: ["steps"],
-            params: { operation: error.operation },
-          },
-        ]);
-      }
-      return previewFailure("compile_error", errorMessage(error), [
+  try {
+    const converted = programFromSteps(script.steps, {
+      source: script.source ?? "",
+      resolveText: (text) => (typeof text === "string" ? text : text.key),
+    });
+    program = { name, source: converted.source, statements: converted.statements };
+  } catch (error) {
+    if (error instanceof StepProgramRefused) {
+      return previewFailure("compile_error", error.message, [
         {
           severity: "error",
-          code: "invalid_steps",
+          code: "step_program_refused",
           message: errorMessage(error),
           path: ["steps"],
+          params: { operation: error.operation },
         },
       ]);
     }
+    return previewFailure("compile_error", errorMessage(error), [
+      {
+        severity: "error",
+        code: "invalid_steps",
+        message: errorMessage(error),
+        path: ["steps"],
+      },
+    ]);
   }
 
   const session = getSelectionSession();

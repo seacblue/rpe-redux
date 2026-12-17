@@ -18,7 +18,7 @@ func toolNames(tools []MCPTool) []string {
 // Removed tool names and aliases never return to tools/list.
 func TestDefaultToolCatalogUsesMinimalReadEditTools(t *testing.T) {
 	server := NewServer(t.TempDir())
-	expected := []string{"redux_guide", "redux_read", "redux_edit"}
+	expected := []string{"redux_guide", "redux_read", "redux_edit", "redux_script"}
 	visible := toolNames(server.mcpToolsForSession(""))
 	if strings.Join(visible, ",") != strings.Join(expected, ",") {
 		t.Fatalf("default tools = %v, want %v", visible, expected)

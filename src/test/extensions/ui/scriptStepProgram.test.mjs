@@ -10,9 +10,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { redux } from "../../../core/api/index.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
+import {
+  clearTemporaryScripts,
+  registerTemporaryScript,
+  scriptRegistry,
+  temporaryScriptKey,
+} from "../../../core/extensions/scripts.ts";
 import { programFromSteps, stepsFromProgram } from "../../../core/extensions/stepProgram.ts";
 import { compileProgram } from "../../../core/extensions/compiler/index.ts";
+import { scripts as scriptsApi } from "../../../core/api/scripts.ts";
+import { chartSchema } from "../../../core/api/chartSchema.ts";
 
 /** An environment with nothing declared. */
 const environment = { declarations: { properties: [], methods: [] }, parameters: new Map() };
@@ -237,7 +244,7 @@ test("metadata is an ordinary record the program reads and writes", () => {
   assert.equal(compiled.canExecute, true, JSON.stringify(compiled.diagnostics));
 });
 
-test("registering a step script stores the program and the editor projection", () => {
+test("registering a step script exposes its validated editor projection", () => {
   const owner = `test.bridge.${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const manifest = {
     kind: "extension",
@@ -258,8 +265,8 @@ test("registering a step script stores the program and the editor projection", (
   try {
     const entry = scriptRegistry.list().find((script) => script.id === `${owner}:bridge`);
     assert.notEqual(entry, undefined);
-    // The program is the stored form; the steps are the editor's view of it.
-    assert.equal(entry.program?.statements[0].op, "forEach");
+    // The compiled program stays private; the snapshot exposes only steps.
+    assert.equal("program" in entry, false);
     assert.equal(entry.steps?.[0].op, "forEach");
   } finally {
     dispose();
@@ -281,7 +288,7 @@ test("a script that writes the chart needs the grants its compiled program uses"
       scriptRegistry.register(
         owner,
         manifest,
-        { id: "denied", label: "Denied", program: programFromSteps(writeEveryNote()) },
+        { id: "denied", label: "Denied", steps: stepsOf(writeEveryNote()) },
         new AbortController().signal,
         undefined,
         () => redux,
@@ -298,12 +305,13 @@ test("every development fixture converts and compiles", async () => {
     const fixtures = scriptRegistry.list().filter((script) => script.owner === "dev.ast-fixtures");
     assert.ok(fixtures.length >= 6, `expected the fixture catalogue, saw ${fixtures.length}`);
     for (const fixture of fixtures) {
-      assert.notEqual(fixture.program, undefined, `${fixture.scriptId} must store a program`);
+      assert.notEqual(fixture.steps, undefined, `${fixture.scriptId} must expose its steps`);
+      const program = programFromSteps(fixture.steps);
       const compiled = compileProgram(
         {
           name: fixture.scriptId,
-          source: fixture.program.source,
-          statements: fixture.program.statements,
+          source: program.source,
+          statements: program.statements,
         },
         environment,
       );
@@ -396,4 +404,48 @@ test("aggregation method steps preserve legacy field property as explicit argume
     compiled.diagnostics.filter((item) => item.severity === "error"),
     [],
   );
+});
+
+test("temporary scripts are validated, listed without ASTs, replace by id, and clear", () => {
+  const first = registerTemporaryScript({
+    id: "audit-temp",
+    label: "Temporary notice",
+    steps: [{ op: "notice", message: "hello" }],
+  });
+  assert.equal(first.key, temporaryScriptKey("audit-temp"));
+  const listed = scriptsApi.listExtensions().find((entry) => entry.key === first.key);
+  assert.equal(listed?.owner, "mcp.temporary");
+  assert.equal("program" in listed, false);
+  assert.equal(listed?.steps?.[0].op, "notice");
+
+  const replacement = registerTemporaryScript({
+    id: "audit-temp",
+    label: "Replacement",
+    steps: [{ op: "notice", message: "updated" }],
+  });
+  assert.equal(replacement.key, first.key);
+  const current = scriptsApi.listExtensions().find((entry) => entry.key === first.key);
+  assert.equal(current?.label, "Replacement");
+  assert.equal(clearTemporaryScripts(first.key), 1);
+  assert.equal(
+    scriptsApi.listExtensions().some((entry) => entry.key === first.key),
+    false,
+  );
+  assert.throws(
+    () =>
+      registerTemporaryScript({
+        id: "audit-bad",
+        label: "Bad temp",
+        steps: [{ op: "notice" }],
+      }),
+    /invalid steps/,
+  );
+});
+
+test("the script schema resource is separately published alongside chart and transaction", () => {
+  const script = chartSchema("script");
+  assert.equal(script.id, "script");
+  assert.equal(script.version, "1");
+  assert.ok(script.jsonSchema.$defs?.Step);
+  assert.equal("program" in script.examples[0], false);
 });

@@ -293,6 +293,36 @@ func (s *Server) registerDefaultMCPTools() {
 		},
 		Handler: s.mcpToolEdit,
 	})
+	s.RegisterMCPTool(MCPTool{
+		Name:        "redux_script",
+		Description: "List, preview, run, or register in-memory declarative Extension scripts. register accepts only {id?, label, description?, parameters?, steps} with no run code or AST. Read redux://schema/script first. preview is side-effect free; run requires MCP write access and reports affected counts. Temporary scripts are cleared with clear or when the editor session ends.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{
+					"type":        "string",
+					"enum":        []string{"list", "preview", "run", "register", "clear"},
+					"description": "Script action: list, preview, run, register (temporary declarative script), or clear (temporary scripts).",
+				},
+				"key": map[string]any{
+					"type":        "string",
+					"description": "Extension script key from list or register; omit for clear-all.",
+				},
+				"values": map[string]any{
+					"type":        "object",
+					"description": "Explicit parameter values for preview/run; missing values use schema defaults.",
+				},
+				"definition": map[string]any{
+					"type":        "object",
+					"description": "Temporary script definition: {id?, label, description?, parameters?, steps}. Only declarative steps are accepted; run and program are rejected.",
+				},
+				"instanceId": map[string]any{"type": "string", "description": "Optional target editor instance ID."},
+			},
+			"required":             []string{"action"},
+			"additionalProperties": false,
+		},
+		Handler: s.mcpToolScript,
+	})
 }
 func (s *Server) mcpToolDocumentState(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
 	instanceID, err := resolveRequestInstanceID(nil, cloneMap(args))
@@ -632,7 +662,7 @@ func (s *Server) mcpToolChartInspect(ctx context.Context, args map[string]any) (
 	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: string(encoded)}}}, nil
 }
 
-func (s *Server) mcpToolExtensionScripts(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
+func (s *Server) mcpToolScript(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
 	params := cloneMap(args)
 	instanceID, err := resolveRequestInstanceID(nil, params)
 	if err != nil {
@@ -644,12 +674,15 @@ func (s *Server) mcpToolExtensionScripts(ctx context.Context, args map[string]an
 	switch action {
 	case "list":
 		method = "scripts.extensions"
-	case "preview":
+	case "preview", "run":
 		key, _ := params["key"].(string)
 		if strings.TrimSpace(key) == "" {
 			return mcpToolErrorResult("invalid_request", "An Extension script key is required", nil), nil
 		}
 		method = "scripts.previewExtension"
+		if action == "run" {
+			method = "scripts.runExtension"
+		}
 		request["key"] = key
 		if values, ok := params["values"]; ok && values != nil {
 			if _, ok := values.(map[string]any); !ok {
@@ -657,8 +690,24 @@ func (s *Server) mcpToolExtensionScripts(ctx context.Context, args map[string]an
 			}
 			request["values"] = values
 		}
+	case "register":
+		method = "scripts.registerTemporary"
+		definition, ok := params["definition"].(map[string]any)
+		if !ok {
+			return mcpToolErrorResult("invalid_request", "definition must be an object with label and declarative steps", nil), nil
+		}
+		request["definition"] = definition
+	case "clear":
+		method = "scripts.clearTemporary"
+		if key, ok := params["key"]; ok && key != nil {
+			keyText, ok := key.(string)
+			if !ok {
+				return mcpToolErrorResult("invalid_request", "key must be a string", nil), nil
+			}
+			request["key"] = keyText
+		}
 	default:
-		return mcpToolErrorResult("invalid_request", "action must be list or preview", nil), nil
+		return mcpToolErrorResult("invalid_request", "action must be one of: list, preview, run, register, clear", nil), nil
 	}
 	response, err := s.forward(ctx, instanceID, map[string]any{"method": method, "params": request})
 	if err != nil {
@@ -1305,6 +1354,12 @@ func (s *Server) dispatchMCPMessage(ctx context.Context, sessionID string, raw j
 						"description": "Machine-readable chart transaction schema and operation families.",
 						"mimeType":    "application/json",
 					},
+					{
+						"uri":         "redux://schema/script",
+						"name":        "script-schema",
+						"description": "Machine-readable declarative Extension script schema, step vocabulary, and examples.",
+						"mimeType":    "application/json",
+					},
 				},
 			},
 		}, ""
@@ -1388,7 +1443,7 @@ func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMe
 	switch {
 	case strings.HasPrefix(uri, "redux://schema/"):
 		kind := strings.TrimPrefix(uri, "redux://schema/")
-		if kind != "chart" && kind != "transaction" {
+		if kind != "chart" && kind != "transaction" && kind != "script" {
 			return nil, &jsonRPCError{
 				Code:    jsonRPCResourceNotFound,
 				Message: fmt.Sprintf("Unknown schema kind %q", kind),

@@ -12,6 +12,7 @@ import {
   EASING_TYPE_MAX,
   EASING_TYPE_MIN,
 } from "../utils/easing.ts";
+import { scriptSchemaDocument } from "./scriptSchema.ts";
 
 const EASING_TYPE_ENUM = Object.freeze([...EASING_TYPE_IDS]);
 const EASING_TYPE_DESCRIPTION =
@@ -20,7 +21,7 @@ const EASING_TYPE_DESCRIPTION =
   `Ids outside the range render as Linear (1).`;
 
 /** Schema documents currently published by `redux.chart.schema`. */
-export type ChartSchemaKind = "chart" | "transaction";
+export type ChartSchemaKind = "chart" | "transaction" | "script";
 
 /** One versioned schema document with examples and authoring notes. */
 export interface ChartSchemaDocument {
@@ -451,6 +452,9 @@ const TRANSACTION_SCHEMA = Object.freeze({
 
 /** Return one versioned schema document. */
 export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocument {
+  if (kind === "script") {
+    return scriptSchemaDocument;
+  }
   if (kind === "chart") {
     return Object.freeze({
       id: "chart",

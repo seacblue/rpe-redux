@@ -802,6 +802,11 @@ export function getStepExpressionCapabilities(
     return READ_ONLY_EXPRESSION_CAPABILITIES;
   }
   switch (value.kind) {
+    case "identifier":
+      return typeof value.name === "string" &&
+        (variables.has(value.name) || bindings.has(value.name))
+        ? READ_WRITE_EXPRESSION_CAPABILITIES
+        : READ_ONLY_EXPRESSION_CAPABILITIES;
     case "variable":
       return typeof value.name === "string" && variables.has(value.name)
         ? READ_WRITE_EXPRESSION_CAPABILITIES
@@ -830,6 +835,7 @@ export function getStepExpressionCapabilities(
       const receiverObject = stepArrayElement(receiverType);
       const receiverKind = isRecord(receiver) ? receiver.kind : undefined;
       const canProjectWritableMember =
+        receiverKind === "identifier" ||
         receiverKind === "binding" ||
         receiverKind === "object" ||
         receiverKind === "metadata" ||
