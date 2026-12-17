@@ -17,8 +17,8 @@ import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRunt
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
 import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
 import {
+  closeScriptWorkbench,
   openScriptWorkbench,
-  selectWorkbenchScript,
   subscribeWorkbenchScript,
   workbenchScriptId,
 } from "./scriptWorkbenchSelection.ts";
@@ -30,6 +30,7 @@ function ScriptSecondaryPage({
   script: ReturnType<typeof scriptRegistry.list>[number];
 }) {
   const { t, tRaw, language } = useTranslation();
+  const runtime = useEditorRuntime();
   return (
     <div className="redux-script-secondary-page" data-redux-local-shortcuts="true" tabIndex={-1}>
       <header className="redux-script-secondary-header redux-script-library-detail-heading">
@@ -39,7 +40,7 @@ function ScriptSecondaryPage({
             size="sm"
             variant="ghost"
             className="redux-script-library-back"
-            onClick={() => selectWorkbenchScript(null)}
+            onClick={() => closeScriptWorkbench(runtime)}
           >
             <Icon name="chevronLeft" size={14} />
             <span>{t("workspace.scripts.studio.library.back")}</span>

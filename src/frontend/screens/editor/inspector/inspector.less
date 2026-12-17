@@ -237,13 +237,11 @@
   color: var(--accent);
 }
 
-// A document task owns the body. The header keeps equal side insets in that
-// mode; the trailing inset grows to the wider task padding with the fill beat,
-// so the compact resting frame stays pixel-identical to the ordinary panel.
+// The header owns the full frame in both states. Keep the trailing inset fixed
+// while the body morphs, so the help, expansion, and close actions never slide
+// sideways when a workspace page opens or folds back.
 .inspector[data-mode-surface="true"] .inspector-status {
-  padding-right: calc(
-    var(--space-2) + (var(--space-3) - var(--space-2)) * var(--inspector-morph-grow)
-  );
+  padding-right: var(--space-2);
   border-bottom-color: var(--edge-divider);
 }
 

@@ -28,6 +28,7 @@ const disposePanel = registerInspectorPanel({
   icon: "extension",
   tutorial: INSPECTOR_TUTORIALS.scripts,
   workspaceMode: "scripts",
+  manualExpansion: false,
   editsChart: true,
 });
 const scriptWorkbenchMode: WorkspaceModeDefinition = {
