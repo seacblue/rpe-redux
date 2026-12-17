@@ -29,6 +29,7 @@ import type enDocumentErrors from "./en/documentErrors.ts";
 import type enEditor from "./en/editor.ts";
 import type enEditorPanels from "./en/editorPanels.ts";
 import type enTimingDetection from "./en/timingDetection.ts";
+import type enSearchKeywords from "./en/searchKeywords.ts";
 import type enSettings from "./en/settings.ts";
 import type enSettingsStepper from "./en/settingsStepper.ts";
 import type enSettingsLayout from "./en/settingsLayout.ts";
@@ -54,6 +55,7 @@ import type zhDocumentErrors from "./zh/documentErrors.ts";
 import type zhEditor from "./zh/editor.ts";
 import type zhEditorPanels from "./zh/editorPanels.ts";
 import type zhTimingDetection from "./zh/timingDetection.ts";
+import type zhSearchKeywords from "./zh/searchKeywords.ts";
 import type zhSettings from "./zh/settings.ts";
 import type zhSettingsStepper from "./zh/settingsStepper.ts";
 import type zhSettingsLayout from "./zh/settingsLayout.ts";
@@ -85,6 +87,7 @@ type FullEn = typeof en &
   typeof enEditor &
   typeof enEditorPanels &
   typeof enTimingDetection &
+  typeof enSearchKeywords &
   typeof enSettings &
   typeof enSettingsStepper &
   typeof enSettingsLayout &
@@ -119,6 +122,7 @@ type FullZh = typeof zhInitial &
   typeof zhEditor &
   typeof zhEditorPanels &
   typeof zhTimingDetection &
+  typeof zhSearchKeywords &
   typeof zhSettings &
   typeof zhSettingsStepper &
   typeof zhSettingsLayout &

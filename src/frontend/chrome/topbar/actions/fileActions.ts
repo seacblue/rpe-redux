@@ -34,6 +34,7 @@ export function registerFileActions() {
       tooltip: "chrome.menu.file.new",
       shortcuts: [{ key: "N", modifiers: ["CTRL"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.file,
+      shortcutKeywords: "shortcuts.keywords.newChart",
       shortcutScope: "app",
       run: () => editorChromeCommands()?.documents.newDocument(),
     }),
@@ -48,6 +49,7 @@ export function registerFileActions() {
       tooltip: "chrome.menu.file.open",
       shortcuts: [{ key: "O", modifiers: ["CTRL"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.file,
+      shortcutKeywords: "shortcuts.keywords.openChart",
       shortcutScope: "app",
       run: () =>
         window.dispatchEvent(

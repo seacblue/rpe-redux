@@ -121,6 +121,8 @@ export interface ToolbarAction {
   shortcuts?: readonly Shortcut[];
   /** The shortcut-editor category for `shortcuts`; omitted means workspace. */
   shortcutCategory?: ShortcutCategory;
+  /** Search-only words for the generated shortcut editor row. */
+  shortcutKeywords?: string;
   /** Where the shortcut may run; omitted defaults to the editor scope. */
   shortcutScope?: ShortcutScope;
   /** Extra availability rule inside that scope. */

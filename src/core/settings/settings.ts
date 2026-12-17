@@ -355,6 +355,9 @@ function localizeSettingDefinition(
     ...(definition.description === undefined
       ? {}
       : { description: localizeSettingText(owner, definition.description) }),
+    ...(definition.keywords === undefined
+      ? {}
+      : { keywords: localizeSettingText(owner, definition.keywords) }),
   };
   if (localized.control === "range" || localized.control === "number") {
     return {

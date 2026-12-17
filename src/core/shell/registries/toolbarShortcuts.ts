@@ -52,6 +52,7 @@ export function registerToolbarShortcuts(entries: readonly ToolbarEntry[]): Shor
         // The key, not the text: the shortcut editor resolves it with `tRaw` so
         // it re-renders in the language in force (`ShortcutsSettings.tsx`).
         title: entry.label,
+        keywords: entry.shortcutKeywords,
         defaults: [...(entry.shortcuts ?? [])],
         scope: entry.shortcutScope,
         when: entry.shortcutWhen,

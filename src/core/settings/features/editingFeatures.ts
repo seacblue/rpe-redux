@@ -29,6 +29,7 @@ function editingFeatureToggle(
   group: MessageKey,
   label: MessageKey,
   description?: MessageKey,
+  keywords?: MessageKey,
 ): SettingDefinition {
   return {
     key: EDITING_FEATURE_KEYS[feature],
@@ -36,6 +37,7 @@ function editingFeatureToggle(
     group,
     label,
     ...(description ? { description } : {}),
+    ...(keywords ? { keywords } : {}),
     control: "toggle",
     default: true,
     pairedReset: {
@@ -64,6 +66,7 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     group: "settings.group.editingShaderFeatures",
     label: "settings.field.workspace-shader-export-mode.label",
     description: "settings.field.workspace-shader-export-mode.description",
+    keywords: "settings.keywords.workspace-shader-export-mode",
     control: "select",
     default: "layered",
     options: [
@@ -91,11 +94,15 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     "noteVisibleTime",
     "settings.group.editingNoteFeatures",
     "settings.field.editing-note-visible-time-enabled.label",
+    undefined,
+    "settings.keywords.editing-note-visible-time-enabled",
   ),
   editingFeatureToggle(
     "fakeNotes",
     "settings.group.editingNoteFeatures",
     "settings.field.editing-fake-notes-enabled.label",
+    undefined,
+    "settings.keywords.editing-fake-notes-enabled",
   ),
   editingFeatureToggle(
     "noteSize",
@@ -133,16 +140,22 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     "linkgroup",
     "settings.group.editingEventFeatures",
     "settings.field.editing-linkgroup-enabled.label",
+    undefined,
+    "settings.keywords.editing-linkgroup-enabled",
   ),
   editingFeatureToggle(
     "easingRange",
     "settings.group.editingEventFeatures",
     "settings.field.editing-easing-range-enabled.label",
+    undefined,
+    "settings.keywords.editing-easing-range-enabled",
   ),
   editingFeatureToggle(
     "bezier",
     "settings.group.editingEventFeatures",
     "settings.field.editing-bezier-enabled.label",
+    undefined,
+    "settings.keywords.editing-bezier-enabled",
   ),
   editingFeatureToggle(
     "lineExtended",
@@ -153,16 +166,22 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     "parentLines",
     "settings.group.editingLineFeatures",
     "settings.field.editing-parent-lines-enabled.label",
+    undefined,
+    "settings.keywords.editing-parent-lines-enabled",
   ),
   editingFeatureToggle(
     "lineBpmFactor",
     "settings.group.editingLineFeatures",
     "settings.field.editing-line-bpmfactor-enabled.label",
+    undefined,
+    "settings.keywords.editing-line-bpmfactor-enabled",
   ),
   editingFeatureToggle(
     "lineAnchor",
     "settings.group.editingLineFeatures",
     "settings.field.editing-line-anchor-enabled.label",
+    undefined,
+    "settings.keywords.editing-line-anchor-enabled",
   ),
 ];
 
