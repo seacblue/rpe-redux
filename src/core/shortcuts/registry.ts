@@ -214,7 +214,7 @@ export class ShortcutRegistry {
       definitions.filter((_, index) => enabled[index]).map((definition) => definition.id),
     );
     const views: ShortcutView[] = definitions.map((definition) => {
-      const { id, category, title, defaults, shared, scope, when } = definition;
+      const { id, category, title, keywords, defaults, shared, scope, when } = definition;
       const view: ShortcutView = {
         id,
         category,
@@ -227,6 +227,9 @@ export class ShortcutRegistry {
         conflicts: [],
         bindingConflicts: {},
       };
+      if (keywords) {
+        view.keywords = keywords;
+      }
       if (shared) {
         view.shared = shared;
       }

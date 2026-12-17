@@ -16,6 +16,7 @@ import enDocumentErrors from "./messages/en/documentErrors.ts";
 import enEditor from "./messages/en/editor.ts";
 import enEditorPanels from "./messages/en/editorPanels.ts";
 import enTimingDetection from "./messages/en/timingDetection.ts";
+import enSearchKeywords from "./messages/en/searchKeywords.ts";
 import enSettings from "./messages/en/settings.ts";
 import enSettingsStepper from "./messages/en/settingsStepper.ts";
 import enSettingsLayout from "./messages/en/settingsLayout.ts";
@@ -34,6 +35,7 @@ import zhDocumentErrors from "./messages/zh/documentErrors.ts";
 import zhEditor from "./messages/zh/editor.ts";
 import zhEditorPanels from "./messages/zh/editorPanels.ts";
 import zhTimingDetection from "./messages/zh/timingDetection.ts";
+import zhSearchKeywords from "./messages/zh/searchKeywords.ts";
 import zhSettings from "./messages/zh/settings.ts";
 import zhSettingsStepper from "./messages/zh/settingsStepper.ts";
 import zhSettingsLayout from "./messages/zh/settingsLayout.ts";
@@ -54,6 +56,7 @@ export const enDeferred = {
   ...enEditor,
   ...enEditorPanels,
   ...enTimingDetection,
+  ...enSearchKeywords,
   ...enSettings,
   ...enSettingsStepper,
   ...enSettingsLayout,
@@ -75,6 +78,7 @@ export const zhDeferred = {
   ...zhEditor,
   ...zhEditorPanels,
   ...zhTimingDetection,
+  ...zhSearchKeywords,
   ...zhSettings,
   ...zhSettingsStepper,
   ...zhSettingsLayout,

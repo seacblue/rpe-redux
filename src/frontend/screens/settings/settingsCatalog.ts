@@ -221,6 +221,7 @@ export function searchSettings(query: unknown): SettingDefinition[] {
     const fields: SettingsSearchText[] = [
       searchTextOf(definition.label),
       ...(definition.description ? [searchTextOf(definition.description)] : []),
+      ...(definition.keywords ? [searchTextOf(definition.keywords)] : []),
       searchTextOf(definition.group),
       ...(navigation ? [searchTextOf(navigation.label)] : []),
       ...(parent ? [searchTextOf(parent.label)] : []),

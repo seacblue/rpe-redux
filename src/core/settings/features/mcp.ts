@@ -37,6 +37,7 @@ const fields: SettingDefinition[] = [
     group: "",
     label: "settings.field.mcp-enabled.label",
     description: "settings.field.mcp-enabled.description",
+    keywords: "settings.keywords.mcp-enabled",
     control: "toggle",
     default: false,
     hosts: ["desktop"],
@@ -55,6 +56,7 @@ const fields: SettingDefinition[] = [
     group: "",
     label: "settings.field.mcp-access-mode.label",
     description: "settings.field.mcp-access-mode.description",
+    keywords: "settings.keywords.mcp-access-mode",
     control: "select",
     default: "write",
     options: [

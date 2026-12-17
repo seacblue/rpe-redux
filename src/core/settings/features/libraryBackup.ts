@@ -22,6 +22,7 @@ const LibraryBackupSettings: SettingDefinition[] = [
     group: "",
     label: "settings.field.library-backup-auto.label",
     description: "settings.field.library-backup-auto.description",
+    keywords: "settings.keywords.library-backup-auto",
     control: "toggle",
     default: true,
   },

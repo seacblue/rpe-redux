@@ -61,6 +61,13 @@ interface SettingDefinitionBase {
   group: MessageKey | "";
   label: SettingText;
   description?: SettingText;
+  /**
+   * Extra search-only text for this row; the settings window never renders it.
+   *
+   * Host rows name a message key; extensions may pass literal text or a catalog
+   * key. Search derives the same English and pinyin aliases it does for labels.
+   */
+  keywords?: SettingText;
   default?: string | number | boolean;
   /** Ask for explicit consent before a toggle changes a trust boundary. */
   confirm?: SettingConfirm;
