@@ -28,7 +28,6 @@ export default {
   "editorPanels.scripts.emptyTitle": "还没有脚本",
   "editorPanels.scripts.empty": "还没有可运行的脚本。请在设置 › 扩展中启用脚本扩展。",
   "editorPanels.scripts.openSettings": "打开设置",
-  "editorPanels.scripts.workbench.title": "脚本工作台",
   "editorPanels.scripts.workbench.selectTitle": "选择一个脚本",
   "editorPanels.scripts.workbench.select": "从左侧列表选择脚本，查看它在流程画布中的步骤。",
   "editorPanels.scripts.workbench.parameters": "参数",

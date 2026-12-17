@@ -1,9 +1,10 @@
 /**
- * Extension script workbench using the historical full-workspace flow canvas.
+ * The single Scripts inspector page and its expanded read-only workbench.
  *
- * Execution and local editing stay outside this preview: the original
- * ScriptBlockEditor renders each Extension script's structured steps in
- * read-only mode, with the original workbench header and stage layout.
+ * The compact list expands into the same page, where choosing a row replaces
+ * the split browser with its historical flow canvas. Execution and local
+ * editing stay outside this view; ScriptBlockEditor renders each script's
+ * structured steps in read-only mode.
  */
 import { useSyncExternalStore } from "react";
 import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
@@ -78,11 +79,11 @@ function ScriptSecondaryPage({
   );
 }
 
-/** Expanded or compact workbench surface for Extension scripts. */
+/** Compact Scripts list and expanded workbench detail sharing one page id. */
 export function ScriptWorkbenchPanel() {
   const { t } = useTranslation();
   const runtime = useEditorRuntime();
-  const expanded = useActiveWorkspaceModeId() === "script-workbench";
+  const expanded = useActiveWorkspaceModeId() === "scripts";
   const scripts = useSyncExternalStore(
     scriptRegistry.subscribe,
     scriptRegistry.list,

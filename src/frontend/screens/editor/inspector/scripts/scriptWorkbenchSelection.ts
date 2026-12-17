@@ -1,8 +1,8 @@
 /**
- * Shared selection and navigation for the Extension scripts pane and workbench.
+ * Shared selection and navigation for the single Extension Scripts page.
  *
- * The narrow Scripts inspector and the workbench list both write here so a
- * script opened from either surface becomes the workbench's current detail.
+ * Its compact list, expanded browser list, and detail header all write here so
+ * the same list selects the workbench detail shown inside the Scripts page.
  * Registration changes remain owned by the script registry.
  */
 import type { ExtensionScriptSnapshot } from "../../../../../core/extensions/scripts.ts";
@@ -41,11 +41,11 @@ export function openScriptWorkbench(
 ): void {
   selectWorkbenchScript(script.id);
   if (!runtime) {
-    openInspector("script-workbench");
+    openInspector("scripts");
     return;
   }
-  if (runtime.ui.activeInspector.get() !== "script-workbench") {
-    openInspector("script-workbench", runtime.ui.activeInspector);
+  if (runtime.ui.activeInspector.get() !== "scripts") {
+    openInspector("scripts", runtime.ui.activeInspector);
   }
-  expandWorkspaceMode("script-workbench", runtime);
+  expandWorkspaceMode("scripts", runtime);
 }

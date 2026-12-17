@@ -1,13 +1,12 @@
 /**
- * Registers the Extension scripts pane, the read-only script workbench, its
- * inspector tools/sidebar routes, and the global parameter-dialog host.
+ * Registers the single Extension Scripts inspector page, its read-only
+ * workbench expansion, its tool/sidebar routes, and the global parameter host.
  *
  * The host is disposed together with the pane contributions, including under hot
  * reload.
  */
 import { registerInspectorPanel } from "../controller.ts";
 import { registerInspectorSidebar, registerInspectorTool } from "../inspectorShell.ts";
-import { ScriptsPanel } from "./ScriptsPanel.tsx";
 import { ScriptWorkbenchPanel } from "./ScriptWorkbenchPanel.tsx";
 import { installParameterFormHost } from "./ParameterForm.tsx";
 import { registerSidebarDivider } from "../../../../../core/shell/registries/sidebar.ts";
@@ -23,26 +22,19 @@ const disposeParameterFormHost = installParameterFormHost();
 
 const disposePanel = registerInspectorPanel({
   id: "scripts",
-  component: ScriptsPanel,
+  component: ScriptWorkbenchPanel,
+  layout: "custom",
   label: "editorPanels.scripts.title",
   icon: "extension",
   tutorial: INSPECTOR_TUTORIALS.scripts,
-  editsChart: true,
-});
-const disposeWorkbenchPanel = registerInspectorPanel({
-  id: "script-workbench",
-  component: ScriptWorkbenchPanel,
-  layout: "custom",
-  label: "editorPanels.scripts.workbench.title",
-  icon: "layout",
-  workspaceMode: "script-workbench",
+  workspaceMode: "scripts",
   editsChart: true,
 });
 const scriptWorkbenchMode: WorkspaceModeDefinition = {
-  id: "script-workbench",
+  id: "scripts",
   order: 70,
-  label: "editorPanels.scripts.workbench.title",
-  icon: "layout",
+  label: "editorPanels.scripts.title",
+  icon: "extension",
   requiresDocument: true,
 };
 const disposeMode = registerWorkspaceMode(scriptWorkbenchMode);
@@ -52,14 +44,6 @@ const disposeTool = registerInspectorTool({
   label: "editorPanels.scripts.title",
   icon: "extension",
   order: 280,
-  separatorBefore: true,
-});
-const disposeWorkbenchTool = registerInspectorTool({
-  panelId: "script-workbench",
-  id: "workspace.scripts.workbench",
-  label: "editorPanels.scripts.workbench.title",
-  icon: "layout",
-  order: 285,
   separatorBefore: true,
 });
 const disposeDivider = registerSidebarDivider({
@@ -75,23 +59,11 @@ const disposeSidebar = registerInspectorSidebar({
   label: "editorPanels.scripts.title",
   domId: "scripts-pane",
 });
-const disposeWorkbenchSidebar = registerInspectorSidebar({
-  id: "script-workbench",
-  order: 85,
-  panelId: "script-workbench",
-  icon: "layout",
-  label: "editorPanels.scripts.workbench.title",
-  domId: "script-workbench-pane",
-});
-
 const unregister = () => {
   disposeParameterFormHost();
   disposeDivider();
-  disposeWorkbenchSidebar();
   disposeSidebar();
-  disposeWorkbenchTool();
   disposeTool();
-  disposeWorkbenchPanel();
   disposePanel();
   disposeMode();
 };
