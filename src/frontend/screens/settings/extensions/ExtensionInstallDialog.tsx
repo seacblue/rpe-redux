@@ -3,11 +3,11 @@
  *
  * Resolving a link only reads files. The dialog shows the package name, author,
  * description, version, engine range, capabilities, and file list. The review
- * also lists every declared capability with its own consent checkbox; the
- * install button stays disabled until all of them are confirmed, and it then
- * consents to those exact bytes and enables the package live.
+ * also lists every declared capability with its own consent checkbox. Missing
+ * confirmation is a submit-time validation problem, so the install action stays
+ * clickable and reports the missing rows beside the button.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Input } from "../../../../design/components/input/Input.tsx";
 import { Modal } from "../../../../design/components/modal/Modal.tsx";
@@ -40,6 +40,10 @@ import {
   type ConsentDecision,
 } from "./capabilityConsent.ts";
 import { utf8ByteLength } from "../../../../core/utils/text.ts";
+import {
+  flashValidationControl,
+  reportValidationIssues,
+} from "../../../../design/patterns/validationFeedback.ts";
 
 /** Localized headings and badges for the three consent risk tiers. */
 const CONSENT_RISK_LABEL: Record<ExtensionMethodRisk, MessageKey> = {
@@ -95,6 +99,9 @@ export function ExtensionInstallDialog({
   const [consentSelection, setConsentSelection] = useState<ReadonlySet<ExtensionCapability>>(
     () => new Set(),
   );
+  const sourceRef = useRef<HTMLInputElement>(null);
+  const inspectButtonRef = useRef<HTMLButtonElement>(null);
+  const installRef = useRef<HTMLButtonElement>(null);
   const resolving = busy === "resolve" || autoResolving;
   const declaredCapabilities = resolved?.manifest.capabilities ?? [];
   const consent = consentDecision(declaredCapabilities, consentSelection);
@@ -194,7 +201,17 @@ export function ExtensionInstallDialog({
   }, [initialLocalFile, initialLocalPath, initialSource]);
 
   /** Read the repository and show the package for review. */
-  const inspect = async () => {
+  const inspect = async (anchor: HTMLElement | null = null) => {
+    if (
+      reportValidationIssues(anchor, [
+        {
+          control: source.trim() ? null : sourceRef.current,
+          message: t("settings.extensions.install.sourceRequired"),
+        },
+      ])
+    ) {
+      return;
+    }
     setBusy("resolve");
     setFailure(null);
     setResolved(null);
@@ -249,8 +266,25 @@ export function ExtensionInstallDialog({
   };
 
   /** Install the reviewed package and report the installed id. */
-  const install = async () => {
-    if (!resolved || !consent.ok) {
+  const install = async (anchor: HTMLElement | null = null) => {
+    if (!resolved) {
+      return;
+    }
+    if (!consent.ok) {
+      const container = anchor?.closest("dialog, [role='dialog']");
+      for (const capability of consent.missing) {
+        flashValidationControl(
+          container?.querySelector<HTMLElement>(
+            `input[type="checkbox"][data-capability="${capability}"]`,
+          ) ?? null,
+        );
+      }
+      reportValidationIssues(anchor, [
+        {
+          control: null,
+          message: t("settings.extensions.install.consentRequired"),
+        },
+      ]);
       return;
     }
     setBusy("install");
@@ -309,9 +343,11 @@ export function ExtensionInstallDialog({
         {t("settings.extensions.install.back")}
       </Button>
       <Button
+        ref={installRef}
         variant="solid"
-        disabled={busy !== null || !consent.ok}
-        onClick={() => void install()}
+        disabled={busy !== null}
+        data-validation-state={!consent.ok ? "incomplete" : undefined}
+        onClick={() => void install(installRef.current)}
       >
         {busy === "install"
           ? t("settings.extensions.install.installing")
@@ -324,9 +360,11 @@ export function ExtensionInstallDialog({
         {t("common.action.cancel")}
       </Button>
       <Button
+        ref={inspectButtonRef}
         variant="solid"
-        disabled={busy !== null || autoResolving || !source.trim()}
-        onClick={() => void inspect()}
+        disabled={busy !== null || autoResolving}
+        data-validation-state={source.trim() === "" ? "incomplete" : undefined}
+        onClick={(event) => void inspect(event.currentTarget)}
       >
         {resolving
           ? t("settings.extensions.install.inspecting")
@@ -372,6 +410,7 @@ export function ExtensionInstallDialog({
             control={
               <Input
                 id={inputId}
+                ref={sourceRef}
                 type="text"
                 value={source}
                 autoComplete="off"
@@ -379,9 +418,9 @@ export function ExtensionInstallDialog({
                 disabled={busy !== null || autoResolving}
                 onChange={(event) => setSource(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && source.trim() && busy === null) {
+                  if (event.key === "Enter" && busy === null) {
                     event.preventDefault();
-                    void inspect();
+                    void inspect(inspectButtonRef.current);
                   }
                 }}
               />
@@ -529,6 +568,7 @@ function ExtensionConsent({
                 <label className="redux-extension-consent-check">
                   <input
                     type="checkbox"
+                    data-capability={row.capability}
                     checked={selection.has(row.capability)}
                     onChange={(event) => onToggle(row.capability, event.currentTarget.checked)}
                   />

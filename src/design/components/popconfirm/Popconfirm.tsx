@@ -33,6 +33,10 @@ export interface PopconfirmProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** Optional ref for a confirmation action that owns submit-time validation. */
+  confirmRef?: RefObject<HTMLButtonElement | null>;
+  /** Keeps a validation-gated confirmation clickable while painting it quiet. */
+  confirmIncomplete?: boolean;
   onConfirm(): void;
   onCancel(): void;
   className?: string;
@@ -50,6 +54,8 @@ export function Popconfirm({
   confirmLabel,
   cancelLabel,
   destructive = false,
+  confirmRef,
+  confirmIncomplete = false,
   onConfirm,
   onCancel,
   className,
@@ -158,7 +164,13 @@ export function Popconfirm({
         <Button ref={cancelRef} variant="outlined" size="sm" onClick={onCancel}>
           {cancelLabel ?? t("common.action.cancel")}
         </Button>
-        <Button variant={destructive ? "danger" : "solid"} size="sm" onClick={onConfirm}>
+        <Button
+          ref={confirmRef}
+          variant={destructive ? "danger" : "solid"}
+          size="sm"
+          data-validation-state={confirmIncomplete ? "incomplete" : undefined}
+          onClick={onConfirm}
+        >
           {confirmLabel ?? t("common.action.confirm")}
         </Button>
       </div>

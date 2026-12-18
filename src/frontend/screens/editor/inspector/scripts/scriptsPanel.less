@@ -14,6 +14,15 @@
   gap: var(--space-2);
 }
 
+.redux-script-browser {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
 .redux-script-toolbar {
   display: flex;
   flex: none;
@@ -24,16 +33,22 @@
 }
 
 .redux-script-toolbar .redux-search-field {
-  width: min(100%, 24rem);
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
 }
 
 .redux-script-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 0;
   min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .redux-script-folder.redux-tree-folder {
@@ -43,7 +58,7 @@
 }
 
 .redux-script-folder > .redux-tree-folder-header {
-  min-height: 30px;
+  min-height: calc(30px * var(--ui-scale, 1));
   padding: 0;
   border-bottom: 0;
   border-radius: var(--radius-control);
@@ -55,13 +70,21 @@
   background: var(--surface-hover);
 }
 
+.redux-script-folder.is-selected > .redux-tree-folder-header {
+  background: var(--active-accent-fill);
+}
+
+.redux-script-folder.is-selected > .redux-tree-folder-header:hover {
+  background: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
+}
+
 .redux-script-folder .redux-tree-folder-count {
   display: none;
 }
 
 .redux-script-folder .redux-tree-folder-rows {
-  gap: 0;
-  margin-left: var(--space-3);
+  gap: var(--space-1);
+  margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
 
@@ -72,7 +95,7 @@
   justify-content: space-between;
   gap: var(--space-1);
   min-width: 0;
-  min-height: 32px;
+  min-height: calc(30px * var(--ui-scale, 1));
   margin: 0;
   padding: 0 var(--space-2);
   border: 0;
@@ -129,7 +152,13 @@
 }
 
 .redux-script-workbench.is-compact-list .redux-script-workbench-list .redux-script-list {
-  flex: 1 1 auto;
+  box-sizing: border-box;
+  margin-right: calc(-1 * var(--inspector-gutter));
+  padding-right: var(--inspector-gutter);
+}
+
+.redux-script-tree-footer {
+  margin-top: 0;
 }
 
 .redux-parameter-form,

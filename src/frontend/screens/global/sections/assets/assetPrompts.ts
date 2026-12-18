@@ -26,6 +26,8 @@ export interface AssetNamePrompt {
   placeholder?: string;
   /** Starting text: the rename dialog opens on the name already in place. */
   value?: string;
+  /** Whether the current text fails the owning library's validation rules. */
+  incomplete(value: string): boolean;
   submit(value: string): Promise<void>;
 }
 

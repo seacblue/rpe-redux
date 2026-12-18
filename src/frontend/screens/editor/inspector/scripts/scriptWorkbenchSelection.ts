@@ -5,7 +5,6 @@
  * the same list selects the workbench detail shown inside the Scripts page.
  * Registration changes remain owned by the script registry.
  */
-import type { ExtensionScriptSnapshot } from "../../../../../core/extensions/scripts.ts";
 import type { EditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import {
   collapseWorkspaceMode,
@@ -39,7 +38,7 @@ export function subscribeWorkbenchScript(listener: () => void): () => void {
 
 /** Select a script and show it in the expanded workbench. */
 export function openScriptWorkbench(
-  script: ExtensionScriptSnapshot,
+  script: { readonly id: string },
   runtime: EditorRuntime | null,
 ): void {
   selectWorkbenchScript(script.id);

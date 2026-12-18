@@ -20,6 +20,7 @@ import { resolveExtensionText } from "../../../../core/extensions/i18n.ts";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Card } from "../../../../design/components/card/Card.tsx";
 import { InlineAlert } from "../../../../design/components/alert/InlineAlert.tsx";
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import type { MessageKey, MessageParams } from "../../../../i18n/index.ts";
 import { Confirm } from "../../../../design/components/confirm/Confirm.tsx";
@@ -110,6 +111,7 @@ interface ExtensionCardProps {
   readOnly?: boolean;
   busy: boolean;
   disclaimerAccepted: boolean;
+  disclaimerControl?: () => HTMLElement | null;
   dragging: boolean;
   reviewOpen: boolean;
   cardRef(node: HTMLElement | null): void;
@@ -129,6 +131,7 @@ function ExtensionCard({
   readOnly = false,
   busy,
   disclaimerAccepted,
+  disclaimerControl,
   dragging,
   reviewOpen,
   cardRef,
@@ -153,6 +156,14 @@ function ExtensionCard({
     review,
   });
   const { needsStaleReview, enableRequiresDisclaimer } = controls;
+  /** Reports the missing global sandbox confirmation beside the clicked action. */
+  const requireDisclaimer = (anchor: HTMLElement): boolean =>
+    reportValidationIssues(anchor, [
+      {
+        control: disclaimerControl?.() ?? null,
+        message: enableRequiresDisclaimer ? t("settings.extensions.disclaimer.required") : "",
+      },
+    ]);
   return (
     <Card
       as="article"
@@ -225,10 +236,18 @@ function ExtensionCard({
               <Button
                 variant="solid"
                 disabled={controls.actionDisabled}
+                data-validation-state={
+                  enableRequiresDisclaimer && !controls.actionDisabled ? "incomplete" : undefined
+                }
                 data-tip-title={
                   enableRequiresDisclaimer ? t("settings.extensions.risk") : undefined
                 }
-                onClick={onEnable}
+                onClick={(event) => {
+                  if (requireDisclaimer(event.currentTarget)) {
+                    return;
+                  }
+                  onEnable();
+                }}
               >
                 {controls.mode === "retry"
                   ? t("settings.extensions.action.retry")
@@ -284,8 +303,18 @@ function ExtensionCard({
             <Button
               variant="solid"
               disabled={controls.acceptReviewDisabled}
-              onClick={() => {
+              data-validation-state={
+                enableRequiresDisclaimer &&
+                controls.canAcceptReview &&
+                !controls.acceptReviewDisabled
+                  ? "incomplete"
+                  : undefined
+              }
+              onClick={(event) => {
                 if (!controls.canAcceptReview || controls.acceptReviewDisabled) {
+                  return;
+                }
+                if (requireDisclaimer(event.currentTarget)) {
                   return;
                 }
                 onCloseReview();
@@ -308,7 +337,11 @@ function ExtensionCard({
 }
 
 /** The installed-extension list with per-row enable, remove, and reorder controls. */
-export function ExtensionListView() {
+export function ExtensionListView({
+  disclaimerControl,
+}: {
+  disclaimerControl?: () => HTMLElement | null;
+} = {}) {
   const { t } = useTranslation();
   const extensions = useSyncExternalStore(
     (listener) => extensionRuntime.subscribe(listener),
@@ -455,6 +488,7 @@ export function ExtensionListView() {
               readOnly={extension.verifiedBuiltin}
               busy={busyId === id}
               disclaimerAccepted={disclaimerAccepted}
+              disclaimerControl={disclaimerControl}
               dragging={draggingId === id}
               reviewOpen={reviewOpenId === id}
               cardRef={(node) => {

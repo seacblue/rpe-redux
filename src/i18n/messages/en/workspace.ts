@@ -303,6 +303,18 @@ export default {
   "workspace.collaboration.hideSecret": "Hide",
   "workspace.collaboration.password": "Room password",
   "workspace.collaboration.invalidServerUrl": "Enter a ws:// or wss:// server address.",
+  "workspace.collaboration.validation.serverRequired": "Enter the room server address.",
+  "workspace.collaboration.validation.serverInvalid":
+    "Enter a valid server address (IP or domain).",
+  "workspace.collaboration.validation.portInvalid": "The server port must be between 1 and 65535.",
+  "workspace.collaboration.validation.lanPortInvalid":
+    "The LAN port must be between 1024 and 65535.",
+  "workspace.collaboration.validation.passwordLength":
+    "The room password must contain 8 to 64 characters.",
+  "workspace.collaboration.validation.joinPasswordLength":
+    "Enter a room password with at least 4 characters.",
+  "workspace.collaboration.validation.inviteRequired": "Enter a room invitation link.",
+  "workspace.collaboration.validation.inviteInvalid": "Enter a valid rperedux:// invitation link.",
   "workspace.collaboration.hostFailed": "Could not create the room: {detail}",
   "workspace.collaboration.tunnelUnavailable":
     "This build was created without the Cloudflare Tunnel client, so the room is hosted over the local network instead.",

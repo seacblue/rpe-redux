@@ -141,11 +141,6 @@ export function NumberListEditor({
           </div>
         );
       })}
-      {hasInvalid && (
-        <p className="redux-script-expression-error" role="alert">
-          {invalidMessage}
-        </p>
-      )}
       <Button size="sm" variant="plain" disabled={readOnly || rows.length >= 256} onClick={addRow}>
         {t("workspace.scripts.studio.expression.addArrayItem")}
       </Button>

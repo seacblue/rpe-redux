@@ -17,6 +17,7 @@ import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { canCutEvent } from "../../../../../core/edit/events/eventTools.ts";
 import { transformEvents } from "../../../../../core/edit/events/eventEdits.ts";
 import type { JudgeLineEvent } from "../../../../../core/global/chart/chart.ts";
@@ -67,10 +68,15 @@ export function EventToolDock({
   const [cutAnchor, setCutAnchor] = useState<HTMLButtonElement | null>(null);
   const [cutOpen, setCutOpen] = useState(false);
   const [cutDensity, setCutDensity] = useState("");
+  const cutDensityInputRef = useRef<HTMLInputElement | null>(null);
+  const cutConfirmRef = useRef<HTMLButtonElement | null>(null);
   const pressAt = useRef<number | null>(null);
   // The click that follows a long press belongs to that press, not to a new
   // command, so the gesture marks itself here and the click consumes the mark.
   const longPressed = useRef(false);
+  const cutDensityNumber = Number(cutDensity);
+  const cutDensityIncomplete =
+    !Number.isInteger(cutDensityNumber) || cutDensityNumber < 1 || cutDensityNumber > 16;
 
   /** Records when the cut button was pressed so a hold can be measured. */
   const beginPress = () => {
@@ -104,7 +110,12 @@ export function EventToolDock({
   const confirmCut = () => {
     const density = Number(cutDensity);
     if (!Number.isInteger(density) || density < 1 || density > 16) {
-      notify(t("editorPanels.inspector.event.cutDensityInvalid"), "error");
+      reportValidationIssues(cutConfirmRef.current, [
+        {
+          control: cutDensityInputRef.current,
+          message: t("editorPanels.inspector.event.cutDensityInvalid"),
+        },
+      ]);
       return;
     }
     setCutOpen(false);
@@ -228,6 +239,8 @@ export function EventToolDock({
         title={t("editorPanels.inspector.event.cutDensityTitle")}
         description={t("editorPanels.inspector.event.cutDensityDescription")}
         confirmLabel={t("editorPanels.inspector.event.cutEvent")}
+        confirmRef={cutConfirmRef}
+        confirmIncomplete={cutDensityIncomplete}
         destructive
         onCancel={() => setCutOpen(false)}
         onConfirm={confirmCut}
@@ -239,6 +252,7 @@ export function EventToolDock({
           label={t("editorPanels.inspector.event.cutDensityLabel")}
           control={
             <Input
+              ref={cutDensityInputRef}
               id="event-cut-density"
               type="number"
               min={1}

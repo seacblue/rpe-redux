@@ -1,5 +1,14 @@
-/** Historical script-workbench canvas labels restored for the read-only Extension preview (zh). */
+/** Scripts panel tree, library actions, and historical workbench labels (zh). */
 export default {
+  "editorPanels.scripts.noMatchDescription": "试试其他关键词，或清除筛选以查看全部脚本。",
+  "editorPanels.scripts.clearSearch": "清除脚本搜索",
+  "editorPanels.scripts.untitled": "未命名脚本",
+  "editorPanels.scripts.scriptName": "脚本名称",
+  "editorPanels.scripts.folderName": "文件夹名称",
+  "editorPanels.scripts.scriptNameRequired": "请输入脚本名称",
+  "editorPanels.scripts.folderNameRequired": "请输入文件夹名称",
+  "editorPanels.scripts.duplicateScriptName": "该文件夹中已存在同名脚本",
+  "editorPanels.scripts.duplicateFolderName": "已存在同名文件夹",
   "editorPanels.scripts.workbench.step.heading": "步骤",
   "workspace.scripts.studio.title": "脚本工作台",
   "workspace.scripts.studio.subtitle": "先选中对象，再预览脚本会改什么；应用后整组操作可撤销。",

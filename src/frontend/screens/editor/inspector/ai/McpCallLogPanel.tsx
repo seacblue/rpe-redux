@@ -63,8 +63,9 @@ export function McpCallLogPanel() {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const payload = (await response.json()) as { calls?: unknown };
-      setCalls(Array.isArray(payload.calls) ? (payload.calls as McpCallRecord[]) : []);
+      const payload = (await response.json()) as Record<string, unknown>;
+      const nextCalls = payload["calls"];
+      setCalls(Array.isArray(nextCalls) ? (nextCalls as McpCallRecord[]) : []);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -123,6 +124,7 @@ export function McpCallLogPanel() {
   const totalPages = Math.max(1, Math.ceil(sortedCalls.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
   const pageCalls = sortedCalls.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const showChrome = calls.length > 0 || failed;
 
   const resetWindow = () => {
     setZoom(null);
@@ -180,26 +182,28 @@ export function McpCallLogPanel() {
 
   return (
     <div className="redux-ai-calls">
-      <div className="redux-ai-calls-head">
-        <span className="redux-ai-calls-title">{t("workspace.ai.calls.chartTitle")}</span>
-        <div className="redux-ai-calls-controls">
-          <IconButton
-            icon="undo"
-            size="small"
-            variant="plain"
-            label={t("workspace.ai.calls.resetWindow")}
-            disabled={!zoom}
-            onClick={resetWindow}
-          />
-          <IconButton
-            icon="rotate"
-            size="small"
-            variant="plain"
-            label={t("workspace.ai.calls.refresh")}
-            onClick={() => void load()}
-          />
+      {showChrome && (
+        <div className="redux-ai-calls-head">
+          <span className="redux-ai-calls-title">{t("workspace.ai.calls.chartTitle")}</span>
+          <div className="redux-ai-calls-controls">
+            <IconButton
+              icon="undo"
+              size="small"
+              variant="plain"
+              label={t("workspace.ai.calls.resetWindow")}
+              disabled={!zoom}
+              onClick={resetWindow}
+            />
+            <IconButton
+              icon="rotate"
+              size="small"
+              variant="plain"
+              label={t("workspace.ai.calls.refresh")}
+              onClick={() => void load()}
+            />
+          </div>
         </div>
-      </div>
+      )}
       {failed && <p className="redux-ai-calls-error">{t("workspace.ai.calls.loadFailed")}</p>}
       {sortedCalls.length === 0 ? (
         <EmptyState

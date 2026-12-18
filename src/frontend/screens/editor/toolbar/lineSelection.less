@@ -90,39 +90,42 @@
 }
 
 .line-selection-popover {
+  .content-scale();
+
   position: fixed;
   z-index: var(--z-content-overlay);
   display: flex;
   flex-direction: column;
-  width: min(340px, calc(100vw - 16px));
-  max-height: min(70vh, 540px);
+  width: min(calc(340px * var(--ui-scale)), calc(100vw - 16px));
+  max-height: min(70vh, calc(540px * var(--ui-scale)));
   overflow: hidden;
-  // The picker reads as the same line list the multi-line pane embeds, not as
-  // a second raised surface. The shared background and border also give the
-  // selection wash the same final colour in both places.
+  // The picker reads as the same line list the Inspector embeds, while the
+  // popover border keeps it separate from the toolbar behind it.
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--foreground);
+  font-size: var(--type-body);
   box-shadow: var(--shadow-panel);
   // The popover hugs the field's left edge; the opening motion only slides, so
   // its measured box never drifts away from that edge.
   transform-origin: var(--popover-origin-x, 0) var(--popover-origin-y, 0);
   animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
-  // Selection states use a lighter wash than a standalone toggle so a full
-  // folder does not turn into one saturated block.
-  --line-selection-tint: color-mix(in srgb, var(--accent) 14%, transparent);
-  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .line-selection-list {
   position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
   min-height: 0;
+  padding: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  // Same vertical inset as the embedded multi-line list, so a folder renders at
-  // the same height whether it opens from the toolbar or the inspector.
-  padding: var(--space-2) 0;
+  scrollbar-gutter: stable;
+  --line-selection-tint: var(--active-accent-fill);
+  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
 }
 
 .line-selection-marquee {
@@ -137,250 +140,48 @@
   pointer-events: none;
 }
 
-.line-selection-group {
-  padding: 0 var(--space-2) var(--space-2);
+.line-selection-folder {
+  margin: 0;
 }
 
-// Groups are sections, not nested cards: a hairline separates them, and only
-// the row under the pointer carries a surface.
-.line-selection-group + .line-selection-group {
-  margin-top: var(--space-1);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--edge-divider);
-}
-
-// A click on the folder row toggles every line in the group; the disclosure is
-// a separate target that only folds. The header carries the same hover and
-// selection wash as its rows, so the folder reads as one selectable target.
-.line-selection-group-head {
-  position: relative;
-  z-index: 1;
-  display: flex;
+.line-selection-popover .redux-tree-folder-disclosure {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 30px;
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-control);
-  cursor: var(--app-cursor-pointer);
-  transition: background-color var(--design-dur-tint) ease;
+  justify-content: center;
 }
 
-// The folder row is a target, not a card: hover paints the same quiet surface
-// as a row, while a folder with selected lines carries the selection wash.
-.line-selection-group-head:hover {
-  background: var(--surface-hover);
-}
-
-.line-selection-group-head:hover .line-selection-group-name {
-  color: var(--foreground);
-}
-
-// A partial selection stays lighter than a full one, so the folder still reads
-// as selected without looking identical to “every line is picked”.
-.line-selection-group-head[data-state="some"] {
+// A partial selection stays lighter than a full one. Full selection is owned by
+// TreeFolder's `.is-selected` state and therefore uses the Inspector's active
+// fill and hover treatment unchanged.
+.line-selection-folder[data-state="some"] > .line-folder-header {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.line-selection-group-head[data-state="all"] {
-  background: var(--line-selection-tint);
+.line-selection-folder[data-state="some"] > .line-folder-header:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-.line-selection-group-head[data-state="some"]:hover,
-.line-selection-group-head[data-state="all"]:hover {
-  background: var(--line-selection-tint-hover);
-}
-
-.line-selection-group-disclosure {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--design-radius-chip);
-  background: transparent;
-  color: var(--foreground-muted);
-  --icon-color: var(--foreground-muted);
-  cursor: var(--app-cursor-pointer);
-}
-
-// IconButton's base box is taller than the folder row; the selector's
-// disclosure is a compact tree affordance, so pin it to 16px in both the
-// embedded multi-line pane and the portalled toolbar picker. The smaller square
-// leaves visible space above and below it, so the folder keeps its 30px height
-// in both surfaces.
-.line-selection-group-head .line-selection-group-disclosure.redux-icon-button-md,
-.redux-app-root .line-selection-group-head .line-selection-group-disclosure.redux-icon-button-md {
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
-  min-height: 16px;
-  padding: 0;
-}
-
-// The header already paints the hover and selection wash. The disclosure is a
-// nested affordance, not a second box: pointer states never add a fill, and the
-// mask ink follows the folder's selection state so a selected folder keeps its
-// accent glyph while the pointer is over it.
-.line-selection-group-disclosure:is(:hover, :active):not(:disabled) {
-  background: transparent;
-}
-
-.line-selection-group-disclosure:hover {
-  color: var(--foreground);
-  --icon-color: var(--foreground);
-}
-
-.line-selection-group-head:not([data-state="none"]) .line-selection-group-disclosure {
-  color: var(--foreground);
-  --icon-color: var(--foreground);
-}
-
-.line-selection-group-head[data-state="all"] .line-selection-group-disclosure,
-.line-selection-group-head[data-state="all"]
-  .line-selection-group-disclosure:is(:hover, :active):not(:disabled) {
-  color: var(--accent);
-  --icon-color: var(--accent);
-}
-
-.line-selection-group-disclosure .redux-icon {
-  transition: transform var(--design-dur-tint) ease;
-}
-
-.line-selection-group-disclosure[aria-expanded="false"] .redux-icon {
-  transform: rotate(-90deg);
-}
-
-// The name is the group's batch-toggle button. It is a text target inside the
-// row, not a second box: every pointer state keeps the header's own surface and
-// the count carries the selected state.
-.line-selection-group-name {
-  display: inline-flex;
-  flex: 1;
-  align-self: stretch;
-  align-items: center;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  padding: 0 var(--space-1);
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--foreground-muted);
-  font-size: var(--type-body);
-  font-weight: 600;
-  text-align: left;
-}
-
-// The shared button reset paints `aria-pressed` toggles with the active fill.
-// These selectors clear it for the text-only folder toggle in both the
-// portalled picker and the embedded multi-line pane.
-.line-selection-group-head .line-selection-group-name:is(:hover, :active, [aria-pressed="true"]),
-.redux-app-root
-  .line-selection-group-head
-  .line-selection-group-name:is(:hover, :active, [aria-pressed="true"]) {
+// The folder name is a batch-selection control in the selector, while the
+// Inspector name selects the folder. Suppress the generic pressed-button fill
+// so both surfaces keep the same quiet tree row.
+.line-selection-folder .line-selection-group-name[aria-pressed="true"] {
   background: transparent;
   color: var(--foreground);
 }
 
-.line-selection-group-head:not([data-state="none"]) .line-selection-group-name,
-.redux-app-root .line-selection-group-head:not([data-state="none"]) .line-selection-group-name {
-  color: var(--foreground);
-}
-
-.line-selection-group-head[data-state="all"] .line-selection-group-name,
-.redux-app-root .line-selection-group-head[data-state="all"] .line-selection-group-name {
+.line-selection-folder.is-selected .line-selection-group-name[aria-pressed="true"] {
   color: var(--accent);
 }
 
-.line-selection-group-name:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.line-selection-group-label {
-  .truncate();
-}
-
-.line-selection-children {
-  display: grid;
-  gap: var(--space-1);
-  margin-left: var(--space-3);
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--edge-divider);
-}
-
-// Rows are selectable pills rather than a continuous table: selection fills the
-// rounded row, and the leading accent rail still groups the folder's lines.
-.line-selection-row {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: var(--line-selection-index-width, 3ch) minmax(0, 1fr);
-  column-gap: var(--space-2);
-  align-items: center;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--foreground);
-  font-size: var(--type-body);
-  text-align: left;
-  cursor: var(--app-cursor-pointer);
-  transition:
-    background-color var(--design-dur-tint) ease,
-    color var(--design-dur-tint) ease;
-}
-
-// Pointer selection already has a selected/current surface; do not add the
-// heavy rounded browser focus ring on top of it. Keyboard navigation keeps a
-// quiet inset edge so the row remains discoverable without competing with the
-// selection state.
-.line-selection-row:focus-visible {
-  outline: 1px solid var(--edge-emphasis);
-  outline-offset: -1px;
-}
-
-:root[data-input-mode="pointer"] .line-selection-row:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.line-selection-row:hover {
-  background: var(--surface-hover);
-}
-
-// The inspector's button reset paints selected rows with the active fill. The
-// portalled picker sits outside `.redux-app-root`, so it carries the same fill explicitly
-// instead of falling back to the lighter folder tint.
-.line-selection-row.is-selected,
-.redux-app-root .line-selection-row.is-selected {
-  background: var(--active-accent-fill);
-}
-
-.line-selection-row.is-selected:hover,
-.redux-app-root .line-selection-row.is-selected:hover {
-  background: var(--line-selection-tint-hover);
-}
-
-// The same reset colours an `aria-pressed` row with the active accent. Keep
-// selected names neutral so only the current line carries accent text.
-.line-selection-row[aria-pressed="true"],
-.redux-app-root .line-selection-row[aria-pressed="true"] {
+// Rows use the shared `.line-row` geometry and ListRow states. These overrides
+// only reconcile the selector's `aria-pressed` button semantics with the
+// Inspector's current selection palette.
+.line-selection-item[aria-pressed="true"] {
   color: var(--foreground);
 }
 
-.line-selection-row.is-current,
-.redux-app-root .line-selection-row.is-current,
-.line-selection-row.is-current[aria-pressed="true"],
-.redux-app-root .line-selection-row.is-current[aria-pressed="true"] {
+.line-selection-item.is-current,
+.line-selection-item.is-current[aria-pressed="true"] {
   color: var(--accent);
 }
 
@@ -388,30 +189,16 @@
 // Already-selected rows stay solid, so dragging a new box through a full
 // selection does not repaint the whole list as dashed. Additions use the
 // theme's green success role; removals keep the danger colour.
-.line-selection-row.is-marquee-preview {
+.line-selection-item.is-marquee-preview {
   outline: 1px dashed color-mix(in srgb, var(--playing-indicator) 72%, transparent);
   outline-offset: -1px;
   background: color-mix(in srgb, var(--playing-indicator) 10%, transparent);
 }
 
-.line-selection-row.is-marquee-remove {
+.line-selection-item.is-marquee-remove {
   outline: 1px dashed color-mix(in srgb, var(--danger) 72%, transparent);
   outline-offset: -1px;
   background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
-
-// The number is its own fixed tab column, so names line up down the list even
-// though the typeface is proportional; tabular digits keep 0-9 the same width.
-.line-selection-index {
-  color: var(--foreground-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.line-selection-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

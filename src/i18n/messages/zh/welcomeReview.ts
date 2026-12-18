@@ -29,6 +29,7 @@ export default {
   "workspace.welcome.rpe.review.wheel.scaleY": "故事板纵向伸缩",
   "workspace.welcome.rpe.review.chartsEmpty": "Resources 下没有找到谱面文件夹。",
   "workspace.welcome.rpe.review.apply": "导入所选内容",
+  "workspace.welcome.rpe.review.selectRequired": "请至少选择一项要导入的内容。",
 
   "workspace.welcome.pe.title": "从 PhiEditer 导入",
   "workspace.welcome.pe.review.title": "确认 PhiEditer 导入",

@@ -47,6 +47,10 @@ import { ColorField } from "../../../../../design/components/input/ColorField.ts
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
+import {
+  reportValidationIssues,
+  type ValidationIssue,
+} from "../../../../../design/patterns/validationFeedback.ts";
 import { tRaw } from "../../../../../i18n/index.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
@@ -861,7 +865,14 @@ export function ParameterForm({
       localErrors.set(key, t("workspace.scripts.parameters.judgeLine.syntaxError"));
     }
   }
-  const canSubmit = validation.ok && localErrors.size === 0;
+  const validationMessages = new Map<string, string>();
+  for (const key of parameterKeys(schema)) {
+    const message = localErrors.get(key) ?? issueText(owner, translations, schemaIssues.get(key));
+    if (message) {
+      validationMessages.set(key, message);
+    }
+  }
+  const submitIncomplete = !validation.ok || localErrors.size > 0;
   const canAllocateLine = Boolean(session?.editable);
 
   const update = (key: string, value: unknown) => {
@@ -953,7 +964,16 @@ export function ParameterForm({
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit || !validation.ok) {
+    const form = event.currentTarget;
+    const issues: ValidationIssue[] = [];
+    for (const [key, message] of validationMessages) {
+      issues.push({
+        control: form.querySelector<HTMLElement>(`#${fieldId(owner, scriptId, key)}`),
+        message,
+      });
+    }
+    const anchor = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (reportValidationIssues(anchor, issues) || !validation.ok || localErrors.size > 0) {
       return;
     }
     const referencedIndices = new Set<number>(
@@ -973,8 +993,7 @@ export function ParameterForm({
         {parameterKeys(schema).map((key) => {
           const parameter = schema.parameters[key];
           const id = fieldId(owner, scriptId, key);
-          const error =
-            localErrors.get(key) ?? issueText(owner, translations, schemaIssues.get(key));
+          const error = validationMessages.get(key);
           const label = textFor(owner, translations, parameter.label, key);
           return (
             <FieldRow
@@ -990,7 +1009,6 @@ export function ParameterForm({
                   ? resolveExtensionText(owner, translations, parameter.description)
                   : undefined
               }
-              error={error}
               footer={
                 parameter.kind === "expression" ? (
                   <ExpressionLegend
@@ -1032,7 +1050,11 @@ export function ParameterForm({
         <Button variant="outlined" type="button" onClick={onCancel}>
           {t("common.action.cancel")}
         </Button>
-        <Button variant="solid" type="submit" disabled={!canSubmit}>
+        <Button
+          variant="solid"
+          type="submit"
+          data-validation-state={submitIncomplete ? "incomplete" : undefined}
+        >
           {t("workspace.scripts.run")}
         </Button>
       </footer>

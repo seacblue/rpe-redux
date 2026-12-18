@@ -19,6 +19,7 @@ import { Input } from "../../../design/components/input/Input.tsx";
 import { ColorField } from "../../../design/components/input/ColorField.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { useEditorHostRuntime } from "../../contracts/editorHostReact.tsx";
 import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./markerDialogs.ts";
 import { defaultMarkerColor } from "./markerDefaults.ts";
@@ -39,13 +40,14 @@ function CreateMarkerDialog({ beat, onClose }: { beat: number; onClose(): void }
   const nameId = useId();
   const colorId = useId();
   const nameField = useRef<HTMLInputElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(() =>
     t("chrome.transport.markerManager.defaultName", {
       index: (runtime ? readTimelineMarkers(runtime.session.chart).length : 0) + 1,
     }),
   );
   const [color, setColor] = useState(defaultMarkerColor);
-  const [error, setError] = useState("");
+  const submitIncomplete = name.trim() === "";
 
   useEffect(() => {
     nameField.current?.focus();
@@ -59,7 +61,12 @@ function CreateMarkerDialog({ beat, onClose }: { beat: number; onClose(): void }
     }
     const trimmed = name.trim();
     if (!trimmed) {
-      setError(t("chrome.transport.markerManager.invalidName"));
+      reportValidationIssues(submitButton.current, [
+        {
+          control: nameField.current,
+          message: t("chrome.transport.markerManager.invalidName"),
+        },
+      ]);
       nameField.current?.focus();
       return;
     }
@@ -96,7 +103,13 @@ function CreateMarkerDialog({ beat, onClose }: { beat: number; onClose(): void }
           <Button type="button" variant="outlined" onClick={onClose}>
             {t("common.action.cancel")}
           </Button>
-          <Button type="button" variant="solid" onClick={submit}>
+          <Button
+            ref={submitButton}
+            type="button"
+            variant="solid"
+            data-validation-state={submitIncomplete ? "incomplete" : undefined}
+            onClick={submit}
+          >
             {t("common.action.confirm")}
           </Button>
         </>
@@ -107,7 +120,6 @@ function CreateMarkerDialog({ beat, onClose }: { beat: number; onClose(): void }
           layout="inline"
           htmlFor={nameId}
           label={t("chrome.transport.markerManager.name")}
-          error={error}
           control={
             <Input
               id={nameId}
@@ -116,7 +128,6 @@ function CreateMarkerDialog({ beat, onClose }: { beat: number; onClose(): void }
               value={name}
               onChange={(event) => {
                 setName(event.currentTarget.value);
-                setError("");
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {

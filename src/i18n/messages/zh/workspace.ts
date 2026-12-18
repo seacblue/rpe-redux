@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- workspace messages share one catalog contract and stay paired with the English catalog. */
 /**
  * Simplified Chinese catalog for the React-rendered workspace, stage, welcome
  * page, and shell dialogs.
@@ -285,6 +286,14 @@ export default {
   "workspace.collaboration.hideSecret": "隐藏",
   "workspace.collaboration.password": "房间密码",
   "workspace.collaboration.invalidServerUrl": "请填写 ws:// 或 wss:// 服务器地址。",
+  "workspace.collaboration.validation.serverRequired": "请填写房间服务器地址。",
+  "workspace.collaboration.validation.serverInvalid": "请填写有效的服务器地址（IP 或域名）。",
+  "workspace.collaboration.validation.portInvalid": "服务器端口必须在 1 到 65535 之间。",
+  "workspace.collaboration.validation.lanPortInvalid": "内网端口必须在 1024 到 65535 之间。",
+  "workspace.collaboration.validation.passwordLength": "房间密码必须包含 8 到 64 个字符。",
+  "workspace.collaboration.validation.joinPasswordLength": "请输入至少 4 个字符的房间密码。",
+  "workspace.collaboration.validation.inviteRequired": "请填写房间邀请链接。",
+  "workspace.collaboration.validation.inviteInvalid": "请填写有效的 rperedux:// 邀请链接。",
   "workspace.collaboration.hostFailed": "无法创建房间：{detail}",
   "workspace.collaboration.tunnelUnavailable":
     "此版本未内置 Cloudflare Tunnel 客户端，已改为在内网托管房间。",

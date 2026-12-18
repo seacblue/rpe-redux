@@ -17,6 +17,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
 } from "react";
 import { FieldRow } from "../field/FieldRow.tsx";
 import { Input } from "../input/Input.tsx";
@@ -46,6 +47,8 @@ interface BezierEditorProps {
   preview?: (points: readonly number[] | null) => void;
   /** Accessible label for the control-point field. */
   label: string;
+  /** Optional surface handle for the control-point text field. */
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 const WIDTH = EASING_CANVAS_WIDTH;
@@ -126,7 +129,7 @@ function colorFill(color: readonly [number, number, number]): string {
 }
 
 /** A labelled Bézier field with one control-point draft and a responsive curve. */
-export function BezierEditor({ points, commit, preview, label }: BezierEditorProps) {
+export function BezierEditor({ points, commit, preview, label, inputRef }: BezierEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const draftPoints = useRef(normalizePoints(points));
   const dragIndex = useRef<number | null>(null);
@@ -441,6 +444,7 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
         label={label}
         control={(id) => (
           <Input
+            ref={inputRef}
             id={id}
             className="bezier-points-input"
             type="text"

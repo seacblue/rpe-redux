@@ -9,6 +9,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Input } from "../../../../design/components/input/Input.tsx";
+import {
+  reportValidationIssues,
+  type ValidationIssue,
+} from "../../../../design/patterns/validationFeedback.ts";
 import type { PhiraWorkbenchAsset } from "../../../../core/media/phiraSkinDraft.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { useObjectUrl } from "./workbenchMedia.tsx";
@@ -64,6 +68,8 @@ export function HoldCutter({
   const tailPreview = useRef<HTMLCanvasElement>(null);
   const bodyPreview = useRef<HTMLCanvasElement>(null);
   const headPreview = useRef<HTMLCanvasElement>(null);
+  const tailInput = useRef<HTMLInputElement | null>(null);
+  const headInput = useRef<HTMLInputElement | null>(null);
 
   const height = size?.[1] ?? 0;
   // A new sheet starts with an even split, but the stored atlas wins when the
@@ -186,6 +192,7 @@ export function HoldCutter({
           <label>
             <span>{t("settings.skin.workbench.cut.tail")}</span>
             <Input
+              ref={tailInput}
               type="number"
               min={1}
               max={Math.max(1, height - (headValue ?? 1) - 1)}
@@ -202,6 +209,7 @@ export function HoldCutter({
           <label>
             <span>{t("settings.skin.workbench.cut.head")}</span>
             <Input
+              ref={headInput}
               type="number"
               min={1}
               max={Math.max(1, height - (tailValue ?? 1) - 1)}
@@ -225,9 +233,6 @@ export function HoldCutter({
               <figcaption>{t("settings.skin.workbench.cut.head")}</figcaption>
             </figure>
           </div>
-          {!valid && (
-            <p className="redux-skin-workbench-error">{t("settings.skin.workbench.cut.invalid")}</p>
-          )}
         </div>
       </div>
       <div className="redux-skin-workbench-cutter-actions">
@@ -236,11 +241,27 @@ export function HoldCutter({
         </Button>
         <Button
           variant="solid"
-          disabled={!valid || tailValue === null || headValue === null}
-          onClick={() => {
-            if (tailValue !== null && headValue !== null) {
-              onApply([tailValue, headValue]);
+          data-validation-state={valid ? undefined : "incomplete"}
+          onClick={(event) => {
+            const issues: ValidationIssue[] = [];
+            if (!valid) {
+              const message = t(
+                height <= 0 || tailValue === null || headValue === null
+                  ? "settings.skin.workbench.cut.missing"
+                  : "settings.skin.workbench.cut.invalid",
+              );
+              issues.push(
+                { control: tailInput.current, message },
+                { control: headInput.current, message },
+              );
             }
+            if (reportValidationIssues(event.currentTarget, issues)) {
+              return;
+            }
+            if (tailValue === null || headValue === null) {
+              return;
+            }
+            onApply([tailValue, headValue]);
           }}
         >
           {t("settings.skin.workbench.cut.apply")}

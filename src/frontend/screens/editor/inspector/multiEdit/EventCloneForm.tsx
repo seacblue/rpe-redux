@@ -6,7 +6,7 @@
  * and exposes an imperative handle because the inspector creates it outside the
  * React tree.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
@@ -16,6 +16,7 @@ import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx"
 import { FieldReset } from "../../../../../design/components/field/FieldReset.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import {
   cloneChannelsFor,
@@ -56,7 +57,7 @@ interface EventCloneFormProps {
   onReady(handle: EventCloneFormHandle): void;
   onChange(value: CloneParameters): void;
   onHistory(index: number): void;
-  onApply(): void;
+  onApply(): string | null;
 }
 
 /** One labelled clone text field. */
@@ -65,12 +66,14 @@ function CloneField({
   value,
   placeholder,
   textAlign = "right",
+  inputRef,
   onChange,
 }: {
   title: string;
   value: string;
   placeholder?: string;
   textAlign?: "left" | "right";
+  inputRef?: RefObject<HTMLInputElement | null>;
   onChange(value: string): void;
 }) {
   return (
@@ -80,6 +83,7 @@ function CloneField({
       label={title}
       control={(id) => (
         <Input
+          ref={inputRef}
           id={id}
           value={value}
           placeholder={placeholder}
@@ -111,6 +115,8 @@ export function EventCloneForm({
   const [resultError, setResultError] = useState(false);
   const [ready, setReady] = useState(false);
   const currentValues = useRef(values);
+  const targetsInput = useRef<HTMLInputElement | null>(null);
+  const incrementInput = useRef<HTMLInputElement | null>(null);
 
   /** Merge one clone draft change, persist it, and clear the history marker. */
   const update = (next: Partial<CloneParameters>) => {
@@ -196,7 +202,7 @@ export function EventCloneForm({
     next.retainSource = values.retainSource;
     update(next);
   };
-  const applyDisabled = resultError || !ready;
+  const applyDisabled = !ready && !resultError;
 
   return (
     <div className="multi-edit-form batch-clone-form">
@@ -204,12 +210,14 @@ export function EventCloneForm({
         <CloneField
           title={t("editorPanels.multiEdit.clone.targets")}
           value={values.targets}
+          inputRef={targetsInput}
           placeholder={t("editorPanels.multiEdit.clone.targetsPlaceholder")}
           onChange={(targets) => update({ targets })}
         />
         <CloneField
           title={t("editorPanels.multiEdit.clone.increment")}
           value={values.increment}
+          inputRef={incrementInput}
           placeholder="0"
           textAlign="right"
           onChange={(increment) => update({ increment })}
@@ -298,8 +306,8 @@ export function EventCloneForm({
           )}
         />
       </FieldRows>
-      {resultMessage !== "" && (
-        <InlineAlert tone="danger" role="status" className="batch-error">
+      {resultMessage !== "" && !resultError && (
+        <InlineAlert tone="success" role="status" className="batch-error">
           {resultMessage}
         </InlineAlert>
       )}
@@ -330,7 +338,40 @@ export function EventCloneForm({
             <Button type="button" variant="ghost" onClick={reset}>
               {t("editorPanels.multiEdit.clone.reset")}
             </Button>
-            <Button type="button" variant="solid" disabled={applyDisabled} onClick={onApply}>
+            <Button
+              type="button"
+              variant="solid"
+              disabled={applyDisabled}
+              data-validation-state={resultError ? "incomplete" : undefined}
+              onClick={(event) => {
+                if (resultError) {
+                  const control =
+                    resultMessage === t("editor.commands.multiEdit.clone.error.targets")
+                      ? targetsInput.current
+                      : resultMessage === t("editor.commands.multiEdit.clone.error.increment")
+                        ? incrementInput.current
+                        : null;
+                  reportValidationIssues(event.currentTarget, [
+                    {
+                      control,
+                      message: resultMessage,
+                    },
+                  ]);
+                  return;
+                }
+                const error = onApply();
+                if (!error) {
+                  return;
+                }
+                const control =
+                  error === t("editor.commands.multiEdit.clone.error.targets")
+                    ? targetsInput.current
+                    : error === t("editor.commands.multiEdit.clone.error.increment")
+                      ? incrementInput.current
+                      : null;
+                reportValidationIssues(event.currentTarget, [{ control, message: error }]);
+              }}
+            >
               {t("editorPanels.multiEdit.clone.apply")}
             </Button>
           </div>

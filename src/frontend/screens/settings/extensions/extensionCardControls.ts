@@ -43,7 +43,8 @@ export function resolveExtensionCardControls(
   const { extension, readOnly, busy, disclaimerAccepted, reviewOpen, review } = input;
   const needsStaleReview = !readOnly && extension.consent === "stale";
   const isFailed = extension.status === "failed";
-  const enableRequiresDisclaimer = !readOnly && !disclaimerAccepted;
+  const enableRequiresDisclaimer =
+    !readOnly && !disclaimerAccepted && extension.status !== "enabled";
   const hasNonFailureBlock = extension.error !== null && !isFailed;
   const blockedWithoutRecovery =
     extension.trustState === "blocked" && !isFailed && !needsStaleReview;
@@ -65,19 +66,18 @@ export function resolveExtensionCardControls(
   if (needsStaleReview) {
     return {
       mode: "review",
-      actionDisabled: busy || enableRequiresDisclaimer || hasNonFailureBlock,
+      actionDisabled: busy || hasNonFailureBlock,
       needsStaleReview,
       isFailed,
       enableRequiresDisclaimer,
       canAcceptReview,
-      acceptReviewDisabled:
-        busy || enableRequiresDisclaimer || hasNonFailureBlock || !canAcceptReview,
+      acceptReviewDisabled: busy || hasNonFailureBlock || !canAcceptReview,
       blockedWithoutRecovery: false,
     };
   }
   return {
     mode: isFailed ? "retry" : "enable",
-    actionDisabled: busy || enableRequiresDisclaimer || blockedWithoutRecovery,
+    actionDisabled: busy || blockedWithoutRecovery,
     needsStaleReview,
     isFailed,
     enableRequiresDisclaimer,

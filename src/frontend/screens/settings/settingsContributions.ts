@@ -29,6 +29,8 @@ export interface SettingsPageContext {
   readonly active: boolean;
   /** The active settings search text, or an empty string outside search. */
   readonly query: string;
+  /** Resolves a schema row's control for validation owned by the page body. */
+  readonly getSettingControl?: (key: string) => HTMLElement | null;
 }
 
 /** A category page that replaces the schema rows as the page body. */

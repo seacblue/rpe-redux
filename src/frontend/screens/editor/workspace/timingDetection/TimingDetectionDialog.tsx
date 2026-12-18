@@ -6,6 +6,7 @@
  * dialog never shows a made-up fallback tempo. A missing pulse gets one short
  * "not found" message and a retry action.
  */
+import type { RefObject } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
@@ -25,6 +26,8 @@ export function TimingDetectionDialog({
   error,
   bpm,
   offset,
+  bpmInputRef,
+  offsetInputRef,
   onBpm,
   onOffset,
   onPickAudio,
@@ -35,6 +38,8 @@ export function TimingDetectionDialog({
   error: string;
   bpm: string;
   offset: string;
+  bpmInputRef?: RefObject<HTMLInputElement | null>;
+  offsetInputRef?: RefObject<HTMLInputElement | null>;
   onBpm(value: string): void;
   onOffset(value: string): void;
   onPickAudio(): void;
@@ -128,6 +133,7 @@ export function TimingDetectionDialog({
           label={t("editorPanels.timingDetection.bpm")}
           control={(id) => (
             <Input
+              ref={bpmInputRef}
               id={id}
               type="number"
               step="any"
@@ -153,6 +159,7 @@ export function TimingDetectionDialog({
           label={t("editorPanels.timingDetection.offset")}
           control={(id) => (
             <Input
+              ref={offsetInputRef}
               id={id}
               type="number"
               step="any"

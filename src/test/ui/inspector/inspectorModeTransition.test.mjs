@@ -214,7 +214,7 @@ test("the fixed list column stretches first, then the detail column takes the wi
 test("the expanded detail face sizes its own content, not the frame", () => {
   assert.match(
     assetStyles,
-    /height: calc\(180px \+ \(min\(48vh, 460px\) - 180px\) \* var\(--inspector-morph-grow\)\);/u,
+    /\.asset-library-view\[data-view="detail"\]\s+\.asset-details\s+> \.asset-image \{[\s\S]*?height: calc\(180px \+ \(min\(48vh, 460px\) - 180px\) \* var\(--inspector-morph-grow\)\);/u,
   );
   assert.match(
     pageStyles,
@@ -314,17 +314,13 @@ test("closing from the task lands on the compact rectangle in one frame", () => 
   );
 });
 
-test("an asset page without assets composes one column", () => {
-  // The details pane only previews a selected asset, so an empty library is a
-  // single column in the compact stack and in the expanded task.
-  assert.match(
-    assetModelSource,
-    /export function assetPageHasDetails\(assetCount: number\): boolean/u,
-  );
-  assert.match(assetViewSource, /const hasDetails = assetPageHasDetails\(assetCount\);/u);
-  assert.match(assetViewSource, /<InspectorPage>\{treeFace\}<\/InspectorPage>/u);
-  assert.match(assetViewSource, /hasDetails \? \(\s*<InspectorPageSplit/u);
-  // The single column reads as a centered document column in the task.
+test("the asset page swaps between one list face and one detail face", () => {
+  // Selecting an asset replaces the list rather than adding a second split
+  // face. The one inspector page still reads as a centered detail column.
+  assert.doesNotMatch(assetModelSource, /assetPageHasDetails/u);
+  assert.match(assetModelSource, /onLeaveDetails\(\): void;/u);
+  assert.match(assetViewSource, /<InspectorPage key=\{selected \? "detail" : "list"\}>/u);
+  assert.doesNotMatch(assetViewSource, /InspectorPageSplit/u);
   assert.match(
     pageStyles,
     /\.inspector\[data-mode-surface="true"\]\s*\.inspector-page\s*> \.inspector-page-scroll\s*> \.inspector-page-content \{[\s\S]*?max-width: var\(--inspector-detail-column-width, 760px\);/u,

@@ -32,6 +32,8 @@ export default {
   "editorPanels.timingDetection.replaceAndApply": "替换全部时点并应用",
   "editorPanels.timingDetection.commit": "应用检测到的时序",
   "editorPanels.timingDetection.invalidValues": "请输入大于零的 BPM 和有效的偏移值。",
+  "editorPanels.timingDetection.bpmInvalid": "请输入大于零的 BPM。",
+  "editorPanels.timingDetection.offsetInvalid": "请输入有效的偏移值。",
   "editorPanels.timingDetection.pendingHint": "自动检测正在等待音频。选择音频后会自动运行。",
   "editorPanels.timingDetection.pendingPick": "选择音频",
 } as const;

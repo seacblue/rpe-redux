@@ -138,6 +138,14 @@
   --icon-color: var(--danger);
 }
 
+// An incomplete form action keeps its quiet disabled-like ink and surface while
+// remaining clickable so its owner can explain what still needs attention.
+.redux-button-solid[data-validation-state="incomplete"]:not(:disabled) .redux-icon,
+.redux-button-outlined[data-validation-state="incomplete"]:not(:disabled) .redux-icon,
+.redux-button-danger[data-validation-state="incomplete"]:not(:disabled) .redux-icon {
+  --icon-color: var(--foreground-muted);
+}
+
 .redux-action.urgent:hover:not(:disabled) .redux-icon,
 .redux-action.urgent:active:not(:disabled) .redux-icon {
   --icon-color: var(--on-danger);
@@ -187,6 +195,12 @@
     background: transparent;
     color: var(--foreground-muted);
   }
+
+  &[data-validation-state="incomplete"]:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--action-foreground-disabled, var(--foreground-muted));
+  }
 }
 
 .redux-button-solid {
@@ -221,6 +235,12 @@
     background: var(--surface-muted);
     color: var(--action-foreground-disabled, var(--foreground-muted));
   }
+
+  &[data-validation-state="incomplete"]:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--action-foreground-disabled, var(--foreground-muted));
+  }
 }
 
 // Destructive actions that must read as destructive *before* the pointer
@@ -250,6 +270,12 @@
     border-color: transparent;
     background: transparent;
     color: var(--foreground-muted);
+  }
+
+  &[data-validation-state="incomplete"]:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--action-foreground-disabled, var(--foreground-muted));
   }
 }
 
@@ -522,6 +548,21 @@
     text-align: center;
     overflow-wrap: anywhere;
   }
+
+  &[data-tone="danger"] {
+    border-width: 2px;
+    border-color: var(--danger);
+    background: var(--on-danger);
+    color: var(--media-surface);
+
+    strong {
+      color: inherit;
+    }
+
+    p {
+      color: color-mix(in oklab, var(--media-surface) 72%, transparent);
+    }
+  }
 }
 
 // The arrow points at the control the tip belongs to. Its offset is computed
@@ -536,6 +577,12 @@
   border: 1px solid var(--tooltip-border);
   transform: rotate(45deg);
   pointer-events: none;
+}
+
+.redux-rich-tooltip[data-tone="danger"]::before {
+  border-width: 2px;
+  border-color: var(--danger);
+  background: var(--on-danger);
 }
 
 .redux-rich-tooltip[data-arrow="none"]::before {
@@ -598,6 +645,15 @@
 .redux-rich-tooltip .redux-kbd-plus {
   color: var(--tooltip-ink);
   opacity: 0.72;
+}
+
+.redux-rich-tooltip[data-tone="danger"] .redux-kbd {
+  background: color-mix(in oklab, var(--on-danger) 88%, var(--media-surface) 12%);
+  color: inherit;
+}
+
+.redux-rich-tooltip[data-tone="danger"] .redux-kbd-plus {
+  color: inherit;
 }
 
 // An annotation can carry a short silent clip. It is decorative: the tooltip

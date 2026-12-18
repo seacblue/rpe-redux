@@ -44,6 +44,9 @@ export default {
 
   "design.select.empty": "Nothing to choose",
 
+  "design.validation.title": "Complete these fields before continuing",
+  "design.validation.more": "{message} (+{count} more)",
+
   // The three easing boxes. The family names are the chart format's own curve
   // vocabulary; they are translated here only so a translation may relabel them.
   "design.easing.id": "Easing id",

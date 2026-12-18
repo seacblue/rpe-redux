@@ -13,8 +13,10 @@ import { EasingField } from "../../../../../design/components/easing/EasingField
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FloatingPanel } from "../../../../../design/components/floatingPanel/FloatingPanel.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
-import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
+import { beatValue, compareBeats } from "../../../../../core/global/chart/timing/beat.ts";
+import { curveNoteValidationIssue } from "../../../../../core/global/chart/editing/curveNotes.ts";
 import { readFloatingHost } from "../../../../overlays/floatingHost.ts";
 import { measuredElementSize } from "../../elementSize.ts";
 import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
@@ -182,6 +184,31 @@ function CurveQuickPanelView({
     width,
     maxHeight,
   };
+  const quickDraft =
+    quick.start && quick.end
+      ? compareBeats(quick.start.startTime, quick.end.startTime) > 0
+        ? {
+            startTime: quick.end.startTime,
+            endTime: quick.start.startTime,
+            startX: quick.end.positionX,
+            endX: quick.start.positionX,
+          }
+        : {
+            startTime: quick.start.startTime,
+            endTime: quick.end.startTime,
+            startX: quick.start.positionX,
+            endX: quick.end.positionX,
+          }
+      : null;
+  const submitIncomplete =
+    !quickDraft ||
+    curveNoteValidationIssue({
+      ...quickDraft,
+      type: quick.type,
+      easingType: quick.easingType,
+      density: quick.density,
+      division: timeline.viewport.division,
+    }) !== null;
 
   return (
     <FloatingPanel
@@ -206,7 +233,13 @@ function CurveQuickPanelView({
             type="button"
             variant="solid"
             size="sm"
-            onClick={() => curveActions.generateCurve()}
+            data-validation-state={submitIncomplete ? "incomplete" : undefined}
+            onClick={(event) => {
+              const message = curveActions.generateCurve();
+              if (message) {
+                reportValidationIssues(event.currentTarget, [{ control: null, message }]);
+              }
+            }}
           >
             {t("editorPanels.curve.quickGenerate")}
           </Button>

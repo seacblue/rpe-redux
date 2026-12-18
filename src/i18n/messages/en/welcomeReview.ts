@@ -31,6 +31,7 @@ export default {
   "workspace.welcome.rpe.review.wheel.scaleY": "Storyboard vertical stretch",
   "workspace.welcome.rpe.review.chartsEmpty": "No chart folders were found below Resources.",
   "workspace.welcome.rpe.review.apply": "Import selected",
+  "workspace.welcome.rpe.review.selectRequired": "Select at least one item to import.",
 
   "workspace.welcome.pe.title": "Import from PhiEditer",
   "workspace.welcome.pe.review.title": "Review PhiEditer import",

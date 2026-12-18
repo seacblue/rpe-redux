@@ -27,10 +27,8 @@ import type { AssetLibraryPanelState } from "./model.ts";
  */
 export function AssetsPanel({
   showTitle = true,
-  variant = "all",
 }: {
   showTitle?: boolean;
-  variant?: "all" | "stacked";
 } = {}) {
   const state = useEditorRuntimeValue(
     (runtime) => runtime.ui.assetLibrary,
@@ -62,9 +60,7 @@ export function AssetsPanel({
           {t("editorPanels.assetLibrary.loadFailed")}
         </InlineAlert>
       )}
-      {state?.status === "ready" && (
-        <AssetLibraryView {...state.snapshot} {...state.actions} variant={variant} />
-      )}
+      {state?.status === "ready" && <AssetLibraryView {...state.snapshot} {...state.actions} />}
     </>
   );
 }

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createEvent, createNote } from "../../../core/global/chart/chart.ts";
 import {
+  curveNoteValidationIssue,
   planCurveNotes,
   curvePlanCacheStats,
   resetCurvePlanCache,
@@ -94,6 +95,55 @@ const planOptions = {
   density: 1,
   easingType: 1,
 };
+
+test("curve-note validation exposes the first shared submission rule", () => {
+  assert.equal(curveNoteValidationIssue(planOptions), null);
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      startTime: fromNumber(-1),
+    }),
+    { kind: "range" },
+  );
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      density: 0,
+    }),
+    { kind: "options" },
+  );
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      division: 101,
+    }),
+    { kind: "options" },
+  );
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      type: 5,
+    }),
+    { kind: "type" },
+  );
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      easingType: 30,
+    }),
+    { kind: "type" },
+  );
+  assert.deepEqual(
+    curveNoteValidationIssue({
+      ...planOptions,
+      startTime: fromNumber(0),
+      endTime: fromNumber(1),
+      density: 1000,
+      division: 100,
+    }),
+    { kind: "tooMany", count: 99999 },
+  );
+});
 
 /** Creates a curve editor that captures the notes it hands to the host. */
 function editorWithNotes(notes, commitNotes) {

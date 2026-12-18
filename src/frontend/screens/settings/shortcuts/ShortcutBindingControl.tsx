@@ -14,6 +14,7 @@ import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { KbdParts, ShortcutBindings } from "../../../../design/components/keyboardHint/Kbd.tsx";
 import { shortcutStroke } from "../../../../design/components/keyboardHint/shortcutChips.ts";
 import { KeyboardCaptureModal } from "../../../../design/components/modal/KeyboardCaptureModal.tsx";
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import { canonicalText, shortcutConflictKey } from "../../../../core/shortcuts/keys.ts";
 import { shortcutRegistry as shortcuts } from "../../../../core/shortcuts/registry.ts";
 import type { Shortcut, ShortcutView } from "../../../../core/shortcuts/types.ts";
@@ -46,11 +47,10 @@ export interface ShortcutCaptureSession {
   readonly bindingIndex: number | null;
   readonly candidatePreview: Shortcut | null;
   readonly pendingShortcut: Shortcut | null;
-  readonly captureError: string;
   readonly recordingTitle: string;
   startRecording(shortcutId: string, index: number | null): void;
   stopRecording(): void;
-  saveShortcut(): void;
+  saveShortcut(anchor?: HTMLElement | null): void;
   removeBinding(): void;
 }
 
@@ -66,7 +66,6 @@ export function useShortcutCaptureSession(
   fallbackLabel?: string,
 ): ShortcutCaptureSession {
   const { t, tRaw } = useTranslation();
-  const [captureError, setCaptureError] = useState("");
   const [recording, setRecording] = useState<string | null>(null);
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [recordingBinding, setRecordingBinding] = useState<Shortcut | null>(null);
@@ -111,7 +110,6 @@ export function useShortcutCaptureSession(
       captureState.current = createShortcutCaptureState();
       recordingOpenRef.current = true;
       setShortcutRecording(true, recordingToken);
-      setCaptureError("");
       setCandidatePreview(null);
       setPendingShortcut(null);
       pendingShortcutRef.current = null;
@@ -126,31 +124,44 @@ export function useShortcutCaptureSession(
   );
 
   /** Write the captured shortcut into its slot, or show why the registry refused it. */
-  const saveShortcut = useCallback(() => {
-    if (!effectiveRecordingOpen || recording === null) {
-      return;
-    }
-    const shortcut = pendingShortcut;
-    if (shortcut === null) {
-      stopRecording();
-      return;
-    }
-    const current = shortcuts.bindingsOf(recording);
-    const original = bindingIndex === null ? undefined : current[bindingIndex];
-    if (original && canonicalText(original) === canonicalText(shortcut)) {
-      stopRecording();
-      return;
-    }
-    const result =
-      bindingIndex === null
-        ? shortcuts.addBinding(recording, shortcut)
-        : shortcuts.replaceBinding(recording, bindingIndex, shortcut);
-    if (result.ok) {
-      stopRecording();
-      return;
-    }
-    setCaptureError(tRaw(result.error ?? "shortcuts.error.invalidShortcut"));
-  }, [bindingIndex, effectiveRecordingOpen, pendingShortcut, recording, stopRecording, tRaw]);
+  const saveShortcut = useCallback(
+    (anchor?: HTMLElement | null) => {
+      if (!effectiveRecordingOpen || recording === null) {
+        return;
+      }
+      const report = (message: string) => {
+        const modal = anchor?.closest<HTMLElement>("dialog, [role='dialog']");
+        const preview =
+          modal?.querySelector<HTMLElement>(".redux-shortcut-recording-preview") ?? anchor ?? null;
+        reportValidationIssues(anchor ?? null, [{ control: preview, message }]);
+      };
+      const shortcut = pendingShortcut;
+      if (shortcut === null) {
+        if (bindingIndex === null) {
+          report(tRaw("shortcuts.error.emptyBinding"));
+          return;
+        }
+        stopRecording();
+        return;
+      }
+      const current = shortcuts.bindingsOf(recording);
+      const original = bindingIndex === null ? undefined : current[bindingIndex];
+      if (original && canonicalText(original) === canonicalText(shortcut)) {
+        stopRecording();
+        return;
+      }
+      const result =
+        bindingIndex === null
+          ? shortcuts.addBinding(recording, shortcut)
+          : shortcuts.replaceBinding(recording, bindingIndex, shortcut);
+      if (result.ok) {
+        stopRecording();
+        return;
+      }
+      report(tRaw(result.error ?? "shortcuts.error.invalidShortcut"));
+    },
+    [bindingIndex, effectiveRecordingOpen, pendingShortcut, recording, stopRecording, tRaw],
+  );
 
   // Capture keyboard, pointer, and wheel input while recording is open.
   useEffect(() => {
@@ -336,7 +347,6 @@ export function useShortcutCaptureSession(
     bindingIndex,
     candidatePreview,
     pendingShortcut,
-    captureError,
     recordingTitle,
     startRecording,
     stopRecording,
@@ -366,8 +376,12 @@ export function ShortcutCaptureDialog({ session }: { readonly session: ShortcutC
           </Button>
           <Button
             variant="solid"
-            disabled={session.pendingShortcut === null && session.bindingIndex === null}
-            onClick={session.saveShortcut}
+            data-validation-state={
+              session.bindingIndex === null && session.pendingShortcut === null
+                ? "incomplete"
+                : undefined
+            }
+            onClick={(event) => session.saveShortcut(event.currentTarget)}
           >
             {t("shortcuts.save")}
           </Button>
@@ -393,9 +407,6 @@ export function ShortcutCaptureDialog({ session }: { readonly session: ShortcutC
           <span aria-hidden="true" />
         )}
       </div>
-      {session.captureError && (
-        <p className="redux-shortcut-recording-message">{session.captureError}</p>
-      )}
     </KeyboardCaptureModal>
   );
 }

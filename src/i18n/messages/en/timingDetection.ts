@@ -36,6 +36,8 @@ export default {
   "editorPanels.timingDetection.replaceAndApply": "Replace all timing and apply",
   "editorPanels.timingDetection.commit": "Apply detected timing",
   "editorPanels.timingDetection.invalidValues": "Enter a positive BPM and a finite offset.",
+  "editorPanels.timingDetection.bpmInvalid": "Enter a BPM greater than zero.",
+  "editorPanels.timingDetection.offsetInvalid": "Enter a finite offset value.",
   "editorPanels.timingDetection.pendingHint":
     "Timing detection is waiting for audio. Choose the track and it will run automatically.",
   "editorPanels.timingDetection.pendingPick": "Choose audio",

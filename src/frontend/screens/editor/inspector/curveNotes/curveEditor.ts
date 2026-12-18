@@ -45,7 +45,6 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
   let end: CurveAnchor | null | undefined;
   let anchorMode: "start" | "end" | null = null;
   let open = false;
-  let lastGhostError: string | null = null;
   let previewEnabled = true;
   let values: CurveFieldValues = { ...DEFAULT_CURVE_FIELD_VALUES };
   let quickActive = false;
@@ -88,6 +87,7 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
         : null,
       type: quickType,
       easingType: values.easingType,
+      density: values.density,
     };
     const key = [
       snapshot.visible ? 1 : 0,
@@ -96,6 +96,7 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
       quickAnchorKey(snapshot.end),
       snapshot.type,
       snapshot.easingType,
+      snapshot.density,
     ].join("|");
     if (key === lastQuickKey) {
       return;
@@ -131,10 +132,6 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
           easing: t("editor.app.curve.easing"),
         },
         values: fieldValues,
-        // A beat box commits only a complete triple and the owner refuses the
-        // two impossible orders, so the form has no half-typed anchor left to
-        // report; a failed generation reports through `reportError` instead.
-        error: null,
         preview: previewEnabled,
         onInput: updateFields,
         onPreviewChange: setPreview,
@@ -323,11 +320,15 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
     });
   }
 
-  /** Generates the curve notes and commits them through the host. */
-  function generate(): void {
+  /**
+   * Generates the curve notes and commits them through the host.
+   *
+   * Returns a user-facing validation reason when the draft cannot be applied,
+   * or null after a successful commit.
+   */
+  function generate(): string | null {
     if (quickActive && !end) {
-      deps.notify(t("editor.app.curve.needEnd"), "warning");
-      return;
+      return t("editor.app.curve.needEnd");
     }
     // Quick picks may be made in either click order. Generation always runs
     // forward in time, so a start after the end swaps both anchors first.
@@ -354,8 +355,9 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
       deps.commit(plan.notes);
       closePanel();
       deps.notify(t("editor.app.curve.generated", { count: plan.notes.length }), "success");
+      return null;
     } catch (error) {
-      deps.reportError(error);
+      return errorMessage(error);
     }
   }
 
@@ -415,32 +417,22 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
     publishQuick();
   }
 
-  /** Returns the preview notes, reporting each new ghost error once. */
+  /** Returns best-effort preview notes; submit validation owns error feedback. */
   function ghost(): TimelineNote[] {
     if (!previewEnabled) {
       return [];
     }
-    let failed = false;
-    const result = ghostCache.get({
+    return ghostCache.get({
       active: open,
       start,
       end,
       values: quickActive ? { ...values, type: quickType } : values,
       division: deps.getDivision(),
       notes: deps.getNotes(),
-      onError: (error) => {
-        failed = true;
-        const message = errorMessage(error);
-        if (message !== lastGhostError) {
-          lastGhostError = message;
-          deps.reportError(error);
-        }
-      },
+      // Invalid live drafts keep their anchors visible without emitting a
+      // global alert. The Generate action reports the validation reason.
+      onError: () => {},
     });
-    if (!failed) {
-      lastGhostError = null;
-    }
-    return result;
   }
 
   return {

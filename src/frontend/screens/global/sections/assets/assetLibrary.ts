@@ -213,7 +213,6 @@ export class AssetLibraryPanel {
         if (!folders.has(folder)) {
           folders.add(folder);
         }
-        let firstStored: string | null = null;
         for (const file of accepted) {
           let path = file.path;
           if (next.has(path)) {
@@ -228,11 +227,10 @@ export class AssetLibraryPanel {
           }
           next.set(path, file.bytes);
           collectAssetFolders(path, folders);
-          firstStored ??= path;
         }
-        if (firstStored) {
-          this.selected = firstStored;
-        }
+        // Importing keeps the library list in view; opening one asset is an
+        // explicit navigation into its detail page.
+        this.selected = null;
         this.selectedFolder = folder;
       },
       t("editorPanels.assetLibrary.addedImages", { count: accepted.length }),
@@ -324,19 +322,32 @@ export class AssetLibraryPanel {
       title: t("editorPanels.assetLibrary.newFolder.title"),
       label: t("editorPanels.assetLibrary.newFolder.label"),
       placeholder: t("editorPanels.assetLibrary.newFolder.placeholder"),
+      incomplete: (raw) => this.folderNameState(raw).problem !== null,
       submit: (name) => this.submitFolder(name),
     });
   }
 
-  /** Validates and creates a folder; dialogs display validation or write failures locally. */
-  private async submitFolder(raw: string): Promise<void> {
+  /** Normalize a folder draft and classify the validation rule it currently fails. */
+  private folderNameState(raw: string): {
+    name: string;
+    problem: "invalid" | "exists" | null;
+  } {
     const entered = imageName(raw).replace(/^\/+|\/+$/g, "");
     if (!isChartRelativePath(entered)) {
-      throw new Error(t("editorPanels.assetLibrary.newFolder.invalid"));
+      return { name: entered, problem: "invalid" };
     }
     const name =
       this.selectedFolder && !entered.includes("/") ? `${this.selectedFolder}/${entered}` : entered;
-    if (this.currentFolders().has(name)) {
+    return { name, problem: this.currentFolders().has(name) ? "exists" : null };
+  }
+
+  /** Validates and creates a folder; dialogs display validation or write failures locally. */
+  private async submitFolder(raw: string): Promise<void> {
+    const { name, problem } = this.folderNameState(raw);
+    if (problem === "invalid") {
+      throw new Error(t("editorPanels.assetLibrary.newFolder.invalid"));
+    }
+    if (problem === "exists") {
       throw new Error(t("editorPanels.assetLibrary.newFolder.exists"));
     }
     await this.mutate((next, folders) => {
@@ -429,21 +440,38 @@ export class AssetLibraryPanel {
       title: t("editorPanels.assetLibrary.rename.title"),
       label: t("editorPanels.assetLibrary.rename.label"),
       value: name,
+      incomplete: (next) => this.renameNameState(name, next).problem !== null,
       submit: (next) => this.submitRename(name, next),
     });
   }
 
+  /** Normalize a rename draft and classify the validation rule it currently fails. */
+  private renameNameState(
+    originalName: string,
+    raw: string,
+  ): { name: string; problem: "invalid" | "exists" | null } {
+    const name = imageName(raw).replace(/^\/+|\/+$/g, "");
+    const kind = assetKind(originalName);
+    if (!isChartRelativePath(name) || assetKind(name) !== kind) {
+      return { name, problem: "invalid" };
+    }
+    if (name !== originalName && this.getContext().assets.has(name)) {
+      return { name, problem: "exists" };
+    }
+    return { name, problem: null };
+  }
+
   /** Validates a rename and commits it to the asset map, rejecting invalid or duplicate names. */
   private async submitRename(name: string, raw: string): Promise<void> {
-    const nextName = imageName(raw).replace(/^\/+|\/+$/g, "");
-    const kind = assetKind(name);
-    if (!isChartRelativePath(nextName) || assetKind(nextName) !== kind) {
+    const { name: nextName, problem } = this.renameNameState(name, raw);
+    if (problem === "invalid") {
       throw new Error(t("editorPanels.assetLibrary.rename.invalid"));
     }
+    if (problem === "exists") {
+      throw new Error(t("editorPanels.assetLibrary.rename.exists"));
+    }
+    const kind = assetKind(name);
     await this.mutate((next, folders) => {
-      if (nextName !== name && next.has(nextName)) {
-        throw new Error(t("editorPanels.assetLibrary.rename.exists"));
-      }
       const bytes = next.get(name);
       next.delete(name);
       // The map should contain this entry; never write an undefined byte array.
@@ -713,6 +741,10 @@ export class AssetLibraryPanel {
       },
       onSelect: (name) => {
         this.selected = name;
+        void this.render();
+      },
+      onLeaveDetails: () => {
+        this.selected = null;
         void this.render();
       },
       onRename: (name) => {

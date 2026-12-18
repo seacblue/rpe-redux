@@ -381,11 +381,6 @@ function BeatInspector({
           );
         })}
       </div>
-      {errorMessage && (
-        <p className="redux-script-expression-error" role="alert">
-          {errorMessage}
-        </p>
-      )}
     </div>
   );
 }
@@ -498,6 +493,7 @@ function BeatOffsetInspector({
             className="redux-script-expression-inspector-input"
             value={denMode}
             disabled={readOnly}
+            aria-invalid={denMode === "number" && denParsed === null}
             aria-label={t("workspace.scripts.studio.expression.path.denominator" as never)}
             onChange={(event) => {
               const nextMode = event.currentTarget.value as "number" | "division" | "lineCount";
@@ -543,11 +539,6 @@ function BeatOffsetInspector({
               }}
             />
           )}
-          {errorMessage && (
-            <p className="redux-script-expression-error" role="alert">
-              {errorMessage}
-            </p>
-          )}
         </div>
       </PropertyRow>
     </>
@@ -586,7 +577,6 @@ export function ExpressionInspector({
   variableTypes = new Map(),
   parameterNames = [],
   targetCandidates = [],
-  diagnostics = [],
   readOnly,
   validObjectIds,
   onChange,
@@ -981,11 +971,6 @@ export function ExpressionInspector({
               }
             }}
           />
-          {numberDraftInvalid && (
-            <p className="redux-script-expression-error" role="alert">
-              {invalidNumberMessage}
-            </p>
-          )}
         </div>
       </PropertyRow>
     );
@@ -1045,10 +1030,10 @@ export function ExpressionInspector({
       <PropertyRow label={t("workspace.scripts.studio.expression.parameter" as never)}>
         {parameterNames.length > 0 ? (
           <Select
-            className={`redux-script-expression-inspector-input${!knownParam && paramName ? " is-scope-invalid" : ""}`}
-            data-select-tone={!knownParam && paramName ? "danger" : undefined}
+            className="redux-script-expression-inspector-input"
             value={paramName}
             disabled={readOnly}
+            aria-invalid={!knownParam && Boolean(paramName)}
             aria-label={t("workspace.scripts.studio.expression.parameter" as never)}
             onChange={(event) => onChange({ parameter: event.currentTarget.value })}
           >
@@ -1068,6 +1053,7 @@ export function ExpressionInspector({
             className="redux-script-expression-inspector-input"
             value={paramName}
             disabled={readOnly}
+            aria-invalid={!knownParam && Boolean(paramName)}
             aria-label={t("workspace.scripts.studio.expression.parameter" as never)}
             onChange={(event) => onChange({ parameter: event.currentTarget.value })}
           />
@@ -1088,10 +1074,10 @@ export function ExpressionInspector({
       <PropertyRow label={t("workspace.scripts.studio.expression.binding" as never)}>
         <div className="redux-script-expression-inspector-fields">
           <Select
-            className={`redux-script-expression-inspector-input${bindingInvalid ? " is-scope-invalid" : ""}`}
-            data-select-tone={bindingInvalid ? "danger" : undefined}
+            className="redux-script-expression-inspector-input"
             value={selectValue}
             disabled={readOnly}
+            aria-invalid={bindingInvalid}
             aria-label={t("workspace.scripts.studio.expression.binding" as never)}
             onChange={(event) => {
               const next = bindings.find(
@@ -1117,12 +1103,6 @@ export function ExpressionInspector({
               </option>
             ))}
           </Select>
-          {bindingInvalid && (
-            <small className="redux-script-expression-error" role="alert">
-              {t("workspace.scripts.studio.expression.bindingUnavailable" as never)}{" "}
-              {t("workspace.scripts.studio.expression.scopeMissingAdvice" as never)}
-            </small>
-          )}
         </div>
       </PropertyRow>
     );
@@ -1142,10 +1122,10 @@ export function ExpressionInspector({
       <PropertyRow label={t("workspace.scripts.studio.expression.variable" as never)}>
         <div className="redux-script-expression-inspector-fields">
           <Select
-            className={`redux-script-expression-inspector-input${!isResolved ? " is-scope-invalid" : ""}`}
-            data-select-tone={!isResolved ? "danger" : undefined}
+            className="redux-script-expression-inspector-input"
             value={name}
             disabled={readOnly}
+            aria-invalid={!isResolved}
             aria-label={t("workspace.scripts.studio.expression.variable" as never)}
             onChange={(event) => {
               const nextName = event.currentTarget.value;
@@ -1172,11 +1152,6 @@ export function ExpressionInspector({
               </option>
             ))}
           </Select>
-          {!isResolved && (
-            <small className="redux-script-expression-error" role="alert">
-              {t("workspace.scripts.studio.expression.scopeMissingAdvice" as never)}
-            </small>
-          )}
         </div>
       </PropertyRow>
     );
@@ -1192,10 +1167,10 @@ export function ExpressionInspector({
     propertyRows = (
       <PropertyRow label={t("workspace.scripts.studio.expression.inlineVariables" as never)}>
         <Select
-          className={`redux-script-expression-inspector-input${inlineInvalid ? " is-scope-invalid" : ""}`}
-          data-select-tone={inlineInvalid ? "danger" : undefined}
+          className="redux-script-expression-inspector-input"
           value={currentKey}
           disabled={readOnly}
+          aria-invalid={inlineInvalid}
           aria-label={t("workspace.scripts.studio.expression.inlineVariables" as never)}
           onChange={(event) => {
             const next = registeredInlineVariables.find(
@@ -1315,7 +1290,7 @@ export function ExpressionInspector({
       <>
         <PropertyRow label={t("workspace.scripts.studio.expression.objectId" as never)}>
           <Input
-            className={`redux-script-expression-inspector-input${idInvalid ? " is-scope-invalid" : ""}`}
+            className="redux-script-expression-inspector-input"
             value={rawId}
             disabled={readOnly}
             aria-invalid={idInvalid}
@@ -1499,10 +1474,10 @@ export function ExpressionInspector({
             <code translate="no">{currentName}</code>
           ) : (
             <Select
-              className={`redux-script-expression-inspector-input${isInvalidTarget || !currentInOptions ? " is-scope-invalid" : ""}`}
-              data-select-tone={isInvalidTarget || !currentInOptions ? "danger" : undefined}
+              className="redux-script-expression-inspector-input"
               value={currentName}
               disabled={readOnly}
+              aria-invalid={isInvalidTarget || !currentInOptions}
               aria-label={t("workspace.scripts.studio.expression.field" as never)}
               onChange={(event) => {
                 const nextName = event.currentTarget.value;
@@ -1750,10 +1725,10 @@ export function ExpressionInspector({
         </PropertyRow>
         <PropertyRow label={t("workspace.scripts.studio.expression.method" as never)}>
           <Select
-            className={`redux-script-expression-inspector-input${missingExtension ? " is-scope-invalid" : ""}`}
-            data-select-tone={missingExtension ? "danger" : undefined}
+            className="redux-script-expression-inspector-input"
             value={currentSelectValue}
             disabled={readOnly}
+            aria-invalid={missingExtension}
             aria-label={t("workspace.scripts.studio.expression.methods" as never)}
             onChange={(event) => handleMethodSelect(event.currentTarget.value)}
           >
@@ -2078,7 +2053,7 @@ export function ExpressionInspector({
     );
   } else {
     propertyRows = (
-      <span className="redux-script-expression-inspector-hint is-scope-invalid">
+      <span className="redux-script-expression-inspector-hint">
         {t("workspace.scripts.studio.expression.invalidValue" as never)}
       </span>
     );
@@ -2160,15 +2135,6 @@ export function ExpressionInspector({
           <small className="redux-script-expression-recompose-hint">
             {t("workspace.scripts.studio.expression.recomposeHint" as never)}
           </small>
-        )}
-        {diagnostics.length > 0 && (
-          <div className="redux-script-expression-diagnostics" role="alert">
-            {diagnostics.map((item, index) => (
-              <p key={`${item.code}:${index}`} className="redux-script-expression-error">
-                {item.message}
-              </p>
-            ))}
-          </div>
         )}
       </div>
     </div>

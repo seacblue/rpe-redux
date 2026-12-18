@@ -101,6 +101,8 @@ export default {
   "settings.mcp.promptEdit": "Customize prompt",
   "settings.mcp.promptTitle": "AI prompt",
   "settings.mcp.promptCopyDraft": "Copy draft",
+  "settings.mcp.promptRequired": "Enter a prompt before copying the draft.",
+  "settings.mcp.promptSaveRequired": "Enter a prompt before saving.",
   "settings.mcp.promptReset": "Restore default",
   "settings.mcp.promptSaved": "Custom AI prompt saved",
   "settings.mcp.promptResetSuccess": "Restored the default AI prompt",
@@ -220,6 +222,8 @@ export default {
   "settings.extensions.disclaimer.label": "I understand that Extensions run in an isolated sandbox",
   "settings.extensions.disclaimer.description":
     "Extensions run sandboxed without host DOM, IPC, or network access. Enable only packages you trust.",
+  "settings.extensions.disclaimer.required":
+    "Confirm the sandbox notice above before enabling an Extension.",
   "settings.extensions.risk":
     "Extensions run in an isolated sandbox and can only reach the capability-gated bridge exposed to them.",
   "settings.extensions.empty": "No Extensions are loaded.",
@@ -265,6 +269,7 @@ export default {
   "settings.extensions.install.localArchive": "Choose ZIP",
   "settings.extensions.install.localArchiveTitle": "Choose an Extension ZIP",
   "settings.extensions.install.source": "GitHub link",
+  "settings.extensions.install.sourceRequired": "Enter a GitHub link or package source.",
   "settings.extensions.install.inspect": "Inspect package",
   "settings.extensions.install.inspecting": "Inspecting…",
   "settings.extensions.install.reviewTitle": "Install {name}?",
@@ -272,6 +277,8 @@ export default {
     "This is the exact package the host will write and enable. Check the author, description, source, engine range, capabilities, and files before you continue.",
   "settings.extensions.install.back": "Back",
   "settings.extensions.install.confirm": "Install and enable",
+  "settings.extensions.install.consentRequired":
+    "Confirm every requested permission before installing this Extension.",
   "settings.extensions.install.installing": "Installing…",
   "settings.extensions.install.successTitle": "Extension installed",
   "settings.extensions.install.success": "{id} is installed and enabled.",

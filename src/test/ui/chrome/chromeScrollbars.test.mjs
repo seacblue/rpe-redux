@@ -99,6 +99,26 @@ test("rail overflow adds smooth top and bottom chevrons with edge fades", () => 
   assert.match(sidebarStyles, /mask-image: linear-gradient/u);
 });
 
+test("rail scroll chevrons match the toolbar edge fade and hover feedback", () => {
+  assert.match(
+    sidebarStyles,
+    /--sidebar-scroll-edge: color-mix\(in srgb, var\(--foreground\) 50%, transparent\);/u,
+  );
+  assert.match(sidebarStyles, /--sidebar-scroll-ink: var\(--foreground\);/u);
+  assert.match(
+    sidebarStyles,
+    /\.redux-sidebar-scroll-affordance\.is-start::before \{[^}]*linear-gradient\([\s\S]*?var\(--sidebar-scroll-edge\) 0%,\s*transparent 100%/u,
+  );
+  assert.match(
+    sidebarStyles,
+    /\.redux-sidebar-scroll-affordance\.is-end::before \{[^}]*linear-gradient\([\s\S]*?var\(--sidebar-scroll-edge\) 0%,\s*transparent 100%/u,
+  );
+  assert.match(
+    sidebarStyles,
+    /\.redux-sidebar-scroll-affordance:hover:not\(:disabled\) \{\s*color: var\(--sidebar-scroll-ink\);/u,
+  );
+});
+
 test("the progress card fits the toolbar at every scale", () => {
   // A floor on any track or on the scrub wrap clips the card once the toolbar is
   // scaled down; every track follows the frame's inner height instead.

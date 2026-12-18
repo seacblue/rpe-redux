@@ -5,12 +5,13 @@
  * rename, retime, recolour, or delete it. Every change goes through the
  * session's normal chart commit so undo and collaboration see one edit.
  */
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { ColorField } from "../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { ListRow } from "../../../design/components/list/ListRow.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { BeatField } from "../../screens/editor/inspector/beat/BeatField.tsx";
 import { beatValue, fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import {
@@ -28,13 +29,10 @@ import { useEditorHostRuntime, useEditorHostValue } from "../../contracts/editor
 import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./markerDialogs.ts";
 import { defaultMarkerColor } from "./markerDefaults.ts";
 
-type MarkerRowError = "invalidName" | null;
-
 /** One row's local drafts, tied to the marker values they were read from. */
 interface MarkerDraft {
   source: string;
   name: string;
-  error: MarkerRowError;
 }
 
 /** Marker values and callbacks one row edits. */
@@ -54,17 +52,16 @@ function MarkerRow({ marker, selected, fallbackColor, onSelect, onEdit }: Marker
   const nameId = `${fieldId}-name`;
   const beatId = `${fieldId}-beat`;
   const source = marker.name;
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<MarkerDraft>(() => ({
     source,
     name: marker.name,
-    error: null,
   }));
   // An external edit, undo, or reorder replaces the marker under this row. The
   // current draft is derived from the new values before state catches up, so the
   // input never paints one render of the previous marker. Beat drafts belong to
   // BeatField, which follows its committed value on its own.
-  const current: MarkerDraft =
-    draft.source === source ? draft : { source, name: marker.name, error: null };
+  const current: MarkerDraft = draft.source === source ? draft : { source, name: marker.name };
   if (draft.source !== source) {
     setDraft(current);
   }
@@ -73,22 +70,25 @@ function MarkerRow({ marker, selected, fallbackColor, onSelect, onEdit }: Marker
   const commitName = () => {
     const trimmed = current.name.trim();
     if (!trimmed) {
-      setDraft({ ...current, name: marker.name, error: "invalidName" });
+      setDraft({ ...current, name: marker.name });
+      reportValidationIssues(nameInputRef.current, [
+        {
+          control: nameInputRef.current,
+          message: t("chrome.transport.markerManager.invalidName"),
+        },
+      ]);
       return;
     }
     if (trimmed === marker.name) {
-      setDraft({ ...current, error: null });
+      setDraft(current);
       return;
     }
     if (!onEdit({ name: trimmed })) {
-      setDraft({ ...current, name: marker.name, error: null });
+      setDraft({ ...current, name: marker.name });
     } else {
-      setDraft({ ...current, error: null });
+      setDraft(current);
     }
   };
-
-  const errorText =
-    current.error === "invalidName" ? t("chrome.transport.markerManager.invalidName") : "";
 
   return (
     <ListRow
@@ -101,6 +101,7 @@ function MarkerRow({ marker, selected, fallbackColor, onSelect, onEdit }: Marker
         {t("chrome.transport.markerManager.name")}
       </label>
       <Input
+        ref={nameInputRef}
         id={nameId}
         type="text"
         textAlign="left"
@@ -116,7 +117,7 @@ function MarkerRow({ marker, selected, fallbackColor, onSelect, onEdit }: Marker
             event.currentTarget.blur();
           } else if (event.key === "Escape") {
             event.currentTarget.value = marker.name;
-            setDraft({ ...current, name: marker.name, error: null });
+            setDraft({ ...current, name: marker.name });
           }
         }}
       />
@@ -139,11 +140,6 @@ function MarkerRow({ marker, selected, fallbackColor, onSelect, onEdit }: Marker
         onCommit={(beat) => onEdit({ beat: beatValue(beat) })}
         accepts={(beat) => beatValue(beat) >= 0}
       />
-      {errorText && (
-        <span className="marker-manager-row-error" role="alert">
-          {errorText}
-        </span>
-      )}
     </ListRow>
   );
 }

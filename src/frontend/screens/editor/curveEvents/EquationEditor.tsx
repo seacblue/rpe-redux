@@ -30,6 +30,8 @@ export interface EquationEditorProps {
   actionLabel?: string;
   /** Supplies a different display vocabulary for another formula editor. */
   tokenize?(value: string): readonly EquationToken[];
+  /** Marks the field for submit-time validation without painting a persistent error. */
+  invalid?: boolean;
 }
 
 /** One equation field with live token coloring. */
@@ -48,6 +50,7 @@ export function EquationEditor({
   onOpenEditor,
   actionLabel,
   tokenize = tokenizeEquation,
+  invalid = false,
 }: EquationEditorProps) {
   const highlight = useRef<HTMLPreElement>(null);
   const tokens = useMemo(() => tokenize(value), [value, tokenize]);
@@ -102,6 +105,7 @@ export function EquationEditor({
         id={inputId}
         className={`curve-equation-input ${className}`}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         value={value}
         placeholder={placeholder}
         disabled={disabled}

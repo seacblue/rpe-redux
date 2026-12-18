@@ -310,26 +310,20 @@ export function ScriptEquationEditorPopup({
           className="redux-script-editor-card-content"
           onWheel={(event) => event.stopPropagation()}
         >
-          <div className={error ? "redux-script-equation-invalid-wrap" : undefined}>
-            <EquationEditor
-              inputId={inputId}
-              multiline
-              disabled={readOnly}
-              placeholder={t("workspace.scripts.studio.expression.formulaPlaceholder" as never)}
-              ariaLabel={t("workspace.scripts.studio.expression.textInput" as never)}
-              value={value}
-              onChange={onChange}
-              inputRef={(node) => {
-                field.current = node;
-              }}
-              tokenize={tokenizeScriptFormula}
-            />
-          </div>
-          {error && (
-            <p className="redux-script-expression-error" role="alert">
-              {error}
-            </p>
-          )}
+          <EquationEditor
+            inputId={inputId}
+            multiline
+            disabled={readOnly}
+            invalid={Boolean(error)}
+            placeholder={t("workspace.scripts.studio.expression.formulaPlaceholder" as never)}
+            ariaLabel={t("workspace.scripts.studio.expression.textInput" as never)}
+            value={value}
+            onChange={onChange}
+            inputRef={(node) => {
+              field.current = node;
+            }}
+            tokenize={tokenizeScriptFormula}
+          />
           <section className="redux-script-equation-palette" aria-label="Formula palette">
             <div className="redux-script-equation-palette-head">
               {t("workspace.scripts.studio.expression.methods" as never)}

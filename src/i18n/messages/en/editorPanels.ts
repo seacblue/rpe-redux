@@ -503,6 +503,7 @@ export default {
   "editorPanels.linePanel.textureEmpty": "No textures are available in this project yet.",
   "editorPanels.assetLibrary.title": "Asset library",
   "editorPanels.assetLibrary.details": "Asset details",
+  "editorPanels.assetLibrary.backToList": "Back to assets",
   "editorPanels.assetLibrary.count": "{count} assets",
   "editorPanels.assetLibrary.loading": "Loading the asset library…",
   "editorPanels.assetLibrary.loadFailed": "Loading the asset library failed",
@@ -580,6 +581,7 @@ export default {
   "editorPanels.multiEdit.applicationMode.global": "Apply globally in time order",
   "editorPanels.multiEdit.eventType": "Event type",
   "editorPanels.multiEdit.eventType.none": "No event type selected",
+  "editorPanels.multiEdit.eventTypeRequired": "Choose at least one event type.",
   "editorPanels.multiEdit.field": "Value field",
   "editorPanels.multiEdit.operation": "Operation",
   "editorPanels.multiEdit.previewToggle": "Show the result ghost",
@@ -657,6 +659,8 @@ export default {
   "editorPanels.trajectory.draftPreview":
     "Previewing the preset draft only; the parameters above change once you fill it in.",
   "editorPanels.trajectory.fillParameters": "Fill in the trajectory parameters",
+  "editorPanels.trajectory.invalidParameters":
+    "Fix the highlighted trajectory parameters before applying this preset.",
   "editorPanels.trajectory.filled":
     "The trajectory parameters above were filled in; generate, or keep adjusting.",
   "editorPanels.trajectory.customEditor": "Custom preset editor",
@@ -833,6 +837,8 @@ export default {
   "editorPanels.sampling.easing": "Easing",
   "editorPanels.sampling.confirm": "Confirm",
   "editorPanels.sampling.cancel": "Cancel",
+  "editorPanels.sampling.endpointsRequired":
+    "Choose both the start and end points before confirming the sample.",
   "editorPanels.sampling.eventMissing": "The sampled event no longer exists.",
   "editorPanels.sampling.readOnly": "This chart is read-only.",
   "editorPanels.mcpProposal.title": "AI proposal",

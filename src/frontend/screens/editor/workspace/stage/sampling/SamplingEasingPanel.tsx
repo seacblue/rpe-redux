@@ -19,6 +19,7 @@ import {
 import { Button } from "../../../../../../design/components/button/Button.tsx";
 import { EasingField } from "../../../../../../design/components/easing/EasingField.tsx";
 import { useTranslation } from "../../../../../../i18n/react.ts";
+import { reportValidationIssues } from "../../../../../../design/patterns/validationFeedback.ts";
 import {
   setSamplingCurve,
   type FinishSamplingResult,
@@ -91,6 +92,7 @@ export function SamplingEasingPanel({
 }: SamplingEasingPanelProps) {
   const { t } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const [size, setSize] = useState({ width: PANEL_WIDTH, height: 360 });
   const [manualPosition, setManualPosition] = useState<{
     left: number;
@@ -101,10 +103,8 @@ export function SamplingEasingPanel({
     offsetX: number;
     offsetY: number;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const draft = session.draft;
   const easingType = draft.curve.easingType ?? session.easingType;
-  const canCommit = Boolean(draft.start && draft.end) && !session.dragging;
   const maxWidth = Math.max(240, viewport.width - PANEL_MARGIN * 2);
   const width = Math.min(PANEL_WIDTH, maxWidth);
   const maxHeight = Math.max(
@@ -204,29 +204,39 @@ export function SamplingEasingPanel({
     }
   };
 
-  /** Apply one draft curve change and clear the stale commit error. */
+  /** Apply one draft curve change. */
   const changeCurve = (patch: SamplingCurveDraft) => {
-    setError(null);
     setSamplingCurve(patch);
   };
 
   /** Commit the locked draft; a rejected edit stays open with its reason. */
-  const commit = () => {
+  const commit = (anchor: HTMLElement | null = confirmButton.current) => {
+    if (!draft.start || !draft.end) {
+      reportValidationIssues(anchor, [
+        {
+          control: anchor,
+          message: t("editorPanels.sampling.endpointsRequired"),
+        },
+      ]);
+      return;
+    }
     const result = onCommit();
     if (!result.ok) {
-      setError(
-        result.error
-          ? result.error instanceof Error
-            ? result.error.message
-            : String(result.error)
-          : t("editorPanels.sampling.eventMissing"),
-      );
+      reportValidationIssues(anchor, [
+        {
+          control: anchor,
+          message: result.error
+            ? result.error instanceof Error
+              ? result.error.message
+              : String(result.error)
+            : t("editorPanels.sampling.eventMissing"),
+        },
+      ]);
     }
   };
 
   /** Discard the two anchors and return to the idle sampler. */
   const discard = () => {
-    setError(null);
     onDiscard();
   };
 
@@ -262,17 +272,19 @@ export function SamplingEasingPanel({
           value={easingType}
           onChange={(value) => changeCurve({ easingType: value })}
         />
-        {error && (
-          <p className="sampling-float-error" role="alert">
-            {error}
-          </p>
-        )}
       </div>
       <div className="sampling-float-footer">
         <Button type="button" variant="outlined" onClick={discard}>
           {t("editorPanels.sampling.cancel")}
         </Button>
-        <Button type="button" variant="solid" disabled={!canCommit} onClick={commit}>
+        <Button
+          ref={confirmButton}
+          type="button"
+          variant="solid"
+          disabled={session.dragging}
+          data-validation-state={!draft.start || !draft.end ? "incomplete" : undefined}
+          onClick={(event) => commit(event.currentTarget)}
+        >
           {t("editorPanels.sampling.confirm")}
         </Button>
       </div>

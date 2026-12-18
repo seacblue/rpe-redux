@@ -5,7 +5,7 @@
  * set of values. Keeping the dispatch here means a new control kind is added in
  * one place instead of once per form.
  */
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { ColorField } from "../input/ColorField.tsx";
 import { Input } from "../input/Input.tsx";
 import { Textarea } from "../input/Textarea.tsx";
@@ -46,6 +46,8 @@ export interface SchemaControlProps {
   ariaLabel?: string;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** Optional surface handle for the native input value. */
+  controlRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -77,6 +79,7 @@ export function SchemaControl({
   ariaLabel,
   autoFocus,
   disabled,
+  controlRef,
 }: SchemaControlProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const described = describedBy ? { "aria-describedby": describedBy } : {};
@@ -109,6 +112,7 @@ export function SchemaControl({
     case "toggle":
       control = (
         <Input
+          ref={controlRef}
           id={id}
           type="checkbox"
           checked={checked}
@@ -122,6 +126,7 @@ export function SchemaControl({
     case "range":
       control = (
         <SliderField
+          inputRef={controlRef}
           id={id}
           min={min}
           max={max}
@@ -139,6 +144,7 @@ export function SchemaControl({
       control = (
         <span className="redux-setting-range">
           <Input
+            ref={controlRef}
             id={id}
             type="number"
             min={min}
@@ -214,6 +220,7 @@ export function SchemaControl({
       ) : (
         <>
           <Input
+            ref={controlRef}
             id={id}
             type="text"
             value={textValue}

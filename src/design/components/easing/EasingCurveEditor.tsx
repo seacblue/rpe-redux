@@ -6,7 +6,7 @@
  * values, one patch callback, its feature gates, and the two layout choices that
  * differ between the inspector and the floating sampling panel.
  */
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useTranslation } from "../../../i18n/react.ts";
 import { FieldRow } from "../field/FieldRow.tsx";
 import { Segmented, type SegmentedOption } from "../segmented/Segmented.tsx";
@@ -35,6 +35,8 @@ export interface EasingRangeRow {
   id: string;
   label: string;
   value: number;
+  /** Optional surface handle for the range input. */
+  inputRef?: Ref<HTMLInputElement>;
   onChange(value: number): void;
 }
 
@@ -59,6 +61,12 @@ export interface EasingCurveEditorProps {
   easingLabel: string;
   /** Element ids for the two default range sliders. */
   rangeIds: { left: string; right: string };
+  /** Optional handles for controls owned by this editor. */
+  inputRefs?: {
+    bezierPoints?: Ref<HTMLInputElement>;
+    easingLeft?: Ref<HTMLInputElement>;
+    easingRight?: Ref<HTMLInputElement>;
+  };
   /** Extra class on the mode switch; surface spacing stays on the surface. */
   modeClassName?: string;
   /** Key for the control-point editor when a surface opens a fresh draft per target. */
@@ -96,6 +104,7 @@ function defaultRangeRow(label: string, row: EasingRangeRow): ReactNode {
       label={label}
       control={
         <SliderField
+          inputRef={row.inputRef}
           id={row.id}
           min={0}
           max={1}
@@ -123,6 +132,7 @@ export function EasingCurveEditor({
   onPreview,
   easingLabel,
   rangeIds,
+  inputRefs,
   modeClassName,
   bezierKey,
   previewPlacement = "easing",
@@ -161,12 +171,14 @@ export function EasingCurveEditor({
         id: rangeIds.left,
         label: t("editorPanels.inspector.event.easingLeft"),
         value: easingLeft,
+        inputRef: inputRefs?.easingLeft,
         onChange: (value) => onChange({ easingLeft: value }),
       })}
       {rangeRow("easingRight", t("editorPanels.inspector.event.easingRight"), {
         id: rangeIds.right,
         label: t("editorPanels.inspector.event.easingRight"),
         value: easingRight,
+        inputRef: inputRefs?.easingRight,
         onChange: (value) => onChange({ easingRight: value }),
       })}
     </>
@@ -197,6 +209,7 @@ export function EasingCurveEditor({
           commit={(points) => onChange({ bezierPoints: points })}
           preview={(points) => onPreview?.(points ? { bezierPoints: [...points] } : null)}
           label={t("editorPanels.inspector.event.bezierPoints")}
+          inputRef={inputRefs?.bezierPoints}
         />
       ) : (
         <>

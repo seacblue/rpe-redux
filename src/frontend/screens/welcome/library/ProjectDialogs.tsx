@@ -89,6 +89,7 @@ function ProjectEditDialog({ request, open }: { request: ProjectEditPrompt; open
   });
   /** Submits the fields currently shown in the dialog. */
   const apply = () => action.run(() => request.submit(value));
+  const submitIncomplete = value.name.trim() === "";
   return (
     <PromptDialog
       requestId={`project:${request.id}`}
@@ -100,7 +101,13 @@ function ProjectEditDialog({ request, open }: { request: ProjectEditPrompt; open
       error={action.error}
       pending={action.pending}
       submitLabel={t("common.action.apply")}
+      submitIncomplete={submitIncomplete}
       cancelLabel={t("workspace.dialogs.dismiss")}
+      validationControl={(error, container) =>
+        error === t("editor.home.error.nameRequired")
+          ? (container?.querySelector<HTMLElement>("#home-project-name") ?? null)
+          : null
+      }
       onSubmit={apply}
     >
       <HomeProjectDialogView value={value} onChange={setValue} onEnter={apply} />
@@ -126,6 +133,7 @@ function ProjectGroupDialog({ request, open }: { request: ProjectGroupPrompt; op
       }
       await request.submit(group);
     });
+  const submitIncomplete = selection === NEW_GROUP_VALUE && newGroup.trim() === "";
   return (
     <PromptDialog
       requestId={`project:${request.id}`}
@@ -136,7 +144,13 @@ function ProjectGroupDialog({ request, open }: { request: ProjectGroupPrompt; op
       error={action.error}
       pending={action.pending}
       submitLabel={t("common.action.apply")}
+      submitIncomplete={submitIncomplete}
       cancelLabel={t("workspace.dialogs.dismiss")}
+      validationControl={(error, container) =>
+        error === t("workspace.welcome.library.group.errorRequired")
+          ? (container?.querySelector<HTMLElement>("#home-project-new-group") ?? null)
+          : null
+      }
       onSubmit={apply}
     >
       <div className="redux-project-group-dialog">

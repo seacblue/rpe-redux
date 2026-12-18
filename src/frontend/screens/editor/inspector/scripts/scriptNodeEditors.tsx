@@ -27,7 +27,6 @@ import type {
   StepValueType,
 } from "../../../../../core/extensions/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
-import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
@@ -35,6 +34,7 @@ import { ColorField } from "../../../../../design/components/input/ColorField.ts
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExpressionExpectedType } from "./scriptFormula.ts";
 import { AssignmentTargetEditor } from "./AssignmentTargetEditor.tsx";
@@ -1220,14 +1220,14 @@ export function StepEditorSurface({
     t,
     validationDetails,
   ]);
-  const applyDisabled =
-    locked ||
+  const formIncomplete =
     invalidReference ||
     draftScopeInvalid ||
     draftCompilerInvalid ||
     draftHasEmptyExpression ||
     hasInvalidFormula ||
     slotFormulaErrors.size > 0;
+  const applyDisabled = locked || formIncomplete;
   const activeStepDiagnostics = validationDetails?.diagnostics ?? (isDirty ? [] : stepDiagnostics);
   const headerTitle = tRaw(editorTitleKey(draft, isNew));
   const ifMode: "count" | "expression" =
@@ -1514,20 +1514,6 @@ export function StepEditorSurface({
             )}
           </div>
         </div>
-        {blockingMessages.length > 0 && (
-          <div className="redux-script-editor-diagnostics">
-            <InlineAlert
-              tone="danger"
-              title={t("workspace.scripts.studio.editor.applyBlockedTitle")}
-            >
-              <ul className="redux-script-editor-diagnostics-list">
-                {blockingMessages.map((message, index) => (
-                  <li key={`${index}-${message}`}>{message}</li>
-                ))}
-              </ul>
-            </InlineAlert>
-          </div>
-        )}
         <div className="redux-script-editor-card-footer">
           <Button variant="outlined" size="md" onClick={closeEditor}>
             {t(
@@ -1540,8 +1526,24 @@ export function StepEditorSurface({
             <Button
               variant="solid"
               size="md"
-              disabled={applyDisabled}
-              onClick={() => onApply(draft)}
+              disabled={locked}
+              data-validation-state={formIncomplete ? "incomplete" : undefined}
+              onClick={(event) => {
+                if (applyDisabled) {
+                  const invalidControls = Array.from(
+                    cardRef.current?.querySelectorAll<HTMLElement>("[aria-invalid='true']") ?? [],
+                  );
+                  reportValidationIssues(
+                    event.currentTarget,
+                    blockingMessages.map((message, index) => ({
+                      control: invalidControls[index] ?? invalidControls[0] ?? null,
+                      message,
+                    })),
+                  );
+                  return;
+                }
+                onApply(draft);
+              }}
             >
               {t(
                 isNew

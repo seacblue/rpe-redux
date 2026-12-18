@@ -336,34 +336,6 @@
   .focus-ring(1px);
 }
 
-.redux-script-block.is-scope-invalid > .redux-script-flow-node,
-.redux-script-scope-header.is-scope-invalid,
-.redux-script-step-surface.is-scope-invalid,
-.redux-script-flow-node.is-scope-invalid {
-  border-color: var(--danger);
-  border-inline-start-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, var(--surface-raised));
-}
-
-.redux-script-block.is-scope-invalid > .redux-script-flow-node:hover:not(:disabled),
-.redux-script-block.is-scope-invalid > .redux-script-flow-node.is-selected,
-.redux-script-scope-header.is-scope-invalid:hover:not(:disabled),
-.redux-script-scope-header.is-scope-invalid.is-selected,
-.redux-script-step-surface.is-scope-invalid:hover:not(:disabled),
-.redux-script-step-surface.is-scope-invalid.is-selected {
-  border-color: var(--danger);
-  border-inline-start-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 16%, var(--surface-hover));
-}
-
-.redux-script-assignment-expression.is-scope-invalid,
-.redux-script-semantic-target.is-scope-invalid,
-[data-expression-anchor].is-scope-invalid {
-  color: var(--danger);
-  text-decoration: underline wavy var(--danger);
-  text-underline-offset: 2px;
-}
-
 [data-active-expression-part="target"] [data-expression-anchor="target"],
 [data-active-expression-part="value"] [data-expression-anchor="value"],
 [data-active-expression-part="source"] [data-expression-anchor="source"],

@@ -18,6 +18,7 @@ import { IconButton } from "../../../../../design/components/button/IconButton.t
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
 import { BezierEditor } from "../../../../../design/components/easing/BezierEditor.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import { formatBeat, parseBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import {
@@ -78,7 +79,7 @@ interface MultiEditFormProps {
   onReady(handle: MultiEditFormHandle): void;
   onChange(value: MultiEditFormValues): void;
   onHistory(index: number): void;
-  onApply(): void;
+  onApply(): string | null;
 }
 
 /**
@@ -128,6 +129,7 @@ function Field({
   options,
   type = "text",
   beat,
+  dataControl,
   onChange,
 }: {
   title: string;
@@ -135,6 +137,7 @@ function Field({
   options?: readonly Option[];
   type?: string;
   beat?: Beat;
+  dataControl?: string;
   onChange(value: string): void;
 }) {
   return (
@@ -142,6 +145,7 @@ function Field({
       layout="inline"
       density="compact"
       label={title}
+      data-control={dataControl}
       control={(id) =>
         options ? (
           <SchemaControl
@@ -216,6 +220,7 @@ export function MultiEditForm({
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [resultMessage, setResultMessage] = useState("");
   const [resultError, setResultError] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const currentValues = useRef(values);
   const update = (next: Partial<MultiEditFormValues>) => {
     const value = { ...values, ...next } as MultiEditFormValues;
@@ -369,6 +374,70 @@ export function MultiEditForm({
   ).map(([key, label]) => [key, shortLabel(t(label))] as const);
   const contributedField = selectedNoteField !== null;
   const beatBounds = batchFieldUsesBeat(kind, values.field);
+  const suffixInput = (suffix: string) =>
+    formRef.current?.querySelector<HTMLElement>(
+      `[data-control="${suffix}"] :is(input, select, textarea, button)`,
+    ) ?? null;
+  const controlForResult = (message: string): HTMLElement | null => {
+    if (
+      eventFieldInvalid ||
+      message === t("editor.commands.multiEdit.error.eventTypesIncompatible")
+    ) {
+      return formRef.current?.querySelector<HTMLElement>(".redux-multi-select-trigger") ?? null;
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.eventFieldUnsupported") ||
+      message === t("editor.commands.multiEdit.error.unsupportedField")
+    ) {
+      return suffixInput("eventField");
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.eventLayerUnsupported") ||
+      message === t("editor.commands.multiEdit.error.eventLayerRange")
+    ) {
+      return suffixInput("lower");
+    }
+    if (message === t("editor.commands.multiEdit.error.unknownOperation")) {
+      return suffixInput("operation");
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.easingRange") ||
+      message === t("editor.commands.multiEdit.error.easingResult")
+    ) {
+      return formRef.current?.querySelector<HTMLElement>(".easing-field-id") ?? null;
+    }
+    const lowerMessage = message.toLocaleLowerCase();
+    for (const key of ["lower", "upper", "cycle", "disturbance"]) {
+      if (lowerMessage.includes(key)) {
+        return suffixInput(key);
+      }
+    }
+    const valueErrors = new Set([
+      t("editor.commands.multiEdit.error.noteType"),
+      t("editor.commands.multiEdit.error.aboveIsFake"),
+      t("editor.commands.multiEdit.error.inst"),
+      t("editor.commands.multiEdit.error.hitSoundOperation"),
+      t("editor.commands.multiEdit.error.noteFieldValue"),
+      t("editor.commands.multiEdit.error.valueOnly"),
+    ]);
+    return valueErrors.has(message) ? suffixInput("lower") : null;
+  };
+  const reportApplyFailure = (anchor: HTMLElement): boolean => {
+    const message = eventFieldInvalid
+      ? t("editorPanels.multiEdit.eventTypeRequired")
+      : resultError
+        ? resultMessage
+        : "";
+    if (!message) {
+      return false;
+    }
+    return reportValidationIssues(anchor, [
+      {
+        control: controlForResult(message),
+        message,
+      },
+    ]);
+  };
   const historyIndex = Number(historySelection);
   const selectedHistoryIndex =
     Number.isInteger(historyIndex) && historyIndex >= 0 && historyIndex < history.length
@@ -395,7 +464,7 @@ export function MultiEditForm({
       },
     });
   return (
-    <div className="multi-edit-form">
+    <div ref={formRef} className="multi-edit-form">
       {noiseActivation && <p className="hint">{t("editorPanels.linePanel.noiseActiveHint")}</p>}
       <FieldRows>
         {kind === "events" && !noiseActivation && (
@@ -403,6 +472,7 @@ export function MultiEditForm({
             layout="inline"
             density="compact"
             label={t("editorPanels.multiEdit.eventType")}
+            data-control="eventTypes"
             control={(id) => (
               <MultiSelect
                 id={id}
@@ -425,6 +495,7 @@ export function MultiEditForm({
           title={t("editorPanels.multiEdit.field")}
           value={values.field}
           options={fields}
+          dataControl="eventField"
           onChange={(field) => {
             const fieldStrategy = batchFieldDefinition(kind, field)?.value;
             const defaultOperation =
@@ -443,6 +514,7 @@ export function MultiEditForm({
           title={t("editorPanels.multiEdit.operation")}
           value={values.operation}
           options={operations}
+          dataControl="operation"
           onChange={(operation) => update({ operation })}
         />
         {curveField && (
@@ -475,6 +547,7 @@ export function MultiEditForm({
                   : undefined
             }
             beat={beatBounds ? batchBeat(values.lower) : undefined}
+            dataControl="lower"
             onChange={(lower) => update({ lower })}
           />
         )}
@@ -484,6 +557,7 @@ export function MultiEditForm({
               title={t("editorPanels.multiEdit.distribution.upper")}
               value={values.upper}
               beat={beatBounds ? batchBeat(values.upper) : undefined}
+              dataControl="upper"
               onChange={(upper) => update({ upper })}
             />
             <EasingField
@@ -494,11 +568,13 @@ export function MultiEditForm({
             <Field
               title={t("editorPanels.multiEdit.distribution.cycle")}
               value={values.cycle}
+              dataControl="cycle"
               onChange={(cycle) => update({ cycle })}
             />
             <Field
               title={t("editorPanels.multiEdit.distribution.disturbance")}
               value={values.disturbance}
+              dataControl="disturbance"
               onChange={(disturbance) => update({ disturbance })}
             />
           </>
@@ -511,6 +587,7 @@ export function MultiEditForm({
               ["per-line", t("editorPanels.multiEdit.applicationMode.perLine")],
               ["global", t("editorPanels.multiEdit.applicationMode.global")],
             ]}
+            dataControl="applicationMode"
             onChange={(eventApplicationMode) => update({ eventApplicationMode })}
           />
         )}
@@ -546,12 +623,8 @@ export function MultiEditForm({
         />
       </FieldRows>
       {/* The row mounts only with a message, so no empty hint reserves space. */}
-      {resultMessage !== "" && (
-        <InlineAlert
-          tone={resultError ? "danger" : "success"}
-          role="status"
-          className="batch-error"
-        >
+      {resultMessage !== "" && !resultError && (
+        <InlineAlert tone="success" role="status" className="batch-error">
           {resultMessage}
         </InlineAlert>
       )}
@@ -579,7 +652,25 @@ export function MultiEditForm({
         </div>
         <div className="batch-apply redux-footer-bar">
           <div className="redux-footer-actions">
-            <Button type="button" variant="solid" disabled={eventFieldInvalid} onClick={onApply}>
+            <Button
+              type="button"
+              variant="solid"
+              data-validation-state={eventFieldInvalid || resultError ? "incomplete" : undefined}
+              onClick={(event) => {
+                if (reportApplyFailure(event.currentTarget)) {
+                  return;
+                }
+                const error = onApply();
+                if (error) {
+                  reportValidationIssues(event.currentTarget, [
+                    {
+                      control: controlForResult(error),
+                      message: error,
+                    },
+                  ]);
+                }
+              }}
+            >
               {t("editorPanels.multiEdit.apply")}
             </Button>
           </div>
