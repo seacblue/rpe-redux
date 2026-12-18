@@ -18,6 +18,7 @@ import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { createLine, type Chart, type JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { deleteLine } from "../../../../../core/global/chart/line/lineEdits.ts";
 import { lineGroupIndex, groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
@@ -80,6 +81,30 @@ const CLICK_SUPPRESS_MS = 250;
 function sameGroupName(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 }
+
+/** Whether the open create form lacks a valid line count or group name. */
+function createPromptIncomplete(
+  prompt: CreatePrompt | null,
+  existingGroups: readonly string[],
+): boolean {
+  if (!prompt) {
+    return false;
+  }
+  if (prompt.mode === "count") {
+    const amount = Number(prompt.value);
+    return !Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES;
+  }
+  const name = prompt.kind === "group" ? prompt.value : prompt.value.trim();
+  if (!name) {
+    return true;
+  }
+  if (prompt.kind !== "group") {
+    return false;
+  }
+  const safeName = sanitizeLineGroupName(name, existingGroups);
+  return !safeName || existingGroups.some((existing) => sameGroupName(existing, safeName));
+}
+
 export const LineTree = memo(function LineTree({
   session,
   chart,
@@ -107,6 +132,9 @@ export const LineTree = memo(function LineTree({
   const suppressAddClick = useRef(false);
   const suppressTimer = useRef<number | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
+  const createConfirmRef = useRef<HTMLButtonElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameConfirmRef = useRef<HTMLButtonElement>(null);
   const selectionStateRef = useRef<ListSelectionState<string> | null>(null);
   // Revision invalidates a paged facade that mutates line arrays in place.
   const treeData = useMemo(
@@ -349,12 +377,10 @@ export const LineTree = memo(function LineTree({
       let groupName =
         safeName && count === 1 ? safeName : t("model.line.group", { index: existing.length + 1 });
       if (safeName !== undefined && count === 1 && !safeName) {
-        onNotify(t("editorPanels.linePanel.groupNameRequired"), "warning");
         return;
       }
       if (existing.some((current) => sameGroupName(current, groupName))) {
         if (count === 1) {
-          onNotify(t("editorPanels.linePanel.duplicateGroupName"), "warning");
           return;
         }
         let suffix = existing.length + 1;
@@ -384,10 +410,15 @@ export const LineTree = memo(function LineTree({
       return;
     }
     const prompt = createPrompt;
+    const fail = (message: string) => {
+      reportValidationIssues(createConfirmRef.current, [
+        { control: createInputRef.current, message },
+      ]);
+    };
     if (prompt.mode === "count") {
       const amount = Number(prompt.value);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES) {
-        onNotify(t("editorPanels.linePanel.addLinesInvalid"), "warning");
+        fail(t("editorPanels.linePanel.addLinesInvalid"));
         return;
       }
       if (prompt.kind === "line") {
@@ -398,15 +429,25 @@ export const LineTree = memo(function LineTree({
     } else {
       const name = prompt.kind === "group" ? prompt.value : prompt.value.trim();
       if (!name) {
-        onNotify(
+        fail(
           t(
             prompt.kind === "line"
               ? "editorPanels.linePanel.lineNameRequired"
               : "editorPanels.linePanel.groupNameRequired",
           ),
-          "warning",
         );
         return;
+      }
+      if (prompt.kind === "group") {
+        const safeName = sanitizeLineGroupName(name, rawNames);
+        if (!safeName) {
+          fail(t("editorPanels.linePanel.groupNameRequired"));
+          return;
+        }
+        if (rawNames.some((existing) => sameGroupName(existing, safeName))) {
+          fail(t("editorPanels.linePanel.duplicateGroupName"));
+          return;
+        }
       }
       if (prompt.kind === "line") {
         addLines(prompt.group, 1, name);
@@ -518,7 +559,7 @@ export const LineTree = memo(function LineTree({
     setRenameGroup({ index, value: sanitizeLineGroupName(rawNames[index] ?? "") });
   };
   /** Validates, commits, or rejects the inline rename. */
-  const commitGroupRename = () => {
+  const commitGroupRename = (anchor: HTMLElement | null = renameConfirmRef.current) => {
     if (!renameGroup) {
       return;
     }
@@ -527,7 +568,12 @@ export const LineTree = memo(function LineTree({
       rawNames.filter((unused, current) => current !== renameGroup.index),
     );
     if (!name) {
-      onNotify(t("editorPanels.linePanel.groupNameRequired"), "warning");
+      reportValidationIssues(anchor, [
+        {
+          control: renameInputRef.current,
+          message: t("editorPanels.linePanel.groupNameRequired"),
+        },
+      ]);
       return;
     }
     if (
@@ -535,7 +581,12 @@ export const LineTree = memo(function LineTree({
         (existing, index) => index !== renameGroup.index && sameGroupName(existing, name),
       )
     ) {
-      onNotify(t("editorPanels.linePanel.duplicateGroupName"), "warning");
+      reportValidationIssues(anchor, [
+        {
+          control: renameInputRef.current,
+          message: t("editorPanels.linePanel.duplicateGroupName"),
+        },
+      ]);
       return;
     }
     if (name === (rawNames[renameGroup.index] ?? "").trim()) {
@@ -587,7 +638,19 @@ export const LineTree = memo(function LineTree({
         aria-multiselectable="true"
         onPointerDown={(event) => {
           const target = event.target;
-          if (!(target instanceof HTMLElement) || !target.closest("[data-line-index]")) {
+          if (!(target instanceof HTMLElement)) {
+            return;
+          }
+          // Folder headers and their controls own clicks and keyboard focus.
+          // Starting marquee input here would suppress the follow-up click.
+          if (
+            target.closest(
+              ".line-folder-header, button, input, select, textarea, a, [contenteditable='true']",
+            )
+          ) {
+            return;
+          }
+          if (!target.closest("[data-line-index]")) {
             beginMarquee(event);
           }
         }}
@@ -683,6 +746,7 @@ export const LineTree = memo(function LineTree({
                 name={
                   renaming ? (
                     <Input
+                      ref={renameInputRef}
                       className="line-folder-rename"
                       value={renameGroup.value}
                       aria-label={t("editorPanels.linePanel.groupNamePlaceholder")}
@@ -728,12 +792,13 @@ export const LineTree = memo(function LineTree({
                   renaming ? (
                     <>
                       <Button
+                        ref={renameConfirmRef}
                         type="button"
                         variant="plain"
                         className="redux-tree-folder-action"
                         aria-label={t("common.action.confirm")}
                         data-tip-title={t("common.action.confirm")}
-                        onClick={commitGroupRename}
+                        onClick={(event) => commitGroupRename(event.currentTarget)}
                       >
                         <Icon name="check" size={16} />
                       </Button>
@@ -791,6 +856,8 @@ export const LineTree = memo(function LineTree({
         prompt={createPrompt}
         labels={labels}
         inputRef={createInputRef}
+        confirmRef={createConfirmRef}
+        confirmIncomplete={createPromptIncomplete(createPrompt, rawNames)}
         onValueChange={(value) =>
           setCreatePrompt((current) => (current ? { ...current, value } : current))
         }

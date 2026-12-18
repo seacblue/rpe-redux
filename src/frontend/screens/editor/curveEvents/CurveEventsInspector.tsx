@@ -7,7 +7,7 @@
  * visit, the canvas overlay owns pointer selection, and the global transport owns
  * playback.
  */
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { EasingField } from "../../../../design/components/easing/EasingField.tsx";
 import { FieldRow } from "../../../../design/components/field/FieldRow.tsx";
@@ -16,7 +16,7 @@ import { Input } from "../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../design/components/segmented/Segmented.tsx";
 import { SectionHeading } from "../../../../design/components/section/Section.tsx";
 import { Slider } from "../../../../design/components/slider/Slider.tsx";
-import { showToast } from "../../../../design/patterns/ToastHost.tsx";
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import {
   useEditorRuntime,
   useEditorRuntimeValue,
@@ -57,6 +57,7 @@ export function CurveEventsInspector() {
     curvePreviewState.get,
     curvePreviewState.get,
   );
+  const inspector = useRef<HTMLDivElement>(null);
   const division = runtime?.timeline.viewport.division ?? 4;
   const activeComponents = curveActiveComponents(state);
   const connectionWarning =
@@ -68,7 +69,37 @@ export function CurveEventsInspector() {
         ? t("editorPanels.curvePreview.authoring.noPath")
         : "";
   const equationInvalid = state.editMode === "equation" && state.equationInvalid;
-  const canGenerate = activeComponents.length === 1 && Boolean(session) && !equationInvalid;
+  const cutDensityValue = Number(state.cutDensity);
+  const fitToleranceValue = Number(state.fitPrecision);
+  const generateIncomplete =
+    activeComponents.length !== 1 ||
+    equationInvalid ||
+    beatValue(state.startBeat) < 0 ||
+    !(beatValue(state.endBeat) > beatValue(state.startBeat)) ||
+    !Number.isInteger(cutDensityValue) ||
+    cutDensityValue < 1 ||
+    cutDensityValue > 16 ||
+    (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0)) ||
+    !curveActiveTarget(state);
+  const controlsFor = (...selectors: string[]): HTMLElement[] =>
+    selectors.flatMap((selector) =>
+      Array.from(inspector.current?.querySelectorAll<HTMLElement>(selector) ?? []),
+    );
+
+  /** Reports one authoring problem beside the generate button. */
+  const reportGenerateIssue = (
+    anchor: HTMLElement | null,
+    message: string,
+    controls: readonly HTMLElement[] = [],
+  ): true => {
+    reportValidationIssues(
+      anchor,
+      controls.length > 0
+        ? controls.map((control) => ({ control, message }))
+        : [{ control: anchor, message }],
+    );
+    return true;
+  };
 
   /** Switch authoring modes after cancelling any gesture owned by the old mode. */
   const setMode = (mode: CurveEditMode) => {
@@ -92,35 +123,62 @@ export function CurveEventsInspector() {
   };
 
   /** Validate the range and settings, then commit the active path as events. */
-  const generate = () => {
-    if (!session || activeComponents.length !== 1) {
+  const generate = (anchor: HTMLElement | null) => {
+    if (!session) {
+      return;
+    }
+    if (activeComponents.length !== 1) {
+      reportGenerateIssue(anchor, connectionWarning);
+      return;
+    }
+    if (equationInvalid) {
+      reportGenerateIssue(
+        anchor,
+        t("editorPanels.curvePreview.equationInvalid"),
+        controlsFor("textarea.curve-equation-x", "textarea.curve-equation-y"),
+      );
       return;
     }
     const start = beatValue(state.startBeat);
     const end = beatValue(state.endBeat);
     if (start < 0 || !(end > start)) {
-      showToast(t("editorPanels.curvePreview.authoring.error.range"), "warning");
+      reportGenerateIssue(
+        anchor,
+        t("editorPanels.curvePreview.authoring.error.range"),
+        controlsFor(
+          '[data-inspector-field="curveStartBeat"] input',
+          '[data-inspector-field="curveEndBeat"] input',
+        ),
+      );
       return;
     }
     const cutDensity = Number(state.cutDensity);
     if (!Number.isInteger(cutDensity) || cutDensity < 1 || cutDensity > 16) {
-      showToast(t("editorPanels.curvePreview.cutInvalid"), "warning");
+      reportGenerateIssue(
+        anchor,
+        t("editorPanels.curvePreview.cutInvalid"),
+        controlsFor(".curve-cut-density"),
+      );
       return;
     }
     const fitTolerance = Number(state.fitPrecision);
     if (state.fitEnabled && (!Number.isFinite(fitTolerance) || fitTolerance <= 0)) {
-      showToast(t("editorPanels.curvePreview.fitInvalid"), "warning");
+      reportGenerateIssue(
+        anchor,
+        t("editorPanels.curvePreview.fitInvalid"),
+        controlsFor(".curve-fit-precision"),
+      );
       return;
     }
     const target = curveActiveTarget(state);
     if (!target) {
-      showToast(
+      reportGenerateIssue(
+        anchor,
         t(
           activeComponents.length
             ? "editorPanels.curvePreview.authoring.multiPath"
             : "editorPanels.curvePreview.authoring.noPath",
         ),
-        "warning",
       );
       return;
     }
@@ -152,13 +210,25 @@ export function CurveEventsInspector() {
         "curve.cut.tooFine": "editorPanels.curvePreview.cutTooFine",
         "curve.fit.invalid": "editorPanels.curvePreview.fitInvalid",
       };
-      showToast(keys[message] ? t(keys[message]) : message, "warning");
+      const controls =
+        message === "curve.range.invalid"
+          ? controlsFor(
+              '[data-inspector-field="curveStartBeat"] input',
+              '[data-inspector-field="curveEndBeat"] input',
+            )
+          : message === "curve.cut.invalid" || message === "curve.cut.tooFine"
+            ? controlsFor(".curve-cut-density")
+            : message === "curve.fit.invalid"
+              ? controlsFor(".curve-fit-precision")
+              : [];
+      reportGenerateIssue(anchor, keys[message] ? t(keys[message]) : message, controls);
     }
   };
 
   return (
     <>
       <div
+        ref={inspector}
         className="curve-inspector"
         data-mode={state.editMode}
         data-cut-density={state.cutDensity}
@@ -177,11 +247,6 @@ export function CurveEventsInspector() {
         <p className="hint curve-status" role="status" aria-live="polite">
           {state.status}
         </p>
-        {equationInvalid ? (
-          <p className="hint curve-equation-warning" role="alert">
-            {t("editorPanels.curvePreview.equationInvalid")}
-          </p>
-        ) : null}
         <section className="curve-inspector-section">
           <SectionHeading as="strong" className="curve-section-head">
             {t("editorPanels.curvePreview.range")}
@@ -300,6 +365,7 @@ export function CurveEventsInspector() {
                   inputId={id}
                   className="curve-equation-x"
                   ariaLabel={t("editorPanels.curvePreview.equation.xLabel")}
+                  invalid={equationInvalid}
                   placeholder={t("editorPanels.curvePreview.equation.xPlaceholder")}
                   value={state.equation.xExpression}
                   onChange={(value) => updateEquation({ xExpression: value })}
@@ -317,6 +383,7 @@ export function CurveEventsInspector() {
                   inputId={id}
                   className="curve-equation-y"
                   ariaLabel={t("editorPanels.curvePreview.equation.yLabel")}
+                  invalid={equationInvalid}
                   placeholder={t("editorPanels.curvePreview.equation.yPlaceholder")}
                   value={state.equation.yExpression}
                   onChange={(value) => updateEquation({ yExpression: value })}
@@ -519,8 +586,9 @@ export function CurveEventsInspector() {
               variant="solid"
               className="curve-generate"
               title={connectionWarning || undefined}
-              disabled={!canGenerate}
-              onClick={generate}
+              disabled={!session}
+              data-validation-state={generateIncomplete ? "incomplete" : undefined}
+              onClick={(event) => generate(event.currentTarget)}
             >
               {t("editorPanels.curvePreview.generateCurve")}
             </Button>

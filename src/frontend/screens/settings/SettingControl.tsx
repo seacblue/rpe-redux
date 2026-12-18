@@ -5,7 +5,7 @@
  * boundary ask for explicit consent before the value changes. Everything else
  * delegates to the shared design controls.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../design/components/button/IconButton.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
@@ -167,6 +167,7 @@ export function SettingControl({
   onOpenCategory,
   describedBy,
   ariaLabel,
+  controlRef,
 }: {
   field: SettingDefinition;
   /** The owning row already evaluated its dependency conditions. */
@@ -175,6 +176,7 @@ export function SettingControl({
   onOpenCategory(category: string): void;
   describedBy?: string;
   ariaLabel?: string;
+  controlRef?: Ref<HTMLInputElement>;
 }) {
   const { t } = useTranslation();
   const value = useSetting<SettingValue>(field.key, field.default ?? "");
@@ -255,6 +257,7 @@ export function SettingControl({
           describedBy={describedBy}
           ariaLabel={ariaLabel}
           disabled={!enabled}
+          controlRef={controlRef}
         />
       );
     case "beat": {

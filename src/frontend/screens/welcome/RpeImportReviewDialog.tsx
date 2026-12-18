@@ -5,11 +5,12 @@
  * surface shows both lists with a checkbox per row and one checkbox for each
  * group, so an import can carry only what the person approves.
  */
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import type { RpeImportSelection } from "../../../core/migration/rpe.ts";
 import {
@@ -52,6 +53,8 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
         ...request.charts.map((chart) => chart.path),
       ]),
   );
+  const reviewGrid = useRef<HTMLDivElement | null>(null);
+  const applyButton = useRef<HTMLButtonElement | null>(null);
   const settingIds = selectableRows.map((row) => row.id);
   const chartIds = request.charts.map((chart) => chart.path);
   const settingState = groupState(settingIds, selected);
@@ -88,6 +91,17 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
 
   /** Split the row selection back into the plan settings and chart paths. */
   const confirm = () => {
+    if (total === 0) {
+      const message = t("workspace.welcome.rpe.review.selectRequired");
+      const controls = Array.from(
+        reviewGrid.current?.querySelectorAll<HTMLElement>('input[type="checkbox"]') ?? [],
+      );
+      reportValidationIssues(
+        applyButton.current,
+        controls.map((control) => ({ control, message })),
+      );
+      return;
+    }
     const selection: RpeImportSelection = {
       settingKeys: request.settings
         .filter((row) => row.kind === "setting" && selected.has(row.id))
@@ -126,7 +140,12 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
           <Button variant="outlined" onClick={() => answerRpeImportReview(null)}>
             {t("common.action.cancel")}
           </Button>
-          <Button variant="solid" disabled={total === 0} onClick={confirm}>
+          <Button
+            ref={applyButton}
+            variant="solid"
+            data-validation-state={total === 0 ? "incomplete" : undefined}
+            onClick={confirm}
+          >
             {t("workspace.welcome.rpe.review.apply")}
           </Button>
         </>
@@ -140,7 +159,7 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
         <span className="rpe-review-root-path">{request.scan.root}</span>
       </div>
 
-      <div className="rpe-review-grid">
+      <div ref={reviewGrid} className="rpe-review-grid">
         <section className="rpe-review-group" aria-labelledby={settingsHeading}>
           <GroupHead
             id={settingsHeading}

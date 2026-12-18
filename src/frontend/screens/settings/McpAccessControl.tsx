@@ -30,6 +30,7 @@ import { Icon } from "../../../design/components/icon/Icon.tsx";
 import { Textarea } from "../../../design/components/input/Textarea.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { openSettings } from "./settingsWindowController.ts";
 import { useSetting } from "./useSetting.ts";
 import { registerSettingControl } from "./settingsContributions.ts";
@@ -223,12 +224,15 @@ export function McpAccessControl() {
   );
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
+  const promptIncomplete = promptDraft.trim() === "";
   /** Credential read result keyed by origin; null token means unavailable. */
   const [clientCredential, setClientCredential] = useState<{
     readonly origin: string;
     readonly token: string | null;
   } | null>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const promptCopyRef = useRef<HTMLButtonElement>(null);
+  const promptSaveRef = useRef<HTMLButtonElement>(null);
   const caretRef = useRef<number | null>(null);
   const activePorts = useSyncExternalStore(subscribeRuntimePorts, getRuntimePorts, getRuntimePorts);
   const endpoints = buildMcpEndpoints(activePorts.aiPort);
@@ -367,6 +371,15 @@ export function McpAccessControl() {
 
   /** Persist the current draft into the MCP custom-prompt preference. */
   const savePrompt = () => {
+    if (!promptDraft.trim()) {
+      reportValidationIssues(promptSaveRef.current, [
+        {
+          control: promptRef.current,
+          message: t("settings.mcp.promptSaveRequired"),
+        },
+      ]);
+      return;
+    }
     persistCustomPrompt(promptDraft, defaultPrompt);
     showToast({
       message: t("settings.mcp.promptSaved"),
@@ -548,10 +561,22 @@ export function McpAccessControl() {
               {t("settings.mcp.promptReset")}
             </Button>
             <Button
+              ref={promptCopyRef}
               variant="outlined"
               data-action="prompt-copy-draft"
-              disabled={!promptDraft.trim()}
-              onClick={() => copyPrompt(promptDraft)}
+              data-validation-state={promptIncomplete ? "incomplete" : undefined}
+              onClick={() => {
+                if (!promptDraft.trim()) {
+                  reportValidationIssues(promptCopyRef.current, [
+                    {
+                      control: promptRef.current,
+                      message: t("settings.mcp.promptRequired"),
+                    },
+                  ]);
+                  return;
+                }
+                copyPrompt(promptDraft);
+              }}
             >
               {t("settings.mcp.promptCopyDraft")}
             </Button>
@@ -562,7 +587,13 @@ export function McpAccessControl() {
             >
               {t("common.action.close")}
             </Button>
-            <Button variant="solid" data-action="prompt-save" onClick={savePrompt}>
+            <Button
+              ref={promptSaveRef}
+              variant="solid"
+              data-action="prompt-save"
+              data-validation-state={promptIncomplete ? "incomplete" : undefined}
+              onClick={savePrompt}
+            >
               {t("common.action.save")}
             </Button>
           </>

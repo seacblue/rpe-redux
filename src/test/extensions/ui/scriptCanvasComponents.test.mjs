@@ -83,26 +83,37 @@ test("SE-OP-05: ParameterForm blocks out-of-range numeric submits, pairs slider 
     assert.ok(rangeInput, "bounded numeric parameter renders a slider");
     assert.ok(numberInput, "bounded numeric parameter pairs slider with a numeric text input");
 
-    // Enter an out-of-range value: submit button must be disabled and error shown instead of silently submitting stale value.
+    // Enter an out-of-range value: submit stays clickable and reports the field on submit.
     await dom.setInputValue(numberInput, "999");
     const submitButton = dom.container.querySelector("button[type='submit']");
     assert.ok(submitButton);
-    assert.equal(submitButton.disabled, true, "out-of-range input must disable submit");
-    assert.ok(
+    assert.equal(submitButton.disabled, false, "validation feedback keeps submit clickable");
+    const form = dom.container.querySelector("form");
+    assert.ok(form);
+    await dom.act(async () => {
+      form.dispatchEvent(new dom.TestEvent("submit", { bubbles: true, cancelable: true }));
+    });
+    assert.equal(submitted.length, 0, "an invalid form must not submit");
+    assert.equal(numberInput.getAttribute("aria-invalid"), "true");
+    assert.equal(
+      numberInput.getAttribute("data-validation-flash"),
+      "true",
+      "the invalid field flashes on submit instead of staying red",
+    );
+    assert.equal(
       dom.container.querySelector("[role='alert'], .redux-script-param-error"),
-      "out-of-range input must display an inline validation message",
+      null,
+      "the form does not render a persistent inline error",
     );
 
-    // Reset to defaults restores valid value and enables submit.
+    // Reset to defaults restores the valid value.
     const resetButton = [...dom.container.querySelectorAll("button")].find((button) =>
       /reset/iu.test(button.textContent),
     );
     assert.ok(resetButton, "expected Reset to defaults button");
     await click(dom, resetButton);
     assert.equal(numberInput.value, "50");
-    assert.equal(submitButton.disabled, false);
 
-    const form = dom.container.querySelector("form");
     await dom.act(async () => {
       form.dispatchEvent(new dom.TestEvent("submit", { bubbles: true, cancelable: true }));
     });

@@ -2,14 +2,7 @@
  * Inspector pane for creating, joining, and managing one collaboration room.
  * The stable `collaboration` inspector id keeps its room state available.
  */
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
@@ -19,6 +12,10 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
+import {
+  reportValidationIssues,
+  type ValidationIssue,
+} from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { createRoomPassword } from "../../../../../core/collaboration/invite.ts";
 import { requestConfirm } from "../../../../overlays/modals/prompts.ts";
@@ -28,8 +25,17 @@ import { MemberAccessDialog } from "./MemberAccessDialog.tsx";
 import { MemberActionsMenu } from "./MemberActionsMenu.tsx";
 import { RoomLocks } from "./RoomLocks.tsx";
 import { RoomServerField } from "./RoomServerField.tsx";
+import { SecretInput, SecretValue } from "./RoomSecretFields.tsx";
 import { CollaborationConnectionAddress } from "./CollaborationConnectionAddress.tsx";
 import { CollaborationHostFields } from "./CollaborationHostFields.tsx";
+import {
+  collectRoomCreateProblems,
+  collectRoomJoinProblems,
+  isRoomCreateFormIncomplete,
+  isRoomJoinFormIncomplete,
+  type RoomFormField,
+  type RoomFormValidationProblem,
+} from "./collaborationValidation.ts";
 import { useCollaboration } from "./collaborationRuntime.tsx";
 import { isDesktop } from "../../../../../core/platform/environment.ts";
 import { MaxMembersControl } from "./MaxMembersControl.tsx";
@@ -38,81 +44,6 @@ const ROLE_KEYS = {
   editor: "workspace.collaboration.role.editor",
   viewer: "workspace.collaboration.role.viewer",
 } as const;
-/** Fixed-width placeholder so toggling a secret never changes the row's height. */
-const SECRET_MASK = "••••••••";
-interface SecretInputProps {
-  id: string;
-  value: string;
-  onChange(value: string): void;
-  placeholder?: string;
-  minLength?: number;
-  maxLength?: number;
-  autoComplete?: string;
-  inputRef?: RefObject<HTMLInputElement | null>;
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-}
-/** A text field with an inline reveal button; hidden until the reader asks for it. */
-function SecretInput({
-  id,
-  value,
-  onChange,
-  placeholder,
-  minLength,
-  maxLength,
-  autoComplete,
-  inputRef,
-  onKeyDown,
-}: SecretInputProps) {
-  const { t } = useTranslation();
-  const [visible, setVisible] = useState(false);
-  return (
-    <div className="collab-secret-input">
-      <Input
-        ref={inputRef}
-        id={id}
-        type={visible ? "text" : "password"}
-        value={value}
-        minLength={minLength}
-        maxLength={maxLength}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onKeyDown={onKeyDown}
-      />
-      <IconButton
-        size="small"
-        icon={visible ? "eyeOff" : "eye"}
-        label={t(
-          visible ? "workspace.collaboration.hideSecret" : "workspace.collaboration.showSecret",
-        )}
-        className="collab-secret-toggle"
-        onClick={() => setVisible((current) => !current)}
-      />
-    </div>
-  );
-}
-/** Read-only secret value with a reveal button and an optional trailing action. */
-function SecretValue({ value, action }: { value: string; action?: ReactNode }) {
-  const { t } = useTranslation();
-  const [visible, setVisible] = useState(false);
-  return (
-    <div className="collab-secret-value">
-      <code className="collab-field-value" title={visible ? value : undefined}>
-        {visible ? value : SECRET_MASK}
-      </code>
-      <IconButton
-        size="small"
-        icon={visible ? "eyeOff" : "eye"}
-        label={t(
-          visible ? "workspace.collaboration.hideSecret" : "workspace.collaboration.showSecret",
-        )}
-        className="collab-secret-toggle"
-        onClick={() => setVisible((current) => !current)}
-      />
-      {action}
-    </div>
-  );
-}
 /** Inspector pane for creating, joining, and managing a collaboration room. */
 export function RoomPanel() {
   const { pendingInviteLink } = useCollaboration();
@@ -176,6 +107,12 @@ function RoomPanelBody() {
   const [joinPassword, setJoinPassword] = useState(settings.joinPassword);
   const [autoApproveEditor, setAutoApproveEditor] = useState(true);
   const passwordInput = useRef<HTMLInputElement | null>(null);
+  const createPasswordInput = useRef<HTMLInputElement | null>(null);
+  const joinLinkInput = useRef<HTMLInputElement | null>(null);
+  const joinPasswordInput = useRef<HTMLInputElement | null>(null);
+  const serverAddressInput = useRef<HTMLInputElement | null>(null);
+  const serverPortInput = useRef<HTMLInputElement | null>(null);
+  const lanPortInput = useRef<HTMLInputElement | null>(null);
   // Move focus into the password field after the shared dialog stack settles.
   useEffect(() => {
     if (!passwordOpen) {
@@ -276,15 +213,84 @@ function RoomPanelBody() {
     setNewPassword("");
   };
   /** Publishes a valid password draft and closes the modal. */
-  const submitPassword = () => {
+  const submitPassword = (anchor: HTMLElement) => {
     const next = newPassword.trim();
     const length = [...next].length;
     if (length < 8 || length > 64) {
+      reportValidationIssues(anchor, [
+        {
+          control: passwordInput.current,
+          message: t("workspace.collaboration.validation.passwordLength"),
+        },
+      ]);
       return;
     }
     updateRoomPassword(next);
     closePasswordEditor();
   };
+  const controlForProblem = (field: RoomFormField): HTMLElement | null =>
+    ({
+      address: serverAddressInput.current,
+      port: serverPortInput.current,
+      invite: joinLinkInput.current,
+      lanPort: lanPortInput.current,
+      createPassword: createPasswordInput.current,
+      joinPassword: joinPasswordInput.current,
+    })[field];
+  const validationIssues = (problems: readonly RoomFormValidationProblem[]): ValidationIssue[] =>
+    problems.map((problem) => ({
+      control: controlForProblem(problem.field),
+      message: t(problem.messageKey),
+    }));
+  /** Validates and starts room creation, keeping the action clickable. */
+  const submitCreate = (anchor: HTMLElement) => {
+    const issues = validationIssues(
+      collectRoomCreateProblems(
+        { desktop: isDesktop(), serverUrl, hostMode, lanPort, password },
+        serverAddressInput.current?.value,
+        serverPortInput.current?.value,
+      ),
+    );
+    if (reportValidationIssues(anchor, issues) || startingRoom) {
+      return;
+    }
+    void createRoom({
+      ...applySettings(),
+      autoApproveEditor,
+      password,
+    });
+  };
+  /** Validates and submits either a room invitation or custom endpoint. */
+  const submitJoin = (anchor: HTMLElement) => {
+    const issues = validationIssues(
+      collectRoomJoinProblems(
+        { method: joinMethod, link: joinLink, serverUrl, password: joinPassword },
+        serverAddressInput.current?.value,
+        serverPortInput.current?.value,
+      ),
+    );
+    if (reportValidationIssues(anchor, issues) || joiningRoom) {
+      return;
+    }
+    void (joinMethod === "link"
+      ? joinRoom(joinLink, applySettings())
+      : joinRoom({ serverUrl, invite: joinPassword }, applySettings()));
+  };
+  const createIncomplete = isRoomCreateFormIncomplete({
+    desktop: isDesktop(),
+    serverUrl,
+    hostMode,
+    lanPort,
+    password,
+  });
+  const joinIncomplete = isRoomJoinFormIncomplete({
+    method: joinMethod,
+    link: joinLink,
+    serverUrl,
+    password: joinPassword,
+  });
+  const newPasswordLength = [...newPassword.trim()].length;
+  const newPasswordIncomplete = newPasswordLength < 8 || newPasswordLength > 64;
   /** Downloads the retained recovery chart as JSON. */
   const downloadRecovery = () => {
     if (!recovery) {
@@ -563,6 +569,7 @@ function RoomPanelBody() {
                 <CollaborationHostFields
                   hostMode={hostMode}
                   lanPort={lanPort}
+                  lanPortInputRef={lanPortInput}
                   onHostModeChange={(next) => {
                     setHostMode(next);
                     updateSettings({ hostMode: next });
@@ -573,12 +580,19 @@ function RoomPanelBody() {
                   }}
                 />
               ) : (
-                <RoomServerField value={serverUrl} onChange={setStoredServerUrl} showDescription />
+                <RoomServerField
+                  value={serverUrl}
+                  onChange={setStoredServerUrl}
+                  showDescription
+                  addressInputRef={serverAddressInput}
+                  portInputRef={serverPortInput}
+                />
               )}
               <FieldRow
                 label={t("workspace.collaboration.password")}
                 control={(id) => (
                   <SecretInput
+                    inputRef={createPasswordInput}
                     id={id}
                     value={password}
                     minLength={8}
@@ -612,18 +626,9 @@ function RoomPanelBody() {
                 <div className="redux-footer-actions">
                   <Button
                     variant="solid"
-                    disabled={
-                      startingRoom ||
-                      [...password.trim()].length < 8 ||
-                      (!isDesktop() && !serverUrl.trim())
-                    }
-                    onClick={() =>
-                      void createRoom({
-                        ...applySettings(),
-                        autoApproveEditor,
-                        password,
-                      })
-                    }
+                    disabled={startingRoom}
+                    data-validation-state={createIncomplete ? "incomplete" : undefined}
+                    onClick={(event) => submitCreate(event.currentTarget)}
                   >
                     {startingRoom
                       ? t("workspace.collaboration.startingRoom")
@@ -653,6 +658,7 @@ function RoomPanelBody() {
                     label={t("workspace.collaboration.inviteLink")}
                     control={(id) => (
                       <SecretInput
+                        inputRef={joinLinkInput}
                         id={id}
                         value={joinLink}
                         placeholder={t("workspace.collaboration.inviteLinkPlaceholder")}
@@ -666,11 +672,17 @@ function RoomPanelBody() {
                 </>
               ) : (
                 <>
-                  <RoomServerField value={serverUrl} onChange={setStoredServerUrl} />
+                  <RoomServerField
+                    value={serverUrl}
+                    onChange={setStoredServerUrl}
+                    addressInputRef={serverAddressInput}
+                    portInputRef={serverPortInput}
+                  />
                   <FieldRow
                     label={t("workspace.collaboration.password")}
                     control={(id) => (
                       <SecretInput
+                        inputRef={joinPasswordInput}
                         id={id}
                         value={joinPassword}
                         minLength={4}
@@ -689,17 +701,9 @@ function RoomPanelBody() {
                 <div className="redux-footer-actions">
                   <Button
                     variant="solid"
-                    disabled={
-                      joiningRoom ||
-                      (joinMethod === "link"
-                        ? !joinLink.trim()
-                        : !serverUrl.trim() || joinPassword.trim().length < 4)
-                    }
-                    onClick={() =>
-                      void (joinMethod === "link"
-                        ? joinRoom(joinLink, applySettings())
-                        : joinRoom({ serverUrl, invite: joinPassword }, applySettings()))
-                    }
+                    disabled={joiningRoom}
+                    data-validation-state={joinIncomplete ? "incomplete" : undefined}
+                    onClick={(event) => submitJoin(event.currentTarget)}
                   >
                     {joiningRoom
                       ? t("workspace.collaboration.joiningRoom")
@@ -732,8 +736,8 @@ function RoomPanelBody() {
             </Button>
             <Button
               variant="solid"
-              disabled={[...newPassword.trim()].length < 8}
-              onClick={submitPassword}
+              data-validation-state={newPasswordIncomplete ? "incomplete" : undefined}
+              onClick={(event) => submitPassword(event.currentTarget)}
             >
               {t("workspace.collaboration.updatePassword")}
             </Button>
@@ -757,7 +761,7 @@ function RoomPanelBody() {
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  submitPassword();
+                  submitPassword(event.currentTarget);
                 }
               }}
             />

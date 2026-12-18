@@ -1,10 +1,13 @@
-// Asset library page: the scrolling tree, media details, source preview, and
-// the shared drop overlay.
+// Asset library page: one inspector page swaps between the scrolling tree and
+// the selected asset's detail page, with the shared dialogs and drop overlay.
+.asset-library-view {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 
-// Inspector page: the tree is the upper face and the selected asset's details
-// the lower one. Expanded, those same faces become the fixed list column and the
-// wide detail column, so the tree keeps its pinned import footer while the
-// details column scrolls on its own.
 .asset-tree-shell {
   position: relative;
   display: flex;
@@ -15,29 +18,28 @@
   width: 100%;
 }
 
-// The detail face gives the preview a taller plate as the panel opens. The
+// The tree owns the only vertical scroll region. Its scrollbar extends into the
+// inspector gutter so it rides the panel edge, while the right padding keeps
+// the folder and file rows aligned with the page content.
+.asset-library-view[data-view="list"] > .inspector-page > .inspector-page-scroll {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.asset-library-view[data-view="list"] .asset-tree {
+  width: auto;
+  margin-right: calc(-1 * var(--inspector-gutter));
+  padding-right: var(--inspector-gutter);
+}
+
+// The detail page gives the preview a taller plate as the panel opens. The
 // height follows the frame's fill number, so the plate and the column finish
 // together instead of swapping a short plate for a tall one on a later frame.
-.inspector[data-mode-surface="true"] .inspector-page-split-bottom .asset-details > .asset-image {
+.inspector[data-mode-surface="true"]
+  .asset-library-view[data-view="detail"]
+  .asset-details
+  > .asset-image {
   height: calc(180px + (min(48vh, 460px) - 180px) * var(--inspector-morph-grow));
-}
-
-// The tree gets the upper face and the details the lower one. Both faces use the
-// shared inspector page content layer for their inset; these rules only keep the
-// tree and its pinned footer usable inside the face.
-.inspector-page-split-top .asset-tree-shell {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-// The split page owns the content gutter. Only the asset title keeps an extra
-// text margin; the transport and actions stay at the detail surface's width.
-.inspector-page-split .asset-details {
-  margin: 0;
-}
-
-.inspector-page-split .asset-details-name {
-  margin: 0 var(--space-2);
 }
 
 .asset-drop-overlay {
@@ -98,11 +100,13 @@
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-1);
-  width: 100%;
   min-height: 0;
   margin: 0;
   padding: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 // The asset tree follows the judge-line tree: one folder box per group, then
@@ -120,7 +124,7 @@
 }
 
 .asset-tree .asset-folder-header {
-  min-height: 30px;
+  min-height: calc(30px * var(--ui-scale, 1));
   padding: 0;
   border-bottom: 0;
   border-radius: var(--radius-control);
@@ -133,7 +137,9 @@
 
 .asset-tree .asset-folder .redux-tree-folder-rows {
   gap: var(--space-1);
-  margin-left: var(--space-3);
+  // The shared disclosure target is an unscaled square. Offset the one-pixel
+  // guide by half its width so its centre follows the disclosure centre.
+  margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
 
@@ -158,11 +164,11 @@
 
 .asset-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: calc(28px * var(--ui-scale, 1)) minmax(0, 1fr) auto;
   gap: var(--space-2);
   align-items: center;
   min-width: 0;
-  min-height: var(--control-height);
+  min-height: calc(36px * var(--ui-scale, 1));
   padding: var(--space-1) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
@@ -206,8 +212,8 @@
 }
 
 .asset-row .asset-image {
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--ui-scale, 1));
+  height: calc(28px * var(--ui-scale, 1));
 }
 
 .asset-image img {
@@ -222,6 +228,8 @@
 
 .asset-row-name {
   overflow: hidden;
+  font-size: var(--type-body);
+  line-height: var(--line-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -234,16 +242,54 @@
   }
 }
 
-.asset-details {
-  margin: var(--space-3) var(--space-5) var(--space-4);
+.asset-details-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.asset-details strong {
+.asset-details-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.asset-details-back {
+  flex: none;
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.asset-details-back:hover:not(:disabled),
+.asset-details-back:focus-visible {
+  background: var(--design-fill-hover);
+  color: var(--foreground);
+}
+
+.asset-details-back:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+  color: var(--foreground);
+}
+
+.asset-details-name {
   display: block;
+  min-width: 0;
   overflow: hidden;
+  color: var(--accent);
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--accent);
+}
+
+.asset-details {
+  margin: var(--space-3) 0 var(--space-4);
 }
 
 .asset-missing-details {
@@ -358,57 +404,10 @@
   }
 }
 
-// The details pane with nothing selected keeps the real detail frame and its
-// rhythm as muted blocks, so a selection swaps content into an existing layout
-// instead of replacing a line of copy. The blocks stay static: an empty pane is
-// not loading, so they must not pulse or shimmer.
-.asset-details-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.asset-skeleton-block {
-  display: block;
-  height: var(--control-height);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-hover) 72%, var(--foreground) 8%);
-}
-
-.asset-skeleton-name {
-  width: 46%;
-  height: 14px;
-}
-
-.asset-skeleton-preview {
-  width: 100%;
-  height: 180px;
-  margin: var(--space-2) 0;
-}
-
-.asset-skeleton-kind {
-  width: 22%;
-  height: 9px;
-}
-
-.asset-skeleton-actions {
-  display: flex;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-
-  .asset-skeleton-block {
-    flex: 1;
-  }
-}
-
 .asset-detail-actions {
   display: flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.asset-detail-actions {
   flex-direction: column;
+  gap: var(--space-1);
   align-items: stretch;
 }
 

@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import type { Chart, JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { noiseLineSettings } from "../../../../../core/global/chart/noise/noiseLine.ts";
 import { groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
@@ -61,6 +62,10 @@ export function LineFolderPanel({
   const lines = useMemo(() => folderLines(chart, group), [chart, group]);
   const count = lines.length;
   const targetValue = sharedPurpose(lines) ?? target;
+  const failRename = (input: HTMLInputElement, message: string) => {
+    input.value = label;
+    reportValidationIssues(input, [{ control: input, message }]);
+  };
   /** Apply one purpose immediately; a refused or cancelled edit keeps the old value. */
   const applyTarget = async (next: LinePurposeTarget) => {
     if (await onApplyPurpose(next)) {
@@ -88,11 +93,25 @@ export function LineFolderPanel({
               }
             }}
             onBlur={(event) => {
+              const input = event.currentTarget;
               const occupied = groupNames(chart).filter((unused, current) => current !== group);
-              const next = sanitizeLineGroupName(event.currentTarget.value, occupied);
-              event.currentTarget.value = next;
+              const next = sanitizeLineGroupName(input.value, occupied);
+              if (!next) {
+                failRename(input, t("editorPanels.linePanel.groupNameRequired"));
+                return;
+              }
+              if (
+                occupied.some(
+                  (existing) =>
+                    existing.trim().toLocaleLowerCase() === next.trim().toLocaleLowerCase(),
+                )
+              ) {
+                failRename(input, t("editorPanels.linePanel.duplicateGroupName"));
+                return;
+              }
+              input.value = next;
               if (!onRename(next)) {
-                event.currentTarget.value = label;
+                input.value = label;
               }
             }}
             onKeyDown={(event) => {

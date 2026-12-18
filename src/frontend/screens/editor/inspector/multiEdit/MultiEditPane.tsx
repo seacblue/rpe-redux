@@ -50,7 +50,7 @@ interface MultiEditPaneProps {
   onReady(handle: MultiEditPaneHandle): void;
   onChange(value: MultiEditFormValues | CloneParameters): void;
   onHistory(index: number, mode: MultiEditMode): void;
-  onApply(): void;
+  onApply(): string | null;
   onModeChange(mode: MultiEditMode): void;
 }
 

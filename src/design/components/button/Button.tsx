@@ -61,6 +61,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   "data-tip-key"?: string;
   "data-tip-action"?: string;
   "data-tip-video"?: string;
+  /**
+   * Keeps the action clickable while painting the quiet filled appearance of
+   * an incomplete form. Pressing it should explain the validation problem.
+   */
+  "data-validation-state"?: "incomplete";
   /** Explicit surface variant; defaults to the dense `ghost` action. */
   variant?: "ghost" | "outlined" | "solid" | "plain" | "danger" | "link";
   /** Height and padding preset; `md` is the normal control and `lg` is page-level. */

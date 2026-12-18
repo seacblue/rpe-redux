@@ -6,7 +6,7 @@
  * editing stay outside this view; ScriptBlockEditor renders each script's
  * structured steps in read-only mode.
  */
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -16,20 +16,18 @@ import { useActiveWorkspaceModeId } from "../../workspace/container/workspaceMod
 import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
 import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
+import { getScriptLibraryTree, subscribeScriptLibraryTree } from "./scriptLibraryTree.ts";
 import {
   closeScriptWorkbench,
   openScriptWorkbench,
   subscribeWorkbenchScript,
   workbenchScriptId,
 } from "./scriptWorkbenchSelection.ts";
+import { listScriptWorkbenchItems, type ScriptWorkbenchItem } from "./scriptWorkbenchItems.ts";
 
 /** Expanded read-only detail page matching the historical workbench shell. */
-function ScriptSecondaryPage({
-  script,
-}: {
-  script: ReturnType<typeof scriptRegistry.list>[number];
-}) {
-  const { t, tRaw, language } = useTranslation();
+function ScriptSecondaryPage({ script }: { script: ScriptWorkbenchItem }) {
+  const { t, language } = useTranslation();
   const runtime = useEditorRuntime();
   return (
     <div className="redux-script-secondary-page" data-redux-local-shortcuts="true" tabIndex={-1}>
@@ -46,7 +44,7 @@ function ScriptSecondaryPage({
             <span>{t("workspace.scripts.studio.library.back")}</span>
           </Button>
           <span className="redux-script-library-name-group">
-            <strong className="redux-script-library-name">{tRaw(script.label)}</strong>
+            <strong className="redux-script-library-name">{script.label}</strong>
           </span>
         </div>
       </header>
@@ -64,7 +62,7 @@ function ScriptSecondaryPage({
                 <section className="redux-script-workbench-canvas-area">
                   <div className="redux-script-workbench-canvas">
                     <ScriptBlockEditor
-                      steps={script.steps ?? []}
+                      steps={script.steps}
                       language={language}
                       readOnly
                       parameters={script.parameters}
@@ -82,7 +80,7 @@ function ScriptSecondaryPage({
 
 /** Compact Scripts list and expanded workbench detail sharing one page id. */
 export function ScriptWorkbenchPanel() {
-  const { t } = useTranslation();
+  const { t, tRaw, language } = useTranslation();
   const runtime = useEditorRuntime();
   const expanded = useActiveWorkspaceModeId() === "scripts";
   const scripts = useSyncExternalStore(
@@ -90,12 +88,26 @@ export function ScriptWorkbenchPanel() {
     scriptRegistry.list,
     scriptRegistry.list,
   );
+  const localTree = useSyncExternalStore(
+    subscribeScriptLibraryTree,
+    getScriptLibraryTree,
+    getScriptLibraryTree,
+  );
   const selectedId = useSyncExternalStore(
     subscribeWorkbenchScript,
     workbenchScriptId,
     workbenchScriptId,
   );
-  const selected = scripts.find((script) => script.id === selectedId) ?? null;
+  const items = useMemo(() => {
+    void language;
+    return listScriptWorkbenchItems(
+      scripts,
+      localTree,
+      tRaw,
+      t("workspace.scripts.studio.library.myScripts"),
+    );
+  }, [language, localTree, scripts, t, tRaw]);
+  const selected = items.find((script) => script.id === selectedId) ?? null;
   if (expanded && selected) {
     return (
       <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="editor">

@@ -21,14 +21,12 @@ import { registerKeyClaim } from "../../../../platform/shortcuts/keyClaims.ts";
 import { useEditorRuntimeValue } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
 import { useActiveWorkspaceModeId } from "../../../editor/workspace/container/workspaceModes.ts";
 import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
-import { InspectorPageSplit } from "../../../../chrome/inspectorPage/InspectorPageSplit.tsx";
 import type { ShaderParameterOverrides } from "../../../../../core/global/chart/shader/shaderEvents.ts";
 import { tokenizeShader } from "./shaderSyntax.ts";
 import { FILE_DRAG_EVENT } from "../../../../../core/shell/shellEventNames.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { GlobalView } from "../../globalView.ts";
 import { AssetDialogs } from "./AssetDialogs.tsx";
-import { assetPageHasDetails } from "./model.ts";
 import type {
   AssetLibraryViewProps,
   AssetViewFile,
@@ -185,39 +183,13 @@ function AssetThumb({
   );
 }
 
-/**
- * The details pane with no selected asset.
- *
- * The pane keeps the real detail layout as muted blocks instead of a line of
- * copy: selecting an asset swaps content into an existing frame, and the empty
- * pane never duplicates the tree's own empty-state guidance. The blocks are
- * static because the pane is empty rather than busy, so they must not read as
- * loading; only the layout is promised, not content.
- */
-function AssetDetailsSkeleton(): React.JSX.Element {
-  return (
-    <div className="asset-details asset-details-skeleton" aria-hidden="true">
-      <span className="asset-skeleton-block asset-skeleton-name" />
-      <span className="asset-skeleton-block asset-skeleton-preview" />
-      <span className="asset-skeleton-block asset-skeleton-kind" />
-      <span className="asset-skeleton-actions">
-        <span className="asset-skeleton-block" />
-        <span className="asset-skeleton-block" />
-        <span className="asset-skeleton-block" />
-      </span>
-    </div>
-  );
-}
-
 /** One static project asset; details owns every asset mutation. */
 function AssetFileRow({
   file,
   onSelect,
-  onRename,
 }: {
   file: AssetViewFile;
   onSelect(name: string): void;
-  onRename(name: string): void;
 }): React.JSX.Element {
   return (
     <Button
@@ -230,15 +202,7 @@ function AssetFileRow({
       onClick={() => onSelect(file.name)}
     >
       <AssetThumb url={file.url} alt={file.file} kind={file.kind} missing={file.missing} />
-      <span
-        className="asset-row-name"
-        onDoubleClick={(event) => {
-          event.stopPropagation();
-          onRename(file.name);
-        }}
-      >
-        {file.file}
-      </span>
+      <span className="asset-row-name">{file.file}</span>
     </Button>
   );
 }
@@ -250,7 +214,6 @@ function AssetFolderView({
   collapsedFolders,
   onToggle,
   onSelect,
-  onRename,
   onReplaceMissing,
   onSelectFolder,
   empty = false,
@@ -260,7 +223,6 @@ function AssetFolderView({
   collapsedFolders: ReadonlySet<string>;
   onToggle(path: string): void;
   onSelect(name: string): void;
-  onRename(name: string): void;
   onReplaceMissing(name: string): void;
   onSelectFolder(path: string): void;
   empty?: boolean;
@@ -296,7 +258,7 @@ function AssetFolderView({
       {folder.files.length > 0 && (
         <div className="asset-folder-items">
           {folder.files.map((file) => (
-            <AssetFileRow key={file.name} file={file} onSelect={onSelect} onRename={onRename} />
+            <AssetFileRow key={file.name} file={file} onSelect={onSelect} />
           ))}
         </div>
       )}
@@ -315,7 +277,6 @@ function AssetFolderView({
           collapsedFolders={collapsedFolders}
           onToggle={onToggle}
           onSelect={onSelect}
-          onRename={onRename}
           onReplaceMissing={onReplaceMissing}
           onSelectFolder={onSelectFolder}
         />
@@ -325,7 +286,7 @@ function AssetFolderView({
 }
 
 /**
- * The asset tree and the selected-asset details.
+ * The asset library list and the selected asset's details.
  *
  * The panel title lives in `AssetsPanel` so it stays on screen while the tree is
  * still being built; this component mounts once a snapshot is ready.
@@ -334,9 +295,10 @@ function AssetFolderView({
  * tree: one folder header, then its asset cards. The group is deletable once it
  * is empty; importing into a fully empty library recreates it. Imported files go
  * to the selected folder, and the library follows the judge-line list layout.
+ * Selecting an asset replaces the whole list with its detail page; returning
+ * performs the reverse swap instead of composing both surfaces side by side.
  */
 export function AssetLibraryView({
-  assetCount,
   files,
   folders,
   empty,
@@ -354,12 +316,12 @@ export function AssetLibraryView({
   onFiles,
   addInputRef,
   onSelect,
+  onLeaveDetails,
   onRename,
   onReplaceMissing,
   onConfigureShader,
   onOpenExternal,
   onDelete,
-  variant = "all",
 }: AssetLibraryViewProps): React.JSX.Element {
   const { t } = useTranslation();
   const view: GlobalView = "list";
@@ -380,9 +342,6 @@ export function AssetLibraryView({
       return next;
     });
   };
-  const stacked = variant === "stacked";
-  const hasDetails = assetPageHasDetails(assetCount);
-
   useEffect(() => {
     const onDragState = (event: Event): void => {
       const state = (event as CustomEvent<string>).detail;
@@ -462,7 +421,6 @@ export function AssetLibraryView({
               collapsedFolders={collapsedFolders}
               onToggle={toggleFolder}
               onSelect={onSelect}
-              onRename={onRename}
               onReplaceMissing={onReplaceMissing}
               onSelectFolder={onSelectFolder}
               empty={folder.path === "" ? empty : false}
@@ -515,75 +473,71 @@ export function AssetLibraryView({
       </div>
     </div>
   );
-  const detailsFace = selected ? (
-    <div className="asset-details">
-      <strong className="asset-details-name">{assetLabel(selected.name)}</strong>
-      {selected.missing ? (
-        <div className="asset-missing-details">
-          <AssetThumb url={selected.url} alt="" kind={selected.kind} missing />
-          <p>{t("editorPanels.assetLibrary.missingDescription")}</p>
-          <Button type="button" variant="solid" onClick={() => onReplaceMissing(selected.name)}>
-            {t("editorPanels.assetLibrary.replaceMissing")}
-          </Button>
-        </div>
-      ) : selected.kind === "audio" ? (
-        <AudioPlayer ref={audioPlayer} src={selected.url} label={assetLabel(selected.name)} />
-      ) : selected.kind === "shader" ? (
-        <>
-          <div className="asset-shader-preview">
-            <ShaderSourcePreview source={selected.text ?? ""} />
+  const detailsFace = selected && (
+    <div className="asset-details-page">
+      <header className="asset-details-header">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="asset-details-back"
+          onClick={onLeaveDetails}
+        >
+          <Icon name="chevronLeft" size={14} />
+          <span>{t("editorPanels.assetLibrary.backToList")}</span>
+        </Button>
+        <strong className="asset-details-name">{assetLabel(selected.name)}</strong>
+      </header>
+      <div className="asset-details">
+        {selected.missing ? (
+          <div className="asset-missing-details">
+            <AssetThumb url={selected.url} alt="" kind={selected.kind} missing />
+            <p>{t("editorPanels.assetLibrary.missingDescription")}</p>
+            <Button type="button" variant="solid" onClick={() => onReplaceMissing(selected.name)}>
+              {t("editorPanels.assetLibrary.replaceMissing")}
+            </Button>
           </div>
-          <ShaderParameterConfiguration selected={selected} onChange={onConfigureShader} />
-        </>
-      ) : (
-        <AssetThumb url={selected.url} alt={selected.name} kind={selected.kind} />
-      )}
-      <div className="asset-detail-actions">
-        {!selected.missing && (
-          <Button type="button" variant="outlined" onClick={() => onRename()}>
-            {t("common.action.rename")}
-          </Button>
+        ) : selected.kind === "audio" ? (
+          <AudioPlayer ref={audioPlayer} src={selected.url} label={assetLabel(selected.name)} />
+        ) : selected.kind === "shader" ? (
+          <>
+            <div className="asset-shader-preview">
+              <ShaderSourcePreview source={selected.text ?? ""} />
+            </div>
+            <ShaderParameterConfiguration selected={selected} onChange={onConfigureShader} />
+          </>
+        ) : (
+          <AssetThumb url={selected.url} alt={selected.name} kind={selected.kind} />
         )}
-        {!selected.missing && (
-          <Button type="button" variant="outlined" onClick={onOpenExternal}>
-            <Icon name="external" size={14} />
-            {t("editorPanels.assetLibrary.openExternal")}
-          </Button>
-        )}
+        <div className="asset-detail-actions">
+          {!selected.missing && (
+            <Button type="button" variant="outlined" onClick={() => onRename()}>
+              {t("common.action.rename")}
+            </Button>
+          )}
+          {!selected.missing && (
+            <Button type="button" variant="outlined" onClick={onOpenExternal}>
+              <Icon name="external" size={14} />
+              {t("editorPanels.assetLibrary.openExternal")}
+            </Button>
+          )}
+          {!selected.missing && (
+            <Button type="button" variant="danger" onClick={onDelete}>
+              <Icon name="trash" size={14} />
+              {t("editorPanels.assetLibrary.deleteSelected")}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
-  ) : (
-    <>
-      {/* The visible pane is a layout skeleton; the action hint stays in the
-            accessibility tree so the empty pane is still explained aloud. */}
-      <p className="redux-visually-hidden">{t("editorPanels.assetLibrary.selectForDetails")}</p>
-      <AssetDetailsSkeleton />
-    </>
   );
 
   return (
-    <>
-      {stacked ? (
-        hasDetails ? (
-          <InspectorPageSplit
-            topLabel={t("editorPanels.assetLibrary.title")}
-            bottomLabel={t("editorPanels.assetLibrary.details")}
-            top={treeFace}
-            bottom={detailsFace}
-          />
-        ) : (
-          // A library with no assets has nothing to preview, so the stacked page
-          // is one column: the tree owns the page and the expanded task grows
-          // that single column instead of composing a blank detail face.
-          <InspectorPage>{treeFace}</InspectorPage>
-        )
-      ) : (
-        <>
-          {treeFace}
-          {detailsFace}
-        </>
-      )}
+    <div className="asset-library-view" data-view={selected ? "detail" : "list"}>
+      <InspectorPage key={selected ? "detail" : "list"}>
+        {selected ? detailsFace : treeFace}
+      </InspectorPage>
       <AssetDialogs />
-    </>
+    </div>
   );
 }

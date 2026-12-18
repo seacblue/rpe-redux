@@ -150,6 +150,8 @@
 }
 
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance {
+  --sidebar-scroll-edge: color-mix(in srgb, var(--foreground) 50%, transparent);
+  --sidebar-scroll-ink: var(--foreground);
   position: absolute;
   z-index: var(--z-content-overlay);
   left: 0;
@@ -164,7 +166,7 @@
   border: 0;
   border-radius: 0;
   background-color: transparent;
-  color: var(--foreground-muted);
+  color: var(--sidebar-scroll-ink);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -204,23 +206,15 @@
 }
 
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-start::before {
-  background: linear-gradient(
-    to bottom,
-    var(--panel-header) 0%,
-    color-mix(in srgb, var(--panel-header) 60%, transparent) 100%
-  );
+  background: linear-gradient(to bottom, var(--sidebar-scroll-edge) 0%, transparent 100%);
 }
 
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-end::before {
-  background: linear-gradient(
-    to top,
-    var(--panel-header) 0%,
-    color-mix(in srgb, var(--panel-header) 60%, transparent) 100%
-  );
+  background: linear-gradient(to top, var(--sidebar-scroll-edge) 0%, transparent 100%);
 }
 
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance:hover:not(:disabled) {
-  color: var(--foreground);
+  color: var(--sidebar-scroll-ink);
 }
 
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance:hover:not(:disabled)::before {

@@ -182,13 +182,45 @@
   color: var(--foreground-muted);
 }
 
-// A field whose owner refused the text it holds. `aria-invalid` is the state;
-// the surface is asked for through the same variable the resting rule reads, so
-// this does not have to repeat the base rule's `:not()` guards to win. The text
-// itself is never rewritten: a rejecting field keeps what was typed so the user
-// can correct it, and only the owner's value stays untouched.
-.redux-app-root :is(input, select, textarea)[aria-invalid="true"] {
-  --input-surface: var(--input-surface-invalid);
+// A rejected value keeps its neutral resting surface. Submit-time validation
+// briefly flashes the control and then lets the neutral edge return; the reason
+// lives in the action tooltip instead of leaving a permanent red field behind.
+@keyframes redux-validation-flash {
+  0%,
+  18% {
+    border-color: var(--danger);
+    background-color: color-mix(in srgb, var(--danger) 20%, var(--input-surface));
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
+  }
+
+  100% {
+    border-color: var(--edge-control);
+    background-color: var(--input-surface);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
+  animation: redux-validation-flash calc(var(--design-dur-overlay) * 3) var(--design-ease-move);
+}
+
+@keyframes redux-validation-button-flash {
+  0%,
+  18% {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.redux-app-root button[data-validation-flash="true"] {
+  animation: redux-validation-button-flash calc(var(--design-dur-overlay) * 3)
+    var(--design-ease-move);
 }
 
 // The browser's number spinners are OS chrome and cannot follow the theme; the
@@ -939,6 +971,19 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 @media (prefers-reduced-motion: reduce) {
   .redux-control-popup {
     animation: none;
+  }
+
+  .redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
+    animation: none;
+    border-color: var(--danger);
+    background-color: color-mix(in srgb, var(--danger) 20%, var(--input-surface));
+  }
+
+  .redux-app-root button[data-validation-flash="true"] {
+    animation: none;
+    border-color: var(--danger);
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
   }
 }
 

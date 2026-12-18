@@ -2,6 +2,7 @@
 // animation used by the asset and judge-line trees.
 
 .redux-tree-folder {
+  --tree-folder-disclosure-size: 18px;
   flex: none;
   margin: 0;
   overflow: hidden;
@@ -46,8 +47,8 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: var(--tree-folder-disclosure-size);
+  height: var(--tree-folder-disclosure-size);
   min-height: 0;
   padding: 0;
   border: 0;
@@ -210,7 +211,7 @@
   transition: grid-template-rows var(--design-dur-enter) var(--design-ease-move);
 }
 
-.redux-tree-folder-body[data-folded="true"] {
+.redux-tree-folder .redux-tree-folder-body[data-folded="true"] {
   grid-template-rows: 0fr;
 
   .redux-tree-folder-rows {

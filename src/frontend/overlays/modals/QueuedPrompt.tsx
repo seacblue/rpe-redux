@@ -6,10 +6,10 @@
  * it has finished closing. `useQueuedPrompt` owns that retention, and
  * `usePromptAction` owns the submit/error cycle every dialog repeats.
  */
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { InputActions } from "./PromptContent.tsx";
-import { InlineAlert } from "../../../design/components/alert/InlineAlert.tsx";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { ModalRequest } from "./ModalRequest.ts";
 import { errorMessage } from "../../../core/utils/errors.ts";
 
@@ -100,7 +100,7 @@ export interface PromptDialogProps {
   label: string;
   description?: string;
   className?: string;
-  /** Body content; the shared error line is appended below it. */
+  /** Body content owned by the prompt; validation is reported at the footer. */
   children: ReactNode;
   error: string;
   pending?: boolean;
@@ -108,6 +108,10 @@ export interface PromptDialogProps {
   submitVariant?: "solid" | "danger";
   cancelLabel?: string;
   submitDisabled?: boolean;
+  /** Keeps incomplete form content clickable and visually quiet. */
+  submitIncomplete?: boolean;
+  /** Resolves which field owns a rejected submission; null flashes the submit button. */
+  validationControl?: (error: string, container: HTMLElement | null) => HTMLElement | null;
   onSubmit(): void;
 }
 
@@ -131,8 +135,26 @@ export function PromptDialog({
   submitVariant = "solid",
   cancelLabel,
   submitDisabled = false,
+  submitIncomplete = false,
+  validationControl,
   onSubmit,
 }: PromptDialogProps) {
+  const submitRef = useRef<HTMLButtonElement | null>(null);
+  const validationControlRef = useRef(validationControl);
+  useEffect(() => {
+    validationControlRef.current = validationControl;
+  }, [validationControl]);
+  useEffect(() => {
+    if (!error) {
+      return;
+    }
+    const button = submitRef.current;
+    const container = button?.closest("dialog, [role='dialog']");
+    const control =
+      validationControlRef.current?.(error, container instanceof HTMLElement ? container : null) ??
+      null;
+    reportValidationIssues(button, [{ control, message: error }]);
+  }, [error]);
   return (
     <ModalRequest
       requestId={requestId}
@@ -148,13 +170,14 @@ export function PromptDialog({
           submitVariant={submitVariant}
           cancelDisabled={pending}
           submitDisabled={pending || submitDisabled}
+          submitIncomplete={submitIncomplete}
+          submitRef={submitRef}
           cancel={onClose}
           submit={onSubmit}
         />
       }
     >
       {children}
-      {error && <InlineAlert className="modal-error">{error}</InlineAlert>}
     </ModalRequest>
   );
 }

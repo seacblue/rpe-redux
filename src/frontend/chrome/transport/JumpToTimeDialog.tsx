@@ -6,7 +6,6 @@
  * lives in `markerDialogs` because the progress menu, not the dialog, starts it.
  */
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { InlineAlert } from "../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
@@ -21,6 +20,7 @@ import {
 } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { useTranslation } from "../../../i18n/react.ts";
+import { reportValidationIssues } from "../../../design/patterns/validationFeedback.ts";
 import { useEditorHostRuntime } from "../../contracts/editorHostReact.tsx";
 import { BeatField } from "../../screens/editor/inspector/beat/BeatField.tsx";
 import type { EditorHostRuntime } from "../../contracts/editorHost.ts";
@@ -54,6 +54,16 @@ function beatOfText(text: string): Beat {
   }
 }
 
+/** Whether a beat text can be normalized into a valid exact beat. */
+function validBeatText(text: string): boolean {
+  try {
+    beatValue(parseBeat(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The transport's current position in chart seconds. */
 function currentChartSeconds(runtime: EditorHostRuntime): number {
   return runtime.audio.time - chartOffset(runtime);
@@ -84,9 +94,14 @@ function JumpDialog({ onClose }: { onClose(): void }) {
   const runtime = useEditorHostRuntime();
   const fieldId = useId();
   const field = useRef<HTMLInputElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<JumpMode>("time");
   const [value, setValue] = useState(() => prefillValue(runtime, "time"));
-  const [error, setError] = useState("");
+  const parsedTime = Number(value.trim());
+  const submitIncomplete =
+    mode === "time"
+      ? value.trim() === "" || !Number.isFinite(parsedTime) || parsedTime < 0
+      : !validBeatText(value);
 
   // The modal claims focus for its first button when it opens, so the value
   // field takes focus after that policy has run.
@@ -98,7 +113,6 @@ function JumpDialog({ onClose }: { onClose(): void }) {
   const changeMode = (next: JumpMode) => {
     setMode(next);
     setValue(prefillValue(runtime, next));
-    setError("");
   };
 
   /** Validates the current mode and seeks, or reports why it cannot. */
@@ -112,7 +126,12 @@ function JumpDialog({ onClose }: { onClose(): void }) {
       const text = value.trim();
       const seconds = Number(text);
       if (text === "" || !Number.isFinite(seconds) || seconds < 0) {
-        setError(t("chrome.transport.jump.invalidTime"));
+        reportValidationIssues(submitButton.current, [
+          {
+            control: field.current,
+            message: t("chrome.transport.jump.invalidTime"),
+          },
+        ]);
         return;
       }
       audioSeconds = seconds + offset;
@@ -122,11 +141,18 @@ function JumpDialog({ onClose }: { onClose(): void }) {
         const session = runtime.getSession();
         audioSeconds = new TempoMap(session.chart.BPMList).seconds(beat) + offset;
       } catch {
-        setError(t("chrome.transport.jump.invalidBeat"));
+        const container = submitButton.current?.closest("dialog, [role='dialog']");
+        const beatInputs = Array.from(container?.querySelectorAll<HTMLElement>("input") ?? []);
+        reportValidationIssues(
+          submitButton.current,
+          beatInputs.map((control) => ({
+            control,
+            message: t("chrome.transport.jump.invalidBeat"),
+          })),
+        );
         return;
       }
     }
-    setError("");
     seekProgress(runtime.ui.progress, audioSeconds);
     onClose();
   };
@@ -142,7 +168,13 @@ function JumpDialog({ onClose }: { onClose(): void }) {
           <Button type="button" variant="outlined" onClick={onClose}>
             {t("common.action.cancel")}
           </Button>
-          <Button type="button" variant="solid" onClick={submit}>
+          <Button
+            ref={submitButton}
+            type="button"
+            variant="solid"
+            data-validation-state={submitIncomplete ? "incomplete" : undefined}
+            onClick={submit}
+          >
             {t("chrome.transport.jump.submit")}
           </Button>
         </>
@@ -169,7 +201,6 @@ function JumpDialog({ onClose }: { onClose(): void }) {
               autoFocus
               onCommit={(beat) => {
                 setValue(formatBeat(beat));
-                setError("");
               }}
               onEnter={() => submit()}
             />
@@ -183,7 +214,6 @@ function JumpDialog({ onClose }: { onClose(): void }) {
               value={value}
               onChange={(event) => {
                 setValue(event.currentTarget.value);
-                setError("");
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -195,7 +225,6 @@ function JumpDialog({ onClose }: { onClose(): void }) {
           )
         }
       />
-      {error && <InlineAlert>{error}</InlineAlert>}
     </Modal>
   );
 }

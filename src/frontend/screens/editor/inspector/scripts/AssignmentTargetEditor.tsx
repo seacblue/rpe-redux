@@ -169,10 +169,9 @@ export function AssignmentTargetEditor({
         ))}
       </Select>
       <Select
-        className={fieldMissing ? "is-scope-invalid" : undefined}
-        data-select-tone={fieldMissing ? "danger" : undefined}
         value={matchingField?.name ?? targetFieldName}
         disabled={readOnly || (targetFields.length === 0 && !fieldMissing)}
+        aria-invalid={fieldMissing}
         aria-label={t("workspace.scripts.studio.expression.field" as never)}
         onChange={(event) => {
           const field = targetFields.find((item) => item.name === event.currentTarget.value);

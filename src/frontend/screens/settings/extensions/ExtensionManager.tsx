@@ -29,7 +29,7 @@ import {
  * The settings page owns the page-level all-extensions-disabled notice, the installed
  * extension list, and the install dialog.
  */
-export function ExtensionManager({ active }: SettingsPageContext) {
+export function ExtensionManager({ active, getSettingControl }: SettingsPageContext) {
   const { t } = useTranslation();
   const [installOpen, setInstallOpen] = useState(false);
   const [zipPickerBusy, setZipPickerBusy] = useState(false);
@@ -133,7 +133,9 @@ export function ExtensionManager({ active }: SettingsPageContext) {
           )}
         </div>
       </div>
-      <ExtensionListView />
+      <ExtensionListView
+        disclaimerControl={() => getSettingControl?.("extensions-disclaimer-accepted") ?? null}
+      />
       <div className="redux-footer-bar">
         <div className="redux-footer-actions">
           <Button

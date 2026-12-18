@@ -184,10 +184,22 @@ export function SettingsWindow({
   const visibility = useSettingVisibility(fields);
   const panelsRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef(new Map<string, HTMLElement>());
+  const settingControlRefs = useRef(new Map<string, HTMLElement>());
   const pendingScroll = useRef<{ key: string; offset: number } | null>(null);
   const lastScroll = useRef<SettingsScrollMemory | null>(null);
   const scrollWriteTimer = useRef(0);
   const [scrollVersion, setScrollVersion] = useState(0);
+  const registerSettingControl = useCallback((key: string, node: HTMLElement | null) => {
+    if (node) {
+      settingControlRefs.current.set(key, node);
+    } else {
+      settingControlRefs.current.delete(key);
+    }
+  }, []);
+  const getSettingControl = useCallback(
+    (key: string) => settingControlRefs.current.get(key) ?? null,
+    [],
+  );
 
   /** Write the pending reading position now and cancel the debounce. */
   const flushScrollMemory = useCallback(() => {
@@ -744,6 +756,7 @@ export function SettingsWindow({
                             onCommitValue={commit}
                             onResetValue={resetSetting}
                             onOpenCategory={openCategory}
+                            registerControl={registerSettingControl}
                             searching={searching}
                             pageTitle={showPageTitle ? pageLabel : undefined}
                             active={
@@ -759,6 +772,7 @@ export function SettingsWindow({
                             theme={theme}
                             setTheme={setTheme}
                             openCategory={openCategory}
+                            getSettingControl={getSettingControl}
                             active={
                               open &&
                               (searching

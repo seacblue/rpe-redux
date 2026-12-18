@@ -53,6 +53,7 @@ import { packageName } from "../../../../core/utils/packageName.ts";
 import { getLanguage } from "../../../../i18n/index.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { showToast } from "../../../../design/patterns/ToastHost.tsx";
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import { pickFiles } from "../../../platform/filePicker.ts";
 import { createContextMenuState } from "../../../overlays/contextMenu/ContextMenuPopup.tsx";
 import { MODAL_PRIORITY } from "../../../overlays/modals/modalQueue.ts";
@@ -128,6 +129,8 @@ export function SkinWorkbench({
   const reusable = useReusableSkins(reuseMenuSlot, mode === "edit" ? skinId : undefined);
   const closePrompt = useRef<Promise<boolean> | null>(null);
   const closeApproved = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -401,74 +404,82 @@ export function SkinWorkbench({
   );
 
   const nameValid = name.trim().length > 0 && name.trim().length <= 200;
-  const ready = nameValid && !loading && !effectiveLoadError;
+  const ready = !loading && !effectiveLoadError;
 
   /** Build, overwrite the target identity, and select the saved package. */
-  const save = useCallback(async (): Promise<boolean> => {
-    if (readOnly || busy) {
-      return false;
-    }
-    if (!nameValid) {
-      setError(t("settings.skin.workbench.nameRequired"));
-      return false;
-    }
-    if (loading || effectiveLoadError) {
-      return false;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const files = buildPhiraWorkbenchFiles({
-        name,
-        draft,
-        baseInfo: { ...(baseInfo ?? {}), author: author.trim() || undefined },
-        extras,
-        allowIncomplete: true,
-      });
-      const result = await installPhiraNoteSkin(files, target?.packageId, {
-        allowIncomplete: true,
-      });
-      // Only an unchanged built-in id keeps the built-in identity.
-      const builtin = target?.kind === "builtin" && result.id === target.packageId;
-      await selectNoteSkin(
-        builtin
-          ? `${BUILTIN_NOTE_SKIN_PREFIX}${result.id}`
-          : `${EXTERNAL_NOTE_SKIN_PREFIX}${result.id}`,
-      );
-      await refreshExternalNoteSkins();
-      setTarget({
-        packageId: result.id,
-        kind: builtin ? "builtin" : "installed",
-        writable: true,
-      });
-      setDirty(false);
-      onSaved(result.id);
-      return true;
-    } catch (cause) {
-      setError(t("settings.skin.workbench.saveError", { message: String(cause) }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, [
-    author,
-    baseInfo,
-    busy,
-    draft,
-    effectiveLoadError,
-    extras,
-    loading,
-    name,
-    nameValid,
-    onSaved,
-    target,
-    readOnly,
-    t,
-  ]);
+  const save = useCallback(
+    async (anchor?: HTMLElement | null): Promise<boolean> => {
+      if (readOnly || busy) {
+        return false;
+      }
+      if (!nameValid) {
+        reportValidationIssues(anchor ?? saveButton.current, [
+          {
+            control: nameInput.current,
+            message: t("settings.skin.workbench.nameRequired"),
+          },
+        ]);
+        return false;
+      }
+      if (loading || effectiveLoadError) {
+        return false;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const files = buildPhiraWorkbenchFiles({
+          name,
+          draft,
+          baseInfo: { ...(baseInfo ?? {}), author: author.trim() || undefined },
+          extras,
+          allowIncomplete: true,
+        });
+        const result = await installPhiraNoteSkin(files, target?.packageId, {
+          allowIncomplete: true,
+        });
+        // Only an unchanged built-in id keeps the built-in identity.
+        const builtin = target?.kind === "builtin" && result.id === target.packageId;
+        await selectNoteSkin(
+          builtin
+            ? `${BUILTIN_NOTE_SKIN_PREFIX}${result.id}`
+            : `${EXTERNAL_NOTE_SKIN_PREFIX}${result.id}`,
+        );
+        await refreshExternalNoteSkins();
+        setTarget({
+          packageId: result.id,
+          kind: builtin ? "builtin" : "installed",
+          writable: true,
+        });
+        setDirty(false);
+        onSaved(result.id);
+        return true;
+      } catch (cause) {
+        setError(t("settings.skin.workbench.saveError", { message: String(cause) }));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [
+      author,
+      baseInfo,
+      busy,
+      draft,
+      effectiveLoadError,
+      extras,
+      loading,
+      name,
+      nameValid,
+      onSaved,
+      target,
+      readOnly,
+      t,
+    ],
+  );
 
   /** Close from the footer after the package is written. */
   const handleSave = useCallback(() => {
-    void save().then((saved) => {
+    void save(saveButton.current).then((saved) => {
       if (saved) {
         closeApproved.current = true;
         setVisible(false);
@@ -542,7 +553,7 @@ export function SkinWorkbench({
       if (choice === "cancel") {
         return false;
       }
-      if (choice === "save" && !(await save())) {
+      if (choice === "save" && !(await save(saveButton.current))) {
         return false;
       }
       closeApproved.current = true;
@@ -690,7 +701,13 @@ export function SkinWorkbench({
             </Button>
           )}
           {!readOnly && (
-            <Button variant="solid" disabled={busy || !ready} onClick={handleSave}>
+            <Button
+              ref={saveButton}
+              variant="solid"
+              disabled={busy || !ready}
+              data-validation-state={ready && !nameValid ? "incomplete" : undefined}
+              onClick={handleSave}
+            >
               {busy ? t("settings.skin.workbench.saving") : t("settings.skin.workbench.save")}
             </Button>
           )}
@@ -724,6 +741,7 @@ export function SkinWorkbench({
               control={
                 <Input
                   id="skin-workbench-name"
+                  ref={nameInput}
                   value={name}
                   maxLength={200}
                   textAlign="left"

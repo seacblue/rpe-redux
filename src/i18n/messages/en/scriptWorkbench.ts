@@ -1,5 +1,16 @@
-/** Historical script-workbench canvas labels restored for the read-only Extension preview (en). */
+/** Scripts panel tree, library actions, and historical workbench labels (en). */
 export default {
+  "editorPanels.scripts.noMatchDescription":
+    "Try another search or clear the filter to see all scripts.",
+  "editorPanels.scripts.clearSearch": "Clear script search",
+  "editorPanels.scripts.untitled": "Untitled script",
+  "editorPanels.scripts.scriptName": "Script name",
+  "editorPanels.scripts.folderName": "Folder name",
+  "editorPanels.scripts.scriptNameRequired": "Enter a script name",
+  "editorPanels.scripts.folderNameRequired": "Enter a folder name",
+  "editorPanels.scripts.duplicateScriptName":
+    "A script with this name already exists in the folder",
+  "editorPanels.scripts.duplicateFolderName": "A folder with this name already exists",
   "editorPanels.scripts.workbench.step.heading": "Steps",
   "workspace.scripts.studio.title": "Script studio",
   "workspace.scripts.studio.subtitle":

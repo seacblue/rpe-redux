@@ -10,7 +10,6 @@ const audioPlayerSource = read("design/components/audio/AudioPlayer.tsx");
 const audioStyles = read("design/components/audio/audioPlayer.less");
 const assetsSource = read("frontend/screens/global/sections/assets/AssetLibraryView.tsx");
 const assetsStyles = read("frontend/screens/global/sections/assets/assetLibrary.less");
-const pageStyles = read("frontend/chrome/inspectorPage/inspectorPage.less");
 const editorKeyboardSource = read("frontend/platform/shortcuts/editorKeyboard.ts");
 const assetRuntime = read("frontend/screens/global/sections/assets/assetLibraryRuntime.ts");
 const assetModel = read("frontend/screens/global/sections/assets/assetLibrary.ts");
@@ -72,16 +71,11 @@ test("Space toggles the visible audio preview instead of the chart transport", (
   assert.match(editorKeyboardSource, /claimKey\(event, context\) \|\| deps\.claimDraftShortcut/u);
 });
 
-test("only the asset title keeps a text margin", () => {
-  assert.match(
-    pageStyles,
-    /\.inspector-page-split-bottom > \.inspector-page-content \{\s*padding-top: var\(--space-1\);/u,
-  );
-  assert.match(assetsStyles, /\.inspector-page-split \.asset-details \{\s*margin: 0;\s*\}/u);
-  assert.match(
-    assetsStyles,
-    /\.inspector-page-split \.asset-details-name \{\s*margin: 0 var\(--space-2\);/u,
-  );
+test("the detail page keeps its back header and content in the shared page gutter", () => {
+  assert.match(assetsStyles, /\.asset-details-header \{[\s\S]*?border-bottom: 1px solid/u);
+  assert.match(assetsStyles, /\.asset-details \{\s*margin: var\(--space-3\) 0 var\(--space-4\);/u);
+  assert.match(assetsSource, /className="asset-details-back"/u);
+  assert.match(assetsSource, /onClick=\{onLeaveDetails\}/u);
 });
 
 test("the rename prompt carries no asset-kind description", () => {

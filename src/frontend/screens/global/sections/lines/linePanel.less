@@ -135,12 +135,18 @@
 // Compact stack: the tree owns the upper face, the form the lower one. Neither
 // is a switch away from the other. The face content layer owns the inset, so the
 // tree and its pinned footer fill it without extra margins.
+.line-panel[data-variant="stacked"] .inspector-page-split-top {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
 .line-panel[data-variant="stacked"] .inspector-page-split-top .line-tree {
   flex: 1 1 auto;
   height: auto;
   max-height: none;
   min-height: 0;
-  padding: 0;
+  margin-right: calc(-1 * var(--inspector-gutter));
+  padding: 0 var(--inspector-gutter) 0 0;
 }
 
 .line-panel[data-variant="stacked"] .inspector-page-split-top .line-tree-footer {
@@ -436,7 +442,7 @@
   flex: none;
   flex-direction: column;
   gap: 0;
-  max-height: 200px;
+  max-height: calc(200px * var(--ui-scale, 1));
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -448,11 +454,12 @@
   --line-selection-tint-hover: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
 }
 
-// A folder header and a line row share one 30px row rhythm. The selector uses
-// the same quiet, borderless anatomy as the expanded toolbar picker, with the
-// same rounded hover and selection wash.
-.redux-app-root .line-folder-header {
-  min-height: 30px;
+// A folder header and a line row share one scaled 30px row rhythm. The selector
+// uses the same quiet, borderless anatomy as the expanded toolbar picker, with
+// the same rounded hover and selection wash.
+.redux-app-root .line-folder-header,
+.line-selection-list .line-folder-header {
+  min-height: calc(30px * var(--ui-scale, 1));
   padding: 0;
   border-bottom: 0;
   border-radius: var(--radius-control);
@@ -460,38 +467,50 @@
   transition: background-color var(--design-dur-tint) ease;
 }
 
-.redux-app-root .line-folder-header:hover {
+.redux-app-root .line-folder-header:hover,
+.line-selection-list .line-folder-header:hover {
   background: var(--surface-hover);
 }
 
-.redux-app-root .line-folder.is-selected > .line-folder-header {
+.redux-app-root .line-folder.is-selected > .line-folder-header,
+.line-selection-list .line-folder.is-selected > .line-folder-header {
   background: var(--line-selection-tint);
 }
 
-.redux-app-root .line-folder.is-selected > .line-folder-header:hover {
+.redux-app-root .line-folder.is-selected > .line-folder-header:hover,
+.line-selection-list .line-folder.is-selected > .line-folder-header:hover {
   background: var(--line-selection-tint-hover);
 }
 
-.redux-app-root .line-folder-header .redux-tree-folder-name {
+.redux-app-root .line-folder-header .redux-tree-folder-name,
+.line-selection-list .line-folder-header .redux-tree-folder-name {
   min-height: 0;
 }
 
 // The embedded list follows the expanded toolbar picker instead of reading as
 // a stack of draggable cards: one quiet folder row and one continuous child
 // list, with no grip column or boxed group surface.
-.line-tree .line-folder {
+.line-tree .line-folder,
+.line-selection-list .line-folder,
+.multi-line-line-list .line-folder {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
 }
 
-.line-tree .line-folder .redux-tree-folder-count {
+.line-tree .line-folder .redux-tree-folder-count,
+.line-selection-list .line-folder .redux-tree-folder-count,
+.multi-line-line-list .line-folder .redux-tree-folder-count {
   display: none;
 }
 
-.line-tree .line-folder .redux-tree-folder-rows {
+.line-tree .line-folder .redux-tree-folder-rows,
+.line-selection-list .line-folder .redux-tree-folder-rows,
+.multi-line-line-list .line-folder .redux-tree-folder-rows {
   gap: var(--space-1);
-  margin-left: var(--space-3);
+  // The shared disclosure target is an unscaled square. Offset the one-pixel
+  // guide by half its width so its centre follows the disclosure centre.
+  margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
 
@@ -519,11 +538,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 30px;
+  width: 100%;
+  min-height: calc(30px * var(--ui-scale, 1));
   margin: 0;
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  text-align: left;
+  cursor: var(--app-cursor-pointer);
   transition:
     background-color var(--design-dur-tint) ease,
     color var(--design-dur-tint) ease;
@@ -533,7 +558,8 @@
   width: var(--line-selection-index-width, 3ch);
   flex: none;
   color: var(--foreground-muted);
-  font-size: var(--type-micro);
+  font-size: var(--type-body);
+  line-height: var(--line-label);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -542,6 +568,7 @@
   flex: 1;
   .truncate();
   font-size: var(--type-body);
+  line-height: var(--line-label);
 }
 
 .line-row.is-selected,

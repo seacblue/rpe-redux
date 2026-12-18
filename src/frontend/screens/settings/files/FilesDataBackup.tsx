@@ -4,10 +4,11 @@
  * Selected app-data parts are exported as one file and restored through the same
  * host calls, with progress and failures reported inline.
  */
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../design/components/alert/InlineAlert.tsx";
 import { Input } from "../../../../design/components/input/Input.tsx";
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import {
   APP_DATA_PARTS,
@@ -37,6 +38,9 @@ export function FilesDataBackup() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
+  const partList = useRef<HTMLDivElement | null>(null);
+  const exportButton = useRef<HTMLButtonElement | null>(null);
+  const importButton = useRef<HTMLButtonElement | null>(null);
 
   /** Add or remove one part while preserving the canonical part order. */
   const toggle = (part: AppDataPart, checked: boolean) =>
@@ -46,16 +50,27 @@ export function FilesDataBackup() {
         : current.filter((entry) => entry !== part),
     );
 
+  /** Flash every missing part checkbox and explain the problem beside the action. */
+  const reportMissingParts = (anchor: HTMLButtonElement | null): boolean =>
+    reportValidationIssues(
+      anchor,
+      Array.from(
+        partList.current?.querySelectorAll<HTMLElement>('input[type="checkbox"]') ?? [],
+      ).map((control) => ({
+        control,
+        message: t("settings.backup.noParts"),
+      })),
+    );
+
   /** Write the selected parts to one backup file chosen by the host. */
   const exportBackup = async () => {
-    setBusy(true);
     setResult("");
     setError("");
+    if (reportMissingParts(exportButton.current)) {
+      return;
+    }
+    setBusy(true);
     try {
-      if (!parts.length) {
-        setError(t("settings.backup.noParts"));
-        return;
-      }
       const path = await exportAppDataBackup(parts);
       if (path) {
         setResult(t("settings.backup.success", { path }));
@@ -73,14 +88,13 @@ export function FilesDataBackup() {
 
   /** Restore the selected parts from a backup file and surface a restart notice. */
   const importBackup = async () => {
-    setBusy(true);
     setResult("");
     setError("");
+    if (reportMissingParts(importButton.current)) {
+      return;
+    }
+    setBusy(true);
     try {
-      if (!parts.length) {
-        setError(t("settings.backup.noParts"));
-        return;
-      }
       const accepted = await requestConfirm({
         title: t("settings.backup.importConfirmTitle"),
         description: t("settings.backup.importConfirmDescription"),
@@ -125,7 +139,7 @@ export function FilesDataBackup() {
             {t("settings.backup.preferenceWarning", { message: status.error })}
           </InlineAlert>
         )}
-        <div className="redux-data-backup-parts">
+        <div ref={partList} className="redux-data-backup-parts">
           {APP_DATA_PARTS.map((part) => (
             <label key={part} className="redux-data-backup-part">
               <Input
@@ -138,10 +152,22 @@ export function FilesDataBackup() {
           ))}
         </div>
         <div className="redux-footer-actions">
-          <Button variant="outlined" onClick={() => void exportBackup()} disabled={busy}>
+          <Button
+            ref={exportButton}
+            variant="outlined"
+            data-validation-state={parts.length === 0 ? "incomplete" : undefined}
+            onClick={() => void exportBackup()}
+            disabled={busy}
+          >
             {busy ? t("settings.backup.busy") : t("settings.backup.action")}
           </Button>
-          <Button variant="danger" onClick={() => void importBackup()} disabled={busy}>
+          <Button
+            ref={importButton}
+            variant="danger"
+            data-validation-state={parts.length === 0 ? "incomplete" : undefined}
+            onClick={() => void importBackup()}
+            disabled={busy}
+          >
             {t("settings.backup.import")}
           </Button>
         </div>

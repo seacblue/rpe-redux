@@ -46,32 +46,35 @@ function gridPointCount(startTime: Beat, endTime: Beat, denominator: number): nu
     BigInt(denominator) * (BigInt(distance[0]) * BigInt(distance[2]) + BigInt(distance[1]));
   const divisor = BigInt(distance[2]);
   const count = scaled <= 0n ? 0n : (scaled - 1n) / divisor;
-  if (count > 20000n) {
-    throw new Error(t("model.curveNotes.tooManyNotes", { count: Number(count) }));
-  }
   return Number(count);
 }
 
+/** The first rule a curve-note option set violates, or null when it is usable. */
+export type CurveNoteValidationIssue =
+  | { readonly kind: "range" | "options" | "type" }
+  | { readonly kind: "tooMany"; readonly count: number };
+
 /**
- * Generate notes along a curved run between two beats and X positions.
+ * Validate curve-note endpoints and generation options.
  *
- * Throws when the range, position/division options or note type are invalid, and
- * when the requested density exceeds 20,000 notes.
+ * This is the common rule set for live form presentation and submission, so an
+ * incomplete action and a refused commit cannot disagree about their inputs.
  */
-export function generateCurveNotes({
-  startTime,
-  endTime,
-  startX,
-  endX,
-  type = 4,
-  division = 4,
-  density = 1,
-  easingType = 1,
-}: CurveNoteOptions): JudgeLineNote[] {
-  const start = beatValue(startTime);
-  const end = beatValue(endTime);
+export function curveNoteValidationIssue(
+  options: CurveNoteOptions,
+): CurveNoteValidationIssue | null {
+  const {
+    startTime,
+    endTime,
+    startX,
+    endX,
+    type = 4,
+    division = 4,
+    density = 1,
+    easingType = 1,
+  } = options;
   if (compareBeats(startTime, [0, 0, 1]) < 0 || compareBeats(endTime, startTime) < 0) {
-    throw new Error(t("model.curveNotes.invalidRange"));
+    return { kind: "range" };
   }
   if (
     ![startX, endX, density, division].every(Number.isFinite) ||
@@ -80,7 +83,7 @@ export function generateCurveNotes({
     division < 1 ||
     division > 100
   ) {
-    throw new Error(t("model.curveNotes.invalidOptions"));
+    return { kind: "options" };
   }
   if (
     ![1, 2, 3, 4].includes(type) ||
@@ -88,14 +91,51 @@ export function generateCurveNotes({
     easingType < 1 ||
     easingType > 29
   ) {
+    return { kind: "type" };
+  }
+  const denominator = Math.max(1, Math.trunc(division * density));
+  const count =
+    compareBeats(startTime, endTime) === 0
+      ? Math.ceil(density)
+      : gridPointCount(startTime, endTime, denominator);
+  return count > 20000 ? { kind: "tooMany", count } : null;
+}
+
+/**
+ * Generate notes along a curved run between two beats and X positions.
+ *
+ * Throws when the range, position/division options or note type are invalid, and
+ * when the requested density exceeds 20,000 notes.
+ */
+export function generateCurveNotes(options: CurveNoteOptions): JudgeLineNote[] {
+  const issue = curveNoteValidationIssue(options);
+  if (issue?.kind === "range") {
+    throw new Error(t("model.curveNotes.invalidRange"));
+  }
+  if (issue?.kind === "options") {
+    throw new Error(t("model.curveNotes.invalidOptions"));
+  }
+  if (issue?.kind === "type") {
     throw new Error(t("model.curveNotes.invalidType"));
   }
+  if (issue?.kind === "tooMany") {
+    throw new Error(t("model.curveNotes.tooManyNotes", { count: issue.count }));
+  }
+  const {
+    startTime,
+    endTime,
+    startX,
+    endX,
+    type = 4,
+    division = 4,
+    density = 1,
+    easingType = 1,
+  } = options;
+  const start = beatValue(startTime);
+  const end = beatValue(endTime);
   const denominator = Math.max(1, Math.trunc(division * density));
   const sameBeat = compareBeats(startTime, endTime) === 0;
   const count = sameBeat ? Math.ceil(density) : gridPointCount(startTime, endTime, denominator);
-  if (count > 20000) {
-    throw new Error(t("model.curveNotes.tooManyNotes", { count }));
-  }
   return Array.from({ length: count }, (unused, index) => {
     const amount = sameBeat
       ? (index + 1) / (density + 1)

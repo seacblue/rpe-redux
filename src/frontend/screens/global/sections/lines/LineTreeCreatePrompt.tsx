@@ -27,6 +27,8 @@ interface LineTreeCreatePromptProps {
   prompt: CreatePrompt | null;
   labels: readonly string[];
   inputRef: RefObject<HTMLInputElement | null>;
+  confirmRef: RefObject<HTMLButtonElement | null>;
+  confirmIncomplete: boolean;
   onValueChange(value: string): void;
   onCancel(): void;
   onConfirm(): void;
@@ -37,6 +39,8 @@ export function LineTreeCreatePrompt({
   prompt,
   labels,
   inputRef,
+  confirmRef,
+  confirmIncomplete,
   onValueChange,
   onCancel,
   onConfirm,
@@ -62,6 +66,8 @@ export function LineTreeCreatePrompt({
           : undefined
       }
       confirmLabel={t("common.action.confirm")}
+      confirmRef={confirmRef}
+      confirmIncomplete={confirmIncomplete}
       onCancel={onCancel}
       onConfirm={onConfirm}
     >

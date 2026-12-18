@@ -17,6 +17,13 @@ import { transformSync } from "rolldown/experimental";
 
 const tsxHooks = registerHooks({
   load(url, context, nextLoad) {
+    if (url.startsWith("file:") && /\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/iu.test(url)) {
+      return {
+        format: "module",
+        source: 'export default "data:image/png;base64,";',
+        shortCircuit: true,
+      };
+    }
     if (url.startsWith("file:") && url.endsWith(".tsx")) {
       const filename = fileURLToPath(url);
       const source = readFileSync(filename, "utf8");

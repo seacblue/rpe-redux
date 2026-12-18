@@ -30,6 +30,7 @@ import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { ExpressionInspector } from "./ExpressionInspector.tsx";
 import { ExpressionReferences } from "./ExpressionReferences.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
@@ -251,6 +252,7 @@ export function ExpressionEditor({
 
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const applyButtonRef = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const fxWindowRef = useRef<HTMLDivElement>(null);
   const fxDragRef = useRef<{
@@ -851,10 +853,23 @@ export function ExpressionEditor({
         {t("workspace.scripts.studio.editor.cancel" as never)}
       </Button>
       <Button
+        ref={applyButtonRef}
         size="sm"
         variant="solid"
-        disabled={readOnly || Boolean(activeTextError)}
+        disabled={readOnly}
+        data-validation-state={combinedError ? "incomplete" : undefined}
         onClick={() => {
+          if (
+            reportValidationIssues(applyButtonRef.current, [
+              {
+                control:
+                  fxWindowRef.current?.querySelector<HTMLTextAreaElement>("textarea") ?? null,
+                message: combinedError ?? "",
+              },
+            ])
+          ) {
+            return;
+          }
           onChange(fxDraft);
           closeFx();
         }}
@@ -1007,11 +1022,6 @@ export function ExpressionEditor({
             )}
             {fxButton}
           </div>
-          {activeTextError && (
-            <p className="redux-script-expression-error" role="alert">
-              {activeTextError}
-            </p>
-          )}
         </div>
       ) : (
         <div className="redux-script-expression-plan-a">
@@ -1073,11 +1083,6 @@ export function ExpressionEditor({
               {fxButton}
             </div>
           </div>
-          {activeTextError && (
-            <p className="redux-script-expression-error" role="alert">
-              {activeTextError}
-            </p>
-          )}
           {referencesOpen && (
             <ExpressionReferences
               bindings={bindings}

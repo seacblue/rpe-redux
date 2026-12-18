@@ -26,6 +26,7 @@ function createTestEditor() {
   const pickMode = createValue({ initial: null });
   const quick = createValue({ initial: EMPTY_CURVE_QUICK });
   const notifications = [];
+  const reportErrors = [];
   let committed = null;
   let invalidations = 0;
   const editor = createCurveEditor({
@@ -42,7 +43,9 @@ function createTestEditor() {
     notify: (message, severity) => {
       notifications.push({ message, severity });
     },
-    reportError: () => {},
+    reportError: (error) => {
+      reportErrors.push(error);
+    },
     commit: (notes) => {
       committed = notes;
     },
@@ -53,6 +56,7 @@ function createTestEditor() {
     pickMode,
     quick,
     notifications,
+    reportErrors,
     committed: () => committed,
     invalidations: () => invalidations,
   };
@@ -207,14 +211,36 @@ test("a Hold quick curve spans one division on every note", () => {
   }
 });
 
-test("generation while the end is still pending warns and commits nothing", () => {
+test("generation while the end is still pending reports the problem and commits nothing", () => {
   const { editor, notifications, committed } = createTestEditor();
 
   editor.quickPick(note(3, 0), 0, 0);
-  editor.generate();
+  const error = editor.generate();
 
+  assert.ok(error, "generation returns the policy message for submit-time feedback");
   assert.equal(committed(), null);
-  assert.equal(notifications.at(-1)?.severity, "warning");
+  assert.equal(notifications.length, 0, "validation does not emit a global toast");
+});
+
+test("an invalid live curve draft stays quiet until Generate is submitted", () => {
+  const { editor, fields, notifications, reportErrors, committed } = createTestEditor();
+
+  editor.openPanel();
+  const draft = fields.get();
+  assert.ok(draft, "opening the curve pane publishes editable fields");
+  draft.onInput({ ...draft.values, density: 0 });
+
+  assert.equal(
+    editor.ghost().length,
+    2,
+    "an invalid draft keeps both anchors visible without generating a path",
+  );
+  assert.equal(reportErrors.length, 0, "live preview validation does not raise a global alert");
+
+  const error = editor.generate();
+  assert.ok(error, "submitting returns the validation reason to the action");
+  assert.equal(committed(), null);
+  assert.equal(notifications.length, 0, "submit validation leaves feedback to the field tooltip");
 });
 
 test("dismissing the quick panel clears both anchors and the pick mode", () => {

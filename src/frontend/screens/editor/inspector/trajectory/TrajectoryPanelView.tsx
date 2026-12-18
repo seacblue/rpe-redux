@@ -11,6 +11,7 @@ import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { t } from "../../../../../i18n/index.ts";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import type { Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import type { TrajectorySplitSettings } from "../../../../../core/global/chart/trajectory/trajectorySimplify.ts";
 import { TrajectoryFieldsView } from "./TrajectoryFieldsView.tsx";
@@ -41,7 +42,7 @@ export interface TrajectoryPanelViewProps {
   onFieldsChange(values: Record<string, unknown>): void;
   onEnabledChange(value: boolean): void;
   onAnimateChange(value: boolean): void;
-  onApply(): void;
+  onApply(): string | null;
   onSplit(): void;
   presets: TrajectoryPresetsViewProps;
 }
@@ -58,7 +59,6 @@ export function TrajectoryPanelView({
   animate,
   editing,
   status,
-  statusError,
   applyDisabled,
   previewCanvasRef,
   statusRef,
@@ -71,8 +71,42 @@ export function TrajectoryPanelView({
   onSplit,
   presets,
 }: TrajectoryPanelViewProps) {
+  /** Report the current trajectory form problem beside the apply action. */
+  const submit = (anchor: HTMLElement) => {
+    const message = applyDisabled ? status : onApply();
+    if (!message) {
+      return;
+    }
+    const container = anchor.closest(".trajectory-panel") ?? anchor.closest(".inspector-body");
+    const matching = (selector: string) =>
+      Array.from(container?.querySelectorAll<HTMLElement>(selector) ?? []);
+    const controls =
+      message === t("editor.commands.trajectoryCommands.error.occupiedRange")
+        ? [
+            ...matching('[data-inspector-field="startTime"] input'),
+            ...matching('[data-inspector-field="endTime"] input'),
+            ...matching('input[data-key="replace"]'),
+          ]
+        : message === t("editor.commands.trajectoryCommands.error.trajectoryRange")
+          ? [
+              ...matching('[data-inspector-field="startTime"] input'),
+              ...matching('[data-inspector-field="endTime"] input'),
+            ]
+          : message === t("editor.commands.trajectoryCommands.error.segments")
+            ? matching('input[data-key="segments"]')
+            : [
+                ...matching('[aria-invalid="true"]'),
+                ...matching('input[data-key="parametersJson"]'),
+              ];
+    reportValidationIssues(
+      anchor,
+      controls.length > 0
+        ? controls.map((control) => ({ control, message }))
+        : [{ control: anchor, message }],
+    );
+  };
   return (
-    <>
+    <div className="trajectory-panel">
       <div className="trajectory-scroll">
         <TrajectoryFieldsView
           startTime={startTime}
@@ -123,7 +157,7 @@ export function TrajectoryPanelView({
           role="img"
           aria-label={t("editorPanels.trajectory.previewLabel")}
         />
-        <p ref={statusRef} className={`hint${statusError ? " error" : ""}`} role="status">
+        <p ref={statusRef} className="hint" role="status">
           {status}
         </p>
         <TrajectoryPresetsView {...presets} />
@@ -143,8 +177,8 @@ export function TrajectoryPanelView({
             type="button"
             variant="solid"
             data-tip-desc={t("editorPanels.trajectory.applyHint")}
-            disabled={applyDisabled}
-            onClick={onApply}
+            data-validation-state={applyDisabled ? "incomplete" : undefined}
+            onClick={(event) => submit(event.currentTarget)}
           >
             {editing
               ? t("editorPanels.trajectory.applyEdit")
@@ -152,6 +186,6 @@ export function TrajectoryPanelView({
           </Button>
         </div>
       </div>
-    </>
+    </div>
   );
 }

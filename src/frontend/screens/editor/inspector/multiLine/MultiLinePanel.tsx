@@ -52,7 +52,7 @@ import {
 } from "../../lineSelection/preferences.ts";
 import { groupLineEntries } from "../../lineSelection/lineGroupEntries.ts";
 import { toggleGroupSelection } from "../../toolbar/lineSelectionGroupSelection.ts";
-import { LineSelectionGroupHeader } from "../../lineSelection/LineSelectionGroupHeader.tsx";
+import { LineSelectionFolder } from "../../lineSelection/LineSelectionFolder.tsx";
 import {
   resolveMarqueeFocusLine,
   type MarqueePreview,
@@ -149,10 +149,11 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       })),
     [lineGroups],
   );
-  // One tab stop for every number, sized by the widest line index.
+  // Inspector line rows reserve a three-character number column. Keep the
+  // embedded selector on the same tab stop, expanding only for a longer index.
   const indexColumn = useMemo(() => {
     const highest = lineOptions.reduce((maximum, option) => Math.max(maximum, option.index), 0);
-    return `${Math.max(1, String(highest).length)}ch`;
+    return `${Math.max(3, String(highest).length)}ch`;
   }, [lineOptions]);
   const lines = session.chart.judgeLineList;
   const available = useMemo(
@@ -426,60 +427,58 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
               { name },
             );
             return (
-              <section className="line-selection-group" key={group.name || "default"}>
-                <LineSelectionGroupHeader
-                  name={name}
-                  folded={folded}
-                  all={all}
-                  picked={picked}
-                  groupAction={groupAction}
-                  onToggle={() => toggleGroupFold(group.name)}
-                  onSelect={() =>
-                    commitGroupClick(
-                      group.index,
-                      group.name,
-                      group.entries.map((item) => item.index),
-                    )
-                  }
-                />
-                {!folded && group.entries.length > 0 && (
-                  <div className="line-selection-children">
-                    {group.entries.map((item) => {
-                      const previewing = marqueePreview !== null;
-                      const previewed = marqueePreview?.has(item.index) ?? false;
-                      const committed = selectedSet.has(item.index);
-                      const touched = marqueeTouched?.has(item.index) ?? false;
-                      const changing = previewing && touched && previewed !== committed;
-                      const removing = changing && committed;
-                      return (
-                        <ListRow
-                          as="button"
-                          type="button"
-                          ref={(row) => {
-                            if (row) {
-                              rowRefs.current.set(item.index, row);
-                            } else {
-                              rowRefs.current.delete(item.index);
-                            }
-                          }}
-                          key={item.index}
-                          className={`line-selection-row multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-                          selected={previewing ? committed && !changing : item.selected}
-                          current={item.current}
-                          aria-pressed={previewing ? previewed : item.selected}
-                          aria-current={item.current ? "true" : undefined}
-                          data-line-index={item.index}
-                          onPointerDown={(event) => handleLinePointerDown(event, item.index)}
-                          onClick={(event) => handleLineClick(event, item.index)}
-                        >
-                          <span className="line-selection-index">{item.index}</span>
-                          <span className="line-selection-name">{item.name}</span>
-                        </ListRow>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
+              <LineSelectionFolder
+                key={group.name || "default"}
+                name={name}
+                folded={folded}
+                all={all}
+                picked={picked}
+                groupAction={groupAction}
+                onToggle={() => toggleGroupFold(group.name)}
+                onSelect={() =>
+                  commitGroupClick(
+                    group.index,
+                    group.name,
+                    group.entries.map((item) => item.index),
+                  )
+                }
+              >
+                {!folded &&
+                  group.entries.length > 0 &&
+                  group.entries.map((item) => {
+                    const previewing = marqueePreview !== null;
+                    const previewed = marqueePreview?.has(item.index) ?? false;
+                    const committed = selectedSet.has(item.index);
+                    const touched = marqueeTouched?.has(item.index) ?? false;
+                    const changing = previewing && touched && previewed !== committed;
+                    const removing = changing && committed;
+                    return (
+                      <ListRow
+                        as="button"
+                        type="button"
+                        ref={(row) => {
+                          if (row) {
+                            rowRefs.current.set(item.index, row);
+                          } else {
+                            rowRefs.current.delete(item.index);
+                          }
+                        }}
+                        key={item.index}
+                        className={`line-row line-selection-item multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                        selected={previewing ? committed && !changing : item.selected}
+                        current={item.current}
+                        aria-pressed={previewing ? previewed : item.selected}
+                        aria-current={item.current ? "true" : undefined}
+                        data-line-index={item.index}
+                        onPointerDown={(event) => handleLinePointerDown(event, item.index)}
+                        onClick={(event) => handleLineClick(event, item.index)}
+                      >
+                        <span className="line-list-index line-selection-index">{item.index}</span>
+                        <span className="line-list-name line-selection-name">{item.name}</span>
+                      </ListRow>
+                    );
+                  })}
+              </LineSelectionFolder>
             );
           })}
         </div>

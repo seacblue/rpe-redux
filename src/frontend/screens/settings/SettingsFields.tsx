@@ -24,6 +24,7 @@ type ControlFor = (
   describedBy: string | undefined,
   enabled: boolean,
   ariaLabel?: string,
+  controlRef?: (node: HTMLInputElement | null) => void,
 ) => ReactNode;
 
 /** One settings row; the gate decides its disabled state once for the row. */
@@ -94,12 +95,14 @@ function SettingRow({
   controlFor,
   onCommitValue,
   onResetValue,
+  registerControl,
 }: {
   field: SettingDefinition;
   shown(field: SettingDefinition): boolean;
   controlFor: ControlFor;
   onCommitValue(field: SettingDefinition, value: SettingValue): void;
   onResetValue(field: SettingDefinition): void;
+  registerControl?: (key: string, node: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
   // Visibility and usability are independent declarations. Built-in rows stay
@@ -144,7 +147,15 @@ function SettingRow({
           <SettingReset field={field} onReset={onResetValue} disabled={!enabled} />
         )
       }
-      control={(_, describedBy) => controlFor(field, describedBy, enabled)}
+      control={(_, describedBy) =>
+        controlFor(
+          field,
+          describedBy,
+          enabled,
+          undefined,
+          registerControl ? (node) => registerControl(field.key, node) : undefined,
+        )
+      }
     />
   );
 }
@@ -179,6 +190,7 @@ export function SettingsFields({
   onCommitValue,
   onResetValue,
   onOpenCategory,
+  registerControl,
   searching = false,
   pageTitle,
   active = false,
@@ -188,6 +200,7 @@ export function SettingsFields({
   onCommitValue(field: SettingDefinition, value: SettingValue): void;
   onResetValue(field: SettingDefinition): void;
   onOpenCategory(category: string): void;
+  registerControl?: (key: string, node: HTMLElement | null) => void;
   searching?: boolean;
   /** The page title shown above these rows; a matching group heading is omitted. */
   pageTitle?: string;
@@ -204,7 +217,7 @@ export function SettingsFields({
     path?: readonly SettingsSearchPathEntry[];
     entries: SettingDefinition[];
   }> = searching ? searchGroups(fields) : groupedSettings(fields);
-  const controlFor: ControlFor = (field, describedBy, enabled, ariaLabel) => {
+  const controlFor: ControlFor = (field, describedBy, enabled, ariaLabel, controlRef) => {
     const Custom = settingControlFor(field.key);
     if (Custom) {
       return <Custom field={field} active={active} />;
@@ -217,6 +230,7 @@ export function SettingsFields({
         onOpenCategory={onOpenCategory}
         describedBy={describedBy}
         ariaLabel={ariaLabel}
+        controlRef={controlRef}
       />
     );
   };
@@ -281,6 +295,7 @@ export function SettingsFields({
                     controlFor={controlFor}
                     onCommitValue={onCommitValue}
                     onResetValue={onResetValue}
+                    registerControl={registerControl}
                   />
                 );
               })}

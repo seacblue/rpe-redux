@@ -297,12 +297,12 @@ export class MultiEditPanel {
             this.load?.(entries[position], { preserveCurrent: true });
           }
         },
-        onApply: () => {
+        onApply: (): string | null => {
           // Reuse the preview's seed so the committed values are exactly the
           // ghost the author just inspected.
-          this.refresh(undefined, true);
+          const validationError = this.refresh(undefined, true);
           if (!this.result) {
-            return;
+            return validationError;
           }
           const result = this.result;
           const amount = result.changes.length;
@@ -315,7 +315,7 @@ export class MultiEditPanel {
             // Nothing in the selection could store the result, so the chart stays
             // as it is and the notice reports how many objects were left alone.
             this.notify(skippedNotice, "success");
-            return;
+            return null;
           }
           this.committing = true;
           try {
@@ -400,6 +400,7 @@ export class MultiEditPanel {
           } finally {
             this.committing = false;
           }
+          return null;
         },
         onModeChange: () => {
           // A mode switch changes which form `read()` returns; drop the old
@@ -536,7 +537,7 @@ export class MultiEditPanel {
    * `reuseRandom` keeps the preview's seed for the apply that follows it, which
    * is what makes the committed values match the ghost the author just saw.
    */
-  refresh(values?: MultiEditFormValues | CloneParameters, reuseRandom = false): void {
+  refresh(values?: MultiEditFormValues | CloneParameters, reuseRandom = false): string | null {
     const seed = reuseRandom && this.randomSeed !== undefined ? this.randomSeed : freshRandomSeed();
     this.randomSeed = seed;
     this.result = null;
@@ -640,6 +641,7 @@ export class MultiEditPanel {
     // repaints the timeline with the same proposal the form now shows.
     this.timeline.changed?.();
     this.invalidate();
+    return isError ? message : null;
   }
 
   /**

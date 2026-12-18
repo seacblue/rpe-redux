@@ -9,6 +9,12 @@ const lineStyles = read("frontend/screens/editor/toolbar/lineSelection.less").re
   /\r\n/gu,
   "\n",
 );
+const linePanelStyles = read("frontend/screens/global/sections/lines/linePanel.less").replace(
+  /\r\n/gu,
+  "\n",
+);
+const treeFolder = read("frontend/screens/editor/lineSelection/LineSelectionFolder.tsx");
+const picker = read("frontend/screens/editor/toolbar/LineSelectionPicker.tsx");
 const toolbarControls = read("frontend/screens/editor/toolbar/ToolbarControls.tsx");
 
 test("the judge-line picker fills from its glyph cell and keeps the chevron inside the trailing edge", () => {
@@ -33,4 +39,23 @@ test("the judge-line picker fills from its glyph cell and keeps the chevron insi
 
 test("the divider remains immediately after the judge-line picker", () => {
   assert.match(toolbarControls, /id: "toolbar\.rule\.subdivision"/u);
+});
+
+test("the toolbar picker reuses the Inspector folder anatomy and guide", () => {
+  assert.match(treeFolder, /<TreeFolder/u);
+  assert.match(treeFolder, /icon="folder"/u);
+  assert.match(treeFolder, /reserveDragSpace=\{false\}/u);
+  assert.match(picker, /line-row line-selection-item/u);
+  assert.match(picker, /Math\.max\(3, String\(highest\)\.length\)/u);
+  assert.match(lineStyles, /\.content-scale\(\);/u);
+  assert.match(lineStyles, /font-size: var\(--type-body\);/u);
+  const disclosure =
+    linePanelStyles.match(
+      /\.line-tree \.line-folder \.redux-tree-folder-rows,[\s\S]*?\{([\s\S]*?)\n\}/u,
+    )?.[1] ?? "";
+  assert.match(
+    disclosure,
+    /margin-left: calc\(var\(--tree-folder-disclosure-size\) \/ 2 - 0\.5px\);/u,
+  );
+  assert.match(linePanelStyles, /\.line-selection-list \.line-folder \.redux-tree-folder-rows/u);
 });
