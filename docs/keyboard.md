@@ -162,7 +162,7 @@ These keys follow the same gate: in a release host they answer nothing until the
 
 Mouse buttons and wheel directions are ordinary key tokens: `MOUSE0` left, `MOUSE1` middle, `MOUSE2` right, `MOUSE3` back, `MOUSE4` forward, and `WHEELUP` / `WHEELDOWN` / `WHEELLEFT` / `WHEELRIGHT`. The shortcut chips draw them as fixed inline PNGs; a theme cannot replace or recolour them.
 
-A binding can hold several non-modifier keys together. Write them with `+`, in any order: `E+MOUSE2` means "hold `E` and right-click", and `CTRL+E+MOUSE2` adds Ctrl. While recording, hold the first key and then press the completing key, or release the mouse button while the keyboard key is still held. A binding matches when its trigger key is pressed and every other listed key is held; the longer chord wins when both it and a shorter binding could run. Extra held keys never disable an ordinary binding, so a plain `MOUSE2` action keeps working while a modifier-like letter is held. One binding may name at most four non-modifier keys.
+A binding can hold several non-modifier keys together. Write them with `+`, in any order: `E+MOUSE2` means "hold `E` and right-click", and `CTRL+E+MOUSE2` adds Ctrl. While recording, hold the first key and then press the completing key, or release the mouse button while the keyboard key is still held. A binding matches when its trigger key is pressed and every other listed key is held; the longer chord wins when both it and a shorter binding could run. Modifiers are an exact set, so `ALT+MOUSE0` does not match `ALT+SHIFT+MOUSE0`; extra held keys never disable an ordinary binding, so a plain `MOUSE2` action keeps working while a modifier-like letter is held. One binding may name at most four non-modifier keys.
 
 ## Conflict reporting
 
