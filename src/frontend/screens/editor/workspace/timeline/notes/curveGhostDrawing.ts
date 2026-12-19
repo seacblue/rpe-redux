@@ -97,7 +97,41 @@ export function drawCurveGhost(
       }
       const startVertical = this.viewport.vertical(entry.startBeat);
       let drawn = false;
-      if (skin) {
+      if (entry.noteType === 2) {
+        drawn =
+          this.noteBatch?.addHold(
+            skin,
+            false,
+            renderedHorizontal,
+            startVertical,
+            renderedHorizontal,
+            this.viewport.vertical(entry.endBeat),
+            width,
+            true,
+            0.5,
+            undefined,
+            undefined,
+            1,
+            true,
+            skin?.holdCompact === true,
+            skin?.holdRepeat === true,
+          ) ?? false;
+      } else {
+        drawn =
+          this.noteBatch?.addHead(
+            skin,
+            entry.noteType,
+            false,
+            renderedHorizontal,
+            startVertical,
+            width,
+            0,
+            0,
+            0.5,
+            undefined,
+          ) ?? false;
+      }
+      if (!drawn && skin) {
         try {
           drawn =
             entry.noteType === 2

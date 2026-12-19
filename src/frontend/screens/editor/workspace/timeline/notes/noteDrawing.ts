@@ -667,15 +667,21 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     const head = projection(startBeat);
     const tail = projection(endBeat);
     const pendingHorizontal = panelProjection.horizontal(this.gestures.pendingHold.positionX);
-    context.globalAlpha = 0.65;
-    const rendered = this.appearance.skin?.hold(
-      context,
+    const noteWidth = 68 * this.viewport.renderNoteScale;
+    const holdAlpha = 0.65;
+    context.globalAlpha = holdAlpha;
+    // Keep the pending Hold on the same coordinate path as the committed note;
+    // the batch's packed coordinates must not be compared with a Canvas 2D ghost.
+    let rendered = this.noteBatch.addHold(
+      this.appearance.skin,
+      false,
       pendingHorizontal,
       head,
+      pendingHorizontal,
       tail,
-      68 * this.viewport.renderNoteScale,
-      false,
+      noteWidth,
       true,
+      holdAlpha,
       undefined,
       undefined,
       1,
@@ -683,6 +689,24 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
       this.appearance.skin?.holdCompact === true,
       this.appearance.skin?.holdRepeat === true,
     );
+    if (!rendered) {
+      rendered =
+        this.appearance.skin?.hold(
+          context,
+          pendingHorizontal,
+          head,
+          tail,
+          noteWidth,
+          false,
+          true,
+          undefined,
+          undefined,
+          1,
+          true,
+          this.appearance.skin?.holdCompact === true,
+          this.appearance.skin?.holdRepeat === true,
+        ) ?? false;
+    }
     if (!rendered && !this.appearance.skin) {
       context.fillRect(pendingHorizontal - 20, Math.min(head, tail), 40, Math.abs(tail - head));
     }

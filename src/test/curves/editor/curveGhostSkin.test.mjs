@@ -48,7 +48,7 @@ function recordingContext() {
 }
 
 /** A receiver exposing the ghost's viewport and a recording skin. */
-function receiver(notes, skin) {
+function receiver(notes, skin, noteBatch) {
   return {
     gestures: {
       curveGhost: () => notes,
@@ -57,6 +57,7 @@ function receiver(notes, skin) {
       palette: () => palette,
     },
     appearance: { skin },
+    ...(noteBatch ? { noteBatch } : {}),
     viewport: {
       noteHorizontal: (position) => 200 + position,
       noteWidth: () => 60,
@@ -65,6 +66,38 @@ function receiver(notes, skin) {
     },
   };
 }
+
+test("the curve ghost packs X through the same batch path as committed notes", () => {
+  const positionX = 123.456789;
+  const batchCalls = [];
+  const noteBatch = {
+    addHold: (_skin, _highlight, headX) => {
+      batchCalls.push(Number(new Float32Array([headX])[0]));
+      return true;
+    },
+    addHead: () => true,
+  };
+  const skin = {
+    hold: () => {
+      throw new Error("curve Hold ghost must not bypass the note batch");
+    },
+    head: () => {
+      throw new Error("curve note ghost must not bypass the note batch");
+    },
+  };
+  const context = recordingContext();
+
+  drawCurveGhost.call(
+    receiver([{ type: 2, positionX, startTime: [1, 0, 1], endTime: [2, 0, 1] }], skin, noteBatch),
+    context,
+  );
+
+  assert.deepEqual(
+    batchCalls,
+    [Number(new Float32Array([200 + positionX])[0])],
+    "curve ghost X must use the same Float32 batch precision as committed notes",
+  );
+});
 
 test("the ghost renders real skin holds and heads", () => {
   const calls = [];
