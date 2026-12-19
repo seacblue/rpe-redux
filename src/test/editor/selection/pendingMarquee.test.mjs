@@ -60,3 +60,71 @@ test("a plain pointerdown cannot settle a pending Shift marquee", () => {
   );
   assert.equal(receiver.gestures.drag, drag);
 });
+
+test("a plain pointerdown cannot settle a pending sweep", () => {
+  const calls = [];
+  const drag = {
+    kind: "sweep",
+    area: "notes",
+    pointerId: 1,
+    start: { x: 20, y: 20 },
+    current: { x: 40, y: 40 },
+  };
+  const receiver = {
+    rectangleSelection() {
+      return null;
+    },
+    sweepSelection() {
+      return { drag, canvas: {}, area: "notes" };
+    },
+    updateSweep() {
+      calls.push("update");
+    },
+    up() {
+      calls.push("up");
+    },
+  };
+
+  assert.equal(
+    finishRectangle.call(receiver, {
+      type: "pointerdown",
+      button: 0,
+      shiftKey: false,
+      pointerId: 1,
+    }),
+    false,
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(drag.finished, undefined);
+});
+
+test("releasing a moved marquee still waits for a Shift endpoint", () => {
+  const drag = {
+    kind: "rectangle",
+    area: "notes",
+    pointerId: 1,
+    start: { x: 20, y: 20 },
+    current: { x: 40, y: 40 },
+    append: true,
+    finished: false,
+  };
+  const receiver = {
+    rectangleSelection() {
+      return { drag, canvas: {}, area: "notes" };
+    },
+    sweepSelection() {
+      return null;
+    },
+  };
+
+  assert.equal(
+    finishRectangle.call(receiver, {
+      type: "pointerup",
+      button: 0,
+      pointerId: 1,
+    }),
+    false,
+  );
+  assert.equal(drag.awaitingEndpoint, true);
+  assert.equal(drag.finished, false);
+});
