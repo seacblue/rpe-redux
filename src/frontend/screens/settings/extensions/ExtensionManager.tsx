@@ -123,16 +123,6 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
           )}
         </InlineAlert>
       )}
-      <div className="redux-extension-manager-heading">
-        <div>
-          <h2>{t("settings.extensions.installed.title")}</h2>
-          {startup.safeMode && (
-            <p className="redux-setting-description">
-              {t("settings.extensions.install.extensionsDisabledHint")}
-            </p>
-          )}
-        </div>
-      </div>
       <ExtensionListView
         disclaimerControl={() => getSettingControl?.("extensions-disclaimer-accepted") ?? null}
       />

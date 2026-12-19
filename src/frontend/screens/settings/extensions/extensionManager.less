@@ -2,7 +2,21 @@
 // Extension list.
 
 .redux-extension-manager {
-  padding: 0 var(--space-3);
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 0;
+}
+
+/* Keep the schema-owned sandbox row in the same inset column as this surface. */
+.redux-settings-panel[data-category="extensions"] > .redux-setting-group {
+  width: auto;
+  margin-inline: var(--space-3);
+  margin-bottom: 0;
+}
+
+.redux-settings-panel[data-category="extensions"] > .redux-extension-manager {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .redux-extension-manager .extension-safe-mode {
@@ -44,24 +58,15 @@
   height: 20px;
 }
 
-.redux-extension-manager-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-.redux-extension-manager-heading h2 {
-  margin: 0;
-  font-size: var(--type-body);
-  font-weight: 600;
-}
-
 /* The install review reuses the runtime's capability chips and file rows. */
 .redux-extension-install-dialog {
   width: min(720px, calc(100vw - var(--space-7)));
+}
+
+.redux-extension-install-dialog code {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
 }
 
 .redux-extension-install-form,
@@ -80,7 +85,7 @@
 .redux-extension-install-heading h3 {
   margin: 0;
   font-size: var(--type-title);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .redux-extension-install-author,
@@ -290,7 +295,7 @@
 .redux-extension-list {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-4);
+  margin-top: 0;
 }
 
 .redux-extension-card {
@@ -305,6 +310,10 @@
   grid-template-columns: 18px minmax(0, 1fr) minmax(160px, max-content);
   align-items: flex-start;
   gap: var(--space-2);
+}
+
+.redux-extension-card[data-read-only="true"] .redux-extension-card-heading {
+  grid-template-columns: minmax(0, 1fr) minmax(160px, max-content);
 }
 
 .redux-extension-card-copy {
