@@ -2,8 +2,8 @@
  * Borderless welcome panel for the home project's detail column.
  *
  * It fills the column while no chart is selected with a time-of-day greeting,
- * the project's running totals, and a 70-day heatmap of committed chart
- * editing activity. The heatmap stays local to this installation and uses the
+ * the project's running totals, and a heatmap of committed chart editing
+ * activity. The heatmap stays local to this installation and uses the
  * same note, event, and editing-time ledger as the totals above it.
  */
 import { useEffect, useId, useMemo, useState } from "react";
@@ -18,6 +18,7 @@ import {
 } from "../../../platform/localChartingStats.ts";
 import type { ProjectEntry } from "./projectEntries.ts";
 import { formatChartingTime, formatCount } from "./projectFormat.ts";
+import { classifyActivityLevels } from "./activityHeatmap.ts";
 
 const HEATMAP_DAY_COUNT = 91;
 
@@ -100,7 +101,6 @@ function activityScore(activity: DailyChartingActivity): number {
   return activity.notes + activity.events + Math.ceil(activity.seconds / 60);
 }
 
-/** Return the 70 local calendar days ending today, oldest first. */
 function buildActivityDays(
   now: Date,
   activity: Record<string, DailyChartingActivity>,
@@ -117,10 +117,15 @@ function buildActivityDays(
     date.setDate(firstDay.getDate() + index);
     return date;
   });
-  const scores = dates.map((date) =>
-    activityScore(activity[localChartingDateKey(date)] ?? { notes: 0, events: 0, seconds: 0 }),
-  );
-  const maxScore = Math.max(0, ...scores);
+  const scores = dates.map((date) => {
+    if (date > today) {
+      return 0;
+    }
+    return activityScore(
+      activity[localChartingDateKey(date)] ?? { notes: 0, events: 0, seconds: 0 },
+    );
+  });
+  const levels = classifyActivityLevels(scores);
   const formatter = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
     weekday: "long",
     month: "long",
@@ -137,7 +142,7 @@ function buildActivityDays(
       key,
       label: formatter.format(date),
       score,
-      level: score === 0 || maxScore === 0 ? 0 : Math.max(1, Math.ceil((score / maxScore) * 4)),
+      level: levels[index] ?? 0,
       today: key === localChartingDateKey(today),
       future,
       activity: dayActivity,
