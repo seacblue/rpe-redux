@@ -188,11 +188,19 @@ test("a custom Alt wheel seek binding does not also zoom the timeline", () => {
   }
 });
 
-test("Shift wheel remains unbound by default so it remains available for selection", () => {
+test("Shift wheel keeps the default timeline scroll direction", () => {
   const dispose = registerEditorShortcuts();
   try {
-    assert.equal(matchTimelineWheel({ deltaY: 100, shiftKey: true }), null);
-    assert.equal(matchTimelineWheel({ deltaY: -100, shiftKey: true }), null);
+    assert.deepEqual(matchTimelineWheel({ deltaY: -100, shiftKey: true }), {
+      kind: "seek",
+      direction: 1,
+      step: "grid",
+    });
+    assert.deepEqual(matchTimelineWheel({ deltaY: 100, shiftKey: true }), {
+      kind: "seek",
+      direction: -1,
+      step: "grid",
+    });
     assert.deepEqual(matchTimelineWheel({ deltaY: -100, ctrlKey: true, shiftKey: true }), {
       kind: "multiLineScroll",
       direction: -1,
