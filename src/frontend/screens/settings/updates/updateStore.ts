@@ -274,8 +274,9 @@ async function ensureProgressListener(): Promise<void> {
 /**
  * Load the persisted update configuration and the host's install state.
  *
- * Automatic checks follow the `autoCheck` preference. The manual verify row
- * always checks; initialization only contacts GitHub when the setting is on.
+ * Startup and manual checks always contact the configured release source so a
+ * new version can be presented to the user. The `autoCheck` preference only
+ * controls whether an available package is downloaded in the background.
  */
 export function initializeUpdates(): Promise<void> {
   if (initialization) {
@@ -356,7 +357,7 @@ export function initializeUpdates(): Promise<void> {
       // The verified package survived the last launch; ask without downloading it again.
       void promptForPreparedUpdate(state.latest);
     }
-    if (state.autoCheck && state.repo) {
+    if (state.repo) {
       void checkForUpdates();
     }
   })();

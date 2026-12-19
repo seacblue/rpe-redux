@@ -725,7 +725,7 @@ export default {
     "RPE Redux 仍在测试中，可能出现显示异常或偶尔不稳定；遇到问题请通过“帮助 > 问卷调查”反馈。",
   "settings.startup.testWarning.dontShow": "不再提示",
   // --------------------------------------------------------------- Updates
-  "settings.updates.autoCheck.label": "自动检查更新",
+  "settings.updates.autoDownload.label": "自动下载更新",
   "settings.updates.task.label": "更新包体",
   "settings.updates.downloadPolicy.label": "更新包体下载策略",
   "settings.updates.downloadPolicy.description": "发现新版本后在后台下载更新包体，但不会自动安装。",

@@ -822,7 +822,7 @@ export default {
     "RPE Redux is still in testing; you may see visual glitches or occasional instability. Report problems from Help > Survey.",
   "settings.startup.testWarning.dontShow": "Do not show again",
   // --------------------------------------------------------------- updates
-  "settings.updates.autoCheck.label": "Automatically check for updates",
+  "settings.updates.autoDownload.label": "Automatically download updates",
   "settings.updates.task.label": "Update package",
   "settings.updates.downloadPolicy.label": "Update package download policy",
   "settings.updates.downloadPolicy.description":
