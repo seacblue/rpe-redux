@@ -10,32 +10,39 @@ import {
 } from "../../../frontend/screens/editor/workspace/stage/batchControls/batchControlDock.ts";
 import { visualNoteChangeHints } from "../../../frontend/screens/editor/workspace/stage/batchControls/previewSession.ts";
 
-test("control balls are reserved for multi-selection", () => {
+test("control balls follow multi-edit mode instead of selection count", () => {
   const single = {
     selection: 1,
     multiSelection: 0,
     multiMode: false,
-    multiIntent: false,
     notesMultiLine: false,
+    multiEdit: false,
   };
   assert.equal(dockVisible("notes", single), false);
   assert.equal(dockVisible("events", single), false);
 
-  const multi = { ...single, selection: 2 };
-  assert.equal(dockVisible("notes", multi), true);
-  assert.equal(dockVisible("events", multi), true);
+  const multiEditSingle = { ...single, multiEdit: true };
+  assert.equal(dockVisible("notes", multiEditSingle), true);
+  assert.equal(dockVisible("events", multiEditSingle), true);
+
+  const singleEditMultiple = { ...single, selection: 2 };
+  assert.equal(dockVisible("notes", singleEditMultiple), false);
+  assert.equal(dockVisible("events", singleEditMultiple), false);
 });
 
-test("a single multi-line object does not open batch controls", () => {
+test("a multi-line object opens batch controls only in multi-edit mode", () => {
   const singleMultiLine = {
     selection: 1,
     multiSelection: 1,
     multiMode: true,
-    multiIntent: true,
     notesMultiLine: false,
+    multiEdit: false,
   };
   assert.equal(dockVisible("notes", singleMultiLine), false);
   assert.equal(dockVisible("events", singleMultiLine), false);
+
+  assert.equal(dockVisible("notes", { ...singleMultiLine, multiEdit: true }), true);
+  assert.equal(dockVisible("events", { ...singleMultiLine, multiEdit: true }), true);
 });
 
 test("a retained multi-line map does not inflate an ordinary selection", () => {
@@ -44,7 +51,6 @@ test("a retained multi-line map does not inflate an ordinary selection", () => {
     multiEventSelection: new Map(),
     multiLineActive: false,
     multiLineMode: "notes",
-    multiSelectionIntent: "notes",
     selection: new Set([1]),
     eventSelection: new Set(),
   });
@@ -275,6 +281,7 @@ function dockedController() {
   chart.judgeLineList[0].notes = [createNote(1, 0, 0), createNote(1, 4, 0)];
   const session = new EditorSession(chart);
   session.selection = new Set([0, 1]);
+  session.selectionMode = "multi";
   const canvas = {
     clientWidth: 200,
     clientHeight: 200,
