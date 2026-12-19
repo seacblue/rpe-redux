@@ -106,8 +106,8 @@ export const Shell = memo(function Shell() {
           <div className="theme-ambient" aria-hidden="true" />
           <Workbench atHome={editorVisibility.atHome} />
           <WelcomePage onCoverUrlChange={setWelcomeCoverUrl} />
-          <ControlPopupLayer />
         </div>
+        <ControlPopupLayer />
         <StatusBar hidden={editorVisibility.atHome} />
         <Splitter
           orientation="horizontal"
