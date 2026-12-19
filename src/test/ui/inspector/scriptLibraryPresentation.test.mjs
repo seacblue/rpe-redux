@@ -12,6 +12,8 @@ const storeSource = read("frontend/screens/editor/inspector/scripts/scriptLibrar
 const itemSource = read("frontend/screens/editor/inspector/scripts/scriptWorkbenchItems.ts");
 const scriptStyles = read("frontend/screens/editor/inspector/scripts/scriptsPanel.less");
 const libraryStyles = read("frontend/screens/editor/inspector/scripts/scriptsLibrary.less");
+const treeFolderSource = read("design/patterns/tree/TreeFolder.tsx");
+const treeFolderStyles = read("design/patterns/tree/treeFolder.less");
 const { scriptLibraryNameIssue } =
   await import("../../../frontend/screens/editor/inspector/scripts/scriptLibraryTree.ts");
 
@@ -34,6 +36,25 @@ test("the Scripts tree follows the judge-line row rhythm and scaled row height",
   assert.match(
     rowsRule[1],
     /margin-left: calc\(var\(--tree-folder-disclosure-size\) \/ 2 - 0\.5px\);/u,
+  );
+});
+
+test("clicking a Scripts folder name also toggles its disclosure", () => {
+  assert.match(treeFolderSource, /closest\([\s\S]*?button,[\s\S]*?onFolderClick\?\.\(event\)/u);
+  assert.match(
+    treeFolderSource,
+    /onFolderClick\?\(event\?: ReactMouseEvent<HTMLElement>\): void;/u,
+  );
+  assert.match(treeFolderSource, /onFolderClick\?\.\(event\);[\s\S]*?onSelectName\?\.\(\);/u);
+  assert.match(listSource, /onFolderClick=\{\(\) => toggleGroup\(group\)\}/u);
+});
+
+test("the Scripts tree uses the shared compact folder gap", () => {
+  assert.match(treeFolderStyles, /--tree-folder-gap: var\(--space-0-5\);/u);
+  assert.match(scriptStyles, /\.redux-script-list \{[\s\S]*?gap: var\(--tree-folder-gap\);/u);
+  assert.match(
+    scriptStyles,
+    /\.redux-script-folder \.redux-tree-folder-rows \{[\s\S]*?gap: var\(--tree-folder-gap\);/u,
   );
 });
 

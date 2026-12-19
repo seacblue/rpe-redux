@@ -251,6 +251,7 @@ function AssetFolderView({
       }
       count={t("editorPanels.assetLibrary.count", { count: folder.count })}
       onToggle={() => onToggle(folder.path)}
+      onFolderClick={() => onToggle(folder.path)}
       expandLabel={t("editorPanels.assetLibrary.expandFolder", { name: folder.name })}
       collapseLabel={t("editorPanels.assetLibrary.collapseFolder", { name: folder.name })}
       data-folder-path={folder.path}

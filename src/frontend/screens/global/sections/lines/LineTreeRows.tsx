@@ -160,6 +160,7 @@ export interface LineFolderSectionProps {
   actions?: ReactNode;
   actionsPersistent?: boolean;
   onToggle(): void;
+  onFolderClick?(): void;
   onSelectName(): void;
   /** Selects the folder when its header is pressed outside its own controls. */
   onHeaderClick?(): void;
@@ -180,6 +181,7 @@ export function LineFolderSection({
   actions,
   actionsPersistent,
   onToggle,
+  onFolderClick,
   onSelectName,
   onHeaderClick,
   onNameDoubleClick,
@@ -202,6 +204,7 @@ export function LineFolderSection({
       actions={actions}
       actionsPersistent={actionsPersistent}
       onToggle={onToggle}
+      onFolderClick={onFolderClick}
       onSelectName={onSelectName}
       onNameDoubleClick={onNameDoubleClick}
       expandLabel={expandLabel}

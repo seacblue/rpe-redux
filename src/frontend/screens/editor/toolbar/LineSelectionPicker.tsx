@@ -21,6 +21,7 @@ import { createPortal } from "react-dom";
 import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { ListRow } from "../../../../design/components/list/ListRow.tsx";
 import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
+import { usePresence } from "../../../../design/patterns/usePresence.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { values } from "../../../../core/state/values.ts";
 import type { EditorLineOption } from "../../../../core/edit/state/publishedValues.ts";
@@ -59,6 +60,7 @@ const EMPTY_OPTIONS: readonly EditorLineOption[] = Object.freeze([]);
 const EMPTY_GROUP_NAMES: readonly string[] = Object.freeze([]);
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_TOKENS: readonly LineSelectionToken[] = Object.freeze([]);
+const LINE_SELECTION_POPOVER_DURATION = 180;
 
 /** Toolbar judge-line selector with folders, shift-toggle, and marquee selection. */
 export function LineSelectionPicker({
@@ -79,6 +81,7 @@ export function LineSelectionPicker({
   const initialScrollIndex = useRef<number | null>(null);
   const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, LINE_SELECTION_POPOVER_DURATION);
   const [uiScale, setUiScale] = useState("1");
   const anchorElement = useRef<HTMLElement | null>(null);
   const options = useSyncExternalStore(
@@ -168,7 +171,10 @@ export function LineSelectionPicker({
     setOpen(true);
   };
   const popover = useAnchoredPopover({
-    open,
+    // Wait for the presence wrapper to mount the portal before measuring. The
+    // hook's layout effect cannot observe a ref that is attached one render
+    // later, so opening against `open` alone leaves the first panel at 0,0.
+    open: open && presence.mounted,
     anchor: anchorElement,
     panel: popup,
     onClose: () => {
@@ -364,7 +370,7 @@ export function LineSelectionPicker({
           }
         }}
       />
-      {open &&
+      {presence.mounted &&
         createPortal(
           <div
             ref={popup}
@@ -380,6 +386,7 @@ export function LineSelectionPicker({
             }
             data-placement={popover.side}
             data-line-selection-popover
+            data-closing={presence.closing ? "true" : undefined}
           >
             <div
               ref={list}

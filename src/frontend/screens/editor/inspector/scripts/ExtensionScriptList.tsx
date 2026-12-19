@@ -346,6 +346,7 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
                 expandLabel={t("common.action.expand")}
                 collapseLabel={t("common.action.collapse")}
                 onToggle={() => toggleGroup(group)}
+                onFolderClick={() => toggleGroup(group)}
                 onSelectName={
                   group.local ? () => setSelectedFolderId(group.folderId ?? "") : undefined
                 }

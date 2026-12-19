@@ -75,7 +75,6 @@ export function LineFolderPanel({
 
   return (
     <div className="line-panel-fields line-folder-panel" data-group-index={group}>
-      <h3 className="line-panel-section-title">{t("editorPanels.linePanel.folder.title")}</h3>
       <FieldRow
         layout="inline"
         density="compact"

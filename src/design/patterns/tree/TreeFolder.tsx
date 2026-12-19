@@ -6,7 +6,7 @@
  * grid-row collapse body. This primitive owns that anatomy and the drop-target,
  * selected, dragging, and folded states; callers pass data and row content.
  */
-import type { HTMLAttributes, ReactNode, Ref } from "react";
+import type { HTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode, Ref } from "react";
 import { useTranslation } from "../../../i18n/react.ts";
 import { Button } from "../../components/button/Button.tsx";
 import { Icon, type IconName } from "../../components/icon/Icon.tsx";
@@ -46,6 +46,8 @@ export interface TreeFolderProps extends Omit<
   onToggle?(): void;
   onSelectName?(): void;
   onNameDoubleClick?(): void;
+  /** Runs when the folder name or empty header surface is pressed. */
+  onFolderClick?(event?: ReactMouseEvent<HTMLElement>): void;
   /** Selects the folder when its header surface, rather than a control, is pressed. */
   onHeaderClick?(): void;
   /** Accessible disclosure label while folded. */
@@ -78,6 +80,7 @@ export function TreeFolder({
   onToggle,
   onSelectName,
   onNameDoubleClick,
+  onFolderClick,
   onHeaderClick,
   expandLabel,
   collapseLabel,
@@ -103,6 +106,7 @@ export function TreeFolder({
         className={`redux-tree-folder-header ${headerClassName}`.trim()}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
+            onFolderClick?.(event);
             onHeaderClick?.();
           }
         }}
@@ -123,7 +127,22 @@ export function TreeFolder({
           <Icon name="chevronDown" size={14} />
         </Button>
         <Icon name={icon} size={16} className={iconClass} />
-        <span className="redux-tree-folder-heading" onClick={onHeaderClick}>
+        <span
+          className="redux-tree-folder-heading"
+          onClick={(event) => {
+            const target = event.target;
+            if (
+              target instanceof HTMLElement &&
+              target.closest("button, input, select, textarea, [contenteditable='true']")
+            ) {
+              onFolderClick?.(event);
+              onHeaderClick?.();
+              return;
+            }
+            onFolderClick?.(event);
+            onHeaderClick?.();
+          }}
+        >
           {name ?? (
             <Button
               type="button"
@@ -131,7 +150,9 @@ export function TreeFolder({
               className="redux-tree-folder-name"
               onClick={(event) => {
                 event.stopPropagation();
+                onFolderClick?.(event);
                 onSelectName?.();
+                onHeaderClick?.();
               }}
               onDoubleClick={onNameDoubleClick}
             >

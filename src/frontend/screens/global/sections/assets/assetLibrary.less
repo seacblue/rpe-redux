@@ -99,7 +99,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -136,7 +136,7 @@
 }
 
 .asset-tree .asset-folder .redux-tree-folder-rows {
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
   // The shared disclosure target is an unscaled square. Offset the one-pixel
   // guide by half its width so its centre follows the disclosure centre.
   margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
@@ -144,13 +144,13 @@
 }
 
 .asset-folder-rows {
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
 }
 
 .asset-folder-items {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
   min-height: 0;
   min-width: 0;
   margin: 0;

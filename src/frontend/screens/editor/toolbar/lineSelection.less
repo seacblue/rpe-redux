@@ -110,7 +110,12 @@
   // The popover hugs the field's left edge; the opening motion only slides, so
   // its measured box never drifts away from that edge.
   transform-origin: var(--popover-origin-x, 0) var(--popover-origin-y, 0);
-  animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
+  animation: line-selection-popover-in var(--design-dur-overlay) var(--design-ease-enter) both;
+}
+
+.line-selection-popover[data-closing="true"] {
+  animation: line-selection-popover-out var(--design-dur-overlay) var(--design-ease-exit) both;
+  pointer-events: none;
 }
 
 .line-selection-list {
@@ -118,7 +123,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0;
+  gap: var(--tree-folder-gap);
   min-height: 0;
   padding: var(--space-2);
   overflow-y: auto;
@@ -169,8 +174,23 @@
   color: var(--foreground);
 }
 
-.line-selection-folder.is-selected .line-selection-group-name[aria-pressed="true"] {
-  color: var(--accent);
+.redux-app-root .line-selection-popover .line-selection-folder .line-selection-group-name,
+.redux-app-root .line-selection-popover .line-selection-folder .line-selection-group-name:hover,
+.redux-app-root .line-selection-popover .line-selection-folder .line-selection-group-name:active,
+.redux-app-root .line-selection-popover .line-selection-folder .line-selection-group-name:focus,
+.redux-app-root
+  .line-selection-popover
+  .line-selection-folder
+  .line-selection-group-name:focus-visible,
+.redux-app-root
+  .line-selection-popover
+  .line-selection-folder
+  .line-selection-group-name[aria-pressed="true"] {
+  background: transparent;
+  background-color: transparent;
+  color: var(--foreground);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 // Rows use the shared `.line-row` geometry and ListRow states. These overrides
@@ -201,8 +221,31 @@
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
+@keyframes line-selection-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes line-selection-popover-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .line-selection-popover {
+  .line-selection-popover,
+  .line-selection-popover[data-closing="true"] {
     animation: none;
   }
 }

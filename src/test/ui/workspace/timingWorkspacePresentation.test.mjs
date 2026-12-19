@@ -163,6 +163,12 @@ test("the asset tree owns one edge-aligned scrollbar and scales every row rhythm
     treeFolderStyles,
     /\.redux-tree-folder \.redux-tree-folder-body\[data-folded="true"\] \{[\s\S]*?padding-block: 0;[\s\S]*?visibility: hidden;/u,
   );
+  assert.match(assetStyles, /\.asset-tree \{[\s\S]*?gap: var\(--tree-folder-gap\);/u);
+  assert.match(
+    assetStyles,
+    /\.asset-tree \.asset-folder \.redux-tree-folder-rows \{[\s\S]*?gap: var\(--tree-folder-gap\);/u,
+  );
+  assert.match(assetStyles, /\.asset-folder-items \{[\s\S]*?gap: var\(--tree-folder-gap\);/u);
 });
 
 test("the judge-line tree owns one edge-aligned scrollbar and scales every row rhythm", () => {

@@ -85,7 +85,10 @@
 }
 
 :root[data-chrome-material="flat"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="flat"] .redux-app-root .workbench-inspector > .inspector,
+:root[data-chrome-material="flat"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="flat"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="flat"] .redux-app-root .shell-body > footer {
   background: transparent;
@@ -94,25 +97,41 @@
 }
 
 :root[data-chrome-material="raised"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="raised"] .redux-app-root .workbench-inspector > .inspector,
+:root[data-chrome-material="raised"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="raised"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="raised"] .redux-app-root .shell-body > footer {
   box-shadow: var(--chrome-panel-shadow);
 }
 
 :root[data-chrome-material="glass"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="glass"] .redux-app-root .workbench-inspector > .inspector,
+:root[data-chrome-material="glass"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="glass"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="glass"] .redux-app-root .shell-body > footer {
   background: var(--chrome-panel-surface);
   backdrop-filter: blur(var(--theme-backdrop-blur));
 }
 
-// The inspector keeps its geometry, but its surface is transparent in every
-// material mode so the owned fields are the only filled controls inside it.
-.redux-app-root .workbench-inspector > .inspector {
+// The compact inspector keeps its geometry, but its surface is transparent in
+// every material mode so the owned fields are the only filled controls inside
+// it. An expanded workspace page is a floating surface and is intentionally
+// excluded from this rule.
+.redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
   background: transparent;
   border-color: transparent;
+}
+
+// The expanded page covers the inert workspace below it. Keep that cover
+// opaque in every material mode; otherwise the whole workbench shows through
+// the script page after a script row opens it.
+.redux-app-root .workbench-inspector > .inspector[data-mode-surface="true"] {
+  background: var(--surface);
+  border-color: var(--edge-divider);
 }
 
 // A drawer is a widened overlay, not an ordinary inspector pane. Keep the
