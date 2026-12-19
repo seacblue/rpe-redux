@@ -13,12 +13,10 @@ import { TimelineOverlayRenderDevice } from "../../../canvas/timelineOverlayRend
 import { type Timeline } from "../surface/timeline.ts";
 import { marqueeRectangleCommands, selectionSweepCommands } from "./selectionOverlayDrawing.ts";
 import { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
-import { finishCapturedSelectionGesture } from "./selectionGestureCompletion.ts";
-
-/** Event target shape needed for the line-switcher exclusion check. */
-interface ClosestTarget {
-  closest?: (selector: string) => unknown;
-}
+import {
+  finishCapturedSelectionGesture,
+  isTimelineSelectionEndpoint,
+} from "./selectionGestureCompletion.ts";
 
 /** Marquee rectangle drawn above the timeline using only its public state. */
 export class SelectionOverlay {
@@ -49,6 +47,9 @@ export class SelectionOverlay {
       true,
     );
     const finishWindowDrag = (event: PointerEvent) => {
+      if (!isTimelineSelectionEndpoint(event.target, timeline)) {
+        return;
+      }
       if (finishCapturedSelectionGesture(timeline, event)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -57,29 +58,10 @@ export class SelectionOverlay {
     scope.listen(window, "pointerup", finishWindowDrag, true);
     scope.listen(window, "pointercancel", finishWindowDrag, true);
     scope.listen(
-      window,
-      "pointerdown",
-      (event: PointerEvent) => {
-        const active = timeline.rectangleSelection() || timeline.sweepSelection();
-        if (!active) {
-          return;
-        }
-        const target = event.target;
-        if (target instanceof Node && stage.contains(target)) {
-          return;
-        }
-        if (timeline.gestures.cancelSelectionGesture()) {
-          timeline.changed();
-        }
-      },
-      true,
-    );
-    scope.listen(
       stage,
       "pointerdown",
       (event) => {
-        const target = event.target as ClosestTarget | null;
-        if (target?.closest?.(".line-switcher")) {
+        if (!isTimelineSelectionEndpoint(event.target, timeline)) {
           return;
         }
         if (finishCapturedSelectionGesture(timeline, event)) {

@@ -6,7 +6,21 @@ import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createSessionSelection } from "../../../frontend/screens/editor/workspace/runtime/bridge/sessionSelection.ts";
 import { publishAreaSelectionMode } from "../../../frontend/screens/editor/workspace/timeline/selection/rectangleSelection.ts";
 import { TimelineGestures } from "../../../frontend/screens/editor/workspace/timeline/interaction/timelineGestures.ts";
-import { finishCapturedSelectionGesture } from "../../../frontend/screens/editor/workspace/timeline/selection/selectionGestureCompletion.ts";
+import {
+  finishCapturedSelectionGesture,
+  isTimelineSelectionEndpoint,
+} from "../../../frontend/screens/editor/workspace/timeline/selection/selectionGestureCompletion.ts";
+
+test("only an editing timeline canvas can finish a pending selection", () => {
+  const notesCanvas = {};
+  const eventsCanvas = {};
+  const timeline = { notesCanvas, eventsCanvas };
+
+  assert.equal(isTimelineSelectionEndpoint(notesCanvas, timeline), true);
+  assert.equal(isTimelineSelectionEndpoint(eventsCanvas, timeline), true);
+  assert.equal(isTimelineSelectionEndpoint({}, timeline), false);
+  assert.equal(isTimelineSelectionEndpoint(null, timeline), false);
+});
 
 test("a captured selection gesture closes its history batch after finishing", () => {
   const session = {};
