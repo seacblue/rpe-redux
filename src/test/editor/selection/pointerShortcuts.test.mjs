@@ -93,3 +93,52 @@ test("quick curve generation is a keyboard shortcut, not a mouse chord", () => {
     dispose();
   }
 });
+
+test("editor pointer matching keeps Alt and Alt+Shift bindings distinct", () => {
+  const dispose = registerEditorShortcuts();
+  try {
+    const notes = { area: "notes", hasSelection: false, surface: "timeline" };
+    assert.equal(
+      shortcutRegistry.replaceAllBindings(SELECTION_SHORTCUT_IDS.toggle, ["ALT+MOUSE0"]).ok,
+      true,
+    );
+    assert.equal(
+      shortcutRegistry.replaceAllBindings(SELECTION_SHORTCUT_IDS.marqueeRemove, [
+        "ALT+SHIFT+MOUSE0",
+      ]).ok,
+      true,
+    );
+    const context = { ...shortcutContext };
+    assert.equal(
+      matchesEditorShortcut(
+        SELECTION_SHORTCUT_IDS.marqueeRemove,
+        { button: 0, altKey: true, shiftKey: true },
+        notes,
+        context,
+      ),
+      true,
+    );
+    assert.equal(
+      matchesEditorShortcut(
+        SELECTION_SHORTCUT_IDS.toggle,
+        { button: 0, altKey: true, shiftKey: true },
+        notes,
+        context,
+      ),
+      false,
+    );
+    assert.equal(
+      matchesEditorShortcut(
+        SELECTION_SHORTCUT_IDS.toggle,
+        { button: 0, altKey: true },
+        notes,
+        context,
+      ),
+      true,
+    );
+  } finally {
+    shortcutRegistry.resetShortcut(SELECTION_SHORTCUT_IDS.toggle);
+    shortcutRegistry.resetShortcut(SELECTION_SHORTCUT_IDS.marqueeRemove);
+    dispose();
+  }
+});

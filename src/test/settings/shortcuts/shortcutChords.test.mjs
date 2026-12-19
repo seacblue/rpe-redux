@@ -277,6 +277,40 @@ test("chord dispatch prefers the more specific binding", () => {
   }
 });
 
+test("pointer dispatch requires an exact modifier set", () => {
+  const registry = new ShortcutRegistry();
+  const category = registry.registerCategory({
+    id: "test.modifiers",
+    title: "Modifiers",
+    order: 0,
+  });
+  const disposeAlt = registry.registerShortcut({
+    id: "test.modifiers.alt",
+    category: category.id,
+    title: "Alt left click",
+    defaults: [{ key: "MOUSE0", modifiers: ["ALT"] }],
+    scope: "editor",
+  });
+  const disposeAltShift = registry.registerShortcut({
+    id: "test.modifiers.altShift",
+    category: category.id,
+    title: "Alt Shift left click",
+    defaults: [{ key: "MOUSE0", modifiers: ["ALT", "SHIFT"] }],
+    scope: "editor",
+  });
+  try {
+    assert.equal(
+      registry.match({ button: 0, altKey: true, shiftKey: true })?.id,
+      "test.modifiers.altShift",
+    );
+    assert.equal(registry.match({ button: 0, altKey: true })?.id, "test.modifiers.alt");
+  } finally {
+    disposeAltShift();
+    disposeAlt();
+    category.dispose();
+  }
+});
+
 test("scope overlap excludes disjoint scopes and keeps parent-child scopes", () => {
   assert.equal(shortcutScopesOverlap("editor", "modal"), false);
   assert.equal(shortcutScopesOverlap("editor", "surface"), false);
