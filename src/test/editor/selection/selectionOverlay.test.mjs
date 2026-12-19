@@ -8,6 +8,7 @@ import { publishAreaSelectionMode } from "../../../frontend/screens/editor/works
 import { TimelineGestures } from "../../../frontend/screens/editor/workspace/timeline/interaction/timelineGestures.ts";
 import {
   finishCapturedSelectionGesture,
+  isShiftTimelineSelectionEndpoint,
   isTimelineSelectionEndpoint,
 } from "../../../frontend/screens/editor/workspace/timeline/selection/selectionGestureCompletion.ts";
 
@@ -20,6 +21,33 @@ test("only an editing timeline canvas can finish a pending selection", () => {
   assert.equal(isTimelineSelectionEndpoint(eventsCanvas, timeline), true);
   assert.equal(isTimelineSelectionEndpoint({}, timeline), false);
   assert.equal(isTimelineSelectionEndpoint(null, timeline), false);
+});
+
+test("only a Shift+left press can settle a timeline selection", () => {
+  const notesCanvas = {};
+  const timeline = { notesCanvas, eventsCanvas: {} };
+
+  assert.equal(
+    isShiftTimelineSelectionEndpoint(
+      { target: notesCanvas, button: 0, shiftKey: true },
+      timeline,
+    ),
+    true,
+  );
+  assert.equal(
+    isShiftTimelineSelectionEndpoint(
+      { target: notesCanvas, button: 0, shiftKey: false },
+      timeline,
+    ),
+    false,
+  );
+  assert.equal(
+    isShiftTimelineSelectionEndpoint(
+      { target: notesCanvas, button: 2, shiftKey: true },
+      timeline,
+    ),
+    false,
+  );
 });
 
 test("a captured selection gesture closes its history batch after finishing", () => {

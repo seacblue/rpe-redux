@@ -9,6 +9,14 @@ export function isTimelineSelectionEndpoint(
   return target === timeline.notesCanvas || target === timeline.eventsCanvas;
 }
 
+/** Whether a Shift+left press landed on an editable timeline field. */
+export function isShiftTimelineSelectionEndpoint(
+  event: Pick<PointerEvent, "target" | "button" | "shiftKey">,
+  timeline: Pick<Timeline, "notesCanvas" | "eventsCanvas">,
+): boolean {
+  return event.button === 0 && event.shiftKey && isTimelineSelectionEndpoint(event.target, timeline);
+}
+
 /** Finish a captured selection gesture and release its deferred selection notification. */
 export function finishCapturedSelectionGesture(
   timeline: Pick<

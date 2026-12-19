@@ -15,6 +15,7 @@ import { marqueeRectangleCommands, selectionSweepCommands } from "./selectionOve
 import { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import {
   finishCapturedSelectionGesture,
+  isShiftTimelineSelectionEndpoint,
   isTimelineSelectionEndpoint,
 } from "./selectionGestureCompletion.ts";
 
@@ -61,7 +62,16 @@ export class SelectionOverlay {
       stage,
       "pointerdown",
       (event) => {
-        if (!isTimelineSelectionEndpoint(event.target, timeline)) {
+        const rectangle = timeline.rectangleSelection();
+        if (!rectangle || !isTimelineSelectionEndpoint(event.target, timeline)) {
+          return;
+        }
+        // The first Shift+click leaves a rectangle alive for a second corner.
+        // Ordinary clicks must not accidentally settle it or start another
+        // timeline gesture on top of the pending one.
+        if (!isShiftTimelineSelectionEndpoint(event, timeline)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
           return;
         }
         if (finishCapturedSelectionGesture(timeline, event)) {
