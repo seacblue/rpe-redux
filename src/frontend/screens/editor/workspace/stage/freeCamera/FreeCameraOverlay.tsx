@@ -6,12 +6,13 @@
  * renderer redraws the chart content, background, and chart-frame outline for
  * that view inside the fixed preview clip; only the camera state lives here.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent } from "react";
 import { IconButton } from "../../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../../i18n/react.ts";
 import {
   freeCameraState,
+  formatFreeCameraValue,
   isFreeCameraDragButton,
   resetFreeCamera,
   setFreeCameraView,
@@ -32,9 +33,14 @@ interface FreeCameraOverlayProps {
   allowDragging?: boolean;
 }
 
-/** Format a camera value without exposing floating-point noise in the dock. */
-function formatCameraValue(value: number): string {
-  return String(Number.isInteger(value) ? value : Number(value.toFixed(2)));
+/** Copy one complete camera field using the same rounded text shown by the dock. */
+function copyRoundedCameraValue(event: ClipboardEvent<HTMLInputElement>): void {
+  const value = Number(event.currentTarget.value);
+  if (!Number.isFinite(value)) {
+    return;
+  }
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", formatFreeCameraValue(value));
 }
 
 /** Renders the free-camera pointer surface while the mode is active. */
@@ -51,9 +57,9 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [panXDraft, setPanXDraft] = useState<string | null>(null);
   const [panYDraft, setPanYDraft] = useState<string | null>(null);
-  const zoomInput = zoomDraft ?? formatCameraValue(state.zoom * 100);
-  const panXInput = panXDraft ?? formatCameraValue(state.panX);
-  const panYInput = panYDraft ?? formatCameraValue(state.panY);
+  const zoomInput = zoomDraft ?? formatFreeCameraValue(state.zoom * 100);
+  const panXInput = panXDraft ?? formatFreeCameraValue(state.panX);
+  const panYInput = panYDraft ?? formatFreeCameraValue(state.panY);
 
   useEffect(() => {
     if (allowDragging || !drag.current) {
@@ -191,7 +197,8 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
             step="any"
             value={zoomInput}
             aria-label={t("chrome.toolbar.freeCameraZoom")}
-            textAlign="right"
+            textAlign="center"
+            onCopy={copyRoundedCameraValue}
             onChange={(event) => setZoomDraft(event.currentTarget.value)}
             onBlur={commitZoom}
             onKeyDown={(event) => {
@@ -210,7 +217,8 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
             step="any"
             value={panXInput}
             aria-label={t("chrome.toolbar.freeCameraPanX")}
-            textAlign="right"
+            textAlign="center"
+            onCopy={copyRoundedCameraValue}
             onChange={(event) => setPanXDraft(event.currentTarget.value)}
             onBlur={commitPanX}
             onKeyDown={(event) => {
@@ -228,7 +236,8 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
             step="any"
             value={panYInput}
             aria-label={t("chrome.toolbar.freeCameraPanY")}
-            textAlign="right"
+            textAlign="center"
+            onCopy={copyRoundedCameraValue}
             onChange={(event) => setPanYDraft(event.currentTarget.value)}
             onBlur={commitPanY}
             onKeyDown={(event) => {

@@ -1,5 +1,11 @@
 /** Owns one editable event field: its draft value, its commit, and its value formatting. */
-import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type ClipboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { BeatField } from "../beat/BeatField.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
@@ -38,6 +44,7 @@ import { writeInputValue } from "../../../../../design/controls/nativeValue.ts";
 import { EVENT_WHEEL_STEPS } from "../../../../../core/global/chart/editing/noteEditing.ts";
 import { judgeLineTraits } from "../../../../../core/global/chart/line/lineTraits.ts";
 import { t } from "../../../../../i18n/index.ts";
+import { formatFixedNumber } from "../../../../../core/utils/numbers.ts";
 import { useSetting } from "../../../settings/useSetting.ts";
 import { values } from "../../../../../core/state/values.ts";
 import {
@@ -99,7 +106,20 @@ export function displayValue(event: JudgeLineEvent, key: FieldKey): string {
   if (Array.isArray(raw)) {
     return raw.join(", ");
   }
+  if ((key === "start" || key === "end") && typeof raw === "number") {
+    return formatFixedNumber(raw);
+  }
   return String(raw ?? (key === "easingRight" ? 1 : 0));
+}
+
+/** Copy a complete numeric event value using the same rounded text shown by the field. */
+function copyRoundedEventValue(event: ClipboardEvent<HTMLInputElement>): void {
+  const number = Number(event.currentTarget.value);
+  if (!Number.isFinite(number)) {
+    return;
+  }
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", formatFixedNumber(number));
 }
 
 /** Applies one transform through the multi-line or single-line edit path. */
@@ -355,6 +375,11 @@ export function EventField({
       data-inspector-field={field}
       disabled={disabled}
       defaultValue={displayValue(event, field)}
+      onCopy={
+        kind === "number" && (field === "start" || field === "end")
+          ? copyRoundedEventValue
+          : undefined
+      }
       onKeyDown={onNumericKeyDown}
       onFocus={(focusEvent) => {
         focusValue.current = focusEvent.currentTarget.value;

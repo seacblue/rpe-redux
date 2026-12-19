@@ -5,6 +5,7 @@ import {
   borrowFreeCamera,
   centerFreeCamera,
   freeCameraState,
+  formatFreeCameraValue,
   isFreeCameraDragButton,
   releaseFreeCamera,
   resetFreeCamera,
@@ -34,6 +35,24 @@ test("free-camera surfaces accept left and right drag buttons", () => {
   assert.equal(isFreeCameraDragButton(0), true);
   assert.equal(isFreeCameraDragButton(2), true);
   assert.equal(isFreeCameraDragButton(1), false);
+});
+
+test("camera values keep full precision in state but round visible text to two decimals", () => {
+  globalThis.window = new EventTarget();
+  freeCameraState.set({ active: true, zoom: 1, panX: 0, panY: 0 });
+
+  setFreeCameraView(1.23456789, 12.3456789, -98.7654321);
+
+  assert.deepEqual(freeCameraState.get(), {
+    active: true,
+    zoom: 1.23456789,
+    panX: 12.3456789,
+    panY: -98.7654321,
+  });
+  assert.equal(formatFreeCameraValue(123.456789), "123.46");
+  assert.equal(formatFreeCameraValue(-98.7654321), "-98.77");
+  assert.equal(formatFreeCameraValue(1), "1.00");
+  freeCameraState.set({ active: false, zoom: 1, panX: 0, panY: 0 });
 });
 
 test("closing the camera retains its view; centering preserves its zoom", () => {
