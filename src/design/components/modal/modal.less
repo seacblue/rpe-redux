@@ -6,7 +6,12 @@
 // A modal has three predictable zones: heading, content, and actions. Feature
 // panels provide content and their own layout; they do not repaint the shell.
 dialog {
-  width: min(850px, calc(100vw - 32px));
+  // Keep short prompts compact while allowing larger feature dialogs to size
+  // themselves from their content. Feature surfaces may still opt into a
+  // deliberate width when their layout genuinely needs one.
+  width: fit-content;
+  min-width: min(320px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   max-height: 90vh;
   padding: 0;
   overflow: hidden;
@@ -61,13 +66,13 @@ dialog::backdrop {
 
 // A compact prompt is a sentence and a decision, not a document workspace.
 dialog.redux-prompt-dialog {
-  width: min(520px, calc(100vw - 32px));
+  width: fit-content;
 }
 
 // A keyboard capture is one chord and its feedback; the body owns focus so
 // typing does not land on an action button.
 dialog.redux-keyboard-capture {
-  width: min(520px, calc(100vw - 32px));
+  width: fit-content;
 }
 
 .redux-keyboard-capture .modal-content {
