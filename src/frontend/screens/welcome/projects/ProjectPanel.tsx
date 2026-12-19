@@ -381,7 +381,7 @@ export function ProjectPanel({
       {cards && cards.phase === "failed" && (
         <div className="redux-project-empty" role="alert">
           <span className="redux-project-empty-icon" aria-hidden="true">
-            <Icon name="folder" size={28} />
+            <Icon name="folder" size={22} />
           </span>
           <strong>{t("workspace.welcome.project.unavailable")}</strong>
           <span className="redux-project-empty-copy">{cards.error}</span>
@@ -411,7 +411,7 @@ export function ProjectPanel({
       {projectEmpty && (
         <div className="redux-project-empty">
           <span className="redux-project-empty-icon" aria-hidden="true">
-            <Icon name="folder" size={28} />
+            <Icon name="folder" size={22} />
           </span>
           <strong>{t("workspace.welcome.project.empty")}</strong>
           <span className="redux-project-empty-copy">

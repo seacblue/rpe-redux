@@ -15,8 +15,12 @@ globalThis.localStorage = {
   },
 };
 
-const { createLocalChartingStatsTracker, readLocalChartingStats, updateLocalChartingStats } =
-  await import("../../../frontend/platform/localChartingStats.ts");
+const {
+  createLocalChartingStatsTracker,
+  readLocalChartingActivity,
+  readLocalChartingStats,
+  updateLocalChartingStats,
+} = await import("../../../frontend/platform/localChartingStats.ts");
 
 test.beforeEach(() => storageData.clear());
 
@@ -24,6 +28,13 @@ test("local counters clamp signed updates", () => {
   updateLocalChartingStats({ notes: 3, events: 2, seconds: 5 });
   updateLocalChartingStats({ notes: -7, events: -1, seconds: -9 });
   assert.deepEqual(readLocalChartingStats(), { notes: 0, events: 1, seconds: 0 });
+});
+
+test("committed editing deltas are grouped into the local calendar day", () => {
+  updateLocalChartingStats({ notes: 3, events: 2, seconds: 65 });
+
+  const days = Object.values(readLocalChartingActivity());
+  assert.deepEqual(days, [{ notes: 3, events: 2, seconds: 65 }]);
 });
 
 test("unsaved placements disappear while a successful save keeps them", () => {

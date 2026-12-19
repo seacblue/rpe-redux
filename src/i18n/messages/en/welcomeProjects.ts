@@ -21,6 +21,11 @@ export default {
   "workspace.welcome.project.stats.notes": "Placed notes",
   "workspace.welcome.project.stats.events": "Created events",
   "workspace.welcome.project.stats.duration": "Total charting time",
+  "workspace.welcome.project.activity.title": "Activity",
+  "workspace.welcome.project.activity.day":
+    "{date}: {notes} notes, {events} events, {minutes} active minutes",
+  "workspace.welcome.project.activity.less": "Less",
+  "workspace.welcome.project.activity.more": "More",
   "workspace.welcome.project.checkIn.action": "Hold to draw",
   "workspace.welcome.project.checkIn.description": "Draw a fortune for today?",
   "workspace.welcome.project.fortune.title": "Today's fortune",

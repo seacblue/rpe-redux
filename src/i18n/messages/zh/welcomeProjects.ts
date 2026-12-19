@@ -20,6 +20,11 @@ export default {
   "workspace.welcome.project.stats.notes": "已摆放音符数",
   "workspace.welcome.project.stats.events": "已创建事件数",
   "workspace.welcome.project.stats.duration": "写谱总时长",
+  "workspace.welcome.project.activity.title": "活跃度",
+  "workspace.welcome.project.activity.day":
+    "{date}：{notes} 个音符，{events} 个事件，活跃 {minutes} 分钟",
+  "workspace.welcome.project.activity.less": "少",
+  "workspace.welcome.project.activity.more": "多",
   "workspace.welcome.project.checkIn.action": "长按抽签",
   "workspace.welcome.project.checkIn.description": "抽个签看看今日运势？",
   "workspace.welcome.project.fortune.title": "今日运势",
