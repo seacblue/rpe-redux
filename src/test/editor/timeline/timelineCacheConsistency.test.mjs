@@ -8,6 +8,8 @@ import test from "node:test";
 import { createChart, createLine, createNote } from "../../../core/global/chart/chart.ts";
 import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
+import { EditorSession } from "../../../core/edit/session/session.ts";
+import { applyChartTransaction } from "../../../core/edit/transaction/preview.ts";
 import { TimelineCache } from "../../../frontend/screens/editor/workspace/timeline/drawing/timelineCache.ts";
 import {
   draw,
@@ -134,7 +136,7 @@ function createHarness(chart, overrides = {}) {
     notesCue: makeCanvas(cueFills),
     notesBackdrop: makeCanvas([]),
     notesGridBatch: noopBatch,
-    noteBatch: noopBatch,
+    noteBatch: overrides.noteBatch ?? noopBatch,
     noteSolidBatch: noopBatch,
     remoteSelectedNoteIds: new Set(),
     appearance: {
@@ -179,6 +181,7 @@ function createHarness(chart, overrides = {}) {
       visiblePanelRange: () => [0, Math.max(0, session.targetLineIndices.length - 1)],
       syncMultiLineChrome() {},
       snappedBeatTriple: () => [0, 0, 1],
+      ...overrides.viewport,
     },
     getSession: () => session,
     getPreviewSession: () => null,
@@ -476,4 +479,118 @@ test("drawMultiLineNotes ignores polluted sparse targetLineIndices and clipboard
   );
   const { saveCount, restoreCount } = ghostHarness.balance();
   assert.equal(saveCount, restoreCount, "context.save() and context.restore() remain balanced");
+});
+
+test("a pending Hold uses the same X precision as its committed batch render", () => {
+  const chart = createChart();
+  const positionX = 123.456789;
+  chart.judgeLineList[0].notes = [createNote(2, 2, positionX, 4)];
+  const batchCalls = [];
+  const batch = {
+    begin: () => true,
+    beginRetained: () => false,
+    finish() {},
+    addHold: (_skin, _highlight, headX, _headY, _tailX, _tailY) => {
+      // NoteBatch packs logical coordinates into Float32Array instance data.
+      batchCalls.push(Number(new Float32Array([headX])[0]));
+      return true;
+    },
+    addHead: () => true,
+  };
+  const harness = createHarness(chart, {
+    noteBatch: batch,
+    gestures: {
+      pendingHold: { beat: [2, 0, 1], positionX, lineIndex: 0 },
+      cursor: { x: 300, y: 100 },
+    },
+    viewport: {
+      snappedBeat: () => 4,
+    },
+  });
+
+  draw.call(harness.receiver, 0);
+
+  assert.equal(batchCalls.length, 2, "the committed and pending Holds enter the GPU batch");
+  assert.equal(harness.skinCalls.length, 0, "the pending Hold does not bypass the batch");
+  assert.equal(
+    batchCalls[0],
+    batchCalls[1],
+    "the pending ghost must share the committed batch's X precision",
+  );
+});
+
+test("a clipboard Hold ghost and its committed note share the batch X precision", () => {
+  const chart = createChart();
+  const positionX = -321.987654;
+  chart.judgeLineList[0].notes = [createNote(2, 2, positionX, 4)];
+  const batchCalls = [];
+  const batch = {
+    begin: () => true,
+    beginRetained: () => false,
+    finish() {},
+    addHold: (_skin, _highlight, headX) => {
+      batchCalls.push(Number(new Float32Array([headX])[0]));
+      return true;
+    },
+    addHead: () => true,
+  };
+  const harness = createHarness(chart, {
+    noteBatch: batch,
+    session: {
+      clipboard: [createNote(2, 2, positionX, 4)],
+      clipboardNoteLines: [0],
+      clipboardRelativePlacement: true,
+    },
+    gestures: {
+      clipboardPointer: { x: 200, y: 200 },
+      clipboardMode: { keepTime: true },
+      cursorLineIndex: 0,
+    },
+    viewport: {
+      snappedBeatTriple: () => [2, 0, 1],
+    },
+  });
+
+  draw.call(harness.receiver, 0);
+
+  assert.equal(batchCalls.length, 2, "the clipboard ghost and committed Hold both enter the batch");
+  assert.equal(harness.skinCalls.length, 0, "the clipboard ghost does not bypass the batch");
+  assert.equal(
+    batchCalls[0],
+    batchCalls[1],
+    "the clipboard ghost must share the committed note's X precision",
+  );
+});
+
+test("a transaction-updated Hold is rendered from the same packed X coordinate", () => {
+  const chart = createChart();
+  const original = createNote(2, 2, -12, 4);
+  chart.judgeLineList[0].notes = [original];
+  const session = new EditorSession(chart);
+  const positionX = 456.789123;
+  const result = applyChartTransaction(session, {
+    notes: { update: [{ id: original.id, patch: { positionX } }] },
+  });
+  assert.equal(result.status, "committed");
+
+  const batchCalls = [];
+  const batch = {
+    begin: () => true,
+    beginRetained: () => false,
+    finish() {},
+    addHold: (_skin, _highlight, headX) => {
+      batchCalls.push(Number(new Float32Array([headX])[0]));
+      return true;
+    },
+    addHead: () => true,
+  };
+  const harness = createHarness(session.chart, { noteBatch: batch });
+
+  draw.call(harness.receiver, 0);
+
+  assert.deepEqual(
+    batchCalls,
+    [Number(new Float32Array([200 + positionX * 0.1])[0])],
+    "transaction output must reach the canonical note batch without another X conversion",
+  );
 });

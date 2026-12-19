@@ -251,7 +251,7 @@ export type TimelineNoteDrawingReceiver = Pick<
 /** The minimal contract for rendering curve ghosts above notes. */
 export type TimelineCurveGhostReceiver = Pick<
   TimelineRuntimeSurface,
-  "appearance" | "cache" | "gestures" | "viewport"
+  "appearance" | "cache" | "gestures" | "noteBatch" | "viewport"
 >;
 
 /** The lightweight moving overlay shared by notes and events timelines. */
