@@ -13,3 +13,5 @@
 **Improvements**
 
 - Changed the Project SQLite schema marker to the UTC change date (YYYYMMDD) in both the desktop service and the browser document store. Databases from the older 1–9 series still migrate in place, and pre-migration backups now use the date label.
+
+- Removed the top-level plugin `assets` and `services` APIs and moved them under `extension.assets` and `extension.services`.

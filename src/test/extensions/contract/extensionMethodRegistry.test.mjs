@@ -72,7 +72,10 @@ test("every registry key is unique and names a grantable capability", () => {
     assert.equal(typeof entry.since, "string");
     assert.ok(entry.since.length > 0, `missing since: ${key}`);
     if (entry.handle === "") {
-      assert.ok(entry.method.includes("."), `context method must be namespaced: ${key}`);
+      assert.ok(
+        entry.method.includes(".") || entry.method === "capabilities",
+        `context method must be namespaced: ${key}`,
+      );
     } else {
       assert.ok(entry.method.length > 0, `missing method name: ${key}`);
     }
@@ -129,9 +132,6 @@ test("host-only operations stay out of the package registry", () => {
     ["diagnostics", "trace.enabled"],
     ["diagnostics", "trace.setEnabled"],
     ["diagnostics", "trace.clear"],
-    ["hitTest", "geometry"],
-    ["preview", "frame"],
-    ["preview", "frameData"],
     ["preview", "frameForChart"],
     ["layout", "anchors"],
     ["help", "openChangelog"],
@@ -144,6 +144,13 @@ test("host-only operations stay out of the package registry", () => {
       `${handle}.${method} must stay host-only`,
     );
   }
+});
+
+test("preview inspection surfaces are available to plugins", () => {
+  assert.equal(lookupMethod("hitTest", "geometry")?.capability, "preview.read");
+  assert.equal(lookupMethod("preview", "frame")?.capability, "preview.read");
+  assert.equal(lookupMethod("preview", "frameData")?.capability, "preview.read");
+  assert.equal(lookupMethod("", "capabilities")?.capability, "document.read");
 });
 
 test("the completeness check rejects an unregistered facade method", () => {
