@@ -62,8 +62,8 @@ export class SelectionOverlay {
       stage,
       "pointerdown",
       (event) => {
-        const rectangle = timeline.rectangleSelection();
-        if (!rectangle || !isTimelineSelectionEndpoint(event.target, timeline)) {
+        const active = timeline.rectangleSelection() || timeline.sweepSelection();
+        if (!active || !isTimelineSelectionEndpoint(event.target, timeline)) {
           return;
         }
         // The first Shift+click leaves a rectangle alive for a second corner.

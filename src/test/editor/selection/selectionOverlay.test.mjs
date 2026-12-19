@@ -8,6 +8,7 @@ import { publishAreaSelectionMode } from "../../../frontend/screens/editor/works
 import { TimelineGestures } from "../../../frontend/screens/editor/workspace/timeline/interaction/timelineGestures.ts";
 import {
   finishCapturedSelectionGesture,
+  isShiftLeftPointer,
   isShiftTimelineSelectionEndpoint,
   isTimelineSelectionEndpoint,
 } from "../../../frontend/screens/editor/workspace/timeline/selection/selectionGestureCompletion.ts";
@@ -48,6 +49,25 @@ test("only a Shift+left press can settle a timeline selection", () => {
     ),
     false,
   );
+});
+
+test("the shared completion seam rejects an ordinary pointerdown", () => {
+  const calls = [];
+  const session = {};
+  const timeline = {
+    rectangleSelection: () => null,
+    sweepSelection: () => ({ drag: {} }),
+    finishRectangle: () => calls.push("finish"),
+    gestures: { finishSelectionHistory: () => calls.push("history") },
+    getSession: () => session,
+  };
+
+  assert.equal(
+    finishCapturedSelectionGesture(timeline, { type: "pointerdown", button: 0, shiftKey: false }),
+    false,
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(isShiftLeftPointer({ button: 0, shiftKey: true }), true);
 });
 
 test("a captured selection gesture closes its history batch after finishing", () => {
