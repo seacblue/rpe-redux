@@ -294,6 +294,9 @@ export function updateRectangle(this: TimelineSelectionReceiver, event: PointerE
   if (!selection) {
     return;
   }
+  if (selection.drag.awaitingEndpoint) {
+    return;
+  }
   if (selection.drag.pointerId !== undefined && selection.drag.pointerId !== event.pointerId) {
     return;
   }
@@ -591,6 +594,12 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
   ) {
     return false;
   }
+  if (event.type === "pointerdown" && (event.button !== 0 || !event.shiftKey)) {
+    return false;
+  }
+  if (selection.drag.awaitingEndpoint) {
+    selection.drag.awaitingEndpoint = false;
+  }
   // A Shift/Ctrl press that has not moved is the first corner of a two-click
   // marquee. Keep it alive across pointerup; the next press is the end point.
   const moved =
@@ -599,6 +608,7 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
       selection.drag.current.y - selection.drag.start.y,
     ) > 3;
   if (event.type === "pointerup" && selection.drag.append && !moved) {
+    selection.drag.awaitingEndpoint = true;
     return false;
   }
   refreshRectangleSelection.call(this);

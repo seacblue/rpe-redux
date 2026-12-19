@@ -250,6 +250,9 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
   if (this.finishRectangle(event)) {
     return;
   }
+  if (this.gestures.drag?.kind === "rectangle") {
+    return;
+  }
   if (document.activeElement !== this.notesCanvas) {
     this.notesCanvas.focus({ preventScroll: true });
   }

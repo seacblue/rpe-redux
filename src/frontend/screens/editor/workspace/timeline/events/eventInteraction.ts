@@ -298,6 +298,9 @@ export class EventInteraction implements EventInteractionHandle {
     if (this.timeline.finishRectangle(event)) {
       return;
     }
+    if (this.drag?.kind === "rectangle") {
+      return;
+    }
     const session = this.timeline.getSession();
     const selectEvent = matchesSelectionShortcut(
       SELECTION_SHORTCUT_IDS.event,

@@ -126,6 +126,8 @@ export interface RectangleDrag extends DragCommon {
   area?: TimelineArea;
   append?: boolean;
   remove?: boolean;
+  /** The first Shift+click ended in place and awaits a second Shift+click. */
+  awaitingEndpoint?: boolean;
   /** History signature when the gesture began; a change resets a stale baseline. */
   historyKey?: string;
   /** Selection that existed when a Shift/Ctrl marquee began. */

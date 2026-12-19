@@ -45,3 +45,18 @@ test("an unfinished Shift marquee can be cancelled before the next placement cli
   assert.equal(receiver.gestures.eventInteraction.drag, null);
   assert.equal(receiver.gestures.cancelSelectionGesture(), false);
 });
+
+test("a plain pointerdown cannot settle a pending Shift marquee", () => {
+  const { receiver, drag } = receiverWithPendingNoteMarquee();
+
+  assert.equal(
+    finishRectangle.call(receiver, {
+      type: "pointerdown",
+      button: 0,
+      shiftKey: false,
+      pointerId: 1,
+    }),
+    false,
+  );
+  assert.equal(receiver.gestures.drag, drag);
+});
