@@ -42,7 +42,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0;
+  gap: var(--tree-folder-gap);
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
@@ -83,7 +83,7 @@
 }
 
 .redux-script-folder .redux-tree-folder-rows {
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
   margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
