@@ -29,24 +29,15 @@ test("only a Shift+left press can settle a timeline selection", () => {
   const timeline = { notesCanvas, eventsCanvas: {} };
 
   assert.equal(
-    isShiftTimelineSelectionEndpoint(
-      { target: notesCanvas, button: 0, shiftKey: true },
-      timeline,
-    ),
+    isShiftTimelineSelectionEndpoint({ target: notesCanvas, button: 0, shiftKey: true }, timeline),
     true,
   );
   assert.equal(
-    isShiftTimelineSelectionEndpoint(
-      { target: notesCanvas, button: 0, shiftKey: false },
-      timeline,
-    ),
+    isShiftTimelineSelectionEndpoint({ target: notesCanvas, button: 0, shiftKey: false }, timeline),
     false,
   );
   assert.equal(
-    isShiftTimelineSelectionEndpoint(
-      { target: notesCanvas, button: 2, shiftKey: true },
-      timeline,
-    ),
+    isShiftTimelineSelectionEndpoint({ target: notesCanvas, button: 2, shiftKey: true }, timeline),
     false,
   );
 });

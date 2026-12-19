@@ -2,9 +2,7 @@
 import type { Timeline } from "../surface/timeline.ts";
 
 /** Whether a pointer event is the only press allowed to settle a two-click selection. */
-export function isShiftLeftPointer(
-  event: Pick<PointerEvent, "button" | "shiftKey">,
-): boolean {
+export function isShiftLeftPointer(event: Pick<PointerEvent, "button" | "shiftKey">): boolean {
   return event.button === 0 && event.shiftKey;
 }
 

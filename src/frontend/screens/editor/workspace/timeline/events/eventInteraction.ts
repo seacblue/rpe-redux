@@ -296,7 +296,11 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     event.preventDefault?.();
-    if (this.drag && (this.drag.kind === "rectangle" || this.drag.kind === "sweep") && !isShiftLeftPointer(event)) {
+    if (
+      this.drag &&
+      (this.drag.kind === "rectangle" || this.drag.kind === "sweep") &&
+      !isShiftLeftPointer(event)
+    ) {
       return;
     }
     if (this.timeline.finishRectangle(event)) {
