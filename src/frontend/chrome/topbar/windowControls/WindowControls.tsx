@@ -77,7 +77,7 @@ export function WindowControls() {
           icon={icon}
           size="nativeWindowCaption"
           variant={urgent ? "ghost" : "plain"}
-          className={urgent ? "urgent" : ""}
+          className={`redux-window-control${urgent ? " urgent" : ""}`}
           label={label}
           onClick={() => run(action)}
         />
@@ -88,7 +88,7 @@ export function WindowControls() {
       <Button
         {...chromeButtonProps}
         variant="plain"
-        className={`redux-icon-button redux-icon-button-native-window-caption theme-window-control${urgent ? " urgent" : ""}`}
+        className={`redux-icon-button redux-icon-button-native-window-caption redux-window-control theme-window-control${urgent ? " urgent" : ""}`}
         aria-label={label}
         data-tip-title={label}
         data-active={active}
