@@ -484,10 +484,10 @@ export class BatchControls {
     const session = this.getSession();
     const snapshot = captureSelection(session);
     const selectedEntries = area === "notes" ? snapshot.notes : snapshot.events;
-    // The dock is a batch-edit affordance for both notes and events. Keep the
-    // pointer path consistent with its visibility rule: one selected object has
-    // no valid batch drag, even when the event balls can edit that object.
-    if (selectedEntries.length < 2) {
+    // Keep the pointer path consistent with the dock visibility rule. A single
+    // object is valid here when the Inspector is in multi-edit mode, while a
+    // single-object editor must never receive a batch drag.
+    if (session.selectionMode !== "multi" || selectedEntries.length === 0) {
       return;
     }
     if (area === "notes") {

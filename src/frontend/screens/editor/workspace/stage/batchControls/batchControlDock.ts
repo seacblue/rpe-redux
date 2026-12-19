@@ -230,8 +230,8 @@ export function dockFollow(
 /**
  * Selection counts one area's dock is decided from.
  *
- * The multi-line maps live per line, so the flattened count is what a visibility
- * rule can compare against the batch threshold.
+ * The multi-line maps live per line, so the flattened count is what the
+ * visibility rule uses to detect an object in the active area.
  */
 export function dockSelectionCounts(
   area: TimelineArea,
@@ -240,11 +240,11 @@ export function dockSelectionCounts(
     multiEventSelection?: Map<number, Set<string>>;
     multiLineActive: boolean;
     multiLineMode: string;
-    multiSelectionIntent?: unknown;
+    selectionMode: "none" | "single" | "multi";
     selection: Set<number>;
     eventSelection: Set<string>;
   },
-): { selection: number; multiSelection: number; multiMode: boolean; multiIntent: boolean } {
+): { selection: number; multiSelection: number; multiMode: boolean; multiEdit: boolean } {
   const map = area === "notes" ? session.multiLineSelection : session.multiEventSelection;
   let multiSelection = 0;
   for (const values of map?.values() ?? []) {
@@ -265,16 +265,19 @@ export function dockSelectionCounts(
         : session.eventSelection.size,
     multiSelection,
     multiMode,
-    multiIntent: session.multiSelectionIntent === area,
+    // Inspector routing uses this same mode to distinguish the multi-edit pane
+    // from a single-object editor. The object count is intentionally separate:
+    // a multi-edit session remains multi-edit after one object is left selected.
+    multiEdit: session.selectionMode === "multi",
   };
 }
 
 /**
- * Whether one area's group has a batch selection to show its balls for.
+ * Whether one area's group has a multi-edit selection to show its balls for.
  *
- * A control ball is a batch-edit affordance, so one selected object never opens
- * the dock. Multi-line selection maps are counted separately because the active
- * line's ordinary selection can otherwise make one object look like two.
+ * The multi-edit mode is the source of truth for visibility. The selected-object
+ * count only prevents an empty area from exposing controls; it must not make a
+ * single remaining object look like a single-object edit.
  */
 export function dockVisible(
   area: TimelineArea,
@@ -282,11 +285,11 @@ export function dockVisible(
     selection: number;
     multiSelection: number;
     multiMode: boolean;
-    multiIntent: boolean;
+    multiEdit: boolean;
     notesMultiLine: boolean;
   },
 ): boolean {
-  const { selection, multiSelection, multiMode, notesMultiLine } = counts;
+  const { selection, multiSelection, multiMode, multiEdit, notesMultiLine } = counts;
   const batchSelection = multiMode ? multiSelection : selection;
-  return batchSelection >= 2 && (area !== "events" || !notesMultiLine);
+  return multiEdit && batchSelection > 0 && (area !== "events" || !notesMultiLine);
 }
