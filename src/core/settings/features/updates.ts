@@ -23,7 +23,7 @@ const UpdatesSettingsSchema: SettingDefinition[] = [
     key: UPDATE_SETTING_KEYS.autoCheck,
     navigation: "help",
     group: "",
-    label: "settings.updates.autoCheck.label",
+    label: "settings.updates.autoDownload.label",
     control: "toggle",
     default: DEFAULT_UPDATE_AUTO_CHECK,
     hosts: ["desktop"],
