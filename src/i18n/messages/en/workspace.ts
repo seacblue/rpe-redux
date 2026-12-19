@@ -765,17 +765,15 @@ export default {
   "onboarding.title": "Quick-start guide",
   "onboarding.kicker": "Quick start",
   "onboarding.progress": "{current} / {total}",
-  "onboarding.choice.title": "How should we introduce the editor?",
-  "onboarding.choice.note":
-    "You can replay this walkthrough later from Settings > Help > Show the onboarding guide.",
-  "onboarding.choice.rpe.title": "I already use RPE",
-  "onboarding.choice.rpe.description":
-    "Import an existing chart, then learn where this editor differs from RPE.",
-  "onboarding.choice.new.title": "I have never charted before",
-  "onboarding.choice.new.description":
-    "Create a chart and learn the basic workflow: metadata, the sidebar, views, notes, and parameters.",
-  "onboarding.choice.none.title": "No guide",
-  "onboarding.choice.none.description": "Go straight to the home screen.",
+  "onboarding.firstRun.title": "Set up your usual preferences",
+  "onboarding.preferences.title": "Quick setup",
+  "onboarding.preferences.description":
+    "Choose the defaults you use most often. You can change them later in Settings.",
+  "onboarding.preferences.noteSize": "Note size",
+  "onboarding.preferences.musicVolume": "Music volume",
+  "onboarding.preferences.effectsVolume": "Effects volume",
+  "onboarding.preferences.previewRatio": "Preview aspect ratio",
+  "onboarding.preferences.complete": "Save preferences",
   "onboarding.start.rpe.title": "Import your RPE chart",
   "onboarding.start.rpe.body":
     "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the project; open one and the guide continues automatically.",
