@@ -9,6 +9,7 @@ const inspectorSource = read("frontend/screens/editor/inspector/InspectorPanel.t
 const inspectorStyles = read("frontend/screens/editor/inspector/inspector.less");
 const pageStyles = read("frontend/chrome/inspectorPage/inspectorPage.less");
 const shellStyles = read("frontend/app/shell.less");
+const themeChromeStyles = read("frontend/app/themeChrome.less");
 const assetStyles = read("frontend/screens/global/sections/assets/assetLibrary.less");
 const lineStyles = read("frontend/screens/global/sections/lines/linePanel.less");
 const workspaceModesSource = read("frontend/screens/editor/workspace/container/workspaceModes.ts");
@@ -219,6 +220,17 @@ test("the expanded detail face sizes its own content, not the frame", () => {
   assert.match(
     pageStyles,
     /padding-top: calc\(\s*var\(--space-2\) \+ \(var\(--space-4\) - var\(--space-2\)\) \* var\(--inspector-morph-grow\)\s*\);/u,
+  );
+});
+
+test("theme material rules keep an expanded inspector opaque", () => {
+  // The generic material rule intentionally makes a compact inspector
+  // transparent. Expanded workspace pages are floating surfaces, however, and
+  // must paint their own background instead of exposing the inert workspace
+  // underneath.
+  assert.match(
+    themeChromeStyles,
+    /\.redux-app-root \.workbench-inspector > \.inspector\[data-mode-surface="true"\] \{[\s\S]*?background: var\(--surface\);/u,
   );
 });
 

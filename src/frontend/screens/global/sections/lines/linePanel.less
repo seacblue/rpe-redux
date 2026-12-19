@@ -441,7 +441,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 0;
+  gap: var(--tree-folder-gap);
   max-height: calc(200px * var(--ui-scale, 1));
   min-height: 0;
   margin: 0;
@@ -507,7 +507,7 @@
 .line-tree .line-folder .redux-tree-folder-rows,
 .line-selection-list .line-folder .redux-tree-folder-rows,
 .multi-line-line-list .line-folder .redux-tree-folder-rows {
-  gap: var(--space-1);
+  gap: var(--tree-folder-gap);
   // The shared disclosure target is an unscaled square. Offset the one-pixel
   // guide by half its width so its centre follows the disclosure centre.
   margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);

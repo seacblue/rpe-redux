@@ -17,15 +17,14 @@ import {
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
-import { Input } from "../../../../../design/components/input/Input.tsx";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
+import { handleFolderTitleClick } from "../../../../../design/patterns/tree/folderTitleClick.ts";
 import { createLine, type Chart, type JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { deleteLine } from "../../../../../core/global/chart/line/lineEdits.ts";
 import { lineGroupIndex, groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
 import {
   addLineGroup,
   removeLineGroup,
-  renameLineGroup,
   reorderLineGroup,
   sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
@@ -70,10 +69,6 @@ interface LineTreeProps {
   onSelectFolder(group: number | null): void;
   onCommit(label: string, chart: Chart, index?: number): void;
   onNotify(message: string, kind?: string): void;
-}
-interface GroupRenameDraft {
-  index: number;
-  value: string;
 }
 const LONG_PRESS_MS = 480;
 const CLICK_SUPPRESS_MS = 250;
@@ -126,15 +121,12 @@ export const LineTree = memo(function LineTree({
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const pendingReveal = useRef<LineTreeReveal | null>(null);
   const [createPrompt, setCreatePrompt] = useState<CreatePrompt | null>(null);
-  const [renameGroup, setRenameGroup] = useState<GroupRenameDraft | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const longPressRecord = useRef<{ fired: boolean } | null>(null);
   const suppressAddClick = useRef(false);
   const suppressTimer = useRef<number | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
   const createConfirmRef = useRef<HTMLButtonElement>(null);
-  const renameInputRef = useRef<HTMLInputElement>(null);
-  const renameConfirmRef = useRef<HTMLButtonElement>(null);
   const selectionStateRef = useRef<ListSelectionState<string> | null>(null);
   // Revision invalidates a paged facade that mutates line arrays in place.
   const treeData = useMemo(
@@ -554,53 +546,6 @@ export const LineTree = memo(function LineTree({
       : bucket[bucket.length - 1];
     deleteRow(index);
   };
-  /** Opens inline rename for a folder. */
-  const startGroupRename = (index: number) => {
-    setRenameGroup({ index, value: sanitizeLineGroupName(rawNames[index] ?? "") });
-  };
-  /** Validates, commits, or rejects the inline rename. */
-  const commitGroupRename = (anchor: HTMLElement | null = renameConfirmRef.current) => {
-    if (!renameGroup) {
-      return;
-    }
-    const name = sanitizeLineGroupName(
-      renameGroup.value,
-      rawNames.filter((unused, current) => current !== renameGroup.index),
-    );
-    if (!name) {
-      reportValidationIssues(anchor, [
-        {
-          control: renameInputRef.current,
-          message: t("editorPanels.linePanel.groupNameRequired"),
-        },
-      ]);
-      return;
-    }
-    if (
-      rawNames.some(
-        (existing, index) => index !== renameGroup.index && sameGroupName(existing, name),
-      )
-    ) {
-      reportValidationIssues(anchor, [
-        {
-          control: renameInputRef.current,
-          message: t("editorPanels.linePanel.duplicateGroupName"),
-        },
-      ]);
-      return;
-    }
-    if (name === (rawNames[renameGroup.index] ?? "").trim()) {
-      setRenameGroup(null);
-      return;
-    }
-    const index = renameGroup.index;
-    setRenameGroup(null);
-    onCommit(
-      t("editorPanels.linePanel.renameGroupLabel"),
-      renameLineGroup(chart, index, name),
-      session.lineIndex,
-    );
-  };
   /** Renders one line row with its stable id and current selection state. */
   const renderRow = (index: number, line: JudgeLine, group: number) => {
     const key = lineTreeKey(lines, index);
@@ -734,7 +679,6 @@ export const LineTree = memo(function LineTree({
           </div>
         ) : (
           labels.map((label, group) => {
-            const renaming = renameGroup?.index === group;
             const folded = collapsedGroups.has(label);
             return (
               <LineFolderSection
@@ -744,80 +688,27 @@ export const LineTree = memo(function LineTree({
                 selected={folderSelected && group === activeGroup}
                 folded={folded}
                 name={
-                  renaming ? (
-                    <Input
-                      ref={renameInputRef}
-                      className="line-folder-rename"
-                      value={renameGroup.value}
-                      aria-label={t("editorPanels.linePanel.groupNamePlaceholder")}
-                      autoFocus
-                      onChange={(event) => {
-                        const value = sanitizeLineGroupName(
-                          event.currentTarget.value,
-                          rawNames.filter((unused, current) => current !== group),
-                        );
-                        setRenameGroup((current) => (current ? { ...current, value } : current));
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          commitGroupRename();
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          setRenameGroup(null);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="plain"
-                      className="redux-tree-folder-name"
-                      onClick={() => selectGroup(group)}
-                      onDoubleClick={() => {
-                        if (showGroups) {
-                          startGroupRename(group);
-                        }
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  )
+                  <Button
+                    type="button"
+                    variant="plain"
+                    className="redux-tree-folder-name"
+                    onClick={(event) =>
+                      handleFolderTitleClick(
+                        event,
+                        () => onToggleGroup(label),
+                        () => selectGroup(group),
+                      )
+                    }
+                  >
+                    {label}
+                  </Button>
                 }
                 count={t("editorPanels.linePanel.count", {
                   count: buckets[group]?.length ?? 0,
                 })}
-                actionsPersistent={renaming}
-                actions={
-                  renaming ? (
-                    <>
-                      <Button
-                        ref={renameConfirmRef}
-                        type="button"
-                        variant="plain"
-                        className="redux-tree-folder-action"
-                        aria-label={t("common.action.confirm")}
-                        data-tip-title={t("common.action.confirm")}
-                        onClick={(event) => commitGroupRename(event.currentTarget)}
-                      >
-                        <Icon name="check" size={16} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="plain"
-                        className="redux-tree-folder-action"
-                        aria-label={t("common.action.cancel")}
-                        data-tip-title={t("common.action.cancel")}
-                        onClick={() => setRenameGroup(null)}
-                      >
-                        <Icon name="close" size={16} />
-                      </Button>
-                    </>
-                  ) : undefined
-                }
                 onToggle={() => onToggleGroup(label)}
+                onFolderClick={() => onToggleGroup(label)}
                 onSelectName={() => selectGroup(group)}
-                onHeaderClick={() => selectGroup(group)}
                 expandLabel={t("editorPanels.linePanel.expandGroup", { name: label })}
                 collapseLabel={t("editorPanels.linePanel.collapseGroup", { name: label })}
               >

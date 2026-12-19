@@ -2,6 +2,7 @@
 // animation used by the asset and judge-line trees.
 
 .redux-tree-folder {
+  --tree-folder-gap: var(--space-0-5);
   --tree-folder-disclosure-size: 18px;
   flex: none;
   margin: 0;
@@ -25,7 +26,7 @@
 }
 
 .redux-tree-folder .redux-tree-folder {
-  margin: var(--space-1) var(--space-2) var(--space-2);
+  margin: 0;
 }
 
 .redux-tree-folder-header {
@@ -132,20 +133,31 @@
   border: 0;
   background: transparent;
   color: var(--foreground);
-  font-size: var(--type-label);
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: 400;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: var(--app-cursor-pointer);
 
   &:hover {
+    background: transparent;
     color: var(--accent);
+  }
+
+  // Folder titles are structural controls, not toggle pills. The shared
+  // button reset paints :active and aria-pressed fills, but those fills would
+  // create a second, smaller surface inside an already-selected folder row.
+  &:active:not(:disabled),
+  &[aria-pressed="true"]:not(:disabled) {
+    background: transparent;
+    color: var(--foreground);
   }
 }
 
 .redux-tree-folder.is-selected .redux-tree-folder-name {
-  color: var(--accent);
+  background: transparent;
+  color: var(--foreground);
 }
 
 .redux-tree-folder-count {
@@ -227,7 +239,7 @@
 .redux-tree-folder-rows {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: var(--tree-folder-gap);
   min-height: 0;
   margin-left: 18px;
   padding: 2px 2px 2px var(--space-2);
