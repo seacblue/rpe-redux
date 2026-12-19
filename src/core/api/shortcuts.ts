@@ -1,10 +1,8 @@
 /**
  * Owns the shortcut API anyone outside the app sees.
  *
- * Registration only: a shortcut's bindings are values declared by the registry
- * at `shortcut:<id>` and read or written through `core/api/values.ts`. A plugin
- * reads them with `values.byId.get("shortcut:file.save")` and rebinds with
- * `values.byId.set`; the registry's value rule validates every write.
+ * Registration and explicit triggering stay on the shortcut seam; binding values
+ * remain owned by the registry and are not a second dynamic public API.
  *
  * Minimal usage:
  * ```js
@@ -28,6 +26,8 @@ export const shortcuts = Object.freeze({
   /** Declare a shortcut and its default bindings; returns its disposer. */
   registerShortcut: (definition: ShortcutDefinition) =>
     shortcutRegistry.registerShortcut(definition),
+  /** Trigger one registered command by id; returns false when it cannot run. */
+  trigger: (id: string, input?: unknown) => shortcutRegistry.trigger(id, input),
 });
 
 export type { ShortcutCategory, ShortcutDefinition, ShortcutDisposer } from "../shortcuts/types.ts";

@@ -1,5 +1,5 @@
 /**
- * Public media facade: one render pipeline for MCPs and MCP.
+ * Internal media render implementation folded into the public preview facade.
  *
  * `render` queues a frame or frame-data render and returns a job immediately;
  * `job`, `cancel`, and `artifact` address that job by id. The actual rendering
@@ -12,7 +12,6 @@ import type { PreviewFrameImage, PreviewFrameRequest } from "../edit/preview/fra
 import { mediaJobs, type MediaArtifact, type MediaJob } from "../media/mediaJobs.ts";
 import { getMediaRecordingHost, type MediaRecordingRequest } from "../media/mediaRecording.ts";
 import { bytesToBase64 } from "../utils/base64.ts";
-import { preview } from "./preview.ts";
 
 /** The render operations one media handle needs from a preview facade. */
 export interface MediaPreviewSource {
@@ -27,7 +26,7 @@ export type MediaRenderRequest =
   | { readonly kind: "clip"; readonly request: MediaRecordingRequest }
   | { readonly kind: "audio"; readonly request: MediaRecordingRequest };
 
-/** Public contract of `redux.media`. */
+/** Internal render contract folded into the public `redux.preview` handle. */
 export interface MediaHandle {
   /** Queue one render and return its initial job snapshot. */
   render(request: MediaRenderRequest): ApiResult<MediaJob>;
@@ -56,7 +55,7 @@ function jsonDataUrl(value: unknown): string {
   return `data:application/json;base64,${bytesToBase64(bytes)}`;
 }
 
-/** Build a media handle around one preview source. */
+/** Build the media operations around one preview source. */
 export function createMediaHandle(source: MediaPreviewSource): MediaHandle {
   return Object.freeze({
     render(request: MediaRenderRequest): ApiResult<MediaJob> {
@@ -200,4 +199,3 @@ export function createMediaHandle(source: MediaPreviewSource): MediaHandle {
 }
 
 /** Host handle used by the public API and the editor bridge. */
-export const media: MediaHandle = createMediaHandle(preview);

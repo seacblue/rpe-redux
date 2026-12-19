@@ -38,8 +38,8 @@ test("chrome commands are absent until bound and cleared by their disposer", () 
       commitTimelineScale: () => calls.push("timeline-scale-commit"),
     },
     navigation: {
-      openLibrary: () => calls.push("library"),
-      closeLibrary: () => calls.push("close-library"),
+      openProjectList: () => calls.push("project"),
+      closeProjectList: () => calls.push("close-library"),
     },
     inspector: { openPane: (id) => id === "notes" },
   });
@@ -54,8 +54,8 @@ test("chrome commands are absent until bound and cleared by their disposer", () 
   commands.view.toggleRegion("showNotes");
   commands.view.setTimelineScale(750);
   commands.view.commitTimelineScale();
-  commands.navigation.openLibrary();
-  commands.navigation.closeLibrary();
+  commands.navigation.openProjectList();
+  commands.navigation.closeProjectList();
   assert.equal(commands.view.isPreviewLayout(), true);
   assert.equal(commands.inspector.openPane("notes"), true);
   assert.equal(commands.inspector.openPane("missing"), false);
@@ -68,7 +68,7 @@ test("chrome commands are absent until bound and cleared by their disposer", () 
     "showNotes",
     "timeline-scale:750",
     "timeline-scale-commit",
-    "library",
+    "project",
     "close-library",
   ]);
 

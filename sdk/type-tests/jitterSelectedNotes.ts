@@ -5,7 +5,7 @@
  * note by its stable id, and commit one id-addressed transaction. `check:sdk`
  * keeps the example honest when handle names or result fields change.
  */
-import type { ExtensionScriptContext, ExtensionScriptDefinition } from "@rpe-redux/extension-sdk";
+import type { ExtensionScriptApi, ExtensionScriptDefinition } from "@rpe-redux/extension-sdk";
 
 /** RPE note positions use the judge line's half-width. */
 const POSITION_X_LIMIT = 675;
@@ -30,7 +30,9 @@ const definition: ExtensionScriptDefinition = {
       seed: { kind: "number", label: "Seed", default: 1, step: 1 },
     },
   },
-  async run({ api, params, ui }: ExtensionScriptContext) {
+  async run(redux: ExtensionScriptApi) {
+    const { params, ui } = redux;
+    const api = redux;
     const selection = await api.selection.state();
     if (!selection.ok) {
       ui.notice(selection.error.message ?? "Selection is unavailable.", { level: "warning" });
@@ -61,9 +63,11 @@ const definition: ExtensionScriptDefinition = {
       return;
     }
 
-    const applied = await api.transaction.apply({
-      label: "Jitter selected notes",
-      notes: { update: updates },
+    const applied = await api.transaction.write.apply({
+      request: {
+        label: "Jitter selected notes",
+        notes: { update: updates },
+      },
     });
     if (!applied.ok) {
       ui.notice(applied.error.message ?? "The edit failed.", { level: "error" });

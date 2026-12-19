@@ -148,7 +148,7 @@ var preferenceSections = map[string]preferenceSectionRule{
 	"settingsWindow": {kind: preferenceObject, nullable: true},
 	"values":         {kind: preferenceObject, nullable: true},
 	"layout":         {kind: preferenceObject},
-	"library":        {kind: preferenceObject},
+	"project":        {kind: preferenceObject},
 	"trajectory":     {kind: preferenceObject},
 	"multiEdit":      {kind: preferenceObject},
 	"server":         {kind: preferenceString, nullable: true},

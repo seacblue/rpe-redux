@@ -10,12 +10,9 @@
  */
 /* eslint-disable max-lines -- strict lexical state machine and Pratt formula parser live together as one lossless module. */
 
-import { binaryExpression, unaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
-import { formulaMathArity, isFormulaMath } from "../../../../../core/extensions/formulaMath.ts";
-import type {
-  StepAssignmentValue,
-  StepBinaryOperator,
-} from "../../../../../core/extensions/steps.ts";
+import { binaryExpression, unaryExpression } from "../../../../../core/scripts/scriptBlocks.ts";
+import { formulaMathArity, isFormulaMath } from "../../../../../core/scripts/formulaMath.ts";
+import type { StepAssignmentValue, StepBinaryOperator } from "../../../../../core/scripts/steps.ts";
 import type { EquationToken, EquationTokenKind } from "../../curveEvents/equationSyntax.ts";
 
 /** Slot type hint used to disambiguate `[a, b, c]` between a Beat tuple and a number list. */

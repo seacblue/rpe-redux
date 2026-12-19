@@ -49,7 +49,7 @@ export default {
     "Allow AI transactions to remove judge lines via lines.delete; when off, line deletions are rejected.",
   "settings.field.mcp-allow-asset-mutation.label": "Allow AI to modify project assets",
   "settings.field.mcp-allow-asset-mutation.description":
-    "Allow AI tooling to add or remove assets such as textures and audio files on the current library project.",
+    "Allow AI tooling to add or remove assets such as textures and audio files on the current project project.",
   "settings.mcp.enableWarning.title": "Allow MCP access",
   "settings.mcp.enableWarning.description":
     "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
@@ -134,7 +134,7 @@ export default {
   // ------------------------------------------------------- row group headings
   "settings.group.files": "Files & data",
   "settings.group.webStorage": "Browser storage",
-  "settings.group.libraryBackup": "Library backup",
+  "settings.group.projectBackup": "Project backup",
   "settings.group.display": "Display",
   "settings.group.pointer": "Pointer & input",
   "settings.group.advancedEditing": "Advanced editing",
@@ -147,12 +147,6 @@ export default {
   "settings.group.editingNoteFeatures": "Note properties",
   "settings.group.editingEventFeatures": "Event properties",
   "settings.group.editingLineFeatures": "Judge-line properties",
-  "settings.group.editingShaderFeatures": "Workspace shader export",
-  "settings.field.workspace-shader-export-mode.label": "Export mode",
-  "settings.field.workspace-shader-export-mode.description":
-    "Layered keeps semantic masks for Redux and PhiZone; Standalone uses plugin-provided fallback shaders for players without built-in layers.",
-  "settings.option.workspace-shader-export-mode.layered": "Layered (lossless metadata)",
-  "settings.option.workspace-shader-export-mode.standalone": "Standalone (portable fallback)",
   "settings.field.editing-note-speed-enabled.label": "Note speed",
   "settings.field.editing-note-y-offset-enabled.label": "Y offset",
   "settings.field.editing-note-visible-time-enabled.label": "Visible time",
@@ -367,7 +361,7 @@ export default {
   "settings.extensions.consent.sensitiveConfirm.title": "Allow a sensitive capability?",
   "settings.extensions.consent.sensitiveConfirm.description": "This package requests {capability}.",
   "settings.extensions.consent.sensitiveConfirm.detail":
-    "Sensitive capabilities can change documents, library assets, or host dialogs on your behalf. Allow it only if you trust this package.",
+    "Sensitive capabilities can change documents, project assets, or host dialogs on your behalf. Allow it only if you trust this package.",
   "settings.extensions.consent.sensitiveConfirm.confirm": "Allow capability",
   "settings.extensions.consent.sensitiveConfirm.cancel": "Keep unchecked",
   "settings.extensions.review.extensionsDisabled": "All Extensions are disabled.",
@@ -397,13 +391,13 @@ export default {
     "Remove {name} from the loaded Extensions and delete its managed package folder? This cannot be undone.",
 
   "settings.backup.description":
-    "Export settings and the chart library, imported theme packages, external note skins, and extensions.",
+    "Export settings and the chart project, imported theme packages, external note skins, and extensions.",
   "settings.backup.action": "Export application-data backup",
   "settings.backup.busy": "Preparing backup…",
   "settings.backup.success": "Backup exported to {path}.",
   "settings.backup.error": "Backup export failed: {message}",
   "settings.backup.preferenceWarning": "Some preferences are not durable yet: {message}",
-  "settings.backup.part.database": "Settings and chart library",
+  "settings.backup.part.database": "Settings and chart project",
   "settings.backup.part.themes": "Imported themes",
   "settings.backup.part.skins": "External note skins",
   "settings.backup.part.extensions": "External extensions",
@@ -414,7 +408,7 @@ export default {
     "The selected parts are overwritten from the backup file.",
   "settings.backup.importSuccess": "Restored {count} item(s).",
   "settings.backup.importRestart":
-    "Restored {count} item(s). Settings and library take effect the next time the app starts.",
+    "Restored {count} item(s). Settings and project take effect the next time the app starts.",
   "settings.backup.resourceConflict":
     "The external resource cannot be restored because the destination is occupied or unsafe: {path}",
   "settings.backup.importError": "Backup import failed: {message}",
@@ -622,11 +616,11 @@ export default {
   "settings.field.open-data-folder.label": "Open application data folder",
   "settings.field.open-data-folder.description":
     "Open the folder that contains the database, logs, and cached resources.",
-  "settings.field.library-backup-auto.label": "Automatic snapshots",
-  "settings.field.library-backup-auto.description":
-    "Write whole-library snapshots while you work. Turning this off stops the background timer completely; manual snapshots still work.",
-  "settings.field.library-backup-interval-seconds.label": "Snapshot interval (seconds)",
-  "settings.field.library-backup-interval-seconds.description":
+  "settings.field.project-backup-auto.label": "Automatic snapshots",
+  "settings.field.project-backup-auto.description":
+    "Write whole-project snapshots while you work. Turning this off stops the background timer completely; manual snapshots still work.",
+  "settings.field.project-backup-interval-seconds.label": "Snapshot interval (seconds)",
+  "settings.field.project-backup-interval-seconds.description":
     "The longest wait between automatic snapshots while editing. Shorter intervals use more disk space.",
   // -------------------------------------------------------- select options
   // ------------------------------------------------------ skins & appearance
@@ -649,21 +643,21 @@ export default {
   "settings.webStorage.download": "Download backup",
   "settings.webStorage.downloaded": "Backup downloaded.",
   "settings.webStorage.restore": "Restore backup",
-  "settings.webStorage.restoreConfirmTitle": "Replace the browser library?",
+  "settings.webStorage.restoreConfirmTitle": "Replace the browser project?",
   "settings.webStorage.restoreConfirmDescription":
     "This replaces every chart, asset, revision, and preference in this browser with the selected backup.",
   "settings.webStorage.restoreDone": "Backup restored. Reloading…",
   "settings.webStorage.refresh": "Refresh",
   "settings.webStorage.backupNote":
     "The backup is a standalone .sqlite file. It opens in the desktop app or any SQLite browser.",
-  "settings.webStorage.unsupported": "The browser library is not available in this window.",
+  "settings.webStorage.unsupported": "The browser project is not available in this window.",
   "settings.search.webStorageKeywords":
     "browser storage persist persistent backup sqlite opfs quota",
   "settings.search.heading": "Search “{query}”",
   "settings.search.emptyTitle": "No matching settings",
   "settings.search.emptyDescription": "Try a different word or clear the search.",
   "settings.search.skinKeywords": "note skin texture png zip",
-  "settings.search.backupKeywords": "backup export database preferences library",
+  "settings.search.backupKeywords": "backup export database preferences project",
   "settings.search.extensionKeywords":
     "extension plugin script import sandbox isolated github marketplace install",
   "settings.search.helpKeywords":
@@ -749,7 +743,7 @@ export default {
   "settings.skin.option.missing": "Missing: {id}",
   "settings.skin.warning.missingActive":
     "The active note skin could not be found: {id}. Choose another skin.",
-  "settings.skin.error.list": "Could not read the skin library: {message}",
+  "settings.skin.error.list": "Could not read the skin project: {message}",
   "settings.skin.error.action": "Skin package action failed: {message}",
   "settings.skin.error.browserStorage": "Browser storage is unavailable for skin packages.",
   "settings.skin.error.bundledUnavailable": "The bundled note skin is unavailable.",
@@ -809,7 +803,7 @@ export default {
   "settings.help.developer.exportBundleDesktopOnly":
     "The diagnostic bundle can only be exported from the desktop app.",
 
-  // ------------------------------------------------------- the chart library
+  // ------------------------------------------------------- the chart project
 
   // The intro and the offline hint are split around inline `<code>` elements, so
   // the surrounding spaces are part of the strings: Chinese needs none of them.

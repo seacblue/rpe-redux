@@ -7,7 +7,7 @@ import {
   randomSource,
   sequence,
 } from "../../../core/edit/multiEdit/distribution.ts";
-import { parseJudgeLineList } from "../../../core/extensions/parameters.ts";
+import { parseJudgeLineList } from "../../../core/scripts/parameters.ts";
 
 test("sequence keeps authored order and supports repeat cycles", () => {
   assert.deepEqual(sequence("0, 25, 50", []), [0, 25, 50]);

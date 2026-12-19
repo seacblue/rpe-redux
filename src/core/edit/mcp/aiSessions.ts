@@ -20,7 +20,6 @@ export const PROPOSAL_SECTION_IDS = [
   "blockAreas",
   "markers",
   "curveNotes",
-  "workspaceShaders",
 ] as const;
 
 /** One top-level transaction section that can be accepted independently. */

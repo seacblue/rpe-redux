@@ -47,11 +47,11 @@ export interface ShaderParameter {
   type: string;
   dimensions: number;
   value: number | number[];
-  /** Optional user-facing name configured in the asset library. */
+  /** Optional user-facing name configured in the asset documentStore. */
   label?: string;
 }
 
-/** One asset-library override for a shader uniform. */
+/** One asset store override for a shader uniform. */
 export interface ShaderParameterOverride {
   enabled: boolean;
   label?: string;
@@ -506,7 +506,7 @@ export function shaderParameterOverrides(
   return root[shader] as ShaderParameterOverrides;
 }
 
-/** Apply asset-library uniform settings to the declarations found in a shader source. */
+/** Apply asset store uniform settings to the declarations found in a shader source. */
 export function shaderParametersForChart(
   chart: Chart | null | undefined,
   shader: string,

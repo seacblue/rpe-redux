@@ -8,13 +8,10 @@
  * of them importing the component.
  */
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import type {
-  ExtensionScriptStep,
-  StepScopeBinding,
-} from "../../../../../core/extensions/steps.ts";
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
-import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
-import type { ScriptNodeCategory } from "../../../../../core/extensions/scriptNodeRegistry.ts";
+import type { ExtensionScriptStep, StepScopeBinding } from "../../../../../core/scripts/steps.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
+import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
+import type { ScriptNodeCategory } from "../../../../../core/scripts/scriptNodeRegistry.ts";
 import type { ExpressionPath as ExpressionPathModel } from "./scriptExpressionEditorModel.ts";
 import type { InsertionTarget } from "./scriptEditorModel.ts";
 

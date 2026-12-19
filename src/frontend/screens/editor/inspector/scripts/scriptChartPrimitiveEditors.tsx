@@ -7,8 +7,8 @@
  * `StepEditorSurface` in `scriptNodeEditors.tsx`.
  */
 
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
-import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
+import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
 import type {
   CloneStep,
   ExtensionScriptStep,
@@ -20,7 +20,7 @@ import type {
   ShaderEffectStep,
   StepValueType,
   SwitchLineStep,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { EVENT_TRACKS } from "../../../../../core/global/chart/chart.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { Select } from "../../../../../design/components/select/Select.tsx";

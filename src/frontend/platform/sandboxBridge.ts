@@ -8,7 +8,8 @@
  * exhausting the host heap. Value handles receive one stable bridge id each and
  * the table clears when the owning sandbox is disposed.
  */
-import type { LibraryProjectHandle } from "../../core/api/library.ts";
+import { ApiProtocolError } from "../../core/contracts/result.ts";
+import type { ProjectDocumentHandle } from "../../core/api/project.ts";
 import {
   ExtensionMethodRegistrationError,
   lookupCellMethod,
@@ -98,8 +99,8 @@ export interface BridgeDecodeHooks {
 export interface BridgeCloneHooks {
   /** Return a bridge marker for a value handle, or undefined for other objects. */
   valueHandle?(value: unknown): unknown | undefined;
-  /** Return a bridge marker for a library project handle, or undefined for other objects. */
-  libraryProjectHandle?(value: unknown): unknown | undefined;
+  /** Return a bridge marker for a project document handle, or undefined for other objects. */
+  projectDocumentHandle?(value: unknown): unknown | undefined;
   /** Return a bridge marker for a returned disposer, or undefined to drop it. */
   function?(value: (...args: never[]) => unknown): unknown | undefined;
 }
@@ -178,7 +179,7 @@ function decodeBinaryChunks(chunks: readonly unknown[], budget: BridgeBudget): U
     } else if (Array.isArray(chunk)) {
       byteLength = chunk.length;
     } else {
-      throw new Error("Extension bridge binary chunk is invalid");
+      throw new ApiProtocolError("invalid_request", "Extension bridge binary chunk is invalid");
     }
     total += byteLength;
     chargeBinary(budget, byteLength);
@@ -262,7 +263,7 @@ export function decodeBridgeArgs(
     if (typeof record.__callback === "number") {
       const callback = hooks.callback?.(record.__callback);
       if (!callback) {
-        throw new Error("Extension bridge callback is not available");
+        throw new ApiProtocolError("invalid_request", "Extension bridge callback is not available");
       }
       chargeBytes(budget, 16);
       return callback;
@@ -330,10 +331,10 @@ export function cloneForSandbox(
     chargeBytes(budget, 32);
     return handleMarker;
   }
-  const libraryMarker = hooks.libraryProjectHandle?.(value);
-  if (libraryMarker !== undefined) {
+  const documentStoreMarker = hooks.projectDocumentHandle?.(value);
+  if (documentStoreMarker !== undefined) {
     chargeBytes(budget, 32);
-    return libraryMarker;
+    return documentStoreMarker;
   }
   if (value instanceof Uint8Array) {
     return encodeBinaryPayload(value, budget);
@@ -414,7 +415,7 @@ export function createSandboxValueHandleTable(nextId: () => number): SandboxValu
     require(id) {
       const handle = byBridgeId.get(String(id));
       if (!handle) {
-        throw new Error("Extension value handle is not available");
+        throw new ApiProtocolError("invalid_request", "Extension value handle is not available");
       }
       return handle;
     },
@@ -454,7 +455,7 @@ export {
 /** Keys that must never be traversed when resolving a bridged API path. */
 const BLOCKED_API_KEYS = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
 
-/** Callable method names permitted across a bridged `LibraryProjectHandle`. */
+/** Callable method names permitted across a bridged `ProjectDocumentHandle`. */
 export const LIBRARY_PROJECT_BRIDGE_METHODS: ReadonlySet<string> = new Set([
   "get",
   "update",
@@ -471,26 +472,26 @@ export const LIBRARY_PROJECT_BRIDGE_METHODS: ReadonlySet<string> = new Set([
   "removeRevision",
 ]);
 
-/** A library project handle marker returned across the sandbox bridge. */
-export interface SandboxLibraryProjectHandleMarker {
-  readonly __libraryProjectHandle: string;
+/** A project document handle marker returned across the sandbox bridge. */
+export interface SandboxProjectDocumentHandleMarker {
+  readonly __projectDocumentHandle: string;
   readonly id: string;
 }
 
-/** Host-side table of library project handles exposed to one sandbox instance. */
-export interface SandboxLibraryProjectHandleTable {
+/** Host-side table of project document handles exposed to one sandbox instance. */
+export interface SandboxProjectDocumentHandleTable {
   /** Return the stable marker for a project handle, registering it on first use. */
-  encode(handle: LibraryProjectHandle): SandboxLibraryProjectHandleMarker;
+  encode(handle: ProjectDocumentHandle): SandboxProjectDocumentHandleMarker;
   /** Resolve a marker issued by this sandbox, or throw when it is unknown. */
-  require(id: unknown): LibraryProjectHandle;
+  require(id: unknown): ProjectDocumentHandle;
   /** Forget one marker; returns whether it was registered. */
   release(id: unknown): boolean;
   /** Forget every marker when the owning sandbox disposes. */
   clear(): void;
 }
 
-/** Whether a host return value is a project-scoped `LibraryProjectHandle`. */
-export function isLibraryProjectHandle(value: unknown): value is LibraryProjectHandle {
+/** Whether a host return value is a project-scoped `ProjectDocumentHandle`. */
+export function isProjectDocumentHandle(value: unknown): value is ProjectDocumentHandle {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
@@ -508,26 +509,29 @@ export function isLibraryProjectHandle(value: unknown): value is LibraryProjectH
   );
 }
 
-/** Build the library-project handle table for one sandbox, using its id source. */
-export function createSandboxLibraryProjectHandleTable(
+/** Build the project-document handle table for one sandbox, using its id source. */
+export function createSandboxProjectDocumentHandleTable(
   nextId: () => number,
-): SandboxLibraryProjectHandleTable {
-  const byBridgeId = new Map<string, LibraryProjectHandle>();
-  const byHandle = new Map<LibraryProjectHandle, string>();
+): SandboxProjectDocumentHandleTable {
+  const byBridgeId = new Map<string, ProjectDocumentHandle>();
+  const byHandle = new Map<ProjectDocumentHandle, string>();
   return {
     encode(handle) {
       let bridgeId = byHandle.get(handle);
       if (bridgeId === undefined) {
-        bridgeId = `library-project:${nextId()}`;
+        bridgeId = `project-document:${nextId()}`;
         byHandle.set(handle, bridgeId);
         byBridgeId.set(bridgeId, handle);
       }
-      return { __libraryProjectHandle: bridgeId, id: handle.id };
+      return { __projectDocumentHandle: bridgeId, id: handle.id };
     },
     require(id) {
       const handle = byBridgeId.get(String(id));
       if (!handle) {
-        throw new Error("Extension library project handle is not available");
+        throw new ApiProtocolError(
+          "invalid_request",
+          "Extension project document handle is not available",
+        );
       }
       return handle;
     },
@@ -558,10 +562,9 @@ export interface ResolvedSandboxApiCall {
 /**
  * Resolve one bridged API path against the host facade and method registry.
  *
- * Package sandboxes validate paths against `lookupMethod`, whereas Mcp
- * sandboxes validate against `lookupCellMethod` so `capabilities`,
- * `chart.snapshot`, `chart.metadata`, `preview.frame`, `preview.frameData`, and
- * `hitTest.geometry` resolve without widening the package method registry.
+ * Package and MCP sandboxes validate against their respective registry views.
+ * Both views include the same `extension.*` namespace and the complete preview
+ * read surface; MCP no longer widens the package method registry.
  */
 export function resolveSandboxApiPath(
   api: unknown,
@@ -569,25 +572,34 @@ export function resolveSandboxApiPath(
   cellMode: boolean,
 ): ResolvedSandboxApiCall {
   if (!Array.isArray(path) || !path.length || path.length > 8) {
-    throw new Error("Extension API path is invalid");
+    throw new ApiProtocolError("invalid_request", "Extension API path is invalid");
   }
   if (path.some((part) => typeof part !== "string" || BLOCKED_API_KEYS.has(part))) {
-    throw new Error("Extension API path is invalid");
+    throw new ApiProtocolError("invalid_request", "Extension API path is invalid");
   }
   let target: unknown = api;
   for (const part of path.slice(0, -1)) {
     if (!target || (typeof target !== "object" && typeof target !== "function")) {
-      throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension API handle is unavailable: ${path.join(".")}`,
+      );
     }
     target = (target as Record<string, unknown>)[part];
   }
   if (!target || (typeof target !== "object" && typeof target !== "function")) {
-    throw new Error(`Extension API handle is unavailable: ${path.join(".")}`);
+    throw new ApiProtocolError(
+      "invalid_request",
+      `Extension API handle is unavailable: ${path.join(".")}`,
+    );
   }
   const methodName = path[path.length - 1];
   const method = (target as Record<string, unknown>)[methodName];
   if (typeof method !== "function") {
-    throw new Error(`Extension API member is not callable: ${path.join(".")}`);
+    throw new ApiProtocolError(
+      "invalid_request",
+      `Extension API member is not callable: ${path.join(".")}`,
+    );
   }
   const handleName = path.length === 1 ? "" : (path[0] as string);
   const member = path.length === 1 ? methodName : path.slice(1).join(".");
@@ -603,14 +615,14 @@ export function resolveSandboxApiPath(
 }
 
 /**
- * Dispatch one `libraryProject.call` RPC against a registered project handle.
+ * Dispatch one `projectDocument.call` RPC against a registered project handle.
  *
- * Enforces both the static method whitelist and the `library.current.<method>`
+ * Enforces both the static method whitelist and the `project.document.current.<method>`
  * registry entry so bridged project handles can never invoke arbitrary host
  * properties.
  */
-export async function dispatchLibraryProjectBridgeCall(
-  table: SandboxLibraryProjectHandleTable,
+export async function dispatchProjectDocumentBridgeCall(
+  table: SandboxProjectDocumentHandleTable,
   args: readonly unknown[],
   decodeArgs: (value: unknown) => unknown,
   encodeResult: (value: unknown) => unknown,
@@ -619,14 +631,17 @@ export async function dispatchLibraryProjectBridgeCall(
   const methodName = typeof rawMethod === "string" ? rawMethod : "";
   if (
     !LIBRARY_PROJECT_BRIDGE_METHODS.has(methodName) ||
-    !lookupMethod("library", `current.${methodName}`)
+    !lookupMethod("project", `current.${methodName}`)
   ) {
-    throw new ExtensionMethodRegistrationError(`library.scope.${methodName || "<invalid>"}`);
+    throw new ExtensionMethodRegistrationError(`project.document.${methodName || "<invalid>"}`);
   }
   const handle = table.require(bridgeId);
   const fn = (handle as unknown as Record<string, unknown>)[methodName];
   if (typeof fn !== "function") {
-    throw new Error(`Extension library project member is not callable: ${methodName}`);
+    throw new ApiProtocolError(
+      "invalid_request",
+      `Extension project document member is not callable: ${methodName}`,
+    );
   }
   const decoded = Array.isArray(rawCallArgs) ? (decodeArgs(rawCallArgs) as unknown[]) : [];
   const result = await (fn as (...callArgs: unknown[]) => unknown).apply(handle, decoded);

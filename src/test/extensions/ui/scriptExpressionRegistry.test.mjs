@@ -10,14 +10,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { expressionRegistry } from "../../../core/extensions/expressionRegistry.ts";
-import { compileProgram } from "../../../core/extensions/compiler/compile.ts";
-import { STRING } from "../../../core/extensions/compiler/types.ts";
+import { expressionRegistry } from "../../../core/scripts/expressionRegistry.ts";
+import { compileProgram } from "../../../core/scripts/compiler/compile.ts";
+import { STRING } from "../../../core/scripts/compiler/types.ts";
 import {
   inferStepValueType,
   isArrayStepValueType,
   validateStepProgram,
-} from "../../../core/extensions/steps.ts";
+} from "../../../core/scripts/steps.ts";
 import { planSteps } from "./scriptRun.mjs";
 
 const assign = (

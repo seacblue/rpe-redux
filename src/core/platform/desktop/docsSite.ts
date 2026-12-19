@@ -7,7 +7,7 @@
  * URL to the Tauri opener; it never reuses or relaxes `openExternalUrl`.
  */
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { DEFAULT_SERVER_ORIGIN } from "../../global/library/client.ts";
+import { DEFAULT_SERVER_ORIGIN } from "../../global/documentStore/client.ts";
 import { isDesktop } from "../environment.ts";
 import { errorMessage } from "../../utils/errors.ts";
 

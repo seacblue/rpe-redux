@@ -25,9 +25,9 @@ import {
   compileProgram,
   executeProgram,
   runProgram,
-} from "../../../core/extensions/compiler/index.ts";
-import { evaluateFormulaMath } from "../../../core/extensions/formulaMath.ts";
-import { validateStepProgram } from "../../../core/extensions/steps.ts";
+} from "../../../core/scripts/compiler/index.ts";
+import { evaluateFormulaMath } from "../../../core/scripts/formulaMath.ts";
+import { validateStepProgram } from "../../../core/scripts/steps.ts";
 
 const R = { start: 0, end: 1 };
 const EMPTY_ENV = {

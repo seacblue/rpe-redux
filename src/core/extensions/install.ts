@@ -9,6 +9,7 @@
 import { isRecord } from "../utils/guards.ts";
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
 import { errorMessage } from "../utils/errors.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** Where an install request failed before it could reach the runtime. */
 export type ExtensionInstallPhase =
@@ -58,7 +59,7 @@ export interface ExtensionInstallErrorInfo {
 }
 
 /** A failure that keeps its phase and stable code while crossing async boundaries. */
-export class ExtensionInstallFailure extends Error {
+export class ExtensionInstallFailure extends ApiProtocolError {
   readonly code: ExtensionInstallErrorCode;
   readonly phase: ExtensionInstallPhase;
   readonly detail?: string;
@@ -68,7 +69,10 @@ export class ExtensionInstallFailure extends Error {
   readonly causeMessage?: string;
 
   constructor(info: ExtensionInstallErrorInfo) {
-    super(info.message, info.cause === undefined ? undefined : { cause: info.cause });
+    super(info.code, info.message, {
+      cause: info.cause,
+      details: { phase: info.phase, ...(info.detail ? { detail: info.detail } : {}) },
+    });
     this.name = "ExtensionInstallFailure";
     this.code = info.code;
     this.phase = info.phase;

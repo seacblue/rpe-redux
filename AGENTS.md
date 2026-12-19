@@ -30,7 +30,7 @@ RPE Redux is a Windows desktop chart editor. The product UI is React and TypeScr
 
 ## Development loop
 
-Use the browser loop for everyday work. Start `npm run dev` once per worktree and leave it running while you edit: Vite reloads interface, editor, settings, and library changes in place. From automation, pass `--no-open` and read the app URL from the console. Do not rebuild the desktop app to check a change that hot reload already applies.
+Use the browser loop for everyday work. Start `npm run dev` once per worktree and leave it running while you edit: Vite reloads interface, editor, settings, and Project/Document changes in place. From automation, pass `--no-open` and read the app URL from the console. Do not rebuild the desktop app to check a change that hot reload already applies.
 
 Each checkout owns one fixed, randomly chosen port set in `.scratch/dev/ports.json`. The first `npm run dev` or `npm run dev:desktop` invocation chooses free ports below the Windows ephemeral range; later runs reuse them. This keeps parallel checkouts and concurrent AI sessions from sharing a backend address or database.
 

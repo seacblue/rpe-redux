@@ -71,7 +71,7 @@ export interface MutableTransactionState {
   fullLineValidation?: Set<number>;
   /** Conservative retained-byte estimate collected while containers are copied. */
   retainedBytes?: number;
-  /** Validated workspace shader pass mutations deferred until commit. */
+  /** Internal legacy workspace shader mutations retained outside the public request. */
   workspaceShaders?: TransactionWorkspaceShaderOperations;
 }
 

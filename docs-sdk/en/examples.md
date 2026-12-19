@@ -5,18 +5,18 @@ These examples combine the public Extension surfaces. Each registration should b
 ## Toolbar action and panel
 
 ```js
-const disposePanel = context.ui.registerPanel({
+const disposePanel = redux.ui.registerPanel({
   id: "example.panel",
   label: "Example",
   tree: { tag: "p", text: "Ready" },
 });
-const disposeSidebar = context.ui.registerSidebar({
+const disposeSidebar = redux.ui.registerSidebar({
   id: "open-example",
   panelId: "example.panel",
   icon: { name: "sliders", label: "Example" },
   order: 900,
 });
-const disposeToolbar = await context.api.toolbar.register({
+const disposeToolbar = await redux.toolbar.register({
   kind: "action",
   id: "example.open",
   row: 2,
@@ -25,7 +25,7 @@ const disposeToolbar = await context.api.toolbar.register({
   label: "Open example",
   tooltip: "Open the example panel",
   icon: "sliders",
-  run: () => context.api.sidebar.open("open-example"),
+  run: () => redux.sidebar.open("open-example"),
 });
 ```
 
@@ -34,8 +34,8 @@ This package requests `scripts`, `ui.panel`, `ui.sidebar`, `ui.toolbar`, and `ui
 ## Settings and JSON storage
 
 ```js
-const config = (await context.storage.getJSON("config")) ?? { enabled: true };
-await context.storage.setJSON("config", config);
+const config = (await redux.storage.getJSON("config")) ?? { enabled: true };
+await redux.storage.setJSON("config", config);
 ```
 
 Use `values.define` when the setting must be observable by several package surfaces. Use package storage for private cached data.
@@ -58,8 +58,8 @@ This package shifts the selected notes by a number the user enters. The manifest
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "shift-right",
       label: "Shift selection right",
       parameters: {
@@ -87,7 +87,7 @@ export default {
           return;
         }
 
-        const lines = await api.chart.readAll("lines");
+        const lines = await api.chart.read("lines");
         if (!lines.ok) {
           ui.notice(lines.error.message, { level: "error" });
           return;
@@ -102,7 +102,7 @@ export default {
         }
         if (updates.length === 0) return;
 
-        const applied = await api.transaction.apply({
+        const applied = await api.transaction.write.apply({ request: {
           label: "Shift notes",
           notes: { update: updates },
         });
@@ -121,7 +121,7 @@ export default {
 };
 ```
 
-A chart write is one `transaction.apply(request)` call. Use `transaction.preview` only when the user should confirm the diff first. A chart that changed before the commit returns `conflict`; a paged `chart.read` with an old cursor returns `stale_read`.
+A chart write is one `transaction.write.apply({ request })` call. Use `transaction.write.preview` only when the user should confirm the diff first. A chart that changed before the commit returns `conflict`; a paged `chart.read` with an old cursor returns `stale_read`.
 
 ## Provider and consumer
 

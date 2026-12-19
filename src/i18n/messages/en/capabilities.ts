@@ -17,15 +17,9 @@ export default {
   "settings.extensions.capability.chart.write.label": "Edit chart data",
   "settings.extensions.capability.chart.write.description":
     "Change chart metadata, judge lines, notes, and events through validated transactions.",
-  "settings.extensions.capability.chart.persistence.label": "Project chart output",
-  "settings.extensions.capability.chart.persistence.description":
-    "Register field projections that change saved and exported chart copies.",
-  "settings.extensions.capability.chart.note-fields.label": "Add native note fields",
-  "settings.extensions.capability.chart.note-fields.description":
-    "Register note properties that appear in the native inspector and batch editor.",
-  "settings.extensions.capability.workspace.shader.label": "Add workspace shaders",
-  "settings.extensions.capability.workspace.shader.description":
-    "Register full-screen GLSL passes in the editor preview and export metadata.",
+  "settings.extensions.capability.chart.extend-fields.label": "Add native extend fields",
+  "settings.extensions.capability.chart.extend-fields.description":
+    "Register chart-object properties that appear in native editor surfaces.",
   "settings.extensions.capability.selection.read.label": "Read the selection",
   "settings.extensions.capability.selection.read.description":
     "Read the current note and event selection.",
@@ -38,15 +32,15 @@ export default {
   "settings.extensions.capability.document.write.label": "Manage documents",
   "settings.extensions.capability.document.write.description":
     "Create, open, save, and close documents.",
-  "settings.extensions.capability.library.read.label": "Read the library",
-  "settings.extensions.capability.library.read.description":
-    "Read library projects, assets, and revisions.",
-  "settings.extensions.capability.library.write.label": "Change the library",
-  "settings.extensions.capability.library.write.description":
-    "Create, update, duplicate, and remove library projects and revisions.",
-  "settings.extensions.capability.assets.write.label": "Change library assets",
+  "settings.extensions.capability.project.read.label": "Read the project",
+  "settings.extensions.capability.project.read.description":
+    "Read project projects, assets, and revisions.",
+  "settings.extensions.capability.project.write.label": "Change the project",
+  "settings.extensions.capability.project.write.description":
+    "Create, update, duplicate, and remove project projects and revisions.",
+  "settings.extensions.capability.assets.write.label": "Change project assets",
   "settings.extensions.capability.assets.write.description":
-    "Add or remove assets in the open document's library project.",
+    "Add or remove assets in the open document's project project.",
   "settings.extensions.capability.assets.read.label": "Read package media",
   "settings.extensions.capability.assets.read.description":
     "Read images, GIFs, and animation frames shipped inside this package.",

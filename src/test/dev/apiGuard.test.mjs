@@ -26,36 +26,6 @@ async function withDetectorAsync(run) {
   }
 }
 
-test("the deprecated recipe handle reports the generated guidance", () => {
-  const guarded = guardDevFacade({
-    recipe() {
-      return { ok: true, value: [] };
-    },
-  });
-  withDetector(() => {
-    assert.deepEqual(guarded.recipe(), { ok: true, value: [] });
-    const [finding] = getDevFindings();
-    assert.equal(finding.kind, "deprecated");
-    assert.equal(finding.source, "recipe");
-    assert.match(finding.message, /transaction\.preview/u);
-  });
-});
-
-test("repeated reads of the same handle stay guarded", () => {
-  const guarded = guardDevFacade({
-    recipe() {
-      return { ok: true, value: [] };
-    },
-  });
-  withDetector(() => {
-    guarded.recipe();
-    guarded.recipe();
-    const [finding] = getDevFindings();
-    assert.equal(finding.source, "recipe");
-    assert.equal(finding.count, 2);
-  });
-});
-
 test("the guard preserves this binding and reports thrown range errors", () => {
   const guarded = guardDevFacade({
     value: 7,
@@ -101,11 +71,11 @@ test("async rejections and failed envelopes are reported", async () => {
 test("the guard rebuilds a frozen facade", () => {
   const frozen = Object.freeze({
     version: "1.0.0",
-    chart: Object.freeze({ notes: () => ({ ok: true, value: [] }) }),
+    chart: Object.freeze({ read: () => ({ ok: true, value: [] }) }),
   });
   const guarded = guardDevFacade(frozen);
   assert.equal(Object.isFrozen(guarded), true);
   assert.equal(Object.isFrozen(guarded.chart), true);
   assert.equal(guarded.version, "1.0.0");
-  assert.equal(typeof guarded.chart.notes, "function");
+  assert.equal(typeof guarded.chart.read, "function");
 });

@@ -311,11 +311,11 @@ export const EXTENSION_WORKER_SOURCE = `
     });
   }
 
-  /** Builds the asynchronous proxy for one host LibraryProjectHandle. */
-  function makeLibraryProjectHandle(bridgeId, id) {
+  /** Builds the asynchronous proxy for one host ProjectDocumentHandle. */
+  function makeProjectDocumentHandle(bridgeId, id) {
     const proxy = { id: typeof id === "string" ? id : "" };
     for (const name of LIBRARY_PROJECT_METHODS) {
-      proxy[name] = (...args) => rpc("libraryProject.call", [bridgeId, name, args]);
+      proxy[name] = (...args) => rpc("projectDocument.call", [bridgeId, name, args]);
     }
     return Object.freeze(proxy);
   }
@@ -341,8 +341,8 @@ export const EXTENSION_WORKER_SOURCE = `
       if (typeof value.__valueHandle === "string") {
         return makeValueHandle(value.__valueHandle, value.id);
       }
-      if (typeof value.__libraryProjectHandle === "string") {
-        return makeLibraryProjectHandle(value.__libraryProjectHandle, value.id);
+      if (typeof value.__projectDocumentHandle === "string") {
+        return makeProjectDocumentHandle(value.__projectDocumentHandle, value.id);
       }
       if (typeof value.__disposer === "string") {
         return makeDisposer(value.__disposer);
@@ -438,12 +438,9 @@ export const EXTENSION_WORKER_SOURCE = `
         ) {
           return undefined;
         }
-        if (path.length === 1 && path[0] === "chart" && property === "readAll") {
-          return readAllChartItems;
-        }
         if (
           path.length === 2 &&
-          path[0] === "library" &&
+          path[0] === "project" &&
           path[1] === "current" &&
           property === "id"
         ) {

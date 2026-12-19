@@ -1,7 +1,7 @@
 /** The Help page's extension-docs row: URL allowlist and opener seam. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_SERVER_ORIGIN } from "../../../core/global/library/client.ts";
+import { DEFAULT_SERVER_ORIGIN } from "../../../core/global/documentStore/client.ts";
 import {
   docsSiteUrl,
   isAllowedDocsUrl,

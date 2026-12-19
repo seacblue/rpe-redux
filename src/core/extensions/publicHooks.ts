@@ -5,6 +5,7 @@
  * cancellation, timeout handling, result merging, and lifecycle disposal.
  */
 import { isPlainJsonValue } from "./plainJsonValue.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** A JSON object accepted as a public hook payload or handler patch. */
 export type ExtensionHookObject = Readonly<Record<string, unknown>>;
@@ -56,13 +57,13 @@ export type PublicHookErrorCode =
   | "hookResultInvalid";
 
 /** Error with a stable code that callers can branch on across the bridge. */
-export class PublicHookError extends Error {
+export class PublicHookError extends ApiProtocolError {
   readonly code: PublicHookErrorCode;
   readonly hookName: string;
 
   /** Build one public hook failure. */
   constructor(code: PublicHookErrorCode, hookName: string, message: string) {
-    super(message);
+    super(code, message, { details: { hookName } });
     this.name = "PublicHookError";
     this.code = code;
     this.hookName = hookName;

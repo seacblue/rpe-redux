@@ -1,4 +1,4 @@
-// Verifies that a streamed commit stages beside the library instead of relying
+// Verifies that a streamed commit stages beside the project instead of relying
 // on the system temp directory, which a packaged account may not be able to
 // write to.
 package httpapi
@@ -17,8 +17,8 @@ import (
 	"rperedux/server/internal/store"
 )
 
-// TestCommitStagingRootSitsBesideTheLibrary covers the directory the API picks.
-func TestCommitStagingRootSitsBesideTheLibrary(t *testing.T) {
+// TestCommitStagingRootSitsBesideTheProject covers the directory the API picks.
+func TestCommitStagingRootSitsBesideTheProject(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "user-data", "redux.db")
 	want := filepath.Join(dir, "user-data", "commit-staging")
@@ -30,9 +30,9 @@ func TestCommitStagingRootSitsBesideTheLibrary(t *testing.T) {
 	}
 }
 
-// TestBeginStagesUnderTheLibraryDirectory covers a manager whose preferred
+// TestBeginStagesUnderTheProjectDirectory covers a manager whose preferred
 // staging root exists, so an upload never touches the system temp directory.
-func TestBeginStagesUnderTheLibraryDirectory(t *testing.T) {
+func TestBeginStagesUnderTheProjectDirectory(t *testing.T) {
 	root := filepath.Join(t.TempDir(), stagingDirName)
 	manager := newCommitSessionManager()
 	manager.setStagingRoot(root)

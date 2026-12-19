@@ -3,16 +3,21 @@
  *
  * `sdk/index.d.ts` re-exports this module and nothing else, so adding a name
  * here publishes it to the SDK. Runtime values stay out: an Extension reads the
- * live host through the capability-gated, asynchronous `context.api`, and the
+ * live host through one capability-gated, asynchronous Redux facade, and the
  * SDK only describes those shapes. `window.redux` is the separate host facade
  * for the development server and automation, not the package contract.
  */
-export type { ApiAvailability, ApiError, ApiErrorCode, ApiResult } from "./contract.ts";
+export type {
+  ApiError,
+  ApiErrorCode,
+  ApiErrorDetails,
+  ApiErrorOptions,
+  ApiResult,
+} from "./contract.ts";
 export type { ActionResult, ActionReason, ActionStatus } from "../edit/operations/result.ts";
-export type { SandboxReduxApi as ReduxApi } from "../extensions/sandbox.ts";
+export type { SandboxExtensionApi as ReduxApi } from "../extensions/sandbox.ts";
 export type {
   ChartHandle as ChartApi,
-  Beat,
   ChartEventReadRef,
   ChartObjectId,
   ChartReadCollection,
@@ -23,21 +28,18 @@ export type {
   ChartReadMeta,
   ChartReadNote,
   ChartNoteReadRef,
-  ChartReadAllOptions,
-  ChartReadAllResult,
   ChartReadFilterOptions,
   ChartReadLineSummary,
-  ChartReadPage,
-  ChartReadPageIssue,
-  ChartReadPageOptions,
-  ChartReadSnapshot,
+  ChartReadOptions,
+  ChartReadProjection,
   ChartReadState,
   ChartReadRange,
   ChartResourceReference,
 } from "./chart.ts";
+export type { BeatsHandle, Beat } from "./beats.ts";
 export type { ChartSchemaDocument, ChartSchemaKind } from "./chartSchema.ts";
 export type { ChartInspection, ChartInspectOptions } from "./chartInspect.ts";
-export type { ExtensionScriptSummary, ScriptsHandle } from "./scripts.ts";
+export type { ScriptSummary, ScriptsHandle } from "./scripts.ts";
 export type {
   ChartIssue,
   ChartIssueKind,
@@ -47,6 +49,7 @@ export type {
   CreateDocumentOptions,
   DocumentActionOptions,
   DocumentFormat,
+  DocumentHandle,
   DocumentReplacePolicy,
   DocumentSnapshot,
   DocumentState,
@@ -77,37 +80,25 @@ export type {
   HitTestValue,
 } from "./hitTest.ts";
 export type {
-  LibraryAssetSummary,
-  LibraryHandle as LibraryApi,
-  LibraryProject,
-  LibraryProjectSummary,
-  LibraryRevision,
-  LibraryRevisionPage,
-  LibraryRevisionSummary,
+  DocumentAssetSummary,
+  ProjectHandle as ProjectApi,
+  DocumentRecord,
+  DocumentSummary,
+  DocumentRevision,
+  DocumentRevisionPage,
+  DocumentRevisionSummary,
   ListQuery,
-  LocalLibraryError,
-  ProjectPatch,
+  DocumentError,
+  DocumentPatch,
   RequestOptions,
-} from "./library.ts";
+} from "./project.ts";
 export type {
   PlaybackHandle as PlaybackApi,
-  PlaybackClock,
-  PlaybackFrame,
-  PlaybackFrameLine,
-  PlaybackFrameNote,
-  PlaybackSeekOptions,
+  PlaybackStart,
   PlaybackState,
-  PlaybackTextureStatus,
   PlaybackTick,
 } from "./playback.ts";
-export type {
-  RecipeApplyResult,
-  RecipeParameterValues,
-  RecipePlanDelta,
-  RecipePlanRequest,
-  RecipePlanSummary,
-} from "./recipe.ts";
-export type { EntityDeltaStats } from "../extensions/compiler/planPreview.ts";
+export type { EntityDeltaStats } from "../scripts/compiler/planPreview.ts";
 export type {
   EventLayerRef,
   EventSelectionRangeRequest,
@@ -147,6 +138,7 @@ export type {
   ExtensionThemeColorRole,
   ExtensionThemeIdentity,
   ExtensionThemeTokens,
+  ThemeHandle,
 } from "./theme.ts";
 export type {
   ActionContext,
@@ -204,37 +196,15 @@ export type {
   TransactionShaderEventOperations,
   TransactionStatus,
   TransactionTimingOperations,
-  TransactionUndoSelfOptions,
-  TransactionWorkspaceShaderOperations,
+  TransactionUndoOptions,
   TransactionHandle as TransactionApi,
 } from "./transaction.ts";
 export type { PublicValueDefinition, ValueHandle } from "./values.ts";
 export type {
-  PersistenceJson,
-  PersistenceMatch,
-  PersistenceObjectKind,
-  PersistenceOutput,
-  PersistenceProjection,
-  PersistenceRuleDefinition,
-  PersistenceRuleStatus,
-  PersistenceWarning,
-} from "./persistence.ts";
-export type {
-  WorkspaceShaderExportPolicy,
-  WorkspaceShaderMaskBinding,
-  WorkspaceShaderMaskDefinition,
-  WorkspaceShaderPortableDefinition,
-  WorkspaceShaderExportMode,
-  WorkspaceShaderPassDefinition,
-  WorkspaceShaderPassStatus,
-  WorkspaceShaderPosition,
-  WorkspaceShaderWarning,
-} from "./shader.ts";
-export type { NoteFieldDefinition, NoteFieldOption, NoteFieldStatus } from "./noteFields.ts";
-export type {
-  ChartRenderLayerDefinition,
-  ChartRenderLayerId,
-} from "../global/chart/shader/renderLayers.ts";
+  ExtendFieldDefinition,
+  ExtendFieldOption,
+  ExtendFieldStatus,
+} from "./extendFields.ts";
 
 /* Editor snapshots exposed by the preview and layout handles. */
 export type {
@@ -278,7 +248,7 @@ export type {
   MediaRecordingRequest,
   MediaRecordingResult,
 } from "../media/mediaRecording.ts";
-export type { MediaHandle, MediaPreviewSource, MediaRenderRequest } from "./media.ts";
+export type { MediaRenderRequest, PreviewHandle } from "./preview.ts";
 export type {
   LayoutAnchor,
   LayoutAnchorKind,
@@ -287,7 +257,7 @@ export type {
 } from "../edit/layout/api.ts";
 
 /* Extension capabilities, UI definitions, and runtime contracts. */
-export type { ExtensionAssetResolver } from "../extensions/extensionContract.ts";
+export type { ExtensionAssetsApi } from "../extensions/extensionContract.ts";
 export type { ExtensionCapability } from "../extensions/capabilities.ts";
 export type { ExtensionEventPayloads, ExtensionHookPayloads } from "../extensions/contract.ts";
 export type {
@@ -320,15 +290,15 @@ export type {
 } from "../extensions/extensionContract.ts";
 export type {
   SandboxMcpApi as McpApi,
-  SandboxMcpLibraryApi as McpLibraryApi,
-  SandboxMcpLibraryProjectHandle as McpLibraryProjectHandle,
+  SandboxMcpProjectApi as McpProjectApi,
+  SandboxMcpProjectDocumentHandle as McpProjectDocumentHandle,
   SandboxedExtensionDefinition as TrustedExtensionDefinition,
   SandboxAnimationFrame,
   SandboxAnchoredSurfaceDefinition,
   SandboxAssets,
   SandboxButtonNode,
   SandboxElementNode,
-  SandboxExtensionContext as TrustedExtensionContext,
+  SandboxExtensionApi as TrustedExtensionApi,
   SandboxGroupNode,
   SandboxMedia,
   SandboxMediaNode,
@@ -342,10 +312,9 @@ export type {
   SandboxPlacement,
   SandboxPlacementUnit,
   SandboxPersistentSurfaceHandle,
-  SandboxReduxApi,
   SandboxSaveFileOptions,
   SandboxSavedFile,
-  SandboxScriptContext as ExtensionScriptContext,
+  SandboxScriptApi as ExtensionScriptApi,
   SandboxScriptDefinition as ExtensionScriptDefinition,
   SandboxSidebarDefinition,
   SandboxStore,
@@ -363,13 +332,13 @@ export type {
   ExtensionI18n,
   ExtensionText,
   ExtensionTranslations,
-} from "../extensions/i18n.ts";
+} from "../scripts/i18n.ts";
 export type {
   ExtensionParameter,
   ExtensionParameterInput,
   ExtensionParameterSchema,
   ExtensionParameterValue,
-} from "../extensions/parameters.ts";
+} from "../scripts/parameters.ts";
 export type {
   AssignStep,
   CloneStep,
@@ -424,7 +393,7 @@ export type {
   SwitchLineStep,
   UpdateObjectStep,
   WhileStep,
-} from "../extensions/steps.ts";
+} from "../scripts/steps.ts";
 export type {
   ExpressionEnumOption,
   ExpressionEvaluationContext,
@@ -435,8 +404,12 @@ export type {
   ExpressionRegistration,
   ExpressionRegistrationRef,
   ExpressionValueType,
-} from "../extensions/expressionRegistry.ts";
-export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
+} from "../scripts/expressionRegistry.ts";
+export type {
+  ExtensionScriptResult,
+  ExtensionScriptSnapshot,
+  ScriptRunOptions,
+} from "../extensions/scripts.ts";
 export type { ScriptUiCapability, ScriptUiRequest } from "../extensions/scriptUi.ts";
 export type {
   ExtensionDesignCatalog,

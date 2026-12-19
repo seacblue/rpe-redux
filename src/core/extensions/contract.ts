@@ -8,6 +8,7 @@ import type { HistoryEntryMetadata } from "../edit/session/history.ts";
 import type { SelectionState } from "../edit/session/selectionHistory.ts";
 import type { SelectionOperationResult, SelectionPasteRequest } from "../edit/selection/api.ts";
 import type { ExtensionStatusSnapshot } from "./extensionRuntime.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 export interface SessionBeforeCommitPayload {
   label: string;
@@ -132,12 +133,12 @@ export function isExtensionEventName(value: unknown): value is ExtensionEventNam
 export type ExtensionEventNameCode = "eventNotAllowed";
 
 /** Thrown before a subscription is registered for an unknown host event. */
-export class ExtensionEventNameError extends Error {
+export class ExtensionEventNameError extends ApiProtocolError {
   readonly code: ExtensionEventNameCode = "eventNotAllowed";
 
   /** Build the refusal for the requested name without listing the allowlist. */
   constructor(name: string) {
-    super(`Extension event is not subscribable: ${name}`);
+    super("eventNotAllowed", `Extension event is not subscribable: ${name}`, { details: { name } });
     this.name = "ExtensionEventNameError";
   }
 }
@@ -162,7 +163,7 @@ export interface ExtensionHookPayloads {
  * Read-only Extension status for external observers.
  *
  * Package code reaches subscriptions and scripts through its capability-gated
- * `TrustedExtensionContext`. The global facade deliberately has no load/enable/
+ * `TrustedExtensionApi`. The global facade deliberately has no load/enable/
  * unload/run operations: one package must not be able to activate another
  * package or execute its scripts by reaching `window.redux`.
  */

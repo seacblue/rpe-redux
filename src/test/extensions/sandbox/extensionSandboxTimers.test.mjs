@@ -75,7 +75,12 @@ test("the host timer wrapper enforces the sandbox budget and interval floor", as
   assert.equal(enabled.ok, true, JSON.stringify(enabled));
   assert.ok(captured instanceof Object, "sandbox factory did not receive a host context");
 
-  const context = /** @type {ExtensionHostContext} */ (captured);
+  const context = /** @type {ExtensionHostApi} */ (captured);
+  assert.equal(context.api, undefined);
+  assert.equal(context.context, undefined);
+  assert.equal(typeof context.timers.setTimeout, "function");
+  assert.equal(typeof context.extension.services.provide, "function");
+  assert.equal(context.extension.assets, undefined);
   const handles = [];
   for (let index = 0; index < EXTENSION_TIMER_LIMITS.maxTimers; index += 1) {
     handles.push(context.timers.setTimeout(() => {}, 1_000));

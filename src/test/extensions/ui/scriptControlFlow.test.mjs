@@ -1,10 +1,10 @@
 /** Verifies bounded if/repeat steps execute against detached chart state. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RUNTIME_LIMITS } from "../../../core/extensions/compiler/runtime.ts";
+import { RUNTIME_LIMITS } from "../../../core/scripts/compiler/runtime.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
-import { analyzeStepScopes, validateStepProgram } from "../../../core/extensions/steps.ts";
+import { analyzeStepScopes, validateStepProgram } from "../../../core/scripts/steps.ts";
 import { planSteps } from "./scriptRun.mjs";
 
 const assign = (object, field, value, receiver = contextProperty("selection", object)) => ({

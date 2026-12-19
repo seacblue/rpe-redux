@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The ordered queue behind every modal in the application.
  *
  * Entries are presented one at a time by priority and then arrival, and each keeps

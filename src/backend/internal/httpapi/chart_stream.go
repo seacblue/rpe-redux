@@ -1,4 +1,4 @@
-// Streaming chart reads over the local library. This file owns the frame
+// Streaming chart reads over the local project. This file owns the frame
 // response, the project line-index cache, and the random-access line endpoint;
 // the frame codec and index builder live in the chartstream package.
 

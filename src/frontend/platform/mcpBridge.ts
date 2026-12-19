@@ -19,8 +19,8 @@ import {
   type ParsedMcpEndpoint,
 } from "../../core/edit/mcp/bridgeEndpoint.ts";
 import { getMcpGuide } from "../../core/edit/mcp/guide.ts";
-import { aiServiceOrigin } from "../../core/global/library/client.ts";
-import { currentInstanceId } from "../../core/global/library/instances.ts";
+import { aiServiceOrigin } from "../../core/global/documentStore/client.ts";
+import { currentInstanceId } from "../../core/global/documentStore/instances.ts";
 import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import { browserDevPorts } from "../../core/platform/runtimePorts.ts";

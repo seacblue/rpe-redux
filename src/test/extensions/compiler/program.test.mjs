@@ -20,7 +20,7 @@ import {
   objectType,
   sameType,
   unknown,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 
 /** A source range wide enough to identify which node a diagnostic points at. */
 const at = (start, end = start + 1) => ({ start, end });

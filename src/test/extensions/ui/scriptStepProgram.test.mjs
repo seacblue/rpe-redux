@@ -16,8 +16,8 @@ import {
   scriptRegistry,
   temporaryScriptKey,
 } from "../../../core/extensions/scripts.ts";
-import { programFromSteps, stepsFromProgram } from "../../../core/extensions/stepProgram.ts";
-import { compileProgram } from "../../../core/extensions/compiler/index.ts";
+import { programFromSteps, stepsFromProgram } from "../../../core/scripts/stepProgram.ts";
+import { compileProgram } from "../../../core/scripts/compiler/index.ts";
 import { scripts as scriptsApi } from "../../../core/api/scripts.ts";
 import { chartSchema } from "../../../core/api/chartSchema.ts";
 
@@ -413,7 +413,7 @@ test("temporary scripts are validated, listed without ASTs, replace by id, and c
     steps: [{ op: "notice", message: "hello" }],
   });
   assert.equal(first.key, temporaryScriptKey("audit-temp"));
-  const listed = scriptsApi.listExtensions().find((entry) => entry.key === first.key);
+  const listed = scriptsApi.list().find((entry) => entry.key === first.key);
   assert.equal(listed?.owner, "mcp.temporary");
   assert.equal("program" in listed, false);
   assert.equal(listed?.steps?.[0].op, "notice");
@@ -424,11 +424,11 @@ test("temporary scripts are validated, listed without ASTs, replace by id, and c
     steps: [{ op: "notice", message: "updated" }],
   });
   assert.equal(replacement.key, first.key);
-  const current = scriptsApi.listExtensions().find((entry) => entry.key === first.key);
+  const current = scriptsApi.list().find((entry) => entry.key === first.key);
   assert.equal(current?.label, "Replacement");
   assert.equal(clearTemporaryScripts(first.key), 1);
   assert.equal(
-    scriptsApi.listExtensions().some((entry) => entry.key === first.key),
+    scriptsApi.list().some((entry) => entry.key === first.key),
     false,
   );
   assert.throws(

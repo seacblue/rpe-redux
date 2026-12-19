@@ -1,8 +1,8 @@
 /** Owns the frozen facade for read-only preview and timeline hit testing. */
-import { type ApiAvailability, type ApiResult } from "./contract.ts";
+import type { ApiResult } from "./contract.ts";
 import { getHitTestApi } from "../edit/hitTest/api.ts";
 import { isEventTrack } from "../global/chart/chartVocabulary.ts";
-import { availabilityFor, errorResult, frozenPoint, unavailableResult } from "./support.ts";
+import { errorResult, frozenPoint, unavailableResult } from "./support.ts";
 import type {
   HitTestApiHost,
   HitTestAtRequest,
@@ -182,10 +182,6 @@ function frozenGeometry(geometry: HitTestPreviewGeometry): HitTestPreviewGeometr
 
 /** Preview and timeline hit testing exposed to plugins. */
 export const hitTest = Object.freeze({
-  /** Report whether a hit-test runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(getHitTestApi(), "No editor hit-test runtime connected");
-  },
   /** Pick objects at one point; returns the topmost hit unless `mode` is "all". */
   pick(request: HitTestRequest): ApiResult<readonly HitTestResult[]> {
     if (!validRequest(request)) {

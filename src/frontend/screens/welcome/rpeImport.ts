@@ -14,9 +14,12 @@ import {
   type RpeFolderScan,
   type RpeImportSelection,
 } from "../../../core/migration/rpe.ts";
-import { importChartToLibrary } from "../../../core/global/library/import.ts";
-import { catalogIdFor, rememberCatalogPath } from "../../../core/global/library/libraryCatalog.ts";
-import { localService } from "../../../core/global/library/service.ts";
+import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
+import {
+  catalogIdFor,
+  rememberCatalogPath,
+} from "../../../core/global/documentStore/documentCatalog.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { TauriDocumentStore } from "../../../core/platform/desktop/documentStore.ts";
 import { isDesktop } from "../../../core/platform/environment.ts";
 import { startLongTask } from "../../../core/state/longTasks.ts";
@@ -44,7 +47,7 @@ export interface RpeImportSummary {
   readonly settings: number;
   readonly shortcuts: number;
   readonly warnings: number;
-  /** Library projects created or updated by this migration, in chart order. */
+  /** Project projects created or updated by this migration, in chart order. */
   readonly projectIds: readonly string[];
 }
 
@@ -134,12 +137,12 @@ export async function migrateRpeScan(
                 throwIfAborted(signal);
                 const found = await localService();
                 if (!found) {
-                  throw new Error(t("editor.app.error.libraryServiceDown"));
+                  throw new Error(t("editor.app.error.documentStoreDown"));
                 }
                 throwIfAborted(signal);
                 const existing = catalogIdFor(chart.path);
-                const result = await importChartToLibrary({
-                  library: found.library,
+                const result = await importChartToDocumentStore({
+                  documentStore: found.project,
                   ...(existing ? { projectId: existing } : {}),
                   chart: opened.candidate.chart,
                   name: chart.name || opened.candidate.name,

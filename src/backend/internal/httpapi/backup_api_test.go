@@ -1,4 +1,4 @@
-// HTTP contract tests for the library backup routes.
+// HTTP contract tests for the project backup routes.
 package httpapi
 
 import (
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/projectbackup"
 	"rperedux/server/internal/store"
 )
 
@@ -31,7 +31,7 @@ func TestBackupRoutesStatusSnapshotRestoreAndCompact(t *testing.T) {
 	}
 	_ = live.Close()
 
-	service, err := librarybackup.Open(dbPath, filepath.Join(dir, "library-history"), "test", "go")
+	service, err := projectbackup.Open(dbPath, filepath.Join(dir, "project-history"), "test", "go")
 	if err != nil {
 		t.Fatal(err)
 	}

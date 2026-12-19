@@ -7,7 +7,7 @@
  * the migration imports them.
  */
 import { isDesktop } from "../../../core/platform/environment.ts";
-import { localService } from "../../../core/global/library/service.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { t } from "../../../i18n/index.ts";
 import type { RpeFolderScan } from "../../../core/migration/rpe.ts";
 
@@ -37,7 +37,7 @@ export async function readRpeFolder(path: string): Promise<RpeFolderScan> {
   if (!found) {
     throw new Error("The local service is unavailable.");
   }
-  const { items } = await found.library.classifyDropped([path]);
+  const { items } = await found.project.classifyDropped([path]);
   const details = items[0]?.details;
   if (!details) {
     throw new Error("The folder is not a classified RPE root.");

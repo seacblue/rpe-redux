@@ -9,8 +9,8 @@ import { t } from "../../../../../../i18n/index.ts";
 import { createValue } from "../../../../../../core/state/values.ts";
 import { dismissModal, presentModal } from "../../../../../overlays/modals/modalQueue.ts";
 import { showNotice } from "../../../../../overlays/modals/prompts.ts";
-import { localService } from "../../../../../../core/global/library/service.ts";
-import type { LibrarySnapshotSummary } from "../../../../../../core/global/library/client.ts";
+import { localService } from "../../../../../../core/global/documentStore/service.ts";
+import type { DocumentSnapshotSummary } from "../../../../../../core/global/documentStore/client.ts";
 import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** What the footer of the confirmation step can answer. */
@@ -22,9 +22,9 @@ export interface RestoreState {
   id: number;
   projectId: string;
   title: string;
-  snapshots: readonly LibrarySnapshotSummary[];
+  snapshots: readonly DocumentSnapshotSummary[];
   /** The backup the user picked, or null while the list is showing. */
-  selected: LibrarySnapshotSummary | null;
+  selected: DocumentSnapshotSummary | null;
   /** False while the list is still loading. */
   loaded: boolean;
   /** Why the restore could not be applied, if it failed. */
@@ -40,7 +40,7 @@ export interface RestoreHost {
    *
    * This is the "save" answer: the unsaved work stops being unsaved by becoming a
    * node, so the restore that follows cannot lose it. It deliberately is not a
-   * library commit — committing would replace the stored chart and the backup
+   * Project document commit — committing would replace the stored chart and the backup
    * being restored would no longer be a distinct point.
    */
   saveCurrentAsBackup(): Promise<void>;
@@ -54,7 +54,7 @@ let nextId = 0;
 /** The modal id for the request; one id keeps both steps on one dialog. */
 const modalId = (id: number) => `restore-backup:${id}`;
 
-/** Format a stored timestamp the way the rest of the library shows times. */
+/** Format a stored timestamp the way the Project list shows times. */
 export function formatSnapshotTime(createdAt: string): string {
   const parsed = new Date(createdAt);
   return Number.isNaN(parsed.getTime()) ? createdAt : parsed.toLocaleString();
@@ -76,9 +76,9 @@ export const getRestoreState = state.get;
 export const subscribeRestoreState = state.subscribe;
 
 /**
- * Open the backup list for one library project.
+ * Open the backup list for one Project document.
  *
- * A document without a library project has no tree; the caller reports that
+ * A document without a Project document has no tree; the caller reports that
  * before reaching here.
  */
 export async function openRestorePrompt(projectId: string): Promise<void> {
@@ -106,9 +106,9 @@ export async function openRestorePrompt(projectId: string): Promise<void> {
   try {
     const service = await localService();
     if (!service) {
-      throw new Error(t("editor.app.error.libraryServiceDown"));
+      throw new Error(t("editor.app.error.documentStoreDown"));
     }
-    const history = await service.library.snapshots(projectId, { limit: 100 });
+    const history = await service.project.snapshots(projectId, { limit: 100 });
     settle((current) => ({ ...current, snapshots: history.snapshots, loaded: true }));
   } catch (error) {
     // A failed read still ends the list step, so the dialog explains the problem
@@ -127,7 +127,7 @@ export function closeRestorePrompt(): void {
 }
 
 /** Advance to the confirmation step for one backup. */
-export function selectRestoreSnapshot(snapshot: LibrarySnapshotSummary): void {
+export function selectRestoreSnapshot(snapshot: DocumentSnapshotSummary): void {
   const current = state.get();
   if (!current) {
     return;
@@ -160,11 +160,11 @@ export async function resolveRestore(host: RestoreHost, decision: RestoreDecisio
     }
     const service = await localService();
     if (!service) {
-      throw new Error(t("editor.app.error.libraryServiceDown"));
+      throw new Error(t("editor.app.error.documentStoreDown"));
     }
     // The service applies the provider manifest with the chart, so a failed
     // request leaves the project untouched. Only a success changes the document.
-    await service.library.restoreSnapshot(snapshot.id);
+    await service.project.restoreSnapshot(snapshot.id);
     await host.reloadProject(current.projectId);
     publish(null);
   } catch (error) {

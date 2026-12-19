@@ -4,29 +4,29 @@ SDK 里有三类相关但不同的回调面：
 
 | 面 | 方向 | 数据契约 | 扩展包是否可用 |
 | --- | --- | --- | --- |
-| `context.hooks` | 扩展 ↔ 扩展 | 带命名空间的 JSON payload | 可以，需要 `hooks` |
-| `context.events` | 宿主 → 扩展 | 固定、版本化的事件 payload | 可以，需要 `events` |
+| `redux.hooks` | 扩展 ↔ 扩展 | 带命名空间的 JSON payload | 可以，需要 `hooks` |
+| `redux.events` | 宿主 → 扩展 | 固定、版本化的事件 payload | 可以，需要 `events` |
 | `ExtensionHookPayloads` | 宿主生命周期 | 强类型编辑器对象和可修改控制字段 | 不可以，仅供宿主集成使用 |
 
-不要用公开 Hook 代替谱面事务。公开 Hook 适合扩展之间的可选协作；谱面写入仍然应该通过 `context.api.transaction` 完成。
+不要用公开 Hook 代替谱面事务。公开 Hook 适合扩展之间的可选协作；谱面写入仍然应该通过 `redux.transaction` 完成。
 
 ## 公开 Hooks
 
-`context.hooks` 是带命名空间的 JSON 扩展点。它不是 React、DOM 事件总线，也不能用来交换宿主对象。
+`redux.hooks` 是带命名空间的 JSON 扩展点。它不是 React、DOM 事件总线，也不能用来交换宿主对象。
 
 ### 方法
 
 | 方法 | 用途 | 返回 |
 | --- | --- | --- |
-| `context.hooks.register(name, handler, schema, priority?)` | 在当前扩展的命名空间下发布 handler | `() => void` 停用函数 |
-| `context.hooks.invoke(name, payload, options?)` | 运行某个名称下已发布的 handlers | `Promise<PublicHookInvocationResult>` |
+| `redux.hooks.register(name, handler, schema, priority?)` | 在当前扩展的命名空间下发布 handler | `() => void` 停用函数 |
+| `redux.hooks.invoke(name, payload, options?)` | 运行某个名称下已发布的 handlers | `Promise<PublicHookInvocationResult>` |
 
 两种方法都需要 `hooks` capability。扩展只能注册 owner 前缀等于自身 manifest id 的名称，但可以调用其他扩展发布的 Hook。扩展停用或卸载时，注册会自动释放。
 
 ### 注册与调用
 
 ```js
-const dispose = context.hooks.register(
+const dispose = redux.hooks.register(
   "example.chart-tools:decorate-summary",
   (payload) => ({
     ...payload,
@@ -41,7 +41,7 @@ const dispose = context.hooks.register(
   10,
 );
 
-const result = await context.hooks.invoke(
+const result = await redux.hooks.invoke(
   "example.chart-tools:decorate-summary",
   { label: "Notes" },
   { timeoutMs: 1200, signal: context.signal },
@@ -96,7 +96,7 @@ interface PublicHookInvokeOptions {
 
 ## 宿主事件
 
-`context.events.on(name, callback, priority?)` 订阅固定的宿主事件白名单。它返回停用函数，需要 `events` capability。事件回调是通知，不能取消宿主操作，返回值也会被忽略。不要让宿主需要等待的 Promise 从回调中返回；异步工作的拒绝会被报告为扩展回调失败。
+`redux.events.on(name, callback, priority?)` 订阅固定的宿主事件白名单。它返回停用函数，需要 `events` capability。事件回调是通知，不能取消宿主操作，返回值也会被忽略。不要让宿主需要等待的 Promise 从回调中返回；异步工作的拒绝会被报告为扩展回调失败。
 
 宿主会按照扩展声明的 capability 投影 payload。没有 `chart.read` 时，文档事件的 `chart` 为 `null`；没有 `selection.read` 时，粘贴事件会省略 request 和选择引用；没有 `chart.read` 时会省略谱面 fingerprint。
 
@@ -144,7 +144,7 @@ interface SelectionOperationResult {
 
 ## 内置生命周期 Hooks
 
-下面是当前完整的 `ExtensionHookPayloads` 清单。这些名称是同步、有序的宿主生命周期接口，只供受信任的宿主集成使用。沙箱扩展不能通过 `context.hooks` 注册它们，`context.events.on` 也不接受这些名称。
+下面是当前完整的 `ExtensionHookPayloads` 清单。这些名称是同步、有序的宿主生命周期接口，只供受信任的宿主集成使用。沙箱扩展不能通过 `redux.hooks` 注册它们，`redux.events.on` 也不接受这些名称。
 
 如果未来要把其中一个 Hook 暴露给扩展，必须先在公开 SDK 契约中定义可跨 bridge 传输的 payload 和对应 capability。
 
@@ -177,11 +177,11 @@ interface SelectionOperationResult {
 
 | 需求 | 使用 |
 | --- | --- |
-| 让其他扩展装饰或计算 JSON 数据 | `context.hooks` |
-| 观察打开、保存、关闭或粘贴完成 | `context.events` |
-| 响应已提交的谱面编辑 | `context.events.on("chart:changed", ...)` |
+| 让其他扩展装饰或计算 JSON 数据 | `redux.hooks` |
+| 观察打开、保存、关闭或粘贴完成 | `redux.events` |
+| 响应已提交的谱面编辑 | `redux.events.on("chart:changed", ...)` |
 | 修改或拒绝宿主生命周期操作 | 宿主生命周期 Hook，仅限受信任的宿主集成 |
-| 从扩展修改谱面状态 | `context.api.transaction.apply(request)`（需要确认时先 preview） |
+| 从扩展修改谱面状态 | `redux.transaction.write.apply(request)`（需要确认时先 preview） |
 
 扩展包只应为公开 Hook 协作申请 `hooks`，只应为宿主通知申请 `events`。不要让沙箱中的扩展依赖宿主专用 Hook 名称存在。
 

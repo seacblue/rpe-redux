@@ -9,17 +9,17 @@
 /* eslint-disable max-lines -- one focused four-layer property sheet covering all canonical expression node kinds. */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
-import { localizeTypeDescription } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
-import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
-import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
+import { localizeTypeDescription } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
+import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
+import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
 import {
   expressionRegistry,
   type ExpressionMethodSnapshot,
-} from "../../../../../core/extensions/expressionRegistry.ts";
-import { formulaMathArity, isFormulaMath } from "../../../../../core/extensions/formulaMath.ts";
-import { extensionCatalogKey, type ExtensionText } from "../../../../../core/extensions/i18n.ts";
-import { binaryExpression, unaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
+} from "../../../../../core/scripts/expressionRegistry.ts";
+import { formulaMathArity, isFormulaMath } from "../../../../../core/scripts/formulaMath.ts";
+import { extensionCatalogKey, type ExtensionText } from "../../../../../core/scripts/i18n.ts";
+import { binaryExpression, unaryExpression } from "../../../../../core/scripts/scriptBlocks.ts";
 import {
   inferStepValueType,
   isArrayStepValueType,
@@ -31,7 +31,7 @@ import {
   type StepScopeBinding,
   type StepUnaryOperator,
   type StepValueType,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";

@@ -231,16 +231,19 @@
           return error instanceof Error ? error.message : String(error);
         }
 
-        /** Serializes an error for a cell result, preserving structured error codes. */
+        /** Serializes an error for a cell result, preserving the public error protocol. */
         function errorOf(error) {
-          const code =
-            error && typeof error === "object" && typeof error.code === "string" && error.code
-              ? error.code
-              : undefined;
+          const record = error && typeof error === "object" ? error : undefined;
+          const code = typeof record?.code === "string" && record.code ? record.code : "failed";
+          const details =
+            record?.details && typeof record.details === "object" ? record.details : undefined;
+          const retryable = typeof record?.retryable === "boolean" ? record.retryable : undefined;
           return {
-            ...(code ? { code } : {}),
+            code,
             name: error instanceof Error ? error.name : "Error",
             message: messageOf(error),
+            ...(details ? { details } : {}),
+            ...(retryable === undefined ? {} : { retryable }),
             stack:
               error instanceof Error && typeof error.stack === "string" ? error.stack : undefined,
           };
@@ -256,6 +259,7 @@
               type: "failure",
               action,
               error: messageOf(error),
+              errorInfo: errorOf(error),
             });
           } catch {
             // A closed bridge means the host is already tearing this sandbox down.
@@ -630,6 +634,12 @@
           return new Proxy(target, {
             get(_target, property) {
               if (typeof property !== "string") {
+                return undefined;
+              }
+              if (Object.prototype.hasOwnProperty.call(target, property)) {
+                return target[property];
+              }
+              if (path.length === 0 && (property === "api" || property === "context")) {
                 return undefined;
               }
               if (path.length === 0 && property === "version") {
@@ -1032,7 +1042,7 @@
           const denyTimer = () => {
             throw new Error(
               granted
-                ? "Global timers are not available inside the Extension sandbox; use context.timers"
+                ? "Global timers are not available inside the Extension sandbox; use redux.timers"
                 : "Extension capability denied: timers",
             );
           };
@@ -1128,7 +1138,7 @@
           }
         }
 
-        /** Builds the context for an Extension activation. */
+        /** Builds the single unified Redux facade for an Extension activation. */
         function makeContext(message) {
           const ui = makeUi();
           const api = makeApi([]);
@@ -1140,10 +1150,9 @@
             url: (name) => rpc("assets.url", [String(name)]),
             info: (name) => rpc("assets.info", [String(name)]),
           };
-          const context = {
+          const modules = {
             manifest: message.manifest,
             signal: controller.signal,
-            api,
             i18n,
             ui,
             assets,
@@ -1303,12 +1312,21 @@
               return () => cleanups.delete(cleanup);
             },
           };
-          Object.defineProperty(context, "listeners", {
+          const settingsApi = api.settings;
+          Object.assign(settingsApi, modules.settings);
+          const scriptsApi = api.scripts;
+          Object.assign(scriptsApi, modules.scripts);
+          Object.assign(api, {
+            ...modules,
+            settings: settingsApi,
+            scripts: scriptsApi,
+          });
+          Object.defineProperty(api, "listeners", {
             get() {
               throw new Error("Extension DOM listeners are not available in the sandbox");
             },
           });
-          return context;
+          return api;
         }
 
         /** Clamps the host-provided cell budget to the sandbox contract. */
@@ -1640,8 +1658,8 @@
             if (!definition || typeof definition.activate !== "function") {
               throw new Error("Extension entry must export a default definition with activate");
             }
-            const context = makeContext(message);
-            await definition.activate(context);
+            const api = makeContext(message);
+            await definition.activate(api);
             send({ type: "loaded", ok: true });
           } catch (error) {
             send({ type: "loaded", ok: false, error: messageOf(error) });
@@ -1775,22 +1793,14 @@
           }
           if (message.type === "script-run") {
             const run = callbacks.get(message.runId);
-            const context = makeContext(payload);
-            const scriptContext = {
-              manifest: payload.manifest,
-              signal: controller.signal,
-              api: context.api,
-              i18n: context.i18n,
-              params: message.params ?? {},
-              ui: context.ui,
-              assets: context.assets,
-            };
+            const scriptApi = makeContext(payload);
+            scriptApi.params = message.params ?? {};
             Promise.resolve()
               .then(() => {
                 if (!run) {
                   throw new Error("Extension script is no longer registered");
                 }
-                return run(scriptContext);
+                return run(scriptApi);
               })
               .then(
                 () =>

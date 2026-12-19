@@ -121,7 +121,7 @@ test("other native failures keep their error and their loading card", async () =
 });
 
 test("a conversion failure replaces the native failure as the diagnosis", async () => {
-  const importFailure = new Error("library service down");
+  const importFailure = new Error("document store service down");
   await assert.rejects(
     openNativeChartPath("Quon.zip", {
       open: async () => {

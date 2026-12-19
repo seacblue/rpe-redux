@@ -26,8 +26,8 @@
  * ```
  */
 import { getSelectionApi, type SelectionApi } from "../edit/selection/api.ts";
-import { apiCall, availabilityFor, unavailableResult } from "./support.ts";
-import type { ApiAvailability, ApiResult } from "./contract.ts";
+import { apiCall, unavailableResult } from "./support.ts";
+import type { ApiResult } from "./contract.ts";
 import type {
   EventSelectionRangeRequest,
   EventSelectionRequest,
@@ -48,10 +48,6 @@ function withSelection<T>(run: (api: SelectionApi) => T): ApiResult<T> {
 
 /** Note and event selection exposed to plugins. */
 export const selection = Object.freeze({
-  /** Report whether a selection runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(getSelectionApi(), "No editor selection runtime connected");
-  },
   /** The current selection snapshot. */
   state: (): ApiResult<SelectionApiSnapshot> => withSelection((api) => api.state()),
   /**

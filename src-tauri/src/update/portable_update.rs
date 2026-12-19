@@ -387,7 +387,7 @@ mod tests {
 
         let install = root.path().join("install");
         fs::create_dir_all(install.join("user-data")).unwrap();
-        fs::write(install.join("user-data/library.db"), b"keep").unwrap();
+        fs::write(install.join("user-data/project.db"), b"keep").unwrap();
         fs::write(install.join("rpe-redux.exe"), b"old exe").unwrap();
         fs::create_dir_all(install.join("resources")).unwrap();
         fs::write(install.join("resources/service.txt"), b"old service").unwrap();
@@ -410,7 +410,7 @@ mod tests {
         );
         assert_eq!(fs::read(install.join("keep.txt")).unwrap(), b"keep");
         assert_eq!(
-            fs::read(install.join("user-data/library.db")).unwrap(),
+            fs::read(install.join("user-data/project.db")).unwrap(),
             b"keep"
         );
     }
@@ -605,7 +605,7 @@ mod tests {
         assert!(extract(&traversal, &root.path().join("out")).is_err());
 
         let user = root.path().join("user.zip");
-        write_zip(&user, &[("user-data/library.db", b"x")]);
+        write_zip(&user, &[("user-data/project.db", b"x")]);
         assert_eq!(
             extract(&user, &root.path().join("out2")).unwrap_err(),
             "portable_update_user_data"

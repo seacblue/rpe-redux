@@ -31,7 +31,7 @@ export type ImageSource = (ImageBitmap | HTMLImageElement) & { close?(): void };
 
 /** A media failure the UI may present, classified so asset notices can offer a fix. */
 export interface MediaIssue {
-  /** Missing files can reopen the asset library; decode failures only need the text. */
+  /** Missing files can reopen the asset documentStore; decode failures only need the text. */
   kind: "missing" | "decode";
   /** The chart resource name that failed. */
   name: string;

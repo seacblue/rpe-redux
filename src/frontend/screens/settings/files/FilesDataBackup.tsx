@@ -78,7 +78,7 @@ export function FilesDataBackup() {
     } catch (failure) {
       setError(
         isStorageFailure(failure)
-          ? t("system.library.storageError")
+          ? t("system.project.storageError")
           : t("settings.backup.error", { message: messageOf(failure) }),
       );
     } finally {

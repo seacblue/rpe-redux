@@ -4,7 +4,7 @@ import type { Beat } from "../../global/chart/timing/beat.ts";
 import type { LineEventValue } from "../../global/chart/chart.ts";
 import type { BatchParameters, MultiEditKind } from "./parameters.ts";
 import type { SelectionEditResult } from "../selection/edits.ts";
-import { noteFields } from "../../global/chart/noteFields.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 import {
   formatBezierPoints,
   IDENTITY_BEZIER_POINTS,
@@ -69,7 +69,7 @@ export function eventBatchField(field: string): BatchFieldDefinition | null {
   return EVENT_BATCH_FIELDS.find((entry) => entry.key === field) ?? null;
 }
 
-/** Return the note field entry that owns one field's value contract. */
+/** Return the extend field entry that owns one field's value contract. */
 export function noteBatchField(field: string): BatchFieldDefinition | null {
   return noteBatchFields().find((entry) => entry.key === field) ?? null;
 }
@@ -97,7 +97,7 @@ export function batchFieldUsesBeat(kind: MultiEditKind, field: string): boolean 
 }
 
 /**
- * Note field keys the panel and stored drafts used before the vocabulary adopted
+ * Extend field keys the panel and stored drafts used before the vocabulary adopted
  * the chart's own note property names. A draft, history entry, or scripted
  * recipe that still carries one keeps working.
  */
@@ -147,7 +147,7 @@ export const NOTE_BATCH_FIELDS: readonly BatchFieldDefinition[] = [
 export function noteBatchFields(): readonly BatchFieldDefinition[] {
   return Object.freeze([
     ...NOTE_BATCH_FIELDS,
-    ...noteFields
+    ...extendFields
       .list()
       .filter((field) => field.batch !== false)
       .map((field) =>

@@ -90,7 +90,7 @@ type Config struct {
 // defaultDBPath resolves the platform-appropriate database location.
 //
 // Windows: %LOCALAPPDATA%\io.rperedux.editor\redux.db
-// macOS:   ~/Library/Application Support/io.rperedux.editor/redux.db
+// macOS:   ~/Project/Application Support/io.rperedux.editor/redux.db
 // Linux:   $XDG_DATA_HOME/io.rperedux.editor/redux.db, falling back to
 //
 //	~/.local/share/io.rperedux.editor/redux.db

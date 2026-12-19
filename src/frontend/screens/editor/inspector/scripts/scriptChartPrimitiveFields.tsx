@@ -7,9 +7,9 @@
  */
 
 import { useState, type ReactNode } from "react";
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
-import type { EntityTargetCandidate } from "../../../../../core/extensions/compiler/entityTargets.ts";
-import type { StepAssignmentValue, StepValueType } from "../../../../../core/extensions/steps.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
+import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
+import type { StepAssignmentValue, StepValueType } from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";

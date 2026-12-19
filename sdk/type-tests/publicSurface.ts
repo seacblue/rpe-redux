@@ -6,9 +6,11 @@
  * exists in the host source but is missing from `src/core/api/sdk.ts`.
  */
 import type {
+  ApiError,
+  ApiErrorDetails,
+  ApiErrorOptions,
   ChartObjectId,
   Beat,
-  ChartReadAllOptions,
   ChartReadCollection,
   ChartReadItem,
   ChartReadLineSummary,
@@ -18,6 +20,7 @@ import type {
   ExtensionDesignCatalog,
   ExtensionDesignNode,
   ExtensionDesignPanelDefinition,
+  DocumentHandle,
   DocumentRevisions,
   ExtensionEventPayloads,
   ExtensionHookPayloads,
@@ -30,7 +33,6 @@ import type {
   PreviewFrameDataResult,
   PreviewFrameImage,
   PreviewFrameRequest,
-  RecipePlanDelta,
   ReduxApi,
   ScriptUiContext,
   SelectedEventRef,
@@ -51,7 +53,7 @@ import type {
   TransactionEventMove,
   TransactionNoteMove,
   TransactionPreviewStatus,
-  TransactionUndoSelfOptions,
+  TransactionUndoOptions,
 } from "@rpe-redux/extension-sdk";
 
 /** Every property must resolve; removing an export breaks this interface. */
@@ -60,7 +62,6 @@ interface PublishedSurface {
   readonly chartCollection: ChartReadCollection;
   readonly chartItem: ChartReadItem<"notes">;
   readonly timingItem: ChartReadItem<"timing">;
-  readonly readAllOptions: ChartReadAllOptions;
   readonly selectedNote: SelectedNoteRef;
   readonly revisions: DocumentRevisions;
   readonly eventPayloads: ExtensionEventPayloads;
@@ -81,12 +82,14 @@ interface PublishedSurface {
   readonly frameDataEvent: PreviewFrameDataEvent;
   readonly frameDataInclude: PreviewFrameDataInclude;
   readonly entityDeltaStats: EntityDeltaStats;
-  readonly recipePlanDelta: RecipePlanDelta;
   readonly noteMove: TransactionNoteMove;
   readonly eventMove: TransactionEventMove;
   readonly designCatalog: ExtensionDesignCatalog;
   readonly designNode: ExtensionDesignNode;
   readonly designPanel: ExtensionDesignPanelDefinition;
+  readonly apiError: ApiError;
+  readonly apiErrorDetails: ApiErrorDetails;
+  readonly apiErrorOptions: ApiErrorOptions;
 }
 
 /** Concrete assignments also pin field names and literal unions. */
@@ -137,11 +140,6 @@ const entityDeltaStats: EntityDeltaStats = {
   deleted: 0,
   totalAfter: 3,
 };
-const recipePlanDelta: RecipePlanDelta = {
-  lines: entityDeltaStats,
-  notes: entityDeltaStats,
-  events: entityDeltaStats,
-};
 const noteMove: TransactionNoteMove = {
   id: "note-id" as ChartObjectId,
   lineId,
@@ -178,11 +176,7 @@ type ExcludedCellHandle = AssertNever<
     | "values"
     | "shortcuts"
     | "diagnostics"
-    | "theme"
-    | "help"
-    | "persistence"
-    | "noteFields"
-    | "shader",
+    | "extendFields",
     keyof McpApi
   >
 >;
@@ -194,18 +188,27 @@ type ExcludedCellMethods = AssertNever<
 declare const cellApi: McpApi;
 async function checkCodeCellSurface(): Promise<void> {
   void (await cellApi.capabilities());
-  const summaries = await cellApi.chart.lineSummaries();
+  const metadata = await cellApi.chart.metadata();
+  const lines = await cellApi.chart.lines();
+  const notes = await cellApi.chart.notes();
+  const events = await cellApi.chart.events();
+  void metadata;
+  void lines;
+  void notes;
+  void events;
+  const summaries = await cellApi.chart.read("lines", { projection: "summary" });
   if (summaries.ok) {
-    const first: ChartReadLineSummary | undefined = summaries.value[0];
+    const first: ChartReadLineSummary | undefined = summaries.value[0] as unknown as
+      ChartReadLineSummary | undefined;
     void first?.noteCount;
   }
-  const previewed = await cellApi.transaction.preview({ metadata: { name: "x" } });
+  const previewed = await cellApi.transaction.write.preview({ metadata: { name: "x" } });
   if (previewed.ok) {
     const diff: TransactionDiffSummary | undefined = previewed.value.diff;
     void diff?.lines.inserted;
   }
-  const undoOpts: TransactionUndoSelfOptions = { requestId: "req-1" };
-  void (await cellApi.transaction.undoSelf(undoOpts));
+  const undoOpts: TransactionUndoOptions = { requestId: "req-1" };
+  void (await cellApi.transaction.write.undo(undoOpts));
   void (await cellApi.preview.frame({ beat: 1, previewId: "p-1" }));
   void (await cellApi.preview.frameData({
     fromBeat: 0,
@@ -220,14 +223,29 @@ async function checkCodeCellSurface(): Promise<void> {
 }
 void checkCodeCellSurface;
 
+/** The lifecycle result is a live handle that can read and write the mounted chart. */
+async function checkDocumentHandleSurface(api: ReduxApi): Promise<void> {
+  const created = await api.document.create();
+  if (created.ok) {
+    const handle: DocumentHandle = created.value;
+    void (await handle.state());
+    void (await handle.chart.read("notes"));
+    void (await handle.transaction.read.history());
+    void (await handle.transaction.write.apply({ request: { metadata: { name: "x" } } }));
+  }
+}
+void checkDocumentHandleSurface;
+
 /**
- * Host-tool operations stay off the package facade. `layout.availability`
- * remains, but its anchors do not.
+ * Pagination controls and host-only playback inspection stay off the package facade.
  */
 type RemovedPackageMethod =
-  | Extract<"snapshot" | "metadata" | "lines" | "notes" | "events", keyof ReduxApi["chart"]>
+  | Extract<"readAll" | "snapshot" | "lineSummaries", keyof ReduxApi["chart"]>
   | Extract<
       | "replay"
+      | "stop"
+      | "seek"
+      | "seekBeat"
       | "inspect"
       | "renderAt"
       | "textures"
@@ -239,12 +257,11 @@ type RemovedPackageMethod =
       keyof ReduxApi["playback"]
     >
   | Extract<"refresh" | "available" | "bindings" | "shortcutText", keyof ReduxApi["toolbar"]>
-  | Extract<"getHandle", keyof ReduxApi["values"]>
-  | Extract<"subscribeAll" | "snapshot", keyof ReduxApi["values"]["byId"]>
+  | Extract<"byId", keyof ReduxApi["values"]>
   | Extract<"trace", keyof ReduxApi["diagnostics"]>
-  | Extract<"geometry", keyof ReduxApi["hitTest"]>
-  | Extract<"frame" | "frameData" | "frameForChart", keyof ReduxApi["preview"]>
+  | Extract<"frameForChart", keyof ReduxApi["preview"]>
   | Extract<"layout", keyof ReduxApi>
+  | Extract<"media" | "workspace", keyof ReduxApi>
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;
 type AssertRemovedCellPreviewMethods = AssertNever<
@@ -253,8 +270,8 @@ type AssertRemovedCellPreviewMethods = AssertNever<
 
 /** A whole-collection read resolves to one array without any page fields. */
 declare const api: ReduxApi;
-async function readAllNotes(): Promise<void> {
-  const result = await api.chart.readAll("notes", { limit: 10 });
+async function readNotes(): Promise<void> {
+  const result = await api.chart.read("notes");
   if (result.ok) {
     for (const note of result.value) {
       void note.id;
@@ -262,9 +279,21 @@ async function readAllNotes(): Promise<void> {
   }
 }
 
+/** The common chart collections remain available as convenience reads. */
+async function readCommonCollections(): Promise<void> {
+  const metadata = await api.chart.metadata();
+  const lines = await api.chart.lines();
+  const notes = await api.chart.notes();
+  const events = await api.chart.events();
+  void metadata;
+  void lines;
+  void notes;
+  void events;
+}
+
 /** Exact chart arithmetic is published through the asynchronous chart facade. */
 async function addBeats(): Promise<void> {
-  const result = await api.chart.beats.addFraction([2, 0, 1], 1, 2);
+  const result = await api.beats.addFraction([2, 0, 1], 1, 2);
   if (result.ok) {
     const beat: Beat = result.value;
     void beat;
@@ -272,8 +301,8 @@ async function addBeats(): Promise<void> {
 }
 
 /** The timing collection exposes the tempo map accepted by the transaction handle. */
-async function readAllTiming(): Promise<void> {
-  const result = await api.chart.readAll("timing");
+async function readTiming(): Promise<void> {
+  const result = await api.chart.read("timing");
   if (result.ok) {
     for (const entry of result.value) {
       void entry.bpm;
@@ -284,14 +313,17 @@ async function readAllTiming(): Promise<void> {
 
 /** Line deletion is an id-addressed topology operation. */
 async function deleteLine(): Promise<void> {
-  await api.transaction.apply({
-    lines: { delete: [lineId] },
+  await api.transaction.write.apply({
+    request: {
+      lines: { delete: [lineId] },
+    },
   });
 }
 
 /** Revisions can be read without handling page offsets. */
 async function readAllRevisions(): Promise<void> {
-  const result = await api.library.current.revisionsAll();
+  const document = await api.project.document("document-id");
+  const result = await document.revisionsAll();
   if (result.ok) {
     const revisions = result.value.revisions;
     const snapshotToken: string = result.value.snapshotToken;
@@ -300,24 +332,22 @@ async function readAllRevisions(): Promise<void> {
   }
 }
 
-/** A recipe plan is a detached summary that is committed once. */
-async function planRecipe(): Promise<void> {
-  const planned = await api.recipe.plan({
-    request: { label: "rename", metadata: { name: "Changed" } },
-  });
-  if (planned.ok) {
-    void planned.value.planId;
-    void planned.value.counts.notes;
-    void planned.value.delta?.notes.updated;
-    void planned.value.sampleBeats;
-    const frame = await api.recipe.previewFrame(planned.value.planId ?? "", { beat: 0 });
-    if (frame.ok) {
-      const image: PreviewFrameImage = frame.value;
-      void image.dataUrl;
+/** Project lists expose Documents while the live Document handle owns lifecycle writes. */
+async function readProjectDocuments(): Promise<void> {
+  const listed = await api.project.list({ limit: 1 });
+  if (listed.ok) {
+    const document = listed.value.documents[0];
+    if (document) {
+      void document.id;
+      void document.name;
     }
-    await api.recipe.apply(planned.value.planId ?? "");
   }
-  await api.recipe.cancel("plan");
+  const created = await api.document.create();
+  if (created.ok) {
+    const handle: DocumentHandle = created.value;
+    await handle.save();
+    await handle.close({ replace: "discard" });
+  }
 }
 
 /** Package media is declared in the manifest and resolved through the bridge. */
@@ -416,12 +446,12 @@ async function subscribePlayback(): Promise<void> {
 
 declare const surface: PublishedSurface | null;
 void surface;
-void readAllNotes;
+void readCommonCollections;
+void readNotes;
 void addBeats;
-void readAllTiming;
+void readTiming;
 void deleteLine;
 void readAllRevisions;
-void planRecipe;
 void subscribePlayback;
 void readAssets;
 void renderSurfaces;
@@ -439,6 +469,5 @@ void designCatalog;
 void designNode;
 void designPanel;
 void entityDeltaStats;
-void recipePlanDelta;
 void noteMove;
 void eventMove;

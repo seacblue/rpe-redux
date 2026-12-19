@@ -495,7 +495,7 @@ export class TauriDocumentStore {
       throw error;
     }
   }
-  /** Read a chart for library import without publishing the blocking load modal. */
+  /** Read a chart for documentStore import without publishing the blocking load modal. */
   openForImport(
     path: string,
     onProgress?: ImportProgressReporter,
@@ -580,14 +580,14 @@ export class TauriDocumentStore {
     const chartDocument =
       chart && typeof chart === "object" ? registeredChartDocument(chart as object) : undefined;
     if (chartDocument) {
-      // A native file export needs the complete projected chart. The library
+      // A native file export needs the complete projected chart. The documentStore
       // path keeps its streamed save; this fallback is only for file output.
       chart = await chartDocument.materializeAll();
     }
     // File documents are export containers even when saved in place. Project
     // editor-only noise-line settings, preserve the declared RPE version, and
     // write the Redux export marker before the native host serializes the chart;
-    // the library stores the working chart separately.
+    // the documentStore stores the working chart separately.
     if (typeof chart !== "string") {
       chart = projectChartForExport(
         chart as Chart,

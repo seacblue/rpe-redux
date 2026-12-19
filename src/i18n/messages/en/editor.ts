@@ -159,7 +159,7 @@ export default {
   "editor.app.dialog.discardAndReturn": "Discard and return",
   "editor.app.dialog.openWithoutSaving": "Don't save, open",
   "editor.app.notice.droppedManyImported":
-    "Imported {count} charts. A multi-chart drop is not opened automatically; choose one in the library.",
+    "Imported {count} charts. A multi-chart drop is not opened automatically; choose one in the project.",
   "editor.app.dialog.exitDiscard": "Discard and quit",
   "editor.app.dialog.exitKeep": "Keep editing",
   "editor.app.dialog.exitConfirm": "Quit",
@@ -177,46 +177,46 @@ export default {
   "editor.app.dialog.switchChart": "Switch chart",
   "editor.app.dialog.unsavedChangesBody": "Save to keep your changes, or discard to leave.",
   "editor.app.dialog.unsavedChangesTitle": "Unsaved changes",
-  "editor.app.dialog.returnHomeTitle": "Return to the chart library?",
+  "editor.app.dialog.returnHomeTitle": "Return to the chart project?",
   "editor.app.dialog.returnHomeBody":
-    "There are no unsaved changes. Return to the library to open another chart.",
+    "There are no unsaved changes. Return to the project to open another chart.",
   "editor.app.dialog.returnHome": "Return",
   "editor.app.dialog.returnStay": "Stay in editor",
-  "editor.app.dialog.returnLeaveRoomTitle": "Return to the library and leave the room?",
+  "editor.app.dialog.returnLeaveRoomTitle": "Return to the project and leave the room?",
   "editor.app.dialog.returnLeaveRoomBody":
     "Returning disconnects you from the room. The temporary room chart and its unsaved changes will be deleted from this device. Export it first if you need a copy.",
   "editor.app.dialog.returnLeaveRoom": "Leave room and return",
   "editor.app.dialog.returnLeaveRoomDirtyTitle": "Save before leaving the room?",
   "editor.app.dialog.returnLeaveRoomDirtyBody":
-    "This chart has unsaved changes, and returning to the library leaves the room. Save the chart, discard the changes, or stay in the editor.",
+    "This chart has unsaved changes, and returning to the project leaves the room. Save the chart, discard the changes, or stay in the editor.",
   "editor.app.dialog.saveLeaveRoomAndReturn": "Save and leave room",
   "editor.app.dialog.discardLeaveRoomAndReturn": "Discard and leave room",
-  "editor.app.dialog.returnCloseRoomTitle": "Return to the library and close the room?",
+  "editor.app.dialog.returnCloseRoomTitle": "Return to the project and close the room?",
   "editor.app.dialog.returnCloseRoomBody":
     "You are hosting the room. Returning closes it for everyone and deletes the temporary room charts on their devices.",
   "editor.app.dialog.returnCloseRoom": "Close room and return",
   "editor.app.dialog.returnCloseRoomDirtyTitle": "Save before closing the room?",
   "editor.app.dialog.returnCloseRoomDirtyBody":
-    "This chart has unsaved changes, and returning to the library closes the room for everyone. Save and close the room, discard the changes, or stay in the editor.",
+    "This chart has unsaved changes, and returning to the project closes the room for everyone. Save and close the room, discard the changes, or stay in the editor.",
   "editor.app.dialog.saveCloseRoomAndReturn": "Save and close room",
   "editor.app.dialog.discardCloseRoomAndReturn": "Discard and close room",
   "editor.app.dialog.returnCancelConnectTitle":
-    "Return to the library and cancel the room connection?",
+    "Return to the project and cancel the room connection?",
   "editor.app.dialog.returnCancelConnectBody":
-    "The room connection has not finished. Returning to the library cancels it.",
+    "The room connection has not finished. Returning to the project cancels it.",
   "editor.app.dialog.returnCancelConnect": "Cancel connection and return",
   "editor.app.dialog.returnCancelConnectDirtyTitle": "Save before cancelling the room connection?",
   "editor.app.dialog.returnCancelConnectDirtyBody":
-    "This chart has unsaved changes, and returning to the library cancels the room connection. Save the chart, discard the changes, or stay in the editor.",
-  "editor.app.dialog.returnRoomDocumentTitle": "Leave the room and return to the library?",
+    "This chart has unsaved changes, and returning to the project cancels the room connection. Save the chart, discard the changes, or stay in the editor.",
+  "editor.app.dialog.returnRoomDocumentTitle": "Leave the room and return to the project?",
   "editor.app.dialog.returnRoomDocumentBody":
     "The temporary room chart and its unsaved changes will be deleted from this device. Export the chart first if you need a copy.",
   "editor.app.dialog.returnRoomDocumentConfirm": "Leave room and return",
 
   "editor.feedback.source": "Editor feedback",
 
-  "editor.app.error.libraryServiceDown":
-    "The local service is not running, so the chart library project cannot be opened",
+  "editor.app.error.documentStoreDown":
+    "The local service is not running, so the chart project project cannot be opened",
 
   "editor.app.error.missingShellNode": "The editor shell is missing a DOM node: {selector}",
   "editor.app.error.projectMissing": "That project does not exist",
@@ -225,7 +225,7 @@ export default {
 
   "editor.app.layer.extended": "Extended layer",
   "editor.app.notice.assetLibraryDirty":
-    "The asset library changed; save the chart to keep the resources",
+    "The asset project changed; save the chart to keep the resources",
   "editor.app.notice.backupFailed":
     "Automatic backup failed: {message}. Save by hand or export a PEZ.",
   "editor.app.notice.backupSaving": "Saving automatic backup…",
@@ -235,7 +235,7 @@ export default {
   "editor.app.notice.clipboardReceived":
     "Chart clipboard content was received from an external source.",
   "editor.app.notice.desktopEnvironment":
-    "Some native features need the desktop application; the chart library and editor stay available in the browser.",
+    "Some native features need the desktop application; the chart project and editor stay available in the browser.",
   "editor.app.notice.desktopOnlyBackup": "Automatic backup needs the desktop app",
 
   "editor.app.notice.desktopOnlyOpenFile": "Opening local files needs the desktop app",
@@ -259,7 +259,7 @@ export default {
   "editor.app.status.musicMissing":
     "Chart opened, but {name} was not found; choose the music by hand. Files outside the chart folder are not loaded by default.",
   "editor.app.status.savedTo": "Saved to {path}",
-  "editor.app.status.savedToLibrary": "Saved to the chart library: {name}",
+  "editor.app.status.savedToProject": "Saved to the chart project: {name}",
   "editor.app.status.savedWithPendingChanges": "Saved successfully",
   "editor.app.transport.pause": "Pause",
   "editor.app.transport.play": "Play",
@@ -270,16 +270,16 @@ export default {
 
   "editor.home.duplicateNameSuffix": "{name} copy",
   "editor.home.editBody":
-    "This only changes what the local chart library records; the files on disk stay as they are.",
+    "This only changes what the local chart project records; the files on disk stay as they are.",
   "editor.home.editTitle": "Chart information",
-  "editor.home.error.libraryServiceDown":
-    "The local service is not running, so the chart library cannot be changed",
+  "editor.home.error.documentStoreDown":
+    "The local service is not running, so the chart project cannot be changed",
 
   "editor.home.error.nameRequired": "Enter a project name",
   "editor.home.field.groupLabel": "Group",
   "editor.home.field.nameLabel": "Name",
   "editor.home.removeBody":
-    "Delete this chart? This removes the chart and its autosave snapshots from the chart library, and it cannot be undone.",
+    "Delete this chart? This removes the chart and its autosave snapshots from the chart project, and it cannot be undone.",
   "editor.home.removeTitle": "Delete chart",
   "editor.home.ungrouped": "Ungrouped",
   "editor.skin.loadFailed": "Note skin failed to load: {message}. The last working skin is kept.",

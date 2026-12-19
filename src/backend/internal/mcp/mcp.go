@@ -1,6 +1,6 @@
 // Embedded Model Context Protocol (MCP 2025-03-26) Streamable HTTP handler,
 // extensible tool registry, runtime endpoint discovery file helpers, and stdio
-// bridge using the Go standard library only.
+// bridge using the Go standard project only.
 package mcp
 
 import (

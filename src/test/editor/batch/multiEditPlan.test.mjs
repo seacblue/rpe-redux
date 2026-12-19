@@ -16,7 +16,7 @@ import {
 import { previewMultiEdit } from "../../../core/edit/multiEdit/plan.ts";
 import { registerDeferredCatalogs } from "../../../i18n/deferred.ts";
 import { getLanguage, setLanguage, t } from "../../../i18n/index.ts";
-import { noteFields } from "../../../core/global/chart/noteFields.ts";
+import { extendFields } from "../../../core/global/chart/extendFields.ts";
 
 test("event multi-edit lists line then layer above the link group", () => {
   assert.deepEqual(
@@ -112,8 +112,9 @@ test("batch labels resolve after the editor catalog is registered", () => {
 });
 
 test("note hand is a native batch field with categorical To semantics", () => {
-  noteFields.register({
+  extendFields.register({
     id: "hand",
+    objectKind: "note",
     field: "hand",
     label: "Hand",
     kind: "select",
@@ -148,13 +149,14 @@ test("note hand is a native batch field with categorical To semantics", () => {
     });
     assert.equal(result.changes[0].after.hand, "left");
   } finally {
-    noteFields.unregister("hand");
+    extendFields.unregister("hand");
   }
 });
 
-test("numeric contributed note fields keep the standard batch operations", () => {
-  noteFields.register({
+test("numeric contributed extend fields keep the standard batch operations", () => {
+  extendFields.register({
     id: "test-number",
+    objectKind: "note",
     field: "testNumber",
     label: "Test number",
     kind: "number",
@@ -181,7 +183,7 @@ test("numeric contributed note fields keep the standard batch operations", () =>
     );
     assert.equal(result.changes[0].after.testNumber, 5);
   } finally {
-    noteFields.unregister("test-number");
+    extendFields.unregister("test-number");
   }
 });
 

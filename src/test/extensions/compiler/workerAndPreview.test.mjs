@@ -1,12 +1,11 @@
 /**
  * Verifies M2-12 high-density async Worker execution, preemptive cancellation
  * and timeout, Detached Chart Plan summaries and offscreen preview rendering,
- * recipe plan retention across transient commit failures, bilingual diagnostic
+ * bilingual diagnostic
  * mapping, and script run history metadata.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRecipeHandle } from "../../../core/api/recipe.ts";
 import { chartFingerprint } from "../../../core/edit/document/chartRevision.ts";
 import { connectPreviewApi } from "../../../core/edit/preview/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
@@ -28,11 +27,11 @@ import {
   renderPlanPreview,
   runProgramAsync,
   summarizeRuntimePlan,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { scriptRunEntries } from "../../../core/extensions/scriptRunHistory.ts";
 import { connectScriptUiHost } from "../../../core/extensions/scriptUi.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { createPreviewApiHost } from "../../../frontend/screens/editor/workspace/runtime/bindings/previewBindings.ts";
 import { getLanguage, setLanguage } from "../../../i18n/index.ts";
 
@@ -229,7 +228,7 @@ test("M2-12: AbortSignal cancellation and wall-clock timeout preempt heavy scrip
   assert.equal(chartFingerprint(session.chart), before);
 });
 
-test("SE-CRT-08: Detached Plan summary, offscreen preview rendering, and recipe plan retention across rejected apply", async () => {
+test("SE-CRT-08: Detached Plan summary and offscreen preview rendering", async () => {
   const chart = createChart();
   chart.judgeLineList[0].notes.push(createNote(1, [1, 0, 1], -100), createNote(1, [4, 0, 1], 100));
   normalizeChartObjectIds(chart);
@@ -322,49 +321,6 @@ test("SE-CRT-08: Detached Plan summary, offscreen preview rendering, and recipe 
     assert.equal(renderedCharts[0].lineCount, 2);
     assert.equal(renderedCharts[0].noteCount, 3);
     assert.equal(chartFingerprint(session.chart), beforeFingerprint);
-
-    // 2) Recipe API: previewFrame works on stored planId, rejected apply retains planId, retry commits cleanly.
-    const handle = createRecipeHandle("test.recipe.preview");
-    const noteId = session.chart.judgeLineList[0].notes[1].id;
-    const recipePlan = handle.plan({
-      label: "Nudge note",
-      params: { offset: 55 },
-      request: {
-        notes: {
-          update: [{ id: noteId, patch: { positionX: 155 } }],
-        },
-      },
-    });
-    assert.equal(recipePlan.ok, true);
-    assert.equal(recipePlan.value.status, "planned");
-    assert.ok(recipePlan.value.planId);
-    assert.equal(recipePlan.value.delta?.notes.updated, 1);
-    assert.ok((recipePlan.value.sampleBeats?.length ?? 0) >= 1);
-
-    const frameResult = await handle.previewFrame(recipePlan.value.planId, {
-      beat: recipePlan.value.sampleBeats[0],
-      width: 320,
-      height: 180,
-    });
-    assert.equal(frameResult.ok, true);
-    assert.equal(frameResult.value.width, 320);
-    assert.equal(session.chart.judgeLineList[0].notes[1].positionX, 100);
-
-    // Transient rejection (readOnly) MUST NOT consume/destroy planId.
-    session.readOnly = true;
-    const rejectedApply = handle.apply(recipePlan.value.planId);
-    assert.equal(rejectedApply.ok, false);
-    assert.equal(rejectedApply.error.code, "rejected");
-
-    // Clearing readOnly allows the exact same planId to commit cleanly, then consumes it.
-    session.readOnly = false;
-    const committedApply = handle.apply(recipePlan.value.planId);
-    assert.equal(committedApply.ok, true);
-    assert.equal(committedApply.value.status, "committed");
-    assert.equal(session.chart.judgeLineList[0].notes[1].positionX, 155);
-
-    const secondApply = handle.apply(recipePlan.value.planId);
-    assert.equal(secondApply.ok, false);
   } finally {
     disconnectSelection();
     disconnectPreview();

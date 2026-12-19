@@ -84,8 +84,8 @@ test("public reads compose with one atomic transaction without a business-specif
   try {
     const sourceLineId = session.chart.judgeLineList[0].id;
     const targetLineId = session.chart.judgeLineList[1].id;
-    const notes = chart.readAll("notes");
-    const events = chart.readAll("events");
+    const notes = chart.read("notes");
+    const events = chart.read("events");
     assert.equal(notes.ok, true);
     assert.equal(events.ok, true);
     if (!notes.ok || !events.ok) {
@@ -102,18 +102,20 @@ test("public reads compose with one atomic transaction without a business-specif
 
     const { id: noteId, ...note } = sourceNote.note;
     const { id: eventId, ...event } = sourceEvent.event;
-    const applied = transaction.apply({
-      label: "generic read/write composition",
-      notes: { insert: [{ lineId: targetLineId, note }] },
-      events: {
-        insert: [
-          {
-            lineId: targetLineId,
-            eventType: sourceEvent.eventType,
-            layer: sourceEvent.layer,
-            event,
-          },
-        ],
+    const applied = transaction.write.apply({
+      request: {
+        label: "generic read/write composition",
+        notes: { insert: [{ lineId: targetLineId, note }] },
+        events: {
+          insert: [
+            {
+              lineId: targetLineId,
+              eventType: sourceEvent.eventType,
+              layer: sourceEvent.layer,
+              event,
+            },
+          ],
+        },
       },
     });
     assert.equal(applied.ok, true);
@@ -272,7 +274,7 @@ test("readAll timing returns the whole tempo map", () => {
   ];
   const dispose = connectChartApi({ chart: () => source });
   try {
-    const result = chart.readAll("timing", { limit: 1 });
+    const result = chart.read("timing");
     assert.equal(result.ok, true);
     assert.deepEqual(
       result.value.map((entry) => entry.bpm),
@@ -423,10 +425,10 @@ test("readAll fails closed when the chart changes mid-read", () => {
   assert.notEqual(result.requestedFingerprint, result.currentFingerprint);
 });
 
-test("the public chart handle resolves readAll to one array", () => {
+test("the public chart handle resolves read to one array", () => {
   const dispose = connectChartApi({ chart: () => fixture() });
   try {
-    const result = chart.readAll("notes");
+    const result = chart.read("notes");
     assert.equal(result.ok, true);
     assert.equal(result.value.length, 8);
   } finally {
@@ -434,15 +436,31 @@ test("the public chart handle resolves readAll to one array", () => {
   }
 });
 
-test("the public chart handle reports a stale read as one failure", () => {
-  const first = fixture();
-  const second = fixture();
-  let reads = 0;
-  const dispose = connectChartApi({ chart: () => (reads++ === 0 ? first : second) });
+test("the public chart handle keeps common collection convenience reads", () => {
+  const dispose = connectChartApi({ chart: () => fixture() });
   try {
-    const result = chart.readAll("notes", { limit: 2 });
-    assert.equal(result.ok, false);
-    assert.equal(result.error.code, "stale_read");
+    const metadata = chart.metadata();
+    const lines = chart.lines();
+    const notes = chart.notes();
+    const events = chart.events();
+    assert.equal(metadata.ok, true);
+    assert.equal(lines.ok, true);
+    assert.equal(notes.ok, true);
+    assert.equal(events.ok, true);
+    assert.equal(lines.value.length, 4);
+    assert.equal(notes.value.length, 8);
+    assert.equal(events.value.length, 20);
+  } finally {
+    dispose();
+  }
+});
+
+test("the public chart handle returns one complete collection", () => {
+  const dispose = connectChartApi({ chart: () => fixture() });
+  try {
+    const result = chart.read("notes");
+    assert.equal(result.ok, true);
+    assert.equal(result.value.length, 8);
   } finally {
     dispose();
   }

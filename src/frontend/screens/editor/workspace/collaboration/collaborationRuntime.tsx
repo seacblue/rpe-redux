@@ -31,7 +31,7 @@ import {
 } from "../../../../../core/edit/state/visibility.ts";
 import { assetPath, resourceReferences } from "../../../../../core/global/document/resources.ts";
 import type { AssetMap } from "../../../../../core/global/document/types.ts";
-import { serverOrigin } from "../../../../../core/global/library/client.ts";
+import { serverOrigin } from "../../../../../core/global/documentStore/client.ts";
 import { getDrawerState, subscribeDrawer } from "../../../../chrome/drawer/drawerPanes.ts";
 import { getWorkspaceModeState } from "../container/workspaceModes.ts";
 import { preferences, PREFERENCE_SECTIONS } from "../../../../../core/state/preferences.ts";
@@ -97,8 +97,8 @@ import { BUILD_APP_VERSION } from "../../../../../core/platform/buildInfo.ts";
 import { MCP_HISTORY_ORIGIN } from "../../../../../core/mcp/constants.ts";
 import { changeLockKeys } from "../../../../../core/collaboration/changes.ts";
 import { bindCollaborationLockChecker } from "../../../../../core/collaboration/lockCheck.ts";
-import { bindLibraryAssetSync } from "../../../../../core/collaboration/libraryAssetSync.ts";
-import { editorProjectId } from "../../../../../core/edit/state/publishedValues.ts";
+import { bindDocumentAssetSync } from "../../../../../core/collaboration/documentAssetSync.ts";
+import { editorDocumentId } from "../../../../../core/edit/state/publishedValues.ts";
 import { randomToken, sha256Hex } from "../../../../../core/collaboration/digest.ts";
 import type {
   CollaborationProfile,
@@ -531,8 +531,8 @@ async function localAssetBytes(
   return (await assets.read?.(path)) ?? null;
 }
 
-/** Read one local-library blob by content hash, or null when it is absent. */
-async function localLibraryAssetByHash(hash: string): Promise<Uint8Array | null> {
+/** Read one local document-store blob by content hash, or null when it is absent. */
+async function localDocumentAssetByHash(hash: string): Promise<Uint8Array | null> {
   try {
     const response = await fetch(`${serverOrigin()}/api/assets/${encodeURIComponent(hash)}`, {
       cache: "no-store",
@@ -593,7 +593,7 @@ async function publishChartAssets(
       return true;
     }
     // Joining or committing the chart only fills gaps; replacing a room
-    // resource requires an explicit asset-library edit, so a stale local copy
+    // resource requires an explicit asset store edit, so a stale local copy
     // cannot win a race against a remote replacement.
     if (existing && !allowReplace) {
       return true;
@@ -664,9 +664,9 @@ async function requestChartAssets(
     if (bytes && (await sha256Hex(bytes)) === expected) {
       continue;
     }
-    const libraryBytes = await localLibraryAssetByHash(expected);
-    if (libraryBytes && (await sha256Hex(libraryBytes)) === expected) {
-      document.adoptAsset(name, libraryBytes);
+    const documentStoreBytes = await localDocumentAssetByHash(expected);
+    if (documentStoreBytes && (await sha256Hex(documentStoreBytes)) === expected) {
+      document.adoptAsset(name, documentStoreBytes);
       continue;
     }
     missing.push(name);
@@ -1215,7 +1215,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
 
   // Resume the last joined room from the welcome page. A guest has no local
   // document after a restart, so the welcome snapshot adopts the room chart and
-  // its assets instead of replacing a library file.
+  // its assets instead of replacing a Project document.
   useEffect(() => {
     const stored = storedGuestSession.current;
     const client = clientRef.current;
@@ -1373,7 +1373,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
   /**
    * Replaces the joined guest's document with the room chart.
    *
-   * The room chart gets a temporary title and no local file or library target.
+   * The room chart gets a temporary title and no local file or Project target.
    * It stays a room document until the guest leaves; saves are refused and any
    * recovery draft from the previous document remains owned by that document.
    */
@@ -1459,7 +1459,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     collaborationPendingAssets.set([]);
     sessionRuntime.current.setCollaborationAccess(false, false);
     // The adopted document is the guest's temporary room copy. Drop it so a
-    // later local save cannot turn it into a permanent library chart.
+    // later local save cannot turn it into a permanent Project document.
     if (adopted) {
       contextRef.current.documentRuntime?.discardDocument();
     }
@@ -1472,12 +1472,12 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Ends the room for a return to the library.
+   * Ends the room for a return to the Project list.
    *
    * A host owns the room's lifetime, so the room closes and every member is
    * disconnected. A guest or a connection that has not completed simply leaves.
    */
-  const exitRoomForLibrary = () => {
+  const exitRoomForProjectList = () => {
     const current = stateCell.get();
     if (roomExitClosesRoom(current)) {
       clientRef.current?.closeRoom();
@@ -1486,16 +1486,16 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     }
     finishRoomExit();
   };
-  const exitRoomForLibraryRef = useRef(exitRoomForLibrary);
+  const exitRoomForProjectListRef = useRef(exitRoomForProjectList);
   // The provider republishes the latest closure after every render; the seam
   // itself binds once so workspace navigation can reach it before React state.
   useEffect(() => {
-    exitRoomForLibraryRef.current = exitRoomForLibrary;
+    exitRoomForProjectListRef.current = exitRoomForProjectList;
   });
   useEffect(
     () =>
       bindCollaborationRoomExit({
-        exitForLibrary: () => exitRoomForLibraryRef.current(),
+        exitForProjectList: () => exitRoomForProjectListRef.current(),
       }),
     [],
   );
@@ -2005,11 +2005,11 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     };
   }, [sessionRuntime, stateCell, rememberUnsent]);
 
-  // Publish AI-initiated library asset additions to an active collaboration
+  // Publish AI-initiated Project asset additions to an active collaboration
   // room even before a chart transaction references the new resource.
   useEffect(() => {
-    return bindLibraryAssetSync({
-      activeProjectId: () => editorProjectId.get(),
+    return bindDocumentAssetSync({
+      activeProjectId: () => editorDocumentId.get(),
       uploadRoomAsset: async (name, bytes) => {
         const client = clientRef.current;
         if (!client) {
@@ -2118,7 +2118,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     });
   }, [sessionRuntime, state.assets, state.role, state.roomId, state.status]);
 
-  // A local asset-library edit is explicit: it may replace room bytes and is
+  // A local asset store edit is explicit: it may replace room bytes and is
   // pushed asynchronously so an in-progress chart edit is never blocked.
   useEffect(() => {
     const revision = collaborationAssetRevision.get();

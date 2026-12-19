@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiServiceOrigin, serverOrigin } from "../../core/global/library/client.ts";
+import { aiServiceOrigin, serverOrigin } from "../../core/global/documentStore/client.ts";
 import {
   DEFAULT_RUNTIME_PORTS,
   getConfiguredRuntimePorts,

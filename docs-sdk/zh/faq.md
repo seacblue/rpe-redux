@@ -2,13 +2,13 @@
 
 ## 怎么添加或修改音符？
 
-先用 `context.api.chart` 读谱面，再提交一个 `context.api.transaction` 请求。当前契约没有 `chart.placeNote`，也不允许直接修改读取到的对象。[谱面操作](place-note.md)里有完整插件、选中音符更新和结果处理。
+先用 `redux.chart` 读谱面，再提交一个 `redux.transaction` 请求。当前契约没有 `chart.placeNote`，也不允许直接修改读取到的对象。[谱面操作](place-note.md)里有完整插件、选中音符更新和结果处理。
 
 ## 为什么 `document` / `window` 是未定义？
 
-扩展运行在不透明源的 iframe 里，没有宿主 DOM。用声明式树注册界面，用 `context.api` 读写数据，用 `context.ui` 显示通知和对话框。任何 `document.querySelector`、`innerHTML` 或事件监听器都不属于扩展契约。
+扩展运行在不透明源的 iframe 里，没有宿主 DOM。用声明式树注册界面，用 `redux` 读写数据，用 `redux.ui` 显示通知和对话框。任何 `document.querySelector`、`innerHTML` 或事件监听器都不属于扩展契约。
 
-## 为什么 `context.api` 的调用都要 `await`？
+## 为什么 `redux` 的调用都要 `await`？
 
 桥接是异步的。即使宿主方法本身是同步的，沙箱 facade 也返回 Promise，结果被克隆成普通数据。忘记 `await` 会拿到 Promise，而不是状态对象。
 
@@ -30,11 +30,11 @@
 侧栏图标是最稳妥的入口：注册 `panelId`，用户点击图标时宿主打开面板。后台动作可以运行同一个侧栏激活：
 
 ```js
-await context.api.sidebar.open("open-main");
-await context.api.sidebar.close("open-main");
+await redux.sidebar.open("open-main");
+await redux.sidebar.close("open-main");
 ```
 
-使用当前已发布的 `context.api.sidebar.open(id)` / `context.api.sidebar.close(id)`。`api.ui.panel.open/close` 和 `api.ui.sidebar.open/close` 不是当前契约的一部分；不要根据旧草稿猜测方法，直接以左侧 **API** 树和当前版本的自动方法表为准。
+使用当前已发布的 `redux.sidebar.open(id)` / `redux.sidebar.close(id)`。`api.ui.panel.open/close` 和 `api.ui.sidebar.open/close` 不是当前契约的一部分；不要根据旧草稿猜测方法，直接以左侧 **API** 树和当前版本的自动方法表为准。
 
 ## 为什么会得到 `methodNotRegistered`？
 
@@ -46,9 +46,9 @@ await context.api.sidebar.close("open-main");
 
 ## 应该把配置存在哪里？
 
-用户可配置项用 `api.settings.registerSetting` 声明设置行，再用 `api.values.byId` 读写；包私有草稿和版本标记用 `context.storage`；大文件、图片和音频走 library/package 资产。`values.define` 的 `persist` 或 `storageKey` 会被忽略，配置模型使用设置行和 storage。
+用户可配置项用 `api.settings.registerSetting` 声明设置行，再用 `api.values.getHandle` 读写；包私有草稿和版本标记用 `redux.storage`；大文件、图片和音频走 Project/package 资产。`values.define` 的 `persist` 或 `storageKey` 会被忽略，配置模型使用设置行和 storage。
 
-## 为什么 `context.storage.set` 报值太大？
+## 为什么 `redux.storage.set` 报值太大？
 
 值必须是字符串，UTF-8 字节数不超过 256 KB；key 最长 128 字符。把结构裁剪成摘要，或把二进制放到资产通道。`JSON.stringify` 后的字节数才是上限判断依据。
 
@@ -62,7 +62,7 @@ await context.api.sidebar.close("open-main");
 
 ## 可以 `import` npm 包或使用 React 吗？
 
-入口是沙箱里的单文件模块，没有 npm 解析、网络或宿主 React。把代码打包成自包含的单文件，使用声明式树和 `context.api`；宿主组件和 DOM 库留在宿主侧。
+入口是沙箱里的单文件模块，没有 npm 解析、网络或宿主 React。把代码打包成自包含的单文件，使用声明式树和 `redux`；宿主组件和 DOM 库留在宿主侧。
 
 ## 如何本地调试？
 

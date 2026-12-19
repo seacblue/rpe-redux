@@ -18,9 +18,9 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { expressionRegistry } from "../../../../../core/extensions/expressionRegistry.ts";
-import { formulaMathArity } from "../../../../../core/extensions/formulaMath.ts";
-import type { StepScopeBinding } from "../../../../../core/extensions/steps.ts";
+import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
+import { formulaMathArity } from "../../../../../core/scripts/formulaMath.ts";
+import type { StepScopeBinding } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";

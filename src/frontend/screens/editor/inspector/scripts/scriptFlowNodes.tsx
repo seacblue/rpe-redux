@@ -7,11 +7,11 @@
  */
 
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
-import type { StatementRecord } from "../../../../../core/extensions/compiler/ir.ts";
+import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
+import type { StatementRecord } from "../../../../../core/scripts/compiler/ir.ts";
 
 import { displayHexColor } from "../../../../../core/utils/colors.ts";
-import { inferStepValueType, stepValueTypeMatches } from "../../../../../core/extensions/steps.ts";
+import { inferStepValueType, stepValueTypeMatches } from "../../../../../core/scripts/steps.ts";
 
 import type {
   AssignStep,
@@ -19,7 +19,7 @@ import type {
   StepAssignmentValue,
   StepCondition,
   StepScopeInfo,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 
 import { useTranslation } from "../../../../../i18n/react.ts";

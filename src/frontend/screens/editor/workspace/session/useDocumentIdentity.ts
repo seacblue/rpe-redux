@@ -7,7 +7,7 @@
  * in-flight save.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { editorProjectId } from "../../../../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../../../../core/edit/state/publishedValues.ts";
 import {
   getEditorVisibility,
   subscribeToEditorVisibility,
@@ -67,9 +67,9 @@ export function useDocumentIdentity(): DocumentIdentity {
     getEditorVisibility,
   );
   const projectId = useSyncExternalStore(
-    editorProjectId.subscribe,
-    editorProjectId.get,
-    editorProjectId.get,
+    editorDocumentId.subscribe,
+    editorDocumentId.get,
+    editorDocumentId.get,
   );
   const [sessionRevision, setSessionRevision] = useState(0);
   const path = useDocumentPath(runtime);
@@ -95,7 +95,7 @@ export function useDocumentIdentity(): DocumentIdentity {
         documentReadOnly: session.readOnly,
         collaborationActive: session.collaborationActive,
         collaborationReadOnly: session.collaborationReadOnly,
-        libraryProject: Boolean(projectId),
+        projectDocument: Boolean(projectId),
       }),
     [
       path,

@@ -100,8 +100,8 @@ export default {
     "data folder data directory logs cache database open folder",
   "settings.keywords.autosave-enabled": "autosave auto save auto-save auto backup auto save",
   "settings.keywords.autosave-seconds": "autosave interval autosave frequency autosave time",
-  "settings.keywords.library-backup-auto":
-    "library backup auto snapshot database backup automatic snapshots",
+  "settings.keywords.project-backup-auto":
+    "project backup auto snapshot database backup automatic snapshots",
   "settings.keywords.chart-issues-enabled":
     "chart check issues validation lint diagnostics errors chart issues",
   "settings.keywords.chart-issues-density-caution":
@@ -119,8 +119,6 @@ export default {
   "settings.keywords.editing-line-anchor-enabled": "anchor line anchor pivot",
   "settings.keywords.editing-line-bpmfactor-enabled":
     "hold hit effect rate bpm factor line effect rate",
-  "settings.keywords.workspace-shader-export-mode":
-    "shader export compatibility layered standalone export mode",
   // Search synonyms: these only feed shortcut search and never render.
   "shortcuts.keywords.timelineZoomIn":
     "zoom in timeline scale timeline stretch timeline magnify enlarge timeline zoom timeline zoom in",
@@ -210,7 +208,7 @@ export default {
   "shortcuts.keywords.toggleHooked": "hook hooked toggle hook lock event ends",
   "shortcuts.keywords.toggleMultiLine": "multi-line multiline multi line edit",
   "shortcuts.keywords.switchMultiLineMode": "multi-line mode switch notes events",
-  "shortcuts.keywords.titleScreen": "home library title screen main menu start page return",
+  "shortcuts.keywords.titleScreen": "home project title screen main menu start page return",
   "shortcuts.keywords.openSettings": "settings preferences options configuration open settings",
   "shortcuts.keywords.newChart": "new new chart create chart",
   "shortcuts.keywords.openChart": "open open chart import chart load",

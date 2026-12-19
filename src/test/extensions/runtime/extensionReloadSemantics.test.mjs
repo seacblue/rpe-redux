@@ -299,7 +299,7 @@ test("uninstall purges a value registered by the active generation", async () =>
     hostVersion: "1.0.0",
     sandboxFactory: (input) => ({
       start: async () => {
-        const counter = input.context.api.values.define({
+        const counter = input.context.values.define({
           id: "counter",
           initial: 0,
           persist: true,

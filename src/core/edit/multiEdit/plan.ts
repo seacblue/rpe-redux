@@ -23,7 +23,7 @@ import {
   NOTE_DIRECTION_VALUES,
   noteDirectionValue,
 } from "../../global/chart/noteDirection.ts";
-import { noteFields } from "../../global/chart/noteFields.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
 import { freshRandomSeed } from "../../utils/random.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
@@ -79,7 +79,7 @@ export function scopeFor(
     duration: end - start,
   };
   if (kind === "notes") {
-    // The engine's scope is numbers-only; the note fields are stored untyped on
+    // The engine's scope is numbers-only; the extend fields are stored untyped on
     // the chart, so each read is asserted rather than coerced.
     const tint = Array.isArray(item.tint)
       ? item.tint
@@ -176,7 +176,7 @@ function writeEventColorChannel(item: BatchItem, field: string, value: number): 
 }
 
 /**
- * The expression-scope variable each renamed note field still reads.
+ * The expression-scope variable each renamed extend field still reads.
  *
  * A batch expression written against the panel's older keys (`x`, `t1`, `t2`)
  * keeps resolving to the value the field now edits.
@@ -502,7 +502,7 @@ export function assemble(
     }
   }
   // `numOfNotes` counts playable notes, not Holds, everywhere else this chart is
-  // written; a batch edit has to agree or the saved chart and the library's
+  // written; a batch edit has to agree or the saved chart and the documentStore's
   // note count both drift.
   if (notesByLine.size) {
     chart = {
@@ -607,8 +607,8 @@ export function previewMultiEdit(
   const modifier =
     strategy?.apply || layerTarget !== null
       ? null
-      : field === "hitSound" || (kind === "notes" && noteFields.findByField(field) !== null)
-        ? noteFields.findByField(field)?.kind === "select" || field === "hitSound"
+      : field === "hitSound" || (kind === "notes" && extendFields.findByField(field) !== null)
+        ? extendFields.findByField(field)?.kind === "select" || field === "hitSound"
           ? null
           : distribution(options, () => random())
         : batchFieldUsesBeat(kind, field)
@@ -656,7 +656,7 @@ export function previewMultiEdit(
   let skipped = 0;
   // Both depend only on the requested field, so they are resolved once for the
   // whole selection instead of once per selected object.
-  const noteField = kind === "notes" ? noteFields.findByField(field) : null;
+  const noteField = kind === "notes" ? extendFields.findByField(field) : null;
   const fieldOperation = strategy?.operations?.length === 1 ? strategy.operations[0] : operation;
   for (const [key, entries] of groups) {
     random = randomSource(deriveRandomSeed(seed, key));

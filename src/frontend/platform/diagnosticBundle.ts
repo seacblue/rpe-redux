@@ -7,7 +7,6 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { chart } from "../../core/api/chart.ts";
-import { playback } from "../../core/api/playback.ts";
 import { preview } from "../../core/api/preview.ts";
 import { captureDiagnosticsSnapshot } from "../../core/diagnostics/snapshot.ts";
 import { interactionDiagnosticsSnapshot } from "../../core/diagnostics/interactionLog.ts";
@@ -15,7 +14,6 @@ import { redactDiagnosticText, redactDiagnosticValue } from "../../core/diagnost
 import { renderDiagnosticsSnapshot } from "../../core/diagnostics/renderMetrics.ts";
 import { getDocumentApi, type DocumentState } from "../../core/edit/document/api.ts";
 import type { PreviewSnapshot } from "../../core/edit/preview/api.ts";
-import { collectChartDiagnostics } from "../../core/global/chart/diagnostics.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import { developerMode } from "../../core/platform/desktop/developer.ts";
@@ -35,20 +33,6 @@ function fileStamp(): string {
     `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`,
     `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`,
   ].join("-");
-}
-
-/** Count the event arrays in one event layer. */
-function countLayerEvents(layer: unknown): number {
-  if (!layer || typeof layer !== "object") {
-    return 0;
-  }
-  let count = 0;
-  for (const value of Object.values(layer as Record<string, unknown>)) {
-    if (Array.isArray(value)) {
-      count += value.length;
-    }
-  }
-  return count;
 }
 
 /** A path-free document summary for the bundle. */
@@ -141,12 +125,13 @@ function safeChartMetadata(meta: Record<string, unknown>): unknown {
 }
 
 /** Summarize chart validation findings without including authored values. */
-function chartIssueSummary(value: unknown): unknown {
+function chartIssueSummary(value: readonly { kind: string; severity: string }[]): unknown {
   const byCategory: Record<string, number> = {};
   const byMessage: Record<string, number> = {};
-  for (const issue of collectChartDiagnostics(value)) {
-    byCategory[issue.category] = (byCategory[issue.category] ?? 0) + 1;
-    byMessage[issue.messageKey] = (byMessage[issue.messageKey] ?? 0) + 1;
+  for (const issue of value) {
+    byCategory[issue.kind] = (byCategory[issue.kind] ?? 0) + 1;
+    const messageKey = `${issue.kind}:${issue.severity}`;
+    byMessage[messageKey] = (byMessage[messageKey] ?? 0) + 1;
   }
   return {
     total: Object.values(byCategory).reduce((total, count) => total + count, 0),
@@ -159,42 +144,61 @@ function chartIssueSummary(value: unknown): unknown {
 function chartSummary(): unknown {
   const documentState = getDocumentApi()?.state() ?? null;
   const apiState = chart.state();
-  const snapshot = chart.snapshot();
-  if (!snapshot.ok) {
+  const metadata = chart.read("metadata");
+  const lines = chart.read("lines", { projection: "summary" });
+  const notes = chart.read("notes");
+  const events = chart.read("events");
+  const timing = chart.read("timing");
+  if (!metadata.ok) {
     return {
       open: false,
       document: documentSummary(documentState),
-      error: redactDiagnosticValue(snapshot.error),
+      error: redactDiagnosticValue(metadata.error),
     };
   }
-  const value = snapshot.value;
-  if (!value) {
-    return { open: false, document: documentSummary(documentState) };
+  if (!lines.ok) {
+    return {
+      open: false,
+      document: documentSummary(documentState),
+      error: redactDiagnosticValue(lines.error),
+    };
   }
-  const lines = value.judgeLineList ?? [];
-  let noteCount = 0;
-  let eventCount = 0;
-  for (const line of lines) {
-    noteCount += line.notes?.length ?? 0;
-    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
-      eventCount += countLayerEvents(layer);
-    }
+  if (!notes.ok) {
+    return {
+      open: false,
+      document: documentSummary(documentState),
+      error: redactDiagnosticValue(notes.error),
+    };
   }
-  const meta = value.META ?? {};
+  if (!events.ok) {
+    return {
+      open: false,
+      document: documentSummary(documentState),
+      error: redactDiagnosticValue(events.error),
+    };
+  }
+  if (!timing.ok) {
+    return {
+      open: false,
+      document: documentSummary(documentState),
+      error: redactDiagnosticValue(timing.error),
+    };
+  }
+  const inspection = chart.inspect();
   return {
     open: true,
     document: documentSummary(documentState),
     fingerprint: apiState.ok ? apiState.value.chartFingerprint : null,
     generation: apiState.ok ? apiState.value.generation : null,
-    metadata: safeChartMetadata(meta as Record<string, unknown>),
+    metadata: safeChartMetadata((metadata.value[0] ?? {}) as Record<string, unknown>),
     counts: {
-      lines: lines.length,
-      notes: noteCount,
-      events: eventCount,
-      bpmEntries: value.BPMList?.length ?? 0,
-      blockAreas: value.blockAreaList?.length ?? 0,
+      lines: lines.value.length,
+      notes: notes.value.length,
+      events: events.value.length,
+      bpmEntries: timing.value.length,
+      blockAreas: null,
     },
-    issues: chartIssueSummary(value),
+    issues: inspection.ok ? chartIssueSummary(inspection.value.issues) : null,
   };
 }
 
@@ -221,42 +225,6 @@ function previewSnapshotSummary(snapshot: PreviewSnapshot): unknown {
   };
 }
 
-/** Keep a renderer canvas label only when it is a stable non-user identifier. */
-function safeCanvasLabel(value: unknown): string {
-  return typeof value === "string" && /^[a-z0-9._-]{1,64}$/i.test(value) ? value : "[redacted]";
-}
-
-/** Summarize recent playback frames and texture readiness without image data. */
-function playbackFrameSummary(): unknown {
-  const frames = playback.frames();
-  if (!frames.ok) {
-    return { available: false, errorCode: frames.error.code };
-  }
-  const textures = playback.textures();
-  const textureSummary = textures.ok
-    ? {
-        total: textures.value.length,
-        decoded: textures.value.filter((texture) => texture.decoded).length,
-        pending: textures.value.filter((texture) => texture.pending).length,
-        failed: textures.value.filter((texture) => texture.failed).length,
-        bytes: textures.value.reduce((total, texture) => total + texture.bytes, 0),
-      }
-    : { total: 0, decoded: 0, pending: 0, failed: 0, bytes: 0 };
-  return {
-    available: true,
-    recent: frames.value.slice(-8).map((frame) => ({
-      canvas: safeCanvasLabel(frame.canvas),
-      seconds: frame.seconds,
-      width: frame.width,
-      height: frame.height,
-      scale: frame.scale,
-      lines: frame.lines.length,
-      notes: frame.notes.length,
-    })),
-    textures: textureSummary,
-  };
-}
-
 /** Summarize the visible preview frame without exporting chart pixels. */
 function frameSummary(): unknown {
   const snapshot = preview.snapshot();
@@ -264,16 +232,14 @@ function frameSummary(): unknown {
     return {
       available: false,
       errorCode: snapshot.error.code,
-      playback: playbackFrameSummary(),
     };
   }
   if (!snapshot.value) {
-    return { available: false, reason: "no_visible_preview", playback: playbackFrameSummary() };
+    return { available: false, reason: "no_visible_preview" };
   }
   return {
     available: true,
     preview: previewSnapshotSummary(snapshot.value),
-    playback: playbackFrameSummary(),
   };
 }
 

@@ -6,7 +6,7 @@
  * and the add actions pinned below the list.
  */
 import { useMemo, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
-import { resolveExtensionText } from "../../../../../core/extensions/i18n.ts";
+import { resolveExtensionText } from "../../../../../core/scripts/i18n.ts";
 import {
   scriptRegistry,
   type ExtensionScriptSnapshot,

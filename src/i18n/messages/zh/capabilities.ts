@@ -17,15 +17,9 @@ export default {
   "settings.extensions.capability.chart.write.label": "编辑谱面数据",
   "settings.extensions.capability.chart.write.description":
     "通过校验过的事务修改谱面元数据、判定线、音符和事件。",
-  "settings.extensions.capability.chart.persistence.label": "改写谱面输出",
-  "settings.extensions.capability.chart.persistence.description":
-    "注册会影响保存与导出谱面副本的字段投影。",
-  "settings.extensions.capability.chart.note-fields.label": "添加原生音符字段",
-  "settings.extensions.capability.chart.note-fields.description":
-    "注册会显示在原生检查器和批量编辑器中的音符属性。",
-  "settings.extensions.capability.workspace.shader.label": "添加 Workspace Shader",
-  "settings.extensions.capability.workspace.shader.description":
-    "在编辑器预览和导出元数据中注册全屏 GLSL pass。",
+  "settings.extensions.capability.chart.extend-fields.label": "添加可扩展字段",
+  "settings.extensions.capability.chart.extend-fields.description":
+    "注册会显示在原生编辑器界面中的谱面对象属性。",
   "settings.extensions.capability.selection.read.label": "读取选择",
   "settings.extensions.capability.selection.read.description": "读取当前选中的音符和事件。",
   "settings.extensions.capability.selection.write.label": "修改选择",
@@ -36,10 +30,10 @@ export default {
     "读取当前文档的名称、路径、快照和指纹。",
   "settings.extensions.capability.document.write.label": "管理文档",
   "settings.extensions.capability.document.write.description": "创建、打开、保存和关闭文档。",
-  "settings.extensions.capability.library.read.label": "读取谱面库",
-  "settings.extensions.capability.library.read.description": "读取谱面库项目、资源和修订。",
-  "settings.extensions.capability.library.write.label": "修改谱面库",
-  "settings.extensions.capability.library.write.description":
+  "settings.extensions.capability.project.read.label": "读取谱面库",
+  "settings.extensions.capability.project.read.description": "读取谱面库项目、资源和修订。",
+  "settings.extensions.capability.project.write.label": "修改谱面库",
+  "settings.extensions.capability.project.write.description":
     "创建、更新、复制和删除谱面库项目及修订。",
   "settings.extensions.capability.assets.write.label": "修改库资源",
   "settings.extensions.capability.assets.write.description":

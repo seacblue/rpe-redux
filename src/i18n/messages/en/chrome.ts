@@ -182,7 +182,7 @@ export default {
   "chrome.pane.lines": "Judge line",
   "chrome.pane.metadata": "Chart information",
   "chrome.pane.bpm": "Timing",
-  "chrome.pane.assets": "Asset library",
+  "chrome.pane.assets": "Asset project",
   "chrome.pane.audio": "Waveform / spectrum",
   "chrome.pane.curve": "Fill curve notes",
   "chrome.pane.trajectory": "Curve trajectory generation",
@@ -275,10 +275,10 @@ export default {
   "chrome.menu.file.open": "Import chart",
   "chrome.menu.file.restoreBackup": "Restore from backup…",
   "chrome.menu.file.restoreBackupHint": "Replace the open chart with an automatic backup of it",
-  "chrome.menu.file.closeDocument": "Return to chart library",
+  "chrome.menu.file.closeDocument": "Return to chart project",
   "chrome.menu.file.closeDocumentHint":
-    "Check for unsaved changes before returning to the chart library",
-  "chrome.menu.file.titleScreen": "Show chart library",
+    "Check for unsaved changes before returning to the chart project",
+  "chrome.menu.file.titleScreen": "Show chart project",
   "chrome.menu.edit.undoHint": "Undo the last chart change",
   "chrome.menu.edit.redoHint": "Redo the change that was just undone",
 

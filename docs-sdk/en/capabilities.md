@@ -15,9 +15,9 @@ Request the smallest set of capabilities that covers the package. The bridge che
 ## Minimal example
 
 ```js
-const available = await context.api.availability();
-if (available.status !== "available") {
-  context.ui.notice("The editor is not ready", { level: "warning" });
+const result = await redux.chart.read("lines");
+if (!result.ok) {
+  redux.ui.notice(result.error.message, { level: "warning" });
 }
 ```
 
@@ -25,7 +25,7 @@ if (available.status !== "available") {
 
 Separate read and write features in the package. Explain sensitive permissions in the manifest and degrade to a read-only view when consent is withheld.
 
-Package media requires `assets.read`; `assets.write` is separate and only applies to library assets. Interactive overlays require `ui.overlay`, and modal surfaces require `ui.dialog`.
+Package media requires `assets.read`; `assets.write` is separate and only applies to Project assets. Interactive overlays require `ui.overlay`, and modal surfaces require `ui.dialog`.
 
 ## Permissions and limits
 

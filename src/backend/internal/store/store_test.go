@@ -1,4 +1,4 @@
-// Store-level regression tests for the library's revision token, content
+// Store-level regression tests for the project's revision token, content
 // addressed assets, and garbage collection.
 package store
 
@@ -201,7 +201,7 @@ func TestCommitFallsBackToTheOnlyMediaAssets(t *testing.T) {
 	project := createTestProject(t, store)
 	ctx := context.Background()
 	cover := stage(t, store, project.ID, "cover.png", "image bytes")
-	thumbnail := stage(t, store, project.ID, libraryThumbnailAsset, "thumbnail bytes")
+	thumbnail := stage(t, store, project.ID, documentThumbnailAsset, "thumbnail bytes")
 	track := stage(t, store, project.ID, "track.ogg", "music bytes")
 	manifest := []AssetMapping{
 		{Name: cover.Name, Hash: cover.Hash},
@@ -219,8 +219,8 @@ func TestCommitFallsBackToTheOnlyMediaAssets(t *testing.T) {
 	if committed.Background != "cover.png" {
 		t.Fatalf("background = %q, want cover.png", committed.Background)
 	}
-	if committed.Thumbnail != libraryThumbnailAsset {
-		t.Fatalf("thumbnail = %q, want %q", committed.Thumbnail, libraryThumbnailAsset)
+	if committed.Thumbnail != documentThumbnailAsset {
+		t.Fatalf("thumbnail = %q, want %q", committed.Thumbnail, documentThumbnailAsset)
 	}
 	if committed.Song != "track.ogg" {
 		t.Fatalf("song = %q, want track.ogg", committed.Song)
@@ -351,9 +351,9 @@ func TestDuplicateAndDeleteKeepTheBlobStoreConsistent(t *testing.T) {
 	}
 }
 
-// legacyLibrary writes the pre-v2 library layout without an application id or
+// legacyProject writes the pre-v2 project layout without an application id or
 // schema version. It leaves the revision chart hash column absent.
-func legacyLibrary(t *testing.T, path string) {
+func legacyProject(t *testing.T, path string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -365,7 +365,6 @@ CREATE TABLE projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     grp TEXT NOT NULL DEFAULT '',
-    archived INTEGER NOT NULL DEFAULT 0,
     charter TEXT NOT NULL DEFAULT '',
     composer TEXT NOT NULL DEFAULT '',
     level TEXT NOT NULL DEFAULT '',
@@ -426,7 +425,7 @@ PRAGMA user_version = 1;
 
 func TestOpenMigratesLegacySchemaAndStampsIdentity(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
-	legacyLibrary(t, path)
+	legacyProject(t, path)
 	store, err := Open(path)
 	if err != nil {
 		t.Fatalf("open migrated store: %v", err)
@@ -467,7 +466,7 @@ func TestOpenMigratesLegacySchemaAndStampsIdentity(t *testing.T) {
 	}
 	var databaseID string
 	if err := store.db.QueryRowContext(ctx,
-		`SELECT value FROM library_meta WHERE key = 'database_id'`).Scan(&databaseID); err != nil {
+		`SELECT value FROM project_meta WHERE key = 'database_id'`).Scan(&databaseID); err != nil {
 		t.Fatalf("read database id: %v", err)
 	}
 	if databaseID == "" {
@@ -500,8 +499,8 @@ func TestOpenRejectsForeignApplicationAndNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if _, err := Open(foreign); !errors.Is(err, ErrLibraryNotRecognized) {
-		t.Fatalf("foreign database error = %v, want ErrLibraryNotRecognized", err)
+	if _, err := Open(foreign); !errors.Is(err, ErrProjectDatabaseNotRecognized) {
+		t.Fatalf("foreign database error = %v, want ErrProjectDatabaseNotRecognized", err)
 	}
 
 	newer := filepath.Join(t.TempDir(), "newer.db")
@@ -516,8 +515,8 @@ func TestOpenRejectsForeignApplicationAndNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if _, err := Open(newer); !errors.Is(err, ErrLibrarySchemaTooNew) {
-		t.Fatalf("newer database error = %v, want ErrLibrarySchemaTooNew", err)
+	if _, err := Open(newer); !errors.Is(err, ErrProjectSchemaTooNew) {
+		t.Fatalf("newer database error = %v, want ErrProjectSchemaTooNew", err)
 	}
 }
 
@@ -537,8 +536,8 @@ func TestOpenRejectsNewerDatedSchemaAndMigratesLegacyIncrement(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path); !errors.Is(err, ErrLibrarySchemaTooNew) {
-		t.Fatalf("future dated database error = %v, want ErrLibrarySchemaTooNew", err)
+	if _, err := Open(path); !errors.Is(err, ErrProjectSchemaTooNew) {
+		t.Fatalf("future dated database error = %v, want ErrProjectSchemaTooNew", err)
 	}
 
 	legacy := filepath.Join(t.TempDir(), "legacy-v9.db")
@@ -703,37 +702,37 @@ func TestCommitAccumulatesEditSeconds(t *testing.T) {
 	}
 }
 
-// A v8 library must lose the retired workbench_scripts table when it opens.
+// A v8 project must lose the retired workbench_scripts table when it opens.
 func TestOpenDropsRetiredWorkbenchScriptsTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-workbench.db")
 	first, err := Open(path)
 	if err != nil {
-		t.Fatalf("create library: %v", err)
+		t.Fatalf("create project: %v", err)
 	}
 	if err := first.Close(); err != nil {
-		t.Fatalf("close library: %v", err)
+		t.Fatalf("close project: %v", err)
 	}
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
-		t.Fatalf("open raw library: %v", err)
+		t.Fatalf("open raw project: %v", err)
 	}
 	if _, err := raw.Exec(`CREATE TABLE workbench_scripts (id TEXT PRIMARY KEY); PRAGMA user_version = 8;`); err != nil {
 		_ = raw.Close()
 		t.Fatalf("create legacy table: %v", err)
 	}
 	if err := raw.Close(); err != nil {
-		t.Fatalf("close raw library: %v", err)
+		t.Fatalf("close raw project: %v", err)
 	}
 	store, err := Open(path)
 	if err != nil {
-		t.Fatalf("migrate library: %v", err)
+		t.Fatalf("migrate project: %v", err)
 	}
 	defer store.Close()
 	var count int
 	if err := store.db.QueryRow(
 		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'workbench_scripts'`,
 	).Scan(&count); err != nil {
-		t.Fatalf("inspect migrated library: %v", err)
+		t.Fatalf("inspect migrated project: %v", err)
 	}
 	if count != 0 {
 		t.Fatalf("retired workbench_scripts table still exists")

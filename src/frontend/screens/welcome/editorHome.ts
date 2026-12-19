@@ -2,43 +2,43 @@
  * Home-screen runtime for opening projects and importing files.
  *
  * A file import writes the chart and its resources to SQLite without opening
- * the resulting library document. Explicit open actions own document loading;
+ * the resulting project document. Explicit open actions own document loading;
  * a project with no assets can still find its source file and repair resources.
  */
-import { localService } from "../../../core/global/library/service.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { bindCurrentDocumentAssets } from "../../platform/documentStoreHandle.ts";
 import { t } from "../../../i18n/index.ts";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
 import { beginLoading, loadingProgress } from "../../../core/global/document/loading.ts";
 import { TauriDocumentStore } from "../../../core/platform/desktop/documentStore.ts";
-import type { LibraryProjectSummary } from "../../../core/global/library/client.ts";
+import type { DocumentSummary } from "../../../core/global/documentStore/client.ts";
 import type { DropClassification } from "../../../core/global/document/dropIntake.ts";
 import type { LoadTask } from "../../../core/global/document/loading.ts";
-import { ProjectHome } from "./projectLibrary.ts";
+import { ProjectHome } from "./projectDocuments.ts";
 import {
   confirmExportWarnings,
   showExportDialog,
 } from "../editor/workspace/document/export/exportPrompt.ts";
 import { openSettings, requestLocalPackageReview } from "../settings/settingsWindowController.ts";
 import type { AssetMap, EditorCandidate } from "../../../core/global/document/types.ts";
-import type { LibraryProjectRef } from "../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../core/global/documentStore/types.ts";
 import type { Chart } from "../../../core/global/chart/chart.ts";
 import {
-  libraryCandidate,
-  libraryDocumentCandidate,
-} from "../editor/workspace/document/open/libraryCandidate.ts";
+  projectCandidate,
+  documentCandidate,
+} from "../editor/workspace/document/open/projectCandidate.ts";
 import {
   catalogIdFor,
   catalogPathFor,
   rememberCatalogPath,
-} from "../../../core/global/library/libraryCatalog.ts";
+} from "../../../core/global/documentStore/documentCatalog.ts";
 import {
   materializeAssets,
-  openLibraryChartDocument,
-  openLibraryProject,
-} from "../../../core/global/library/document.ts";
-import { importChartToLibrary } from "../../../core/global/library/import.ts";
-import { shouldRepairLibraryAssetsFromNativeRpe } from "./libraryAssetRepair.ts";
+  openDocumentChartDocument,
+  openDocumentRecord,
+} from "../../../core/global/documentStore/document.ts";
+import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
+import { shouldRepairDocumentAssetsFromNativeRpe } from "./documentAssetRepair.ts";
 import { startLongTask, finishLongTask } from "../../../core/state/longTasks.ts";
 import {
   chartExportWarnings,
@@ -61,9 +61,9 @@ import {
 import { importLoadProgress, importWriteProgress, throwIfAborted } from "./importProgress.ts";
 import { importBrowserChartFiles } from "./browserImport.ts";
 
-/** Error raised when the local library service is unavailable. */
-function libraryMissing(): Error {
-  return new Error(t("editor.app.error.libraryServiceDown"));
+/** Error raised when the local project service is unavailable. */
+function documentStoreMissing(): Error {
+  return new Error(t("editor.app.error.documentStoreDown"));
 }
 
 /** Builds the PEZ export file name, replacing path-hostile characters. */
@@ -132,31 +132,31 @@ export function createEditorHomeRuntime(deps: {
   guardReplace(action: () => unknown): Promise<boolean>;
   loadCandidate(candidate: EditorCandidate, assets: AssetMap, task?: LoadTask): Promise<void>;
   reportError(error: unknown): void;
-  getLibraryProject(): LibraryProjectRef | null;
-  setLibraryProject(project: LibraryProjectRef | null): void;
+  getDocumentRecord(): DocumentRef | null;
+  setDocumentRecord(project: DocumentRef | null): void;
 }): ProjectHome {
   let latestOpenRequest = 0;
 
-  /** Opens a library project and keeps feedback visible across the initial read. */
-  const openLibraryProjectById = async (id: string): Promise<void> => {
+  /** Opens a project project and keeps feedback visible across the initial read. */
+  const openDocumentRecordById = async (id: string): Promise<void> => {
     const requestId = ++latestOpenRequest;
     const task = beginLoading(id);
     try {
       const found = await localService();
       if (!found) {
-        throw libraryMissing();
+        throw documentStoreMissing();
       }
       // The HTTP service streams chart lines; a host that keeps the whole
-      // chart in its own database (the browser library) returns the project
+      // chart in its own database (the browser project) returns the project
       // directly instead of answering the frame endpoints.
-      const opened = found.library.supportsChartStream()
-        ? await openLibraryChartDocument(found.library, id).then((document) => ({
-            candidate: libraryDocumentCandidate(document.project, id, document.chartDocument),
+      const opened = found.project.supportsChartStream()
+        ? await openDocumentChartDocument(found.project, id).then((document) => ({
+            candidate: documentCandidate(document.project, id, document.chartDocument),
             assets: document.assets,
             dispose: () => document.chartDocument.dispose?.(),
           }))
-        : await openLibraryProject(found.library, id).then((project) => ({
-            candidate: libraryCandidate(project.project, id),
+        : await openDocumentRecord(found.project, id).then((project) => ({
+            candidate: projectCandidate(project.project, id),
             assets: project.assets,
             dispose: () => undefined,
           }));
@@ -178,7 +178,7 @@ export function createEditorHomeRuntime(deps: {
     }
   };
 
-  /** Loads one already-read library project into the editor. */
+  /** Loads one already-read project project into the editor. */
   const installOpenedProject = async (
     id: string,
     candidate: EditorCandidate,
@@ -191,7 +191,7 @@ export function createEditorHomeRuntime(deps: {
       } catch (error) {
         // A missing source file must not make a chart with no resources
         // unopenable; the editor can still add assets later.
-        console.warn("Unable to migrate library assets", error);
+        console.warn("Unable to migrate project assets", error);
       }
     }
     await deps.documents?.close();
@@ -204,15 +204,15 @@ export function createEditorHomeRuntime(deps: {
     return true;
   };
 
-  /** Asks for the export container, then writes the library project. */
+  /** Asks for the export container, then writes the project project. */
   const exportProject = async (id: string): Promise<void> => {
     const found = await localService();
     if (!found) {
-      throw libraryMissing();
+      throw documentStoreMissing();
     }
-    const opened = await openLibraryProject(found.library, id);
+    const opened = await openDocumentRecord(found.project, id);
     const background = opened.project.background
-      ? found.library.assetUrl(id, opened.project.background)
+      ? found.project.assetUrl(id, opened.project.background)
       : undefined;
     showExportDialog(
       opened.project.chart as Chart,
@@ -313,21 +313,21 @@ export function createEditorHomeRuntime(deps: {
     // Asset repair is only valid for an RPE JSON source. PE/PEC and official
     // charts have already been converted during import; reopening their source
     // through the native loader would surface the misleading "RPE JSON not
-    // found" modal while the library project itself is perfectly usable.
+    // found" modal while the project project itself is perfectly usable.
     let item: DropClassification | undefined;
     try {
       const sourcePath = path.split("#", 1)[0];
-      item = (await found.library.classifyDropped([sourcePath])).items[0];
+      item = (await found.project.classifyDropped([sourcePath])).items[0];
     } catch {
       return;
     }
-    if (!shouldRepairLibraryAssetsFromNativeRpe(item)) {
+    if (!shouldRepairDocumentAssetsFromNativeRpe(item)) {
       return;
     }
     const opened = await documents.open(path);
     try {
-      await importChartToLibrary({
-        library: found.library,
+      await importChartToDocumentStore({
+        documentStore: found.project,
         projectId: id,
         chart: project.chart,
         name: project.name,
@@ -340,7 +340,7 @@ export function createEditorHomeRuntime(deps: {
   };
 
   /**
-   * Reads one dropped chart and writes it to the library without opening it.
+   * Reads one dropped chart and writes it to the project without opening it.
    *
    * A throwaway native store keeps the hidden editor document untouched when
    * the home screen is shown over an open chart.
@@ -372,12 +372,12 @@ export function createEditorHomeRuntime(deps: {
             throwIfAborted(signal);
             const found = await localService();
             if (!found) {
-              throw libraryMissing();
+              throw documentStoreMissing();
             }
             throwIfAborted(signal);
             const existing = catalogIdFor(path);
-            const imported = await importChartToLibrary({
-              library: found.library,
+            const imported = await importChartToDocumentStore({
+              documentStore: found.project,
               ...(existing ? { projectId: existing } : {}),
               chart: opened.candidate.chart,
               name: chartTitle(opened.candidate.chart, opened.candidate.name),
@@ -420,14 +420,14 @@ export function createEditorHomeRuntime(deps: {
   };
 
   /**
-   * Opens one library project into the editor.
+   * Opens one project project into the editor.
    *
    * The caller has already made the unsaved-changes decision, so this does the
    * work itself instead of going back through `guardReplace` and asking twice.
    * Used by the drop flow after the save prompt.
    */
   const openImported = async (id: string): Promise<void> => {
-    await openLibraryProjectById(id);
+    await openDocumentRecordById(id);
   };
 
   let projectHome: ProjectHome | null = null;
@@ -462,9 +462,9 @@ export function createEditorHomeRuntime(deps: {
   ): Promise<readonly DropClassification[]> => {
     const found = await localService();
     if (!found) {
-      throw libraryMissing();
+      throw documentStoreMissing();
     }
-    const result = await found.library.classifyDropped(paths);
+    const result = await found.project.classifyDropped(paths);
     return result.items;
   };
   const home = new ProjectHome({
@@ -486,7 +486,7 @@ export function createEditorHomeRuntime(deps: {
     choosePeImport: () => choosePeFolderMigration(rpeDeps),
     chooseExternalImport: () => chooseExternalChartImport(externalDeps),
     openProject: async (id) => {
-      return deps.guardReplace(() => openLibraryProjectById(id));
+      return deps.guardReplace(() => openDocumentRecordById(id));
     },
     openImported,
     importFile,
@@ -497,10 +497,10 @@ export function createEditorHomeRuntime(deps: {
       }),
     exportProject,
     reportError: deps.reportError,
-    changed: (project: LibraryProjectSummary) => {
-      const current = deps.getLibraryProject();
+    changed: (project: DocumentSummary) => {
+      const current = deps.getDocumentRecord();
       if (current?.id === project.id) {
-        deps.setLibraryProject({ ...current, ...project });
+        deps.setDocumentRecord({ ...current, ...project });
       }
     },
   });

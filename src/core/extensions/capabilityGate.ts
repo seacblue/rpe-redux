@@ -8,34 +8,27 @@
  * `capabilityDenied` error. This boundary turns a manifest declaration into an
  * enforceable grant.
  */
-import type { LibraryProjectHandle } from "../api/library.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
+import type { ProjectDocumentHandle } from "../api/project.ts";
 import type { ReduxApi } from "../api/index.ts";
-import { createRecipeHandle } from "../api/recipe.ts";
+import type { PluginApi } from "../api/layers.ts";
 import { subscribePlaybackForOwner } from "../api/playback.ts";
 import type { PublicValueDefinition } from "../api/values.ts";
 import { createSettingsApi } from "../api/settings.ts";
 import { createHelpApi } from "../api/help.ts";
-import { createPersistenceApi } from "../api/persistence.ts";
-import { createShaderApi } from "../api/shader.ts";
-import { createNoteFieldsApi } from "../api/noteFields.ts";
+import { createExtendFieldsApi } from "../api/extendFields.ts";
 import { withPreviewRequestOwner } from "../edit/preview/api.ts";
 import { withTransactionOwner } from "../edit/transaction/apply.ts";
-import { editorProjectId } from "../edit/state/publishedValues.ts";
+import { editorDocumentId } from "../edit/state/publishedValues.ts";
 import { values as valueRegistry } from "../state/values.ts";
-import { isRecord } from "../utils/guards.ts";
 import {
   HOST_TOOLBAR_CONTROL_IDS,
   toolbar as toolbarRegistry,
 } from "../shell/registries/toolbar.ts";
-import type { ContextMenuTarget, ToolbarAction } from "../shell/registries/toolbar.ts";
+import type { ContextMenuTarget } from "../shell/registries/toolbar.ts";
 import { contextMenu as contextMenuRegistry } from "../shell/registries/contextMenu.ts";
 import type { ContextMenuItem } from "../shell/registries/contextMenu.ts";
-import {
-  getSidebarEntryOwner,
-  registerSidebarDivider,
-  registerSidebarItem,
-  registerSidebarItems,
-} from "../shell/registries/sidebar.ts";
+import { getSidebarEntryOwner, registerSidebarItem } from "../shell/registries/sidebar.ts";
 import type { ValueDefinition, ValueHandle } from "../state/values.ts";
 import {
   ExtensionCapabilityError,
@@ -99,12 +92,6 @@ function wrapMethod<T extends (...args: never[]) => unknown>(
  */
 function hitTestView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["hitTest"] {
   return {
-    availability: () => {
-      if (!granted.has("hitTest.read") && !granted.has("preview.read")) {
-        require(granted, "hitTest.read", "api.hitTest.availability", owner);
-      }
-      return api.hitTest.availability();
-    },
     pick: wrapMethod(granted, "preview.read", "api.hitTest.pick", api.hitTest.pick, owner),
     queryAt: wrapMethod(granted, "hitTest.read", "api.hitTest.queryAt", api.hitTest.queryAt, owner),
     geometry: wrapMethod(
@@ -241,13 +228,6 @@ export function selectionView(
 ): ReduxApi["selection"] {
   const gated = gatedSelection(selection, granted);
   return {
-    availability: wrapMethod(
-      granted,
-      "selection.read",
-      "selection.availability",
-      selection.availability,
-      owner,
-    ),
     ...gated,
   } as ReduxApi["selection"];
 }
@@ -256,34 +236,53 @@ export function selectionView(
 function documentView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["document"] {
   const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
     wrapMethod(granted, "document.read", action, method, owner);
-  const write = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
-    wrapMethod(granted, "document.write", action, method, owner);
   /**
    * Drop a package-supplied export target.
    *
    * The shared document facade keeps the path for development, automation, and
    * the internal document API; only the package view loses it, so the host save
-   * flow chooses between the library entry and its own native target.
+   * flow chooses between the document entry and its own native target.
    */
   const save = ((options: Parameters<typeof api.document.save>[0] = {}) => {
     const { path: _path, ...hostOptions } = options;
     return api.document.save(hostOptions);
   }) as typeof api.document.save;
+  type DocumentResult = Awaited<ReturnType<ReduxApi["document"]["create"]>>;
+  type DocumentValue = Extract<DocumentResult, { ok: true }>["value"];
+  const handle = (source: DocumentValue) =>
+    Object.freeze({
+      state: read("document.handle.state", source.state),
+      get chart() {
+        require(granted, "chart.read", "document.handle.chart", owner);
+        return api.chart;
+      },
+      transaction: transactionView(api, granted, owner),
+    });
+  const lifecycle = <T extends (...args: never[]) => Promise<DocumentResult>>(
+    action: string,
+    method: T,
+  ) =>
+    (async (...args: Parameters<T>) => {
+      require(granted, "document.write", action, owner);
+      const result = await method(...args);
+      return result && typeof result === "object" && "ok" in result && result.ok
+        ? { ...result, value: handle(result.value) }
+        : result;
+    }) as T;
   return {
-    availability: read("document.availability", api.document.availability),
     state: read("document.state", api.document.state),
-    create: write("document.create", api.document.create),
-    openPath: write("document.openPath", api.document.openPath),
-    openBytes: write("document.openBytes", api.document.openBytes),
-    save: write("document.save", save),
-    close: write("document.close", api.document.close),
+    create: lifecycle("document.create", api.document.create),
+    openPath: lifecycle("document.openPath", api.document.openPath),
+    openBytes: lifecycle("document.openBytes", api.document.openBytes),
+    save: lifecycle("document.save", save),
+    close: lifecycle("document.close", api.document.close),
   } as ReduxApi["document"];
 }
 
 /** Host seams accepted by a gated facade. */
 export interface GateExtensionApiOptions {
-  /** The library project behind the open document; defaults to `editor.projectId`. */
-  readonly currentProjectId?: () => string;
+  /** The document id behind the open document; defaults to `editorDocumentId`. */
+  readonly currentDocumentId?: () => string;
   /**
    * Owns one `theme.subscribe` registration.
    *
@@ -296,26 +295,26 @@ export interface GateExtensionApiOptions {
   readonly reportFailure?: (error: unknown, action: string) => void;
 }
 
-/** Read the library project behind the open document, or an empty string. */
-function currentProjectId(api: ReduxApi, options: GateExtensionApiOptions): string {
+/** Read the document id behind the open document, or an empty string. */
+function currentDocumentId(api: ReduxApi, options: GateExtensionApiOptions): string {
   try {
-    const id = options.currentProjectId
-      ? options.currentProjectId()
-      : api.values.byId.get<unknown>(editorProjectId.id);
+    const id = options.currentDocumentId
+      ? options.currentDocumentId()
+      : valueRegistry.get<unknown>(editorDocumentId.id);
     return typeof id === "string" ? id.trim() : "";
   } catch {
     return "";
   }
 }
 
-/** Require a current library project for one operation, failing closed when absent. */
+/** Require a current document for one operation, failing closed when absent. */
 function requireProject(
   api: ReduxApi,
   options: GateExtensionApiOptions,
   capability: ExtensionCapability,
   action: string,
 ): string {
-  const id = currentProjectId(api, options);
+  const id = currentDocumentId(api, options);
   if (!id) {
     throw new ExtensionCapabilityError(capability, action);
   }
@@ -336,47 +335,47 @@ function requireCurrentProject(
 }
 
 /** Bind one project through the root scope factory. */
-function scopedProjectHandle(api: ReduxApi, id: string): LibraryProjectHandle {
-  return api.library.scope(id);
+function scopedProjectHandle(api: ReduxApi, id: string): ProjectDocumentHandle {
+  return api.project.document(id);
 }
 
 /** One project-bound handle whose calls stay inside the granted capabilities. */
-function libraryProjectView(
+function projectDocumentView(
   api: ReduxApi,
   granted: Granted,
   options: GateExtensionApiOptions,
   id: string,
   owner?: string,
-): LibraryProjectHandle {
+): ProjectDocumentHandle {
   const project = scopedProjectHandle(api, id);
   const check = (capability: ExtensionCapability, action: string): void => {
     require(granted, capability, action, owner);
     requireCurrentProject(api, options, id, capability, action);
   };
-  const view: LibraryProjectHandle = {
+  const view: ProjectDocumentHandle = {
     id,
     get: (requestOptions) => {
-      check("library.read", "library.get");
+      check("project.read", "project.get");
       return project.get(requestOptions);
     },
     update: (patch, requestOptions) => {
-      check("library.write", "library.update");
+      check("project.write", "project.update");
       return project.update(patch, requestOptions);
     },
     remove: (requestOptions) => {
-      check("library.write", "library.remove");
+      check("project.write", "project.remove");
       return project.remove(requestOptions);
     },
     duplicate: (name, requestOptions) => {
-      check("library.write", "library.duplicate");
+      check("project.write", "project.duplicate");
       return project.duplicate(name, requestOptions);
     },
     assets: (requestOptions) => {
-      check("library.read", "library.assets");
+      check("project.read", "project.assets");
       return project.assets(requestOptions);
     },
     asset: (name, requestOptions) => {
-      check("library.read", "library.asset");
+      check("project.read", "project.asset");
       return project.asset(name, requestOptions);
     },
     addAsset: (name, bytes, requestOptions) => {
@@ -388,99 +387,87 @@ function libraryProjectView(
       return project.removeAsset(name, requestOptions);
     },
     revisions: (query, requestOptions) => {
-      check("library.read", "library.revisions");
+      check("project.read", "project.revisions");
       return project.revisions(query, requestOptions);
     },
     revisionsAll: (query, requestOptions) => {
-      check("library.read", "library.revisionsAll");
+      check("project.read", "project.revisionsAll");
       return project.revisionsAll(query, requestOptions);
     },
     createRevision: (input, requestOptions) => {
-      check("library.write", "library.createRevision");
+      check("project.write", "project.createRevision");
       return project.createRevision(input, requestOptions);
     },
     revision: (revisionId, requestOptions) => {
-      check("library.read", "library.revision");
+      check("project.read", "project.revision");
       return project.revision(revisionId, requestOptions);
     },
     removeRevision: (revisionId, requestOptions) => {
-      check("library.write", "library.removeRevision");
+      check("project.write", "project.removeRevision");
       return project.removeRevision(revisionId, requestOptions);
     },
   };
   return Object.freeze(view);
 }
 
-/** Whether a raw transaction request attempts to mutate workspace shader passes. */
-function requestsWorkspaceShaders(request: unknown): boolean {
-  return isRecord(request) && request.workspaceShaders !== undefined;
-}
-
 /**
- * Transaction handle that enforces `workspace.shader` on `workspaceShaders`,
- * stamps the owning Extension id on every request, and isolates preview ids to
- * the owner that created them.
+ * Transaction handle that stamps the owning Extension id on every request and
+ * isolates preview ids to the owner that created them.
  */
 function transactionView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["transaction"] {
   const ownedPreviews = new Set<string>();
   const tag = <T>(request: T): T => withTransactionOwner(request, owner);
-  const checkWorkspaceShaders = (request: unknown, action: string): void => {
-    if (requestsWorkspaceShaders(request)) {
-      require(granted, "workspace.shader", action, owner);
-    }
-  };
-  return Object.freeze({
-    ...api.transaction,
-    preview(request) {
-      checkWorkspaceShaders(request, "transaction.workspaceShaders");
-      const result = api.transaction.preview(tag(request));
+  const read = Object.freeze({
+    history: () => {
+      require(granted, "chart.read", "transaction.read.history", owner);
+      return api.transaction.read.history();
+    },
+  });
+  const write = Object.freeze({
+    preview: (request: Parameters<ReduxApi["transaction"]["write"]["preview"]>[0]) => {
+      require(granted, "chart.write", "transaction.write.preview", owner);
+      const result = api.transaction.write.preview(tag(request));
       if (owner !== undefined && result.ok && result.value.previewId) {
         ownedPreviews.add(result.value.previewId);
       }
       return result;
     },
-    apply(requestOrPreviewId, previewId) {
-      const targetPreviewId =
-        typeof requestOrPreviewId === "string" ? requestOrPreviewId : previewId;
-      if (
-        targetPreviewId !== undefined ||
-        (requestOrPreviewId === undefined && owner !== undefined)
-      ) {
-        if (
-          owner !== undefined &&
-          (targetPreviewId === undefined || !ownedPreviews.delete(targetPreviewId))
-        ) {
-          const current = api.document.state().fingerprint;
-          return {
-            ok: true,
-            value: Object.freeze({
-              status: "rejected" as const,
-              beforeFingerprint: current,
-              afterFingerprint: current,
-              affectedObjectIds: Object.freeze([]),
-              issues: Object.freeze([
-                Object.freeze({
-                  code: "preview.notFound",
-                  ...(targetPreviewId !== undefined ? { message: targetPreviewId } : {}),
-                }),
-              ]),
-              history: null,
-              conflict: null,
-            }),
-          };
+    apply: (input: Parameters<ReduxApi["transaction"]["write"]["apply"]>[0]) => {
+      require(granted, "chart.write", "transaction.write.apply", owner);
+      if (owner !== undefined && "previewId" in input) {
+        if (!ownedPreviews.delete(input.previewId)) {
+          return api.transaction.write.apply({ previewId: "__extension_preview_not_owned__" });
         }
-        return api.transaction.apply(requestOrPreviewId, previewId);
+        return api.transaction.write.apply(input);
       }
-      checkWorkspaceShaders(requestOrPreviewId, "transaction.workspaceShaders");
-      return api.transaction.apply(tag(requestOrPreviewId), previewId);
+      return api.transaction.write.apply(
+        "request" in input ? { request: tag(input.request) } : input,
+      );
     },
-    cancel(previewId) {
+    cancel: (previewId: string) => {
+      require(granted, "chart.write", "transaction.write.cancel", owner);
       if (owner !== undefined && !ownedPreviews.delete(previewId)) {
-        return { ok: true, value: false };
+        return { ok: true as const, value: false };
       }
-      return api.transaction.cancel(previewId);
+      return api.transaction.write.cancel(previewId);
+    },
+    undo: (options?: Parameters<ReduxApi["transaction"]["write"]["undo"]>[0]) => {
+      require(granted, "chart.write", "transaction.write.undo", owner);
+      const hasSelector =
+        options?.entryId !== undefined ||
+        options?.requestId !== undefined ||
+        options?.clientId !== undefined;
+      if (owner !== undefined && !hasSelector) {
+        return api.transaction.write.undo({ entryId: 0 });
+      }
+      return api.transaction.write.undo(options);
+    },
+    redo: () => {
+      require(granted, "chart.write", "transaction.write.redo", owner);
+      return api.transaction.write.redo();
     },
   });
+  return Object.freeze({ read, write });
 }
 
 /**
@@ -501,7 +488,6 @@ function previewView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi[
       : (request: Parameters<ReduxApi["preview"]["frameData"]>[0]) =>
           api.preview.frameData(withPreviewRequestOwner(request, owner));
   return Object.freeze({
-    availability: read("preview.availability", api.preview.availability),
     snapshot: read("preview.snapshot", api.preview.snapshot),
     frame: read("preview.frame", frameMethod),
     frameData: read("preview.frameData", frameDataMethod),
@@ -509,91 +495,40 @@ function previewView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi[
   }) as ReduxApi["preview"];
 }
 
-/** Recipe planning keeps its own read/write/selection checks and owner. */
-function recipeView(granted: Granted, owner?: string): ReduxApi["recipe"] {
-  const recipe = createRecipeHandle(owner ?? "host");
-  const check = (capability: ExtensionCapability, action: string): void => {
-    require(granted, capability, action, owner);
-  };
-  return Object.freeze({
-    availability() {
-      if (!granted.has("chart.read") && !granted.has("chart.write")) {
-        check("chart.read", "recipe.availability");
-      } else if (owner !== undefined) {
-        recordExtensionCapability(
-          owner,
-          granted.has("chart.read") ? "chart.read" : "chart.write",
-          "used",
-        );
-      }
-      return recipe.availability();
-    },
-    plan(request: Parameters<ReduxApi["recipe"]["plan"]>[0]) {
-      check("chart.read", "recipe.plan");
-      check("selection.read", "recipe.plan");
-      check("chart.write", "recipe.plan");
-      if (isRecord(request) && requestsWorkspaceShaders(request.request)) {
-        check("workspace.shader", "recipe.workspaceShaders");
-      }
-      return recipe.plan(request);
-    },
-    previewFrame(planId: string, request: Parameters<ReduxApi["recipe"]["previewFrame"]>[1]) {
-      check("chart.read", "recipe.previewFrame");
-      check("preview.read", "recipe.previewFrame");
-      return recipe.previewFrame(planId, request);
-    },
-    apply(planId: string) {
-      check("chart.write", "recipe.apply");
-      return recipe.apply(planId);
-    },
-    cancel(planId: string) {
-      check("chart.write", "recipe.cancel");
-      return recipe.cancel(planId);
-    },
-  });
-}
-
-/** Library handle limited to the project behind the open document. */
-function libraryView(
+/** Project document handle limited to the project behind the open document. */
+function projectView(
   api: ReduxApi,
   granted: Granted,
   options: GateExtensionApiOptions,
   owner?: string,
-): ReduxApi["library"] {
+): ReduxApi["project"] {
   const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
-    wrapMethod(granted, "library.read", action, method, owner);
+    wrapMethod(granted, "project.read", action, method, owner);
   const write = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
-    wrapMethod(granted, "library.write", action, method, owner);
+    wrapMethod(granted, "project.write", action, method, owner);
   const project = (
     capability: ExtensionCapability,
     action: string,
     id: string,
-  ): LibraryProjectHandle => {
+  ): ProjectDocumentHandle => {
     requireCurrentProject(api, options, id, capability, action);
-    return libraryProjectView(api, granted, options, id, owner);
+    return projectDocumentView(api, granted, options, id, owner);
   };
-  const currentHandle = (capability: ExtensionCapability, action: string): LibraryProjectHandle => {
-    const id = requireProject(api, options, capability, action);
-    return libraryProjectView(api, granted, options, id, owner);
-  };
-  const view: ReduxApi["library"] = {
-    availability: read("library.availability", api.library.availability),
-    get current(): LibraryProjectHandle {
-      require(granted, "library.read", "library.current", owner);
-      return currentHandle("library.read", "library.current");
-    },
-    scope: read("library.scope", (id: string) => project("library.read", "library.scope", id)),
-    list: read("library.list", async (query, requestOptions) => {
-      const id = requireProject(api, options, "library.read", "library.list");
-      const result = await api.library.list(query, requestOptions);
+  const view: ReduxApi["project"] = {
+    document: read("project.document", (id: string) =>
+      project("project.read", "project.document", id),
+    ),
+    list: read("project.list", async (query, requestOptions) => {
+      const id = requireProject(api, options, "project.read", "project.list");
+      const result = await api.project.list(query, requestOptions);
       if (!result.ok) {
         return result;
       }
-      const projects = result.value.projects.filter((entry) => entry.id === id);
-      return { ok: true, value: { projects, total: projects.length } };
+      const documents = result.value.documents.filter((entry) => entry.id === id);
+      return { ok: true, value: { documents, total: documents.length } };
     }),
-    create: write("library.create", api.library.create),
-    createRaw: write("library.createRaw", api.library.createRaw),
+    create: write("project.create", api.project.create),
+    createRaw: write("project.createRaw", api.project.createRaw),
   };
   return Object.freeze(view);
 }
@@ -678,34 +613,6 @@ function toolbarView(
     return api.toolbar;
   }
   const owned = new Set<string>();
-  const ownShortcutId = (id: string): boolean => id.startsWith(`extension.${owner}.`);
-  /**
-   * Own entries and own script bindings are readable. Another package's ids
-   * stay closed even with `shortcuts.read`; a host id needs that extra grant.
-   */
-  const shortcutReadable = (action: ToolbarAction): boolean => {
-    if (!action || typeof action !== "object") {
-      return false;
-    }
-    const id =
-      typeof action.shortcutId === "string"
-        ? action.shortcutId
-        : typeof action.id === "string"
-          ? action.id
-          : "";
-    if (ownShortcutId(id)) {
-      return true;
-    }
-    if (id.startsWith("extension.")) {
-      return false;
-    }
-    if (granted.has("shortcuts.read")) {
-      recordExtensionCapability(owner, "shortcuts.read", "used");
-      return true;
-    }
-    recordExtensionCapability(owner, "shortcuts.read", "denied");
-    return false;
-  };
   return Object.freeze({
     ...api.toolbar,
     get: () => api.toolbar.get().filter((entry) => owned.has(entry.id)),
@@ -740,14 +647,6 @@ function toolbarView(
       owned.delete(id);
       return api.toolbar.unregister(id);
     },
-    bindings: (action: ToolbarAction) =>
-      shortcutReadable(action) && typeof api.toolbar.bindings === "function"
-        ? api.toolbar.bindings(action)
-        : [],
-    shortcutText: (action: ToolbarAction) =>
-      shortcutReadable(action) && typeof api.toolbar.shortcutText === "function"
-        ? api.toolbar.shortcutText(action)
-        : "",
   });
 }
 
@@ -804,21 +703,6 @@ function contextMenuView(
         dispose();
       };
     },
-    registerAll: (entries) => {
-      const scoped = entries.map(scope);
-      const dispose = contextMenuRegistry.registerAll(scoped, owner);
-      for (const [index, entry] of scoped.entries()) {
-        owned.add(entry.id);
-        track(entries[index].id, entry.id);
-      }
-      return () => {
-        for (const [index, entry] of scoped.entries()) {
-          owned.delete(entry.id);
-          forget(entries[index].id, entry.id);
-        }
-        dispose();
-      };
-    },
     update: (entry) => {
       const target = resolveId(entry.id);
       if (!owned.has(target)) {
@@ -862,7 +746,7 @@ function sidebarView(api: ReduxApi, owner: string | undefined): ReduxApi["sideba
    * Resolve and authorize one navigation target.
    *
    * `owned` covers entries registered through this gated handle; the registry
-   * owner also covers host UI registrations made through `context.ui`, so a
+   * owner also covers host UI registrations made through `redux.ui`, so a
    * package may open or close its own route without gaining another owner's id.
    */
   const assertOwned = (id: string, action: string): string => {
@@ -922,20 +806,6 @@ function sidebarView(api: ReduxApi, owner: string | undefined): ReduxApi["sideba
       return track(
         [{ local: item.id, qualified }],
         registerSidebarItem({ ...item, id: qualified }, owner),
-      );
-    },
-    registerAll: (items) => {
-      const scoped = items.map((item) => ({ ...item, id: scopeId(item.id) }));
-      return track(
-        scoped.map((item, index) => ({ local: items[index].id, qualified: item.id })),
-        registerSidebarItems(scoped, owner),
-      );
-    },
-    registerDivider: (divider) => {
-      const qualified = scopeId(divider.id);
-      return track(
-        [{ local: divider.id, qualified }],
-        registerSidebarDivider({ ...divider, id: qualified }, owner),
       );
     },
   });
@@ -1009,7 +879,10 @@ function valuesView(
         ? definition.id
         : extensionActionId(owner, definition.id);
       if (localIds.has(definition.id)) {
-        throw new Error(`Value id is already defined by this Extension: ${definition.id}`);
+        throw new ApiProtocolError(
+          "conflict",
+          `Value id is already defined by this Extension: ${definition.id}`,
+        );
       }
       // A package definition always lands in the values section. Persistence
       // section selection, a custom storage key, and legacy-key adoption stay
@@ -1030,45 +903,13 @@ function valuesView(
       return handle(defined);
     },
     getHandle: <T>(id: string): ValueHandle<T> => handle(api.values.getHandle<T>(resolveId(id))),
-    byId: Object.freeze({
-      ...api.values.byId,
-      has: (id: string) => api.values.byId.has(resolveId(id)),
-      ownerOf: (id: string) => api.values.byId.ownerOf(resolveId(id)),
-      get: <T>(id: string): T => api.values.byId.get<T>(resolveId(id)),
-      subscribe: (id: string, listener: () => void) =>
-        api.values.byId.subscribe(resolveId(id), listener),
-      set: <T>(id: string, value: T) => {
-        guardWrite(id);
-        api.values.byId.set(resolveId(id), value);
-      },
-      update: (id: string, partial: unknown) => {
-        guardWrite(id);
-        api.values.byId.update(resolveId(id), partial);
-      },
-      /**
-       * Enumerating the registry stays inside the owner boundary: only values
-       * this package contributed are returned, so a package cannot discover
-       * host values or another package's state.
-       */
-      snapshot: () => {
-        const snapshot = api.values.byId.snapshot();
-        const owned: Record<string, unknown> = {};
-        for (const [id, value] of Object.entries(snapshot)) {
-          if (valueRegistry.ownerOf(id) === owner) {
-            owned[id] = value;
-          }
-        }
-        return owned;
-      },
-      /** Observe only changes to values this package contributed. */
-      subscribeAll: (listener: () => void) => valueRegistry.subscribeOwner(owner, listener),
-    }),
   });
 }
 
 /** Shortcut handle that namespaces categories and tracks owned ids. */
 function shortcutsView(
   api: ReduxApi,
+  granted: Granted,
   owner: string | undefined,
   ownedShortcuts: Set<string>,
 ): ReduxApi["shortcuts"] {
@@ -1100,6 +941,10 @@ function shortcutsView(
         dispose();
       };
     },
+    trigger: (id: string, input?: unknown) => {
+      require(granted, "shortcuts", "shortcuts.trigger", owner);
+      return api.shortcuts.trigger(id, input);
+    },
   });
 }
 
@@ -1110,7 +955,6 @@ function playbackView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi
   const control = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
     wrapMethod(granted, "playback.control", action, method, owner);
   return {
-    availability: read("playback.availability", api.playback.availability),
     state: read("playback.state", api.playback.state),
     subscribe: (listener, options) => {
       require(granted, "playback.read", "playback.subscribe", owner);
@@ -1118,19 +962,7 @@ function playbackView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi
     },
     play: control("playback.play", api.playback.play),
     pause: control("playback.pause", api.playback.pause),
-    stop: control("playback.stop", api.playback.stop),
-    replay: control("playback.replay", api.playback.replay),
-    seek: control("playback.seek", api.playback.seek),
-    seekBeat: control("playback.seekBeat", api.playback.seekBeat),
     setRate: control("playback.setRate", api.playback.setRate),
-    inspect: read("playback.inspect", api.playback.inspect),
-    renderAt: control("playback.renderAt", api.playback.renderAt),
-    textures: read("playback.textures", api.playback.textures),
-    frames: read("playback.frames", api.playback.frames),
-    startMeasurement: control("playback.startMeasurement", api.playback.startMeasurement),
-    stopMeasurement: control("playback.stopMeasurement", api.playback.stopMeasurement),
-    metrics: read("playback.metrics", api.playback.metrics),
-    resetDiagnostics: control("playback.resetDiagnostics", api.playback.resetDiagnostics),
   } as ReduxApi["playback"];
 }
 
@@ -1171,6 +1003,12 @@ function themeView(
       }
       api.theme.subscribe(wrapped);
     },
+    layout: Object.freeze({
+      anchors: () => {
+        require(granted, "styles", "theme.layout.anchors", owner);
+        return api.theme.layout.anchors();
+      },
+    }),
   }) as ReduxApi["theme"];
 }
 
@@ -1186,7 +1024,7 @@ export function gateExtensionApi(
   granted: Granted,
   owner?: string,
   options: GateExtensionApiOptions = {},
-): ReduxApi {
+): PluginApi {
   if (owner !== undefined) {
     registerExtensionCapabilities(owner, granted);
   }
@@ -1194,6 +1032,13 @@ export function gateExtensionApi(
   Object.defineProperty(gated, "version", {
     enumerable: true,
     get: () => api.version,
+  });
+  Object.defineProperty(gated, "capabilities", {
+    enumerable: true,
+    value: () => {
+      require(granted, "document.read", "api.capabilities", owner);
+      return Object.freeze([...granted]);
+    },
   });
 
   const allow = (
@@ -1223,8 +1068,9 @@ export function gateExtensionApi(
   };
 
   allow("chart", "chart.read", api.chart);
-  allow("transaction", "chart.write", transactionView(api, granted, owner));
-  allow("recipe", ["chart.read", "chart.write"], recipeView(granted, owner));
+  allow("beats", "chart.read", api.beats);
+  allow("schema", "chart.read", api.schema);
+  allow("transaction", "chart.read", transactionView(api, granted, owner));
   if (granted.has("selection.read")) {
     allow("selection", "selection.read", selectionView(api.selection, granted, owner));
   } else {
@@ -1235,10 +1081,10 @@ export function gateExtensionApi(
   } else {
     denyHandle("document", "document.read");
   }
-  if (granted.has("library.read")) {
-    allow("library", "library.read", libraryView(api, granted, options, owner));
+  if (granted.has("project.read")) {
+    allow("project", "project.read", projectView(api, granted, options, owner));
   } else {
-    denyHandle("library", "library.read");
+    denyHandle("project", "project.read");
   }
   if (granted.has("playback.read")) {
     allow("playback", "playback.read", playbackView(api, granted, owner));
@@ -1251,17 +1097,19 @@ export function gateExtensionApi(
   allow("contextMenu", "ui.contextMenu", contextMenuView(api, granted, owner));
   allow("settings", "settings", owner ? createSettingsApi(owner) : api.settings);
   allow("values", "values", valuesView(api, granted, owner, ownedShortcuts));
-  allow("shortcuts", "shortcuts", shortcutsView(api, owner, ownedShortcuts));
+  allow("shortcuts", "shortcuts", shortcutsView(api, granted, owner, ownedShortcuts));
   allow("diagnostics", "diagnostics", api.diagnostics);
   allow("hitTest", ["hitTest.read", "preview.read"], hitTestView(api, granted, owner));
   allow("preview", "preview.read", previewView(api, granted, owner));
   allow("theme", "styles", themeView(api, granted, owner, options));
   allow("help", "ui.guide", owner ? createHelpApi(owner) : api.help);
-  allow("persistence", "chart.persistence", owner ? createPersistenceApi(owner) : api.persistence);
-  allow("shader", "workspace.shader", owner ? createShaderApi(owner) : api.shader);
-  allow("noteFields", "chart.note-fields", owner ? createNoteFieldsApi(owner) : api.noteFields);
+  allow(
+    "extendFields",
+    "chart.extend-fields",
+    owner ? createExtendFieldsApi(owner) : api.extendFields,
+  );
   // Workspace drawer navigation and Extension management stay host-only: they
   // are omitted from the package facade rather than exposed as denied getters.
 
-  return Object.freeze(gated) as unknown as ReduxApi;
+  return Object.freeze(gated) as unknown as PluginApi;
 }

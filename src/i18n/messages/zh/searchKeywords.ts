@@ -78,7 +78,7 @@ export default {
   "settings.keywords.open-data-folder": "数据目录 文件夹 缓存 日志 数据库 打开目录 应用数据",
   "settings.keywords.autosave-enabled": "自动存档 自动备份 定时保存 自动存盘 自动保存",
   "settings.keywords.autosave-seconds": "自动保存间隔 自动保存时间 保存频率 自动保存 间隔",
-  "settings.keywords.library-backup-auto": "谱面库备份 自动备份 快照 数据库备份 自动快照",
+  "settings.keywords.project-backup-auto": "谱面库备份 自动备份 快照 数据库备份 自动快照",
   "settings.keywords.chart-issues-enabled": "谱面检查 问题检测 错误检测 诊断 校验 合法性 谱面错误",
   "settings.keywords.chart-issues-density-caution":
     "同屏密度 音符密度 密度警告 同屏数量 过载 密度上限",
@@ -92,7 +92,6 @@ export default {
   "settings.keywords.editing-parent-lines-enabled": "父子判定线 父线 子线 继承 父子线",
   "settings.keywords.editing-line-anchor-enabled": "锚点 判定线锚点 偏移锚点 anchor",
   "settings.keywords.editing-line-bpmfactor-enabled": "Hold 特效 打击特效速率 判定线特效 BPM 速率",
-  "settings.keywords.workspace-shader-export-mode": "着色器 导出 shader 兼容 分层 独立 导出模式",
   // 搜索同义词：仅参与快捷键搜索，不在界面上显示。
   "shortcuts.keywords.timelineZoomIn":
     "时间轴缩放 时间轴拉伸 缩放时间轴 拉近 镜头拉近 视野放大 扩大 时间轴变长 轨道缩放 放大时间轴",

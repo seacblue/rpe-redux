@@ -6,7 +6,7 @@
  * together, so registration, discovery and rendering all read one schema.
  */
 import type { MessageKey } from "../../i18n/index.ts";
-import type { ExtensionText } from "../extensions/i18n.ts";
+import type { ExtensionText } from "../scripts/i18n.ts";
 
 /**
  * Text accepted by a setting row; host rows keep their typed MessageKey.

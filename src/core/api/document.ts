@@ -5,31 +5,39 @@
  * automation, and the internal document API can choose a target. The Extension
  * capability gate drops that path before a package call reaches this facade.
  * Replacement policy is explicit, and unsaved data is reported as a structured
- * result. Whole-chart reads live on `chart.snapshot()`; this handle owns
+ * result. Whole-chart reads live on `chart.read(collection)`; this handle owns
  * lifecycle state only.
  */
 import { getDocumentApi } from "../edit/document/api.ts";
-import { availabilityFor, unavailableResult } from "./support.ts";
-import type { ApiAvailability, ApiResult } from "./contract.ts";
+import { chart as chartApi, type ChartHandle } from "./chart.ts";
+import { transaction as transactionApi, type TransactionHandle } from "./transaction.ts";
+import { unavailableResult } from "./support.ts";
+import type { ApiResult } from "./contract.ts";
 import type {
   CreateDocumentOptions,
   DocumentActionOptions,
   DocumentApi,
-  DocumentSnapshot,
   DocumentState,
   OpenBytesOptions,
   SaveDocumentOptions,
 } from "../edit/document/api.ts";
 
-/** Descriptor returned while no document runtime is connected. */
-const emptyState: DocumentState = Object.freeze({
-  status: "empty",
-  path: null,
-  name: "",
-  format: "memory",
-  dirty: false,
-  fingerprint: null,
-});
+/** A live handle for the currently mounted document and its chart operations. */
+export interface DocumentHandle {
+  /** Read the current document state asynchronously across every public boundary. */
+  state(): Promise<ApiResult<DocumentState>>;
+  /** Read the chart attached to this document. */
+  readonly chart: ChartHandle;
+  /** Apply transactions to the chart attached to this document. */
+  readonly transaction: TransactionHandle;
+  /** Save this document through the host document flow. */
+  save(options?: SaveDocumentOptions): Promise<ApiResult<DocumentHandle>>;
+  /** Close this document after applying the replacement policy. */
+  close(options?: DocumentActionOptions): Promise<ApiResult<DocumentHandle>>;
+}
+
+/** Backward-compatible name for the live document handle. */
+export type DocumentSnapshot = DocumentHandle;
 
 /** The connected document runtime, or null before the editor mounts. */
 function api(): DocumentApi | null {
@@ -41,27 +49,46 @@ function unavailable<T>(): Promise<ApiResult<T>> {
   return Promise.resolve(unavailableResult<T>("No editor document runtime connected"));
 }
 
+/** Build a live handle without copying the chart into a lifecycle result. */
+function documentHandle(): DocumentHandle {
+  return Object.freeze({
+    state: () => document.state(),
+    chart: chartApi,
+    transaction: transactionApi,
+    save: (options: SaveDocumentOptions = {}) => document.save(options),
+    close: (options: DocumentActionOptions = {}) => document.close(options),
+  });
+}
+
+/** Convert an internal lifecycle result into the live document handle. */
+function toHandle(
+  result: Promise<ApiResult<{ readonly state: DocumentState }>>,
+): Promise<ApiResult<DocumentHandle>> {
+  return result.then((outcome) => (outcome.ok ? { ok: true, value: documentHandle() } : outcome));
+}
+
 /** Document lifecycle operations exposed to extensions and automation. */
 export const document = Object.freeze({
-  /** Report whether a document runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(api(), "No editor document runtime connected");
-  },
   /** The current document descriptor, committed fingerprint, and dirty state. */
-  state(): DocumentState {
-    return api()?.state() ?? emptyState;
+  state(): Promise<ApiResult<DocumentState>> {
+    const runtime = api();
+    return Promise.resolve(
+      runtime
+        ? { ok: true, value: runtime.state() }
+        : unavailableResult<DocumentState>("No editor document runtime connected"),
+    );
   },
   /** Create a document from a new or supplied chart. */
-  create(options?: CreateDocumentOptions): Promise<ApiResult<DocumentSnapshot>> {
-    return api()?.create(options) ?? unavailable();
+  create(options?: CreateDocumentOptions): Promise<ApiResult<DocumentHandle>> {
+    return toHandle(api()?.create(options) ?? unavailable());
   },
   /** Open a chart from an explicit path. */
-  openPath(path: string, options?: DocumentActionOptions): Promise<ApiResult<DocumentSnapshot>> {
-    return api()?.openPath(path, options) ?? unavailable();
+  openPath(path: string, options?: DocumentActionOptions): Promise<ApiResult<DocumentHandle>> {
+    return toHandle(api()?.openPath(path, options) ?? unavailable());
   },
   /** Open a chart from supplied bytes. */
-  openBytes(bytes: Uint8Array, options?: OpenBytesOptions): Promise<ApiResult<DocumentSnapshot>> {
-    return api()?.openBytes(bytes, options) ?? unavailable();
+  openBytes(bytes: Uint8Array, options?: OpenBytesOptions): Promise<ApiResult<DocumentHandle>> {
+    return toHandle(api()?.openBytes(bytes, options) ?? unavailable());
   },
   /**
    * Save through the host's user-visible flow or an explicit export target.
@@ -70,12 +97,12 @@ export const document = Object.freeze({
    * clients. The Extension capability gate strips it before calling this
    * facade, so a package cannot select a filesystem target.
    */
-  save(options: SaveDocumentOptions = {}): Promise<ApiResult<DocumentSnapshot>> {
-    return api()?.save(options) ?? unavailable();
+  save(options: SaveDocumentOptions = {}): Promise<ApiResult<DocumentHandle>> {
+    return toHandle(api()?.save(options) ?? unavailable());
   },
   /** Close the document after applying the replacement policy. */
-  close(options?: DocumentActionOptions): Promise<ApiResult<DocumentSnapshot>> {
-    return api()?.close(options) ?? unavailable();
+  close(options?: DocumentActionOptions): Promise<ApiResult<DocumentHandle>> {
+    return toHandle(api()?.close(options) ?? unavailable());
   },
 });
 
@@ -84,7 +111,6 @@ export type {
   DocumentActionOptions,
   DocumentFormat,
   DocumentReplacePolicy,
-  DocumentSnapshot,
   DocumentState,
   DocumentStatus,
   OpenBytesOptions,

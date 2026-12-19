@@ -97,11 +97,6 @@ func (a *API) handleClearInstance(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"cleared": cleared})
 }
 
-// handlePruneInstances prunes expired leases and returns the live listing.
-func (a *API) handlePruneInstances(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, a.instances.List())
-}
-
 // handleAcquireDocument claims a document or returns the current owner.
 func (a *API) handleAcquireDocument(w http.ResponseWriter, r *http.Request) {
 	if !a.requireInternalWrite(w, r) {

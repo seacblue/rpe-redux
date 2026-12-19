@@ -9,22 +9,22 @@
  */
 
 import { useState } from "react";
-import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
+import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
 import {
   entityNameForObject,
   type EntityTargetCandidate,
-} from "../../../../../core/extensions/compiler/entityTargets.ts";
+} from "../../../../../core/scripts/compiler/entityTargets.ts";
 import {
   createField,
   createSchema,
   updateSchema,
   type SchemaField,
-} from "../../../../../core/extensions/compiler/schema.ts";
+} from "../../../../../core/scripts/compiler/schema.ts";
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
   StepValueType,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { EVENT_TRACKS } from "../../../../../core/global/chart/chart.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { isBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
@@ -45,7 +45,7 @@ import type {
   ExpressionPath,
   Variable,
 } from "./scriptEditorTypes.ts";
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
 import type { ExpressionExpectedType } from "./scriptFormula.ts";
 import { fieldPathPart } from "./scriptExpressionEditorModel.ts";
 import { NoteTypeSelect } from "./scriptNodeEditorFields.tsx";

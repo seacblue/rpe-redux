@@ -1,16 +1,19 @@
 /**
- * Imports Phigros official JSON and PhiEdit PEC charts into the local library.
+ * Imports Phigros official JSON and PhiEdit PEC charts into the local project.
  *
  * A selected file or folder is read through the native folder scanner or the
  * shared ZIP reader, converted into an RPE chart, paired with its metadata and
- * media, and written through the same library importer as an RPE chart. The
+ * media, and written through the same project importer as an RPE chart. The
  * source file is never registered as the live document, so editing and saving
  * cannot overwrite the official/PEC original.
  */
-import { localService } from "../../../core/global/library/service.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import type { FailureContext } from "../../../core/contracts/failure.ts";
-import { importChartToLibrary } from "../../../core/global/library/import.ts";
-import { catalogIdFor, rememberCatalogPath } from "../../../core/global/library/libraryCatalog.ts";
+import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
+import {
+  catalogIdFor,
+  rememberCatalogPath,
+} from "../../../core/global/documentStore/documentCatalog.ts";
 import { parseExternalChartText } from "../../../core/global/chart/formats/external.ts";
 import type { ExternalChartMetadata } from "../../../core/global/chart/formats/common.ts";
 import { parseInfo } from "../../../core/global/document/info.ts";
@@ -426,10 +429,10 @@ async function importLoadedExternalChart(
   fillMediaReferences(converted.chart, loaded.assets, sidecar.metadata);
   const found = await localService();
   if (!found) {
-    throw new Error(t("editor.app.error.libraryServiceDown"));
+    throw new Error(t("editor.app.error.documentStoreDown"));
   }
   const warnings = [...loaded.warnings, ...converted.warnings];
-  // The library write is one retained task: the notice that follows is the short
+  // The project write is one retained task: the notice that follows is the short
   // answer, and the row keeps the progress reachable from the task list.
   let taskId = "";
   let cancelled = false;
@@ -440,15 +443,15 @@ async function importLoadedExternalChart(
       stage: t("workspace.welcome.external.importing", { name: displayName }),
       async run({ report, signal }) {
         const existing = catalogIdFor(loaded.chartPath);
-        let result: Awaited<ReturnType<typeof importChartToLibrary>>;
+        let result: Awaited<ReturnType<typeof importChartToDocumentStore>>;
         try {
           throwIfAborted(signal);
           const reportProgress = (value: number) => {
             throwIfAborted(signal);
             report(t("workspace.welcome.external.importing", { name: displayName }), value);
           };
-          result = await importChartToLibrary({
-            library: found.library,
+          result = await importChartToDocumentStore({
+            documentStore: found.project,
             ...(existing ? { projectId: existing } : {}),
             chart: converted.chart,
             name: displayName,

@@ -31,7 +31,7 @@ export function registerWorkspaceActions() {
       shortcutKeywords: "shortcuts.keywords.titleScreen",
       shortcutScope: "workspace",
       enabled: () => !getEditorVisibility().atHome,
-      run: () => editorChromeCommands()?.navigation.openLibrary(),
+      run: () => editorChromeCommands()?.navigation.openProjectList(),
     }),
     toolbar.register({
       kind: "action",

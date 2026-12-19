@@ -1,10 +1,11 @@
 /** Host-owned UI capabilities exposed to sandboxed Extensions and their scripts. */
 import { createLateBound } from "../utils/lateBound.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 import type {
   ExtensionParameterInput,
   ExtensionParameterSchema,
   ExtensionParameterValue,
-} from "./parameters.ts";
+} from "../scripts/parameters.ts";
 
 /** Parameter value delivered to a script runner. */
 export type ParamValue = ExtensionParameterValue;
@@ -26,13 +27,13 @@ export interface ScriptUiRequest {
 export type ScriptUiErrorCode = "unavailable" | "unsupported";
 
 /** Raised when the script UI host is missing or lacks the requested capability. */
-export class ScriptUiError extends Error {
+export class ScriptUiError extends ApiProtocolError {
   readonly code: ScriptUiErrorCode;
   readonly capability: ScriptUiCapability;
 
   /** Record the failure kind and the capability that was requested. */
   constructor(code: ScriptUiErrorCode, capability: ScriptUiCapability, message: string) {
-    super(message);
+    super(code, message, { details: { capability } });
     this.name = "ScriptUiError";
     this.code = code;
     this.capability = capability;

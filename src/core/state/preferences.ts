@@ -39,7 +39,7 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   /** Panel sizes and visibility, so the workspace reopens the way it was left. */
   layout: "layout",
   /** Document path -> SQLite project id; a re-save updates the existing project. */
-  library: "library",
+  project: "project",
   /** User-defined curve trajectory presets. */
   trajectory: "trajectory",
   /** Multi-edit parameter drafts and history. */
@@ -54,7 +54,7 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   lineSelection: "lineSelection",
   /** Workspace sampler grid, angle step, and XY binding. */
   sampler: "sampler",
-  /** Home-screen presentation choices, such as the chart library view. */
+  /** Home-screen presentation choices, such as the chart documentStore view. */
   welcome: "welcome",
   /** First-run walkthrough answer and completion state. */
   onboarding: "onboarding",

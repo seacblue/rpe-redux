@@ -7,7 +7,9 @@
  * surfaces with the same values the host chrome uses.
  */
 import { createLateBound } from "../utils/lateBound.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 import type { ExtensionDisposer } from "../extensions/registry.ts";
+import { layout as layoutHandle } from "./layout.ts";
 
 /** The active theme identity shown to an Extension. */
 export interface ExtensionThemeIdentity {
@@ -202,7 +204,9 @@ export function connectExtensionThemeTokens(host: ExtensionThemeTokenHost): () =
 function requireTokenHost(): ExtensionThemeTokenHost {
   const host = tokenHost.value();
   if (!host) {
-    throw new Error("Extension theme token host is unavailable");
+    throw new ApiProtocolError("unavailable", "Extension theme token host is unavailable", {
+      retryable: true,
+    });
   }
   return host;
 }
@@ -220,4 +224,11 @@ export const theme = Object.freeze({
   tokens: (): ExtensionThemeTokens => requireTokenHost().tokens(),
   /** Observe theme changes; returns a host-only disposer. */
   subscribe: (listener: () => void): (() => void) => requireTokenHost().subscribe(listener),
+  /** Read host layout anchors as part of the theme/layout seam. */
+  layout: Object.freeze({
+    anchors: layoutHandle.anchors,
+  }),
 });
+
+/** Public theme handle, including its read-only layout seam. */
+export type ThemeHandle = typeof theme;

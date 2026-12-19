@@ -58,7 +58,7 @@ fn classify_startup_error(message: String) -> BackendStartupFailure {
         ("backend_timeout", true)
     } else if lower.contains("sqlite")
         || lower.contains("database")
-        || lower.contains("library schema")
+        || lower.contains("project schema")
     {
         ("database_open", false)
     } else {

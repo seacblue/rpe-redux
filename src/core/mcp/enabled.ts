@@ -14,7 +14,7 @@ export const MCP_ENABLED_KEY = "code-execution-enabled";
 export const MCP_ACCESS_MODE_KEY = "code-cell-access-mode";
 /** Independent high-risk switch permitting `lines.delete` in AI transactions. */
 export const MCP_ALLOW_LINE_DELETION_KEY = "code-cell-allow-line-deletion";
-/** Independent high-risk switch permitting library asset add/remove mutations. */
+/** Independent high-risk switch permitting document store asset add/remove mutations. */
 export const MCP_ALLOW_ASSET_MUTATION_KEY = "code-cell-allow-asset-mutation";
 /** Persisted user-edited AI prompt draft. */
 export const MCP_CUSTOM_PROMPT_KEY = "code-cell-custom-prompt";
@@ -67,7 +67,7 @@ export function mcpAllowLineDeletion(): boolean {
   return readSettings()[MCP_ALLOW_LINE_DELETION_KEY] === true;
 }
 
-/** True when AI tools are allowed to add or remove current-project library assets. */
+/** True when AI tools are allowed to add or remove current-project document store assets. */
 export function mcpAllowAssetMutation(): boolean {
   return readSettings()[MCP_ALLOW_ASSET_MUTATION_KEY] === true;
 }

@@ -66,13 +66,13 @@ test("MCP registers declarative temporary scripts and rejects program or run", a
   });
   assert.equal(registered.ok, true, JSON.stringify(registered));
   const key = registered.value.script.key;
-  const listed = await adapter.handle({ method: "scripts.extensions" });
+  const listed = await adapter.handle({ method: "scripts.list" });
   const entry = listed.value.scripts.find((script) => script.key === key);
   assert.equal(entry.owner, "mcp.temporary");
   assert.equal("program" in entry, false);
 
   const run = await adapter.handle({
-    method: "scripts.runExtension",
+    method: "scripts.run",
     params: { key, values: {} },
   });
   assert.equal(run.ok, false);

@@ -98,7 +98,6 @@ import {
   applyShaderEvents,
   commitWorkspaceShaderOperations,
   hasWorkspaceShaderOperations,
-  stageWorkspaceShaders,
   validateWorkspaceShaderCommit,
   type WorkspaceShaderCommitResult,
 } from "./advancedOps.ts";
@@ -1899,14 +1898,6 @@ export function applyRequest(
   }
   if (request.curveNotes !== undefined) {
     applyCurveNotes(state, request.curveNotes, advancedHelpers);
-  }
-  if (request.workspaceShaders !== undefined) {
-    stageWorkspaceShaders(
-      state,
-      request.workspaceShaders,
-      advancedHelpers,
-      requestOwners.get(request),
-    );
   }
   validateTouchedLineRelations(state.chart, state.relationTouched, state.issues);
   validateChangedBeatBounds(state);

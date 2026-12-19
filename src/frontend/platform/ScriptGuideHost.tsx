@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Hosts script guide requests and resolves each step's answer.
  *
  * The stack and its resolvers live here; the guide's frame, steps, and inputs are

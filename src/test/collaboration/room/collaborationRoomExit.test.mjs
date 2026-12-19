@@ -10,7 +10,7 @@ test("the room exit is a no-op until the provider binds it", () => {
   assert.doesNotThrow(() => collaborationRoomExit.exit());
   const calls = [];
   const dispose = bindCollaborationRoomExit({
-    exitForLibrary: () => calls.push("exit"),
+    exitForProjectList: () => calls.push("exit"),
   });
   collaborationRoomExit.exit();
   assert.deepEqual(calls, ["exit"]);

@@ -12,7 +12,7 @@ import {
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
 
-test("transaction.undoSelf can roll back the newest AI edit for a clientId", () => {
+test("transaction.write.undo can roll back the newest AI edit for a clientId", () => {
   const chart = createChart();
   const session = new EditorSession(chart);
   const disconnect = connectTransactionApi({
@@ -46,7 +46,7 @@ test("transaction.undoSelf can roll back the newest AI edit for a clientId", () 
     assert.equal(second.status, "committed");
     assert.equal(session.chart.META.name, "AI second title");
 
-    const undone = transaction.undoSelf({ clientId: "client-b" });
+    const undone = transaction.write.undo({ clientId: "client-b" });
     assert.equal(undone.ok, true);
     assert.equal(undone.value.status, "committed");
     assert.equal(undone.value.changed, true);

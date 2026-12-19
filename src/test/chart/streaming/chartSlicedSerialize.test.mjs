@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The sliced serializer must produce the same text as before.
  *
  * Yielding between slices changes when work happens, not what is written. This

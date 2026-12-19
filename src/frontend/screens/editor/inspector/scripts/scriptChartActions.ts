@@ -1,11 +1,11 @@
 /** Maps semantic workbench actions onto existing declarative event-creation steps. */
-import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
+import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
+import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
 import type {
   CreateObjectStep,
   ExtensionScriptStep,
   StepAssignmentValue,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { isChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import {
   beatFromFraction,

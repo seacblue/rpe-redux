@@ -25,13 +25,13 @@ npm run test:unit      # fast feedback while editing
 npm run check          # the source gate before you report work
 ```
 
-`npm run dev` is the fast development loop: it starts the Go service and Vite together, injects the worktree's fixed ports into the page, and opens the editor in the default browser. It does not stage FFmpeg or Cloudflared, build the sidecar executable, compile Rust, or open a Tauri window. Interface, editor, settings, and chart-library changes reload in place.
+`npm run dev` is the fast development loop: it starts the Go service and Vite together, injects the worktree's fixed ports into the page, and opens the editor in the default browser. It does not stage FFmpeg or Cloudflared, build the sidecar executable, compile Rust, or open a Tauri window. Interface, editor, settings, and Project list changes reload in place.
 
-The browser loop uses `.scratch/dev/data/` as its profile, so experiments do not touch the desktop library. Native file dialogs, OS file drops, update installation, Extension installation, and the collaboration tunnel still need the desktop window. Export and chart import have browser paths; use `npm run dev:desktop` when the change touches the native host.
+The browser loop uses `.scratch/dev/data/` as its profile, so experiments do not touch the desktop Project document store. Native file dialogs, OS file drops, update installation, Extension installation, and the collaboration tunnel still need the desktop window. Export and chart import have browser paths; use `npm run dev:desktop` when the change touches the native host.
 
 The developer section starts closed in every host, the browser loop included: build mode never grants developer mode, so `F3`, `F4`, `F12`, and the Developer settings page behave here exactly as they do in a packaged build. Open the section in the loop the way a user does — Settings → About, then activate the logo ten times.
 
-`npm run dev:web` runs Vite without the Go sidecar. With no injected development runtime the page selects the browser SQLite library in `src/core/platform/browser/library/` and keeps charts in OPFS. Use it for the static web edition; `npm run build:web` produces the same page for GitHub Pages, and `.github/workflows/pages.yml` deploys `dist/`.
+`npm run dev:web` runs Vite without the Go sidecar. With no injected development runtime the page selects the browser SQLite document store in `src/core/platform/browser/documentStore/` and keeps charts in OPFS. Use it for the static web edition; `npm run build:web` produces the same page for GitHub Pages, and `.github/workflows/pages.yml` deploys `dist/`.
 
 The app uses hash routes (`#/chart/<id>`), so static hosting never needs an SPA fallback. The web build still needs its served asset base: it defaults to `/`, and the Pages workflow passes the `configure-pages` base path to `REDUX_WEB_BASE` (empty for a user site or custom domain, `/repo` for a project site). Vite's development server serves the shell while the hash selects the destination.
 
@@ -55,7 +55,7 @@ The port record is worktree-local state, not shared configuration. The first loo
 
 A good first hour looks like this:
 
-1. Open the editor and go through the chart library, create a chart, and press `Ctrl+K` to see the settings pages.
+1. Open the editor and go through the Project document list, create a chart, and press `Ctrl+K` to see the settings pages.
 2. Read [Architecture](architecture.md) for the layers, then `frontend/app/` (`App`, `Shell`, `Workbench`) for how the window is composed.
 3. Follow one feature from registry to surface in [Repository tour](#repository-tour).
 4. Add a focused unit test in the matching `src/test/<topic>/` folder and run `npm run test:unit`; add the desktop check only after the source gate is green.
@@ -147,7 +147,7 @@ Read in this order; each step narrows from the whole window to one feature.
 | --- | --- |
 | `src/core/global/chart/` | Chart rules, timing, serialization, resources. Host-free: no React, Tauri, storage, or network. |
 | `src/core/edit/` | Editing session, operations, transactions, history, shortcuts, sampling. |
-| `src/core/global/document/`, `src/core/global/library/` | Document lifecycle and the chart library. |
+| `src/core/global/document/`, `src/core/global/documentStore/` | Document lifecycle and the Project document list. |
 | `src/core/api/` | The frozen host facade Extensions receive; `window.redux` exists only in development and automation. |
 | `src/design/` | Tokens, controls, icons, and reusable visual patterns. No product domain types. |
 | `src/frontend/app/` | The window frame: `App`, `Shell`, `Workbench`, theme chrome. |
@@ -157,7 +157,7 @@ Read in this order; each step narrows from the whole window to one feature.
 | `src/frontend/platform/` | Browser and desktop host adapters. |
 | `src/i18n/` | English and Chinese message catalogs; every user-visible string goes here. |
 | `src-tauri/` | Desktop host: window, native files, updater, sidecar lifecycle. |
-| `src/backend/` | Local Go/SQLite service: library, revisions, assets, preferences, rooms. |
+| `src/backend/` | Local Go/SQLite service: Project document store, revisions, assets, preferences, rooms. |
 | `src/test/` | Unit suite, P0 smoke journeys, and fixtures (see [Testing](testing.md)). |
 | `scripts/` | Build, release, docs, and check tooling. |
 | `docs/` and `docs-sdk/` | Internal engineering contracts and the public Extension site. |
@@ -195,7 +195,7 @@ Source checks verify types, lint, unit behavior, and formatting. Inspect the run
 
 ### Local service
 
-The desktop host starts `redux-service`, waits for its JSON listening event (`port`, `aiPort`, `db`, `version`, `collabPort`), and reuses an already-healthy instance. The service owns the SQLite library, revisions, content-addressed assets, preferences, document occupancy, collaboration rooms, and the loopback AI/MCP listener. Mutating main-port routes require the per-process internal write token stored in `preferences-endpoint.json` beside `redux.db` (carried via `X-Redux-Preference-Token` or `Authorization: Bearer`, never query parameters; local Vite origins are allowed only with `--dev`).
+The desktop host starts `redux-service`, waits for its JSON listening event (`port`, `aiPort`, `db`, `version`, `collabPort`), and reuses an already-healthy instance. The service owns the SQLite document store, revisions, content-addressed assets, preferences, document occupancy, collaboration rooms, and the loopback AI/MCP listener. Mutating main-port routes require the per-process internal write token stored in `preferences-endpoint.json` beside `redux.db` (carried via `X-Redux-Preference-Token` or `Authorization: Bearer`, never query parameters; local Vite origins are allowed only with `--dev`).
 
 ### Collaboration
 
@@ -240,7 +240,7 @@ React owns layout and low-frequency state. Frame timestamps, pointer positions, 
 - **Environment summary.** The developer settings page lists the version, channel, Tauri, WebView2, Chromium, system, GPU, theme, language, data directory, and developer-mode source. Its copy button produces the same list as plain text for a bug report.
 - **Note borders.** Enable note borders in Settings → Developer to draw red outlines around preview notes; the outlines follow each note's rotation, and Holds show their painted head, body, and tail using the active skin's cap heights. Click a border to turn it green and show its authored parameters.
 - **Diagnostic bundle.** The developer settings page exports one zip with a sanitized environment, an input-free semantic action sequence, structured frontend/backend warnings and errors, runtime diagnostics, redacted log tails, extension inventory, chart health counters, playback texture/frame summaries, preview geometry, and renderer health counters; it never exports chart pixels or typed field contents. Renderer counters cover frame timings and render paths, WebGL/context state, shader failures, skin texture uploads, Canvas fallback reasons, texture-group quality, `bufferSubData`, and draw calls. Paths, raw chart metadata, and raw log payloads stay out of the bundle. Action and issue buffers are bounded to the newest session records.
-- **Logs and data.** Application logs live in `user-data/logs/`; **Settings → General → Files → Open app data folder** reveals them with the SQLite library.
+- **Logs and data.** Application logs live in `user-data/logs/`; **Settings → General → Files → Open app data folder** reveals them with the SQLite document store.
 
 ## Documentation
 

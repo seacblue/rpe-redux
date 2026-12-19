@@ -28,29 +28,29 @@ export interface EditorFailurePresentation {
 function messageFor(failure: NormalizedFailure): string {
   switch (failure.code) {
     case "storage_error":
-      return t("system.library.storageError");
+      return t("system.project.storageError");
     case "revision_conflict":
-      return t("workspace.document.error.libraryRevisionConflict");
+      return t("workspace.document.error.documentRevisionConflict");
     case "save_conflict":
       return t("workspace.document.error.saveConflict");
     case "not_found":
-      return t("system.library.notFound");
+      return t("system.project.notFound");
     case "invalid_request":
     case "invalid_json":
     case "invalid_chart":
-      return t("system.library.invalidRequest");
+      return t("system.project.invalidRequest");
     case "transport":
     case "unavailable":
     case "not_ready":
-      return t("system.library.unavailable");
+      return t("system.project.unavailable");
     case "internal_error":
-    case "browser_library_error":
+    case "browser_document_store_error":
     case "bad_response":
     case "http_error":
-      return t("system.library.requestFailedGeneric");
+      return t("system.project.requestFailedGeneric");
     default:
       return failure.source === "backend" || failure.source === "database"
-        ? t("system.library.requestFailedGeneric")
+        ? t("system.project.requestFailedGeneric")
         : failure.message;
   }
 }

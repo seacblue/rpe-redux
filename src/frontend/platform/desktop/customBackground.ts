@@ -1,13 +1,13 @@
 /**
  * Desktop storage for user-chosen background images.
  *
- * Bytes are written outside chart and library storage and read back by the
+ * Bytes are written outside chart and document-store storage and read back by the
  * reference the settings value keeps.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "../../../core/platform/environment.ts";
 
-/** Persist a validated image outside chart and library storage. */
+/** Persist a validated image outside chart and document-store storage. */
 export async function saveCustomBackground(name: string, bytes: Uint8Array): Promise<string> {
   return invoke<string>("save_custom_background", {
     name,

@@ -20,7 +20,7 @@ import "./preview.ts";
 import "./issues.ts";
 import "./files.ts";
 import "./webStorage.ts";
-import "./libraryBackup.ts";
+import "./projectBackup.ts";
 import "./mcp.ts";
 import "./updates.ts";
 import "./extensions.ts";

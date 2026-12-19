@@ -5,10 +5,10 @@
  */
 /* eslint-disable max-lines -- one cohesive pure model for paths, formatting, recomposition, and node descriptors. */
 
-import { OBJECT_PROPERTIES } from "../../../../../core/extensions/compiler/catalog.ts";
-import { expressionRegistry } from "../../../../../core/extensions/expressionRegistry.ts";
-import { isFormulaMath } from "../../../../../core/extensions/formulaMath.ts";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
+import { OBJECT_PROPERTIES } from "../../../../../core/scripts/compiler/catalog.ts";
+import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
+import { isFormulaMath } from "../../../../../core/scripts/formulaMath.ts";
+import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
 import {
   inferStepValueType,
   isArrayStepValueType,
@@ -18,7 +18,7 @@ import {
   type StepScopeBinding,
   type StepUnaryOperator,
   type StepValueType,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 
 /** A path segment inside an expression draft. */
 export type ExpressionPathPart =

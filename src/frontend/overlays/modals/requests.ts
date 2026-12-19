@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Request stacks for features that ask one question at a time.
  *
  * A request reserves its queue slot when it is enqueued and settles when the modal

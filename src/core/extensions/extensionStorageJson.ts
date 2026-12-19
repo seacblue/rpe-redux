@@ -8,6 +8,7 @@
  */
 import { isPlainJsonValue } from "./plainJsonValue.ts";
 import { utf8ByteLength } from "../utils/text.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** Maximum byte length of one stored Extension value, shared with string writes. */
 export const MAX_EXTENSION_STORE_VALUE_BYTES = 256_000;
@@ -16,12 +17,12 @@ export const MAX_EXTENSION_STORE_VALUE_BYTES = 256_000;
 export type ExtensionStorageJsonErrorCode = "storageValueNotJson" | "storageValueTooLarge";
 
 /** A rejected storage JSON value with a stable code for the sandbox bridge. */
-export class ExtensionStorageJsonError extends Error {
+export class ExtensionStorageJsonError extends ApiProtocolError {
   readonly code: ExtensionStorageJsonErrorCode;
 
   /** Build one JSON storage failure. */
   constructor(code: ExtensionStorageJsonErrorCode, message: string) {
-    super(message);
+    super(code, message);
     this.name = "ExtensionStorageJsonError";
     this.code = code;
   }

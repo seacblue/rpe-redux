@@ -8,13 +8,11 @@
  * Preview, media, inspection, and extension methods reuse the same
  * mounted editor services without executing arbitrary code.
  */
-import type {
-  ChartApi,
-  ChartReadCollection,
-  ChartReadFilterOptions,
-  ChartReadPage,
-  ChartReadPageOptions,
-  ChartReadState,
+import {
+  readAllChartItems,
+  type ChartApi,
+  type ChartReadCollection,
+  type ChartReadFilterOptions,
 } from "../chart/api.ts";
 import type {
   ChangeResult,
@@ -59,8 +57,8 @@ import {
   mcpShouldAutoAcceptProposal,
   type McpAccessMode,
 } from "../../mcp/enabled.ts";
-import { media, type MediaRenderRequest } from "../../api/media.ts";
-import { chartSchema, type ChartSchemaKind } from "../../api/chartSchema.ts";
+import { previewWithMedia as media, type MediaRenderRequest } from "../../api/preview.ts";
+import { schema as schemaApi } from "../../api/schema.ts";
 import { chart as chartApi } from "../../api/chart.ts";
 import { scripts as scriptsApi } from "../../api/scripts.ts";
 import {
@@ -83,7 +81,7 @@ export type McpDocumentState = Pick<
   readonly name: string;
   /** Chart `META.name`, which is what the editor window title shows. */
   readonly title: string;
-  /** Local path for a file-backed document; null for a new or library document. */
+  /** Local path for a file-backed document; null for a new or documentStore document. */
   readonly path: string | null;
   readonly format: "memory" | "json" | "pez";
   readonly revisions: McpRevisions;
@@ -92,8 +90,6 @@ export type McpDocumentState = Pick<
 export interface McpReadParams extends ChartReadFilterOptions {
   readonly collection: ChartReadCollection;
   readonly chartFingerprint?: string | null;
-  readonly cursor?: string | null;
-  readonly limit?: number;
 }
 
 export interface McpValidateParams {
@@ -221,15 +217,6 @@ function revisionsFrom(state: McpDocumentState): McpRevisions {
   });
 }
 
-/** Combines chart-read revisions with the document's disk snapshot. */
-function chartRevisions(state: McpRevisions, chartState: ChartReadState): McpRevisions {
-  return Object.freeze({
-    chartFingerprint: chartState.chartFingerprint,
-    diskSnapshot: state.diskSnapshot,
-    generation: chartState.generation,
-  });
-}
-
 /** True when all three revision fields are equal. */
 function sameRevisions(left: McpRevisions, right: McpRevisions): boolean {
   return (
@@ -262,21 +249,6 @@ function success<T>(value: T, revisions: McpRevisions): McpResponse<T> {
   return Object.freeze({ ok: true, value, revisions });
 }
 
-/** Chooses the revisions a chart-read page reports. */
-function pageRevisions(current: McpRevisions, page: ChartReadPage<unknown>): McpRevisions {
-  if (page.status === "ok") {
-    return chartRevisions(current, page);
-  }
-  if (page.status === "stale_read") {
-    return Object.freeze({
-      chartFingerprint: page.currentFingerprint,
-      diskSnapshot: current.diskSnapshot,
-      generation: page.currentGeneration,
-    });
-  }
-  return current;
-}
-
 /** Validates chart.read parameters; null means an invalid request. */
 function readOptions(value: unknown): McpReadParams | null {
   if (!isRecord(value) || !isCollection(value.collection)) {
@@ -289,17 +261,9 @@ function readOptions(value: unknown): McpReadParams | null {
   ) {
     return null;
   }
-  if (value.cursor !== undefined && value.cursor !== null && typeof value.cursor !== "string") {
-    return null;
-  }
-  if (value.limit !== undefined && typeof value.limit !== "number") {
-    return null;
-  }
   return {
     collection: value.collection,
     chartFingerprint: value.chartFingerprint as string | null | undefined,
-    cursor: value.cursor as string | null | undefined,
-    limit: value.limit as number | undefined,
     ...(value.lineId !== undefined ? { lineId: value.lineId as McpReadParams["lineId"] } : {}),
     ...(value.lineIndex !== undefined ? { lineIndex: value.lineIndex as number } : {}),
     ...(value.lineIds !== undefined ? { lineIds: value.lineIds as McpReadParams["lineIds"] } : {}),
@@ -637,7 +601,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       return success(guide(), current);
     }
 
-    if (method === "chart.schema") {
+    if (method === "schema.get") {
       const kind =
         isRecord(request.params) && typeof request.params.kind === "string"
           ? request.params.kind
@@ -645,7 +609,10 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (kind !== "chart" && kind !== "transaction" && kind !== "script") {
         return failed("invalid_request", current, "Unknown chart schema kind");
       }
-      return success(chartSchema(kind as ChartSchemaKind), current);
+      const result = schemaApi.get(kind as "chart" | "transaction" | "script");
+      return result.ok
+        ? success(result.value, current)
+        : failed("invalid_request", current, result.error.message);
     }
 
     // Rejecting a proposal only discards a retained preview. Keep this cleanup
@@ -686,7 +653,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           "history.undoSelf accepts only a positive integer entryId and non-empty string clientId/requestId",
         );
       }
-      const result = transactionApi.undoSelf(selectors.value);
+      const result = transactionApi.write.undo(selectors.value);
       if (!result.ok) {
         return failed(result.error.code, current, result.error.message);
       }
@@ -737,7 +704,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!playback.ok) {
         return failed(playback.error.code, current, playback.error.message);
       }
-      const history = transactionApi.history();
+      const history = transactionApi.read.history();
       const session = options.session?.() ?? null;
       const historyEntries = session?.history.entries();
       /** Keep only the small fields an AI caller needs for recent-edit context. */
@@ -787,12 +754,17 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!chart) {
         return failed("unavailable", current, "No editor chart runtime connected");
       }
+      const metadata = readAllChartItems(chart.read.bind(chart), "metadata");
+      const lines = chart.lineSummaries();
+      if (metadata.status !== "ok") {
+        return failed("unavailable", current, "Unable to read chart metadata", metadata);
+      }
       return success(
         Object.freeze({
-          metadata: chart.metadata(),
+          metadata: metadata.items[0] ?? null,
           range: chart.range(),
           lineGroups: chart.lineGroups(),
-          lineSummaries: chart.lineSummaries(),
+          lines,
           resources: chart.resources(),
           revisions: current,
         }),
@@ -809,23 +781,12 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!chart) {
         return failed("unavailable", current, "No editor chart runtime connected");
       }
-      let page: ChartReadPage<unknown>;
-      try {
-        page = chart.read(
-          params.collection,
-          params as ChartReadPageOptions,
-        ) as ChartReadPage<unknown>;
-      } catch (error) {
-        return failed("failed", current, errorMessage(error));
+      const result = readAllChartItems(chart.read.bind(chart), params.collection, params);
+      if (result.status !== "ok") {
+        const code = result.status === "stale_read" ? "stale_read" : "invalid_request";
+        return failed(code, current, "Chart read failed", result);
       }
-      const observed = pageRevisions(current, page);
-      if (page.status === "invalid_request") {
-        return failed("invalid_request", observed, "Invalid chart read cursor", page);
-      }
-      if (page.status === "stale_read") {
-        return failed("stale_read", observed, "Chart read cursor is stale", page);
-      }
-      return success(page, observed);
+      return success(result.items, current);
     }
 
     if (method === "chart.validate") {
@@ -1257,11 +1218,11 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       );
     }
 
-    if (method === "scripts.extensions") {
-      return success(Object.freeze({ scripts: scriptsApi.listExtensions() }), current);
+    if (method === "scripts.list") {
+      return success(Object.freeze({ scripts: scriptsApi.list() }), current);
     }
 
-    if (method === "scripts.previewExtension") {
+    if (method === "scripts.preview") {
       if (!hasDocument()) {
         return failed("unavailable", current, "No chart document is open");
       }
@@ -1274,11 +1235,11 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         return failed("invalid_request", current, "An Extension script key is required");
       }
       const values = isRecord(params.values) ? params.values : {};
-      const preview = await scriptsApi.previewExtension(key, values);
+      const preview = await scriptsApi.preview(key, values);
       return success(preview, current);
     }
 
-    if (method === "scripts.runExtension") {
+    if (method === "scripts.run") {
       if (!hasDocument()) {
         return failed("unavailable", current, "No chart document is open");
       }

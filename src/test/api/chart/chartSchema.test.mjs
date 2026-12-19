@@ -71,7 +71,7 @@ test("the editor bridge exposes the chart schema without a document", async () =
       revisions: { chartFingerprint: null, diskSnapshot: null, generation: 0 },
     }),
   });
-  const response = await adapter.handle({ method: "chart.schema" });
+  const response = await adapter.handle({ method: "schema.get" });
   assert.equal(response.ok, true);
   assert.equal(response.value.version, "rpe@1");
   assert.deepEqual(response.value.jsonSchema.required, ["META", "BPMList"]);

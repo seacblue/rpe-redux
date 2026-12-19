@@ -1,13 +1,13 @@
 # Local data service
 
 The Go sidecar provides the desktop app with a loopback-first HTTP API backed by
-SQLite. It owns the chart library, immutable revisions, content-addressed assets,
+SQLite. It owns the chart project, immutable revisions, content-addressed assets,
 and durable preferences. The native Tauri host handles file import and export;
 a normal save commits the chart and its changed asset blobs here. The service
 entry point is `src/backend/cmd/redux-service/`; domain packages live under
 `src/backend/internal/`, and the HTTP route table is
 `src/backend/internal/httpapi/api.go`. The TypeScript client is
-`src/core/global/library/client.ts`.
+`src/core/global/documentStore/client.ts`.
 
 ## Runtime
 
@@ -22,9 +22,9 @@ editor copies may share the process. `--dev` (or `REDUX_SERVER_DEV=1`) adds the
 local Vite origins to the CORS allowlist; a packaged launch leaves them out.
 
 Each frontend registers an instance id and sends a heartbeat. In-memory document
-occupancy rejects a second editor opening the same file path or library project.
+occupancy rejects a second editor opening the same file path or project.
 Instance leases and document locks expire after a missed 30-second heartbeat
-window. The SQLite library itself serializes cross-process writes through WAL.
+window. The SQLite project itself serializes cross-process writes through WAL.
 
 ## HTTP surface
 
@@ -38,7 +38,7 @@ groups are:
   `127.0.0.1`, `[::1]`) to block DNS rebinding.
 - Mutating and privileged routes on the main port (`POST`/`PATCH`/`DELETE`
   projects, project duplication, `commit` / streamed commit, asset staging,
-  revision and snapshot creation/deletion/restore, library backup
+  revision and snapshot creation/deletion/restore, project backup
   snapshots/restore/compact, document occupancy acquire/clear, instance lock
   clear, intake classification, `POST /api/maintenance/checkpoint`,
   `POST /api/shutdown`, and `PUT /api/preferences`) require the per-process
@@ -65,7 +65,7 @@ groups are:
 - `/api/maintenance/checkpoint` for a WAL checkpoint before native backup.
 
 Request bodies are capped at 64 MiB; a single staged asset is capped at 256 MiB.
-Clients use the TypeScript library client instead of constructing URLs. The
+Clients use the TypeScript project client instead of constructing URLs. The
 `projects` and `revisions` tables carry an additive `chart_index` cache column;
 an empty or stale index is rebuilt from the stored chart and never replaces the
 chart payload.
@@ -120,7 +120,7 @@ focus/document state, responds to ping/pong heartbeats, and receives
 MCP access is enabled separately in Settings. Each window reports its
 `mcpEnabled` state; chart and preview calls route only to windows that report
 it enabled, and an explicit `instanceId` whose window has MCP off is rejected
-with `disabled`. Discovery and cleanup methods (`mcp.guide`, `chart.schema`,
+with `disabled`. Discovery and cleanup methods (`mcp.guide`, `schema.get`,
 and `proposal.reject`) remain reachable without consent so a client can read
 the guide and discard a pending preview.
 ## Build and run

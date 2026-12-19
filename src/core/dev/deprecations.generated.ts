@@ -4,6 +4,4 @@
  * Each key is a facade path such as `chart.notes`; the value is the replacement
  * guidance written in its JSDoc `@deprecated` tag.
  */
-export const DEPRECATED_API: Readonly<Record<string, string>> = Object.freeze({
-  recipe: "Use transaction.preview + preview.frame({ previewId }) + transaction.apply(previewId)",
-});
+export const DEPRECATED_API: Readonly<Record<string, string>> = Object.freeze({});

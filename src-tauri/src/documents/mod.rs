@@ -1,7 +1,7 @@
 //! Document host: the shared document state and command surface, re-exported
 //! from one lifecycle stage per submodule.
 //!
-//! `open`, `save`, `recovery`, `recovery_store`, `library`, `media`, and `watch`
+//! `open`, `save`, `recovery`, `recovery_store`, `project`, `media`, and `watch`
 //! each own one stage; this module owns the types and helpers they all operate
 //! on.
 
@@ -19,7 +19,7 @@ use tauri::{ipc::Request, AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use zip::ZipArchive;
 
-mod library;
+mod document_store;
 mod media;
 mod open;
 mod recovery;
@@ -27,7 +27,7 @@ mod recovery_store;
 mod save;
 mod watch;
 
-pub use library::{import_library_project, inspect_library};
+pub use document_store::{import_project_document, inspect_project};
 pub use media::media_response;
 pub use open::{close_document, open_document, read_asset};
 pub(crate) use recovery::migrate_legacy as migrate_recovery;
@@ -59,7 +59,7 @@ pub fn open_asset_external(
         .map_err(error)
 }
 
-/// The staged temp copy for one library asset.
+/// The staged temp copy for one project asset.
 ///
 /// The content hash keeps repeated opens of unchanged bytes on one path and
 /// makes two different versions distinct files, so an editor holding the old
@@ -76,9 +76,9 @@ fn external_asset_copy_path(root: &Path, name: &str, bytes: &[u8]) -> Result<Pat
 }
 
 /**
- * Open one library asset in the operating system's associated editor.
+ * Open one project asset in the operating system's associated editor.
  *
- * Library projects keep asset bytes in the service database instead of on
+ * Project projects keep asset bytes in the service database instead of on
  * disk, so the host stages a content-addressed copy under its temp directory
  * and opens that copy. The main-frame capability token gates the write; the
  * resource name is normalized before it becomes a path.
@@ -372,7 +372,7 @@ pub struct DroppedAssetFile {
     pub bytes: Vec<u8>,
 }
 
-/// Read dropped asset paths for the asset-library importer.
+/// Read dropped asset paths for the asset-project importer.
 ///
 /// The webview cannot read arbitrary local paths, so the native drop handler
 /// hands the paths here and receives the bytes in one command. Directories and

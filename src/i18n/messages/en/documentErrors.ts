@@ -86,8 +86,8 @@ export default {
     "Copy external resources into the chart folder, then save or export the PEZ again.",
   "workspace.document.solution.saveFailed":
     "Check the destination, resources, and available disk space, then try again; if it persists, keep the error code.",
-  "workspace.document.solution.libraryRevisionConflict":
-    "Reload the latest library version, review your changes, and save again.",
+  "workspace.document.solution.documentRevisionConflict":
+    "Reload the latest project version, review your changes, and save again.",
   "workspace.document.solution.saveConflict":
     "Choose whether to keep the local edits; use Save As if you need a separate copy.",
   "workspace.document.solutionLabel": "Solution",

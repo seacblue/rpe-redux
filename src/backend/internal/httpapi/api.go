@@ -1,4 +1,4 @@
-// HTTP surface of the local chart-library service: health, project, and
+// HTTP surface of the local chart-project service: health, project, and
 // revision routes over the SQLite store, plus the JSON decode, status, and error
 // helpers they share.
 
@@ -138,7 +138,7 @@ func newAPI(
 		commitSessions:    newCommitSessionManager(),
 		revisionSnapshots: newRevisionSnapshotCache(),
 	}
-	// Streamed commits stage the incoming chart beside the library so an upload
+	// Streamed commits stage the incoming chart beside the project so an upload
 	// never depends on the process account being able to write to the system
 	// temp directory.
 	a.commitSessions.setStagingRoot(commitStagingRoot(data.Path))
@@ -153,7 +153,6 @@ func newAPI(
 	mux.HandleFunc("POST /api/instances/heartbeat", a.handleHeartbeatInstance)
 	mux.HandleFunc("POST /api/instances/leave", a.handleLeaveInstance)
 	mux.HandleFunc("POST /api/instances/clear", a.handleClearInstance)
-	mux.HandleFunc("POST /api/instances/prune", a.handlePruneInstances)
 	mux.HandleFunc("POST /api/occupancy/acquire", a.handleAcquireDocument)
 	mux.HandleFunc("POST /api/occupancy/release", a.handleReleaseDocument)
 	mux.HandleFunc("POST /api/occupancy/clear-backend", a.handleClearDocument)
@@ -432,7 +431,7 @@ func queryInt(r *http.Request, key string, def int) (int, error) {
 // whether the embedded collaboration listener is usable, and whether the
 // documentation site is mounted.
 func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
-	_, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{Archived: "all", Limit: 1})
+	_, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{Limit: 1})
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -512,14 +511,6 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query", "offset must be an integer")
 		return
 	}
-	archived := strings.ToLower(strings.TrimSpace(q.Get("archived")))
-	if archived == "" {
-		archived = "all"
-	}
-	if archived != "all" && archived != "true" && archived != "false" {
-		writeError(w, http.StatusBadRequest, "invalid_query", "archived must be one of all|true|false")
-		return
-	}
 	sort := strings.ToLower(strings.TrimSpace(q.Get("sort")))
 	if sort == "" {
 		sort = "updated"
@@ -547,7 +538,6 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	projects, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{
 		Search:    q.Get("search"),
 		Group:     q.Get("group"),
-		Archived:  archived,
 		Sort:      sort,
 		Direction: direction,
 		Limit:     limit,
@@ -601,7 +591,7 @@ func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"project": project})
+	writeJSON(w, http.StatusCreated, map[string]any{"document": project})
 }
 
 // handleGetProject returns one project with its chart.
@@ -611,7 +601,7 @@ func (a *API) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // handleGetProjectSummary returns project metadata without the chart payload.
@@ -621,14 +611,13 @@ func (a *API) handleGetProjectSummary(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // patchProjectRequest uses pointers so absent keys stay unchanged.
 type patchProjectRequest struct {
 	Name     *string          `json:"name"`
 	Group    *string          `json:"group"`
-	Archived *bool            `json:"archived"`
 	Chart    *json.RawMessage `json:"chart"`
 }
 
@@ -642,8 +631,8 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 		badJSON(w)
 		return
 	}
-	if req.Name == nil && req.Group == nil && req.Archived == nil && req.Chart == nil {
-		writeError(w, http.StatusBadRequest, "empty_update", "request body must contain at least one of name, group, archived, chart")
+	if req.Name == nil && req.Group == nil && req.Chart == nil {
+		writeError(w, http.StatusBadRequest, "empty_update", "request body must contain at least one of name, group, chart")
 		return
 	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
@@ -657,7 +646,6 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 	project, err := a.store.UpdateProject(r.Context(), r.PathValue("id"), store.UpdateProjectInput{
 		Name:     req.Name,
 		Group:    req.Group,
-		Archived: req.Archived,
 		Chart:    req.Chart,
 	})
 	if err != nil {
@@ -668,7 +656,7 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_update", "the update could not be applied")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // handleDeleteProject deletes a project and its revisions.
@@ -683,7 +671,7 @@ func (a *API) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
-// commitProjectRequest is the atomic library-save body. `chart` is spelled as
+// commitProjectRequest is the atomic project-save body. `chart` is spelled as
 // raw JSON so the renderer can send its worker-produced text unchanged.
 type commitProjectRequest struct {
 	BaseRevision *int                  `json:"baseRevision"`
@@ -737,7 +725,7 @@ func (a *API) handleCommitProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "the chart could not be committed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // duplicateProjectRequest names the copy.
@@ -764,7 +752,7 @@ func (a *API) handleDuplicateProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_duplicate", "the project could not be duplicated")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"project": project})
+	writeJSON(w, http.StatusCreated, map[string]any{"document": project})
 }
 
 // handleListAssets returns the project's asset manifest.
@@ -827,8 +815,8 @@ func isContentHash(value string) bool {
 	return true
 }
 
-// handleReadAssetByHash serves one library blob by its content hash. Room
-// downloads use it to reuse bytes already stored in the local library.
+// handleReadAssetByHash serves one project blob by its content hash. Room
+// downloads use it to reuse bytes already stored in the local project.
 func (a *API) handleReadAssetByHash(w http.ResponseWriter, r *http.Request) {
 	hash := strings.ToLower(strings.TrimSpace(r.PathValue("hash")))
 	if !isContentHash(hash) {

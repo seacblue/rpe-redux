@@ -22,23 +22,20 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { pathKey as compilerPathKey } from "../../../../../core/extensions/compiler/compile.ts";
-import type { FormattedScriptDiagnostic } from "../../../../../core/extensions/compiler/diagnosticMessages.ts";
+import { pathKey as compilerPathKey } from "../../../../../core/scripts/compiler/compile.ts";
+import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
 import {
   entityNameForObject,
   entityTargetCandidates,
   type SemanticTargetContext,
-} from "../../../../../core/extensions/compiler/entityTargets.ts";
+} from "../../../../../core/scripts/compiler/entityTargets.ts";
 import {
   compileEditorSteps,
   compileEnvironmentForEditor,
-} from "../../../../../core/extensions/editorProgram.ts";
-import type { ExtensionParameterSchema } from "../../../../../core/extensions/parameters.ts";
-import { canEditScriptSteps } from "../../../../../core/extensions/scriptBlocks.ts";
-import {
-  analyzeStepScopes,
-  type ExtensionScriptStep,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/editorProgram.ts";
+import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
+import { canEditScriptSteps } from "../../../../../core/scripts/scriptBlocks.ts";
+import { analyzeStepScopes, type ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 import { publishFlowInteraction } from "./flowInteractionEvents.ts";

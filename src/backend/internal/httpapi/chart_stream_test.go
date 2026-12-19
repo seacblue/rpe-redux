@@ -361,7 +361,7 @@ func TestStreamedCommitSessionWritesChunksAndCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	committed := decodeAPI[store.Project](t, response, "project")
+	committed := decodeAPI[store.Project](t, response, "document")
 	if committed.Revision != project.Revision+1 || committed.Name != "renamed" {
 		t.Fatalf("committed = %#v", committed)
 	}

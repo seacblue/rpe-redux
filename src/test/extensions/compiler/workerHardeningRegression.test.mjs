@@ -21,11 +21,11 @@ import {
   renderPlanPreview,
   requiresHostExpressionRegistry,
   runTypedProgramSnapshotAsync,
-} from "../../../core/extensions/compiler/index.ts";
-import { expressionRegistry } from "../../../core/extensions/expressionRegistry.ts";
+} from "../../../core/scripts/compiler/index.ts";
+import { expressionRegistry } from "../../../core/scripts/expressionRegistry.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { connectScriptUiHost } from "../../../core/extensions/scriptUi.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { getLanguage, setLanguage } from "../../../i18n/index.ts";
 
 const EMPTY_ENV = {

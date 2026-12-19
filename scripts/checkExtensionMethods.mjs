@@ -74,7 +74,7 @@ function main() {
 
   console.log(
     `Extension method registry covers ${allowed.size} facade handles ` +
-      `(${facadeEntries.length} facade methods, ${EXTENSION_METHODS.length - facadeEntries.length} context methods).`,
+      `(${facadeEntries.length} facade methods, ${EXTENSION_METHODS.length - facadeEntries.length} unqualified Redux methods).`,
   );
 }
 

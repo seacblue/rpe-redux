@@ -22,7 +22,7 @@ import enSettingsStartup from "./en/settingsStartup.ts";
 import type enModel from "./en/model.ts";
 import type enShortcuts from "./en/shortcuts.ts";
 import type enWorkspace from "./en/workspace.ts";
-import type enWelcomeLibrary from "./en/welcomeLibrary.ts";
+import type enWelcomeProject from "./en/welcomeProjects.ts";
 import type enWelcomeReview from "./en/welcomeReview.ts";
 import type enWorkspaceProgress from "./en/workspaceProgress.ts";
 import type enDocumentErrors from "./en/documentErrors.ts";
@@ -49,7 +49,7 @@ import zhSettingsStartup from "./zh/settingsStartup.ts";
 import type zhModel from "./zh/model.ts";
 import type zhShortcuts from "./zh/shortcuts.ts";
 import type zhWorkspace from "./zh/workspace.ts";
-import type zhWelcomeLibrary from "./zh/welcomeLibrary.ts";
+import type zhWelcomeProject from "./zh/welcomeProjects.ts";
 import type zhWelcomeReview from "./zh/welcomeReview.ts";
 import type zhWorkspaceProgress from "./zh/workspaceProgress.ts";
 import type zhDocumentErrors from "./zh/documentErrors.ts";
@@ -82,7 +82,7 @@ type FullEn = typeof en &
   typeof enModel &
   typeof enShortcuts &
   typeof enWorkspace &
-  typeof enWelcomeLibrary &
+  typeof enWelcomeProject &
   typeof enWelcomeReview &
   typeof enWorkspaceProgress &
   typeof enDocumentErrors &
@@ -118,7 +118,7 @@ type FullZh = typeof zhInitial &
   typeof zhModel &
   typeof zhShortcuts &
   typeof zhWorkspace &
-  typeof zhWelcomeLibrary &
+  typeof zhWelcomeProject &
   typeof zhWelcomeReview &
   typeof zhWorkspaceProgress &
   typeof zhDocumentErrors &

@@ -29,7 +29,7 @@ import {
   type GithubRelease,
   type GithubReleaseErrorCode,
 } from "../../../../core/platform/desktop/githubReleases.ts";
-import { localService } from "../../../../core/global/library/service.ts";
+import { localService } from "../../../../core/global/documentStore/service.ts";
 import { preferences } from "../../../../core/state/preferences.ts";
 import { declarePersistedValue } from "../../../../core/settings/settings.ts";
 import {
@@ -765,7 +765,7 @@ async function installPrepared(
     if (!found) {
       throw new Error("The local service is unavailable; cannot snapshot application data.");
     }
-    await found.library.checkpoint();
+    await found.project.checkpoint();
     await invoke("update_prepare", { toVersion: version });
     if (restart) {
       previouslyInert = document.body.inert;

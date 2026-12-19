@@ -15,7 +15,7 @@ import {
   checkProgramShape,
   checkStatement,
   compileProgram,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 
 /** A range wide enough to identify a node. */
 const at = (start, end = start + 1) => ({ start, end });

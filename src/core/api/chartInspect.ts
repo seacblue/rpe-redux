@@ -3,7 +3,7 @@
  *
  * The editor's issue panel and this facade share one pure scanner. Missing
  * resources are part of that scan when the mounted chart host supplies the
- * document's asset context; callers never fetch library assets themselves.
+ * document's asset context; callers never fetch document store assets themselves.
  */
 import type { Chart } from "../global/chart/chart.ts";
 import type { ChartReadSnapshot } from "../edit/chart/api.ts";

@@ -245,7 +245,7 @@ export interface TransactionCurveNotesInsert extends TransactionLineTarget {
   readonly includeAnchors?: boolean;
 }
 
-/** Workspace shader pass registrations and toggles committed with a transaction. */
+/** Internal legacy workspace shader mutations retained only for migration data. */
 export interface TransactionWorkspaceShaderOperations {
   readonly register?: readonly WorkspaceShaderPassDefinition[];
   readonly enable?: readonly string[];
@@ -268,11 +268,14 @@ export interface ChartTransactionRequest {
   readonly blockAreas?: TransactionBlockAreaOperations;
   readonly markers?: TransactionMarkerOperations;
   readonly curveNotes?: readonly TransactionCurveNotesInsert[];
-  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
 }
 
+/** Explicit input for committing either a new request or one preview. */
+export type TransactionApplyInput =
+  { readonly request: ChartTransactionRequest } | { readonly previewId: string };
+
 /** Selector for rolling back an AI-authored history entry without touching human edits. */
-export interface TransactionUndoSelfOptions {
+export interface TransactionUndoOptions {
   /** Roll back a specific AI-authored history entry id. */
   readonly entryId?: number;
   /** Roll back the newest AI-authored history entry matching this MCP request id. */
@@ -280,6 +283,8 @@ export interface TransactionUndoSelfOptions {
   /** Roll back the newest AI-authored history entry from this MCP client/session. */
   readonly clientId?: string;
 }
+
+/** Undo options; selectors are required when a caller targets AI history. */
 
 export interface TransactionHistorySummary {
   /** Committed history entry id when available. */
@@ -305,7 +310,7 @@ export interface TransactionHistoryResult {
   readonly beforeFingerprint: string;
   readonly afterFingerprint: string;
   readonly history: TransactionHistoryState;
-  /** Compensation status reported by targeted rollback operations such as `undoSelf`. */
+  /** Compensation status reported by targeted rollback operations. */
   readonly status?: "committed" | "conflict" | "unavailable" | "rejected";
   /** Compensating or reverted history entry id when available. */
   readonly entryId?: number;
@@ -351,9 +356,8 @@ export interface TransactionCommitOptions {
   readonly changedLineIndexes?: readonly number[];
   /** Internal line-local note deltas used to preserve render-side derived caches. */
   readonly noteChangeHints?: readonly NoteChangeHint[];
-  /** Internal validated workspace shader pass mutations applied at commit time. */
+  /** Internal legacy workspace shader mutations used only by detached migration code. */
   readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
-  /** Internal Extension owner for workspace shader capability/ownership enforcement. */
   readonly workspaceShaderOwner?: string;
   /** Internal precomputed structured diff carried from planning to commit result. */
   readonly diff?: TransactionDiffSummary;

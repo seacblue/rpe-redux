@@ -7,8 +7,8 @@
  */
 
 import { useSyncExternalStore } from "react";
-import type { AssignStep } from "../../../../../core/extensions/steps.ts";
-import { expressionRegistry } from "../../../../../core/extensions/expressionRegistry.ts";
+import type { AssignStep } from "../../../../../core/scripts/steps.ts";
+import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { BindingInfo } from "./scriptEditorTypes.ts";

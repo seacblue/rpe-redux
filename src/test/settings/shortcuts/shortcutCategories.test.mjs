@@ -109,3 +109,62 @@ test("disabled shortcuts do not dispatch or create conflicts", () => {
     category.dispose();
   }
 });
+
+test("shortcut trigger invokes enabled runners by id", () => {
+  const registry = new ShortcutRegistry();
+  const category = registry.registerCategory({ id: "test.trigger", title: "Test", order: 0 });
+  let input;
+  const dispose = registry.registerShortcut({
+    id: "test.trigger.run",
+    category: category.id,
+    title: "Run",
+    defaults: [{ key: "R" }],
+    scope: "app",
+    run: (value) => {
+      input = value;
+    },
+  });
+  try {
+    assert.equal(registry.trigger("test.trigger.run", { source: "test" }), true);
+    assert.deepEqual(input, { source: "test" });
+    assert.equal(registry.trigger("test.trigger.missing"), false);
+  } finally {
+    dispose();
+    category.dispose();
+  }
+});
+
+test("shortcut trigger skips disabled or passive definitions without runners", () => {
+  const registry = new ShortcutRegistry();
+  const category = registry.registerCategory({
+    id: "test.trigger.disabled",
+    title: "Test",
+    order: 0,
+  });
+  const disabled = registry.registerShortcut({
+    id: "test.trigger.disabled.run",
+    category: category.id,
+    title: "Disabled",
+    defaults: [{ key: "D" }],
+    scope: "app",
+    enabled: () => false,
+    run: () => {
+      throw new Error("must not run");
+    },
+  });
+  const noRunner = registry.registerShortcut({
+    id: "test.trigger.disabled.noRunner",
+    category: category.id,
+    title: "No runner",
+    defaults: [{ key: "N" }],
+    scope: "app",
+  });
+  try {
+    assert.equal(registry.trigger("test.trigger.disabled.run"), false);
+    assert.equal(registry.trigger("test.trigger.disabled.noRunner"), false);
+  } finally {
+    disabled();
+    noRunner();
+    category.dispose();
+  }
+});

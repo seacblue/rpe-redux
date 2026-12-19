@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- script registration, execution, parameters, and UI capabilities share one registry. */
 /** Extension-owned script registration, parameter resolution, shortcuts, and run history. */
+import { ApiProtocolError } from "../contracts/result.ts";
 import { chartFingerprint } from "../edit/document/chartRevision.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
 import { chart as chartApi, type ChartHandle } from "../api/chart.ts";
@@ -9,7 +10,7 @@ import {
   type ChartTransactionResult,
   type TransactionHandle,
 } from "../api/transaction.ts";
-import type { ReduxApi } from "../api/index.ts";
+import type { ScriptApi } from "../api/layers.ts";
 import { shortcutRegistry } from "../shortcuts/registry.ts";
 import type { Shortcut, ShortcutDisposer, ShortcutScope } from "../shortcuts/types.ts";
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
@@ -35,7 +36,7 @@ import {
   type ExtensionParameterIssue,
   type ExtensionParameterSchema,
   type ExtensionParameterValue,
-} from "./parameters.ts";
+} from "../scripts/parameters.ts";
 import {
   getExtensionUiHost,
   requireExtensionUiHost,
@@ -64,20 +65,20 @@ import {
   resolveExtensionText,
   type ExtensionText,
   type ExtensionTranslations,
-} from "./i18n.ts";
-import type { CompileEnvironment } from "./compiler/compile.ts";
-import { declarationsFromExpressionRegistry } from "./compiler/chartAccess.ts";
-import { requiredProgramCapabilities } from "./compiler/capabilities.ts";
-import { compileProgram } from "./compiler/compile.ts";
-import type { Diagnostic } from "./compiler/diagnostics.ts";
+} from "../scripts/i18n.ts";
+import type { CompileEnvironment } from "../scripts/compiler/compile.ts";
+import { declarationsFromExpressionRegistry } from "../scripts/compiler/chartAccess.ts";
+import { requiredProgramCapabilities } from "../scripts/compiler/capabilities.ts";
+import { compileProgram } from "../scripts/compiler/compile.ts";
+import type { Diagnostic } from "../scripts/compiler/diagnostics.ts";
 import {
   classifyRuntimeError,
   formatCompilerDiagnostic,
   formatRuntimeFailure,
-} from "./compiler/diagnosticMessages.ts";
-import { summarizeRuntimePlan } from "./compiler/planPreview.ts";
-import type { RunProgramOptions } from "./compiler/runtime.ts";
-import { runProgramAsync } from "./compiler/workerEngine.ts";
+} from "../scripts/compiler/diagnosticMessages.ts";
+import { summarizeRuntimePlan } from "../scripts/compiler/planPreview.ts";
+import type { RunProgramOptions } from "../scripts/compiler/runtime.ts";
+import { runProgramAsync } from "../scripts/compiler/workerEngine.ts";
 import {
   arrayOf,
   BEAT,
@@ -87,15 +88,15 @@ import {
   NUMBER,
   STRING,
   type Type,
-} from "./compiler/types.ts";
-import type { ExtensionParameter } from "./parameters.ts";
-import type { ScriptProgram } from "./scriptProgram.ts";
-import { programFromSteps, stepsFromProgram, StepProgramRefused } from "./stepProgram.ts";
+} from "../scripts/compiler/types.ts";
+import type { ExtensionParameter } from "../scripts/parameters.ts";
+import type { ScriptProgram } from "../scripts/scriptProgram.ts";
+import { programFromSteps, stepsFromProgram, StepProgramRefused } from "../scripts/stepProgram.ts";
 import {
   requiredStepCapabilities,
   validateStepProgram,
   type ExtensionScriptStep,
-} from "./steps.ts";
+} from "../scripts/steps.ts";
 import {
   appendScriptRun,
   recentScriptIds,
@@ -105,7 +106,7 @@ import {
 import { tRaw } from "../../i18n/index.ts";
 import { errorMessage } from "../utils/errors.ts";
 
-export type { ExtensionScriptStep } from "./steps.ts";
+export type { ExtensionScriptStep } from "../scripts/steps.ts";
 
 /** Capability-gated editor handles one script can reach. */
 export interface ScriptEditorContext {
@@ -184,7 +185,8 @@ export interface ScriptGuideOptions {
 export interface ExtensionScriptContext {
   readonly manifest: TrustedExtensionManifest;
   readonly signal: AbortSignal;
-  readonly api: ReduxApi;
+  /** Fixed script-layer facade; plugin registration and host administration are absent. */
+  readonly api: ScriptApi;
   readonly i18n: ReturnType<typeof createExtensionI18n>;
   readonly editor: ScriptEditorContext;
   readonly params: Readonly<Record<string, ParamValue>>;
@@ -249,7 +251,7 @@ interface ScriptRecord {
   readonly signal: AbortSignal;
   readonly translations: ExtensionTranslations | undefined;
   /** Capability-gated facade for this package, resolved when a script runs. */
-  readonly api: () => ReduxApi;
+  readonly api: () => ScriptApi;
   readonly onFailure: ((error: unknown, action: string) => void) | undefined;
 }
 
@@ -393,15 +395,8 @@ function sourceOf(
   };
 }
 
-/** Resolve live editor handles, or null when any required handle is unavailable. */
-function editor(): ScriptEditorContext | null {
-  if (
-    selectionApi.availability().status !== "available" ||
-    chartApi.availability().status !== "available" ||
-    transactionApi.availability().status !== "available"
-  ) {
-    return null;
-  }
+/** Resolve live editor handles; individual calls report unavailable runtimes via ApiResult. */
+function editor(): ScriptEditorContext {
   return {
     selection: selectionApi,
     chart: chartApi,
@@ -636,9 +631,6 @@ function contextFor(
   onTransactionResult?: (result: ChartTransactionResult) => void,
 ): ExtensionScriptContext {
   const currentEditor = editor();
-  if (!currentEditor) {
-    throw new Error("Editor runtime is unavailable");
-  }
   const granted = new Set(record.manifest.capabilities ?? []);
   const requireCapability = (capability: ExtensionCapability, action: string): void => {
     requireExtensionCapability(granted, capability, action);
@@ -646,13 +638,16 @@ function contextFor(
   const trackedTransaction: TransactionHandle = onTransactionResult
     ? Object.freeze({
         ...currentEditor.transaction,
-        apply: (...args) => {
-          const applied = currentEditor.transaction.apply(...args);
-          if (applied.ok) {
-            onTransactionResult(applied.value);
-          }
-          return applied;
-        },
+        write: Object.freeze({
+          ...currentEditor.transaction.write,
+          apply: (input: Parameters<TransactionHandle["write"]["apply"]>[0]) => {
+            const applied = currentEditor.transaction.write.apply(input);
+            if (applied.ok) {
+              onTransactionResult(applied.value);
+            }
+            return applied;
+          },
+        }),
       })
     : currentEditor.transaction;
   const gatedEditor: ScriptEditorContext = {
@@ -660,17 +655,14 @@ function contextFor(
       if (!granted.has("selection.read") && !granted.has("selection.write")) {
         throw new ExtensionCapabilityError("selection.read", "editor.selection");
       }
-      return {
-        ...gatedSelection(currentEditor.selection, granted),
-        availability: currentEditor.selection.availability,
-      };
+      return gatedSelection(currentEditor.selection, granted);
     },
     get chart() {
       requireCapability("chart.read", "editor.chart");
       return currentEditor.chart;
     },
     get transaction() {
-      requireCapability("chart.write", "editor.transaction");
+      requireCapability("chart.read", "editor.transaction");
       return trackedTransaction;
     },
   };
@@ -1049,7 +1041,11 @@ function withProgram(
     return { definition, program };
   } catch (error) {
     if (error instanceof StepProgramRefused) {
-      throw new Error(`Extension script ${definition.id}: ${error.message}`, { cause: error });
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension script ${definition.id}: ${error.message}`,
+        { cause: error },
+      );
     }
     throw error;
   }
@@ -1069,18 +1065,24 @@ export const scriptRegistry = {
     authored: ExtensionScriptDefinition,
     signal: AbortSignal,
     translations: ExtensionTranslations | undefined,
-    api: () => ReduxApi,
+    api: () => ScriptApi,
     onFailure?: (error: unknown, action: string) => void,
   ): ExtensionDisposer {
     const { definition, program } = withProgram(authored, owner, translations);
     if (!definition || typeof definition.id !== "string" || !definition.id.trim()) {
-      throw new Error("Extension script id must be non-empty");
+      throw new ApiProtocolError("invalid_request", "Extension script id must be non-empty");
     }
     if (typeof definition.run !== "function" && program === undefined) {
-      throw new Error(`Extension script must provide run or steps: ${definition.id}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension script must provide run or steps: ${definition.id}`,
+      );
     }
     if (typeof definition.run === "function" && program !== undefined) {
-      throw new Error(`Extension script cannot provide both run and steps: ${definition.id}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension script cannot provide both run and steps: ${definition.id}`,
+      );
     }
     if (
       definition.parameters !== undefined &&
@@ -1089,11 +1091,17 @@ export const scriptRegistry = {
         !definition.parameters.parameters ||
         typeof definition.parameters.parameters !== "object")
     ) {
-      throw new Error(`Extension script parameter schema is invalid: ${definition.id}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension script parameter schema is invalid: ${definition.id}`,
+      );
     }
     const key = scriptKey(owner, definition.id);
     if (records.has(key)) {
-      throw new Error(`Extension script id is already registered: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension script id is already registered: ${key}`,
+      );
     }
     if (program !== undefined) {
       requireProgramCapabilities(program, manifest, definition);
@@ -1247,7 +1255,7 @@ export const scriptRegistry = {
                 if (result.code === "timeout") {
                   throw new ScriptTimeoutError(key, timeoutMs);
                 }
-                throw new Error(result.reason);
+                throw new ApiProtocolError("invalid_request", result.reason);
               }
               status = result.status;
               affectedCount = result.plan.affectedObjectIds.length;
@@ -1396,16 +1404,17 @@ export function registerTemporaryScript(definition: TemporaryScriptDefinition): 
   readonly steps: readonly ExtensionScriptStep[];
 } {
   if (!definition.label.trim()) {
-    throw new Error("Temporary script label must not be empty");
+    throw new ApiProtocolError("invalid_request", "Temporary script label must not be empty");
   }
   if (definition.id !== undefined && !/^[a-z][a-z0-9._-]{0,63}$/.test(definition.id)) {
-    throw new Error(
+    throw new ApiProtocolError(
+      "invalid_request",
       "Temporary script id must use lowercase letters, digits, dots, hyphens, or underscores",
     );
   }
   const issue = validateStepProgram(definition.steps);
   if (issue) {
-    throw new Error(`Temporary script has invalid steps: ${issue}`);
+    throw new ApiProtocolError("invalid_request", `Temporary script has invalid steps: ${issue}`);
   }
   const id = definition.id ?? `temp.${++nextTemporaryScript}`;
   const previous = temporaryScripts.get(id);
@@ -1445,7 +1454,7 @@ export function registerTemporaryScript(definition: TemporaryScriptDefinition): 
     controller.signal,
     undefined,
     () => {
-      throw new Error("Temporary scripts are declarative only");
+      throw new ApiProtocolError("unsupported", "Temporary scripts are declarative only");
     },
   );
   temporaryScripts.set(id, {

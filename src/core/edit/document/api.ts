@@ -27,7 +27,6 @@ export interface DocumentState {
 
 export interface DocumentSnapshot {
   state: DocumentState;
-  chart: Chart | null;
 }
 
 export interface DocumentActionOptions {
@@ -136,9 +135,9 @@ export function createDocumentApi(host: DocumentApiHost) {
       fingerprint: host.fingerprint ? host.fingerprint() : source ? chartFingerprint(source) : null,
     };
   };
-  /** Captures state plus a detached chart copy. */
+  /** Captures the current lifecycle state without duplicating chart data. */
   const snapshot = (): DocumentSnapshot => {
-    return { state: currentState(), chart: detachChart(host.chart()) };
+    return { state: currentState() };
   };
 
   /** Guards an operation behind disposal and unsaved-change policy, then snapshots. */
@@ -178,7 +177,7 @@ export function createDocumentApi(host: DocumentApiHost) {
       return currentState();
     },
     snapshot(): Chart | null {
-      return snapshot().chart;
+      return detachChart(host.chart());
     },
     fingerprint(): string | null {
       return currentState().fingerprint;
@@ -247,7 +246,7 @@ export function createDocumentApi(host: DocumentApiHost) {
           error: { code: "invalid_request" },
         });
       }
-      // A memory/library document has no path and still saves to the library.
+      // A memory/documentStore document has no path and still saves to the documentStore.
       // A path is an explicit export destination for host automation; the
       // Extension-facing facade drops it before this method runs.
       return action(

@@ -10,29 +10,29 @@
 
 ```ts
 // 面板
-context.ui.registerPanel(definition: {
+redux.ui.registerPanel(definition: {
   id: string;
   tree: SandboxUiNode;
   onEvent?(event: SandboxUiEvent): void;
 }): { update(tree, options?): void; dispose(): void };
 
 // 侧栏
-context.ui.registerSidebar(definition:
+redux.ui.registerSidebar(definition:
   | { id: string; panelId: string; icon: { name: string; label: string; domId?: string }; order?: number }
   | { kind: "divider"; id: string; order?: number }
 ): () => void;
 
 // 工具栏
-context.api.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
-context.api.toolbar.unregister(id: string): Promise<boolean>;
+redux.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
+redux.toolbar.unregister(id: string): Promise<boolean>;
 
 // 右键菜单
-context.api.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
-context.api.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
-context.api.contextMenu.unregister(id: string): Promise<boolean>;
+redux.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
+redux.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
+redux.contextMenu.unregister(id: string): Promise<boolean>;
 
 // 覆盖层
-context.ui.registerOverlay(definition: {
+redux.ui.registerOverlay(definition: {
   id: string;
   tree: SandboxUiNode;
   scope?: "stage" | "window";
@@ -100,8 +100,8 @@ function tree() {
 }
 
 export default {
-  activate(context) {
-    panel = context.ui.registerPanel({
+  activate(redux) {
+    panel = redux.ui.registerPanel({
       id: "main",
       tree: tree(),
       onEvent(event) {
@@ -112,7 +112,7 @@ export default {
       },
     });
 
-    const sidebar = context.ui.registerSidebar({
+    const sidebar = redux.ui.registerSidebar({
       id: "open-main",
       panelId: "main",
       icon: { name: "sliders", label: "我的工具" },
@@ -148,12 +148,12 @@ const openTools = {
   presentation: "iconText",
   async run() {
     panel.update(tree());
-    await context.api.sidebar.open("open-main");
+    await redux.sidebar.open("open-main");
   },
 };
 
-// activate 可以是 async：所有 context.api 方法都返回 Promise。
-const dispose = await context.api.toolbar.register(openTools);
+// activate 可以是 async：所有 redux 方法都返回 Promise。
+const dispose = await redux.toolbar.register(openTools);
 context.addCleanup(dispose);
 ```
 
@@ -162,7 +162,7 @@ context.addCleanup(dispose);
 ### 右键菜单
 
 ```js
-const dispose = await context.api.contextMenu.register({
+const dispose = await redux.contextMenu.register({
   id: "inspect-selection",
   order: 900,
   contexts: ["notes", "events"],
@@ -170,7 +170,7 @@ const dispose = await context.api.contextMenu.register({
   icon: "info",
   separatorBefore: true,
   run(target) {
-    context.ui.notice(`surface=${target?.surface ?? "unknown"}`, {
+    redux.ui.notice(`surface=${target?.surface ?? "unknown"}`, {
       level: "info",
     });
   },
@@ -183,7 +183,7 @@ context.addCleanup(dispose);
 ### 覆盖层
 
 ```js
-const overlay = context.ui.registerOverlay({
+const overlay = redux.ui.registerOverlay({
   id: "selection-hud",
   scope: "window",
   order: 30,

@@ -1,81 +1,45 @@
-# 扩展上下文
+# Extension Redux facade
 
-`context` 是扩展自己的运行时上下文，`context.api` 则是宿主数据与动作的异步门面。把它们分开看，文档里就不会把通知、存储和谱面修改混成同一层。
+Extension 激活函数只接收一个参数：按 owner 隔离的完整 `redux` facade。公共接口没有第二套 `context` 模型，也没有 `redux.api` 嵌套。能力检查和生命周期状态留在宿主内部；扩展只看到自己获准使用的命名空间。
 
-## 两个入口
+```ts
+export default {
+  async activate(redux: ReduxApi) {
+    const chart = await redux.chart.read({ projection: "full" });
+    await redux.transaction.write.apply({ request: { label: "Inspect chart" } });
+    redux.ui.notice(`Loaded ${chart.items.length} items`);
+  },
+};
+```
 
-| 入口 | 是什么 | 例子 |
-| --- | --- | --- |
-| `context.api.chart` | 一个 API handle，访问宿主数据或执行宿主动作 | 读取判定线、提交事务 |
-| `context.scripts` | 扩展运行时，注册命令和入口 | 注册“放一个 Tap” |
-| `context.ui` | 扩展运行时，显示通知和注册表面 | `ui.notice(...)`、`ui.registerPanel(...)` |
-| `context.storage` | 扩展运行时，保存任意 JSON 数据 | 缓存上次导入的文件 |
+## 命名空间
 
-`context.api` 上的各类 handle 会直接列在左侧 API 下面，例如 [chart API](api:chart)。`context` 上的成员不是 handle，不能拼成 `context.api.ui.notice(...)`。
+相关能力直接挂在 `redux` 下：
 
-## context 成员
+| 命名空间 | 用途 |
+| --- | --- |
+| `chart`、`selection`、`document`、`project`、`beats`、`schema` | 读取谱面和 Project 文档。 |
+| `transaction` | 预览、提交、撤销和重做经过校验的谱面写入。 |
+| `playback`、`preview`、`hitTest`、`theme` | 观察播放和视觉状态；媒体能力也在 `redux.preview`。 |
+| `toolbar`、`sidebar`、`contextMenu`、`shortcuts`、`help` | 注册属于当前扩展的界面贡献。 |
+| `values`、`settings`、`storage` | 声明值、注册设置项、保存扩展数据。 |
+| `scripts`、`expressions`、`events`、`hooks`、`services` | 扩展宿主能力并与其他扩展协作。 |
+| `ui`、`assets`、`timers`、`styles`、`i18n` | 使用沙箱安全的界面、资源、计时器、样式和文本。 |
 
-| 成员         | 用途                                               |
-| ------------ | -------------------------------------------------- |
-| `scripts`    | 注册脚本、参数和默认快捷键。                       |
-| `ui`         | 通知、确认、输入、选择、引导、面板、侧栏和覆盖层。 |
-| `events`     | 订阅固定白名单内的宿主事件。                       |
-| `hooks`      | 注册或调用命名空间化的跨扩展 Hook。                |
-| `settings`   | 包私有的字符串键值存储，不注册设置页。             |
-| `storage`    | 包私有的 JSON 存储，适合任意缓存和迁移数据。       |
-| `timers`     | 宿主计时器；沙箱不提供全局计时器。                 |
-| `styles`     | 添加只作用于本扩展表面的 CSS。                     |
-| `i18n`       | 声明和解析扩展自己的多语言文本。                   |
-| `params`     | 当前脚本这次运行收到的参数。                       |
-| `addCleanup` | 注册停用或重载时要执行的清理函数。                 |
+所有命名空间都从 `redux` 直接访问，例如 `redux.values.define`、`redux.ui.registerPanel` 和 `redux.storage.setJSON`。
 
-## storage 和 values 怎么选
+## 错误协议
 
-它们都能保存数据，但用途不同：
+返回宿主状态的调用使用 `ApiResult<T>`。失败时读取 `error.code`、`error.message`，以及可选的 `error.details`、`error.issues` 和 `error.retryable`。格式错误的参数可以抛出结构化异常；宿主不可用、能力拒绝、冲突和资源错误通过 `ApiResult.error` 表示。`details` 是只读且可安全序列化的诊断数据，只有重试有意义时才提供 `retryable`。
 
-| 需求                         | `context.api.values` | `context.storage` |
-| ---------------------------- | -------------------- | ----------------- |
-| 设置页里出现一行、用户可修改 | 是                   | 否                |
-| 值变化时通知脚本             | 是                   | 否                |
-| 按 schema 校验类型和范围     | 是                   | 否                |
-| 保存任意 JSON、带版本号迁移  | 可以，但先声明值     | 是                |
-| 读写宿主值或跨脚本共享命名值 | 是                   | 否                |
+## 生命周期
 
-简单说：**values 是“有名字、可观察、可出现在设置页的值”；storage 是“包私有的一袋 JSON”**。只有后者时才用 `context.storage`。
+宿主在加载完成后调用 `activate(redux)`。把注册返回的清理函数保存到扩展自己的生命周期中；停用或重载时 `redux.signal` 会终止，额外清理工作可通过 `redux.addCleanup` 注册。
 
-## 为什么 hitTest、preview、layout 没有合并
+脚本回调接收同一个 facade，并额外得到本次运行的 `redux.params`。不会再收到嵌套的脚本 context。
 
-- `preview` 是“最后一帧已经绘制出来的对象快照”，可订阅帧更新。
-- `hitTest` 是“给定表面坐标，查询命中了哪些对象”，还包含碰撞几何；它是一次性查询，不拥有帧生命周期。
-- `layout` 是“宿主面板、工具栏和控件的安全矩形锚点”，只给位置和标签，不给 DOM 或输入值。
-- 三者共享 `preview.read` capability，因为它们都只读视觉运行时；但数据源、更新频率和失败语义不同。合并成一个平面 handle 会让 `snapshot`、`pick`、`anchors` 看起来像同一类数据，反而误导调用方。
+## 隔离
 
-## 为什么 theme 没有放进 values
+facade 不包含宿主 DOM、Tauri 对象、网络客户端、原始谱面对象或不受限制的宿主 singleton。跨沙箱调用是异步、克隆、有界且按 owner 隔离的；扩展之间的协作用 `redux.hooks` 或版本化的 `redux.extension.services`。
 
-- `values` 是可声明、可写、可持久化、可订阅的命名值；扩展可以把自己的设置放进去。
-- `theme.tokens()` 是宿主已经应用到文档的只读派生快照，来源是当前 CSS token surface；它没有 `set`、没有持久化 key，也不能被扩展声明覆盖。
-- `theme.subscribe()` 监听的是主题变化，不能替代某个值的变更订阅。把它伪装成 `values` 会让扩展误以为能写主题或把主题 token 当成用户设置。
-
-## 为什么 layout、theme、ui 没有合并
-
-- `layout` 和 `theme` 是只读快照 handle，和谱面、播放一样属于 `context.api`。
-- `ui` 是扩展运行时里的界面辅助，不是 `context.api` 的成员。合并它会让所有已有的 `context.ui.notice(...)` 失效。
-- `scripts` 是注册命令的入口；`storage` 是数据存储。把它们塞进同一个 handle 只会让每个扩展都多背一层不相关的 API。
-
-因此 API 树只列真正的 `context.api` handle；`ui`、`scripts`、`storage`、`events`、`timers`、`styles` 在这个页面集中说明。
-
-## 常用 context 方法
-
-{{CONTEXT_METHODS_TABLE}}
-
-## 谱面写入
-
-通过 `context.api.chart` 和 `context.api.selection` 读当前谱面；谱面修改统一走一个 `context.api.transaction` 请求，不要直接修改读取快照。见[谱面操作](place-note.md)。
-
-## 相关接口
-
-- [谱面操作](place-note.md)
-- [数据持久化](persistence.md)
-- [面板与菜单](panels-and-menus.md)
-- [声明式 UI](ui-reference.md)
-- 左侧 **API** 树：按 handle 查看具体方法和属性。
+{{REDUX_METHODS_TABLE}}

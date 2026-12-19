@@ -1,6 +1,6 @@
 # Chart operations
 
-A chart write is a **transaction**. Read the current chart, build one request, then submit it through `context.api.transaction`. The host validates the request, applies it once, and records it in undo history.
+A chart write is a **transaction**. Read the current chart, build one request, then submit it through `redux.transaction`. The host validates the request, applies it once, and records it in undo history.
 
 This page is a task guide. Each generated method page contains its result envelope and error model; use the API tree for the exact signature.
 
@@ -27,7 +27,7 @@ The user sees these capabilities in the install dialog. Do not request `chart.wr
 The chart handle returns detached snapshots. Do not mutate them; use their ids and positions to build a transaction.
 
 ```js
-const lines = await api.chart.readAll("lines");
+const lines = await api.chart.read("lines");
 if (!lines.ok) {
   ui.notice(lines.error.message, { level: "error" });
   return;
@@ -42,14 +42,14 @@ if (!firstLine) {
 
 Useful reads:
 
-| Call                      | Returns                                                 |
-| ------------------------- | ------------------------------------------------------- |
-| `chart.state()`           | Current chart fingerprint and generation.               |
-| `chart.readAll("lines")`  | Every judge line, with notes and event layers.          |
-| `chart.readAll("notes")`  | Every note ref with its owning line id and index.       |
-| `chart.readAll("events")` | Every event ref with its line, track, layer, and index. |
-| `chart.note(id)`          | One note ref by id.                                     |
-| `selection.state()`       | Selected note and event refs.                           |
+| Call                   | Returns                                                 |
+| ---------------------- | ------------------------------------------------------- |
+| `chart.state()`        | Current chart fingerprint and generation.               |
+| `chart.read("lines")`  | Every judge line, with notes and event layers.          |
+| `chart.read("notes")`  | Every note ref with its owning line id and index.       |
+| `chart.read("events")` | Every event ref with its line, track, layer, and index. |
+| `chart.note(id)`       | One note ref by id.                                     |
+| `selection.state()`    | Selected note and event refs.                           |
 
 ## Add a note
 
@@ -57,15 +57,15 @@ The shortest complete plugin: insert one Tap at beat 0 on the first judge line.
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "add-tap",
       label: "Add tap at beat 0",
       description: "Insert one tap note on the first judge line.",
       icon: "plus",
 
       async run({ api, ui }) {
-        const lines = await api.chart.readAll("lines");
+        const lines = await api.chart.read("lines");
         if (!lines.ok) {
           ui.notice(`Read failed: ${lines.error.code}`, { level: "error" });
           return;
@@ -75,21 +75,23 @@ export default {
           return;
         }
 
-        const result = await api.transaction.apply({
-          label: "Add tap at beat 0",
-          notes: {
-            insert: [
-              {
-                lineIndex: 0,
-                note: {
-                  type: 1,
-                  startTime: [0, 0, 1],
-                  endTime: [0, 0, 1],
-                  positionX: 0,
-                  above: 1,
+        const result = await api.transaction.write.apply({
+          request: {
+            label: "Add tap at beat 0",
+            notes: {
+              insert: [
+                {
+                  lineIndex: 0,
+                  note: {
+                    type: 1,
+                    startTime: [0, 0, 1],
+                    endTime: [0, 0, 1],
+                    positionX: 0,
+                    above: 1,
+                  },
                 },
-              },
-            ],
+              ],
+            },
           },
         });
 
@@ -188,9 +190,10 @@ async run({ api, ui }) {
     });
   }
 
-  const result = await api.transaction.apply({
+  const result = await api.transaction.write.apply({ request: {
     label: "Mirror selected notes",
     notes: { update: updates },
+  },
   });
 
   if (result.ok && result.value.status === "committed") {
@@ -199,7 +202,7 @@ async run({ api, ui }) {
 }
 ```
 
-For a large selection, `chart.readAll("notes")` and an index map avoids one bridge call per note.
+For a large selection, `chart.read("notes")` and an index map avoids one bridge call per note.
 
 This example needs `selection.read` in addition to `chart.read` and `chart.write`.
 
@@ -208,7 +211,7 @@ This example needs `selection.read` in addition to `chart.read` and `chart.write
 Call `apply(request)` once for a normal tool. It plans, validates, and commits atomically, and returns the final status and issues:
 
 ```js
-const result = await api.transaction.apply(request);
+const result = await api.transaction.write.apply({ request });
 if (!result.ok) {
   ui.notice(result.error.message ?? "The edit failed.", { level: "error" });
   return;
@@ -223,7 +226,7 @@ if (result.value.status !== "committed") {
 Use `preview` only when the user should confirm the affected count or see a diff before writing, then apply the returned preview id:
 
 ```js
-const preview = await api.transaction.preview(request);
+const preview = await api.transaction.write.preview(request);
 if (!preview.ok) {
   ui.notice(preview.error.message, { level: "error" });
   return;
@@ -233,7 +236,7 @@ if (preview.value.status !== "previewed" || !preview.value.previewId) {
   return;
 }
 
-const applied = await api.transaction.apply(preview.value.previewId);
+const applied = await api.transaction.write.apply({ previewId: preview.value.previewId });
 ```
 
 `preview` status: `previewed`, `unchanged`, `rejected`, `unavailable`.
@@ -252,8 +255,8 @@ When `apply` returns `rejected` or `conflict`, show a concise message rather tha
 
 ## Common mistakes
 
-- **Mutating a read result.** `chart.readAll("lines")` and `chart.readAll("notes")` return frozen detached copies. Build a transaction from their ids and values.
-- **Inventing ids.** Read ids from `chart.readAll("lines")`, `chart.readAll("notes")`, or `chart.readAll("events")`. Inserts omit `id`.
+- **Mutating a read result.** `chart.read("lines")` and `chart.read("notes")` return frozen detached copies. Build a transaction from their ids and values.
+- **Inventing ids.** Read ids from `chart.read("lines")`, `chart.read("notes")`, or `chart.read("events")`. Inserts omit `id`.
 - **Using seconds instead of beats.** Note and event times are reduced beat triples, for example `[4, 1, 2]`.
 - **Treating `apply` as fire-and-forget.** It is asynchronous and returns an `ApiResult` around a domain status.
 - **Requesting only `chart.read`.** A transaction needs `chart.write`; reading selected notes also needs `selection.read`.
@@ -261,6 +264,6 @@ When `apply` returns `rejected` or `conflict`, show a concise message rather tha
 ## Continue
 
 - [Getting started](getting-started.md) creates the smallest installable package.
-- [Extension context](context.md) explains `context`, `context.api`, and the script lifecycle.
+- [Extension context](context.md) explains `context`, `redux`, and the script lifecycle.
 - [Capabilities](capabilities.md) lists the consent vocabulary.
 - Use the generated API tree for `chart`, `selection`, and `transaction` method pages.

@@ -8,16 +8,12 @@
  */
 import type { ReduxApi } from "../api/index.ts";
 import type { ApiResult } from "../api/contract.ts";
-import type { LibraryProjectHandle } from "../api/library.ts";
+import type { ProjectDocumentHandle } from "../api/project.ts";
 import type { SettingsApi } from "../api/settings.ts";
 import type { ExtensionThemeTokens } from "../api/theme.ts";
-import type {
-  ChartReadAllOptions,
-  ChartReadCollection,
-  ChartReadItem,
-  ChartReadPage,
-  ChartReadPageOptions,
-} from "../edit/chart/api.ts";
+import type { LayoutAnchor } from "../edit/layout/api.ts";
+import type { ChartReadOptions } from "../api/chart.ts";
+import type { ChartReadCollection, ChartReadItem } from "../edit/chart/api.ts";
 import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type { AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
@@ -32,13 +28,13 @@ import type {
   ExtensionServiceDefinition,
   ExtensionServiceInfo,
 } from "./serviceRegistry.ts";
-import type { ExtensionParameterSchema } from "./parameters.ts";
-import type { ExtensionScriptStep } from "./steps.ts";
-import type { ExpressionRegistration } from "./expressionRegistry.ts";
-import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
+import type { ExtensionParameterSchema } from "../scripts/parameters.ts";
+import type { ExtensionScriptStep } from "../scripts/steps.ts";
+import type { ExpressionRegistration } from "../scripts/expressionRegistry.ts";
+import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "../scripts/i18n.ts";
 import type {
   ExtensionAssetResolver,
-  ExtensionHostContext,
+  ExtensionHostApi,
   MaterializedExtensionManifest,
   TrustedExtensionManifest,
 } from "./extensionContract.ts";
@@ -60,17 +56,13 @@ export type AsyncApi<T> = T extends (...args: infer A) => infer R
 /**
  * Async chart reads keep their collection literal.
  *
- * `AsyncApi` cannot map a generic signature, so the generic read methods are
- * restated here; otherwise `readAll("timing")` would widen to every item type.
+ * `AsyncApi` cannot map a generic signature, so the generic read method is
+ * restated here; otherwise the collection literal would widen to every item type.
  */
-type AsyncChartApi<T> = Omit<AsyncApi<T>, "read" | "readAll"> & {
+type AsyncChartApi<T> = Omit<AsyncApi<T>, "read"> & {
   read<Collection extends ChartReadCollection>(
     collection: Collection,
-    options?: ChartReadPageOptions,
-  ): Promise<ApiResult<ChartReadPage<ChartReadItem<Collection>>>>;
-  readAll<Collection extends ChartReadCollection>(
-    collection: Collection,
-    options?: ChartReadAllOptions,
+    options?: ChartReadOptions,
   ): Promise<ApiResult<readonly ChartReadItem<Collection>[]>>;
 };
 
@@ -78,7 +70,7 @@ type AsyncChartApi<T> = Omit<AsyncApi<T>, "read" | "readAll"> & {
 type HostOnlyHandle = "settings" | "workspace" | "extensions";
 
 /** Code cells may sample the live chart frame, never an arbitrary detached chart. */
-type McpPreviewApi = Omit<ReduxApi["preview"], "frameForChart">;
+type McpPreviewApi = ReduxApi["preview"];
 
 /** The full host handles a sandbox can see, including host-tool-only operations. */
 type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> & {
@@ -91,46 +83,30 @@ type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> &
   readonly theme: {
     tokens(): ExtensionThemeTokens;
     subscribe(listener: () => void): void;
+    readonly layout: {
+      anchors(): ApiResult<readonly LayoutAnchor[]>;
+    };
   };
 };
 
-/** Chart reads a package may use; whole-chart and duplicate helpers stay host-only. */
-type PackageChartApi = Omit<
-  ReduxApi["chart"],
-  "snapshot" | "metadata" | "lines" | "notes" | "events"
->;
+/** Chart reads a package may use; host paging stays internal while common convenience reads remain public. */
+type PackageChartApi = ReduxApi["chart"];
 
-/** Transport controls stay; renderer inspection and metric capture stay host-only. */
-type PackagePlaybackApi = Omit<
-  ReduxApi["playback"],
-  | "replay"
-  | "inspect"
-  | "renderAt"
-  | "textures"
-  | "frames"
-  | "startMeasurement"
-  | "stopMeasurement"
-  | "metrics"
-  | "resetDiagnostics"
->;
+/** The package playback surface is the curated public transport handle. */
+type PackagePlaybackApi = ReduxApi["playback"];
 
-/** Contribution registration and lookup stay; host refresh/introspection stay inside. */
-type PackageToolbarApi = Omit<
-  ReduxApi["toolbar"],
-  "refresh" | "available" | "bindings" | "shortcutText"
->;
+/** Toolbar contributions and lookup exposed by the curated public handle. */
+type PackageToolbarApi = ReduxApi["toolbar"];
 
 /** Named values stay; broad snapshots and cross-package subscriptions do not. */
-type PackageValuesApi = Omit<ReduxApi["values"], "getHandle" | "byId"> & {
-  readonly byId: Omit<ReduxApi["values"]["byId"], "subscribeAll" | "snapshot">;
-};
+type PackageValuesApi = ReduxApi["values"];
 
 /** Only the redacted snapshot is published to packages. */
 type PackageDiagnosticsApi = Omit<ReduxApi["diagnostics"], "trace">;
 
-/** Geometry, offscreen frame renders, and structured frame-data remain host/Mcp surfaces. */
-type PackageHitTestApi = Omit<ReduxApi["hitTest"], "geometry">;
-type PackagePreviewApi = Omit<ReduxApi["preview"], "frame" | "frameData" | "frameForChart">;
+/** Plugins receive the complete read-only preview and hit-test surfaces. */
+type PackageHitTestApi = ReduxApi["hitTest"];
+type PackagePreviewApi = ReduxApi["preview"];
 
 /** Host navigation stays host-owned; packages may register tutorials only. */
 type PackageHelpApi = Omit<ReduxApi["help"], "openChangelog" | "openGuide">;
@@ -163,10 +139,10 @@ export type SandboxReduxApi = AsyncApi<Omit<SandboxHostApi, "chart">> & {
   readonly chart: AsyncChartApi<PackageChartApi>;
 };
 
-/** Project-scoped library operations reachable inside a MCP. */
-export type SandboxMcpLibraryProjectHandle = AsyncApi<
+/** Project-scoped document operations reachable inside a MCP. */
+export type SandboxMcpProjectDocumentHandle = AsyncApi<
   Pick<
-    LibraryProjectHandle,
+    ProjectDocumentHandle,
     | "id"
     | "get"
     | "assets"
@@ -179,46 +155,37 @@ export type SandboxMcpLibraryProjectHandle = AsyncApi<
   >
 >;
 
-/**
- * Current-project library operations exposed on `redux.library.current`.
- *
- * `library.current` is a static bridge namespace rather than a materialized
- * project handle, so it omits the synchronous `id` field (read the id via
- * `library.current.get()` or `document.state()`).
- */
-export type SandboxMcpLibraryCurrentHandle = Omit<SandboxMcpLibraryProjectHandle, "id">;
-
-/** Library handle exposed to a MCP; project lifecycle writes stay withheld. */
-export interface SandboxMcpLibraryApi {
-  readonly availability: AsyncApi<ReduxApi["library"]["availability"]>;
-  readonly list: AsyncApi<ReduxApi["library"]["list"]>;
-  readonly current: SandboxMcpLibraryCurrentHandle;
-  scope(id: string): Promise<SandboxMcpLibraryProjectHandle>;
+/** Project document handle exposed to a MCP; project lifecycle writes stay withheld. */
+export interface SandboxMcpProjectApi {
+  readonly list: AsyncApi<ReduxApi["project"]["list"]>;
+  ["document"](id: string): Promise<SandboxMcpProjectDocumentHandle>;
 }
 
 /** Narrow read-only document handle for MCPs without naming the DOM global. */
 type McpDocumentFacade = Readonly<
-  Record<"document", AsyncApi<Pick<ReduxApi["document"], "availability" | "state">>>
+  Record<"document", AsyncApi<Pick<ReduxApi["document"], "state">>>
 >;
 
 /**
  * The asynchronous `redux` facade actually callable inside a MCP.
  *
- * Host UI registries, persistence/shader/noteField/values/settings handles,
- * document lifecycle writes, selection writes, playback transport controls, and
- * raw `transaction.undo`/`redo` stay withheld from one-shot cells.
+ * Host UI registries, persistence, values/settings handles, document lifecycle
+ * writes, selection writes, playback transport controls, preview rendering, and
+ * transaction writes require explicit input, and undo selectors are enforced by
+ * the owner-scoped transaction view so a package cannot undo user history.
  */
 export type SandboxMcpApi = McpDocumentFacade & {
   readonly version: ReduxApi["version"];
   capabilities(): Promise<readonly ExtensionCapability[]>;
   readonly chart: AsyncChartApi<ReduxApi["chart"]>;
-  readonly selection: AsyncApi<Pick<ReduxApi["selection"], "availability" | "state" | "subscribe">>;
+  readonly beats: AsyncApi<ReduxApi["beats"]>;
+  readonly schema: AsyncApi<ReduxApi["schema"]>;
+  readonly selection: AsyncApi<Pick<ReduxApi["selection"], "state" | "subscribe">>;
   readonly hitTest: AsyncApi<ReduxApi["hitTest"]>;
-  readonly preview: AsyncApi<Omit<ReduxApi["preview"], "frameForChart">>;
-  readonly playback: AsyncApi<Pick<ReduxApi["playback"], "availability" | "state" | "subscribe">>;
-  readonly transaction: AsyncApi<Omit<ReduxApi["transaction"], "undo" | "redo">>;
-  readonly recipe: AsyncApi<ReduxApi["recipe"]>;
-  readonly library: SandboxMcpLibraryApi;
+  readonly preview: AsyncApi<ReduxApi["preview"]>;
+  readonly playback: AsyncApi<Pick<ReduxApi["playback"], "state" | "subscribe">>;
+  readonly transaction: AsyncApi<ReduxApi["transaction"]>;
+  readonly project: SandboxMcpProjectApi;
 };
 
 /** A CSS declaration set. Custom properties are allowed. */
@@ -547,16 +514,15 @@ export interface SandboxAssets {
   info(name: string): Promise<AssetInfo>;
 }
 
-/** The context a sandboxed script receives. */
-export interface SandboxScriptContext {
-  readonly manifest: MaterializedExtensionManifest;
-  readonly signal: AbortSignal;
-  readonly api: SandboxReduxApi;
-  readonly i18n: ExtensionI18n;
+/** The independent script-layer facade a sandboxed script receives. */
+export type SandboxScriptApi = Pick<
+  SandboxReduxApi,
+  "chart" | "beats" | "schema" | "selection" | "transaction"
+> & {
   readonly params: Readonly<Record<string, unknown>>;
-  readonly ui: SandboxUiContext;
-  readonly assets: SandboxAssets;
-}
+  /** Scripts may report progress, but cannot register plugin UI surfaces. */
+  readonly ui: Pick<SandboxUiContext, "notice">;
+};
 
 /** A script contribution declared inside the sandbox. */
 export interface SandboxScriptDefinition {
@@ -570,17 +536,21 @@ export interface SandboxScriptDefinition {
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
   readonly steps?: readonly ExtensionScriptStep[];
-  run?(context: SandboxScriptContext): void | Promise<void>;
+  run?(api: SandboxScriptApi): void | Promise<void>;
 }
 
-/** The context a sandboxed entry receives. It has no host DOM, IPC, or network. */
-export interface SandboxExtensionContext {
+/** The single unified Redux facade a sandboxed entry receives. */
+export interface SandboxExtensionApi extends SandboxReduxApi {
+  /** Return the capabilities granted to this plugin owner. */
+  capabilities(): Promise<readonly ExtensionCapability[]>;
   readonly manifest: MaterializedExtensionManifest;
   readonly signal: AbortSignal;
-  readonly api: SandboxReduxApi;
   readonly i18n: ExtensionI18n;
   readonly ui: SandboxUiContext;
-  readonly assets: SandboxAssets;
+  readonly extension: {
+    readonly assets?: SandboxAssets;
+    readonly services: SandboxServices;
+  };
   readonly events: {
     on(name: string, callback: (payload: unknown) => void, priority?: number): () => void;
   };
@@ -597,14 +567,13 @@ export interface SandboxExtensionContext {
       options?: PublicHookInvokeOptions,
     ): Promise<PublicHookInvocationResult>;
   };
-  readonly services: SandboxServices;
-  readonly scripts: {
+  readonly scripts: SandboxReduxApi["scripts"] & {
     register(definition: SandboxScriptDefinition): () => void;
   };
   readonly expressions: {
     register(definition: ExpressionRegistration): () => void;
   };
-  readonly settings: SandboxStore;
+  readonly settings: SandboxReduxApi["settings"] & SandboxStore;
   readonly storage: SandboxJsonStore;
   readonly timers: {
     setTimeout(callback: () => void, delay: number): ReturnType<typeof globalThis.setTimeout>;
@@ -622,7 +591,7 @@ export interface SandboxExtensionContext {
 export interface SandboxedExtensionDefinition {
   manifest: TrustedExtensionManifest;
   translations?: ExtensionTranslations;
-  activate?(context: SandboxExtensionContext): void | Promise<void>;
+  activate?(api: SandboxExtensionApi): void | Promise<void>;
 }
 
 /** One captured console entry from a cell. */
@@ -671,7 +640,7 @@ export interface ExtensionSandboxFactoryInput {
   /** Package media reader; absent when the loader has no declared assets. */
   assets?: ExtensionAssetResolver;
   /** Capability-gated host handles used only by the bridge, never by the package. */
-  context: ExtensionHostContext;
+  context: ExtensionHostApi;
   reportFailure(error: unknown, action: string): void;
   /** Cell mode only: the value exposed to the cell as `input`. */
   input?: unknown;

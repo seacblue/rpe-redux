@@ -8,13 +8,15 @@ import test from "node:test";
 import { redux } from "../../core/api/index.ts";
 import { createChart } from "../../core/global/chart/chart.ts";
 import { createChartIdentityFactory } from "../../core/global/chart/identity.ts";
-import { workspaceShaderPasses } from "../../core/global/chart/shader/workspacePasses.ts";
 import { createChartApi } from "../../core/edit/chart/api.ts";
 import { connectPlaybackApi } from "../../core/edit/playback/api.ts";
 import { normalizePreviewFrameRequest } from "../../core/edit/preview/frame.ts";
 import { EditorSession } from "../../core/edit/session/session.ts";
 import { connectTransactionApi } from "../../core/edit/transaction/service.ts";
-import { getPreviewTransactionChart } from "../../core/edit/transaction/preview.ts";
+import {
+  cancelPreviewTransaction,
+  getPreviewTransactionChart,
+} from "../../core/edit/transaction/preview.ts";
 import { aiTransactionIssues } from "../../core/edit/aiEditingPolicy.ts";
 import { EDITING_FEATURE_AI_KEYS } from "../../core/settings/editingFeatureKeys.ts";
 import {
@@ -429,6 +431,32 @@ test("all 17 AI editing features, curveNotes policy, and allowLineDeletion are e
   }
 });
 
+test("multiple previews coexist and can be cancelled independently", () => {
+  const session = new EditorSession(buildFixtureChart());
+  const disconnect = connectTransactionApi({ session: () => session });
+  try {
+    const first = redux.transaction.write.preview({ metadata: { name: "First preview" } });
+    const second = redux.transaction.write.preview({ metadata: { name: "Second preview" } });
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    if (!first.ok || !second.ok) {
+      return;
+    }
+    assert.notEqual(first.value.previewId, second.value.previewId);
+    assert.ok(getPreviewTransactionChart(first.value.previewId));
+    assert.ok(getPreviewTransactionChart(second.value.previewId));
+    assert.equal(cancelPreviewTransaction(session, first.value.previewId), true);
+    assert.equal(getPreviewTransactionChart(first.value.previewId), null);
+    assert.ok(getPreviewTransactionChart(second.value.previewId));
+    const applied = redux.transaction.write.apply({ previewId: second.value.previewId });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.value.status, "committed");
+    assert.equal(getPreviewTransactionChart(second.value.previewId), null);
+  } finally {
+    disconnect();
+  }
+});
+
 test("chart.range reports audioDuration when playback runtime is connected and null otherwise", () => {
   const chart = buildFixtureChart();
   const api = createChartApi({ chart: () => chart });
@@ -467,7 +495,7 @@ test("chart.range reports audioDuration when playback runtime is connected and n
   assert.equal(api.range().audioDuration, null);
 });
 
-test("chart.read supports line, beat, noteType, eventType, and layer filters plus chart.lineSummaries", () => {
+test("chart.read supports line, beat, noteType, eventType, and layer filters plus the line summary projection", () => {
   const chart = buildFixtureChart();
   const api = createChartApi({ chart: () => chart });
 
@@ -540,22 +568,24 @@ test("base event layer >= 4 is rejected with event.layer.invalid", () => {
   const session = new EditorSession(buildFixtureChart());
   const disconnect = connectTransactionApi({ session: () => session });
   try {
-    const result = redux.transaction.apply({
-      events: {
-        insert: [
-          {
-            lineIndex: 0,
-            eventType: "moveXEvents",
-            layer: 4,
-            event: {
-              startTime: [0, 0, 1],
-              endTime: [1, 0, 1],
-              start: 0,
-              end: 100,
-              easingType: 1,
+    const result = redux.transaction.write.apply({
+      request: {
+        events: {
+          insert: [
+            {
+              lineIndex: 0,
+              eventType: "moveXEvents",
+              layer: 4,
+              event: {
+                startTime: [0, 0, 1],
+                endTime: [1, 0, 1],
+                start: 0,
+                end: 100,
+                easingType: 1,
+              },
             },
-          },
-        ],
+          ],
+        },
       },
     });
     assert.equal(result.ok, true);
@@ -567,13 +597,10 @@ test("base event layer >= 4 is rejected with event.layer.invalid", () => {
   }
 });
 
-test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes, workspaceShaders) preview safely and commit atomically", () => {
+test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes) preview safely and commit atomically", () => {
   const session = new EditorSession(buildFixtureChart());
   const disconnect = connectTransactionApi({ session: () => session });
-  const passId = "agent.test.bloom.pass";
   try {
-    workspaceShaderPasses.unregister(passId);
-
     const request = {
       label: "Advanced charting combo",
       shaderEvents: {
@@ -636,20 +663,9 @@ test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes, w
           includeAnchors: true,
         },
       ],
-      workspaceShaders: {
-        register: [
-          {
-            id: passId,
-            label: "Agent Bloom",
-            source: "void mainImage(out vec4 c, in vec2 uv) { c = vec4(1.0); }",
-            position: { kind: "after-layer", layer: "notes" },
-          },
-        ],
-        enable: [passId],
-      },
     };
 
-    const preview = redux.transaction.preview(request);
+    const preview = redux.transaction.write.preview(request);
     assert.equal(preview.ok, true);
     assert.equal(preview.value.status, "previewed");
     assert.ok(preview.value.previewId);
@@ -661,12 +677,6 @@ test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes, w
     assert.ok(preview.value.diff.affectedLineIndices.includes(0));
     assert.ok(preview.value.diff.beatRange !== null);
     assert.ok(preview.value.diff.changes.length > 0);
-
-    // Preview must NOT mutate workspaceShaderPasses before commit.
-    assert.equal(
-      workspaceShaderPasses.list().some((entry) => entry.id === passId),
-      false,
-    );
 
     // Detached preview chart is accessible for preview.frame({ previewId }) rendering.
     const previewChart = getPreviewTransactionChart(preview.value.previewId);
@@ -682,7 +692,7 @@ test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes, w
     });
     assert.equal(frameSpec.previewId, preview.value.previewId);
 
-    const applied = redux.transaction.apply(preview.value.previewId);
+    const applied = redux.transaction.write.apply({ previewId: preview.value.previewId });
     assert.equal(applied.ok, true);
     assert.equal(applied.value.status, "committed");
     assert.ok(applied.value.diff);
@@ -691,15 +701,9 @@ test("advanced writes (shaderEvents, effects, blockAreas, markers, curveNotes, w
     assert.equal(session.chart.blockAreaList?.length, 1);
     assert.equal(session.chart.markers?.length, 1);
     assert.ok(session.chart.judgeLineList[0].notes.length > 2);
-    assert.equal(
-      workspaceShaderPasses.list().some((entry) => entry.id === passId && entry.enabled),
-      true,
-    );
-
     // Consumed previewId is no longer available.
     assert.equal(getPreviewTransactionChart(preview.value.previewId), null);
   } finally {
-    workspaceShaderPasses.unregister(passId);
     disconnect();
   }
 });

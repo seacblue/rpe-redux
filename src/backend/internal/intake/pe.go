@@ -3,7 +3,7 @@
 // An old PhiEditer installation keeps its charts as PEC files at the root, its
 // media under Resources, and a Settings.txt that both holds editor preferences
 // and indexes every chart with Name/Song/Picture/Chart metadata. This reader
-// returns that index and the media paths; conversion and library writes stay in
+// returns that index and the media paths; conversion and project writes stay in
 // the frontend importer.
 package intake
 

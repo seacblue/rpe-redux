@@ -5,7 +5,7 @@
  * asset name; both are required to build the service URL. File-backed charts
  * and charts without a background intentionally return an empty URL.
  */
-import { projectAssetUrl } from "../../core/global/library/client.ts";
+import { projectAssetUrl } from "../../core/global/documentStore/client.ts";
 import { assetPath, resourceReferences } from "../../core/global/document/resources.ts";
 import type { AssetMap } from "../../core/global/document/types.ts";
 import type { Chart } from "../../core/global/chart/chart.ts";

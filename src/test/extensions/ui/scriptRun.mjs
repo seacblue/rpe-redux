@@ -7,9 +7,9 @@
  * does. Nothing here validates or executes steps on its own, so a test exercises
  * the production path rather than a second implementation of it.
  */
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
-import { executeProgram } from "../../../core/extensions/compiler/runtime.ts";
-import { unknown } from "../../../core/extensions/compiler/types.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
+import { executeProgram } from "../../../core/scripts/compiler/runtime.ts";
+import { unknown } from "../../../core/scripts/compiler/types.ts";
 
 /** The compile environment for a test that declares parameters dynamically. */
 function environment(params) {

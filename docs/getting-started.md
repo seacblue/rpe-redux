@@ -5,7 +5,7 @@ RPE Redux is a desktop editor for Phigros custom charts. This page takes you fro
 ## Contents
 
 - [Install](#install)
-- [First launch: the chart library](#first-launch-the-chart-library)
+- [First launch: the Project document list](#first-launch-the-Project list)
 - [Open, import, or migrate a chart](#open-import-or-migrate-a-chart)
 - [Create a chart](#create-a-chart)
 - [The editor workspace](#the-editor-workspace)
@@ -25,11 +25,11 @@ Every build published so far is an alpha pre-release. The repository home page o
 
 Building from source instead is described in the [README](../README.md#build). The first development launch requires Node.js 22.18+, Go 1.25.3+, Rust stable, and the platform C++ toolchain.
 
-## First launch: the chart library
+## First launch: the Project document list
 
-The application opens on the chart library. The list on the right holds one card per library chart; the left column shows the selected chart's details and its Open, Export, and Delete actions. Selecting a card does not start preview audio; that waits for an explicit play. Right-click a card for the same actions, plus Rename, which edits the name, composer, charter, and difficulty shown on the detail card. `Q` and `E` move the selection through the visible rows; a just-imported chart keeps a short **NEW** marker, and a confirmed delete replaces its card with a skeleton until the service answers.
+The application opens on the Project document list. The list on the right holds one card per Project document; the left column shows the selected chart's details and its Open, Export, and Delete actions. Selecting a card does not start preview audio; that waits for an explicit play. Right-click a card for the same actions, plus Rename, which edits the name, composer, charter, and difficulty shown on the detail card. `Q` and `E` move the selection through the visible rows; a just-imported chart keeps a short **NEW** marker, and a confirmed delete replaces its card with a skeleton until the service answers.
 
-The library is empty on a fresh install, so start with one of:
+The Project document list is empty on a fresh install, so start with one of:
 
 - **New chart** — create a blank chart.
 - **Import a chart** — pick a JSON, PEZ, official Phigros, or PhiEdit chart.
@@ -46,13 +46,13 @@ On the first run the onboarding card asks whether you already know RPE, are new 
 | PhiEditer installation | Import dialog → Choose PhiEditer folder, or drag and drop | A folder with `PhiEditer.exe` and a `Resources` folder opens the same review shape. `Settings.txt` supplies the chart index (song, cover, level, composer, charter) and four mapped preferences: music volume, hit-sound volume, wheel scroll speed, and timeline grid count. Selected PEC charts are converted and imported with the media from `Resources`. |
 | Official Phigros JSON | Import a chart, or drag and drop | Converts to the RPE chart model and reports conversion differences. |
 | PhiEdit PEC package | File → Import chart, or drag and drop | Pairs the chart with its media and reports conversion differences. |
-| RPE JSON / PEZ file | File → Import chart, or drag and drop | Opens the file and adds it to the library on save. |
+| RPE JSON / PEZ file | File → Import chart, or drag and drop | Opens the file and adds it to the Project document store on save. |
 
 Imports that lose or approximate data show a **compatibility report** listing the differences. The report is informational; the imported chart is already usable.
 
 A dropped path is classified before an importer runs: a native RPE installation (`PhiEdit.exe` plus `Resources`) or an old PhiEditer installation (`PhiEditer.exe` plus `Resources`) opens its import review, other RPE, official, and PhiEdit charts go to the matching chart flow, an Extension package offers the Extensions settings page, and a Phira note-skin package offers the note-skin settings page.
 
-**File → Return to chart library** closes the current document and returns to the library. **Ctrl+Shift+H** (Show chart library) opens the library without closing the chart, so the chart stays open behind it.
+**File → Return to Project document list** closes the current document and returns to the Project document store. **Ctrl+Shift+H** (Show Project document list) opens the Project document store without closing the chart, so the chart stays open behind it.
 
 ## Create a chart
 
@@ -90,17 +90,17 @@ The most useful view shortcuts:
 
 Placement and editing defaults are in [Keyboard](keyboard.md). Every binding is editable in **Settings → Shortcuts**.
 
-The window address names the destination: `#/` is the chart library, `#/chart/<id>` is one library project, `#/editor` is a native or untitled document, and `#/?settings=<category>` opens a settings page above the current destination. Reloading a chart address reopens that project; Back returns to the library or closes settings, and an unsaved chart asks before it leaves.
+The window address names the destination: `#/` is the Project document list, `#/chart/<id>` is one Project document, `#/editor` is a native or untitled document, and `#/?settings=<category>` opens a settings page above the current destination. Reloading a chart address reopens that project; Back returns to the Project document store or closes settings, and an unsaved chart asks before it leaves.
 
 ## Save, export, and render
 
 Saving and exporting are different operations:
 
-- **Save** (`Ctrl+S`) writes a named revision into the chart library: the chart plus its assets, in `user-data/redux.db` and the content-addressed asset store. The window title marks unsaved changes with `*`. The library keeps revision history; the home library is the place to reopen it.
+- **Save** (`Ctrl+S`) writes a named revision into the Project document list: the chart plus its assets, in `user-data/redux.db` and the content-addressed asset store. The window title marks unsaved changes with `*`. The Project document list keeps revision history; the home Project list is the place to reopen it.
 - **Export** (**File → Export chart**, or the toolbar export button) writes a file to disk. Choose **RPE package (PEZ)** for the native RPE format, **Phigros official JSON** for an official-format chart, or **PhiEdit PEC** for PhiEdit. Formats that cannot represent every RPE feature report loss warnings before writing.
 - **Render chart** (sidebar → Render chart) renders video or audio: MP4, MKV, MOV, WebM, GIF, APNG, and WebP video, or MP3, FLAC, WAV, and OGG audio. It renders a snapshot taken when the export starts, continues while you keep editing, and reports progress through the sidebar task control. Video export needs a decodable music track.
 
-Crash recovery writes drafts to the library database automatically. **Settings → General → Files** controls autosave and how many drafts are kept per chart. The draft store keeps writing; this build does not expose a draft-restore list, so save the chart revision you want to keep.
+Crash recovery writes drafts to the Project document store database automatically. **Settings → General → Files** controls autosave and how many drafts are kept per chart. The draft store keeps writing; this build does not expose a draft-restore list, so save the chart revision you want to keep.
 
 ## Settings, help, and updates
 
@@ -120,7 +120,7 @@ Extensions are installed and enabled from **Settings → Extensions**. Start wit
 ## If something fails
 
 - **The window fails to start:** the startup failure page offers Retry and an option to start with all Extensions disabled. This is the quickest way to identify a package that breaks startup.
-- **The chart library is unavailable:** the library page shows a retry action. The local service may still be starting; retry once before closing the app.
+- **The Project document list is unavailable:** the Project document store page shows a retry action. The local service may still be starting; retry once before closing the app.
 - **An import or export reports warnings:** the compatibility report lists the differences and the operation already completed; nothing is lost silently.
 
 Logs are written to `user-data/logs/`. **Settings → General → Files → Open app data folder** reveals the directory and the SQLite database.
@@ -130,14 +130,14 @@ Logs are written to `user-data/logs/`. **Settings → General → Files → Open
 The deployment root holds the executable, bundled resources, and a writable `user-data/` folder:
 
 ```text
-user-data/     library SQLite, preferences, backups, logs, extensions/
+user-data/     Project document store SQLite, preferences, backups, logs, extensions/
 webview-data/  WebView2 or WebKitGTK profile
 themes/ skins/ extensions/   resources read beside the executable
 ```
 
 The Windows installer and portable folder keep these beside the executable; a packaged Linux build uses `$XDG_DATA_HOME/io.rperedux.editor`. A portable build adds `portable.marker`, which keeps every path relative to the executable. **Settings → General → Files → Open app data folder** reveals the directory, and `REDUX_PROFILE_DIR` overrides the profile root for isolated runs.
 
-The chart library is the SQLite database, so deleting `user-data/` resets the application. Pre-update backups land in `user-data/backups/`.
+The Project document list is the SQLite database, so deleting `user-data/` resets the application. Pre-update backups land in `user-data/backups/`.
 
 ## Next steps
 

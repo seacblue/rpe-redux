@@ -32,7 +32,7 @@ Create `example.hello/` with a manifest and an entry module. The directory name 
 | `license` | Optional license metadata; it does not grant trust. |
 | `description` | Optional package description; it may also come from `i18n.json`. |
 
-The [capability reference](capabilities.md) explains what each permission grants. The [Extension context](context.md) explains the `activate(context)` entry and the runtime boundary.
+The [capability reference](capabilities.md) explains what each permission grants. The [Extension context](context.md) explains the `activate(redux)` entry and the runtime boundary. A data-only package must declare its declarative steps in `scripts` and cannot request `ui.*`; it may request `shortcuts` to declare default bindings for those scripts.
 
 `i18n.json` is optional. When you add it, declare it with `"i18n": "i18n.json"` and provide an `en` catalog with flat keys. Other locales should keep the same keys. A localized script label is a reference, not another object wrapper:
 
@@ -59,8 +59,8 @@ label: {
 
 ```js
 export default {
-  activate(context) {
-    const disposeScript = context.scripts.register({
+  activate(redux) {
+    const disposeScript = redux.scripts.register({
       id: "hello",
       label: "Say hello",
       description: "Show one notice; change no chart data.",
@@ -70,34 +70,30 @@ export default {
       },
     });
 
-    context.addCleanup(disposeScript);
+    redux.addCleanup(disposeScript);
   },
 };
 ```
 
-`activate(context)` runs once when the package is enabled. The context contains:
+`activate(redux)` runs once when the package is enabled. The single argument is the owner-scoped Redux facade:
 
-| Member                 | Purpose                                                                 |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `manifest`             | Materialized package identity, version, and capabilities.               |
-| `signal`               | Aborted when the package is disabled or reloaded.                       |
-| `api`                  | Asynchronous, capability-gated host facade. Every call must be awaited. |
-| `ui`                   | Notices, dialogs, inputs, panels, sidebars, and overlays.               |
-| `events`               | Subscriptions to the fixed host event allowlist.                        |
-| `scripts`              | Registers package scripts.                                              |
-| `settings` / `storage` | Owner-scoped string and JSON storage.                                   |
-| `timers`               | Host timers; global timer functions are blocked.                        |
-| `styles`               | Owner-scoped stylesheet registration.                                   |
-| `addCleanup`           | Registers a function that runs on deactivation.                         |
+| Member | Purpose |
+| --- | --- |
+| `manifest`, `signal` | Package identity and lifecycle signal. |
+| `chart`, `selection`, `document`, `project`, `transaction` | Read and validate chart or document operations. |
+| `values`, `settings`, `storage` | Owner-scoped values, settings, and persistence. |
+| `ui`, `toolbar`, `sidebar`, `contextMenu`, `shortcuts` | Declarative UI and contribution registration. |
+| `scripts`, `events`, `hooks`, `services` | Scripts and package-to-package cooperation. |
+| `timers`, `styles`, `assets`, `i18n`, `preview` | Safe runtime, package resources, text, and media. |
 
-## Enable and run it
+All namespaces are direct members of `redux`; there is no `redux.api` or second context object.
 
 1. Open **Settings → Extensions**.
 2. Enable `Hello` and accept the requested capabilities.
 3. Run **Say hello** from the script surface; a success notice is the first end-to-end check.
 4. After editing `index.js`, use the reload action on the Extension card. If the package is not listed, check the folder name, manifest id, and entry path before debugging the code.
 
-Use `ui.notice(JSON.stringify(value))` for small debugging values, and `context.api.diagnostics.snapshot()` to check whether the host runtime is ready. The Extension card shows recent errors; five callback failures inside 30 seconds trip the failure budget and disable the package. Keep `activate` to registration only and run heavier work from a user action.
+Use `redux.ui.notice(JSON.stringify(value))` for small debugging values, and `redux.diagnostics.snapshot()` to check whether the host runtime is ready. The Extension card shows recent errors; five callback failures inside 30 seconds trip the failure budget and disable the package. Keep `activate` to registration only and run heavier work from a user action.
 
 ## Limits
 
@@ -112,9 +108,9 @@ Use `ui.notice(JSON.stringify(value))` for small debugging values, and `context.
 
 ## Continue
 
-- Add a native field or shader: open the generated `noteFields`, `shader`, and `persistence` API pages, then read the combined host contract in `docs/extensions.md` inside the repository.
+- Add a native chart-object field: use the generated `extendFields` API page, set `objectKind` to `note`, `event`, or `judgeLine`, then read the combined host contract in `docs/extensions.md` inside the repository.
 - Change the chart: read [Chart operations](place-note.md) for the read → transaction → result loop, with a complete note-insert example.
-- Learn the runtime object: read [Extension context](context.md).
+- Learn the runtime object: read [Redux facade](context.md).
 - Check what you can request: read [Capabilities](capabilities.md).
 - Build a surface: read [Declarative UI](ui-reference.md).
 - Understand results and errors on the generated method page for the handle you are calling.

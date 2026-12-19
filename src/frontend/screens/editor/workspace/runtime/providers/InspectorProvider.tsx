@@ -121,7 +121,7 @@ export function createInspectorRuntime(options: {
   /**
    * Return the chart a scan must read.
    *
-   * A library document pages its lines: an unloaded line is a placeholder with
+   * A Project document pages its lines: an unloaded line is a placeholder with
    * empty notes and events, and its marker is a process-local Symbol that does
    * not survive a worker post. Scanning the facade would therefore report a
    * clean chart. A paged document is materialized per content revision, and the
@@ -347,7 +347,7 @@ export function createInspectorRuntime(options: {
     }
     const before = new Set(options.document.assets.keys());
     await assetLibrary.addFiles(files);
-    // The library may have renamed a collision, so the keys it added are read
+    // The asset store may have renamed a collision, so the keys it added are read
     // back from the document after the change.
     return [...options.document.assets.keys()].filter((name) => !before.has(name));
   };

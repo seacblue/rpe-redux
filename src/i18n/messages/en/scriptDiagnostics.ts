@@ -2,7 +2,7 @@
  * English messages for script compiler diagnostics, runtime failures, and type names.
  *
  * Compiler diagnostics keep stable codes and structured parameters inside
- * `src/core/extensions/compiler/`; this catalog turns those codes and runtime
+ * `src/core/scripts/compiler/`; this catalog turns those codes and runtime
  * failure categories into user-facing text at the UI boundary.
  */
 export default {

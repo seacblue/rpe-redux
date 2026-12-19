@@ -3,12 +3,12 @@
  *
  * The local service classifies the folder and attaches the Settings.txt index
  * and resolved media paths. Unlike the RPE reader there is no native fallback:
- * the PEC conversion and library write still need the service, so a window
+ * the PEC conversion and document-store write still need the service, so a window
  * without it reports that the folder cannot be read instead of half-importing.
  */
 import { isDesktop } from "../../../core/platform/environment.ts";
 import { browserDevPorts } from "../../../core/platform/runtimePorts.ts";
-import { localService } from "../../../core/global/library/service.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { t } from "../../../i18n/index.ts";
 import type { PeFolderScan } from "../../../core/migration/pe.ts";
 
@@ -35,7 +35,7 @@ export async function readPeFolder(path: string): Promise<PeFolderScan> {
   if (!found) {
     throw new Error("The local service is not available.");
   }
-  const { items } = await found.library.classifyDropped([path]);
+  const { items } = await found.project.classifyDropped([path]);
   const details = items[0]?.peDetails;
   if (!details) {
     throw new Error("The folder is not a classified PhiEditer root.");

@@ -12,7 +12,7 @@ import {
   phiraWorkbenchDraftFromPack,
   type PhiraWorkbenchSlot,
 } from "./phiraSkinDraft.ts";
-import { localService } from "../global/library/service.ts";
+import { localService } from "../global/documentStore/service.ts";
 import {
   PREFERENCE_SECTIONS,
   preferences,
@@ -88,7 +88,7 @@ export interface LoadedNoteSkin {
   id: string;
   /** Stable package folder id; the same id a save writes to. */
   packageId?: string;
-  /** Where the bytes came from: the writable library, the shipped resources, or the build. */
+  /** Where the bytes came from: the writable documentStore, the shipped resources, or the build. */
   source?: NoteSkinPackageSource;
   manifest: NoteSkinManifest;
   files: Map<string, Uint8Array>;
@@ -97,7 +97,7 @@ export interface LoadedNoteSkin {
 /**
  * Provenance of a loaded package.
  *
- * `portable` is the writable library beside the executable, which can shadow a
+ * `portable` is the writable documentStore beside the executable, which can shadow a
  * shipped package with the same id; `resource` is the packaged resource root;
  * `compiled` is the asset bundle served by a web build.
  */
@@ -165,7 +165,7 @@ export async function selectNoteSkin(id: string) {
   if (!preferences.client) {
     const found = await localService({ refresh: true });
     if (found) {
-      await preferences.attach(found.library);
+      await preferences.attach(found.project);
     }
   }
   await preferences.ready();

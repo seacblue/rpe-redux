@@ -29,7 +29,7 @@ export interface DocumentIdentitySource {
   documentReadOnly?: boolean;
   collaborationActive?: boolean;
   collaborationReadOnly?: boolean;
-  libraryProject?: boolean;
+  projectDocument?: boolean;
 }
 
 /** Display model shared by the title bar and status bar. */
@@ -41,7 +41,7 @@ export interface DocumentIdentity {
   /** The chart file name as the document runtime reports it. */
   readonly fileName: string;
   readonly path: string | null;
-  readonly libraryProject: boolean;
+  readonly projectDocument: boolean;
   readonly dirty: boolean;
   readonly saving: boolean;
   readonly saveState: DocumentSaveState;
@@ -97,7 +97,7 @@ export function selectDocumentIdentity(source: DocumentIdentitySource): Document
     titleSource: open ? titleSource : "untitled",
     fileName: open ? fileName : "",
     path: open ? text(source.path) || null : null,
-    libraryProject: open && source.libraryProject === true,
+    projectDocument: open && source.projectDocument === true,
     dirty,
     saving,
     saveState: !open ? "none" : saving ? "saving" : dirty ? "unsaved" : "saved",

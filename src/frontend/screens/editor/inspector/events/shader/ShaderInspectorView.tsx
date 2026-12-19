@@ -142,8 +142,8 @@ export function ShaderInspectorView({
     const slash = name.lastIndexOf("/");
     const folder = slash > 0 ? name.slice(0, slash) : "";
     const group = folder
-      ? t("editorPanels.inspector.shader.libraryFolderGroup", { folder })
-      : t("editorPanels.inspector.shader.libraryGroup");
+      ? t("editorPanels.inspector.shader.projectFolderGroup", { folder })
+      : t("editorPanels.inspector.shader.projectGroup");
     const entries = assetGroups.get(group) ?? [];
     entries.push({ value: name, label: name, group });
     assetGroups.set(group, entries);

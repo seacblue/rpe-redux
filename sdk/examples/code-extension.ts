@@ -6,7 +6,7 @@
 
 import type {
   ExtensionScriptDefinition,
-  TrustedExtensionContext,
+  TrustedExtensionApi,
   TrustedExtensionDefinition,
 } from "@rpe-redux/extension-sdk";
 
@@ -30,11 +30,11 @@ const definition: TrustedExtensionDefinition = {
     license: "MIT",
     sourceUrl: "https://example.com/hello",
   },
-  activate(context: TrustedExtensionContext) {
-    context.events.on("document:opened", () => {
+  activate(redux: TrustedExtensionApi) {
+    redux.events.on("document:opened", () => {
       // A host event; nothing here can outlive the extension scope.
     });
-    context.scripts.register(script);
+    redux.scripts.register(script);
   },
 };
 

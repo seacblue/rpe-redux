@@ -98,12 +98,12 @@ export function createPlaybackRuntime(options: {
   preview: PreviewRuntime;
   timeline: TimelineRuntime["timeline"];
   documents: TauriDocumentStore | null;
-  /** Browser-host library backup; desktop uses the native recovery store. */
+  /** Browser-host Project backup; desktop uses the native recovery store. */
   backup?: (onProgress?: (value: number) => void) => Promise<unknown>;
   /**
-   * Append one node to the open library project's snapshot tree.
+   * Append one node to the open Project document's snapshot tree.
    *
-   * Returns null when the document has no library project, which is the case for
+   * Returns null when the document has no Project document, which is the case for
    * a native file; that document keeps only its recovery draft.
    */
   branch?: (
@@ -310,7 +310,7 @@ export function createPlaybackRuntime(options: {
         } else {
           throw new Error(t("editor.app.notice.desktopOnlyBackup"));
         }
-        // A library project also keeps a branch tree, so a later restore can
+        // A Project document also keeps a branch tree, so a later restore can
         // return to this point without depending on the recovery draft list.
         // A native file has no project and skips this write. The node records the
         // session's charting time so the backup list can show how much work it

@@ -7,11 +7,11 @@
 | 数据                         | 使用接口                                      | 用户可见        |
 | ---------------------------- | --------------------------------------------- | --------------- |
 | 用户可配置项                 | `api.settings.registerSetting` + `api.values` | 是，设置页有行  |
-| 包私有草稿、缓存、版本标记   | `context.storage`                             | 否              |
+| 包私有草稿、缓存、版本标记   | `redux.storage`                               | 否              |
 | 当前会话的活状态             | `api.values.define`                           | 否              |
-| 大文件、图片、音频、项目资产 | library / package 资产                        | 是（P3 待开放） |
+| 大文件、图片、音频、项目资产 | Project / package 资产                        | 是（P3 待开放） |
 
-`context.storage` 是 owner 作用域的字符串键值存储，写入偏好文档的 `values` 段；每个 key 最终存成 `extension:<扩展 id>:<key>`。JSON 便利方法在同一存储上提供结构化读写。
+`redux.storage` 是 owner 作用域的字符串键值存储，写入偏好文档的 `values` 段；每个 key 最终存成 `extension:<扩展 id>:<key>`。JSON 便利方法在同一存储上提供结构化读写。
 
 ## 签名
 
@@ -28,19 +28,20 @@ interface SandboxJsonStore extends SandboxStore {
   setJSON(key: string, value: unknown): Promise<void>;
 }
 
-// context.storage 同时提供字符串与 JSON 方法
-context.storage.get("last-tab");
-context.storage.getJSON("config");
-context.storage.setJSON("config", { version: 1, data: {} });
+// redux.storage 同时提供字符串与 JSON 方法
+redux.storage.get("last-tab");
+redux.storage.getJSON("config");
+redux.storage.setJSON("config", { version: 1, data: {} });
 
 // 设置行
-context.api.settings.registerNavigation(navigation): Promise<() => void>;
-context.api.settings.registerSetting(definition): Promise<() => void>;
+redux.settings.registerNavigation(navigation): Promise<() => void>;
+redux.settings.registerSetting(definition): Promise<() => void>;
 
 // 值读写
-context.api.values.byId.get("quality");
-context.api.values.byId.set("quality", 90);
-context.api.values.byId.subscribe("quality", listener);
+const quality = await redux.values.getHandle("quality");
+await quality.get();
+await quality.set(90);
+await quality.subscribe(listener);
 ```
 
 `getJSON` 返回解析后的值，缺失、损坏或超限时返回 `null`；`setJSON` 只接受纯 JSON 数据。
@@ -54,9 +55,9 @@ const CONFIG_KEY = "config";
 const CONFIG_VERSION = 1;
 
 export default {
-  activate(context) {
+  activate(redux) {
     async function readConfig() {
-      const stored = await context.storage.getJSON(CONFIG_KEY);
+      const stored = await redux.storage.getJSON(CONFIG_KEY);
       if (!stored || typeof stored !== "object") {
         return { quality: 80, mode: "pez" };
       }
@@ -67,13 +68,13 @@ export default {
     }
 
     async function writeConfig(config) {
-      await context.storage.setJSON(CONFIG_KEY, {
+      await redux.storage.setJSON(CONFIG_KEY, {
         version: CONFIG_VERSION,
         data: config,
       });
     }
 
-    context.scripts.register({
+    redux.scripts.register({
       id: "save-config",
       label: "保存配置",
       async run({ ui }) {
@@ -105,18 +106,18 @@ function migrateConfig(stored) {
 
 ```js
 export default {
-  async activate(context) {
-    const navigation = await context.api.settings.registerNavigation({
+  async activate(redux) {
+    const navigation = await redux.settings.registerNavigation({
       key: "tools",
-      label: context.i18n.key({ key: "settings.page" }),
+      label: redux.i18n.key({ key: "settings.page" }),
       icon: "sliders",
       order: 920,
     });
 
-    const rows = await context.api.settings.registerSetting({
+    const rows = await redux.settings.registerSetting({
       key: "quality",
       navigation: "tools",
-      group: context.i18n.key({ key: "settings.group" }),
+      group: redux.i18n.key({ key: "settings.group" }),
       label: { key: "settings.quality.label" },
       description: { key: "settings.quality.description" },
       control: "range",
@@ -140,10 +141,11 @@ export default {
 读写设置值：
 
 ```js
-const quality = await context.api.values.byId.get("quality");
-await context.api.values.byId.set("quality", 90);
+const quality = await redux.values.getHandle("quality");
+const current = await quality.get();
+await quality.set(90);
 
-const stop = await context.api.values.byId.subscribe("quality", () => {
+const stop = await quality.subscribe(() => {
   panel.update(tree());
 });
 context.addCleanup(stop);
@@ -174,7 +176,7 @@ function migrate(stored) {
 ### values.define 的边界
 
 ```js
-const handle = context.api.values.define({
+const handle = redux.values.define({
   id: "session-draft",
   initial: { query: "" },
 });
@@ -184,26 +186,26 @@ const handle = context.api.values.define({
 - `persist`、`storageKey`、`legacyStorageKey` 会被忽略；包值总是落在 `values` 偏好段。
 - `validate`、`merge`、`equals` 不能跨异步桥，定义保持纯数据。
 - 包只能写自己声明的值；宿主值和其他包的值只读。
-- `byId.snapshot()` 和 `subscribeAll()` 只返回本包的值。
+- 值始终通过句柄读取、写入和订阅；包只能写自己声明的值，宿主值和其他包的值只读。
 
 ### 大文件与资产（P3 待开放）
 
-图片、音频、完整谱面和二进制文件使用 library/package 资产，不放 `context.storage`：
+图片、音频、完整谱面和二进制文件使用 Project/package 资产，不放 `redux.storage`：
 
-- `api.library.current.addAsset` / `removeAsset` 需要 `assets.write`（敏感）。
-- 指定项目时先用 `api.library.scope(id)` 取得项目句柄；项目读取、更新和修订需要对应能力。
+- `api.project.document(id).addAsset` / `removeAsset` 需要 `assets.write`（敏感）。
+- 指定项目时先用 `api.project.document(id)` 取得项目句柄；项目读取、更新和修订需要对应能力。
 - 扩展包内大文件随包分发；通用 package 资源读取仍在 P3 计划中。
 
 ## 权限与上限
 
-| 接口                                   | 能力       | 上限                                 |
-| -------------------------------------- | ---------- | ------------------------------------ |
-| `context.storage.get/set/delete/clear` | `storage`  | key 128 字符；值 256 KB UTF-8        |
-| `context.storage.getJSON/setJSON`      | `storage`  | JSON 编码后 256 KB；最多 32 层       |
-| `api.settings.registerNavigation`      | `settings` | 包内 key 自动加 `extension.<owner>.` |
-| `api.settings.registerSetting`         | `settings` | 设置值自动声明                       |
-| `api.values.byId.get/set`              | `values`   | 只写本包值                           |
-| `api.values.define`                    | `values`   | 初始值必须可克隆                     |
+| 接口                                 | 能力       | 上限                                 |
+| ------------------------------------ | ---------- | ------------------------------------ |
+| `redux.storage.get/set/delete/clear` | `storage`  | key 128 字符；值 256 KB UTF-8        |
+| `redux.storage.getJSON/setJSON`      | `storage`  | JSON 编码后 256 KB；最多 32 层       |
+| `api.settings.registerNavigation`    | `settings` | 包内 key 自动加 `extension.<owner>.` |
+| `api.settings.registerSetting`       | `settings` | 设置值自动声明                       |
+| `api.values.getHandle`               | `values`   | 只写本包值                           |
+| `api.values.define`                  | `values`   | 初始值必须可克隆                     |
 
 存储值会被备份和迁移，不提供加密；令牌、密码和隐私数据应放在宿主管理的安全通道，或完全不保存。
 

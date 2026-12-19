@@ -1,4 +1,4 @@
-// Entry point for the loopback Go service that keeps the chart library in
+// Entry point for the loopback Go service that keeps the chart project in
 // SQLite. It resolves configuration, opens the store, serves the HTTP API, and
 // prints the readiness line the desktop shell parses.
 
@@ -24,7 +24,7 @@ import (
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
-	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/projectbackup"
 	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
@@ -115,14 +115,14 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	if cfg.Host != "127.0.0.1" && cfg.Host != "localhost" && cfg.Host != "::1" {
 		sourceHost = "remote"
 	}
-	backup, backupErr := librarybackup.Open(
+	backup, backupErr := projectbackup.Open(
 		absDB,
-		filepath.Join(filepath.Dir(absDB), "library-history"),
+		filepath.Join(filepath.Dir(absDB), "project-history"),
 		version,
 		sourceHost,
 	)
 	if backupErr != nil {
-		fmt.Fprintf(os.Stderr, "library history unavailable: %v\n", backupErr)
+		fmt.Fprintf(os.Stderr, "project history unavailable: %v\n", backupErr)
 	} else {
 		data.SetPreferenceHook(backup.RefreshPolicy)
 		backup.Start(context.Background())
@@ -261,8 +261,8 @@ func runWithIO(args []string, stdin io.Reader, stdout io.Writer) error {
 	root := http.NewServeMux()
 	root.Handle("/api/mcp/bridge", mainMcpHandler)
 	if backup != nil {
-		root.Handle("/api/library/backups/", http.StripPrefix(
-			"/api/library/backups",
+		root.Handle("/api/project/backups/", http.StripPrefix(
+			"/api/project/backups",
 			httpapi.NewBackupHandler(backup, cfg.Origins...),
 		))
 	}

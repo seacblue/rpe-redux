@@ -22,31 +22,31 @@ Map the SDK entry and import types by name:
 ```
 
 ```ts
-import type { TrustedExtensionContext, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
+import type { TrustedExtensionApi, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
 ```
 
 `sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, a data-only package, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. A package registers as many scripts as it needs; data-only packages list them under `scripts` in the manifest.
 
 ## First complete package
 
-For a package that adds a native note field or uses a shader, start with the [getting started guide](../docs-sdk/en/getting-started.md) and then open the generated `noteFields`, `shader`, and `persistence` API pages. The host-level reference in [`docs/extensions.md`](../docs/extensions.md) covers their combined rendering and export contract. The shorter notice-only path is still the right first package to build.
+For a package that adds a native extend field or uses a shader, start with the [getting started guide](../docs-sdk/en/getting-started.md) and then open the generated `extendFields`, `shader`, and `persistence` API pages. The host-level reference in [`docs/extensions.md`](../docs/extensions.md) covers their combined rendering and export contract. The shorter notice-only path is still the right first package to build.
 
 The authoring path is intentionally linear:
 
 1. Put package identity and requested capabilities in `manifest.json`.
-2. Export one `activate(context)` entry from `index.js`.
-3. Register each contribution directly on its handle, such as `context.api.noteFields.register(definition)` or `context.api.shader.register(definition)`.
+2. Export one `activate(redux)` entry from `index.js`.
+3. Register each contribution directly on its handle, such as `redux.extendFields.register(definition)`.
 4. Edit the contributed field in the native inspector or batch editor, then verify the preview and export warning in the application.
 
-Do not invent an extra `api`, `field`, or `shader` wrapper around a definition. The few nested objects in the public shapes have a specific boundary: transaction operations are grouped by chart object kind so one request stays atomic; `mask` is a union of semantic-layer and note-field selectors; `portable` is a separate fallback for standalone export; and translation references are `{ key, params? }` so the host can localize them at render time. A one-field contribution remains a flat definition.
+Do not invent an extra `api` or `field` wrapper around a definition. Transaction operations are grouped by chart object kind so one request stays atomic, and translation references are `{ key, params? }` so the host can localize them at render time. A field contribution remains a flat definition.
 
 ## Chart operations
 
-Chart writes are one atomic `context.api.transaction` request. Read with `context.api.chart` or `context.api.selection`, then call `transaction.preview` or `transaction.apply`. The current contract has no `chart.placeNote` and no direct mutation of chart snapshots. The task guide with a complete note-insert plugin, selected-note updates, events, and result handling is [`docs-sdk/en/place-note.md`](../docs-sdk/en/place-note.md) (Chinese: [`docs-sdk/zh/place-note.md`](../docs-sdk/zh/place-note.md)).
+Chart writes are one atomic `redux.transaction` request. Read with `redux.chart` or `redux.selection`, then call `transaction.write.preview` or `transaction.write.apply`. The current contract has no `chart.placeNote` and no direct mutation of chart snapshots. The task guide with a complete note-insert plugin, selected-note updates, events, and result handling is [`docs-sdk/en/place-note.md`](../docs-sdk/en/place-note.md) (Chinese: [`docs-sdk/zh/place-note.md`](../docs-sdk/zh/place-note.md)).
 
-`context.api.chart.beats` provides exact beat arithmetic for Extensions. Use `add` and `subtract` for two reduced triples, or `addFraction` for a numerator/denominator increment. The asynchronous methods return `ApiResult<Beat>` and require `chart.read`; they preserve exact triples instead of passing through floating-point `Number` values.
+`redux.beats` provides exact beat arithmetic for Extensions. Use `add` and `subtract` for two reduced triples, or `addFraction` for a numerator/denominator increment. The asynchronous methods return `ApiResult<Beat>` and require `chart.read`; they preserve exact triples instead of passing through floating-point `Number` values.
 
-Packages that need durable conventions may request `chart.persistence` and project fields onto detached save, recovery, and export copies. Packages that need native note properties may request `chart.note-fields` and register a field schema with `api.noteFields.register`; the field then appears in the native note inspector and batch editor, while arbitrary values remain lossless through chart transactions. Packages that need a workspace-wide render stage may request `workspace.shader` and register ordered GLSL passes; embedded passes are written to `META.ReduxWorkspaceShaderPasses`, while runtime-only passes produce export warnings according to their policy. Advanced editing offers layered export (preserve semantic masks) and standalone export (use a pass's `portable.source` fallback). The generated `noteFields`, `shader`, and `persistence` API pages provide the public method details; the host-level combined contract remains in [`docs/extensions.md`](../docs/extensions.md). Shader passes that target chart objects use the shared semantic render hierarchy through `mask.layers`, or a contributed note field through `mask.kind: "note-field"`; the renderer exposes them through `rpeLayerMask(uv)` and `rpeNoteFieldMask(uv)` without hard-coding package fields.
+Packages that need native chart-object properties may request `chart.extend-fields` and register a schema with `redux.extendFields.register`; set `objectKind` to `note`, `event`, or `judgeLine`. Note fields appear in the native inspector and batch editor today, while event and judge-line fields use the same registry contract for their future editor surfaces. Field values remain ordinary chart properties and are written through validated transactions.
 
 ## Themes and note skins
 
@@ -60,9 +60,9 @@ Themes and note skins are data packages, not Extension code. Use the reference g
 
 The surface is grouped by handle and contract:
 
-- `ReduxApi`, availability, error, and result types. `ReduxApi` is the asynchronous sandbox facade; the host-only `workspace` and `extensions` handles are intentionally absent from it. The capability-gated `help` handle can open the integrated guide and register step-based tutorials.
-- Every fallible runtime operation returns `ApiResult<T>`; chart and transaction domain status stays inside `value`. Subscriptions are the documented exception: every `subscribe` method returns a disposer directly, so the function can cross the sandbox bridge as a handle. A missing runtime yields a no-op disposer; call `availability()` when the caller needs the reason.
-- Request/result types for document, chart, selection, playback, hit test, library, toolbar, sidebar, context menu, shortcuts, settings, values, and transaction. Named chart reads (`ChartReadState`, `ChartReadCollection`, `ChartReadItem`), transaction outcomes (`TransactionConflict`, `TransactionPreviewStatus`), revision snapshots (`DocumentRevisions`), and Extension event payloads (`ExtensionEventPayloads`, `ExtensionHookPayloads`) are published alongside the signatures that mention them.
+- `ReduxApi`, error, and result types. `ReduxApi` is the asynchronous sandbox facade; the host-only `workspace` and `extensions` handles are intentionally absent from it. The capability-gated `help` handle can open the integrated guide and register step-based tutorials.
+- Every fallible runtime operation returns `ApiResult<T>`; chart and transaction domain status stays inside `value`. Subscriptions are the documented exception: every `subscribe` method returns a disposer directly, so the function can cross the sandbox bridge as a handle. A missing runtime yields an `ApiResult` with an `unavailable` error; inspect `error` and retry after the host lifecycle changes.
+- Request/result types for document, chart, selection, playback, hit test, project, toolbar, sidebar, context menu, shortcuts, settings, values, and transaction. Named chart reads (`ChartReadState`, `ChartReadCollection`, `ChartReadItem`), transaction outcomes (`TransactionConflict`, `TransactionPreviewStatus`), revision snapshots (`DocumentRevisions`), and Extension event payloads (`ExtensionEventPayloads`, `ExtensionHookPayloads`) are published alongside the signatures that mention them.
 - Extension manifest, capability, context, definition, trust, and provenance types.
 - Script, parameter, step, i18n, declarative surface (`SandboxPanelDefinition`, `SandboxOverlayDefinition`, `SandboxSidebarDefinition`), preview snapshot/frame, and layout anchor types.
 
@@ -70,9 +70,9 @@ Add a name in `src/core/api/sdk.ts` to publish it; the entry re-exports that one
 
 ## Runtime boundary
 
-An Extension runs in an opaque-origin iframe. Its `context.api` is an asynchronous, capability-gated view of the host handles; every call returns a promise and every result is plain cloned data. `context.api.values.define` and `getHandle` return bridged handles: `get`, `set`, `update`, `subscribe`, and `subscribeKey` cross the bridge, and `subscribe` resolves to a disposer. Each bridged request or result is capped at 32 levels, 500,000 nodes, and 16 MB; an over-limit call rejects with `code: "bridge.limit"`. `context.timers` is the only timer surface; global timer functions are blocked, and the host enforces 64 live handles with a 16 ms interval floor. The sandbox has no host DOM, Tauri IPC, network, worker, child-frame, or `window.redux` access, and the host-only `workspace`, `help`, and `extensions` handles are not part of `context.api`. `context.api` is the package contract; the full host facade used by the development server and automation is an internal implementation surface, not part of the Extension SDK.
+An Extension runs in an opaque-origin iframe. Its `redux` is an asynchronous, capability-gated view of the host handles; every call returns a promise and every result is plain cloned data. `redux.values.define` and `getHandle` return bridged handles: `get`, `set`, `update`, `subscribe`, and `subscribeKey` cross the bridge, and `subscribe` resolves to a disposer. Each bridged request or result is capped at 32 levels, 500,000 nodes, and 16 MB; an over-limit call rejects with `code: "bridge.limit"`. `redux.timers` is the only timer surface; global timer functions are blocked, and the host enforces 64 live handles with a 16 ms interval floor. The sandbox has no host DOM, Tauri IPC, network, worker, child-frame, or `window.redux` access, and Extension management, diagnostics internals, and development automation handles are not part of `redux`. `redux` is the package contract; the unrestricted host facade used by development and automation is an internal implementation surface, not part of the Extension SDK.
 
-Right-click menu rows use `context.api.contextMenu` and require the `ui.contextMenu` capability. The gated handle keeps ids under `extension.<owner>.`, returns only the package's own rows, and strips `shortcutId` so a package can display a key hint without claiming a host binding.
+Right-click menu rows use `redux.contextMenu` and require the `ui.contextMenu` capability. The gated handle keeps ids under `extension.<owner>.`, returns only the package's own rows, and strips `shortcutId` so a package can display a key hint without claiming a host binding.
 
 ## MCP
 

@@ -19,8 +19,8 @@ import {
 } from "../../../core/global/chart/chart.ts";
 import { projectChartForExport } from "../../../core/global/chart/exportProjection.ts";
 import { fromNumber as beatFromNumber } from "../../../core/global/chart/timing/beat.ts";
-import { expressionRegistry } from "../../../core/extensions/expressionRegistry.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
+import { expressionRegistry } from "../../../core/scripts/expressionRegistry.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import {
   BEAT,
   NUMBER,
@@ -28,7 +28,7 @@ import {
   compileProgram,
   declarationsFromExpressionRegistry,
   runProgram,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 
 /** Build a clean compile environment with optional parameters and live expression registry entries. */
 function compileEnv(parameters = new Map(), includeRegistry = false) {

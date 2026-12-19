@@ -117,7 +117,7 @@ export function registerFileActions() {
       label: "chrome.menu.file.closeDocument",
       tooltip: "chrome.menu.file.closeDocumentHint",
       enabled: () => !getEditorVisibility().atHome,
-      run: () => editorChromeCommands()?.navigation.closeLibrary(),
+      run: () => editorChromeCommands()?.navigation.closeProjectList(),
     }),
   ];
 }

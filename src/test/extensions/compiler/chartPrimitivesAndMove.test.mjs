@@ -22,8 +22,8 @@ import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { readTimelineMarkers } from "../../../core/global/chart/timelineMarkers.ts";
 import { setNoiseLineMode } from "../../../core/global/chart/noise/noiseLine.ts";
-import { programFromSteps, stepsFromProgram } from "../../../core/extensions/stepProgram.ts";
-import { validateStepProgram } from "../../../core/extensions/steps.ts";
+import { programFromSteps, stepsFromProgram } from "../../../core/scripts/stepProgram.ts";
+import { validateStepProgram } from "../../../core/scripts/steps.ts";
 import {
   NUMBER,
   STRING,
@@ -32,7 +32,7 @@ import {
   requiredProgramCapabilities,
   runProgram,
   runProgramAsync,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 
 /** Build an empty normal event layer with all five standard tracks. */
 function emptyLayer() {

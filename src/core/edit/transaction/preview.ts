@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- preview planning, validation, ownership, and lifecycle share one kernel. */
 /** Plans, caches, and consumes script transaction previews without touching history. */
 import { assertChart, normalizeChartObjectIds, type Chart } from "../../global/chart/chart.ts";
 import {
@@ -115,8 +116,9 @@ type PlannedTransactionDraft = Omit<PlannedTransaction, "dispose">;
 type TransactionPlanOutcome =
   { readonly plan: PlannedTransactionDraft } | { readonly result: ChartTransactionResult };
 
-const previewPlans = new WeakMap<EditorSession, PlannedTransaction>();
+const previewPlans = new WeakMap<EditorSession, Map<string, PlannedTransaction>>();
 const previewPlansById = new Map<string, PlannedTransaction>();
+const previewSubscriptions = new WeakMap<EditorSession, () => void>();
 /** Charts whose complete noise-line state has already passed transaction validation. */
 const validatedNoiseCharts = new WeakSet<object>();
 let nextPreviewId = 1;
@@ -144,7 +146,7 @@ export function getPreviewTransactionChart(
   if (!plan) {
     return null;
   }
-  if (previewPlans.get(plan.session) !== plan) {
+  if (previewPlans.get(plan.session)?.get(previewId) !== plan) {
     previewPlansById.delete(previewId);
     return null;
   }
@@ -194,28 +196,51 @@ function freezeNoteChangeHints(
   );
 }
 
-/** Drops one cached preview and its history subscription. */
-function clearPlan(session: EditorSession, plan = previewPlans.get(session)): void {
-  if (!plan || previewPlans.get(session) !== plan) {
+/** Drops one cached preview, or every preview for a session when no id is given. */
+function clearPlan(session: EditorSession, plan?: PlannedTransaction): void {
+  const plans = previewPlans.get(session);
+  if (!plans) {
     return;
   }
-  previewPlans.delete(session);
-  if (previewPlansById.get(plan.previewId) === plan) {
-    previewPlansById.delete(plan.previewId);
+  if (plan !== undefined) {
+    if (plans.get(plan.previewId) !== plan) {
+      return;
+    }
+    plans.delete(plan.previewId);
+    if (previewPlansById.get(plan.previewId) === plan) {
+      previewPlansById.delete(plan.previewId);
+    }
+    plan.dispose();
+  } else {
+    for (const cached of plans.values()) {
+      if (previewPlansById.get(cached.previewId) === cached) {
+        previewPlansById.delete(cached.previewId);
+      }
+      cached.dispose();
+    }
+    plans.clear();
   }
-  plan.dispose();
+  if (plans.size === 0) {
+    previewPlans.delete(session);
+    const disposeSubscription = previewSubscriptions.get(session);
+    previewSubscriptions.delete(session);
+    disposeSubscription?.();
+  }
 }
 
-/** Caches a preview and clears it when the session history changes. */
+/** Caches a preview and clears all previews when the session history changes. */
 function storePlan(plan: PlannedTransactionDraft): PlannedTransaction {
-  clearPlan(plan.session);
-  const storedRef: { value?: PlannedTransaction } = {};
-  const disposeSubscription = plan.session.history.subscribe(() =>
-    clearPlan(plan.session, storedRef.value),
-  );
-  const stored: PlannedTransaction = { ...plan, dispose: disposeSubscription };
-  storedRef.value = stored;
-  previewPlans.set(plan.session, stored);
+  let plans = previewPlans.get(plan.session);
+  if (!plans) {
+    plans = new Map();
+    previewPlans.set(plan.session, plans);
+    previewSubscriptions.set(
+      plan.session,
+      plan.session.history.subscribe(() => clearPlan(plan.session)),
+    );
+  }
+  const stored: PlannedTransaction = { ...plan, dispose: () => undefined };
+  plans.set(stored.previewId, stored);
   previewPlansById.set(stored.previewId, stored);
   return stored;
 }
@@ -543,21 +568,27 @@ export function previewChartTransaction(
   options: Pick<TransactionCommitOptions, "currentGeneration"> = {},
 ): ChartTransactionPreviewResult {
   if (session && isChartTransactionRequest(request)) {
-    const active = previewPlans.get(session);
+    const plans = previewPlans.get(session);
+    const active = plans
+      ? [...plans.values()].find((candidate) => {
+          const requestKey = requestFingerprint(request);
+          return (
+            candidate.beforeFingerprint === fingerprint(session.chart) &&
+            candidate.owner === getTransactionOwner(request) &&
+            requestKey !== null &&
+            candidate.requestFingerprint === requestKey
+          );
+        })
+      : undefined;
     const currentFingerprint = fingerprint(session.chart);
-    const requestKey = requestFingerprint(request);
-    const requestOwner = getTransactionOwner(request);
-    if (
-      active &&
-      active.beforeFingerprint === currentFingerprint &&
-      active.owner === requestOwner &&
-      requestKey !== null &&
-      active.requestFingerprint === requestKey
-    ) {
+    if (active) {
       return previewResultFor(active);
     }
-    if (active && active.beforeFingerprint !== currentFingerprint) {
-      clearPlan(session, active);
+    if (
+      plans &&
+      [...plans.values()].some((candidate) => candidate.beforeFingerprint !== currentFingerprint)
+    ) {
+      clearPlan(session);
     }
   }
 
@@ -614,8 +645,8 @@ function applyPreviewTransaction(
   if (!session) {
     return result("unavailable", null, null, [], [issue("editor.unavailable")], null);
   }
-  const plan = previewPlans.get(session);
-  if (!plan || plan.previewId !== previewId) {
+  const plan = previewPlans.get(session)?.get(previewId);
+  if (!plan) {
     const currentFingerprint = fingerprint(session.chart);
     return result(
       "rejected",
@@ -712,8 +743,8 @@ export function cancelPreviewTransaction(
   if (!session) {
     return false;
   }
-  const plan = previewPlans.get(session);
-  if (!plan || plan.previewId !== previewId) {
+  const plan = previewPlans.get(session)?.get(previewId);
+  if (!plan) {
     return false;
   }
   clearPlan(session, plan);
@@ -734,7 +765,7 @@ export function applyChartTransaction(
     return applyPreviewTransaction(session, requestOrPreviewId, options);
   }
   if (requestOrPreviewId === undefined && session) {
-    const active = previewPlans.get(session);
+    const active = [...(previewPlans.get(session)?.values() ?? [])].at(-1);
     if (active) {
       return applyPreviewTransaction(session, active.previewId, options);
     }

@@ -118,7 +118,7 @@ async function scanExternalNoteSkins(): Promise<void> {
 /** One package read from the host: its bytes and the root they came from. */
 export interface ExternalNoteSkinPackage {
   readonly files: Map<string, Uint8Array>;
-  /** Root the package lives in; `portable` is the writable user library. */
+  /** Root the package lives in; `portable` is the writable user documentStore. */
   readonly source: "portable" | "resource";
 }
 
@@ -154,7 +154,7 @@ export async function builtinNoteSkinPackageId(): Promise<string> {
 }
 
 /**
- * Validate and install a Phira package into the writable skin library.
+ * Validate and install a Phira package into the writable skin documentStore.
  *
  * Passing `id` overwrites that folder, which is how the workbench saves an
  * existing package: an edited built-in keeps the built-in package id, so the
@@ -187,7 +187,7 @@ export async function installPhiraNoteSkin(
 }
 
 /**
- * Remove one installed package from the writable skin library.
+ * Remove one installed package from the writable skin documentStore.
  *
  * Removing a built-in override restores the shipped package; the runtime then
  * re-reads the built-in id and announces the change.

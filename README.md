@@ -29,9 +29,9 @@ The project continues the [`rpe-next`](https://github.com/kclg-YSJ/rpe-next) cod
 ## Quick start
 
 1. Download the installer for your platform from the repository's Releases page and install it. Windows ships NSIS installers for x64, x86, and ARM64; Linux ships deb, rpm, and AppImage packages.
-2. Open RPE Redux. The chart library is the start screen.
+2. Open RPE Redux. The Project document list is the start screen.
 3. Create a chart, import a chart (JSON, PEZ, official Phigros, or PhiEdit), or migrate an existing RPE installation from the **More** menu.
-4. `Ctrl+S` saves a revision into the chart library. **File → Export chart** writes a PEZ package or a converted chart file; **Render chart** in the sidebar renders video or audio.
+4. `Ctrl+S` saves a revision into the Project document list. **File → Export chart** writes a PEZ package or a converted chart file; **Render chart** in the sidebar renders video or audio.
 
 The [Getting started guide](docs/getting-started.md) covers the first chart, the workspace layout, save and export formats, settings, updates, and where the application keeps its data. Default key bindings are in [Keyboard](docs/keyboard.md).
 
@@ -52,7 +52,7 @@ npm run build         # NSIS installer on Windows; deb, rpm, and AppImage on Lin
 
 ## Web edition
 
-`npm run dev:web` runs the static page with the browser SQLite library; `npm run build:web` produces `dist/`, and the GitHub Pages workflow deploys that directory. Charts live in the browser's OPFS. **Settings → General → Browser storage** requests persistent storage and downloads or restores a `.sqlite` backup. The desktop app remains the full editor: updates, Extensions, MCP, collaboration hosting, and native file access stay desktop-only.
+`npm run dev:web` runs the static page with the browser SQLite document store; `npm run build:web` produces `dist/`, and the GitHub Pages workflow deploys that directory. Charts live in the browser's OPFS. **Settings → General → Browser storage** requests persistent storage and downloads or restores a `.sqlite` backup. The desktop app remains the full editor: updates, Extensions, MCP, collaboration hosting, and native file access stay desktop-only.
 
 ## Development
 

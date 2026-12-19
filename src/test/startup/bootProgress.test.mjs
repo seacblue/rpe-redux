@@ -188,7 +188,7 @@ test("surface loading includes images, fonts, and library resources", () => {
     true,
   );
   assert.equal(
-    isUiResource({ name: "https://example.test/api/library/asset", initiatorType: "fetch" }),
+    isUiResource({ name: "https://example.test/api/projects/asset", initiatorType: "fetch" }),
     true,
   );
   assert.equal(
@@ -218,7 +218,7 @@ test("surface loading includes images, fonts, and library resources", () => {
         responseEnd: 11,
       },
       {
-        name: "https://example.test/api/library/asset",
+        name: "https://example.test/api/projects/asset",
         initiatorType: "fetch",
         transferSize: 50,
         decodedBodySize: 60,
