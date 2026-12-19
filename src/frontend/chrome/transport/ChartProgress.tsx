@@ -132,7 +132,8 @@ export function ChartProgress() {
     loopRange && loopRange.end > loopRange.start && progress.duration > 0 ? loopRange : null;
   const progressTime = Math.min(progress.duration, Math.max(0, progress.time));
   const loopStyle = scrubberLoopStyle(loop, progress.duration);
-  const proposalOffsetSeconds = Number(runtime?.session.chart.META.offset ?? 0) / 1000;
+  const proposalOffsetSeconds =
+    runtime?.audioOffsetSeconds?.() ?? Number(runtime?.session.chart.META.offset ?? 0) / 1000;
   const proposalStyle = scrubberProposalStyle(
     proposal?.beatRange ?? null,
     progress.duration,

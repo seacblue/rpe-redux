@@ -35,8 +35,8 @@ export interface PlaybackSounds {
 /**
  * Why a transport report was published.
  *
- * A pause keeps the picture at its last drawn position; a seek releases that
- * position so the picture follows the transport to its new time.
+ * A pause and a seek report the transport's exact position through the same callback.
+ * Audio time remains owned by the transport; render lead is not part of this contract.
  */
 export type PlaybackSeekReason = "pause" | "seek";
 
@@ -65,14 +65,8 @@ export class EditorPlayback {
   /**
    * Stop audio and hitsounds and invalidate any pending start.
    *
-   * The pause reports the held drawn position. The
-   * transport freezes `position` at the authoritative audio time, while the
-   * timeline's viewport origin was last published from the drawn time of the frame
-   * before, which leads the audible position by the picture lead. Nothing
-   * republishes the origin once `playing` is false, so the grid would keep the
-   * drawn anchor while the playhead snapped to the audible one — a visible jump by
-   * the lead at the moment playback stops. The pause report re-anchors both to the
-   * held drawn position.
+   * The picture clock freezes its last rendered picture as the transport stops, while
+   * the authoritative playhead remains the transport position.
    */
   pause(): void {
     this.request++;
@@ -84,8 +78,8 @@ export class EditorPlayback {
   /** Seeks the transport, stopping hitsounds and notifying the seek listener. */
   seek(seconds: number, pause = true): void {
     if (pause) {
-      // A seek releases the held picture and publishes its own final position;
-      // the intermediate pause report would describe the position it leaves.
+      // A seek publishes its own final position; the intermediate pause report
+      // would describe the position it leaves.
       this.request++;
       this.pending = false;
       this.audio.pause();

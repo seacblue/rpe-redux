@@ -31,8 +31,15 @@ import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./mar
 type JumpMode = "time" | "beat";
 
 /** Audio-clock seconds that separate chart time zero from the media start. */
-function chartOffset(runtime: EditorHostRuntime): number {
-  return Number(runtime.getSession().chart.META.offset ?? 0) / 1000;
+function displayChartOffset(runtime: EditorHostRuntime): number {
+  return (
+    runtime.displayOffsetSeconds?.() ?? Number(runtime.getSession().chart.META.offset ?? 0) / 1000
+  );
+}
+
+/** Return the internal audio offset used by a seek command. */
+function audioOffset(runtime: EditorHostRuntime): number {
+  return runtime.audioOffsetSeconds?.() ?? displayChartOffset(runtime);
 }
 
 /**
@@ -66,7 +73,7 @@ function validBeatText(text: string): boolean {
 
 /** The transport's current position in chart seconds. */
 function currentChartSeconds(runtime: EditorHostRuntime): number {
-  return runtime.audio.time - chartOffset(runtime);
+  return runtime.audio.time - displayChartOffset(runtime);
 }
 
 /** Prefills one mode from the transport's current position, at three decimals. */
@@ -120,7 +127,7 @@ function JumpDialog({ onClose }: { onClose(): void }) {
     if (!runtime) {
       return;
     }
-    const offset = chartOffset(runtime);
+    const offset = audioOffset(runtime);
     let audioSeconds: number;
     if (mode === "time") {
       const text = value.trim();

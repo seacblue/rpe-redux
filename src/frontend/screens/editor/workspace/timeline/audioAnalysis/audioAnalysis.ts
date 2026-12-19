@@ -40,6 +40,38 @@ export interface AnalysisAudioSource {
   decodeForAnalysis(source: unknown): Promise<AudioBufferLike | null>;
 }
 
+/** Time terms used when projecting decoded audio onto the chart timeline. */
+export interface AudioAnalysisDrawOptions {
+  /** Chart-to-audio offset from the chart metadata, in seconds. */
+  audioOffsetSeconds?: number;
+}
+
+/** Resolve the offset used by a redraw without allowing an omitted option to erase it. */
+export function waveformAudioOffsetSeconds(
+  currentOffsetSeconds: number,
+  options: AudioAnalysisDrawOptions = {},
+): number {
+  const current = Number.isFinite(currentOffsetSeconds) ? currentOffsetSeconds : 0;
+  const requested = options.audioOffsetSeconds;
+  return requested === undefined
+    ? current
+    : Number.isFinite(requested)
+      ? (requested ?? 0)
+      : current;
+}
+
+/** Convert chart time into the audio time represented by the static waveform. */
+export function waveformAudioSeconds(
+  chartSeconds: number,
+  options: AudioAnalysisDrawOptions = {},
+): number {
+  const chart = Number.isFinite(chartSeconds) ? chartSeconds : 0;
+  const audioOffset = Number.isFinite(options.audioOffsetSeconds)
+    ? (options.audioOffsetSeconds ?? 0)
+    : 0;
+  return chart + audioOffset;
+}
+
 /** Streams decoded audio through a worker and paints the analysis into the timeline viewport. */
 export class AudioAnalysis {
   canvas: HTMLCanvasElement | null;
@@ -51,6 +83,8 @@ export class AudioAnalysis {
   width: number;
   /** Perceptual emphasis for the signed min/max envelope. */
   curve: number;
+  /** Last chart-to-audio offset used by the overlay, retained across async redraws. */
+  audioOffsetSeconds: number;
   data: AudioAnalysisData | null;
   /** Fields populated by the first cancellation or analysis request. */
   source?: unknown;
@@ -79,6 +113,7 @@ export class AudioAnalysis {
     this.alpha = 0.5;
     this.width = 0.62;
     this.curve = 1;
+    this.audioOffsetSeconds = 0;
     this.data = null;
     this.visibility.set(false);
   }
@@ -204,8 +239,9 @@ export class AudioAnalysis {
     return pending;
   }
 
-  /** Paint the waveform against the timeline viewport; `offsetSeconds` shifts the sampled time. */
-  draw(offsetSeconds = 0): void {
+  /** Paint the waveform against the timeline viewport in explicit time domains. */
+  draw(options: AudioAnalysisDrawOptions = {}): void {
+    this.audioOffsetSeconds = waveformAudioOffsetSeconds(this.audioOffsetSeconds, options);
     const canvas = this.canvas;
     if (!canvas || !this.enabled) {
       this.visibility.set(false);
@@ -260,6 +296,7 @@ export class AudioAnalysis {
     const bandHalf = Math.max(8, ((right - left) * clamp01(this.width)) / 2);
     const timelineHeight = bottom - top;
     const source = this.data;
+    const audioOffsetSeconds = this.audioOffsetSeconds;
     const palette = readCanvasPalette();
     const alpha = clamp01(this.alpha);
     const curve = this.curve;
@@ -274,7 +311,7 @@ export class AudioAnalysis {
       bottom,
       left,
       right,
-      offsetSeconds,
+      audioOffsetSeconds,
       viewportStart,
       viewportEnd,
       this.width,
@@ -335,8 +372,12 @@ export class AudioAnalysis {
       right: { min: number; max: number };
     }[] = [];
     for (let y = top; y <= bottom; y += 1) {
-      const from = chartTimeAt(y) + offsetSeconds;
-      const to = chartTimeAt(y + 1) + offsetSeconds;
+      const from = waveformAudioSeconds(chartTimeAt(y), {
+        audioOffsetSeconds,
+      });
+      const to = waveformAudioSeconds(chartTimeAt(y + 1), {
+        audioOffsetSeconds,
+      });
       points.push({
         y,
         left: sampleChannel(source.left, from, to),

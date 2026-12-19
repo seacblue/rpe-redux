@@ -4,6 +4,10 @@ import { SceneRuntime } from "../../../../../../core/global/chart/runtime/scene.
 import { TimelineActivity } from "../../../../../../core/edit/timeline/activity.ts";
 import { AudioTransport } from "../../../../../../core/media/audio.ts";
 import { HitSounds } from "../../../../../../core/media/hitsounds.ts";
+import {
+  createPlaybackPositionClock,
+  type PlaybackPositionClock,
+} from "../../../../../../core/edit/playback/positionClock.ts";
 import { ProjectImages, type MediaIssue } from "../../../../../../core/media/images.ts";
 import { NOTE_SKIN_EVENT } from "../../../../../platform/noteSkinBridge.ts";
 import type { ToastContent } from "../../../../../../design/patterns/ToastHost.tsx";
@@ -39,6 +43,8 @@ import missingImageUrl from "../../../../../../core/media/missing-image.png?inli
 /** Preview media, skin resources, and stage helpers for one editor mount. */
 export interface PreviewRuntime {
   readonly audio: AudioTransport;
+  /** The shared conversion between audio, chart, and visible playhead time. */
+  readonly position: PlaybackPositionClock;
   readonly hitSounds: HitSounds;
   readonly realtimePreview: Preview;
   readonly lineInfoScene: SceneRuntime;
@@ -83,6 +89,10 @@ export function createPreviewRuntime(options: {
   tempo(): TempoMap;
 }): PreviewRuntime {
   const audio = new AudioTransport();
+  const position = createPlaybackPositionClock({
+    audio,
+    offsetSeconds: options.offsetSeconds,
+  });
   audio.onError = () => {
     options.notify(t("system.audio.timeStretchUnavailable"), "warning");
   };
@@ -241,7 +251,7 @@ export function createPreviewRuntime(options: {
     scene: lineInfoScene,
     session: () => options.session.current,
     atHome: options.atHome,
-    seconds: () => audio.time - options.offsetSeconds(),
+    seconds: position.chartSeconds,
     tempo: options.tempo,
   });
   const timelineActivity = new TimelineActivity();
@@ -311,6 +321,7 @@ export function createPreviewRuntime(options: {
 
   return {
     audio,
+    position,
     hitSounds,
     realtimePreview,
     lineInfoScene,

@@ -1,31 +1,32 @@
 /**
  * The chart time the picture shows for the audible transport position.
  *
- * A frame painted while the transport moves is presented one display chain later,
- * so the picture leads the sound by the display lead. Two transitions need care:
+ * The visible picture stays slightly ahead of audible chart time by the configured
+ * audio-picture lead. Two transitions need care:
  *
- * - A pause stops that clock. The picture keeps the position it last drew, because
- *   dropping back to the audible position would jump the playhead by the lead.
+ * - A pause stops that clock. The last drawn picture is held so the playhead
+ *   does not jump backwards when the transport freezes between display frames.
  * - A start schedules its first samples one output chain before they reach the
  *   speaker. Jumping straight to the full lead would move the playhead forward
  *   while the sound is still silent, so the lead is established over that drain.
  *
- * An explicit seek releases the held position, so a paused seek reports exactly
- * where the transport landed.
+ * An explicit seek releases the transient start position, so a seek reports
+ * exactly where the transport landed.
  */
 
 /** Maps the audible chart clock to the chart time the picture shows. */
 export interface PictureClock {
+  /** Read the last frame position without advancing playback state. */
+  currentSeconds(audibleSeconds: number): number;
   /**
-   * Chart time to draw or report for this audible position.
+   * Commit one chart-time frame for this audible position.
    *
-   * While the transport moves, the result leads by the display lead and becomes
-   * the position a pause holds. The lead is reached gradually over a start's
-   * output drain. While the transport is stopped, the held position wins so the
-   * picture does not move; without one, the audible position is returned.
+   * While the transport moves, the result leads by the audio-picture lead. The lead is
+   * reached gradually over a start's output drain. While the transport is
+   * stopped, the last drawn position is held until an explicit seek releases it.
    */
   seconds(audibleSeconds: number): number;
-  /** Forget the held position after an explicit transport seek. */
+  /** Reset transient playback state after an explicit transport seek. */
   release(): void;
 }
 
@@ -49,6 +50,17 @@ export function createPictureClock(options: {
   let starting = false;
   let startDraw = Number.NaN;
   return {
+    currentSeconds(audibleSeconds: number): number {
+      if (held !== null) {
+        return held;
+      }
+      if (!options.playing()) {
+        return audibleSeconds;
+      }
+      const progress = Number(options.drainProgress());
+      const drain = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 1;
+      return audibleSeconds + options.leadSeconds() * drain;
+    },
     seconds(audibleSeconds: number): number {
       if (!options.playing()) {
         starting = false;

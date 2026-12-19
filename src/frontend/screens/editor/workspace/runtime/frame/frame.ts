@@ -131,14 +131,17 @@ export function createEditorFrameRunner(options: FrameRunnerOptions): (timestamp
       state.paintedFrames++;
       const start = performance.now();
       const seconds = clock.seconds(timestamp);
+      // `seconds` is the render sample and may include the picture lead. Read
+      // the playhead independently for progress and timeline readouts so a
+      // visual correction cannot alter a seekable or displayed transport time.
+      const playheadSeconds = options.clock.chartSeconds();
       const contentRefreshRate = options.contentRefreshRate();
-      const audioSeconds = options.readouts.audio.time;
       // Clear dirty before drawing so a paint-time invalidation (such as a
       // budgeted scene compile that needs another slice) survives for the next frame.
       const wasDirty = state.dirty;
       state.dirty = false;
       const refreshHud = wasDirty || timestamp - state.lastHudPaint >= 1000 / 12;
-      const beat = drawing.draw(
+      drawing.draw(
         timestamp,
         seconds,
         current.session,
@@ -149,7 +152,12 @@ export function createEditorFrameRunner(options: FrameRunnerOptions): (timestamp
       );
       drawMs = performance.now() - start;
       phaseStarted = performance.now();
-      readouts.publishProgress(timestamp, seconds, audioSeconds, current.tempo, beat);
+      readouts.publishProgress(
+        timestamp,
+        playheadSeconds,
+        current.tempo,
+        current.tempo.beat(playheadSeconds),
+      );
       progressMs = performance.now() - phaseStarted;
       phaseStarted = performance.now();
       if (refreshHud) {

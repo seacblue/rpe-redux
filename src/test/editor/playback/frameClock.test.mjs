@@ -5,7 +5,6 @@ import {
   createFrameClock,
   createVisualPlaybackClock,
 } from "../../../frontend/screens/editor/workspace/runtime/frame/frameClock.ts";
-import { DISPLAY_LEAD_SECONDS, visualLeadSeconds } from "../../../core/media/outputLatency.ts";
 import { createPictureClock } from "../../../core/edit/playback/pictureClock.ts";
 
 /** A transport stub whose `awaitingOutput` the test controls. */
@@ -81,33 +80,13 @@ test("visual playback clock does not run ahead while the start drains", () => {
   assert.ok(second > first, `second frame did not advance: ${first} -> ${second}`);
 });
 
-test("the picture is drawn ahead of the sound by the display lead", () => {
-  // A frame painted now is presented one display chain later, so it has to show
-  // the position the sound will have reached when it is seen.
-  assert.ok(Math.abs(visualLeadSeconds() - DISPLAY_LEAD_SECONDS) < 1e-12);
-
-  // A positive calibration moves the picture further ahead, a negative one back.
-  assert.ok(Math.abs(visualLeadSeconds(0.01) - (DISPLAY_LEAD_SECONDS + 0.01)) < 1e-12);
-  assert.ok(Math.abs(visualLeadSeconds(-0.02) - (DISPLAY_LEAD_SECONDS - 0.02)) < 1e-12);
-});
-
-test("the visual lead stays inside a correction-sized range", () => {
-  assert.equal(visualLeadSeconds(10), 0.2);
-  assert.equal(visualLeadSeconds(-10), -0.2);
-  // A missing or unusable setting falls back to the calibrated default.
-  assert.ok(Math.abs(visualLeadSeconds(Number.NaN) - DISPLAY_LEAD_SECONDS) < 1e-12);
-  assert.ok(Math.abs(visualLeadSeconds(undefined) - DISPLAY_LEAD_SECONDS) < 1e-12);
-});
-
-test("the frame clock keeps the drawn picture when playback stops", () => {
-  // The picture clock owns the display lead and the paused hold; the frame clock
-  // hands it the interpolated audible position. A seek before playback reports the
-  // transport position, a playing frame leads it, and a pause keeps the last drawn
-  // frame instead of dropping back by the lead.
+test("the frame clock holds its last picture position when playback stops", () => {
+  // The picture clock owns the audio-picture lead while moving and holds the last
+  // drawn position when paused. An explicit seek releases that hold.
   const audio = createAudio({ playing: false, time: 0 });
   const picture = createPictureClock({
     playing: () => audio.playing,
-    leadSeconds: () => DISPLAY_LEAD_SECONDS,
+    leadSeconds: () => 0,
     drainProgress: () => 1,
   });
   const clock = createFrameClock(
@@ -120,7 +99,7 @@ test("the frame clock keeps the drawn picture when playback stops", () => {
       session: () => ({}),
       tempo: () => ({ points: [{ beat: 0, secondsPerBeat: 0.5 }] }),
       chartSeconds: () => audio.time,
-      drawnSeconds: (seconds) => picture.seconds(seconds),
+      drawSeconds: (seconds) => picture.seconds(seconds),
       invalidate() {},
     },
     {
@@ -135,12 +114,12 @@ test("the frame clock keeps the drawn picture when playback stops", () => {
 
   audio.playing = true;
   audio.time = 3;
-  const drawn = 3 + DISPLAY_LEAD_SECONDS;
+  const drawn = 3;
   assert.ok(Math.abs(clock.seconds(1000) - drawn) < 1e-12);
 
   audio.playing = false;
   audio.time = 3.01;
-  assert.ok(Math.abs(clock.seconds(1016) - drawn) < 1e-12);
+  assert.equal(clock.seconds(1016), drawn);
 
   picture.release();
   assert.equal(clock.seconds(1032), 3.01);
@@ -166,7 +145,7 @@ test("the frame clock marks only a focused document as active editing", () => {
       session: () => session,
       tempo: () => ({ points: [{ beat: 0, secondsPerBeat: 0.5 }] }),
       chartSeconds: () => 0,
-      drawnSeconds: (seconds) => seconds,
+      drawSeconds: (seconds) => seconds,
       invalidate() {},
     },
     {

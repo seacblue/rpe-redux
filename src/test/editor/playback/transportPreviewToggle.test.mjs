@@ -64,6 +64,8 @@ function connect() {
     togglePlayback: async () => {},
     seekBeat() {},
     playback,
+    audioSeconds: () => playback.audio.time,
+    playing: () => playback.audio.playing,
     getSession: () => session,
     invalidate() {},
     reportError(error) {
