@@ -15,15 +15,15 @@
   -webkit-app-region: no-drag;
 }
 
-.redux-app-root .redux-window-controls .redux-icon {
+.redux-window-controls .redux-icon {
   --icon-color: currentColor;
 }
 
 // Compact and capsule groups inset the strip inside the title row instead of
 // filling its full height. The reservation in `titleBar.less` follows the same
 // size, gap, and padding tokens.
-:root[data-chrome-window-controls="compact"] .redux-app-root .redux-window-controls,
-:root[data-chrome-window-controls="capsule"] .redux-app-root .redux-window-controls {
+:root[data-chrome-window-controls="compact"] .redux-window-controls,
+:root[data-chrome-window-controls="capsule"] .redux-window-controls {
   top: calc(
     (var(--titlebar-height) - var(--window-control-height) - 2 * var(--window-control-padding)) / 2
   );
@@ -31,62 +31,63 @@
   height: auto;
 }
 
-:root[data-chrome-window-controls="capsule"] .redux-app-root .redux-window-controls {
+:root[data-chrome-window-controls="capsule"] .redux-window-controls {
   border-radius: 999px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-panel);
 }
 
-:root[data-chrome-window-controls="capsule"]
-  .redux-app-root
-  .redux-window-controls
-  button:hover:not(:disabled) {
+:root[data-chrome-window-controls="capsule"] .redux-window-controls button:hover:not(:disabled) {
   border-radius: 999px;
 }
 
-// A themed caption button keeps the host's 46px cell contract unless the theme
-// supplies a size, and centers whatever anatomy the package declared.
-.redux-app-root .redux-window-controls .theme-window-control {
+// Every caption button uses the same host-owned cell contract. The shared
+// class also covers the default IconButton path, so a theme template cannot
+// accidentally make the first two controls narrower or lose their hover fill.
+.redux-window-controls .redux-window-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-1);
+  width: var(--window-control-width, 46px);
+  height: var(--window-control-height, var(--titlebar-height));
+  min-width: var(--window-control-width, 46px);
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--window-control-radius, 0);
+  background: transparent;
   color: var(--foreground);
   cursor: var(--app-cursor-pointer);
 }
 
-.redux-app-root .redux-window-controls .theme-window-control[data-active="true"] {
+// The themed anatomy may contain a label or a second host primitive; keep its
+// contents centred inside the same caption cell.
+.redux-window-controls .theme-window-control {
+  gap: var(--space-1);
+}
+
+.redux-window-controls .theme-window-control[data-active="true"] {
   color: var(--accent);
 }
 
-.redux-app-root .redux-window-controls button {
+.redux-window-controls button {
   color: var(--foreground);
   cursor: var(--app-cursor-pointer);
   -webkit-app-region: no-drag;
 }
 
-.redux-app-root .redux-window-controls button:hover:not(:disabled) {
+.redux-window-controls button:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--foreground);
 }
 
-.redux-app-root .redux-window-controls button.urgent {
-  align-self: center;
-  width: var(--theme-window-control-size, 46px);
-  height: var(--window-control-height, var(--titlebar-height));
-  margin: 0;
-  border-radius: var(--window-control-radius, 0);
-}
-
 // Caption controls sit at fixed screen corners. A press must not move the
 // target under the pointer, so the shared icon-button press scale is cleared.
-.redux-app-root .redux-window-controls .redux-icon-button:active:not(:disabled),
-.redux-app-root .redux-window-controls .theme-window-control:active:not(:disabled) {
+.redux-window-controls .redux-icon-button:active:not(:disabled),
+.redux-window-controls .theme-window-control:active:not(:disabled) {
   transform: none;
 }
 
-.redux-app-root .redux-window-controls button.urgent:hover:not(:disabled) {
+.redux-window-controls button.urgent:hover:not(:disabled) {
   background: var(--window-close-hover);
   color: var(--on-window-close);
 }
