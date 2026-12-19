@@ -84,7 +84,7 @@ export const LAYOUT_REGIONS: Readonly<Record<LayoutRegionId, LayoutRegionDefinit
     key: "layout-toolbar-scale",
     axis: "height",
     defaultScale: DEFAULT_LAYOUT_SCALE,
-    minScale: 0.62,
+    minScale: 0.4,
     maxScale: 1.8,
     // Two 36px rows, the gap between them, the frame's vertical padding, the row
     // padding, and the 1px frame border. The border does not scale with the rest,
@@ -99,7 +99,7 @@ export const LAYOUT_REGIONS: Readonly<Record<LayoutRegionId, LayoutRegionDefinit
     defaultScale: DEFAULT_LAYOUT_SCALE,
     // One caption row with its action. The footer compresses its own padding so
     // this floor still paints a usable bar.
-    minScale: 0.65,
+    minScale: 0.4,
     maxScale: 1.6,
     basePixels: 36,
   },
@@ -107,7 +107,7 @@ export const LAYOUT_REGIONS: Readonly<Record<LayoutRegionId, LayoutRegionDefinit
     key: "layout-inspector-scale",
     axis: "width",
     defaultScale: DEFAULT_LAYOUT_SCALE,
-    minScale: 0.65,
+    minScale: 0.4,
     maxScale: 1.9,
     basePixels: 400,
     // A wide panel never takes more than this share of the window, so the
@@ -118,7 +118,7 @@ export const LAYOUT_REGIONS: Readonly<Record<LayoutRegionId, LayoutRegionDefinit
     key: "layout-sidebar-scale",
     axis: "width",
     defaultScale: DEFAULT_LAYOUT_SCALE,
-    minScale: 0.65,
+    minScale: 0.4,
     maxScale: 1.7,
     basePixels: 56,
   },

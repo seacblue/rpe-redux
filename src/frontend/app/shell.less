@@ -53,8 +53,8 @@
   color: var(--foreground);
 }
 
-// The inspector is resizable down to 260px (see `Workbench.tsx` Splitter), which
-// leaves ~190px for a panel's content. Two fixed `1fr` columns then give each
+// The inspector is resizable down to 160px (see `Workbench.tsx` Splitter), which
+// leaves ~120px for a panel's content. Two fixed `1fr` columns then give each
 // icon+label button less width than its nowrap label needs, so the row is a
 // track-fitting grid instead: still two up at the default 340px rail, one up
 // when the rail is dragged narrow.
@@ -182,7 +182,7 @@
 .workbench-inspector > .inspector {
   flex: 1;
   width: 100%;
-  min-width: calc(260px * var(--layout-inspector-content-scale, 1));
+  min-width: calc(160px * var(--layout-inspector-content-scale, 1));
   min-height: 0;
 }
 
