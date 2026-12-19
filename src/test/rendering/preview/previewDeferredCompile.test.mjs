@@ -4,6 +4,7 @@
  * `createEditorFrameRuntime` across paused, high-density, low-Hz playback,
  * topology, lifecycle, and noise-line transitions.
  */
+/* eslint-disable max-lines -- this integration matrix intentionally keeps all deferred-frame cases together. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -106,6 +107,7 @@ const DRAWING_BASE = {
   lineSwitcher: { active: false },
   multiEdit: { drawTimeline: noop },
   trajectoryPanel: { active: false, tick: nil },
+  playheadSeconds: zero,
   offsetSeconds: zero,
   authoringRegionVisible: truthy,
 };
@@ -240,6 +242,7 @@ async function withPreviewHarness(options, fn) {
     const readouts = {
       notes: { livePosition: createValue({ initial: null }) },
       audio,
+      playheadAudioSeconds: () => audio.time,
       editClock: { format: () => "00:00" },
       chartInfoVisible: falsy,
       chartInfoPresenter: () => undefined,
@@ -258,7 +261,12 @@ async function withPreviewHarness(options, fn) {
       visibility: VISIBILITY_STUB,
       clock: clk,
       metrics: { record: noop },
-      drawing: { ...DRAWING_BASE, audio, timeline, realtimePreview: preview },
+      drawing: {
+        ...DRAWING_BASE,
+        audio,
+        timeline,
+        realtimePreview: preview,
+      },
       readouts,
       autosave,
       contentRefreshRate: () => options.contentRefreshRate ?? 144,

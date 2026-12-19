@@ -294,6 +294,7 @@ export function createPausedFrameHarness({
       trajectoryPanel: { active: false, tick: () => null },
       audioAnalysis: { draw() {} },
       realtimePreview: preview,
+      playheadSeconds: () => audio.time,
       offsetSeconds: () => 0,
       updateLineInfo() {},
       completeFirstRender() {},
@@ -302,6 +303,7 @@ export function createPausedFrameHarness({
     readouts: {
       notes,
       audio,
+      playheadAudioSeconds: () => audio.time,
       editClock: { format: () => "00:00" },
       chartInfoVisible: () => false,
       chartInfoPresenter: () => undefined,

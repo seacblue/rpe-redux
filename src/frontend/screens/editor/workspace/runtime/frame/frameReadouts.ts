@@ -33,7 +33,9 @@ import type { EditorFrameState, FrameVisibility } from "./frame.ts";
 /** Values the readouts need from the live editor. */
 export interface FrameReadoutOptions {
   notes: NotesInspectorState;
-  audio: Pick<AudioTransport, "playing" | "time">;
+  audio: Pick<AudioTransport, "playing">;
+  /** Returns the exact playhead in the audio seek domain, without picture lead. */
+  playheadAudioSeconds(): number;
   editClock: Pick<EditorEditClock, "format">;
   chartInfoVisible(): boolean;
   chartInfoPresenter(): Pick<EditorChartInfoPresenter, "updateClock"> | undefined;
@@ -69,23 +71,24 @@ export function createFrameReadouts(options: FrameReadoutOptions, visibility: Fr
     /** Publishes transport time, BPM, and beat for the progress surface. */
     publishProgress(
       timestamp: number,
-      seconds: number,
-      audioSeconds: number,
+      playheadSeconds: number,
       tempo: TempoMap,
-      beat: number,
+      playheadBeat: number,
     ): void {
       if (!progressPublishDue(timestamp, lastProgressAt, runtime.audio?.playing === true)) {
         return;
       }
       lastProgressAt = timestamp;
       const tempoPoint =
-        tempo.points[Math.max(0, upperBound(tempo.points, beat, (point) => point.beat) - 1)];
+        tempo.points[
+          Math.max(0, upperBound(tempo.points, playheadBeat, (point) => point.beat) - 1)
+        ];
       setProgressSnapshot(runtime.progress, {
-        time: audioSeconds,
+        time: runtime.playheadAudioSeconds(),
         duration: runtime.progress.snapshot.get().duration,
-        chartTime: `${seconds.toFixed(3)} s`,
+        chartTime: `${playheadSeconds.toFixed(3)} s`,
         bpm: t("chrome.transport.bpm", { value: (60 / tempoPoint.secondsPerBeat).toFixed(2) }),
-        beat: t("chrome.transport.beat", { value: beat.toFixed(3) }),
+        beat: t("chrome.transport.beat", { value: playheadBeat.toFixed(3) }),
       });
     },
     /** Publishes playback state and the dragged note's live position. */

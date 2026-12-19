@@ -39,6 +39,10 @@ export interface EditorRuntime {
   readonly session: EditorSession;
   readonly timeline: Timeline;
   readonly audio: AudioTransport;
+  /** Internal chart-to-audio offset after the user-selected compensation. */
+  readonly audioOffsetSeconds: () => number;
+  /** Authored chart-to-audio offset shown by the document and playhead. */
+  readonly displayOffsetSeconds: () => number;
   readonly preview: Preview;
   readonly scope: ResourceScope;
   readonly documents: TauriDocumentStore | null;
@@ -53,6 +57,10 @@ export interface EditorRuntimeDependencies {
   getSession(): EditorSession;
   timeline: Timeline;
   audio: AudioTransport;
+  /** Internal chart-to-audio offset after the user-selected compensation. */
+  audioOffsetSeconds: () => number;
+  /** Authored chart-to-audio offset shown by the document and playhead. */
+  displayOffsetSeconds: () => number;
   preview: Preview;
   scope: ResourceScope;
   documents: TauriDocumentStore | null;
@@ -70,6 +78,8 @@ export function createEditorRuntime(deps: EditorRuntimeDependencies): EditorRunt
     getSession: deps.getSession,
     timeline: deps.timeline,
     audio: deps.audio,
+    audioOffsetSeconds: deps.audioOffsetSeconds,
+    displayOffsetSeconds: deps.displayOffsetSeconds,
     preview: deps.preview,
     scope: deps.scope,
     documents: deps.documents,

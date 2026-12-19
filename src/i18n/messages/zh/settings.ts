@@ -498,9 +498,9 @@ export default {
   "settings.field.preview-non-current-opacity.label": "非当前线透明度",
 
   "settings.field.preserve-pitch.label": "播放速度",
-  "settings.field.audio-visual-lead.label": "画面提前量",
-  "settings.field.audio-visual-lead.description":
-    "画面相对声音提前的毫秒数。若鼓点听起来偏早，调大这个值。",
+  "settings.field.audio-compensation.label": "音频补偿量",
+  "settings.field.audio-compensation.description":
+    "内部从音频时间中减去的毫秒数；时间轴和播放头仍显示谱面原始时间。",
   "settings.unit.milliseconds": "毫秒",
   "settings.unit.seconds": "秒",
   "settings.unit.issues": "处",

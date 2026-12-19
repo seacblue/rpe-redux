@@ -574,9 +574,9 @@ export default {
   "settings.field.preview-non-current-opacity.label": "Non-current line opacity",
 
   "settings.field.preserve-pitch.label": "Playback speed",
-  "settings.field.audio-visual-lead.label": "Picture lead",
-  "settings.field.audio-visual-lead.description":
-    "Milliseconds the picture is drawn ahead of the sound. Raise it if drum hits sound early.",
+  "settings.field.audio-compensation.label": "Audio compensation",
+  "settings.field.audio-compensation.description":
+    "Milliseconds subtracted from audio timing internally; the chart and playhead keep showing authored time.",
   "settings.unit.milliseconds": "ms",
   "settings.unit.seconds": "s",
   "settings.unit.issues": "issues",

@@ -80,8 +80,8 @@ import {
   setEditorVisibility,
 } from "../../../../../../core/edit/state/visibility.ts";
 import { leaveMultiLineEditing } from "../../../../../../core/edit/multiLine/multiLineEdit.ts";
+import { compensatedAudioOffsetSeconds } from "../../../../../../core/edit/playback/positionClock.ts";
 import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
-import { visualLeadSeconds } from "../../../../../../core/media/outputLatency.ts";
 import { values } from "../../../../../../core/state/values.ts";
 import {
   editorLine,
@@ -382,19 +382,18 @@ export function createEditorAssembly(
   scope.listen(window, "blur", () => editClock.pause());
   scope.listen(window, "focus", () => editClock.pause());
   scope.listen(document, "visibilitychange", () => editClock.pause());
-  const offsetSeconds = () => Number(session.current.chart.META.offset ?? 0) / 1000;
-  /**
-   * How far ahead of the audible position the picture is drawn.
-   *
-   * One value for every consumer: the frame clock adds it, and a seek publishes
-   * the viewport origin from it. Two bases would move the playhead by the lead at
-   * every pause.
-   */
-  const visualLead = () => {
+  const compensationMilliseconds = () => {
     const stored = values.byId.get<unknown>("audio-visual-lead");
     const value = typeof stored === "number" ? stored : Number(stored);
-    return visualLeadSeconds(Number.isFinite(value) ? value / 1000 : 0);
+    return Number.isFinite(value) ? value : 0;
   };
+  /** Return the authored chart-to-audio offset stored by the document. */
+  const authoredOffsetSeconds = () => Number(session.current.chart.META.offset ?? 0) / 1000;
+  /** Return the authored offset used by visible waveform and playhead surfaces. */
+  const waveformOffsetSeconds = authoredOffsetSeconds;
+  /** Return the internal audio offset after applying the user compensation. */
+  const offsetSeconds = () =>
+    compensatedAudioOffsetSeconds(authoredOffsetSeconds(), compensationMilliseconds() / 1000);
   const previewRuntime = createPreviewRuntime({
     preview: surfaces.preview,
     session,
@@ -402,7 +401,7 @@ export function createEditorAssembly(
     invalidate,
     notify,
     atHome,
-    offsetSeconds,
+    offsetSeconds: authoredOffsetSeconds,
     tempo: tempo.get,
   });
   const {
@@ -475,6 +474,8 @@ export function createEditorAssembly(
     reportError,
     persistEditor,
     offsetSeconds,
+    waveformOffsetSeconds,
+    chartSeconds: previewRuntime.position.chartSeconds,
     editEvent,
     openTimelineContextMenu,
     selectOverviewLine,
@@ -544,7 +545,7 @@ export function createEditorAssembly(
   scope.add(
     bindAnalysisActions({
       audioAnalysis,
-      offsetSeconds,
+      waveformOffsetSeconds,
       reportError,
     }),
   );
@@ -580,11 +581,10 @@ export function createEditorAssembly(
     invalidate,
     offsetSeconds,
     tempo: tempo.get,
-    visualLeadSeconds: visualLead,
   });
   const {
     chartSeconds,
-    drawnSeconds,
+    drawSeconds,
     currentBeat,
     playback,
     playbackMetrics,
@@ -615,7 +615,8 @@ export function createEditorAssembly(
     if (beat === null) {
       return false;
     }
-    const nextOffsetMs = alignedOffsetMs(audio.time, tempo.get().seconds(beat));
+    const aligned = alignedOffsetMs(audio.time, tempo.get().seconds(beat));
+    const nextOffsetMs = aligned === null ? null : aligned + compensationMilliseconds();
     // Disarm first: a refused commit must not leave the pick swallowing presses.
     disarmOffsetAlign(runtimeRef.current);
     if (nextOffsetMs === null) {
@@ -1224,6 +1225,8 @@ export function createEditorAssembly(
       togglePlayback,
       seekBeat,
       playback,
+      audioSeconds: previewRuntime.position.audioSeconds,
+      playing: () => audio.playing,
       getSession: () => session.current,
       invalidate,
       reportError,
@@ -1341,7 +1344,7 @@ export function createEditorAssembly(
       session: () => session.current,
       tempo: tempo.get,
       chartSeconds,
-      drawnSeconds,
+      drawSeconds,
       invalidate,
     },
     drawing: {
@@ -1358,6 +1361,7 @@ export function createEditorAssembly(
       audioAnalysis,
       realtimePreview,
       offsetSeconds,
+      waveformOffsetSeconds,
       updateLineInfo,
       completeFirstRender: frameRuntime.completeFirstRender,
       authoringRegionVisible: () => showsAuthoringRegion(getEditorRegionSnapshot()),
@@ -1365,6 +1369,7 @@ export function createEditorAssembly(
     readouts: {
       notes: ui.notes,
       audio,
+      playheadAudioSeconds: previewRuntime.position.playheadAudioSeconds,
       timeline,
       progress: ui.progress,
       editClock,
@@ -1567,6 +1572,8 @@ export function createEditorAssembly(
     getSession: () => session.current,
     timeline,
     audio,
+    audioOffsetSeconds: offsetSeconds,
+    displayOffsetSeconds: authoredOffsetSeconds,
     preview: realtimePreview,
     scope,
     documents,

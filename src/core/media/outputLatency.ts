@@ -107,33 +107,3 @@ export function latencyReport(source: LatencyReportSource): LatencyReport {
     drainedSeconds,
   };
 }
-
-/**
- * Seconds a painted frame waits before it is visible.
- *
- * A frame drawn inside `requestAnimationFrame` is handed to the compositor and
- * presented at the next vertical blank. The value was calibrated by ear on the
- * reference device, with the audio chain already corrected to within one render
- * quantum: 32 ms still left the sound leading by about 20 ms, so the display
- * chain there is closer to 52 ms. The page cannot measure this — the compositor
- * does not expose its present time — which is why it also carries a setting.
- */
-export const DISPLAY_LEAD_SECONDS = 0.052;
-
-/**
- * How far ahead of the audible position the picture must be drawn.
- *
- * A frame painted now becomes visible one display chain later. By then the sound
- * has advanced by that same amount, so drawing the *current* audible position
- * puts the picture behind the sound by exactly the display lead. Drawing the
- * audible position plus this lead makes the frame correct at the moment it is
- * actually seen.
- *
- * `calibrationSeconds` is the user's own correction: positive moves the picture
- * further ahead, negative moves it back. The result is clamped to a range that can
- * only be a correction, never a transport jump.
- */
-export function visualLeadSeconds(calibrationSeconds = 0): number {
-  const calibration = Number.isFinite(calibrationSeconds) ? calibrationSeconds : 0;
-  return Math.min(0.2, Math.max(-0.2, DISPLAY_LEAD_SECONDS + calibration));
-}

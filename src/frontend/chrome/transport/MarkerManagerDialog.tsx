@@ -208,7 +208,8 @@ export function MarkerManagerDialog() {
       return;
     }
     const current = readTimelineMarkers(session.chart, runtime.timeline.viewport.tempo);
-    const offsetSeconds = Number(session.chart.META.offset ?? 0) / 1000;
+    const offsetSeconds =
+      runtime.displayOffsetSeconds?.() ?? Number(session.chart.META.offset ?? 0) / 1000;
     const playhead = Number(runtime.audio.time);
     const chartSeconds = Number.isFinite(playhead) ? Math.max(0, playhead - offsetSeconds) : 0;
     const playheadBeat = (() => {

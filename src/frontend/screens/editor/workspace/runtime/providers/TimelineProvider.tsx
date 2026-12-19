@@ -169,6 +169,8 @@ export function createTimelineRuntime(options: {
   reportError(error: unknown): void;
   persistEditor(): void;
   offsetSeconds(): number;
+  waveformOffsetSeconds?: () => number;
+  chartSeconds(): number;
   editEvent: ConstructorParameters<typeof Timeline>[6];
   openTimelineContextMenu: ConstructorParameters<typeof Timeline>[11];
   selectOverviewLine(index: number): boolean;
@@ -240,7 +242,9 @@ export function createTimelineRuntime(options: {
       scrubberSpectrum.curve = audioAnalysis.curve;
       scrubberSpectrum.draw();
     }
-    audioAnalysis.draw(options.offsetSeconds());
+    audioAnalysis.draw({
+      audioOffsetSeconds: options.waveformOffsetSeconds?.() ?? options.offsetSeconds(),
+    });
   };
   const analysisSubscriptions = analysisKeys
     .filter((key) => values.byId.has(key))
@@ -282,7 +286,7 @@ export function createTimelineRuntime(options: {
     () => ({
       chart: getSession().chart,
       tempo: options.tempo(),
-      seconds: options.preview.audio.time - options.offsetSeconds(),
+      seconds: options.chartSeconds(),
       selected: getSession().lineIndex,
       layer: timeline.gestures.layer,
       extended: timeline.gestures.extended,

@@ -6,7 +6,7 @@ import {
   EditorPlayback,
   type PlaybackSeekReason,
 } from "../../../../../../core/edit/playback/transport.ts";
-import { createPictureClock } from "../../../../../../core/edit/playback/pictureClock.ts";
+import type { PlaybackPositionClock } from "../../../../../../core/edit/playback/positionClock.ts";
 import { PlaybackMetrics } from "../../../../../../core/edit/perf/playbackMetrics.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { idleScheduler } from "../../document/save/idleScheduler.ts";
@@ -22,14 +22,16 @@ import { updatePlaybackViewportOrigin } from "../frame/playbackOrigin.ts";
 
 /** Transport, playback clocks, metrics, and draft autosave for one editor mount. */
 export interface PlaybackRuntime {
+  /** Shared clock that names every playback time domain explicitly. */
+  readonly position: PlaybackPositionClock;
   chartSeconds(): number;
   /**
    * Chart time the picture shows for an audible position.
    *
-   * The frame clock and the seek report share this basis, so the playhead, the
-   * viewport origin, and the paused hold describe one instant.
+   * This is a render-only projection. The playhead, viewport origin, and seek
+   * handoff use the exact chart clock separately.
    */
-  drawnSeconds(audibleSeconds: number): number;
+  drawSeconds(audibleSeconds: number): number;
   currentBeat(): number;
   readonly playback: EditorPlayback;
   readonly playbackMetrics: PlaybackMetrics;
@@ -118,41 +120,22 @@ export function createPlaybackRuntime(options: {
   invalidate(): void;
   offsetSeconds(): number;
   tempo(): TempoMap;
-  /** How far ahead of the audible position the picture is drawn. */
-  visualLeadSeconds(): number;
 }): PlaybackRuntime {
   const { audio, hitSounds, realtimePreview } = options.preview;
-  const chartSeconds = () => audio.time - options.offsetSeconds();
-  /**
-   * The chart time the picture shows, with the display lead while the transport
-   * moves and the last drawn position while it is paused.
-   *
-   * The frame clock and every seek report use this basis. A pause holds the
-   * playhead where the last frame drew it instead of dropping back by the lead;
-   * an explicit seek releases the hold so a paused seek reports the transport
-   * position itself, including zero at the start. A start establishes the lead
-   * while its first samples drain toward the speaker, so pressing play does not
-   * jump the picture forward before any sound is audible.
-   */
-  const picture = createPictureClock({
-    playing: () => audio.playing,
-    leadSeconds: options.visualLeadSeconds,
-    drainProgress: () => audio.outputDrainProgress,
-  });
-  const drawnChartSeconds = () => picture.seconds(chartSeconds());
+  const position = options.preview.position;
+  const chartSeconds = position.chartSeconds;
   const currentBeat = () => options.tempo().beat(chartSeconds());
   /**
    * Republish everything derived from the chart clock.
    *
    * A transport seek and an offset edit both move the chart position under the
    * playhead, so both need the same viewport, preview, preload, and repaint work.
-   * A pause keeps the picture where it was drawn; a seek releases that hold and
-   * reports the transport position. The transport position itself is the caller's
-   * business.
+   * A seek reports the exact transport position; a pause keeps the visible
+   * picture projection so the lead does not snap backwards between frames.
    */
   const publishSeek = (reason: PlaybackSeekReason = "seek") => {
     if (reason === "seek") {
-      picture.release();
+      position.releasePlayhead();
       realtimePreview.beginHitEffectSeek();
       // A real seek starts a new hit-effect window. Pausing must keep the
       // existing window so effects already on screen can finish on wall time.
@@ -160,7 +143,7 @@ export function createPlaybackRuntime(options: {
     }
     updatePlaybackViewportOrigin(
       options.timeline.viewport,
-      options.tempo().beat(drawnChartSeconds()),
+      options.tempo().beat(position.visualSeconds()),
       audio.playing,
       playback.pending,
       { publishWhilePaused: true },
@@ -199,7 +182,7 @@ export function createPlaybackRuntime(options: {
     if (
       audio.playing ||
       playback.pending ||
-      Math.abs(audio.time - state.current) > WHEEL_SEEK_EXTERNAL_EPSILON_SECONDS
+      position.navigationAudioChanged(state.current, WHEEL_SEEK_EXTERNAL_EPSILON_SECONDS)
     ) {
       wheelSeek = null;
       return;
@@ -232,8 +215,7 @@ export function createPlaybackRuntime(options: {
     if (!Number.isFinite(deltaBeats) || deltaBeats === 0) {
       return;
     }
-    const current = options.session.current;
-    const offset = (current.chart.META.offset ?? 0) / 1000;
+    const offset = options.offsetSeconds();
     const tempo = options.tempo();
     // Negative chart time is the pre-roll before beat zero. The viewport's
     // minimum already keeps beat zero at the top edge, so the transport must not
@@ -259,15 +241,16 @@ export function createPlaybackRuntime(options: {
     // is stale then: start a new one from where the transport actually is.
     if (
       wheelSeek &&
-      Math.abs(audio.time - wheelSeek.current) > WHEEL_SEEK_EXTERNAL_EPSILON_SECONDS
+      position.navigationAudioChanged(wheelSeek.current, WHEEL_SEEK_EXTERNAL_EPSILON_SECONDS)
     ) {
       cancelWheelSeek();
     }
     if (!wheelSeek) {
+      const anchor = position.navigationAudioSeconds();
       wheelSeek = {
-        current: audio.time,
-        target: audio.time,
-        targetBeat: tempo.beat(audio.time - offset),
+        current: anchor,
+        target: anchor,
+        targetBeat: tempo.beat(anchor - offset),
         minimum,
         last: performance.now(),
         frame: null,
@@ -287,7 +270,7 @@ export function createPlaybackRuntime(options: {
 
   options.timeline.gestures.onDragScroll = (seconds) => {
     cancelWheelSeek();
-    playback.seek(audio.time + seconds);
+    playback.seek(position.navigationAudioSeconds() + seconds);
   };
   const autoSave = new AutoSaveClock(
     async () => {
@@ -341,19 +324,30 @@ export function createPlaybackRuntime(options: {
   /** Seeks to a beat in the current line's time factor and pauses by default. */
   function seekBeat(value: number, pause = true): void {
     cancelWheelSeek();
-    playback.seek(
-      options.tempo().seconds(value) + (options.session.current.chart.META.offset ?? 0) / 1000,
-      pause,
-    );
+    playback.seek(options.tempo().seconds(value) + options.offsetSeconds(), pause);
     options.invalidate();
   }
 
   /** Starts or stops the transport for the current chart. */
   async function togglePlayback(): Promise<void> {
+    // A wheel chase owns a paused audio-domain position while it is in flight.
+    // Capture that last written position before cancelling it, so Space starts
+    // from the frame the user is looking at rather than the chase target.
+    const handoffAudioSeconds = wheelSeek?.current;
     cancelWheelSeek();
     const starting = !audio.playing && !playback.pending;
     options.timeline.viewport.setPlaybackActive(starting);
     if (starting) {
+      const resumeAudioSeconds =
+        handoffAudioSeconds !== undefined && Number.isFinite(handoffAudioSeconds)
+          ? handoffAudioSeconds
+          : position.resumeAudioSeconds();
+      if (
+        Number.isFinite(resumeAudioSeconds) &&
+        Math.abs(audio.time - resumeAudioSeconds) > 0.000001
+      ) {
+        playback.seek(resumeAudioSeconds);
+      }
       realtimePreview.effectsSince = chartSeconds() - 0.001;
     }
     await playback.toggle(options.session.current.chart);
@@ -363,7 +357,8 @@ export function createPlaybackRuntime(options: {
 
   return {
     chartSeconds,
-    drawnSeconds: (audibleSeconds: number) => picture.seconds(audibleSeconds),
+    position,
+    drawSeconds: position.drawSeconds,
     currentBeat,
     playback,
     playbackMetrics,

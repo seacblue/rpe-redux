@@ -67,6 +67,8 @@ function createAuditionRuntime() {
       },
       seekBeat() {},
       playback,
+      audioSeconds: () => audio.time,
+      playing: () => audio.playing,
       getSession: () => session,
       invalidate() {},
       reportError(error) {
