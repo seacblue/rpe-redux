@@ -1,333 +1,25 @@
 /**
  * Borderless welcome panel for the home project's detail column.
  *
- * It fills the column while no chart is selected: a time-of-day greeting,
- * the project's running totals, and a local-day draw that reveals a daily
- * fortune. The fortune pairs each item with a suitable and an avoid note, so the
- * reading stays concrete and slightly cheeky instead of reading like a generic
- * horoscope. Drawing is a small ritual rather than a button press: the reader
- * holds the draw button while green liquid fills the card on an ease-in curve,
- * and the card trembles harder as the charge builds; letting go drains it back
- * down. The day lives in localStorage and the fortune is seeded from that day
- * plus a per-installation seed, so two installations drawing on the same day do
- * not get the same reading.
+ * It fills the column while no chart is selected with a time-of-day greeting,
+ * the project's running totals, and a 70-day heatmap of committed chart
+ * editing activity. The heatmap stays local to this installation and uses the
+ * same note, event, and editing-time ledger as the totals above it.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button } from "../../../../design/components/button/Button.tsx";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
 import {
+  localChartingDateKey,
+  readLocalChartingActivity,
   readLocalChartingStats,
   subscribeLocalChartingStats,
+  type DailyChartingActivity,
 } from "../../../platform/localChartingStats.ts";
-import {
-  advanceHoldFill,
-  holdFillFraction,
-  holdShake,
-  HOLD_DRAIN_MS,
-  REVEAL_DRAIN_MS,
-} from "./holdToDraw.ts";
 import type { ProjectEntry } from "./projectEntries.ts";
 import { formatChartingTime, formatCount } from "./projectFormat.ts";
-import {
-  dailyFortunePicks,
-  dailyFortuneSeed,
-  fortuneIndexForSeed,
-  localDay,
-  readCheckInDay,
-  writeCheckInDay,
-} from "./welcomeCheckIn.ts";
 
-/** Fortune ranks from best to worst; the daily draw uses the same order. */
-const FORTUNE_RANKS = [
-  {
-    id: "great",
-    label: "workspace.welcome.project.fortune.rank.great",
-    tone: "good",
-  },
-  {
-    id: "good",
-    label: "workspace.welcome.project.fortune.rank.good",
-    tone: "good",
-  },
-  {
-    id: "small",
-    label: "workspace.welcome.project.fortune.rank.small",
-    tone: "good",
-  },
-  {
-    id: "fair",
-    label: "workspace.welcome.project.fortune.rank.fair",
-    tone: "neutral",
-  },
-  {
-    id: "bad",
-    label: "workspace.welcome.project.fortune.rank.bad",
-    tone: "bad",
-  },
-  {
-    id: "dire",
-    label: "workspace.welcome.project.fortune.rank.dire",
-    tone: "worst",
-  },
-] as const;
-
-/**
- * Shared fortune items. Each item carries one suitable and one avoid note, so
- * the same action can read as a good idea or a warning depending on the side.
- */
-const FORTUNE_ITEMS = [
-  {
-    label: "workspace.welcome.project.fortune.item.stayUp",
-    suitable: "workspace.welcome.project.fortune.item.stayUp.suitable",
-    avoid: "workspace.welcome.project.fortune.item.stayUp.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.sleep",
-    suitable: "workspace.welcome.project.fortune.item.sleep.suitable",
-    avoid: "workspace.welcome.project.fortune.item.sleep.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.eat",
-    suitable: "workspace.welcome.project.fortune.item.eat.suitable",
-    avoid: "workspace.welcome.project.fortune.item.eat.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.takeout",
-    suitable: "workspace.welcome.project.fortune.item.takeout.suitable",
-    avoid: "workspace.welcome.project.fortune.item.takeout.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.canteen",
-    suitable: "workspace.welcome.project.fortune.item.canteen.suitable",
-    avoid: "workspace.welcome.project.fortune.item.canteen.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.milkTea",
-    suitable: "workspace.welcome.project.fortune.item.milkTea.suitable",
-    avoid: "workspace.welcome.project.fortune.item.milkTea.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.coffee",
-    suitable: "workspace.welcome.project.fortune.item.coffee.suitable",
-    avoid: "workspace.welcome.project.fortune.item.coffee.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.slack",
-    suitable: "workspace.welcome.project.fortune.item.slack.suitable",
-    avoid: "workspace.welcome.project.fortune.item.slack.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.pickSong",
-    suitable: "workspace.welcome.project.fortune.item.pickSong.suitable",
-    avoid: "workspace.welcome.project.fortune.item.pickSong.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.moments",
-    suitable: "workspace.welcome.project.fortune.item.moments.suitable",
-    avoid: "workspace.welcome.project.fortune.item.moments.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.actHumble",
-    suitable: "workspace.welcome.project.fortune.item.actHumble.suitable",
-    avoid: "workspace.welcome.project.fortune.item.actHumble.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.actPro",
-    suitable: "workspace.welcome.project.fortune.item.actPro.suitable",
-    avoid: "workspace.welcome.project.fortune.item.actPro.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.studyChart",
-    suitable: "workspace.welcome.project.fortune.item.studyChart.suitable",
-    avoid: "workspace.welcome.project.fortune.item.studyChart.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.oldWork",
-    suitable: "workspace.welcome.project.fortune.item.oldWork.suitable",
-    avoid: "workspace.welcome.project.fortune.item.oldWork.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.homework",
-    suitable: "workspace.welcome.project.fortune.item.homework.suitable",
-    avoid: "workspace.welcome.project.fortune.item.homework.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.exam",
-    suitable: "workspace.welcome.project.fortune.item.exam.suitable",
-    avoid: "workspace.welcome.project.fortune.item.exam.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.class",
-    suitable: "workspace.welcome.project.fortune.item.class.suitable",
-    avoid: "workspace.welcome.project.fortune.item.class.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.computer",
-    suitable: "workspace.welcome.project.fortune.item.computer.suitable",
-    avoid: "workspace.welcome.project.fortune.item.computer.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.backup",
-    suitable: "workspace.welcome.project.fortune.item.backup.suitable",
-    avoid: "workspace.welcome.project.fortune.item.backup.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.delete",
-    suitable: "workspace.welcome.project.fortune.item.delete.suitable",
-    avoid: "workspace.welcome.project.fortune.item.delete.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.chorus",
-    suitable: "workspace.welcome.project.fortune.item.chorus.suitable",
-    avoid: "workspace.welcome.project.fortune.item.chorus.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.intro",
-    suitable: "workspace.welcome.project.fortune.item.intro.suitable",
-    avoid: "workspace.welcome.project.fortune.item.intro.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.finale",
-    suitable: "workspace.welcome.project.fortune.item.finale.suitable",
-    avoid: "workspace.welcome.project.fortune.item.finale.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.sync",
-    suitable: "workspace.welcome.project.fortune.item.sync.suitable",
-    avoid: "workspace.welcome.project.fortune.item.sync.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.bpm",
-    suitable: "workspace.welcome.project.fortune.item.bpm.suitable",
-    avoid: "workspace.welcome.project.fortune.item.bpm.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.judgeLine",
-    suitable: "workspace.welcome.project.fortune.item.judgeLine.suitable",
-    avoid: "workspace.welcome.project.fortune.item.judgeLine.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.cover",
-    suitable: "workspace.welcome.project.fortune.item.cover.suitable",
-    avoid: "workspace.welcome.project.fortune.item.cover.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.testPlay",
-    suitable: "workspace.welcome.project.fortune.item.testPlay.suitable",
-    avoid: "workspace.welcome.project.fortune.item.testPlay.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.rhythmGame",
-    suitable: "workspace.welcome.project.fortune.item.rhythmGame.suitable",
-    avoid: "workspace.welcome.project.fortune.item.rhythmGame.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.stream",
-    suitable: "workspace.welcome.project.fortune.item.stream.suitable",
-    avoid: "workspace.welcome.project.fortune.item.stream.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.videos",
-    suitable: "workspace.welcome.project.fortune.item.videos.suitable",
-    avoid: "workspace.welcome.project.fortune.item.videos.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.games",
-    suitable: "workspace.welcome.project.fortune.item.games.suitable",
-    avoid: "workspace.welcome.project.fortune.item.games.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.shopping",
-    suitable: "workspace.welcome.project.fortune.item.shopping.suitable",
-    avoid: "workspace.welcome.project.fortune.item.shopping.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.gacha",
-    suitable: "workspace.welcome.project.fortune.item.gacha.suitable",
-    avoid: "workspace.welcome.project.fortune.item.gacha.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.shower",
-    suitable: "workspace.welcome.project.fortune.item.shower.suitable",
-    avoid: "workspace.welcome.project.fortune.item.shower.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.goOut",
-    suitable: "workspace.welcome.project.fortune.item.goOut.suitable",
-    avoid: "workspace.welcome.project.fortune.item.goOut.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.exercise",
-    suitable: "workspace.welcome.project.fortune.item.exercise.suitable",
-    avoid: "workspace.welcome.project.fortune.item.exercise.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.sun",
-    suitable: "workspace.welcome.project.fortune.item.sun.suitable",
-    avoid: "workspace.welcome.project.fortune.item.sun.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.desk",
-    suitable: "workspace.welcome.project.fortune.item.desk.suitable",
-    avoid: "workspace.welcome.project.fortune.item.desk.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.todo",
-    suitable: "workspace.welcome.project.fortune.item.todo.suitable",
-    avoid: "workspace.welcome.project.fortune.item.todo.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.ask",
-    suitable: "workspace.welcome.project.fortune.item.ask.suitable",
-    avoid: "workspace.welcome.project.fortune.item.ask.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.community",
-    suitable: "workspace.welcome.project.fortune.item.community.suitable",
-    avoid: "workspace.welcome.project.fortune.item.community.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.vent",
-    suitable: "workspace.welcome.project.fortune.item.vent.suitable",
-    avoid: "workspace.welcome.project.fortune.item.vent.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.song",
-    suitable: "workspace.welcome.project.fortune.item.song.suitable",
-    avoid: "workspace.welcome.project.fortune.item.song.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.headphones",
-    suitable: "workspace.welcome.project.fortune.item.headphones.suitable",
-    avoid: "workspace.welcome.project.fortune.item.headphones.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.earlySleep",
-    suitable: "workspace.welcome.project.fortune.item.earlySleep.suitable",
-    avoid: "workspace.welcome.project.fortune.item.earlySleep.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.nap",
-    suitable: "workspace.welcome.project.fortune.item.nap.suitable",
-    avoid: "workspace.welcome.project.fortune.item.nap.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.holiday",
-    suitable: "workspace.welcome.project.fortune.item.holiday.suitable",
-    avoid: "workspace.welcome.project.fortune.item.holiday.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.newProject",
-    suitable: "workspace.welcome.project.fortune.item.newProject.suitable",
-    avoid: "workspace.welcome.project.fortune.item.newProject.avoid",
-  },
-  {
-    label: "workspace.welcome.project.fortune.item.oldProject",
-    suitable: "workspace.welcome.project.fortune.item.oldProject.suitable",
-    avoid: "workspace.welcome.project.fortune.item.oldProject.avoid",
-  },
-] as const;
+const HEATMAP_DAY_COUNT = 91;
 
 /** Time-of-day greeting shown above the project totals. */
 const TIME_GREETINGS = {
@@ -337,7 +29,9 @@ const TIME_GREETINGS = {
   late: "workspace.welcome.project.welcome.late",
 } as const;
 
-/** Copy slot for the local hour. */
+const WELCOME_GREETING_TRANSITION_MS = 720;
+
+/** Resolve the current local hour to the matching greeting. */
 function timeSlot(hour: number): keyof typeof TIME_GREETINGS {
   if (hour < 5) {
     return "late";
@@ -351,8 +45,29 @@ function timeSlot(hour: number): keyof typeof TIME_GREETINGS {
   return "evening";
 }
 
-/** A frame longer than this is a wake-up gap, not a real frame. */
-const HOLD_FRAME_CLAMP_MS = 64;
+/** Renderable time and date content for the welcome greeting. */
+interface WelcomeMoment {
+  key: string;
+  dateLabel: string;
+  night: boolean;
+  slotName: keyof typeof TIME_GREETINGS;
+}
+
+/** Build the greeting content for a local time and language. */
+function buildWelcomeMoment(date: Date, language: string, hour = date.getHours()): WelcomeMoment {
+  const slotName = timeSlot(hour);
+  const dateLabel = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+    weekday: "short",
+    month: "long",
+    day: "numeric",
+  }).format(date);
+  return {
+    key: `${language}:${slotName}:${dateLabel}`,
+    dateLabel,
+    night: slotName === "evening" || slotName === "late",
+    slotName,
+  };
+}
 
 /** Totals shown in the welcome panel's stat grid. */
 interface ProjectTotals {
@@ -362,7 +77,108 @@ interface ProjectTotals {
   editing: number;
 }
 
-/** Borderless welcome, statistics, and daily draw panel for the empty column. */
+/** One rendered day in the local editing activity heatmap. */
+interface ActivityDay {
+  key: string;
+  label: string;
+  score: number;
+  level: number;
+  today: boolean;
+  future: boolean;
+  activity: DailyChartingActivity;
+}
+
+/** One month marker aligned to the first day of its heatmap column. */
+interface ActivityMonthLabel {
+  column: number;
+  key: string;
+  label: string;
+}
+
+/** Convert a day's editing counters into one balanced heatmap intensity. */
+function activityScore(activity: DailyChartingActivity): number {
+  return activity.notes + activity.events + Math.ceil(activity.seconds / 60);
+}
+
+/** Return the 70 local calendar days ending today, oldest first. */
+function buildActivityDays(
+  now: Date,
+  activity: Record<string, DailyChartingActivity>,
+  language: string,
+): ActivityDay[] {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const weekEnd = new Date(today);
+  weekEnd.setDate(weekEnd.getDate() + 6 - weekEnd.getDay());
+  const firstDay = new Date(weekEnd);
+  firstDay.setDate(firstDay.getDate() - HEATMAP_DAY_COUNT + 1);
+  const dates = Array.from({ length: HEATMAP_DAY_COUNT }, (_, index) => {
+    const date = new Date(firstDay);
+    date.setDate(firstDay.getDate() + index);
+    return date;
+  });
+  const scores = dates.map((date) =>
+    activityScore(activity[localChartingDateKey(date)] ?? { notes: 0, events: 0, seconds: 0 }),
+  );
+  const maxScore = Math.max(0, ...scores);
+  const formatter = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  return dates.map((date, index): ActivityDay => {
+    const key = localChartingDateKey(date);
+    const future = date > today;
+    const dayActivity = future
+      ? { notes: 0, events: 0, seconds: 0 }
+      : (activity[key] ?? { notes: 0, events: 0, seconds: 0 });
+    const score = scores[index] ?? 0;
+    return {
+      key,
+      label: formatter.format(date),
+      score,
+      level: score === 0 || maxScore === 0 ? 0 : Math.max(1, Math.ceil((score / maxScore) * 4)),
+      today: key === localChartingDateKey(today),
+      future,
+      activity: dayActivity,
+    };
+  });
+}
+
+/** Weekday labels shown on alternating heatmap rows. */
+function weekdayLabels(language: string): string[] {
+  const formatter = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+    weekday: "short",
+  });
+  const sunday = new Date(2023, 0, 1);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(sunday);
+    date.setDate(sunday.getDate() + index);
+    return formatter.format(date);
+  });
+}
+
+/** Return one month label for each month boundary in the heatmap. */
+function activityMonthLabels(days: readonly ActivityDay[], language: string): ActivityMonthLabel[] {
+  const formatter = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+    month: "short",
+  });
+  return days.flatMap((day, index) => {
+    if (day.key.slice(-2) !== "01") {
+      return [];
+    }
+    const [year, month, date] = day.key.split("-").map(Number);
+    return [
+      {
+        column: Math.floor(index / 7),
+        key: day.key,
+        label: formatter.format(new Date(year, month - 1, date)),
+      },
+    ];
+  });
+}
+
+/** Borderless welcome, statistics, and daily editing activity panel. */
 export function ProjectWelcome({
   entries,
   loading,
@@ -376,19 +192,21 @@ export function ProjectWelcome({
   const panelId = useId();
   const [now, setNow] = useState(() => new Date());
   const [localStats, setLocalStats] = useState(readLocalChartingStats);
-  const today = localDay(now);
-  const [checkedInDay, setCheckedInDay] = useState(readCheckInDay);
-  const checkedIn = checkedInDay === today;
-  // Crossing midnight resets the check-in, the date, and the daily draw.
+  const [localActivity, setLocalActivity] = useState(readLocalChartingActivity);
+
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    const unsubscribe = subscribeLocalChartingStats(() => setLocalStats(readLocalChartingStats()));
+    const refresh = () => {
+      setLocalStats(readLocalChartingStats());
+      setLocalActivity(readLocalChartingActivity());
+    };
+    const unsubscribe = subscribeLocalChartingStats(refresh);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "redux.localChartingStats") {
-        setLocalStats(readLocalChartingStats());
+      if (event.key === "redux.localChartingStats" || event.key === "redux.localChartingActivity") {
+        refresh();
       }
     };
     window.addEventListener("storage", onStorage);
@@ -397,6 +215,7 @@ export function ProjectWelcome({
       window.removeEventListener("storage", onStorage);
     };
   }, []);
+
   const totals = useMemo<ProjectTotals>(
     () => ({
       charts: entries.length,
@@ -406,132 +225,61 @@ export function ProjectWelcome({
     }),
     [entries.length, localStats],
   );
-  // Only the first read is unknown; a refresh keeps the settled totals visible.
   const pending = loading && entries.length === 0;
-  const hour = now.getHours();
-  const slotName = timeSlot(hour);
-  const night = slotName === "evening" || slotName === "late";
-  const dateLabel = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
-    weekday: "short",
-    month: "long",
-    day: "numeric",
-  }).format(now);
-  // One seed per local day for this installation: reloading the panel keeps the
-  // reading while another installation draws its own.
-  const seed = useMemo(() => dailyFortuneSeed(today), [today]);
-  const rank = FORTUNE_RANKS[fortuneIndexForSeed(seed, FORTUNE_RANKS.length)];
-  // The two extreme ranks replace one side; otherwise a good day leans toward
-  // more do items and a bad day toward more don't items.
-  const specialSuitable = rank.id === "dire";
-  const specialAvoid = rank.id === "great";
-  const suitableCount = specialSuitable ? 0 : rank.tone === "good" ? 3 : 2;
-  const avoidCount = specialAvoid ? 0 : rank.tone === "bad" || rank.tone === "worst" ? 3 : 2;
-  const draw = dailyFortunePicks(seed, suitableCount + avoidCount, FORTUNE_ITEMS.length, "items");
-  const suitableItems = draw.slice(0, suitableCount).map((index) => FORTUNE_ITEMS[index]);
-  const avoidItems = draw.slice(suitableCount).map((index) => FORTUNE_ITEMS[index]);
-  const value = (text: string) => (pending ? "…" : text);
-  /** Records today's draw; the liquid drains while the reading appears. */
-  const recordDraw = useCallback(() => {
-    writeCheckInDay(today);
-    setCheckedInDay(today);
-  }, [today]);
-  const cardRef = useRef<HTMLElement>(null);
-  const fillRef = useRef(0);
-  const holdingRef = useRef(false);
-  const completedRef = useRef(false);
-  const [holding, setHolding] = useState(false);
-  // The press loop writes the eased charge and the card vibration onto the card
-  // through refs, so only the start and end of the press re-render. It also
-  // drains after completion.
+  const targetMoment = useMemo(() => buildWelcomeMoment(now, language), [language, now]);
+  const [welcomeMoment, setWelcomeMoment] = useState(targetMoment);
+  const [incomingMoment, setIncomingMoment] = useState<WelcomeMoment | null>(null);
   useEffect(() => {
-    if (!holding) {
+    if (welcomeMoment.key === targetMoment.key) {
       return;
     }
-    const card = cardRef.current;
-    if (!card) {
-      return;
-    }
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame: number | null = null;
-    let last = performance.now();
-    let clock = 0;
-    /** Paint the eased charge and the vibration for this frame. */
-    const paint = (shake: ReturnType<typeof holdShake> | null) => {
-      card.style.setProperty(
-        "--hold-fill",
-        `${(holdFillFraction(fillRef.current) * 100).toFixed(2)}%`,
-      );
-      if (fillRef.current > 0) {
-        card.setAttribute("data-hold", "true");
-      } else {
-        card.removeAttribute("data-hold");
-      }
-      if (shake) {
-        card.style.transform = `translate3d(${shake.x.toFixed(2)}px, ${shake.y.toFixed(2)}px, 0) rotate(${shake.rotate.toFixed(3)}deg)`;
-      } else {
-        card.style.removeProperty("transform");
-      }
-    };
-    const step = (time: number) => {
-      frame = null;
-      const elapsed = Math.min(HOLD_FRAME_CLAMP_MS, Math.max(0, time - last));
-      last = time;
-      clock += elapsed;
-      fillRef.current = advanceHoldFill(
-        fillRef.current,
-        elapsed,
-        holdingRef.current,
-        completedRef.current ? REVEAL_DRAIN_MS : HOLD_DRAIN_MS,
-      );
-      paint(
-        holdingRef.current && fillRef.current > 0 && !reduceMotion
-          ? holdShake(fillRef.current, clock)
-          : null,
-      );
-      if (!completedRef.current && fillRef.current >= 1) {
-        completedRef.current = true;
-        holdingRef.current = false;
-        recordDraw();
-      }
-      if (holdingRef.current || fillRef.current > 0) {
-        frame = requestAnimationFrame(step);
-      } else {
-        setHolding(false);
-      }
-    };
-    paint(null);
-    frame = requestAnimationFrame(step);
+    const startTimer = window.setTimeout(() => setIncomingMoment(targetMoment), 0);
+    const swapTimer = window.setTimeout(() => {
+      setWelcomeMoment(targetMoment);
+      setIncomingMoment(null);
+    }, WELCOME_GREETING_TRANSITION_MS);
     return () => {
-      if (frame !== null) {
-        cancelAnimationFrame(frame);
-      }
-      card.style.removeProperty("transform");
+      window.clearTimeout(startTimer);
+      window.clearTimeout(swapTimer);
     };
-  }, [holding, recordDraw]);
-  /** Starts the charge; the loop only exists while the liquid is on screen. */
-  const startHold = () => {
-    if (completedRef.current) {
-      return;
-    }
-    holdingRef.current = true;
-    setHolding(true);
-  };
-  /** Ends the press; the loop keeps draining the charge back to zero. */
-  const releaseHold = () => {
-    holdingRef.current = false;
-    if (!holding && fillRef.current > 0) {
-      setHolding(true);
-    }
-  };
+  }, [targetMoment, welcomeMoment.key]);
+  const activityDays = useMemo(
+    () => buildActivityDays(now, localActivity, language),
+    [language, localActivity, now],
+  );
+  const weekdayNames = useMemo(() => weekdayLabels(language), [language]);
+  const monthLabels = useMemo(
+    () => activityMonthLabels(activityDays, language),
+    [activityDays, language],
+  );
+  const value = (text: string) => (pending ? "…" : text);
+  const renderWelcomeMoment = (moment: WelcomeMoment, className: string, hidden = false) => (
+    <span
+      aria-hidden={hidden || undefined}
+      className={`redux-project-welcome-eyebrow-layer ${className}`}
+    >
+      <Icon name={moment.night ? "moon" : "sun"} size={14} />
+      <span>{t(TIME_GREETINGS[moment.slotName])}</span>
+      <span className="redux-project-welcome-dot" aria-hidden="true" />
+      <span>{moment.dateLabel}</span>
+    </span>
+  );
+
   return (
     <aside className="redux-project-detail redux-project-welcome" aria-labelledby={panelId}>
       <div className="redux-project-welcome-inner">
         <header className="redux-project-welcome-head">
-          <p className="redux-project-welcome-eyebrow" id={panelId}>
-            <Icon name={night ? "moon" : "sun"} size={14} />
-            <span>{t(TIME_GREETINGS[slotName])}</span>
-            <span className="redux-project-welcome-dot" aria-hidden="true" />
-            <span>{dateLabel}</span>
+          <p className="redux-project-welcome-eyebrow" id={panelId} aria-live="polite">
+            {incomingMoment
+              ? [
+                  renderWelcomeMoment(welcomeMoment, "redux-project-welcome-eyebrow-layer-out"),
+                  renderWelcomeMoment(
+                    incomingMoment,
+                    "redux-project-welcome-eyebrow-layer-in",
+                    true,
+                  ),
+                ]
+              : renderWelcomeMoment(welcomeMoment, "redux-project-welcome-eyebrow-layer-static")}
           </p>
         </header>
         <dl
@@ -559,154 +307,55 @@ export function ProjectWelcome({
           </div>
         </dl>
         <section
-          ref={cardRef}
-          className="redux-project-welcome-checkin"
-          aria-label={checkedIn ? t("workspace.welcome.project.fortune.title") : undefined}
-          aria-labelledby={checkedIn ? undefined : `${panelId}-checkin`}
+          className="redux-project-welcome-activity"
+          aria-label={t("workspace.welcome.project.activity.title")}
         >
-          <span className="redux-project-welcome-liquid" aria-hidden="true">
-            <span className="redux-project-welcome-liquid-fill" />
-          </span>
-          <div className="redux-project-welcome-checkin-body">
-            {checkedIn ? (
-              <div className="redux-project-welcome-fortune" data-tone={rank.tone} role="status">
-                <div className="redux-project-welcome-fortune-head">
-                  <span className="redux-project-welcome-fortune-label">
-                    {t("workspace.welcome.project.fortune.title")}
-                  </span>
-                  <span className="redux-project-welcome-fortune-rank">{t(rank.label)}</span>
-                </div>
-                <div className="redux-project-welcome-fortune-advice">
-                  <div className="redux-project-welcome-fortune-column is-suitable">
-                    <span className="redux-project-welcome-fortune-column-title" aria-hidden="true">
-                      {t("workspace.welcome.project.fortune.suitable")}
-                    </span>
-                    <ul
-                      className="redux-project-welcome-fortune-list"
-                      aria-label={t("workspace.welcome.project.fortune.suitable")}
-                    >
-                      {specialSuitable ? (
-                        <>
-                          <li className="is-special">
-                            <span className="redux-project-welcome-fortune-item">
-                              {t("workspace.welcome.project.fortune.allAvoid")}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t("workspace.welcome.project.fortune.allAvoidNote")}
-                            </span>
-                          </li>
-                          <li className="is-special">
-                            <span className="redux-project-welcome-fortune-item">
-                              {t("workspace.welcome.project.fortune.allAvoidMore")}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t("workspace.welcome.project.fortune.allAvoidMoreNote")}
-                            </span>
-                          </li>
-                        </>
-                      ) : (
-                        suitableItems.map((item) => (
-                          <li key={item.label}>
-                            <span className="redux-project-welcome-fortune-item">
-                              {t(item.label)}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t(item.suitable)}
-                            </span>
-                          </li>
-                        ))
-                      )}
-                    </ul>
-                  </div>
-                  <div className="redux-project-welcome-fortune-column is-avoid">
-                    <span className="redux-project-welcome-fortune-column-title" aria-hidden="true">
-                      {t("workspace.welcome.project.fortune.avoid")}
-                    </span>
-                    <ul
-                      className="redux-project-welcome-fortune-list"
-                      aria-label={t("workspace.welcome.project.fortune.avoid")}
-                    >
-                      {specialAvoid ? (
-                        <>
-                          <li className="is-special">
-                            <span className="redux-project-welcome-fortune-item">
-                              {t("workspace.welcome.project.fortune.allSuitable")}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t("workspace.welcome.project.fortune.allSuitableNote")}
-                            </span>
-                          </li>
-                          <li className="is-special">
-                            <span className="redux-project-welcome-fortune-item">
-                              {t("workspace.welcome.project.fortune.allSuitableMore")}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t("workspace.welcome.project.fortune.allSuitableMoreNote")}
-                            </span>
-                          </li>
-                        </>
-                      ) : (
-                        avoidItems.map((item) => (
-                          <li key={item.label}>
-                            <span className="redux-project-welcome-fortune-item">
-                              {t(item.label)}
-                            </span>
-                            <span className="redux-project-welcome-fortune-note">
-                              {t(item.avoid)}
-                            </span>
-                          </li>
-                        ))
-                      )}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="redux-project-welcome-checkin-prompt">
-                <p className="redux-project-welcome-checkin-copy" id={`${panelId}-checkin`}>
-                  {t("workspace.welcome.project.checkIn.description")}
-                </p>
-                <Button
-                  variant="outlined"
-                  size="lg"
-                  className="redux-project-welcome-checkin-action"
-                  iconText
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) {
-                      return;
-                    }
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    startHold();
-                  }}
-                  onPointerUp={releaseHold}
-                  onPointerCancel={releaseHold}
-                  onLostPointerCapture={releaseHold}
-                  onKeyDown={(event) => {
-                    if ((event.key === " " || event.key === "Enter") && !event.repeat) {
-                      startHold();
-                    }
-                  }}
-                  onKeyUp={(event) => {
-                    if (event.key === " " || event.key === "Enter") {
-                      releaseHold();
-                    }
-                  }}
-                  onBlur={releaseHold}
-                  onContextMenu={(event) => event.preventDefault()}
-                  onClick={(event) => {
-                    // Assistive technology activates a button with a click that
-                    // carries no pointer detail; that reader cannot hold, so the
-                    // formal activation draws directly.
-                    if (event.detail === 0) {
-                      recordDraw();
-                    }
-                  }}
-                >
-                  <Icon name="star" size={18} />
-                  {t("workspace.welcome.project.checkIn.action")}
-                </Button>
-              </div>
-            )}
+          <div className="redux-project-welcome-activity-body">
+            <div className="redux-project-welcome-activity-weekdays" aria-hidden="true">
+              {weekdayNames.map((label, index) => (
+                <span key={label}>{index % 2 === 0 ? label : ""}</span>
+              ))}
+            </div>
+            <div className="redux-project-welcome-activity-months" aria-hidden="true">
+              {monthLabels.map((month) => (
+                <span key={month.key} style={{ gridColumn: month.column + 1 }}>
+                  {month.label}
+                </span>
+              ))}
+            </div>
+            <div className="redux-project-welcome-activity-grid" role="list">
+              {activityDays.map((day) => (
+                <span
+                  className="redux-project-welcome-activity-cell"
+                  data-future={day.future ? "true" : undefined}
+                  data-level={day.level}
+                  data-today={day.today ? "true" : undefined}
+                  key={day.key}
+                  role="listitem"
+                  data-tip-title={t("workspace.welcome.project.activity.day", {
+                    date: day.label,
+                    notes: day.activity.notes,
+                    events: day.activity.events,
+                    minutes: Math.floor(day.activity.seconds / 60),
+                  })}
+                  aria-label={t("workspace.welcome.project.activity.day", {
+                    date: day.label,
+                    notes: day.activity.notes,
+                    events: day.activity.events,
+                    minutes: Math.floor(day.activity.seconds / 60),
+                  })}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="redux-project-welcome-activity-legend" aria-hidden="true">
+            <span>{t("workspace.welcome.project.activity.less")}</span>
+            <span className="redux-project-welcome-activity-cell" data-level="0" />
+            <span className="redux-project-welcome-activity-cell" data-level="1" />
+            <span className="redux-project-welcome-activity-cell" data-level="2" />
+            <span className="redux-project-welcome-activity-cell" data-level="3" />
+            <span className="redux-project-welcome-activity-cell" data-level="4" />
+            <span>{t("workspace.welcome.project.activity.more")}</span>
           </div>
         </section>
       </div>
