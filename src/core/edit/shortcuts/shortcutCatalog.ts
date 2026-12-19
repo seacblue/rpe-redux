@@ -254,7 +254,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     title: "shortcuts.editor.timelineForward",
     keywords: "shortcuts.keywords.timelineForward",
     scope: "editor",
-    defaults: [{ key: "WHEELUP" }],
+    defaults: [{ key: "WHEELUP" }, { key: "WHEELUP", modifiers: ["SHIFT"] }],
   },
   {
     id: TIMELINE_WHEEL_SHORTCUT_IDS.timePrevious,
@@ -262,7 +262,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     title: "shortcuts.editor.timelineBackward",
     keywords: "shortcuts.keywords.timelineBackward",
     scope: "editor",
-    defaults: [{ key: "WHEELDOWN" }],
+    defaults: [{ key: "WHEELDOWN" }, { key: "WHEELDOWN", modifiers: ["SHIFT"] }],
   },
   {
     id: TIMELINE_WHEEL_SHORTCUT_IDS.zoomIn,
