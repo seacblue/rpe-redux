@@ -10,8 +10,8 @@ import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition } from "../types.ts";
 import { LAYOUT_REGIONS } from "../../shell/layoutProportions.ts";
 
-// A hundredth keeps every default and minimum on the slider grid; a twentieth
-// would snap the 0.75 default up to 0.76 on the rows whose minimum is 0.62.
+// A hundredth keeps every default and minimum on the slider grid while giving
+// the user fine control over the compact end of each range.
 const STEP = 0.01;
 
 const LayoutSettings: SettingDefinition[] = [

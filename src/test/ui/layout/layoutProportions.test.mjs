@@ -102,23 +102,26 @@ test("a scale grows the box and its contents together", () => {
   // The content factor is what the stylesheet multiplies authored tokens by, so
   // the panel never gains empty space around fixed-size contents.
   assert.equal(regionScale(LAYOUT_REGIONS.inspector, 1.5, desktop), 1.5);
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.62, desktop), 59.52);
-  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.62, desktop), 0.62);
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, desktop), 38.4);
+  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, desktop), 0.4);
   // Density is part of the painted factor, not a second transform applied later.
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.62, retina), 89.28);
-  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.62, retina), 0.93);
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, retina), 57.6);
+  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, retina), 0.6);
 });
 
-test("the adjustable range is wide enough to matter", () => {
+test("the adjustable range reaches a compact shell size", () => {
   for (const region of Object.values(LAYOUT_REGIONS)) {
     assert.ok(region.minScale <= 0.9, `${region.key} should shrink`);
     assert.ok(region.maxScale >= 1.6, `${region.key} should grow`);
   }
+  for (const id of ["toolbar", "statusbar", "inspector", "sidebar"]) {
+    assert.equal(LAYOUT_REGIONS[id].minScale, 0.4, `${id} should reach the compact minimum`);
+  }
 });
 
-test("the status bar can compress to its own caption row", () => {
-  assert.equal(LAYOUT_REGIONS.statusbar.minScale, 0.65);
-  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, 0.65, desktop), 23.4);
+test("the status bar can compress to its compact caption row", () => {
+  assert.equal(LAYOUT_REGIONS.statusbar.minScale, 0.4);
+  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, 0.4, desktop), 14.4);
 });
 
 test("a scale outside the range lands on the nearest accepted value", () => {

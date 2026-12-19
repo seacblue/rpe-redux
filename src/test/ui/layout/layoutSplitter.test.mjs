@@ -302,7 +302,7 @@ test("a region that grows scales its contents, not just its track", () => {
   // a viewport-capped panel cannot force its contents wider than the track.
   assert.match(
     shellStyles,
-    /min-width: calc\(260px \* var\(--layout-inspector-content-scale, 1\)\);/u,
+    /min-width: calc\(160px \* var\(--layout-inspector-content-scale, 1\)\);/u,
   );
 
   // A glyph keeps its authored size as data and scales in the stylesheet, so the
