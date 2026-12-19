@@ -18,6 +18,7 @@ import {
 import {
   clampFloatingPanelPosition,
   clampFloatingPanelSize,
+  clampFloatingPanelSizeAtPosition,
   type FloatingPanelSizeBounds,
 } from "./floatingPanelPlacement.ts";
 
@@ -306,6 +307,8 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
       const currentSafeTop = resolveSafeTop();
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       const usableHeight = Math.max(0, viewport.height - currentSafeTop);
+      const liveRect = panel.current?.getBoundingClientRect() ?? bounds;
+      const currentPosition = positionRef.current ?? { left: liveRect.left, top: liveRect.top };
       const next = clampFloatingPanelSize(
         {
           width: current.startSize.width + moveEvent.clientX - current.startX,
@@ -314,21 +317,14 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
         sizeBoundsRef.current ?? { min: DEFAULT_MIN_SIZE },
         { width: viewport.width, height: usableHeight },
       );
-      publishSize(next);
-      const publishPosition = onPositionChangeRef.current;
-      if (publishPosition) {
-        const liveRect = panel.current?.getBoundingClientRect() ?? bounds;
-        const currentPosition = positionRef.current ?? { left: liveRect.left, top: liveRect.top };
-        publishPosition(
-          clampFloatingPanelPosition(
-            currentPosition.left,
-            currentPosition.top,
-            next,
-            currentSafeTop,
-            viewport,
-          ),
-        );
-      }
+      const anchoredNext = clampFloatingPanelSizeAtPosition(
+        next,
+        sizeBoundsRef.current ?? { min: DEFAULT_MIN_SIZE },
+        currentPosition,
+        currentSafeTop,
+        viewport,
+      );
+      publishSize(anchoredNext);
     };
     const stopResize = () => {
       resize.current = null;
@@ -430,8 +426,7 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
             event.preventDefault();
             const currentSafeTop = resolveSafeTop();
             const viewport = { width: window.innerWidth, height: window.innerHeight };
-            const usableHeight = Math.max(0, viewport.height - currentSafeTop);
-            const next = clampFloatingPanelSize(
+            const next = clampFloatingPanelSizeAtPosition(
               {
                 width:
                   baseSize.width +
@@ -441,25 +436,14 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
                   (event.key === "ArrowDown" || event.key === "ArrowUp" ? delta : 0),
               },
               sizeBounds ?? { min: DEFAULT_MIN_SIZE },
-              { width: viewport.width, height: usableHeight },
+              positionRef.current ?? {
+                left: element?.getBoundingClientRect().left ?? 0,
+                top: element?.getBoundingClientRect().top ?? currentSafeTop,
+              },
+              currentSafeTop,
+              viewport,
             );
             onSizeChange(next);
-            if (onPositionChange) {
-              const rect = element?.getBoundingClientRect();
-              const currentPosition =
-                positionRef.current ?? (rect ? { left: rect.left, top: rect.top } : null);
-              if (currentPosition) {
-                onPositionChange(
-                  clampFloatingPanelPosition(
-                    currentPosition.left,
-                    currentPosition.top,
-                    next,
-                    currentSafeTop,
-                    viewport,
-                  ),
-                );
-              }
-            }
           }}
         />
       ) : null}

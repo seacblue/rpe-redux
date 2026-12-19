@@ -9,6 +9,7 @@ import {
   centerFloatingPanel,
   clampFloatingPanelPosition,
   clampFloatingPanelSize,
+  clampFloatingPanelSizeAtPosition,
 } from "../../../design/components/floatingPanel/floatingPanelPlacement.ts";
 
 const size = { width: 400, height: 181 };
@@ -55,6 +56,19 @@ test("resizing never crosses configured or viewport bounds", () => {
       { width: 800, height: 600 },
     ),
     { width: 420, height: 260 },
+  );
+});
+
+test("lower-right resizing freezes at the anchored viewport edge", () => {
+  assert.deepEqual(
+    clampFloatingPanelSizeAtPosition(
+      { width: 900, height: 600 },
+      { min: { width: 280, height: 180 } },
+      { left: 800, top: 300 },
+      0,
+      { width: 1200, height: 900 },
+    ),
+    { width: 400, height: 600 },
   );
 });
 

@@ -61,6 +61,28 @@ export function clampFloatingPanelSize(
   };
 }
 
+/**
+ * Clamp a resize while keeping the panel's top-left anchor fixed. This is the
+ * lower-right resize contract: reaching the viewport edge freezes the size
+ * instead of moving the opposite edge back into view.
+ */
+export function clampFloatingPanelSizeAtPosition(
+  size: FloatingPanelSize,
+  bounds: FloatingPanelSizeBounds,
+  position: { left: number; top: number },
+  safeTop: number,
+  viewport: FloatingPanelViewport,
+): FloatingPanelSize {
+  const available = {
+    width: Math.max(0, viewport.width - Math.max(0, position.left)),
+    height: Math.max(0, viewport.height - Math.max(safeTop, position.top)),
+  };
+  return clampFloatingPanelSize(size, bounds, {
+    width: Math.min(viewport.width, available.width),
+    height: Math.min(viewport.height, available.height),
+  });
+}
+
 /** Place a panel in the centre of the usable viewport before the first drag. */
 export function centerFloatingPanel(
   size: FloatingPanelSize,

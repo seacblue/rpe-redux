@@ -4,16 +4,14 @@
  * It draws the snapshot the runtime publishes and owns the dock gesture, the snap
  * edges, and the hand-off to the torn-off window.
  */
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-  type PointerEvent,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { IconButton } from "../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
+import {
+  clampPerformanceHudPosition,
+  resizePerformanceHud,
+  type PerformanceHudResizeEdge,
+} from "./performanceHudResize.ts";
 import {
   announcePerformanceHudDock,
   closeTornOffPerformanceHud,
@@ -32,6 +30,7 @@ import {
   getPerformanceHudSnapEdges,
   isPerformanceHudDetached,
   isPerformanceHudVisible,
+  performanceHudEnabled,
   performanceHudPosition,
   setPerformanceHudDetached,
   setPerformanceHudSnapshot,
@@ -49,77 +48,15 @@ import {
   performanceHudSize,
   setPerformanceHudSize,
 } from "./performanceHud.ts";
-const MIN_PANEL_WIDTH = 360;
-const MIN_PANEL_HEIGHT = 220;
-const BASE_PANEL_WIDTH = 760;
-
-type ResizeEdge =
-  "top" | "right" | "bottom" | "left" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
 interface ResizeState {
   pointerId: number;
-  edge: ResizeEdge;
+  edge: PerformanceHudResizeEdge;
   startX: number;
   startY: number;
   startSize: PerformanceHudSize;
   startPosition: PerformanceHudPosition;
   size: PerformanceHudSize;
   position: PerformanceHudPosition;
-}
-
-/** Keeps the HUD fully inside the given viewport bounds. */
-function clampPosition(
-  position: PerformanceHudPosition,
-  width: number,
-  height: number,
-  panel: HTMLElement | null,
-): PerformanceHudPosition {
-  const panelWidth = panel?.offsetWidth ?? 260;
-  const panelHeight = panel?.offsetHeight ?? 220;
-  return {
-    x: Math.min(Math.max(0, position.x), Math.max(0, width - panelWidth)),
-    y: Math.min(Math.max(0, position.y), Math.max(0, height - panelHeight)),
-  };
-}
-
-/** Keeps a user-resized HUD inside the viewport's practical bounds. */
-function clampPanelSize(
-  size: PerformanceHudSize,
-  width: number,
-  height: number,
-  aspectRatio: number,
-): PerformanceHudSize {
-  const ratio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1.5;
-  const maxWidth = Math.max(MIN_PANEL_WIDTH, width - 32);
-  const maxHeight = Math.max(MIN_PANEL_HEIGHT, height - 16);
-  const minWidth = Math.min(MIN_PANEL_WIDTH, maxWidth, maxHeight * ratio);
-  const minHeight = Math.min(MIN_PANEL_HEIGHT, maxHeight, maxWidth / ratio);
-  let nextWidth = Math.min(Math.max(minWidth, size.width), maxWidth);
-  let nextHeight = nextWidth / ratio;
-  if (nextHeight > maxHeight) {
-    nextHeight = maxHeight;
-    nextWidth = nextHeight * ratio;
-  }
-  if (nextHeight < minHeight) {
-    nextHeight = minHeight;
-    nextWidth = nextHeight * ratio;
-  }
-  return {
-    width: nextWidth,
-    height: nextHeight,
-  };
-}
-
-/** Scale the retained HUD layout so resizing also scales every child surface. */
-function panelContentScale(size: PerformanceHudSize | null, detached: boolean): number {
-  if (detached || !size || size.width <= 0) {
-    return 1;
-  }
-  return size.width / BASE_PANEL_WIDTH;
-}
-
-/** Returns whether a resize edge changes the corresponding axis from its origin. */
-function hasResizeEdge(edge: ResizeEdge, side: "left" | "right" | "top" | "bottom"): boolean {
-  return edge === side || edge.startsWith(`${side}-`) || edge.endsWith(`-${side}`);
 }
 
 /** Converts one rolling traffic series into SVG polyline coordinates. */
@@ -525,7 +462,14 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
   useEffect(() => {
     /** Re-clamps the panel after a window resize. */
     const onResize = () => {
-      const next = clampPosition(position, window.innerWidth, window.innerHeight, panel.current);
+      const currentSize = panel.current
+        ? { width: panel.current.offsetWidth, height: panel.current.offsetHeight }
+        : { width: 260, height: 220 };
+      const next = clampPerformanceHudPosition(
+        position,
+        { width: window.innerWidth, height: window.innerHeight },
+        currentSize,
+      );
       if (next.x !== position.x || next.y !== position.y) {
         setPosition(next);
         setPerformanceHudPosition(next);
@@ -550,7 +494,6 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
   }
 
   const blocks = getPerformanceHudBlocks();
-  const contentScale = panelContentScale(panelSize, detachedPresentation);
   /** Starts a panel drag, or the native window drag while torn off. */
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -570,7 +513,8 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
     const resizeHandle = target.closest<HTMLElement>("[data-performance-hud-resize]");
     if (resizeHandle) {
       const node = panel.current;
-      const edge = resizeHandle.dataset.performanceHudResize as ResizeEdge | undefined;
+      const edge = resizeHandle.dataset.performanceHudResize as
+        PerformanceHudResizeEdge | undefined;
       if (!node || !edge) {
         return;
       }
@@ -584,7 +528,7 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
         startX: event.clientX,
         startY: event.clientY,
         startSize,
-        startPosition: position,
+        startPosition: { x: rect.left, y: rect.top },
         size: startSize,
         position,
       };
@@ -603,46 +547,16 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (resize.current?.pointerId === event.pointerId) {
       const activeResize = resize.current;
-      const deltaX = event.clientX - activeResize.startX;
-      const deltaY = event.clientY - activeResize.startY;
-      const growsLeft = hasResizeEdge(activeResize.edge, "left");
-      const growsTop = hasResizeEdge(activeResize.edge, "top");
-      const changesHorizontal =
-        hasResizeEdge(activeResize.edge, "left") || hasResizeEdge(activeResize.edge, "right");
-      const changesVertical =
-        hasResizeEdge(activeResize.edge, "top") || hasResizeEdge(activeResize.edge, "bottom");
-      const proposedWidth = activeResize.startSize.width + (growsLeft ? -deltaX : deltaX);
-      const proposedHeight = activeResize.startSize.height + (growsTop ? -deltaY : deltaY);
-      const widthDriven =
-        changesHorizontal &&
-        (!changesVertical ||
-          Math.abs(proposedWidth - activeResize.startSize.width) >=
-            Math.abs(proposedHeight - activeResize.startSize.height));
-      const aspectRatio = activeResize.startSize.width / activeResize.startSize.height;
-      const primary = widthDriven ? proposedWidth : proposedHeight * aspectRatio;
-      const nextSize = clampPanelSize(
-        { width: primary, height: primary / aspectRatio },
-        window.innerWidth,
-        window.innerHeight,
-        aspectRatio,
+      event.preventDefault();
+      const result = resizePerformanceHud(
+        activeResize,
+        { x: event.clientX, y: event.clientY },
+        { width: window.innerWidth, height: window.innerHeight },
       );
-      const nextPosition = {
-        x: growsLeft
-          ? activeResize.startPosition.x + activeResize.startSize.width - nextSize.width
-          : activeResize.startPosition.x,
-        y: growsTop
-          ? activeResize.startPosition.y + activeResize.startSize.height - nextSize.height
-          : activeResize.startPosition.y,
-      };
-      activeResize.size = nextSize;
-      activeResize.position = clampPosition(
-        nextPosition,
-        window.innerWidth,
-        window.innerHeight,
-        panel.current,
-      );
-      setPanelSize(nextSize);
-      setPosition(activeResize.position);
+      activeResize.size = result.size;
+      activeResize.position = result.position;
+      setPanelSize(result.size);
+      setPosition(result.position);
       return;
     }
     if (drag.current?.pointerId !== event.pointerId) {
@@ -652,11 +566,13 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
       x: event.clientX - drag.current.offsetX,
       y: event.clientY - drag.current.offsetY,
     };
-    const clampedPosition = clampPosition(
+    const currentSize = panel.current
+      ? { width: panel.current.offsetWidth, height: panel.current.offsetHeight }
+      : { width: 260, height: 220 };
+    const clampedPosition = clampPerformanceHudPosition(
       nextPosition,
-      window.innerWidth,
-      window.innerHeight,
-      panel.current,
+      { width: window.innerWidth, height: window.innerHeight },
+      currentSize,
     );
     drag.current.position = clampedPosition;
     setPosition(clampedPosition);
@@ -679,12 +595,6 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
     setPerformanceHudPosition(lastPosition);
     event.currentTarget.releasePointerCapture(event.pointerId);
   };
-
-  /** Switches this surface to the detached presentation while the native window opens. */
-  const onTornOff = () => {
-    setTornOff(true);
-  };
-
   return (
     <>
       {snapHighlight}
@@ -729,31 +639,33 @@ export function PerformanceHud({ detached = false }: { detached?: boolean }) {
                 key={edge}
               />
             ))}
-          <div
-            className="redux-performance-hud-content"
-            style={{ "--performance-hud-scale": contentScale } as CSSProperties}
-          >
-            <header className="redux-performance-hud-header">
-              <span>{t("chrome.performanceHud.title")}</span>
-              <span className="redux-performance-hud-header-actions">
-                {detachedPresentation && (
-                  <IconButton
-                    icon="panelRight"
-                    size="small"
-                    variant="plain"
-                    className="redux-performance-hud-dock"
-                    label={t("chrome.performanceHud.dock")}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => {
-                      onTornOff();
-                      void announcePerformanceHudDock()
-                        .then(closeTornOffPerformanceHud)
-                        .catch(() => {});
-                    }}
-                  />
-                )}
-              </span>
-            </header>
+          <header className="redux-performance-hud-header">
+            <span>{t("chrome.performanceHud.title")}</span>
+            <span className="redux-performance-hud-header-actions">
+              {detachedPresentation && (
+                <IconButton
+                  icon="panelRight"
+                  size="small"
+                  variant="plain"
+                  className="redux-performance-hud-dock"
+                  label={t("chrome.performanceHud.dock")}
+                  onClick={() => {
+                    setTornOff(true);
+                    void announcePerformanceHudDock()
+                      .then(closeTornOffPerformanceHud)
+                      .catch(() => {});
+                  }}
+                />
+              )}
+              <IconButton
+                icon="close"
+                size="small"
+                label={t("common.action.close")}
+                onClick={() => performanceHudEnabled.set(false)}
+              />
+            </span>
+          </header>
+          <div className="redux-performance-hud-content">
             <div className="redux-performance-hud-blocks">
               {blocks.map((block) => (
                 <div
