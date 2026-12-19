@@ -72,6 +72,24 @@ fn classify_startup_error(message: String) -> BackendStartupFailure {
     }
 }
 
+/// Whether a failed launch may succeed when the sidecar is spawned again.
+/// Deterministic configuration, identity, database, and port failures should be
+/// reported immediately instead of repeating the same failing operation.
+fn is_transient_startup_failure(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    lower.contains("exited before reporting readiness")
+        || lower.contains("backend exited early")
+        || lower.contains("did not report readiness")
+        || lower.contains("readiness reader stopped")
+        || lower.contains("health check timed out")
+        || lower.contains("failed to start")
+}
+
+/// Return the exponential backoff before the next launch attempt.
+fn startup_retry_delay(retry_index: usize) -> Duration {
+    STARTUP_RETRY_DELAY.saturating_mul(2u32.saturating_pow(retry_index as u32))
+}
+
 /// Missing or legacy configuration files use the standalone room port.
 fn default_collab_port() -> u16 {
     DEFAULT_COLLAB_PORT
@@ -253,6 +271,12 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long the host waits for a freshly spawned sidecar to print readiness.
 const READINESS_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Maximum number of sidecar launch attempts for transient startup failures.
+const STARTUP_ATTEMPTS: usize = 3;
+
+/// Initial delay between transient sidecar launch attempts.
+const STARTUP_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 /// Poll interval while waiting for the sidecar to exit.
 const SHUTDOWN_POLL: Duration = Duration::from_millis(50);
@@ -1060,40 +1084,67 @@ fn post_json(addr: SocketAddr, path: &str, body: &serde_json::Value) -> Option<s
 #[tauri::command]
 pub async fn start_backend(app: AppHandle) -> Result<(), BackendStartupFailure> {
     let result = tauri::async_runtime::spawn_blocking(move || {
-        start(&app)?;
-        let port = app
-            .state::<ServerProcess>()
-            .active_backend_port()
-            .unwrap_or_else(|| {
-                read_runtime_ports_file(&app)
-                    .map(|ports| ports.backend_port)
-                    .unwrap_or(DEFAULT_BACKEND_PORT)
-            });
-        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            if healthy(addr) {
-                return Ok(());
-            }
-            let state = app.state::<ServerProcess>();
-            let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-            if let Some(child) = guard.as_mut() {
-                if let Some(code) = child.try_wait().map_err(|e| e.to_string())? {
-                    return Err(format!(
-                        "Backend exited early ({code}). See backend.log for details."
-                    ));
+        let mut last_error = None;
+        for attempt in 0..STARTUP_ATTEMPTS {
+            let launch = (|| {
+                start(&app)?;
+                let port = app
+                    .state::<ServerProcess>()
+                    .active_backend_port()
+                    .unwrap_or_else(|| {
+                        read_runtime_ports_file(&app)
+                            .map(|ports| ports.backend_port)
+                            .unwrap_or(DEFAULT_BACKEND_PORT)
+                    });
+                let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+                let deadline = Instant::now() + Duration::from_secs(15);
+                loop {
+                    if healthy(addr) {
+                        return Ok(());
+                    }
+                    let state = app.state::<ServerProcess>();
+                    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+                    if let Some(child) = guard.as_mut() {
+                        if let Some(code) = child.try_wait().map_err(|e| e.to_string())? {
+                            return Err(format!(
+                                "Backend exited early ({code}). See backend.log for details."
+                            ));
+                        }
+                    }
+                    drop(guard);
+                    if Instant::now() >= deadline {
+                        stop(&app);
+                        return Err(
+                            "Backend health check timed out after 15 seconds. See backend.log and retry."
+                                .into(),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            })();
+            match launch {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let retryable = is_transient_startup_failure(&error);
+                    last_error = Some(error);
+                    if !retryable || attempt + 1 >= STARTUP_ATTEMPTS {
+                        break;
+                    }
+                    if let Ok(data_dir) = crate::storage::data_dir(&app) {
+                        append_log(
+                            &data_dir,
+                            &format!(
+                                "backend startup attempt {} failed; retrying after {}ms",
+                                attempt + 1,
+                                startup_retry_delay(attempt).as_millis()
+                            ),
+                        );
+                    }
+                    std::thread::sleep(startup_retry_delay(attempt));
                 }
             }
-            drop(guard);
-            if Instant::now() >= deadline {
-                stop(&app);
-                return Err(
-                    "Backend health check timed out after 15 seconds. See backend.log and retry."
-                        .into(),
-                );
-            }
-            std::thread::sleep(Duration::from_millis(100));
         }
+        Err(last_error.unwrap_or_else(|| "Backend startup failed.".to_owned()))
     })
     .await
     .map_err(|error| classify_startup_error(error.to_string()))?;
@@ -1180,6 +1231,41 @@ impl Drop for ServerProcess {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_backend_startup_failures_are_retryable() {
+        assert!(is_transient_startup_failure(
+            "Backend health check timed out after 15 seconds."
+        ));
+        assert!(is_transient_startup_failure(
+            "Backend exited early (exit status: 1)."
+        ));
+        assert!(is_transient_startup_failure(
+            "Backend exited before reporting readiness."
+        ));
+        assert!(!is_transient_startup_failure(
+            "Backend port 47821 is already in use by another program."
+        ));
+        assert!(!is_transient_startup_failure(
+            "Backend reported version 1.0.0-old but this app is 1.0.0-new."
+        ));
+        assert!(!is_transient_startup_failure(
+            "Could not open SQLite database."
+        ));
+    }
+
+    #[test]
+    fn startup_retry_backoff_doubles_for_each_retry() {
+        assert_eq!(startup_retry_delay(0), Duration::from_millis(250));
+        assert_eq!(startup_retry_delay(1), Duration::from_millis(500));
+        assert_eq!(startup_retry_delay(2), Duration::from_millis(1_000));
+    }
+
+    #[test]
+    fn startup_retry_policy_makes_three_total_attempts() {
+        assert_eq!(STARTUP_ATTEMPTS, 3);
+        assert_eq!(STARTUP_ATTEMPTS - 1, 2);
+    }
 
     /// Build a minimal health payload for version matching tests.
     fn health(version: Option<&str>) -> serde_json::Value {
