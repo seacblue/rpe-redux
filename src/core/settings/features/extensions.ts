@@ -19,7 +19,7 @@ const ExtensionsSettingsSchema: SettingDefinition[] = [
   {
     key: "extensions-disclaimer-accepted",
     navigation: "extensions",
-    group: "settings.extensions.disclaimer",
+    group: "",
     label: "settings.extensions.disclaimer.label",
     description: "settings.extensions.disclaimer.description",
     control: "toggle",
