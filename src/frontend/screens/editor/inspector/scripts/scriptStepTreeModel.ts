@@ -1,5 +1,5 @@
 /** Pure script-tree path and insertion operations shared by the workbench. */
-import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
+import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import type { InsertionTarget, ScriptStepPath, ScriptStepPathPart } from "./scriptEditorModel.ts";
 
 function childrenOf(

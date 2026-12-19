@@ -1,6 +1,6 @@
 # 谱面操作
 
-谱面写入统一叫**事务（transaction）**。先读当前谱面，再组装一个请求，最后通过 `context.api.transaction` 提交。宿主会校验请求、只应用一次，并写入撤销历史。
+谱面写入统一叫**事务（transaction）**。先读当前谱面，再组装一个请求，最后通过 `redux.transaction` 提交。宿主会校验请求、只应用一次，并写入撤销历史。
 
 本页是任务指南。每个自动生成的方法页都会说明自己的返回值和错误模型；精确签名以左侧 API 树为准。
 
@@ -27,7 +27,7 @@
 `chart` 返回的是 detached 快照，不能直接改。读取 id、索引和位置，用它们组装事务。
 
 ```js
-const lines = await api.chart.readAll("lines");
+const lines = await api.chart.read("lines");
 if (!lines.ok) {
   ui.notice(lines.error.message, { level: "error" });
   return;
@@ -42,14 +42,14 @@ if (!firstLine) {
 
 常用读取：
 
-| 调用                      | 返回                                     |
-| ------------------------- | ---------------------------------------- |
-| `chart.state()`           | 当前谱面指纹和修订代数。                 |
-| `chart.readAll("lines")`  | 所有判定线，以及每条线的音符和事件层。   |
-| `chart.readAll("notes")`  | 所有音符引用，带所属判定线 id 和索引。   |
-| `chart.readAll("events")` | 所有事件引用，带判定线、轨道、层和索引。 |
-| `chart.note(id)`          | 按 id 读取一个音符引用。                 |
-| `selection.state()`       | 当前选中的音符和事件引用。               |
+| 调用                   | 返回                                     |
+| ---------------------- | ---------------------------------------- |
+| `chart.state()`        | 当前谱面指纹和修订代数。                 |
+| `chart.read("lines")`  | 所有判定线，以及每条线的音符和事件层。   |
+| `chart.read("notes")`  | 所有音符引用，带所属判定线 id 和索引。   |
+| `chart.read("events")` | 所有事件引用，带判定线、轨道、层和索引。 |
+| `chart.note(id)`       | 按 id 读取一个音符引用。                 |
+| `selection.state()`    | 当前选中的音符和事件引用。               |
 
 ## 放一个音符
 
@@ -57,15 +57,15 @@ if (!firstLine) {
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "add-tap",
       label: "在第 0 拍放一个 Tap",
       description: "在第一条判定线插入一个单点音符。",
       icon: "plus",
 
       async run({ api, ui }) {
-        const lines = await api.chart.readAll("lines");
+        const lines = await api.chart.read("lines");
         if (!lines.ok) {
           ui.notice(`读取失败：${lines.error.code}`, { level: "error" });
           return;
@@ -75,21 +75,23 @@ export default {
           return;
         }
 
-        const result = await api.transaction.apply({
-          label: "在第 0 拍放一个 Tap",
-          notes: {
-            insert: [
-              {
-                lineIndex: 0,
-                note: {
-                  type: 1,
-                  startTime: [0, 0, 1],
-                  endTime: [0, 0, 1],
-                  positionX: 0,
-                  above: 1,
+        const result = await api.transaction.write.apply({
+          request: {
+            label: "在第 0 拍放一个 Tap",
+            notes: {
+              insert: [
+                {
+                  lineIndex: 0,
+                  note: {
+                    type: 1,
+                    startTime: [0, 0, 1],
+                    endTime: [0, 0, 1],
+                    positionX: 0,
+                    above: 1,
+                  },
                 },
-              },
-            ],
+              ],
+            },
           },
         });
 
@@ -188,9 +190,10 @@ async run({ api, ui }) {
     });
   }
 
-  const result = await api.transaction.apply({
+  const result = await api.transaction.write.apply({ request: {
     label: "镜像选中音符",
     notes: { update: updates },
+  },
   });
 
   if (result.ok && result.value.status === "committed") {
@@ -199,7 +202,7 @@ async run({ api, ui }) {
 }
 ```
 
-选中数量很大时，用 `chart.readAll("notes")` 建一次索引表，避免每个音符一次桥接调用。
+选中数量很大时，用 `chart.read("notes")` 建一次索引表，避免每个音符一次桥接调用。
 
 这个例子除了 `chart.read` 和 `chart.write`，还需要 `selection.read`。
 
@@ -208,7 +211,7 @@ async run({ api, ui }) {
 普通工具只需要调用一次 `apply(request)`。它会完成计划、校验和原子提交，并返回最终状态与问题列表：
 
 ```js
-const result = await api.transaction.apply(request);
+const result = await api.transaction.write.apply({ request });
 if (!result.ok) {
   ui.notice(result.error.message ?? "提交失败。", { level: "error" });
   return;
@@ -223,7 +226,7 @@ if (result.value.status !== "committed") {
 只有需要让用户先确认影响数量或查看差异时，才用 `preview`，然后再应用返回的 preview id：
 
 ```js
-const preview = await api.transaction.preview(request);
+const preview = await api.transaction.write.preview(request);
 if (!preview.ok) {
   ui.notice(preview.error.message, { level: "error" });
   return;
@@ -233,7 +236,7 @@ if (preview.value.status !== "previewed" || !preview.value.previewId) {
   return;
 }
 
-const applied = await api.transaction.apply(preview.value.previewId);
+const applied = await api.transaction.write.apply({ previewId: preview.value.previewId });
 ```
 
 `preview` 的状态：`previewed`、`unchanged`、`rejected`、`unavailable`。
@@ -252,8 +255,8 @@ const applied = await api.transaction.apply(preview.value.previewId);
 
 ## 常见错误
 
-- **直接修改读取结果。** `chart.readAll("lines")` 和 `chart.readAll("notes")` 返回冻结的 detached 副本；要用它们的 id 和值组装事务。
-- **自己造 id。** id 从 `chart.readAll("lines")`、`chart.readAll("notes")` 或 `chart.readAll("events")` 读取；插入时省略 `id`。
+- **直接修改读取结果。** `chart.read("lines")` 和 `chart.read("notes")` 返回冻结的 detached 副本；要用它们的 id 和值组装事务。
+- **自己造 id。** id 从 `chart.read("lines")`、`chart.read("notes")` 或 `chart.read("events")` 读取；插入时省略 `id`。
 - **把秒当成拍。** 音符和事件时间都是约分后的拍三元组，例如 `[4, 1, 2]`。
 - **把 `apply` 当成同步调用。** 它是异步的，返回 `ApiResult`，里面再包一层领域状态。
 - **只申请 `chart.read`。** 事务需要 `chart.write`；读选区还需要 `selection.read`。
@@ -261,6 +264,6 @@ const applied = await api.transaction.apply(preview.value.previewId);
 ## 接下来
 
 - [快速开始](getting-started.md)：从最小可安装扩展开始。
-- [扩展上下文](context.md)：理解 `context`、`context.api` 和脚本生命周期。
+- [扩展上下文](context.md)：理解 `context`、`redux` 和脚本生命周期。
 - [能力与授权](capabilities.md)：查看完整能力词汇表。
 - 左侧 API 树：`chart`、`selection`、`transaction` 的方法页。

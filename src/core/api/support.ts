@@ -1,32 +1,58 @@
-/**
- * Owns the shared result envelopes, availability reporting, and frozen geometry
- * values used by every public API handle.
- */
-import type { ApiAvailability, ApiError, ApiResult } from "./contract.ts";
+/** Owns shared result envelopes and frozen geometry values for public API handles. */
+import type { ApiError, ApiErrorCode, ApiErrorDetails, ApiResult } from "./contract.ts";
+import { createApiError } from "../contracts/result.ts";
 import { errorMessage } from "../utils/errors.ts";
 
-/** Available when the runtime is connected; otherwise the handle's stable reason. */
-export function availabilityFor(runtime: unknown, message: string): ApiAvailability {
-  return runtime
-    ? { status: "available" }
-    : { status: "unavailable", error: { code: "unavailable", message } };
+/** A structured unavailable result for a call made before the editor mounts. */
+export function unavailableResult<T>(message: string, details?: ApiErrorDetails): ApiResult<T> {
+  return { ok: false, error: createApiError("unavailable", message, { details, retryable: true }) };
 }
 
-/** A structured unavailable result for a call made before the editor mounts. */
-export function unavailableResult<T>(message: string): ApiResult<T> {
-  return { ok: false, error: { code: "unavailable", message } };
+/** Return true when a value is a non-empty public structured error code. */
+function isApiErrorCode(value: unknown): value is ApiErrorCode {
+  return typeof value === "string" && value.length > 0;
 }
 
 /** Map a thrown operation error onto the public error contract. */
+export function normalizeApiError(error: unknown): ApiError {
+  const record = error as
+    | {
+        code?: unknown;
+        message?: unknown;
+        details?: unknown;
+        issues?: unknown;
+        retryable?: unknown;
+      }
+    | undefined;
+  const code = record?.code === "bridge.limit" ? "limit_exceeded" : record?.code;
+  const details =
+    record?.details && typeof record.details === "object"
+      ? (record.details as ApiErrorDetails)
+      : undefined;
+  const issues =
+    Array.isArray(record?.issues) && record.issues.every((item) => typeof item === "string")
+      ? (record.issues as readonly string[])
+      : undefined;
+  if (isApiErrorCode(code)) {
+    return createApiError(
+      code,
+      typeof record?.message === "string" ? record.message : errorMessage(error),
+      {
+        details,
+        issues,
+        retryable: typeof record?.retryable === "boolean" ? record.retryable : undefined,
+      },
+    );
+  }
+  if (error instanceof RangeError) {
+    return createApiError("invalid_request", error.message, { retryable: false });
+  }
+  return createApiError("failed", errorMessage(error), { retryable: false });
+}
+
+/** Convert one thrown operation error into a structured failure envelope. */
 export function errorResult<T>(error: unknown): ApiResult<T> {
-  const mapped: ApiError =
-    error instanceof RangeError
-      ? { code: "invalid_request", message: error.message }
-      : {
-          code: "failed",
-          message: errorMessage(error),
-        };
-  return { ok: false, error: mapped };
+  return { ok: false, error: normalizeApiError(error) };
 }
 
 /** Run one synchronous facade call behind the shared result envelope. */

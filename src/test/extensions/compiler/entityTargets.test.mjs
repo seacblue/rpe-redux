@@ -1,8 +1,8 @@
 /** Verifies CRUD target candidates come only from compiler-inferred UUID bindings. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { entityTargetCandidates } from "../../../core/extensions/compiler/entityTargets.ts";
-import { entityId, NUMBER } from "../../../core/extensions/compiler/types.ts";
+import { entityTargetCandidates } from "../../../core/scripts/compiler/entityTargets.ts";
+import { entityId, NUMBER } from "../../../core/scripts/compiler/types.ts";
 
 const record = {
   bindings: [

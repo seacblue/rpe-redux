@@ -5,7 +5,14 @@
  * element is created outside this component's tree. Field state and validation
  * messages stay local to the form.
  */
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { MultiSelect } from "../../../../../design/components/select/MultiSelect.tsx";
@@ -31,7 +38,7 @@ import {
   noteBatchFieldsFor,
   normalizeBatchField,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
-import { noteFields } from "../../../../../core/global/chart/noteFields.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
 import {
   defaultBatchParameters,
@@ -49,6 +56,7 @@ import {
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import { BeatField } from "../beat/BeatField.tsx";
 import { eventTypeLabel } from "../events/eventTypeLabel.ts";
+import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
 import { loadHistoryIndex } from "./historyNavigation.ts";
 
 type Option = readonly [string | number, string];
@@ -125,6 +133,7 @@ function eventFieldUnavailable(values: Pick<MultiEditFormValues, "eventTypes" | 
 /** Renders one labeled input or select for a batch parameter. */
 function Field({
   title,
+  label,
   value,
   options,
   type = "text",
@@ -133,6 +142,7 @@ function Field({
   onChange,
 }: {
   title: string;
+  label?: ReactNode;
   value: string | number;
   options?: readonly Option[];
   type?: string;
@@ -144,7 +154,7 @@ function Field({
     <FieldRow
       layout="inline"
       density="compact"
-      label={title}
+      label={label ?? title}
       data-control={dataControl}
       control={(id) =>
         options ? (
@@ -195,9 +205,9 @@ export function MultiEditForm({
   onApply,
 }: MultiEditFormProps) {
   const noteFieldRevision = useSyncExternalStore(
-    noteFields.subscribe.bind(noteFields),
-    noteFields.getRevision.bind(noteFields),
-    noteFields.getRevision.bind(noteFields),
+    extendFields.subscribe.bind(extendFields),
+    extendFields.getRevision.bind(extendFields),
+    extendFields.getRevision.bind(extendFields),
   );
   const linkgroupEnabled = useEditingFeature("linkgroup");
   const bezierEnabled = useEditingFeature("bezier");
@@ -256,11 +266,11 @@ export function MultiEditForm({
           const loadedFamily = eventFamilyForTypes(value.eventTypes);
           value.field = defaultEventFieldForFamily(loadedFamily) ?? "t1";
         }
-        const loadedNoteField = kind === "notes" ? noteFields.findByField(value.field) : null;
-        if (loadedNoteField) {
+        const loadedExtendField = kind === "notes" ? extendFields.findByField(value.field) : null;
+        if (loadedExtendField) {
           if (
-            loadedNoteField.kind === "select" &&
-            !loadedNoteField.options?.some(([option]) => option === value.lower)
+            loadedExtendField.kind === "select" &&
+            !loadedExtendField.options?.some(([option]) => option === value.lower)
           ) {
             value.lower = "";
           }
@@ -313,7 +323,7 @@ export function MultiEditForm({
   );
   useLayoutEffect(() => onReady(handle), [handle, onReady]);
 
-  const noteFieldsEnabled: Record<string, boolean> = {
+  const extendFieldsEnabled: Record<string, boolean> = {
     speed: noteSpeedEnabled,
     size: noteSizeEnabled,
     alpha: noteAlphaEnabled,
@@ -327,7 +337,7 @@ export function MultiEditForm({
   const contributedFields = useMemo(
     () =>
       noteFieldRevision >= 0
-        ? new Set(noteFields.list().map((field) => field.field))
+        ? new Set(extendFields.list().map((field) => field.field))
         : new Set<string>(),
     [noteFieldRevision],
   );
@@ -339,7 +349,7 @@ export function MultiEditForm({
   };
   const offeredFields =
     kind === "notes"
-      ? noteBatchFieldsFor(noteFieldsEnabled)
+      ? noteBatchFieldsFor(extendFieldsEnabled)
       : eventBatchFieldsFor(eventSwitches).filter(({ key }) => {
           const familyAllowsField =
             values.eventTypes.length === 0 || isEventFieldAllowed(key, selectedEventFamily);
@@ -357,7 +367,7 @@ export function MultiEditForm({
   const eventFieldInvalid =
     kind === "events" &&
     (eventFieldUnavailable(values) || (!noiseActivation && values.eventTypes.length === 0));
-  const selectedNoteField = kind === "notes" ? noteFields.findByField(values.field) : null;
+  const selectedExtendField = kind === "notes" ? extendFields.findByField(values.field) : null;
   const selectedFieldStrategy = batchFieldDefinition(kind, values.field)?.value;
   const curveField = selectedFieldStrategy?.input === "bezier";
   const singleValueField = batchFieldIsSingle(values.field);
@@ -372,7 +382,7 @@ export function MultiEditForm({
       ? BATCH_OPERATIONS.filter(([key]) => selectedFieldStrategy.operations?.includes(key))
       : BATCH_OPERATIONS
   ).map(([key, label]) => [key, shortLabel(t(label))] as const);
-  const contributedField = selectedNoteField !== null;
+  const contributedField = selectedExtendField !== null;
   const beatBounds = batchFieldUsesBeat(kind, values.field);
   const suffixInput = (suffix: string) =>
     formRef.current?.querySelector<HTMLElement>(
@@ -535,15 +545,25 @@ export function MultiEditForm({
               layerField
                 ? t("editorPanels.multiEdit.targetLayer")
                 : contributedField
-                  ? (selectedNoteField?.label ?? t("editorPanels.multiEdit.distribution.lower"))
+                  ? (selectedExtendField?.label ?? t("editorPanels.multiEdit.distribution.lower"))
                   : t("editorPanels.multiEdit.distribution.lower")
+            }
+            label={
+              contributedField ? (
+                <ExtensionFieldLabel
+                  label={
+                    selectedExtendField?.label ?? t("editorPanels.multiEdit.distribution.lower")
+                  }
+                  owner={selectedExtendField?.owner}
+                />
+              ) : undefined
             }
             value={values.lower}
             options={
               layerField
                 ? layerOptions
-                : selectedNoteField?.kind === "select"
-                  ? selectedNoteField.options
+                : selectedExtendField?.kind === "select"
+                  ? selectedExtendField.options
                   : undefined
             }
             beat={beatBounds ? batchBeat(values.lower) : undefined}

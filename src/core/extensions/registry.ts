@@ -1,4 +1,5 @@
 /** Ordered, disposable dispatch for extension events and synchronous hooks. */
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** A synchronous extension callback; hooks return the same payload. */
 export type ExtensionCallback<Payload> = (payload: Payload) => void;
@@ -101,7 +102,7 @@ export class ExtensionRegistry<Events extends object, Hooks extends object> {
   /** Remove every registration owned by one extension and return its count. */
   removeOwner(owner: string): number {
     if (!owner.trim()) {
-      throw new Error("Extension owner must not be empty");
+      throw new ApiProtocolError("invalid_request", "Extension owner must not be empty");
     }
     return this.removeOwnerFrom(this.events, owner) + this.removeOwnerFrom(this.hooks, owner);
   }
@@ -115,10 +116,10 @@ export class ExtensionRegistry<Events extends object, Hooks extends object> {
   ): ExtensionDisposer {
     const priority = options.priority ?? 0;
     if (!Number.isFinite(priority)) {
-      throw new Error("Extension priority must be finite");
+      throw new ApiProtocolError("invalid_request", "Extension priority must be finite");
     }
     if (options.owner !== undefined && !options.owner.trim()) {
-      throw new Error("Extension owner must not be empty");
+      throw new ApiProtocolError("invalid_request", "Extension owner must not be empty");
     }
 
     const entry: ExtensionEntry = {

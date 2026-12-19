@@ -94,18 +94,8 @@ export interface PlaybackFrame {
   notes: PlaybackFrameNote[];
 }
 
-/** Which clock `seek` reads its argument in. */
-export type PlaybackClock = "chart" | "audio";
-
-export interface PlaybackSeekOptions {
-  /**
-   * The clock `seconds` is in. Defaults to `"chart"`: a caller that knows a chart
-   * time should not have to add the audio offset itself.
-   */
-  clock?: PlaybackClock;
-  /** Pause on arrival. Defaults to `true`; pass `false` to seek while playing. */
-  pause?: boolean;
-}
+/** A chart position from which playback may start. */
+export type PlaybackStart = number | { readonly beat: number };
 
 /** What `connectPlaybackApi` requires of the editor. */
 export interface PlaybackApiHost {
@@ -148,8 +138,20 @@ export function createPlaybackApi(host: PlaybackApiHost) {
       check();
       return frameState();
     },
-    async play(): Promise<PlaybackState> {
+    async play(start?: PlaybackStart): Promise<PlaybackState> {
       requireChart();
+      if (start !== undefined) {
+        const chartSeconds =
+          typeof start === "number"
+            ? start
+            : start && typeof start === "object" && typeof start.beat === "number"
+              ? host.tempo().seconds(start.beat)
+              : Number.NaN;
+        if (!Number.isFinite(chartSeconds)) {
+          throw new RangeError("play start must be finite seconds or a finite beat");
+        }
+        host.seek(chartSeconds + frameState().offsetSeconds, true);
+      }
       await host.play();
       return frameState();
     },
@@ -157,36 +159,6 @@ export function createPlaybackApi(host: PlaybackApiHost) {
       check();
       host.pause();
       return frameState();
-    },
-    /** `pause` is the transport's stop: the position is kept, the clock halts. */
-    stop(): PlaybackState {
-      check();
-      host.pause();
-      return frameState();
-    },
-    async replay(): Promise<PlaybackState> {
-      requireChart();
-      host.seek(frameState().offsetSeconds, true);
-      await host.play();
-      return frameState();
-    },
-    seek(seconds: number, options: PlaybackSeekOptions = {}): PlaybackState {
-      requireChart();
-      if (!Number.isFinite(seconds)) {
-        throw new RangeError("seconds must be finite");
-      }
-      host.seek(
-        seconds + (options.clock === "audio" ? 0 : frameState().offsetSeconds),
-        options.pause ?? true,
-      );
-      return frameState();
-    },
-    seekBeat(beat: number, options: PlaybackSeekOptions = {}): PlaybackState {
-      requireChart();
-      if (!Number.isFinite(beat)) {
-        throw new RangeError("beat must be finite");
-      }
-      return api.seek(host.tempo().seconds(beat), options);
     },
     setRate(rate: number): PlaybackState {
       requireChart();

@@ -10,29 +10,29 @@ Use panels for stateful tools, sidebar entries for persistent entry points, tool
 
 ```ts
 // Panel
-context.ui.registerPanel(definition: {
+redux.ui.registerPanel(definition: {
   id: string;
   tree: SandboxUiNode;
   onEvent?(event: SandboxUiEvent): void;
 }): { update(tree, options?): void; dispose(): void };
 
 // Sidebar
-context.ui.registerSidebar(definition:
+redux.ui.registerSidebar(definition:
   | { id: string; panelId: string; icon: { name: string; label: string; domId?: string }; order?: number }
   | { kind: "divider"; id: string; order?: number }
 ): () => void;
 
 // Toolbar
-context.api.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
-context.api.toolbar.unregister(id: string): Promise<boolean>;
+redux.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
+redux.toolbar.unregister(id: string): Promise<boolean>;
 
 // Context menu
-context.api.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
-context.api.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
-context.api.contextMenu.unregister(id: string): Promise<boolean>;
+redux.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
+redux.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
+redux.contextMenu.unregister(id: string): Promise<boolean>;
 
 // Overlay
-context.ui.registerOverlay(definition: {
+redux.ui.registerOverlay(definition: {
   id: string;
   tree: SandboxUiNode;
   scope?: "stage" | "window";
@@ -73,7 +73,7 @@ Context-menu row fields:
 Register a panel, a sidebar entry that opens it, and a toolbar action that opens the same entry:
 
 ```js
-const disposePanel = context.ui.registerPanel({
+const disposePanel = redux.ui.registerPanel({
   id: "example.panel",
   tree: {
     kind: "element",
@@ -85,14 +85,14 @@ const disposePanel = context.ui.registerPanel({
   },
 });
 
-const disposeSidebar = context.ui.registerSidebar({
+const disposeSidebar = redux.ui.registerSidebar({
   id: "open-example",
   panelId: "example.panel",
   icon: { name: "sliders", label: "Example" },
   order: 900,
 });
 
-const disposeToolbar = await context.api.toolbar.register({
+const disposeToolbar = await redux.toolbar.register({
   kind: "action",
   id: "example.open",
   row: 2,
@@ -101,7 +101,7 @@ const disposeToolbar = await context.api.toolbar.register({
   label: "Example",
   tooltip: "Open the example panel",
   icon: "sliders",
-  run: () => context.api.sidebar.open("open-example"),
+  run: () => redux.sidebar.open("open-example"),
 });
 ```
 

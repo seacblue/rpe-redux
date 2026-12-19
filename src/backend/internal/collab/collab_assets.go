@@ -15,7 +15,7 @@ import (
 // collabAssetChunkBytes is the chunk size used for asset transfers.
 const collabAssetChunkBytes = 256 << 10
 
-// sha256Hex is the stable content id shared with the library asset store.
+// sha256Hex is the stable content id shared with the project asset store.
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

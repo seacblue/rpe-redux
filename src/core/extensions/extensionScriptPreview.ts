@@ -20,7 +20,7 @@ import {
   type PlanPreviewSummary,
   type Statement,
   type Type,
-} from "./compiler/index.ts";
+} from "../scripts/compiler/index.ts";
 import {
   defaultValues,
   resolveParameterValues,
@@ -28,10 +28,10 @@ import {
   type ExtensionParameter,
   type ExtensionParameterIssue,
   type ExtensionParameterSchema,
-} from "./parameters.ts";
+} from "../scripts/parameters.ts";
 import { parameterType, type ExtensionScriptSnapshot } from "./scripts.ts";
 import type { ParamValue } from "./scriptUi.ts";
-import { programFromSteps, StepProgramRefused } from "./stepProgram.ts";
+import { programFromSteps, StepProgramRefused } from "../scripts/stepProgram.ts";
 import { errorMessage } from "../utils/errors.ts";
 
 /** One normalized compile or parameter diagnostic returned to Agent / MCP callers. */

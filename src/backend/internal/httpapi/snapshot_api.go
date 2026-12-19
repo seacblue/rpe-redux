@@ -148,7 +148,7 @@ func (a *API) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"snapshot": snapshot,
-		"project":  project,
+		"document": project,
 	})
 }
 

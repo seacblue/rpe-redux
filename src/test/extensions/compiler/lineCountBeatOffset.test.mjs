@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart, createLine, createNote } from "../../../core/global/chart/chart.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
-import { runProgram } from "../../../core/extensions/compiler/runtime.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
+import { runProgram } from "../../../core/scripts/compiler/runtime.ts";
 
 /** The built-in compiler environment has no Extension declarations. */
 const environment = { declarations: { properties: [], methods: [] }, parameters: new Map() };

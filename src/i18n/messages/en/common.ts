@@ -6,6 +6,7 @@
  */
 export default {
   "common.appName": "RPE Redux",
+  "common.extensionField.source": "Provided by plugin {owner}",
 
   "common.action.cancel": "Cancel",
   "common.action.previous": "Previous",

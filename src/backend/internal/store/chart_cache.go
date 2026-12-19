@@ -1,4 +1,4 @@
-// Chart-index cache access for the library store. The index is a rebuildable
+// Chart-index cache access for the project store. The index is a rebuildable
 // cache keyed by project revision and chart hash; reads never change the chart
 // payload, and a stale cache is simply replaced on the next stream request.
 

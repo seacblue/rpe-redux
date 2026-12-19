@@ -150,7 +150,7 @@ export function builtinShaderReference(value: unknown): boolean {
     return true;
   }
   const reference = value.replaceAll("\\", "/");
-  // A bare name is a built-in selector. A filename is a library reference,
+  // A bare name is a built-in selector. A filename is a documentStore reference,
   // except for the legacy Phira `/name_pr.glsl` spelling.
   return (
     (!reference.includes("/") && !/\.(?:glsl|frag|vert|vsh|fsh|shader)$/i.test(reference)) ||

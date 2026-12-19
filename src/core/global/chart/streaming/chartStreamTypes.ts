@@ -127,7 +127,7 @@ export interface ChartLineChunk {
 
 /** A source that can produce a chart stream and, when indexed, random lines. */
 export interface ChartSource {
-  readonly kind: "native" | "library" | "memory";
+  readonly kind: "native" | "project" | "memory";
   readonly name: string;
   readonly byteLength?: number;
   open(signal?: AbortSignal): Promise<ChartStream>;

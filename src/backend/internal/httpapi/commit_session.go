@@ -1,4 +1,4 @@
-// Streaming commit sessions for the library. A large chart is uploaded in
+// Streaming commit sessions for the project. A large chart is uploaded in
 // bounded chunks to a temporary file, then committed through the existing store
 // boundary so the 64 MiB JSON request cap never applies to the chart payload.
 
@@ -84,11 +84,11 @@ func newCommitSessionID() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-// stagingDirName is the folder beside the library that holds in-flight uploads.
+// stagingDirName is the folder beside the project that holds in-flight uploads.
 const stagingDirName = "commit-staging"
 
 // commitStagingRoot returns the directory that keeps in-flight uploads beside
-// the library database, or an empty string when the database path is unknown.
+// the project database, or an empty string when the database path is unknown.
 func commitStagingRoot(dbPath string) string {
 	if dbPath == "" {
 		return ""
@@ -98,7 +98,7 @@ func commitStagingRoot(dbPath string) string {
 
 // setStagingRoot sets the directory that holds in-flight upload folders.
 //
-// The library directory is preferred over the system temp directory because a
+// The project directory is preferred over the system temp directory because a
 // packaged application can run under an account that cannot create entries in
 // `%TEMP%`; a commit would then fail before a single byte of the chart arrived.
 func (m *commitSessionManager) setStagingRoot(dir string) {
@@ -117,7 +117,7 @@ func (m *commitSessionManager) stagingRoot() string {
 
 // begin creates one temp folder and registers a session for it.
 //
-// The library directory is tried first, then the system temp directory. The
+// The project directory is tried first, then the system temp directory. The
 // error names the directory that was rejected so a permission problem is
 // diagnosable from the log instead of reading as a bare 500.
 func (m *commitSessionManager) begin(projectID string, request beginCommitRequest) (*commitSession, error) {
@@ -413,5 +413,5 @@ func (a *API) handleCommitFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "the chart could not be committed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }

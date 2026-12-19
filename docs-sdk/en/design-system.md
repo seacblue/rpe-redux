@@ -7,8 +7,8 @@ Extensions use host design primitives through declarative nodes and theme tokens
 Read the actual values instead of copying a palette into the package:
 
 ```js
-const tokens = await context.api.theme.tokens();
-const stop = context.api.theme.subscribe((next) => {
+const tokens = await redux.theme.tokens();
+const stop = redux.theme.subscribe((next) => {
   console.log(next.colors, next.spacing);
 });
 ```
@@ -25,4 +25,4 @@ The published icon names are:
 
 {{ICON_NAMES}}
 
-Do not load remote fonts, CSS, HTML, or URLs from a package. Keep custom styling owner-scoped through `context.styles`.
+Do not load remote fonts, CSS, HTML, or URLs from a package. Keep custom styling owner-scoped through `redux.styles`.

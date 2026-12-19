@@ -2,12 +2,13 @@
  * Vocabulary shared by the Extension runtime, its persistence layer, and the
  * public facade. Types only: no behaviour and no host access live here.
  */
-import type { ReduxApi } from "../api/index.ts";
+import type { PluginApi } from "../api/layers.ts";
+import type { SettingsApi } from "../api/settings.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
 import type { ExtensionScriptDefinition, ScriptUiContext } from "./scripts.ts";
-import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "./i18n.ts";
-import type { ExtensionScriptStep } from "./steps.ts";
-import type { ExtensionParameterSchema } from "./parameters.ts";
+import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "../scripts/i18n.ts";
+import type { ExtensionScriptStep } from "../scripts/steps.ts";
+import type { ExtensionParameterSchema } from "../scripts/parameters.ts";
 import type { AssetAtlas, AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
@@ -23,7 +24,7 @@ import type {
   ExtensionServiceDefinition,
   ExtensionServiceInfo,
 } from "./serviceRegistry.ts";
-import type { ExpressionRegistration } from "./expressionRegistry.ts";
+import type { ExpressionRegistration } from "../scripts/expressionRegistry.ts";
 
 /** Where the host found this package. A host fact, never a manifest field. */
 export type ExtensionSource =
@@ -156,15 +157,40 @@ export interface ExtensionAssetResolver {
   info(name: string): Promise<AssetInfo>;
 }
 
-/** The host handles a trusted package receives and owns until disposal. */
-export interface ExtensionHostContext {
+/** Public package asset surface nested under `api.extension.assets`. */
+export interface ExtensionAssetsApi {
+  names(): readonly string[];
+  read(name: string): Promise<Uint8Array>;
+  url(name: string): Promise<string>;
+  info(name: string): Promise<AssetInfo>;
+}
+
+/** The unified host Redux facade a trusted package receives and owns until disposal. */
+export interface ExtensionHostApi extends Omit<PluginApi, "settings"> {
   readonly manifest: MaterializedExtensionManifest;
   readonly signal: AbortSignal;
-  /** The complete public Redux facade, including editor availability seams. */
-  readonly api: ReduxApi;
   readonly i18n: ExtensionI18n;
+  readonly settings: SettingsApi & ExtensionKeyValueStore;
   readonly ui: ScriptUiContext;
-  readonly assets?: ExtensionAssetResolver;
+  readonly extension: {
+    readonly assets?: ExtensionAssetsApi;
+    readonly services: {
+      provide(definition: ExtensionServiceDefinition): ExtensionDisposer;
+      resolve(id: string, version?: string): ExtensionServiceInfo | null;
+      call(id: string, method: string, args?: readonly unknown[]): Promise<unknown>;
+      onChange(
+        id: string,
+        listener: (info: ExtensionServiceInfo | null) => void,
+      ): ExtensionDisposer;
+      provideData<T>(definition: ExtensionDataProviderDefinition<T>): ExtensionDisposer;
+      readData<T = unknown>(id: string, version?: string): ExtensionDataInfo<T> | null;
+      updateData(id: string, value: unknown): void;
+      onDataChange<T = unknown>(
+        id: string,
+        listener: (info: ExtensionDataInfo<T> | null) => void,
+      ): ExtensionDisposer;
+    };
+  };
   readonly events: {
     on(name: string, callback: ExtensionCallback<unknown>, priority?: number): ExtensionDisposer;
   };
@@ -181,19 +207,6 @@ export interface ExtensionHostContext {
       options?: PublicHookInvokeOptions,
     ): Promise<PublicHookInvocationResult>;
   };
-  readonly services: {
-    provide(definition: ExtensionServiceDefinition): ExtensionDisposer;
-    resolve(id: string, version?: string): ExtensionServiceInfo | null;
-    call(id: string, method: string, args?: readonly unknown[]): Promise<unknown>;
-    onChange(id: string, listener: (info: ExtensionServiceInfo | null) => void): ExtensionDisposer;
-    provideData<T>(definition: ExtensionDataProviderDefinition<T>): ExtensionDisposer;
-    readData<T = unknown>(id: string, version?: string): ExtensionDataInfo<T> | null;
-    updateData(id: string, value: unknown): void;
-    onDataChange<T = unknown>(
-      id: string,
-      listener: (info: ExtensionDataInfo<T> | null) => void,
-    ): ExtensionDisposer;
-  };
   readonly scripts: {
     register(definition: ExtensionScriptDefinition): ExtensionDisposer;
   };
@@ -201,7 +214,6 @@ export interface ExtensionHostContext {
     /** Register Extension-owned fields, methods, and inline variables. */
     register(definition: ExpressionRegistration): ExtensionDisposer;
   };
-  readonly settings: ExtensionKeyValueStore;
   readonly storage: ExtensionJsonStore;
   readonly timers: {
     setTimeout(callback: () => void, delay: number): ReturnType<typeof globalThis.setTimeout>;
@@ -221,7 +233,7 @@ export interface ExtensionHostContext {
 export interface TrustedExtensionDefinition {
   manifest: TrustedExtensionManifest;
   translations?: ExtensionTranslations;
-  activate?(context: ExtensionHostContext): void;
+  activate?(api: ExtensionHostApi): void;
 }
 
 /** Code bytes for a sandboxed entry; the host never imports them in its realm. */

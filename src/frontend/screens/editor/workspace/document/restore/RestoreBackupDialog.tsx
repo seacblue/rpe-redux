@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 import { Button } from "../../../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../../../design/components/alert/InlineAlert.tsx";
 import { useTranslation } from "../../../../../../i18n/react.ts";
-import { formatChartingTime } from "../../../../welcome/library/libraryFormat.ts";
+import { formatChartingTime } from "../../../../welcome/projects/projectFormat.ts";
 import { editorChromeCommands } from "../../../../../contracts/editorCommands.ts";
 import { ModalRequest } from "../../../../../overlays/modals/ModalRequest.ts";
 import {

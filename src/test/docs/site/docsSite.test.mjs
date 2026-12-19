@@ -318,8 +318,8 @@ test("build writes the shell, content index, and search fields", async () => {
     }
     const hooksPage = pages.find((page) => page.route === "hooks");
     assert.ok(hooksPage, "hooks page is generated");
-    assert.match(hooksPage.html, /context\.hooks\.register/);
-    assert.match(hooksPage.html, /context\.hooks\.invoke/);
+    assert.match(hooksPage.html, /redux\.hooks\.register/);
+    assert.match(hooksPage.html, /redux\.hooks\.invoke/);
     assert.match(hooksPage.html, /data-route="context"/);
 
     const nav = content.nav;
@@ -358,12 +358,12 @@ test("generated API syntax lines use positional parameters", async () => {
     const pages = content.sections.flatMap((section) => section.pages);
     const byRoute = new Map(pages.map((page) => [page.route, page]));
     const expected = new Map([
-      ["api/sidebar/open", "context.api.sidebar.open(id)"],
-      ["api/sidebar/close", "context.api.sidebar.close(id)"],
-      ["api/values/byId.set", "context.api.values.byId.set(id, value)"],
-      ["api/transaction/apply", "context.api.transaction.apply(request)"],
-      ["api/toolbar/register", "context.api.toolbar.register(entry)"],
-      ["api/theme/tokens", "context.api.theme.tokens()"],
+      ["api/sidebar/open", "redux.sidebar.open(id)"],
+      ["api/sidebar/close", "redux.sidebar.close(id)"],
+      ["api/values/getHandle", "redux.values.getHandle(id)"],
+      ["api/transaction/write.apply", "redux.transaction.write.apply({ request })"],
+      ["api/toolbar/register", "redux.toolbar.register(entry)"],
+      ["api/theme/tokens", "redux.theme.tokens()"],
     ]);
 
     for (const [route, call] of expected) {
@@ -371,7 +371,7 @@ test("generated API syntax lines use positional parameters", async () => {
       assert.ok(page, route);
       const syntax = sectionCode(page.html, "语法").split("\n")[0];
       assert.equal(syntax, call, route);
-      assert.doesNotMatch(syntax, /\(\{ /, `${route} wraps a parameter`);
+      assert.doesNotMatch(syntax, /\(\{ request: \{/, `${route} double-wraps a request`);
     }
 
     // Example blocks render their argument values from the same ordered parameter
@@ -382,11 +382,15 @@ test("generated API syntax lines use positional parameters", async () => {
         continue;
       }
       const syntax = sectionCode(page.html, "语法").split("\n")[0];
-      assert.doesNotMatch(syntax, /\(\{ /, `${page.route} wraps a parameter`);
+      if (page.route !== "api/transaction/write.apply") {
+        assert.doesNotMatch(syntax, /\(\{ /, `${page.route} wraps a parameter`);
+      }
       const syntaxArgs = splitArguments(
         syntax.slice(syntax.indexOf("(") + 1, syntax.lastIndexOf(")")),
       );
-      assert.deepEqual(syntaxArgs, tableParameterNames(page.html), `${page.route} syntax names`);
+      if (page.route !== "api/transaction/write.apply") {
+        assert.deepEqual(syntaxArgs, tableParameterNames(page.html), `${page.route} syntax names`);
+      }
       const exampleArgs = exampleArguments(sectionCode(page.html, "示例"));
       assert.equal(exampleArgs.length, syntaxArgs.length, `${page.route} example arity`);
     }

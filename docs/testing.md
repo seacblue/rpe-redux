@@ -88,7 +88,7 @@ The `collaborationDesktop.test.mjs` suite needs the packaged Go sidecar. It skip
 | `chartStreaming.test.mjs` | Scanner ranges, line summaries, paged loading, frame parsing, fingerprint equality, and serialization round trips. |
 | `chartStreamingRenderEquivalence.test.mjs` | A paged scene matches the full scene for line state and visible notes, including static lines, judge-line events, and zero/low/negative note speeds. |
 | `chartFiles.test.mjs` | A single JSON file reaches the document loader with a streaming document. |
-| `chartLibraryStreaming.test.mjs` | Library summary + asset manifest + header/index frames become a paged document; line batches are fetched on demand. |
+| `chartDocumentStreaming.test.mjs` | Project summary + asset manifest + header/index frames become a paged document; line batches are fetched on demand. |
 | `chartPagedSession.test.mjs` | Paged edits, line insertion/removal, undo/redo, and save stream round trips. |
 
 The render-equivalence suite is the correctness gate for paging: it compares `SceneRuntime` sampling and `visibleNotes` against the full chart for deterministic tricky and randomized corpora. Do not replace it with a pixel snapshot; the scene data is the renderer's shared input.
@@ -121,7 +121,7 @@ It reports whole-chart parse, scan/index, eager materialization, paged time-wind
 | `api-contract` | `window.redux` API and Extension contract |
 | `documents` | cold open, PEZ open with resources, PE package conversion, create, save round trip, replace policy |
 | `settings` | settings pages and persistence |
-| `startup-home` | a clean exit and a crash both relaunch to the empty library |
+| `startup-home` | a clean exit and a crash both relaunch to the empty Project list |
 | `experience-create` | home → Ctrl+N → pointer placement, selection, nudge, undo/redo, delete, hold placement, region toggle, playback |
 | `experience-events` | event-field placement through the keyboard path and undo |
 | `experience-settings` | settings window from the home button, rail navigation, a real toggle, and its persistence across close/reopen |
@@ -160,7 +160,7 @@ Enable pitch preservation and replay the section at 0.75×, 0.5×, and 0.25×. L
 - `npm run test:server` runs the Go service tests in `src/backend/`. The collaboration room tests bind ephemeral ports and clean up their data directory.
 - `npm run check:native` checks Rust formatting and compilation. It does not run Rust unit tests; use `cargo test --manifest-path src-tauri/Cargo.toml` when a change adds one.
 - `node scripts/checkExtensionMethods.mjs` (also `npm run check:extensions`) is the static gate for the Extension method registry; it runs in `npm run check`.
-- `npm run check:library-schema` verifies that the Go embed copy matches the canonical library schema owned by `src/core/global/library/`; run `npm run library-schema:generate` after changing that schema.
+- `npm run check:project-schema` verifies that the Go embed copy matches the canonical Project schema owned by `src/core/global/documentStore/`; run `npm run project-schema:generate` after changing that schema.
 - `npm run build:docs` builds the Extension documentation site; its renderer, links, navigation, and generated API pages are exercised by `src/test/docs/site/docsSite.test.mjs` as part of `npm run test:unit`.
 
 ## Fixtures

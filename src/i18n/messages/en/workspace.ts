@@ -51,8 +51,8 @@ export default {
   "workspace.document.error.noDocument": "No document is open.",
   "workspace.document.error.readOnly": "This chart is read-only.",
   "workspace.document.error.saveFailed": "The document was not saved.",
-  "workspace.document.error.libraryRevisionConflict":
-    "The library project changed in another edit, so this save was not applied.",
+  "workspace.document.error.documentRevisionConflict":
+    "The project project changed in another edit, so this save was not applied.",
   "workspace.document.saving": "Saving chart…",
   "workspace.document.error.saveBaselineUnavailable":
     "The document's disk baseline could not be read, so the save was not applied.",
@@ -221,40 +221,40 @@ export default {
   "workspace.welcome.importReport.more": "{count} more differences are not shown.",
   "workspace.welcome.importReport.moreGroups": "{count} more chart reports are not shown.",
 
-  "workspace.welcome.library.empty": "No charts here yet",
-  "workspace.welcome.library.emptyDescription": "Create or open a chart to find it here.",
-  "workspace.welcome.library.unavailable": "The chart library is unavailable",
-  "workspace.welcome.library.retry": "Try again",
-  "workspace.welcome.library.stale":
+  "workspace.welcome.project.empty": "No charts here yet",
+  "workspace.welcome.project.emptyDescription": "Create or open a chart to find it here.",
+  "workspace.welcome.project.unavailable": "The chart project is unavailable",
+  "workspace.welcome.project.retry": "Try again",
+  "workspace.welcome.project.stale":
     "Showing the last loaded charts. The refresh failed: {message}",
-  "workspace.welcome.library.field.charter": "Charter",
-  "workspace.welcome.library.field.composer": "Composer",
-  "workspace.welcome.library.field.level": "Difficulty",
-  "workspace.welcome.library.detail.select": "Select a chart to view details",
-  "workspace.welcome.library.open": "Open",
-  "workspace.welcome.library.restoreBackup": "Restore from backup…",
-  "workspace.welcome.library.export": "Export chart",
-  "workspace.welcome.library.rename": "Rename",
-  "workspace.welcome.library.delete": "Delete",
-  "workspace.welcome.library.cardMenu": "Chart actions",
-  "workspace.welcome.library.new": "NEW",
-  "workspace.welcome.library.action.new": "New chart",
-  "workspace.welcome.library.action.import": "Import a chart",
-  "workspace.welcome.library.sort.label": "Sort charts",
-  "workspace.welcome.library.sort.updated": "Last modified",
-  "workspace.welcome.library.sort.created": "Date created",
-  "workspace.welcome.library.sort.name": "Name",
-  "workspace.welcome.library.sort.composer": "Composer",
-  "workspace.welcome.library.sort.charter": "Charter",
-  "workspace.welcome.library.sort.newest": "Newest first",
-  "workspace.welcome.library.sort.oldest": "Oldest first",
-  "workspace.welcome.library.sort.az": "A > Z",
-  "workspace.welcome.library.sort.za": "Z > A",
-  "workspace.welcome.library.filter.label": "Filter by group",
-  "workspace.welcome.library.filter.empty": "No groups",
-  "workspace.welcome.library.view.label": "Chart view",
-  "workspace.welcome.library.view.list": "List",
-  "workspace.welcome.library.view.grid": "Grid",
+  "workspace.welcome.project.field.charter": "Charter",
+  "workspace.welcome.project.field.composer": "Composer",
+  "workspace.welcome.project.field.level": "Difficulty",
+  "workspace.welcome.project.detail.select": "Select a chart to view details",
+  "workspace.welcome.project.open": "Open",
+  "workspace.welcome.project.restoreBackup": "Restore from backup…",
+  "workspace.welcome.project.export": "Export chart",
+  "workspace.welcome.project.rename": "Rename",
+  "workspace.welcome.project.delete": "Delete",
+  "workspace.welcome.project.cardMenu": "Chart actions",
+  "workspace.welcome.project.new": "NEW",
+  "workspace.welcome.project.action.new": "New chart",
+  "workspace.welcome.project.action.import": "Import a chart",
+  "workspace.welcome.project.sort.label": "Sort charts",
+  "workspace.welcome.project.sort.updated": "Last modified",
+  "workspace.welcome.project.sort.created": "Date created",
+  "workspace.welcome.project.sort.name": "Name",
+  "workspace.welcome.project.sort.composer": "Composer",
+  "workspace.welcome.project.sort.charter": "Charter",
+  "workspace.welcome.project.sort.newest": "Newest first",
+  "workspace.welcome.project.sort.oldest": "Oldest first",
+  "workspace.welcome.project.sort.az": "A > Z",
+  "workspace.welcome.project.sort.za": "Z > A",
+  "workspace.welcome.project.filter.label": "Filter by group",
+  "workspace.welcome.project.filter.empty": "No groups",
+  "workspace.welcome.project.view.label": "Chart view",
+  "workspace.welcome.project.view.list": "List",
+  "workspace.welcome.project.view.grid": "Grid",
   "workspace.welcome.search.placeholder": "Search charts",
   "workspace.welcome.search.empty": "No charts found. Try a different search.",
 
@@ -390,7 +390,7 @@ export default {
   "workspace.collaboration.clearRecovery": "Discard copy",
   "workspace.collaboration.invalidSnapshot": "The room snapshot is invalid: {detail}",
   "workspace.collaboration.roomChartSaveBlocked":
-    "Room charts are not saved to the local library and are deleted when you leave. Export the chart to keep a copy.",
+    "Room charts are not saved to the local project and are deleted when you leave. Export the chart to keep a copy.",
   "workspace.collaboration.joined": "Joined the collaboration room.",
   "workspace.collaboration.memberLeft": "{name} left the room.",
   "workspace.collaboration.waitingApproval":
@@ -432,7 +432,7 @@ export default {
   "workspace.collaboration.roleChangedReason": "Your room access is now {role}: {reason}",
   "workspace.collaboration.replaceDirtyTitle": "Join the room and replace this document?",
   "workspace.collaboration.replaceDirtyBody":
-    "This chart has unsaved changes. It is written to the local recovery store before the temporary room chart replaces this document. The room chart is never saved to the local library and is deleted when you leave the room.",
+    "This chart has unsaved changes. It is written to the local recovery store before the temporary room chart replaces this document. The room chart is never saved to the local project and is deleted when you leave the room.",
   "workspace.collaboration.recoveryWriteFailed":
     "The local recovery copy could not be saved, so the room was not joined. Save or export this chart, then try again.",
   "workspace.collaboration.continue": "Continue",
@@ -483,7 +483,7 @@ export default {
   "guide.section.overview.summary":
     "RPE Redux is organised around one loop: prepare a chart, place content on the timeline, shape it in the stage, then check and export the result.",
   "guide.section.overview.tip1":
-    "The home screen manages chart files and the library; the editor window owns one open chart at a time.",
+    "The home screen manages chart files and the project; the editor window owns one open chart at a time.",
   "guide.section.overview.tip2":
     "The toolbar controls what is visible and how time is divided. The timeline is for precise selection; the stage is for visual placement.",
   "guide.section.overview.tip3":
@@ -499,13 +499,13 @@ export default {
     "Fields commit through the owning feature. Invalid values stay visible with an explanation instead of silently changing the chart.",
   "guide.section.inspector.tip4":
     "The Inspector and the sidebar are two views of the same registered destinations, so a panel opened from either place behaves the same.",
-  "guide.section.home.title": "Home and chart library",
+  "guide.section.home.title": "Home and chart project",
   "guide.section.home.summary":
-    "Create a blank chart, import an existing RPE chart, reopen recent work, and manage the local library from the home screen.",
+    "Create a blank chart, import an existing RPE chart, reopen recent work, and manage the local project from the home screen.",
   "guide.section.home.tip1":
     "New chart creates a blank document. Import accepts an RPE folder or another supported chart file, and the home screen also accepts dropped files.",
   "guide.section.home.tip2":
-    "Open a library card to continue editing; the library keeps the chart identity while the editor owns unsaved changes.",
+    "Open a project card to continue editing; the project keeps the chart identity while the editor owns unsaved changes.",
   "guide.section.home.tip3":
     "Save often. Export is for a finished chart or a hand-off copy; it is separate from saving the working document.",
   "guide.section.toolbar.title": "Toolbar and transport",
@@ -545,7 +545,7 @@ export default {
   "guide.section.metadata.summary":
     "Chart information is the first Inspector destination for a document: identity, authoring metadata, difficulty, timing, and media references.",
   "guide.section.metadata.tip1":
-    "Fill in title, composer, charter, difficulty, and timing early so exports and library cards remain recognisable.",
+    "Fill in title, composer, charter, difficulty, and timing early so exports and project cards remain recognisable.",
   "guide.section.metadata.tip2":
     "Changing metadata is a normal chart edit and is saved with the document; it does not alter note timing by itself.",
   "guide.section.metadata.tip3":
@@ -588,7 +588,7 @@ export default {
     "Use auto timing detection as a starting point, then listen and verify against the actual audio before placing dense patterns.",
   "guide.section.timing.tip3":
     "A timing change moves the interpretation of beats, not the authored beat numbers. Save a checkpoint before making a large change.",
-  "guide.section.assets.title": "Asset library",
+  "guide.section.assets.title": "Asset project",
   "guide.section.assets.summary":
     "The Assets drawer keeps chart images, audio, skins, and other resources organised and exposes properties for the selected asset.",
   "guide.section.assets.tip1":
@@ -717,10 +717,10 @@ export default {
 
   "tutorial.metadata.identity.title": "Fill in chart identity",
   "tutorial.metadata.identity.body":
-    "Start with the title, composer, charter, and difficulty. These values appear in the library, exports, and collaboration details; changing them does not rewrite notes.",
+    "Start with the title, composer, charter, and difficulty. These values appear in the project, exports, and collaboration details; changing them does not rewrite notes.",
   "tutorial.metadata.timing.title": "Complete the production credits",
   "tutorial.metadata.timing.body":
-    "Fill in the composer, charter, illustrator, and difficulty. These values appear in the library, exports, and collaboration details; changing them does not rewrite notes.",
+    "Fill in the composer, charter, illustrator, and difficulty. These values appear in the project, exports, and collaboration details; changing them does not rewrite notes.",
   "tutorial.metadata.resources.title": "Check media references",
   "tutorial.metadata.resources.body":
     "Confirm that the song and background files belong to this chart. Recheck paths and the preview after importing or moving a file instead of mistaking a missing resource for a note or line issue.",
@@ -749,15 +749,15 @@ export default {
   "tutorial.lines.check.title": "Check the stage",
   "tutorial.lines.check.body":
     "After a line edit, inspect position, masking, and texture on the stage, then play a short range to ensure notes still land in the intended area. Keep a history checkpoint before broad edits.",
-  "tutorial.assets.browse.title": "Browse the asset library",
+  "tutorial.assets.browse.title": "Browse the asset project",
   "tutorial.assets.browse.body":
-    "The list contains this chart's asset entries and the properties face edits the selected entry. The library manages file references; it does not rewrite notes or judge lines for you.",
+    "The list contains this chart's asset entries and the properties face edits the selected entry. The project manages file references; it does not rewrite notes or judge lines for you.",
   "tutorial.assets.inspect.title": "Inspect an asset entry",
   "tutorial.assets.inspect.body":
     "Select an entry and inspect its type, path, and chart references. Audio, backgrounds, and textures have different roles, so do not infer usage from the filename alone.",
   "tutorial.assets.import.title": "Import with stable paths",
   "tutorial.assets.import.body":
-    "Use the library import action and prefer stable chart-local relative resources. Before sharing or exporting, confirm that another machine can resolve the same files.",
+    "Use the project import action and prefer stable chart-local relative resources. Before sharing or exporting, confirm that another machine can resolve the same files.",
   "tutorial.assets.verify.title": "Verify the real reference",
   "tutorial.assets.verify.body":
     "After importing, check chart information and the stage to confirm that the audio, cover, or texture is actually used. Fix the asset entry and path before changing chart data.",
@@ -778,7 +778,7 @@ export default {
   "onboarding.choice.none.description": "Go straight to the home screen.",
   "onboarding.start.rpe.title": "Import your RPE chart",
   "onboarding.start.rpe.body":
-    "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the library; open one and the guide continues automatically.",
+    "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the project; open one and the guide continues automatically.",
   "onboarding.start.new.title": "Create a new chart",
   "onboarding.start.new.body":
     "Click the highlighted New chart button. The guide continues automatically after the blank chart opens.",

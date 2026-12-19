@@ -13,7 +13,7 @@ const h = (tag, props = {}, children = []) => ({
 });
 ```
 
-节点字段：`tag`、`id`、`class`、`style`、`attrs`、`text`、`children`。`style` 处理布局；颜色、圆角、间距、字号和阴影使用 token。外观样式通过 `context.styles.add()` 添加，宿主会包进所有者作用域的 `@scope`。
+节点字段：`tag`、`id`、`class`、`style`、`attrs`、`text`、`children`。`style` 处理布局；颜色、圆角、间距、字号和阴影使用 token。外观样式通过 `redux.styles.add()` 添加，宿主会包进所有者作用域的 `@scope`。
 
 ## 设计 token
 
@@ -26,7 +26,7 @@ const h = (tag, props = {}, children = []) => ({
 完整颜色集合是 `THEME_COLOR_TOKENS`（`src/core/theme/colorTokens.ts`）。`--canvas-*` 与 `--grid-*` 用于画布和时间轴。
 
 ```js
-context.styles.add(`
+redux.styles.add(`
   .hello-section {
     display: grid;
     gap: var(--space-2);
@@ -170,9 +170,9 @@ h("div", { class: "redux-empty-state", attrs: { role: "status" } }, [
 参数：`message` 是文本或 i18n 文本；`level` 为 `info` / `success` / `warning` / `error`；`timeoutMs` 自动关闭；`step` / `totalSteps` 显示分步；`ui.progress(title, totalSteps)` 返回 `update` / `close`。
 
 ```js
-context.ui.notice("导入完成", { level: "success" });
+redux.ui.notice("导入完成", { level: "success" });
 
-const progress = context.ui.progress("导入资源", 3);
+const progress = redux.ui.progress("导入资源", 3);
 progress.update("读取清单");
 progress.update("复制图片");
 progress.close();
@@ -185,10 +185,10 @@ progress.close();
 参数：`ui.confirm(message)` 返回 `Promise<boolean>`；`ui.input(options)` 接受 `title`、`description`、`defaultValue`、`placeholder`、`multiline`；`ui.select(options)` 接受 `title`、`options`、`defaultValue`；`ui.guide(options)` 接受 `title`、`steps` 和按钮文案。
 
 ```js
-const confirmed = await context.ui.confirm("覆盖现有文件？");
+const confirmed = await redux.ui.confirm("覆盖现有文件？");
 if (!confirmed) return;
 
-const name = await context.ui.input({
+const name = await redux.ui.input({
   title: "新文件名",
   description: "不需要扩展名。",
   placeholder: "my-chart",
@@ -196,7 +196,7 @@ const name = await context.ui.input({
   cancelLabel: "取消",
 });
 
-const format = await context.ui.select({
+const format = await redux.ui.select({
   title: "选择格式",
   options: [
     { value: "pez", label: "PEZ" },

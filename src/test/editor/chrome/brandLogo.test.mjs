@@ -6,8 +6,8 @@ import { activateBrandLogo } from "../../../frontend/chrome/topbar/brandLogoNavi
 test("the editor brand closes the document through the shared library exit", () => {
   const calls = [];
   activateBrandLogo(false, {
-    openLibrary: () => calls.push("open-library"),
-    closeLibrary: () => calls.push("close-library"),
+    openProjectList: () => calls.push("open-project-list"),
+    closeProjectList: () => calls.push("close-library"),
   });
   assert.deepEqual(calls, ["close-library"]);
 });
@@ -15,8 +15,8 @@ test("the editor brand closes the document through the shared library exit", () 
 test("the home brand is inert", () => {
   const calls = [];
   activateBrandLogo(true, {
-    openLibrary: () => calls.push("open-library"),
-    closeLibrary: () => calls.push("close-library"),
+    openProjectList: () => calls.push("open-project-list"),
+    closeProjectList: () => calls.push("close-library"),
   });
   assert.deepEqual(calls, []);
 });

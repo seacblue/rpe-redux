@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The single question the asset library is waiting on, plus the work its answer
  * asks for.
  *

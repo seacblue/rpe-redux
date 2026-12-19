@@ -15,10 +15,10 @@ export default {
   "shortcuts.category.editorSelection": "选中物件与多线",
   "shortcuts.category.sampling": "采样",
 
-  "shortcuts.library.previous": "上一张谱面",
-  "shortcuts.library.next": "下一张谱面",
-  "shortcuts.library.seekBackward": "试听后退 5 秒",
-  "shortcuts.library.seekForward": "试听前进 5 秒",
+  "shortcuts.project.previous": "上一张谱面",
+  "shortcuts.project.next": "下一张谱面",
+  "shortcuts.project.seekBackward": "试听后退 5 秒",
+  "shortcuts.project.seekForward": "试听前进 5 秒",
 
   "shortcuts.editor.save": "保存谱面",
   "shortcuts.editor.undo": "撤销",

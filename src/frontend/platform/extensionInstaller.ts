@@ -27,7 +27,7 @@ import type {
   MaterializedExtensionManifest,
   TrustedExtensionManifest,
 } from "../../core/extensions/extensionContract.ts";
-import { resolveExtensionText, type ExtensionTranslations } from "../../core/extensions/i18n.ts";
+import { resolveExtensionText, type ExtensionTranslations } from "../../core/scripts/i18n.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
 import { clearExtensionReview } from "./extensionReview.ts";
 import { assetDigest, extensionFingerprint } from "./extensionTrust.ts";
@@ -60,7 +60,6 @@ const MAX_MARKETPLACE_BYTES = 1_000_000;
 interface GitHubRepository {
   default_branch: string;
   private?: boolean;
-  archived?: boolean;
 }
 
 /** One entry of a GitHub tree listing. */

@@ -16,8 +16,8 @@ import {
   createNote,
   normalizeChartObjectIds,
 } from "../../../core/global/chart/chart.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
-import { compileProgram, runProgram } from "../../../core/extensions/compiler/index.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
+import { compileProgram, runProgram } from "../../../core/scripts/compiler/index.ts";
 
 const BUILTIN_ROOT = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
 const BUILTIN_MANIFEST = JSON.parse(

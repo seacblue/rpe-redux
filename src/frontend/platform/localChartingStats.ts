@@ -159,7 +159,7 @@ export function createLocalChartingStatsTracker(options: { currentEditSeconds: (
     unsavedPlacement = { notes: 0, events: 0 };
   };
 
-  /** Return foreground seconds since the last successful library save. */
+  /** Return foreground seconds since the last successful document-store save. */
   const pendingEditSeconds = (): number => {
     const currentSeconds = count(options.currentEditSeconds());
     if (currentSeconds < savedEditSeconds) {

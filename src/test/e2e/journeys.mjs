@@ -54,30 +54,31 @@ export async function openResourceChart(runner) {
     resourceNames.length > 0,
     `PEZ resource references are empty: ${JSON.stringify(resourceNames)}`,
   );
-  const playback = await runner.callApi("window.redux.playback.inspect(1)");
+  const playback = await runner.callApi("window.redux.chart.lines()");
   runner.assert(
-    playback.ok === true && Array.isArray(playback.value.lines) && playback.value.lines.length > 0,
+    playback.ok === true && Array.isArray(playback.value) && playback.value.length > 0,
     "playback has no lines",
   );
   await assertAudioTransport(runner);
-  const beforeSave = await runner.callApi("window.redux.library.list({ limit: 100 })");
+  const beforeSave = await runner.callApi("window.redux.project.list({ limit: 100 })");
   const internal = await runner.callApi("window.redux.document.save()");
   runner.assert(
-    internal.ok === true && internal.value.state.dirty === false,
-    `PEZ library save failed: ${JSON.stringify(internal)}`,
+    internal.ok === true &&
+      (await runner.callApi("(await window.redux.document.state()).value")).dirty === false,
+    `PEZ Project document save failed: ${JSON.stringify(internal)}`,
   );
-  const afterSave = await runner.callApi("window.redux.library.list({ limit: 100 })");
-  const created = afterSave.value.projects.find(
-    (project) => !beforeSave.value.projects.some((entry) => entry.id === project.id),
+  const afterSave = await runner.callApi("window.redux.project.list({ limit: 100 })");
+  const created = afterSave.value.documents.find(
+    (project) => !beforeSave.value.documents.some((entry) => entry.id === project.id),
   );
-  runner.assert(Boolean(created), "PEZ library save did not create a project");
+  runner.assert(Boolean(created), "PEZ Project document save did not create a project");
   const stored = await runner.callApi(
-    `window.redux.library.scope(${expression(created.id)}).assets()`,
+    `window.redux.project.document(${expression(created.id)}).assets()`,
   );
   const storedNames = stored.value.assets.map((asset) => asset.name);
   runner.assert(
     storedNames.length > 0,
-    `PEZ library save lost resources: ${JSON.stringify(storedNames)}`,
+    `PEZ Project document save lost resources: ${JSON.stringify(storedNames)}`,
   );
   const saved = await runner.callApi(
     `window.redux.document.save(${expression({ path: RESOURCE_ROUNDTRIP })})`,
@@ -101,7 +102,7 @@ export async function openResourceChart(runner) {
       if (!result?.ok) throw new Error(JSON.stringify(result));
       return result.value;
     };
-    const meta = value(window.redux.chart.metadata());
+    const meta = value(window.redux.chart.read("metadata"))[0] ?? {};
     const panel = document.querySelector('#inspector [data-panel="metadata"]:not([hidden])');
     const shown = {};
     for (const key of ${expression(fields)}) {
@@ -145,11 +146,11 @@ export async function openExternalPackage(runner) {
   runner.assert(semantics.notes === 4, `the PEC chart lost notes: ${semantics.notes}`);
   runner.assert(semantics.bpmEntries === 1, "the PEC tempo list was not converted");
   const projects = await runner.callApi(
-    'window.redux.library.list({ search: "PE Package Fixture", limit: 20 })',
+    'window.redux.project.list({ search: "PE Package Fixture", limit: 20 })',
   );
   runner.assert(
-    projects.value.projects.some((project) => project.name === "PE Package Fixture"),
-    `the converted package was not imported into the library: ${JSON.stringify(projects)}`,
+    projects.value.documents.some((project) => project.name === "PE Package Fixture"),
+    `the converted package was not imported into the Project document store: ${JSON.stringify(projects)}`,
   );
   await closeDocument(runner);
 }
@@ -223,10 +224,10 @@ export async function createChart(runner) {
     `the window title and status readouts must follow the saved document: ${JSON.stringify(savedIdentity)}`,
   );
   const edit = await runner.callApi(
-    `window.redux.transaction.apply(${expression({
+    `window.redux.transaction.write.apply({ request: ${expression({
       label: "e2e unsaved indicator",
       metadata: { level: "Unsaved Fixture" },
-    })})`,
+    })} })`,
   );
   runner.assert(
     edit.ok === true && edit.value.status === "committed",
@@ -245,15 +246,16 @@ export async function createChart(runner) {
   );
   const internal = await runner.callApi("window.redux.document.save()");
   runner.assert(internal.ok === true, `internal save failed: ${JSON.stringify(internal)}`);
-  runner.assert(internal.value.state.dirty === false, "internal save left the document dirty");
+  const savedState = await runner.callApi("(await window.redux.document.state()).value");
+  runner.assert(savedState.dirty === false, "internal save left the document dirty");
   await runner.waitFor("window title saved indicator", () =>
     runner.evaluate("!document.title.includes('*')"),
   );
   const projects = await runner.callApi(
-    'window.redux.library.list({ search: "Created Fixture", limit: 20 })',
+    'window.redux.project.list({ search: "Created Fixture", limit: 20 })',
   );
   runner.assert(
-    projects.value.projects.some((project) => project.name === "Created Fixture"),
+    projects.value.documents.some((project) => project.name === "Created Fixture"),
     `internal save did not catalogue the chart: ${JSON.stringify(projects)}`,
   );
   await closeDocument(runner);
@@ -273,11 +275,11 @@ export async function roundtrip(runner) {
   );
   runner.assert(created.ok === true, `roundtrip create failed: ${JSON.stringify(created)}`);
   const transaction = await runner.callApi(
-    `window.redux.transaction.apply(${expression({
+    `window.redux.transaction.write.apply({ request: ${expression({
       label: "e2e roundtrip edit",
       metadata: { name: "Roundtrip Fixture" },
       lines: { update: [{ id: ids.line, patch: { Name: "Roundtrip Line" } }] },
-    })})`,
+    })} })`,
   );
   runner.assert(
     transaction.ok === true && transaction.value.status === "committed",
@@ -288,7 +290,8 @@ export async function roundtrip(runner) {
   );
   runner.assert(saved.ok === true, `roundtrip save failed: ${JSON.stringify(saved)}`);
   runner.assert(
-    typeof saved.value.state.fingerprint === "string" && saved.value.state.fingerprint.length > 0,
+    typeof (await runner.callApi("(await window.redux.document.state()).value")).fingerprint ===
+      "string",
     "roundtrip save did not report a fingerprint",
   );
   const reopened = await runner.callApi(

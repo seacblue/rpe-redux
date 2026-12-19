@@ -38,7 +38,7 @@ func TestChartIndexMigrationIsAdditive(t *testing.T) {
 		t.Fatal("fresh schema is missing chart_index")
 	}
 
-	// Simulate a library created before the cache column existed.
+	// Simulate a project created before the cache column existed.
 	if _, err := data.db.Exec(`ALTER TABLE projects DROP COLUMN chart_index`); err != nil {
 		t.Fatalf("drop projects.chart_index: %v", err)
 	}

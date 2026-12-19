@@ -6,6 +6,7 @@
  * React and product-domain values stay behind the host adapter.
  */
 import { record } from "../utils/guards.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** The first published design-component SDK version. */
 export const EXTENSION_DESIGN_SDK_VERSION = "1.0.0" as const;
@@ -78,12 +79,12 @@ export type ExtensionDesignValidationCode =
   | "invalidChildren";
 
 /** A structured design-component contract error. */
-export class ExtensionDesignValidationError extends Error {
+export class ExtensionDesignValidationError extends ApiProtocolError {
   readonly code: ExtensionDesignValidationCode;
 
   /** Build an error that callers can branch on without parsing text. */
   constructor(code: ExtensionDesignValidationCode, message: string) {
-    super(message);
+    super(code, message);
     this.name = "ExtensionDesignValidationError";
     this.code = code;
   }

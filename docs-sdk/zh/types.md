@@ -2,11 +2,9 @@
 
 API 页面里会出现一些类型名。本页解释最常见的几个；阅读方法页时卡住，可以先回到这里。
 
-## Handle 与 context
+## Handle 与 facade
 
-- `context.api.chart` 这样的对象叫 **handle**：它是一组宿主能力的入口，调用是异步的。
-- `context` 是扩展自己的运行时上下文：`context.scripts`、`context.ui`、`context.storage` 等不是 API handle。
-- `context.api.preview` 和 `context.api.theme` 是只读快照 handle；`context.ui` 是界面辅助，不是 `context.api.ui`。
+公共扩展只接收一个扁平、按能力门控的 `redux` facade。`redux.chart` 这类 handle 按领域分组宿主操作；`redux.settings`、`redux.scripts`、`redux.events`、`redux.hooks`、`redux.timers` 和 `redux.styles` 是同一个 facade 上的辅助命名空间。公共 API 没有 `redux.context` 或 `redux.api` 包装层。
 
 ## ApiResult
 
@@ -16,26 +14,29 @@ API 页面里会出现一些类型名。本页解释最常见的几个；阅读�
 interface ApiResult<T> {
   ok: boolean;
   value?: T;
-  error?: { code: string; message: string; details?: unknown };
+  error?: ApiError;
+}
+
+interface ApiError {
+  code: string;
+  message: string;
+  details?: Readonly<Record<string, unknown>>;
+  issues?: readonly string[];
+  retryable?: boolean;
 }
 ```
 
 先看 `ok`，成功读 `value`，失败读 `error`。沙箱中所有调用都是异步的，因此实际拿到的是 `Promise<ApiResult<T>>`。
 
-## ApiAvailability
+## 错误协议
 
-`availability` 方法返回它，用来判断对应运行时是否已经挂载：
+`ApiError` 的 `code` 和 `message` 是稳定公共字段。核心 code 包括 `invalid_request`、`unavailable`、`unsupported`、`conflict`、`stale_read`、`not_found`、`aborted`、`limit_exceeded`、`capabilityDenied`、`methodNotRegistered` 和 `failed`。扩展领域的 code（例如 `scriptTimeout`）也会原样保留，不会静默改成 `failed`。`details` 只包含可安全跨边界传输的只读诊断数据，不是可变的宿主对象；`retryable` 仅在宿主能明确判断是否适合重试时提供。
 
-```ts
-interface ApiAvailability {
-  status: "available" | "unavailable";
-  error?: { code: string; message: string };
-}
-```
+格式错误的参数可以在调用边界抛出结构化异常；宿主状态、能力、冲突和资源不可用应通过 `ApiResult.error` 返回。任何读取 `value` 前都必须先判断 `ok`。
 
 ## ChartTransactionRequest
 
-谱面写入请求，传给 `transaction.preview` 或 `transaction.apply`：
+谱面写入请求，传给 `transaction.write.preview` 或 `transaction.write.apply`：
 
 ```ts
 interface ChartTransactionRequest {
@@ -84,17 +85,11 @@ interface ChartTransactionRequest {
 
 ## Timing
 
-`chart.readAll("timing")` 返回有序速度表 `readonly ChartReadTiming[]`。每一项是带 `bpm` 和 `startTime` 的 `BpmEntry`；把数组传给 `transaction.timing.bpmList` 即可替换速度表。`chart.read("timing")` 像其他集合一样分页。
-
-## ChartReadPage
-
-分页结果携带 `items`、实际生效的 `offset` 和 `limit`、集合的 `total`、`hasMore`，以及不透明的 `nextCursor`。既可以传 `offset` 和 `limit` 直接定位任意一页，也可以传 `cursor` 顺序续读；两种方式不能同时使用。游标绑定读取时的谱面指纹和 generation，谱面变化后必须从头读取。
-
-`invalid_request` 的 `reason` 可能是 `invalid_cursor`、`invalid_limit`、`invalid_offset` 或 `conflicting_paging`。
+`chart.read("timing")` 返回完整的有序速度表 `readonly ChartReadTiming[]`。每一项是带 `bpm` 和 `startTime` 的 `BpmEntry`；把数组传给 `transaction.timing.bpmList` 即可替换速度表。
 
 ## 整集合读取
 
-`chart.readAll` 返回 `ApiResult<readonly ChartReadItem<Collection>[]>`。`ChartReadAllOptions` 接受 `limit`（内部页大小）和 `chartFingerprint`（固定修订）。分页由宿主在内部完成，结果中没有游标、偏移或 `hasMore`。
+`chart.read(collection, options?)` 始终返回 `ApiResult<readonly ChartReadItem<Collection>[]>`。宿主在内部透明分页，因此调用者看不到 cursor、offset、limit、total 或 `hasMore`。常用集合仍保留稳定便利方法：`chart.metadata()`、`chart.lines()`、`chart.notes()` 和 `chart.events()`。`chart.read("lines", { projection: "summary" })` 返回轻量判定线摘要。
 
 ## ChartReadItem
 
@@ -130,7 +125,7 @@ interface ChartTransactionRequest {
 
 ## SettingDefinition
 
-设置页一行的 schema：key、标签、控件类型、默认值和范围。注册方法见 `context.api.settings`。
+设置页一行的 schema：key、标签、控件类型、默认值和范围。注册方法见 `redux.settings`。
 
 ## 下一步
 

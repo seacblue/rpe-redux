@@ -4,9 +4,9 @@ import type { EditorNavigationCommands } from "../../contracts/editorCommands.ts
 /** Routes a title-bar brand press through the document-releasing library exit. */
 export function activateBrandLogo(
   atHome: boolean,
-  navigation: Pick<EditorNavigationCommands, "closeLibrary"> | null,
+  navigation: Pick<EditorNavigationCommands, "closeProjectList"> | null,
 ): void {
   if (!atHome) {
-    navigation?.closeLibrary();
+    navigation?.closeProjectList();
   }
 }

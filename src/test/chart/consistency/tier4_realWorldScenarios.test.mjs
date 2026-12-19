@@ -62,7 +62,7 @@ import {
   withStatusBarPresenter,
 } from "./harnesses.mjs";
 
-const CHART_META_SPEC = "../../../core/platform/browser/library/chartMeta.ts";
+const CHART_META_SPEC = "../../../core/platform/browser/documentStore/chartMeta.ts";
 
 test("T4-S1: 20-line batch edit while paused -> multi-frame catchup -> playback scoring -> pause at chart end", () => {
   withFakePreviewDom(() => {

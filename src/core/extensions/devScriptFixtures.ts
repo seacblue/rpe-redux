@@ -1,10 +1,10 @@
 /** Development-only declarative scripts that exercise every public AST family. */
 
 import { requireExtensionApi } from "./extensionApi.ts";
-import { memberExpression } from "./scriptBlocks.ts";
+import { memberExpression } from "../scripts/scriptBlocks.ts";
 import { scriptRegistry, type ExtensionScriptDefinition } from "./scripts.ts";
 import type { TrustedExtensionManifest } from "./extensionContract.ts";
-import type { ExtensionScriptStep, StepAssignmentValue } from "./steps.ts";
+import type { ExtensionScriptStep, StepAssignmentValue } from "../scripts/steps.ts";
 
 const DEV_FIXTURE_OWNER = "dev.ast-fixtures";
 

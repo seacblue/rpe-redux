@@ -1,5 +1,5 @@
 /**
- * Desktop preference and internal library write authentication.
+ * Desktop preference and internal documentStore write authentication.
  *
  * The sidecar requires a per-process token for durable preference writes and
  * destructive main-port mutations. The token is read from
@@ -8,11 +8,11 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import {
-  LocalLibraryError,
-  type LocalLibrary,
+  LocalDocumentError,
+  type ProjectDocumentStore,
   type RequestOptions,
-} from "../../core/global/library/client.ts";
-import { setLibraryWriteCredentialProvider } from "../../core/global/library/http.ts";
+} from "../../core/global/documentStore/client.ts";
+import { setDocumentWriteCredentialProvider } from "../../core/global/documentStore/http.ts";
 import { browserDevRuntime } from "../../core/platform/browser/devRuntime.ts";
 import { isDesktop } from "../../core/platform/environment.ts";
 import type { PreferenceClient } from "../../core/state/preferences.ts";
@@ -136,47 +136,49 @@ export async function loadWriteCredential(
 }
 
 /**
- * Register the shared write-credential loader with `LocalLibrary` transport so
+ * Register the shared write-credential loader with `ProjectDocumentStore` transport so
  * every mutating main-port request carries the internal token header.
  */
-export function installDesktopLibraryAuth(): () => void {
-  return setLibraryWriteCredentialProvider(async (origin, options) => {
+export function installDesktopDocumentStoreAuth(): () => void {
+  return setDocumentWriteCredentialProvider(async (origin, options) => {
     const credential = await loadWriteCredential(origin, options?.forceRefresh === true);
     return credential ? { header: credential.header, token: credential.token } : null;
   });
 }
 
 /**
- * Wrap one library client with the preference-write credential.
+ * Wrap one documentStore client with the preference-write credential.
  *
  * The token is cached per origin and refreshed once when the service reports
  * that a restarted sidecar no longer recognizes it.
  */
-export function createDesktopPreferenceClient(library: LocalLibrary): PreferenceClient {
+export function createDesktopPreferenceClient(
+  documentStore: ProjectDocumentStore,
+): PreferenceClient {
   const write = (values: Record<string, unknown>, current: WriteCredential) => {
     const options: RequestOptions = {
       headers: { [current.header]: current.token },
     };
-    return library.savePreferences(values, options);
+    return documentStore.savePreferences(values, options);
   };
 
   return {
-    preferences: () => library.preferences(),
+    preferences: () => documentStore.preferences(),
     savePreferences: async (values) => {
-      const current = await loadWriteCredential(library.origin, false);
+      const current = await loadWriteCredential(documentStore.origin, false);
       if (!current) {
         if (!isDesktop()) {
-          return library.savePreferences(values);
+          return documentStore.savePreferences(values);
         }
         throw new Error("Preference write credential is unavailable");
       }
       try {
         return await write(values, current);
       } catch (error) {
-        if (!(error instanceof LocalLibraryError) || error.status !== 401) {
+        if (!(error instanceof LocalDocumentError) || error.status !== 401) {
           throw error;
         }
-        const refreshed = await loadWriteCredential(library.origin, true);
+        const refreshed = await loadWriteCredential(documentStore.origin, true);
         if (!refreshed) {
           throw error;
         }

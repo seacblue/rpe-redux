@@ -1,4 +1,4 @@
-// HTTP surface for the library snapshot store. The existing settings page
+// HTTP surface for the project snapshot store. The existing settings page
 // continues to own portable .sqlite export/import; these routes expose the
 // automatic history, restore, verification, and retention commands.
 package httpapi
@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"strconv"
 
-	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/projectbackup"
 )
 
-// NewBackupHandler returns the /api/library/backups subtree.
-func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) http.Handler {
+// NewBackupHandler returns the /api/project/backups subtree.
+func NewBackupHandler(service *projectbackup.Service, extraOrigins ...string) http.Handler {
 	origins := originSet(extraOrigins)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func NewBackupHandler(service *librarybackup.Service, extraOrigins ...string) ht
 			return
 		}
 		var (
-			commit librarybackup.CommitSummary
+			commit projectbackup.CommitSummary
 			err    error
 		)
 		if request.CommitID == "" {

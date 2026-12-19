@@ -112,7 +112,7 @@ export default {
 
   "settings.group.files": "文件与数据",
   "settings.group.webStorage": "浏览器存储",
-  "settings.group.libraryBackup": "谱面库备份",
+  "settings.group.projectBackup": "谱面库备份",
   "settings.group.display": "显示",
   "settings.group.pointer": "指针与输入",
   "settings.group.advancedEditing": "高级编辑",
@@ -125,13 +125,6 @@ export default {
   "settings.group.editingNoteFeatures": "音符属性",
   "settings.group.editingEventFeatures": "事件属性",
   "settings.group.editingLineFeatures": "判定线属性",
-  "settings.group.editingShaderFeatures": "工作区 Shader 导出",
-  "settings.field.workspace-shader-export-mode.label": "导出模式",
-  "settings.field.workspace-shader-export-mode.description":
-    "分层模式保留 Redux 与 PhiZone 的语义 mask；独立模式使用插件提供的兼容 Shader，供不支持内置分层的播放器使用。",
-  "settings.option.workspace-shader-export-mode.layered": "分层（无损元数据）",
-  "settings.option.workspace-shader-export-mode.standalone": "独立（便携兼容）",
-
   "settings.field.editing-note-speed-enabled.label": "音符速度",
   "settings.field.editing-note-y-offset-enabled.label": "Y 偏移",
   "settings.field.editing-note-visible-time-enabled.label": "可见时间",
@@ -543,11 +536,11 @@ export default {
   "settings.field.autosave-limit.label": "每谱保留备份数",
   "settings.field.open-data-folder.label": "打开应用数据文件夹",
   "settings.field.open-data-folder.description": "打开包含数据库、日志和缓存资源的目录。",
-  "settings.field.library-backup-auto.label": "自动快照",
-  "settings.field.library-backup-auto.description":
+  "settings.field.project-backup-auto.label": "自动快照",
+  "settings.field.project-backup-auto.description":
     "编辑时写入整库快照。关闭后会完全停止后台计时器；手动快照仍然可用。",
-  "settings.field.library-backup-interval-seconds.label": "快照间隔（秒）",
-  "settings.field.library-backup-interval-seconds.description":
+  "settings.field.project-backup-interval-seconds.label": "快照间隔（秒）",
+  "settings.field.project-backup-interval-seconds.description":
     "编辑时两次自动快照之间的最长等待时间。间隔越短，占用空间越多。",
   "settings.reset.label": "将{name}恢复为默认值",
   "settings.reset.tooltip": "恢复默认值",

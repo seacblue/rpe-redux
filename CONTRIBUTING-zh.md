@@ -68,17 +68,17 @@ npm run build
 
 ## 代码归属
 
-| 区域                         | 归属                                                    |
-| ---------------------------- | ------------------------------------------------------- |
-| 谱面规则、时值、序列化、资源 | `src/core/global/chart/`                                |
-| 编辑会话、操作、事务         | `src/core/edit/`                                        |
-| 文档生命周期与谱面库         | `src/core/global/document/`、`src/core/global/library/` |
-| 共享视觉原语与 token         | `src/design/`                                           |
-| 可见产品界面                 | `src/frontend/screens/`                                 |
-| 宿主桥与平台适配             | `src/core/platform/`、`src/frontend/platform/`          |
-| 桌面窗口、文件、更新         | `src-tauri/`                                            |
-| 本地 HTTP 服务与 SQLite      | `src/backend/`                                          |
-| Extension 作者契约           | `sdk/`、`src/core/api/sdk.ts`                           |
+| 区域                         | 归属                                                          |
+| ---------------------------- | ------------------------------------------------------------- |
+| 谱面规则、时值、序列化、资源 | `src/core/global/chart/`                                      |
+| 编辑会话、操作、事务         | `src/core/edit/`                                              |
+| 文档生命周期与谱面库         | `src/core/global/document/`、`src/core/global/documentStore/` |
+| 共享视觉原语与 token         | `src/design/`                                                 |
+| 可见产品界面                 | `src/frontend/screens/`                                       |
+| 宿主桥与平台适配             | `src/core/platform/`、`src/frontend/platform/`                |
+| 桌面窗口、文件、更新         | `src-tauri/`                                                  |
+| 本地 HTTP 服务与 SQLite      | `src/backend/`                                                |
+| Extension 作者契约           | `sdk/`、`src/core/api/sdk.ts`                                 |
 
 `core/` 保持与宿主无关；`design/` 不导入产品领域类型；`frontend/` 可以直接导入 core 实现模块。谱面规则不导入 React、Tauri、存储或网络。
 

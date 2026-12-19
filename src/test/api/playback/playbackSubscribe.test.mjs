@@ -21,13 +21,18 @@ function fakeHost() {
     offsetSeconds: 0,
     lineIndex: 0,
   };
+  const calls = { play: 0, seeks: [] };
   return {
     chart: () => ({ judgeLineList: [] }),
-    tempo: () => ({ seconds: () => 0, beat: () => 0 }),
+    tempo: () => ({ seconds: (beat) => beat * 2, beat: () => 0 }),
     state: () => state,
-    play: async () => {},
+    play: async () => {
+      calls.play += 1;
+    },
     pause: () => {},
-    seek: () => {},
+    seek: (seconds, pause) => {
+      calls.seeks.push({ seconds, pause });
+    },
     setRate: () => {},
     render: () => {},
     textures: () => [],
@@ -41,6 +46,7 @@ function fakeHost() {
       },
     },
     stateValue: state,
+    calls,
   };
 }
 
@@ -83,6 +89,37 @@ test("playback.subscribe without a runtime is a no-op disposer", () => {
   assert.equal(typeof stop, "function");
   stop();
   assert.equal(calls, 0);
+});
+
+test("playback.play starts at the current, seconds, or beat position", async () => {
+  const host = fakeHost();
+  const disconnect = connectPlaybackApi(host);
+  try {
+    await playback.play();
+    await playback.play(4);
+    await playback.play({ beat: 3 });
+    assert.equal(host.calls.play, 3);
+    assert.deepEqual(host.calls.seeks, [
+      { seconds: 4, pause: true },
+      { seconds: 6, pause: true },
+    ]);
+  } finally {
+    disconnect();
+  }
+});
+
+test("playback.play rejects an invalid start", async () => {
+  const host = fakeHost();
+  const disconnect = connectPlaybackApi(host);
+  try {
+    const result = await playback.play(Number.NaN);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.error.code, "invalid_request");
+    }
+  } finally {
+    disconnect();
+  }
 });
 
 test("owner cleanup stops only that owner's playback subscriptions", async () => {

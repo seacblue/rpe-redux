@@ -3,7 +3,7 @@
  * exports.
  *
  * The native scan owns folder enumeration and sidecar discovery. Conversion,
- * metadata merging and library writes stay in the frontend importer; archive
+ * metadata merging and document-store writes stay in the frontend importer; archive
  * unpacking stays in the shared ZIP reader.
  */
 import { invoke } from "@tauri-apps/api/core";

@@ -1,7 +1,7 @@
 /**
  * The Extension method registry and its completeness check.
  *
- * Every method reachable from the capability-gated `context.api` facade is
+ * Every method reachable from the capability-gated Redux facade is
  * listed here with the capability that grants it, its consent risk tier, and
  * whether it writes host-owned state. The gate, consent UI, and documentation
  * read this table instead of discovering methods by reflection.
@@ -11,13 +11,17 @@
  * missing registration into a stable `methodNotRegistered` error with a path.
  */
 import type { ReduxApi } from "../api/index.ts";
+import { apiLayerForPath, type ApiLayer } from "../api/layers.ts";
 import { isExtensionCapability, type ExtensionCapability } from "./capabilities.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** Consent risk tier shown for one callable Extension method. */
 export type ExtensionMethodRisk = "read" | "write" | "sensitive";
 
 /** One externally callable Extension API method. */
 export interface ExtensionMethodEntry {
+  /** Fixed API layer that owns this method; never derived from a manifest. */
+  readonly layer: ApiLayer;
   /** Primary capability that grants the method in catalog and consent views. */
   readonly capability: ExtensionCapability;
   /** Complete list of capabilities checked by the host gate when invoking the method. */
@@ -43,13 +47,15 @@ export type ExtensionMethodRegistrationCode = "methodNotRegistered";
  * This is a host defect rather than a package fault, so the caller may surface
  * it independently from `capabilityDenied` and keep the path for diagnostics.
  */
-export class ExtensionMethodRegistrationError extends Error {
+export class ExtensionMethodRegistrationError extends ApiProtocolError {
   readonly code: ExtensionMethodRegistrationCode = "methodNotRegistered";
   readonly path: string;
 
   /** Build the error for one missing `handle.method` path. */
   constructor(path: string) {
-    super(`Extension method is not registered: ${path}`);
+    super("methodNotRegistered", `Extension method is not registered: ${path}`, {
+      details: { path },
+    });
     this.name = "ExtensionMethodRegistrationError";
     this.path = path;
   }
@@ -64,8 +70,7 @@ type FacadeHandle =
   | "transaction"
   | "selection"
   | "document"
-  | "recipe"
-  | "library"
+  | "project"
   | "playback"
   | "toolbar"
   | "sidebar"
@@ -78,30 +83,22 @@ type FacadeHandle =
   | "preview"
   | "theme"
   | "help"
-  | "persistence"
-  | "noteFields"
-  | "shader";
+  | "beats"
+  | "schema"
+  | "extendFields";
 
-/** Function-valued keys of one object type. */
-type FunctionMethod<T> = Extract<
-  {
-    [K in keyof T]-?: T[K] extends (...args: never[]) => unknown ? K : never;
-  }[keyof T],
-  string
->;
-
-/** Paths through a one-level method namespace such as `values.byId` or `preview.subscribe`. */
-type NamespaceMethodPath<T> = {
+/** Every callable path on one facade handle, including nested method namespaces. */
+type MethodPath<T> = {
   [K in keyof T]-?: T[K] extends (...args: never[]) => unknown
-    ? never
+    ? Extract<K, string>
     : T[K] extends object
-      ? `${Extract<K, string>}.${FunctionMethod<T[K]>}`
+      ? `${Extract<K, string>}.${MethodPath<T[K]>}`
       : never;
 }[keyof T];
 
-/** Every callable path on one facade handle, including one-level namespaces. */
+/** Every callable path on one facade handle. */
 type FacadeMethodPath<H extends FacadeHandle> = H extends keyof ReduxApi
-  ? FunctionMethod<ReduxApi[H]> | NamespaceMethodPath<ReduxApi[H]>
+  ? MethodPath<ReduxApi[H]>
   : never;
 
 /** One seed tuple: method path, capability, risk, host-state effect, and optional full capability set. */
@@ -125,46 +122,44 @@ type HandleSeedTable = {
 };
 
 /**
- * Methods reachable through `context.api`, grouped by facade handle.
+ * Methods reachable through the unified `redux` facade, grouped by handle.
  *
- * `transaction`, the document/library write methods, and asset writes check
+ * `transaction`, the document write methods, and asset writes check
  * their own capability inside the gated view even when the handle itself was
- * granted through a read capability. Project-bound library methods share the
+ * granted through a read capability. Project-bound document methods share the
  * names and capabilities registered for the scoped project handle.
  */
 const HANDLE_METHODS = {
   chart: [
-    ["availability", "chart.read", "read", false],
     ["state", "chart.read", "read", false],
     ["range", "chart.read", "read", false],
     ["read", "chart.read", "read", false],
-    ["readAll", "chart.read", "read", false],
-    ["lineSummaries", "chart.read", "read", false],
-    ["resources", "chart.read", "read", false],
+    ["metadata", "chart.read", "read", false],
     ["lines", "chart.read", "read", false],
+    ["notes", "chart.read", "read", false],
+    ["events", "chart.read", "read", false],
+    ["resources", "chart.read", "read", false],
     ["lineGroups", "chart.read", "read", false],
     ["line", "chart.read", "read", false],
     ["parentId", "chart.read", "read", false],
-    ["notes", "chart.read", "read", false],
     ["note", "chart.read", "read", false],
-    ["events", "chart.read", "read", false],
     ["event", "chart.read", "read", false],
-    ["beats.add", "chart.read", "read", false],
-    ["beats.addFraction", "chart.read", "read", false],
-    ["beats.subtract", "chart.read", "read", false],
   ],
+  beats: [
+    ["add", "chart.read", "read", false],
+    ["addFraction", "chart.read", "read", false],
+    ["subtract", "chart.read", "read", false],
+  ],
+  schema: [["get", "chart.read", "read", false]],
   transaction: [
-    ["availability", "chart.write", "read", false],
-    ["apply", "chart.write", "write", true],
-    ["preview", "chart.write", "read", false],
-    ["cancel", "chart.write", "write", false],
-    ["history", "chart.write", "read", false],
-    ["undo", "chart.write", "write", true],
-    ["redo", "chart.write", "write", true],
-    ["undoSelf", "chart.write", "write", true],
+    ["read.history", "chart.read", "read", false],
+    ["write.preview", "chart.write", "read", false],
+    ["write.apply", "chart.write", "write", true],
+    ["write.cancel", "chart.write", "write", false],
+    ["write.undo", "chart.write", "write", true],
+    ["write.redo", "chart.write", "write", true],
   ],
   selection: [
-    ["availability", "selection.read", "read", false],
     ["state", "selection.read", "read", false],
     ["subscribe", "selection.read", "read", false],
     ["clear", "selection.write", "write", true],
@@ -178,7 +173,6 @@ const HANDLE_METHODS = {
     ["events.range", "selection.write", "write", true],
   ],
   document: [
-    ["availability", "document.read", "read", false],
     ["state", "document.read", "read", false],
     ["create", "document.write", "sensitive", true],
     ["openPath", "document.write", "sensitive", true],
@@ -186,42 +180,17 @@ const HANDLE_METHODS = {
     ["save", "document.write", "sensitive", true],
     ["close", "document.write", "sensitive", true],
   ],
-  recipe: [
-    ["availability", "chart.read", "read", false],
-    ["plan", "chart.write", "write", false, ["chart.read", "selection.read", "chart.write"]],
-    ["previewFrame", "preview.read", "read", false, ["chart.read", "preview.read"]],
-    ["apply", "chart.write", "write", true],
-    ["cancel", "chart.write", "write", false],
-  ],
-  library: [
-    ["availability", "library.read", "read", false],
-    ["list", "library.read", "read", false],
-    ["scope", "library.read", "read", false],
-    ["create", "library.write", "sensitive", true],
-    ["createRaw", "library.write", "sensitive", true],
-    ["current.get", "library.read", "read", false],
-    ["current.update", "library.write", "sensitive", true],
-    ["current.remove", "library.write", "sensitive", true],
-    ["current.duplicate", "library.write", "sensitive", true],
-    ["current.assets", "library.read", "read", false],
-    ["current.asset", "library.read", "read", false],
-    ["current.addAsset", "assets.write", "sensitive", true],
-    ["current.removeAsset", "assets.write", "sensitive", true],
-    ["current.revisions", "library.read", "read", false],
-    ["current.revisionsAll", "library.read", "read", false],
-    ["current.createRevision", "library.write", "sensitive", true],
-    ["current.revision", "library.read", "read", false],
-    ["current.removeRevision", "library.write", "sensitive", true],
+  project: [
+    ["list", "project.read", "read", false],
+    ["document", "project.read", "read", false],
+    ["create", "project.write", "sensitive", true],
+    ["createRaw", "project.write", "sensitive", true],
   ],
   playback: [
-    ["availability", "playback.read", "read", false],
     ["state", "playback.read", "read", false],
     ["subscribe", "playback.read", "read", false],
     ["play", "playback.control", "write", false],
     ["pause", "playback.control", "write", false],
-    ["stop", "playback.control", "write", false],
-    ["seek", "playback.control", "write", false],
-    ["seekBeat", "playback.control", "write", false],
     ["setRate", "playback.control", "write", false],
   ],
   toolbar: [
@@ -234,8 +203,6 @@ const HANDLE_METHODS = {
   sidebar: [
     ["register", "ui.sidebar", "write", true],
     ["unregister", "ui.sidebar", "write", true],
-    ["registerDivider", "ui.sidebar", "write", true],
-    ["registerAll", "ui.sidebar", "write", true],
     ["open", "ui.sidebar", "write", false],
     ["close", "ui.sidebar", "write", false],
     ["get", "ui.sidebar", "read", false],
@@ -244,7 +211,6 @@ const HANDLE_METHODS = {
   ],
   contextMenu: [
     ["register", "ui.contextMenu", "write", true],
-    ["registerAll", "ui.contextMenu", "write", true],
     ["update", "ui.contextMenu", "write", true],
     ["unregister", "ui.contextMenu", "write", true],
     ["get", "ui.contextMenu", "read", false],
@@ -257,61 +223,54 @@ const HANDLE_METHODS = {
   ],
   values: [
     ["define", "values", "write", true],
-    ["byId.has", "values", "read", false],
-    ["byId.ownerOf", "values", "read", false],
-    ["byId.get", "values", "read", false],
-    ["byId.set", "values", "write", true],
-    ["byId.update", "values", "write", true],
-    ["byId.subscribe", "values", "read", false],
+    ["getHandle", "values", "read", false],
   ],
   shortcuts: [
     ["registerCategory", "shortcuts", "write", true],
     ["registerShortcut", "shortcuts", "write", true],
+    ["trigger", "shortcuts", "write", false],
   ],
   diagnostics: [["snapshot", "diagnostics", "read", false]],
   hitTest: [
-    ["availability", "preview.read", "read", false],
     ["pick", "preview.read", "read", false],
     ["queryAt", "hitTest.read", "read", false],
+    ["geometry", "preview.read", "read", false],
   ],
   preview: [
-    ["availability", "preview.read", "read", false],
     ["snapshot", "preview.read", "read", false],
+    ["frame", "preview.read", "read", false],
+    ["frameData", "preview.read", "read", false],
     ["subscribe", "preview.read", "read", false],
   ],
   theme: [
     ["tokens", "styles", "read", false],
     ["subscribe", "styles", "read", false],
+    ["layout.anchors", "styles", "read", false],
   ],
-  help: [
-    ["availability", "ui.guide", "read", false],
-    ["registerTutorial", "ui.guide", "write", true],
-  ],
-  persistence: [
-    ["list", "chart.persistence", "read", false],
-    ["register", "chart.persistence", "write", true],
-    ["unregister", "chart.persistence", "write", true],
-    ["enable", "chart.persistence", "write", true],
-    ["disable", "chart.persistence", "write", true],
-    ["inspect", "chart.persistence", "read", false],
-    ["project", "chart.persistence", "read", false],
-  ],
-  noteFields: [
-    ["list", "chart.note-fields", "read", false],
-    ["register", "chart.note-fields", "write", true],
-    ["unregister", "chart.note-fields", "write", true],
-  ],
-  shader: [
-    ["list", "workspace.shader", "read", false],
-    ["register", "workspace.shader", "write", true],
-    ["unregister", "workspace.shader", "write", true],
-    ["enable", "workspace.shader", "write", true],
-    ["disable", "workspace.shader", "write", true],
+  help: [["registerTutorial", "ui.guide", "write", true]],
+  extendFields: [
+    ["list", "chart.extend-fields", "read", false],
+    ["register", "chart.extend-fields", "write", true],
+    ["unregister", "chart.extend-fields", "write", true],
   ],
 } as const satisfies HandleSeedTable;
 
 /** Context methods that do not pass through the gated facade. */
-type ContextMethodPath =
+type ReduxMethodPath =
+  | "capabilities"
+  | `extension.${
+      | "assets.read"
+      | "assets.names"
+      | "assets.url"
+      | "assets.info"
+      | "services.provide"
+      | "services.resolve"
+      | "services.call"
+      | "services.onChange"
+      | "services.provideData"
+      | "services.readData"
+      | "services.updateData"
+      | "services.onDataChange"}`
   | "events.on"
   | "hooks.register"
   | "hooks.invoke"
@@ -321,14 +280,23 @@ type ContextMethodPath =
   | `storage.${"get" | "set" | "delete" | "clear" | "getJSON" | "setJSON"}`
   | `timers.${"setTimeout" | "setInterval" | "requestAnimationFrame" | "clearTimeout" | "clearInterval" | "cancelAnimationFrame"}`
   | "styles.add"
-  | "assets.read"
-  | "assets.url"
-  | "assets.info"
-  | `services.${"provide" | "resolve" | "call" | "onChange" | "provideData" | "readData" | "updateData" | "onDataChange"}`
   | `ui.${"notice" | "confirm" | "progress" | "input" | "select" | "guide" | "pickImage" | "pickFile" | "saveFile" | "designCatalog" | "registerDesignPanel" | "registerPanel" | "registerSidebar" | "registerOverlay" | "registerSurface" | "openModalSurface" | "openAnchoredSurface"}`;
 
 /** Context seeds carry an already namespaced method path and an empty handle. */
-const CONTEXT_METHODS = [
+const REDUX_METHODS = [
+  ["capabilities", "document.read", "read", false],
+  ["extension.assets.read", "assets.read", "read", false],
+  ["extension.assets.names", "assets.read", "read", false],
+  ["extension.assets.url", "assets.read", "read", false],
+  ["extension.assets.info", "assets.read", "read", false],
+  ["extension.services.provide", "services", "write", true],
+  ["extension.services.resolve", "services", "read", false],
+  ["extension.services.call", "services", "write", false],
+  ["extension.services.onChange", "services", "read", false],
+  ["extension.services.provideData", "services", "write", true],
+  ["extension.services.readData", "services", "read", false],
+  ["extension.services.updateData", "services", "write", true],
+  ["extension.services.onDataChange", "services", "read", false],
   ["events.on", "events", "read", false],
   ["hooks.register", "hooks", "write", true],
   ["hooks.invoke", "hooks", "write", false],
@@ -351,17 +319,6 @@ const CONTEXT_METHODS = [
   ["timers.clearInterval", "timers", "write", false],
   ["timers.cancelAnimationFrame", "timers", "write", false],
   ["styles.add", "styles", "write", true],
-  ["services.provide", "services", "write", true],
-  ["services.resolve", "services", "read", false],
-  ["services.call", "services", "write", false],
-  ["services.onChange", "services", "read", false],
-  ["services.provideData", "services", "write", true],
-  ["services.readData", "services", "read", false],
-  ["services.updateData", "services", "write", true],
-  ["services.onDataChange", "services", "read", false],
-  ["assets.read", "assets.read", "read", false],
-  ["assets.url", "assets.read", "read", false],
-  ["assets.info", "assets.read", "read", false],
   ["ui.notice", "ui.notice", "write", false],
   ["ui.progress", "ui.notice", "write", false],
   ["ui.confirm", "ui.dialog", "sensitive", false],
@@ -380,7 +337,7 @@ const CONTEXT_METHODS = [
   ["ui.openAnchoredSurface", "ui.overlay", "write", true],
   ["ui.openModalSurface", "ui.dialog", "sensitive", false],
 ] as const satisfies readonly (readonly [
-  method: ContextMethodPath,
+  method: ReduxMethodPath,
   capability: ExtensionCapability,
   risk: ExtensionMethodRisk,
   writesHostState: boolean,
@@ -393,6 +350,7 @@ function toEntries(handle: string, seeds: readonly MethodSeed[]): ExtensionMetho
       ? Object.freeze(Array.from(new Set(requiredCapabilities)))
       : Object.freeze([capability]);
     return Object.freeze({
+      layer: apiLayerForPath(handle || method) ?? (handle ? "global" : "plugin"),
       capability,
       requiredCapabilities: required,
       handle,
@@ -408,12 +366,12 @@ const HANDLE_ENTRIES = (Object.keys(HANDLE_METHODS) as FacadeHandle[]).flatMap((
   toEntries(handle, HANDLE_METHODS[handle] as unknown as readonly MethodSeed[]),
 );
 
-const CONTEXT_ENTRIES = toEntries("", CONTEXT_METHODS as unknown as readonly MethodSeed[]);
+const REDUX_ENTRIES = toEntries("", REDUX_METHODS as unknown as readonly MethodSeed[]);
 
 /** Every method a package may reach, including the consent-only `context.*` entries. */
 export const EXTENSION_METHODS: readonly ExtensionMethodEntry[] = Object.freeze([
   ...HANDLE_ENTRIES,
-  ...CONTEXT_ENTRIES,
+  ...REDUX_ENTRIES,
 ]);
 
 /**
@@ -429,19 +387,13 @@ const CODE_CELL_EXTRA_SEEDS: readonly (readonly [
   capability: ExtensionCapability,
   risk: ExtensionMethodRisk,
   writesHostState: boolean,
-])[] = [
-  ["", "capabilities", "document.read", "read", false],
-  ["chart", "snapshot", "chart.read", "read", false],
-  ["chart", "metadata", "chart.read", "read", false],
-  ["preview", "frame", "preview.read", "read", false],
-  ["preview", "frameData", "preview.read", "read", false],
-  ["hitTest", "geometry", "preview.read", "read", false],
-];
+])[] = [];
 
 /** Mcp-only method registrations that supplement `EXTENSION_METHODS`. */
 export const CODE_CELL_METHODS: readonly ExtensionMethodEntry[] = Object.freeze(
   CODE_CELL_EXTRA_SEEDS.map(([handle, method, capability, risk, writesHostState]) =>
     Object.freeze({
+      layer: apiLayerForPath(handle || method) ?? "global",
       capability,
       requiredCapabilities: Object.freeze([capability]),
       handle,
@@ -463,11 +415,17 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
   for (const entry of entries) {
     const key = methodKey(entry.handle, entry.method);
     if (keys.has(key)) {
-      throw new Error(`Duplicate Extension method registration: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Duplicate Extension method registration: ${key}`,
+      );
     }
     keys.add(key);
     if (!isExtensionCapability(entry.capability) || entry.capability === "host.patch") {
-      throw new Error(`Extension method has an ungrantable capability: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension method has an ungrantable capability: ${key}`,
+      );
     }
     if (
       !entry.requiredCapabilities.length ||
@@ -476,16 +434,25 @@ function assertRegistryInvariants(entries: readonly ExtensionMethodEntry[]): voi
         (capability) => !isExtensionCapability(capability) || capability === "host.patch",
       )
     ) {
-      throw new Error(`Extension method has invalid requiredCapabilities: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension method has invalid requiredCapabilities: ${key}`,
+      );
     }
     if (FORBIDDEN_PATH.test(key)) {
-      throw new Error(`Extension method name is forbidden: ${key}`);
+      throw new ApiProtocolError("invalid_request", `Extension method name is forbidden: ${key}`);
     }
     if (entry.writesHostState && entry.risk === "read") {
-      throw new Error(`A read method cannot write host state: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `A read method cannot write host state: ${key}`,
+      );
     }
     if (!entry.since) {
-      throw new Error(`Extension method has no since version: ${key}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension method has no since version: ${key}`,
+      );
     }
   }
 }
@@ -514,18 +481,23 @@ export function methodKey(handle: string, method: string): string {
 
 /** Look up one registered method, or undefined when the host forgot to register it. */
 export function lookupMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
-  return METHOD_INDEX.get(methodKey(handle, method));
+  return (
+    METHOD_INDEX.get(methodKey(handle, method)) ??
+    (handle === "extension" ? METHOD_INDEX.get(`extension.${method}`) : undefined)
+  );
 }
 
 /**
  * Look up one method registered for Mcp execution.
  *
- * Includes every package method plus the Mcp inspection entries
- * (`capabilities`, `chart.snapshot`, `chart.metadata`, `preview.frame`,
- * `preview.frameData`, and `hitTest.geometry`).
+ * Includes every package method. MCP execution uses the same package registry;
+ * there are no cell-only extension methods.
  */
 export function lookupCellMethod(handle: string, method: string): ExtensionMethodEntry | undefined {
-  return CELL_METHOD_INDEX.get(methodKey(handle, method));
+  return (
+    CELL_METHOD_INDEX.get(methodKey(handle, method)) ??
+    (handle === "extension" ? CELL_METHOD_INDEX.get(`extension.${method}`) : undefined)
+  );
 }
 
 /** Every method granted by one capability, in registry order. */
@@ -533,6 +505,21 @@ export function methodsForCapability(
   capability: ExtensionCapability,
 ): readonly ExtensionMethodEntry[] {
   return Object.freeze(EXTENSION_METHODS.filter((entry) => entry.capability === capability));
+}
+
+/** Return the fixed method inventory for one API layer. */
+export function methodsForLayer(layer: ApiLayer): readonly ExtensionMethodEntry[] {
+  return Object.freeze(
+    EXTENSION_METHODS.filter((entry) => {
+      if (layer === "global") {
+        return true;
+      }
+      if (layer === "plugin") {
+        return entry.layer === "plugin" || entry.layer === "script";
+      }
+      return entry.layer === "script";
+    }),
+  );
 }
 
 /** Read one facade member without letting a denied getter abort the walk. */
@@ -549,7 +536,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether an object is a pure method namespace such as `values.byId`. */
+/** Whether an object is a pure method namespace such as `selection.notes`. */
 function isMethodNamespace(value: unknown): value is Readonly<Record<string, unknown>> {
   if (!isRecord(value)) {
     return false;
@@ -570,7 +557,7 @@ function requireRegistered(handle: string, method: string): void {
  * Verify that every method reachable through a facade is registered.
  *
  * The walk follows own enumerable keys, recurses into pure method namespaces
- * (`values.byId`, `selection.notes`, `diagnostics.trace`), and skips data
+ * (`selection.notes`, `diagnostics.trace`), and skips data
  * properties and denied handles. The first unregistered path fails with
  * `ExtensionMethodRegistrationError`.
  */

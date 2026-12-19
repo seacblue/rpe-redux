@@ -7,7 +7,7 @@ import {
   resolveExtensionText,
   type ExtensionText,
   type ExtensionTranslations,
-} from "../../../../../core/extensions/i18n.ts";
+} from "../../../../../core/scripts/i18n.ts";
 import {
   defaultValues,
   expressionLegend,
@@ -29,7 +29,7 @@ import {
   type ExtensionParameterSchema,
   type ParameterValidationContext,
   type ParameterValidationResult,
-} from "../../../../../core/extensions/parameters.ts";
+} from "../../../../../core/scripts/parameters.ts";
 import { connectScriptParameterHost } from "../../../../../core/extensions/scriptUi.ts";
 import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
 import {

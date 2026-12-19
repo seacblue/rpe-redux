@@ -157,7 +157,7 @@ function appChunkName(id: string): string | null {
   }
   if (
     path.includes("/src/i18n/deferred.ts") ||
-    /\/src\/i18n\/messages\/(?:en|zh)\/(?:settings|model|shortcuts|workspace|welcomeLibrary|welcomeReview|workspaceProgress|documentErrors|editor|editorPanels|timingDetection|settingsStepper|settingsLayout|layoutEditor|skinWorkbench|capabilities)\.ts$/u.test(
+    /\/src\/i18n\/messages\/(?:en|zh)\/(?:settings|model|shortcuts|workspace|welcomeProjects|welcomeReview|workspaceProgress|documentErrors|editor|editorPanels|timingDetection|settingsStepper|settingsLayout|layoutEditor|skinWorkbench|capabilities)\.ts$/u.test(
       path,
     )
   ) {

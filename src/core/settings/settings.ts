@@ -17,7 +17,7 @@ import type { SettingDefinition, SettingHost, SettingsNavigation } from "./types
 import { defineValue, values } from "../state/values.ts";
 import { PREFERENCE_SECTIONS, readPreference, writePreference } from "../state/preferences.ts";
 import { Contributions } from "../state/contributions.ts";
-import { extensionTextKey, type ExtensionText } from "../extensions/i18n.ts";
+import { extensionTextKey, type ExtensionText } from "../scripts/i18n.ts";
 import { assertSafeIdentifier } from "../utils/safeIdentifier.ts";
 
 export type { SettingDefinition, SettingsNavigation, SettingValue } from "./types.ts";

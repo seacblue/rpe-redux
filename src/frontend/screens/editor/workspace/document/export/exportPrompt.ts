@@ -154,7 +154,7 @@ export async function confirmExportWarnings(
  * Asks for the export container, then writes the chart.
  *
  * `writer` overrides the mounted-document path for callers that export a
- * detached chart, such as a library project on the home screen.
+ * detached chart, such as a Project document on the home screen.
  */
 export function showExportDialog(
   chart: Chart,

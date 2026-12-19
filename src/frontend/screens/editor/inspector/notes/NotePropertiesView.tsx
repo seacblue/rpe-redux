@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { numericWheel } from "../../../../../design/controls/numericWheel.ts";
 import { InspectorEmpty } from "../InspectorEmpty.tsx";
+import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
 import { BeatField } from "../beat/BeatField.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
@@ -72,7 +73,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         layout="inline"
         density="compact"
         htmlFor={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         control={
           <BeatField
             id={`note-field-${field.key}`}
@@ -103,7 +104,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         density="compact"
         htmlFor={`note-field-${field.key}`}
         idPrefix={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         description={field.tipDescription}
         control={
           <ColorField
@@ -124,7 +125,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         layout="inline"
         density="compact"
         htmlFor={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         control={
           <Input
             id={`note-field-${field.key}`}
@@ -195,7 +196,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
       density="compact"
       htmlFor={`note-field-${field.key}`}
       idPrefix={`note-field-${field.key}`}
-      label={field.label}
+      label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
       description={field.tipDescription}
       control={
         field.kind === "select" ? (

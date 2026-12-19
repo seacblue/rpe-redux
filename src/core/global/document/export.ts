@@ -1,5 +1,5 @@
 /**
- * Public chart-export helpers used by the editor and the library screen.
+ * Public chart-export helpers used by the editor and the documentStore screen.
  *
  * The format writers live behind `exportPipeline.ts`: callers work with a
  * completed artifact and its conversion warnings, while the platform decides

@@ -82,7 +82,7 @@ import {
   withStatusBarPresenter,
 } from "./harnesses.mjs";
 
-const CHART_META_SPEC = "../../../core/platform/browser/library/chartMeta.ts";
+const CHART_META_SPEC = "../../../core/platform/browser/documentStore/chartMeta.ts";
 
 test("T3-1: 100% cross-layer agreement across all subsystems on the 6-line multi-anomaly chart with zero JSON mutation", async () => {
   const extractMeta = await requireContractExport(CHART_META_SPEC, "extractMeta", "function");

@@ -2,7 +2,7 @@
 //!
 //! The bundle is a zip with a manifest naming the parts it carries. Parts are the
 //! unit of choice: a portable build that was replaced wholesale can bring its
-//! settings and library across without dragging in external packages, or the
+//! settings and project across without dragging in external packages, or the
 //! other way round.
 //!
 //! The database cannot be replaced while the local service holds it, so an import
@@ -25,9 +25,9 @@ type Result<T> = std::result::Result<T, String>;
 const BACKUP_FORMAT: &str = "rpe-redux-app-backup";
 /// Current bundle layout version.
 const BACKUP_VERSION: u32 = 2;
-/// SQLite `application_id` that marks a library database.
+/// SQLite `application_id` that marks a project database.
 const LIBRARY_APPLICATION_ID: i64 = 1_380_992_338;
-/// Newest library schema this build can promote and then migrate.
+/// Newest project schema this build can promote and then migrate.
 ///
 /// The local service migrates an imported database additively after promotion,
 /// so this tracks the service's `schemaVersion`; a newer value would be rejected
@@ -82,10 +82,10 @@ const ERROR_DATABASE_TOO_SMALL: &str = "backup_database_too_small";
 const ERROR_DATABASE_INVALID_HEADER: &str = "backup_database_invalid_header";
 const ERROR_DATABASE_UNREADABLE: &str = "backup_database_unreadable";
 const ERROR_DATABASE_INTEGRITY: &str = "backup_database_integrity_failed";
-const ERROR_DATABASE_NOT_LIBRARY: &str = "backup_database_not_library";
+const ERROR_DATABASE_NOT_PROJECT: &str = "backup_database_not_project";
 const ERROR_DATABASE_SCHEMA_TOO_NEW: &str = "backup_database_schema_too_new";
 
-/// Library tables the local service creates and this build expects.
+/// Project tables the local service creates and this build expects.
 const LIBRARY_TABLES: [&str; 6] = [
     "assets",
     "preferences",
@@ -158,7 +158,7 @@ fn staged_database_name(live: &str) -> Option<&'static str> {
 
 /// Validate a staged database without modifying it: it must carry the SQLite
 /// header, fit the import limits, open read-only, pass `quick_check`, and contain
-/// the library tables the service expects.
+/// the project tables the service expects.
 fn validate_staged_database(path: &Path) -> Result<()> {
     let metadata =
         fs::metadata(path).map_err(|error| database_error(ERROR_DATABASE_MISSING, error))?;
@@ -240,8 +240,8 @@ fn validate_staged_database(path: &Path) -> Result<()> {
         .map_err(|error| database_error(ERROR_DATABASE_UNREADABLE, error))?;
     if application_id != 0 && application_id != LIBRARY_APPLICATION_ID {
         return Err(database_error(
-            ERROR_DATABASE_NOT_LIBRARY,
-            format!("application id {application_id} is not an RPE Redux library"),
+            ERROR_DATABASE_NOT_PROJECT,
+            format!("application id {application_id} is not an RPE Redux project"),
         ));
     }
     let schema_version: i64 = connection
@@ -270,7 +270,7 @@ fn validate_staged_database(path: &Path) -> Result<()> {
         .collect::<Vec<_>>();
     if !missing.is_empty() {
         return Err(database_error(
-            ERROR_DATABASE_NOT_LIBRARY,
+            ERROR_DATABASE_NOT_PROJECT,
             format!("missing tables: {}", missing.join(", ")),
         ));
     }
@@ -377,7 +377,7 @@ fn stage_database_import_inner(archive: &mut ZipArchive<File>, root: &Path) -> R
     if !names.contains(STAGED_DATABASE) {
         return Err(database_error(
             ERROR_DATABASE_MISSING,
-            "the backup does not contain a library database",
+            "the backup does not contain a project database",
         ));
     }
     if total > MAX_BACKUP_TOTAL_BYTES {
@@ -678,7 +678,7 @@ fn prune_update_backups(directory: &Path, keep: usize) {
     }
 }
 
-/// Copy the live library into a standalone file with SQLite's `VACUUM INTO`.
+/// Copy the live project into a standalone file with SQLite's `VACUUM INTO`.
 ///
 /// The source connection only reads. SQLite includes committed WAL pages in the
 /// snapshot, so a sidecar write that lands after the frontend checkpoint cannot
@@ -691,7 +691,7 @@ fn snapshot_database(source: &Path, target: &Path) -> Result<()> {
         source,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|error| format!("Could not open the library for the pre-update backup: {error}"))?;
+    .map_err(|error| format!("Could not open the project for the pre-update backup: {error}"))?;
     connection
         .busy_timeout(Duration::from_secs(30))
         .map_err(|error| format!("Could not configure the pre-update database read: {error}"))?;
@@ -701,7 +701,7 @@ fn snapshot_database(source: &Path, target: &Path) -> Result<()> {
     connection
         .execute("VACUUM INTO ?1", [path])
         .map_err(|error| {
-            format!("Could not snapshot the library for the pre-update backup: {error}")
+            format!("Could not snapshot the project for the pre-update backup: {error}")
         })?;
     Ok(())
 }
@@ -751,7 +751,7 @@ fn verify_backup_database(bundle: &Path, root: &Path) -> Result<()> {
     let mut archive = ZipArchive::new(File::open(bundle).map_err(error)?).map_err(error)?;
     let entry = archive
         .by_name("user-data/redux.db")
-        .map_err(|_| "The pre-update backup does not contain a library database.".to_owned())?;
+        .map_err(|_| "The pre-update backup does not contain a project database.".to_owned())?;
     let mut temporary = tempfile::NamedTempFile::new_in(root).map_err(error)?;
     let copied = std::io::copy(
         &mut entry.take(MAX_BACKUP_DATABASE_BYTES + 1),
@@ -1007,7 +1007,7 @@ fn import_bundle(
         external_restore_target(deployment, &relative)?;
     }
 
-    // A database that is not a valid library is rejected here, before any live
+    // A database that is not a valid project is rejected here, before any live
     // file or non-database part is touched.
     let staged_database = stage_database_import(&mut archive, chosen, root)?;
     let mut total = staged_database.unwrap_or(0);
@@ -1208,7 +1208,7 @@ mod tests {
         assert!(read_limited(Cursor::new(vec![0u8; 4]), 4, "test").is_ok());
     }
 
-    /// Minimal library schema accepted by `validate_staged_database`.
+    /// Minimal project schema accepted by `validate_staged_database`.
     const LIBRARY_SCHEMA: &str = "
         CREATE TABLE projects (id TEXT PRIMARY KEY);
         CREATE TABLE revisions (id TEXT PRIMARY KEY);
@@ -1226,8 +1226,8 @@ mod tests {
         );
     ";
 
-    /// Build a valid library database and return its closed file bytes.
-    fn library_bytes(marker: &str) -> Vec<u8> {
+    /// Build a valid project database and return its closed file bytes.
+    fn project_bytes(marker: &str) -> Vec<u8> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("redux.db");
         let connection = Connection::open(&path).unwrap();
@@ -1242,7 +1242,7 @@ mod tests {
         fs::read(&path).unwrap()
     }
 
-    /// Build a valid SQLite database without the library tables.
+    /// Build a valid SQLite database without the project tables.
     fn foreign_sqlite_bytes() -> Vec<u8> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("foreign.db");
@@ -1302,7 +1302,7 @@ mod tests {
     fn import_rejects_invalid_databases_and_keeps_live_data_untouched() {
         let mut wrong_header = vec![0u8; 100];
         wrong_header[..16].copy_from_slice(b"Not a SQLite db\0");
-        let mut corrupt_pages = library_bytes("corrupt");
+        let mut corrupt_pages = project_bytes("corrupt");
         // Keep the header so the rejection comes from SQLite, not the magic check.
         for byte in &mut corrupt_pages[100..200] {
             *byte = 0;
@@ -1324,13 +1324,13 @@ mod tests {
             (
                 "foreign sqlite",
                 foreign_sqlite_bytes(),
-                ERROR_DATABASE_NOT_LIBRARY,
+                ERROR_DATABASE_NOT_PROJECT,
             ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().join("user-data");
             fs::create_dir_all(&root).unwrap();
-            let live = library_bytes("live");
+            let live = project_bytes("live");
             fs::write(root.join("redux.db"), &live).unwrap();
             let bundle = dir.path().join("backup.zip");
             write_database_bundle(&bundle, &database);
@@ -1348,11 +1348,11 @@ mod tests {
     }
 
     #[test]
-    fn import_rejects_a_newer_library_schema() {
+    fn import_rejects_a_newer_project_schema() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let live = library_bytes("live");
+        let live = project_bytes("live");
         fs::write(root.join("redux.db"), &live).unwrap();
 
         let source_dir = dir.path().join("source");
@@ -1381,9 +1381,9 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(themes.join("blocked")).unwrap();
         fs::create_dir_all(&deployment).unwrap();
-        let live = library_bytes("live");
+        let live = project_bytes("live");
         fs::write(root.join("redux.db"), &live).unwrap();
-        let replacement = library_bytes("replacement");
+        let replacement = project_bytes("replacement");
         let bundle = dir.path().join("partial.zip");
         write_bundle_entries(
             &bundle,
@@ -1414,7 +1414,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let live = library_bytes("live");
+        let live = project_bytes("live");
         fs::write(root.join("redux.db"), &live).unwrap();
 
         let source_dir = dir.path().join("source");
@@ -1461,9 +1461,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let first = library_bytes("first");
+        let first = project_bytes("first");
         fs::write(root.join("redux.db"), &first).unwrap();
-        let second = library_bytes("second");
+        let second = project_bytes("second");
         let bundle = dir.path().join("first.zip");
         write_database_bundle(&bundle, &second);
 
@@ -1486,7 +1486,7 @@ mod tests {
         assert!(!root.join(PROMOTION_JOURNAL).exists());
 
         // A later import replaces the retained set with the newest previous one.
-        let third = library_bytes("third");
+        let third = project_bytes("third");
         let bundle = dir.path().join("second.zip");
         write_database_bundle(&bundle, &third);
         import_database(&root, &bundle).unwrap();
@@ -1505,13 +1505,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let live = library_bytes("live");
+        let live = project_bytes("live");
         fs::write(root.join("redux.db"), &live).unwrap();
         fs::write(root.join(STAGED_DATABASE), b"corrupt").unwrap();
         write_import_ready(&root).unwrap();
 
         let error = promote_staged_database(&root).expect_err("staged database");
-        assert!(error.contains("current library was kept"), "{error}");
+        assert!(error.contains("current project was kept"), "{error}");
         assert_eq!(fs::read(root.join("redux.db")).unwrap(), live);
         assert!(!root.join(STAGED_DATABASE).exists());
         assert!(!root.join(IMPORT_READY).exists());
@@ -1523,10 +1523,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let previous = library_bytes("previous");
+        let previous = project_bytes("previous");
         fs::write(root.join("redux.db"), &previous).unwrap();
         fs::write(root.join("redux.db-wal"), b"old wal").unwrap();
-        fs::write(root.join(STAGED_DATABASE), library_bytes("replacement")).unwrap();
+        fs::write(root.join(STAGED_DATABASE), project_bytes("replacement")).unwrap();
         fs::write(root.join("redux.db.import-wal"), b"new wal").unwrap();
         write_import_ready(&root).unwrap();
 
@@ -1535,7 +1535,7 @@ mod tests {
         let error = promote_staged_database(&root).expect_err("install should fail");
         FAIL_INSTALL_AFTER.with(|remaining| remaining.set(usize::MAX));
 
-        assert!(error.contains("previous library was restored"), "{error}");
+        assert!(error.contains("previous project was restored"), "{error}");
         assert_eq!(fs::read(root.join("redux.db")).unwrap(), previous);
         assert_eq!(fs::read(root.join("redux.db-wal")).unwrap(), b"old wal");
         assert!(!root.join(STAGED_DATABASE).exists());
@@ -1550,9 +1550,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let live = library_bytes("live");
+        let live = project_bytes("live");
         fs::write(root.join("redux.db"), &live).unwrap();
-        fs::write(root.join(STAGED_DATABASE), library_bytes("replacement")).unwrap();
+        fs::write(root.join(STAGED_DATABASE), project_bytes("replacement")).unwrap();
 
         promote_staged_database(&root).unwrap();
         assert_eq!(fs::read(root.join("redux.db")).unwrap(), live);
@@ -1565,18 +1565,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let previous = library_bytes("previous");
+        let previous = project_bytes("previous");
         fs::write(root.join("redux.db"), &previous).unwrap();
         fs::write(root.join("redux.db-shm"), b"old shm").unwrap();
         // A directory at the WAL path fails the backup step after the main file
         // has already moved but before installation begins.
         fs::create_dir(root.join("redux.db-wal")).unwrap();
-        fs::write(root.join(STAGED_DATABASE), library_bytes("replacement")).unwrap();
+        fs::write(root.join(STAGED_DATABASE), project_bytes("replacement")).unwrap();
         write_import_ready(&root).unwrap();
 
         let error = promote_staged_database(&root).expect_err("backup should fail");
 
-        assert!(error.contains("previous library was restored"), "{error}");
+        assert!(error.contains("previous project was restored"), "{error}");
         assert_eq!(fs::read(root.join("redux.db")).unwrap(), previous);
         assert_eq!(fs::read(root.join("redux.db-shm")).unwrap(), b"old shm");
         assert!(root.join("redux.db-wal").is_dir());
@@ -1591,9 +1591,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let previous = library_bytes("previous");
+        let previous = project_bytes("previous");
         fs::write(root.join("redux.db"), &previous).unwrap();
-        fs::write(root.join(STAGED_DATABASE), library_bytes("replacement")).unwrap();
+        fs::write(root.join(STAGED_DATABASE), project_bytes("replacement")).unwrap();
         write_import_ready(&root).unwrap();
         let stamp = next_backup_stamp(&root);
         write_promotion_journal(
@@ -1623,7 +1623,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let previous = library_bytes("previous");
+        let previous = project_bytes("previous");
         fs::write(root.join("redux.db"), &previous).unwrap();
         fs::write(root.join(STAGED_DATABASE), b"corrupt").unwrap();
         write_import_ready(&root).unwrap();
@@ -1655,9 +1655,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         fs::create_dir_all(&root).unwrap();
-        let previous = library_bytes("previous");
+        let previous = project_bytes("previous");
         fs::write(root.join("redux.db"), &previous).unwrap();
-        let replacement = library_bytes("replacement");
+        let replacement = project_bytes("replacement");
         fs::write(root.join(STAGED_DATABASE), &replacement).unwrap();
         write_import_ready(&root).unwrap();
         let stamp = next_backup_stamp(&root);
@@ -1688,7 +1688,7 @@ mod tests {
     }
 
     #[test]
-    fn update_backup_snapshots_an_open_wal_library() {
+    fn update_backup_snapshots_an_open_wal_project() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("user-data");
         let themes = dir.path().join("themes");
@@ -2046,12 +2046,12 @@ fn promote_staged_database(root: &Path) -> Result<()> {
     let staged = root.join(STAGED_DATABASE);
     if !staged.is_file() {
         cleanup_staged_database(root);
-        return Err("Staged database import is missing; the current library was kept.".into());
+        return Err("Staged database import is missing; the current project was kept.".into());
     }
     if let Err(error) = validate_staged_database(&staged) {
         cleanup_staged_database(root);
         return Err(format!(
-            "Staged database import was rejected; the current library was kept: {error}"
+            "Staged database import was rejected; the current project was kept: {error}"
         ));
     }
     let stamp = next_backup_stamp(root);
@@ -2063,7 +2063,7 @@ fn promote_staged_database(root: &Path) -> Result<()> {
         },
     ) {
         return Err(format!(
-            "Could not record the database promotion; the current library was kept: {error}"
+            "Could not record the database promotion; the current project was kept: {error}"
         ));
     }
     match promote_transaction(root, stamp) {
@@ -2090,11 +2090,11 @@ fn promote_staged_database(root: &Path) -> Result<()> {
                     let _ = remove_promotion_journal(root);
                     prune_database_backups(root);
                     Err(format!(
-                        "Could not install the imported database; the previous library was restored: {error}"
+                        "Could not install the imported database; the previous project was restored: {error}"
                     ))
                 }
                 Err(rollback) => Err(format!(
-                    "Could not install the imported database ({error}) and could not restore the previous library ({rollback}). The transaction journal was kept for the next start."
+                    "Could not install the imported database ({error}) and could not restore the previous project ({rollback}). The transaction journal was kept for the next start."
                 )),
             }
         }

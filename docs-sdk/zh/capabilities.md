@@ -45,8 +45,8 @@ interface ExtensionCapabilityError extends Error {
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "inspect",
       label: "检查选区",
       async run({ api, ui }) {
@@ -77,8 +77,8 @@ export default {
 | 修改选区             | `selection.write`                        |
 | 读取文档             | `document.read`                          |
 | 新建/打开/保存/关闭  | `document.write`                         |
-| 读取曲库             | `library.read`                           |
-| 写入曲库             | `library.write`                          |
+| 读取曲库             | `project.read`                           |
+| 写入曲库             | `project.write`                          |
 | 写入资源             | `assets.write`                           |
 | 读取包内媒体         | `assets.read`                            |
 | 播放控制             | `playback.read` / `playback.control`     |
@@ -119,7 +119,7 @@ export default {
 | --- | --- | --- |
 | `read` | 只读宿主状态 | `chart.read`、`selection.read`、`preview.read` |
 | `write` | 改变编辑器内状态或注册表 | `chart.write`、`ui.panel`、`timers` |
-| `sensitive` | 跨文档、跨项目或影响用户文件 | `document.write`、`library.write`、`assets.write`、`ui.dialog` |
+| `sensitive` | 跨文档、跨项目或影响用户文件 | `document.write`、`project.write`、`assets.write`、`ui.dialog` |
 
 ### 同意规则
 
@@ -131,14 +131,14 @@ export default {
 
 ## 错误与恢复
 
-| 错误                  | 含义                           | 恢复                             |
-| --------------------- | ------------------------------ | -------------------------------- |
-| `capabilityDenied`    | 清单没有请求，或用户没有授予   | 补能力并重新确认；避免循环重试   |
-| `methodNotRegistered` | 宿主门面暴露了未登记的方法     | 宿主缺陷；换用已登记方法         |
-| `eventNotAllowed`     | 订阅了白名单外的事件           | 使用已发布事件名                 |
-| `unavailable`         | 运行时尚未挂载                 | 先查 `availability()` 或等待事件 |
-| `bridge.limit`        | 跨桥数据超过层级/节点/字节上限 | 分页、裁剪或改用摘要             |
-| 同意变为 `stale`      | 包字节改变                     | 让用户重新确认                   |
+| 错误 | 含义 | 恢复 |
+| --- | --- | --- |
+| `capabilityDenied` | 清单没有请求，或用户没有授予 | 补能力并重新确认；避免循环重试 |
+| `methodNotRegistered` | 宿主门面暴露了未登记的方法 | 宿主缺陷；换用已登记方法 |
+| `eventNotAllowed` | 订阅了白名单外的事件 | 使用已发布事件名 |
+| `unavailable` | 运行时尚未挂载 | 直接读取 `ApiResult.error`，等待生命周期事件后重试 |
+| `bridge.limit` | 跨桥数据超过层级/节点/字节上限 | 分页、裁剪或改用摘要 |
+| 同意变为 `stale` | 包字节改变 | 让用户重新确认 |
 
 `capabilityDenied` 会计入包的失败预算；`methodNotRegistered` 属于宿主注册缺口，不应归咎于包。
 

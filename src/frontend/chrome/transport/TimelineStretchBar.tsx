@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The timeline's vertical stretch control under the transport scrubber.
  *
  * It shows the scale the editor publishes and writes through the chrome command

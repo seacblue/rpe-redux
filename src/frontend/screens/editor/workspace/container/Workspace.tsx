@@ -61,7 +61,7 @@ export function Workspace({ hidden = false }: { hidden?: boolean }) {
   }, [activeMode, runtime]);
 
   // A task belongs to an open document. Closing the document, or leaving the
-  // editor for the library, returns to the timeline without reopening a pane.
+  // editor for the Project list, returns to the timeline without reopening a pane.
   useEffect(() => {
     if (activeMode && (!visibility.hasDocument || visibility.atHome)) {
       closeWorkspaceMode();

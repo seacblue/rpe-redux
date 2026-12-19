@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Contributes one request's content to the shared modal host.
  *
  * The panel is a stable portal target, so fields and canvases survive a wait in the

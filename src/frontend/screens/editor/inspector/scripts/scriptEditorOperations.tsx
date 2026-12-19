@@ -8,7 +8,7 @@
 /* eslint-disable max-lines -- one cluster of related editors, kept in one place on purpose. */
 
 import { useSyncExternalStore } from "react";
-import { binaryExpression, unaryExpression } from "../../../../../core/extensions/scriptBlocks.ts";
+import { binaryExpression, unaryExpression } from "../../../../../core/scripts/scriptBlocks.ts";
 
 import { isChartObjectId, type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { type NoteType } from "../../../../../core/global/chart/chart.ts";
@@ -18,12 +18,12 @@ import {
   inferStepValueType,
   isArrayStepValueType,
   stepArrayElement,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import {
   expressionRegistry,
   type ExpressionRegistrationRef,
-} from "../../../../../core/extensions/expressionRegistry.ts";
-import type { EditorCompileResult } from "../../../../../core/extensions/editorProgram.ts";
+} from "../../../../../core/scripts/expressionRegistry.ts";
+import type { EditorCompileResult } from "../../../../../core/scripts/editorProgram.ts";
 import type {
   AssignStep,
   ExtensionScriptStep,
@@ -32,7 +32,7 @@ import type {
   StepBinaryOperator,
   StepScopeInfo,
   StepUnaryOperator,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 
 import { useTranslation } from "../../../../../i18n/react.ts";

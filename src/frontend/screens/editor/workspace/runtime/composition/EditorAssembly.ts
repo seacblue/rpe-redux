@@ -108,7 +108,7 @@ import { TauriDocumentStore } from "../../../../../../core/platform/desktop/docu
 import { ResourceScope } from "../../../../../../core/utils/resourceScope.ts";
 import type { EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import type { LoadTask } from "../../../../../../core/global/document/loading.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { createEditorFrameRuntime } from "../frame/frameRuntime.ts";
 import { createEditorSessionRenderer } from "../bridge/sessionRenderer.ts";
 import { sessionPublicationKey } from "../bridge/sessionPublicationKey.ts";
@@ -239,10 +239,10 @@ export function createEditorAssembly(
     assetFolders: new Set<string>(),
     /** Whether an asset mutation still needs persistence. */
     assetDirty: false,
-    /** Display name used when no library project supplies one. */
+    /** Display name used when no Project document supplies one. */
     chartName: "chart.json",
-    /** Library record associated with the current document, if any. */
-    libraryProject: null as LibraryProjectRef | null,
+    /** Project record associated with the current document, if any. */
+    projectDocument: null as DocumentRef | null,
     /** Last draft kept for the unsaved-document recovery path. */
     lastDraftDocument: undefined as Chart | undefined,
     markAssetDirty() {
@@ -552,7 +552,7 @@ export function createEditorAssembly(
   scope.add(bindTrajectoryAction(() => trajectoryPanel.open()));
   // The document runtime is created after playback because it consumes the
   // autosave clock, so browser backups resolve through this late-bound seam.
-  let libraryBackup: ((onProgress?: (value: number) => void) => Promise<unknown>) | null = null;
+  let projectBackup: ((onProgress?: (value: number) => void) => Promise<unknown>) | null = null;
   const playbackRuntime = createPlaybackRuntime({
     session,
     preview: previewRuntime,
@@ -562,17 +562,17 @@ export function createEditorAssembly(
       ? {}
       : {
           backup: (onProgress?: (value: number) => void) => {
-            if (!libraryBackup) {
+            if (!projectBackup) {
               throw new Error(t("editor.app.notice.desktopOnlyBackup"));
             }
-            return libraryBackup(onProgress);
+            return projectBackup(onProgress);
           },
         }),
-    // A library project also appends one node per automatic backup, so the
+    // A Project document also appends one node per automatic backup, so the
     // restore dialog can return to any autosaved point. A native file has no
     // project and returns null.
     branch: (chart: Chart, editSeconds: number) =>
-      appendAutomaticSnapshot(documentState.libraryProject?.id ?? null, chart, editSeconds),
+      appendAutomaticSnapshot(documentState.projectDocument?.id ?? null, chart, editSeconds),
     assets: () => documentState.assets,
     setLastDraftDocument,
     notify,
@@ -899,9 +899,9 @@ export function createEditorAssembly(
     guardReplace,
     loadCandidate,
     reportError,
-    getLibraryProject: () => documentState.libraryProject,
-    setLibraryProject: (project) => {
-      documentState.libraryProject = project;
+    getDocumentRecord: () => documentState.projectDocument,
+    setDocumentRecord: (project) => {
+      documentState.projectDocument = project;
     },
   });
   /**
@@ -1138,9 +1138,9 @@ export function createEditorAssembly(
     // A native archive open that holds no RPE chart is converted through the
     // external import pipeline instead of surfacing `pez_chart_missing`.
     openExternalChart: (path) => home.importExternalChartFile(path),
-    // File-open and the Welcome import action share the Library-backed path.
+    // File-open and the Welcome import action share the Project-backed path.
     // The native fallback remains available for formats the importer declines.
-    openFileThroughLibrary: (path) => home.importAndOpenFile(path),
+    openFileThroughProject: (path) => home.importAndOpenFile(path),
     session,
     applySessionSettings: () => sessionSettings.apply?.(),
     ui,
@@ -1197,7 +1197,7 @@ export function createEditorAssembly(
     waitForFirstRender: frameRuntime.waitForFirstRender,
   });
   const { documentSaver } = documentRuntime;
-  libraryBackup = documentRuntime.backup;
+  projectBackup = documentRuntime.backup;
   /** Runs a document action after the unsaved-changes confirmation. */
   function guardReplace(action: () => unknown): Promise<boolean> {
     return documentRuntime.guardReplace(action);
@@ -1211,7 +1211,7 @@ export function createEditorAssembly(
     bindCurrentDocumentAssets(nextAssets);
     return documentRuntime.loadCandidate(candidate, nextAssets, task);
   }
-  /** Saves the live document into the library. */
+  /** Saves the live document into the Project document store. */
   function save(): Promise<unknown> {
     return documentRuntime.save();
   }
@@ -1498,7 +1498,7 @@ export function createEditorAssembly(
    * Only an address opens a document at launch: a chart route opens that
    * project, and every other launch keeps the editor at home. Nothing is
    * reopened from the previous run, so a restart, a crash, a reload, and a hot
-   * reload all start on the library until the user opens a chart. The settled
+   * reload all start on the Project document store until the user opens a chart. The settled
    * flag lets the URL mirror wait until this work finishes.
    */
   const applyBootRoute = async (): Promise<void> => {
@@ -1539,12 +1539,12 @@ export function createEditorAssembly(
         }
         if (imported.length > 1) {
           // A folder can yield several charts; opening one of them without asking
-          // would pick for the user, so the library keeps them and the notice says
+          // would pick for the user, so the Project document store keeps them and the notice says
           // where they went.
           notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
           return;
         }
-        // Keep the result in the library; the user can open it from the card.
+        // Keep the result in the Project document store; the user can open it from the card.
       },
       applyBootRoute,
       markBootSettled,

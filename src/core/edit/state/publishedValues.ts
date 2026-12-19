@@ -149,12 +149,12 @@ export const editorLoopRange = defineValue<EditorLoopRange | null>({
 });
 
 /**
- * The library project behind the open document, or an empty string.
+ * The project document store behind the open document, or an empty string.
  *
  * Import reports are keyed by project, so the title bar needs the current one to
  * decide whether to show the compatibility badge.
  */
-export const editorProjectId = defineValue({ id: "editor.projectId", initial: "" });
+export const editorDocumentId = defineValue({ id: "editor.projectId", initial: "" });
 
 /**
  * Whether a hold-to-audition gesture owns the transport.

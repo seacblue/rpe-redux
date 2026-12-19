@@ -207,7 +207,7 @@ export default {
 
   "editor.feedback.source": "编辑器反馈",
 
-  "editor.app.error.libraryServiceDown": "本地服务未运行，无法打开谱面库项目",
+  "editor.app.error.documentStoreDown": "本地服务未运行，无法打开谱面库项目",
 
   "editor.app.error.missingShellNode": "缺少 DOM 节点 {selector}",
   "editor.app.error.projectMissing": "此项目不存在",
@@ -244,7 +244,7 @@ export default {
   "editor.app.status.musicMissing":
     "谱面已打开，未找到音乐：{name}，请手动选择音乐。文档目录外的文件默认不会加载。",
   "editor.app.status.savedTo": "已保存 {path}",
-  "editor.app.status.savedToLibrary": "已保存到谱面库：{name}",
+  "editor.app.status.savedToProject": "已保存到谱面库：{name}",
   "editor.app.status.savedWithPendingChanges": "保存成功",
   "editor.app.transport.pause": "暂停",
   "editor.app.transport.play": "播放",
@@ -256,7 +256,7 @@ export default {
   "editor.home.duplicateNameSuffix": "{name} 副本",
   "editor.home.editBody": "只修改本机谱面库中的信息；磁盘上的原始文件不变。",
   "editor.home.editTitle": "谱面信息",
-  "editor.home.error.libraryServiceDown": "本地服务未运行，无法修改谱面库",
+  "editor.home.error.documentStoreDown": "本地服务未运行，无法修改谱面库",
 
   "editor.home.error.nameRequired": "请输入项目名称",
   "editor.home.field.groupLabel": "分组",

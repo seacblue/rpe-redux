@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The editor's shared notice and error policy: toasts, diagnostics, storage
  * recovery, and load-failure de-duplication. Feature modules call this seam; the
  * toast host owns transient error presentation.

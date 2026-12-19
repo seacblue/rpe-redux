@@ -26,18 +26,12 @@ export interface AiTransactionPolicyOptions {
   readonly allowedFeatures?: Readonly<Record<EditingFeature, boolean>>;
   /** Overrides `mcpAllowLineDeletion()` for this policy evaluation. */
   readonly allowLineDeletion?: boolean;
-  /**
-   * Whether `transaction.workspaceShaders` mutations are permitted. Defaults to
-   * `false` because AI MCPs never hold the `"workspace.shader"` grant.
-   */
-  readonly allowWorkspaceShaders?: boolean;
 }
 
 /** Structured-cloneable AI policy snapshot that can travel into isolated script workers. */
 export interface AiTransactionPolicySnapshot {
   readonly allowedFeatures: Readonly<Record<EditingFeature, boolean>>;
   readonly allowLineDeletion: boolean;
-  readonly allowWorkspaceShaders: boolean;
 }
 
 /** Capture the current host AI editing policy settings as a plain cloneable snapshot. */
@@ -47,7 +41,6 @@ export function captureAiTransactionPolicySnapshot(
   return Object.freeze({
     allowedFeatures: Object.freeze({ ...(options.allowedFeatures ?? aiEditingFeatureStates()) }),
     allowLineDeletion: options.allowLineDeletion ?? mcpAllowLineDeletion(),
-    allowWorkspaceShaders: options.allowWorkspaceShaders ?? false,
   });
 }
 
@@ -82,14 +75,6 @@ const BLOCK_AREA_EVENT_TRACKS = Object.freeze([
   "rotateEvents",
   "scaleXEvents",
   "scaleYEvents",
-] as const);
-
-/** Sub-operations accepted under `transaction.workspaceShaders`. */
-const WORKSPACE_SHADER_OPERATIONS = Object.freeze([
-  "register",
-  "enable",
-  "disable",
-  "unregister",
 ] as const);
 
 /** Judge-line fields gated by the line property switches. */
@@ -316,7 +301,6 @@ export function aiTransactionIssues(
   }
   const allowed = options.allowedFeatures ?? aiEditingFeatureStates();
   const allowLineDeletion = options.allowLineDeletion ?? mcpAllowLineDeletion();
-  const allowWorkspaceShaders = options.allowWorkspaceShaders ?? false;
   const issues: TransactionIssue[] = [];
 
   if (isRecord(request.lines)) {
@@ -447,14 +431,6 @@ export function aiTransactionIssues(
     checkBlockAreaPayload,
   );
   checkRootExtendedCollection(request.markers, "markers", "marker", allowed, issues);
-
-  if (!allowWorkspaceShaders && isRecord(request.workspaceShaders)) {
-    for (const op of WORKSPACE_SHADER_OPERATIONS) {
-      if (operations(request.workspaceShaders[op]).length > 0) {
-        issues.push(restricted(`workspaceShaders.${op}`));
-      }
-    }
-  }
 
   return Object.freeze(issues);
 }

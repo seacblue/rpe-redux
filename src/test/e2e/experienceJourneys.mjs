@@ -149,10 +149,10 @@ async function clickSelector(runner, selector, check, attempts = 3) {
 
 /** Document, chart, and selection snapshot used by the experience assertions. */
 async function readState(runner) {
-  return runner.evaluate(`(() => {
-    const doc = window.redux.document.state();
-    const notes = window.redux.chart.notes();
-    const events = window.redux.chart.events();
+  return runner.evaluate(`(async () => {
+    const doc = (await window.redux.document.state()).value;
+    const notes = window.redux.chart.read("notes");
+    const events = window.redux.chart.read("events");
     const selection = window.redux.selection.state();
     return {
       document: { status: doc.status, name: doc.name, dirty: doc.dirty },
@@ -198,7 +198,7 @@ async function createBlankChart(runner) {
   const opened = await runner
     .waitFor(
       "blank chart open",
-      () => runner.evaluate("window.redux.document.state().status === 'open'"),
+      () => runner.evaluate("(await window.redux.document.state()).value.status === 'open'"),
       Date.now() + 6000,
     )
     .then(() => true)
@@ -206,15 +206,15 @@ async function createBlankChart(runner) {
   if (!opened) {
     await clickSelector(
       runner,
-      '.redux-library-action[data-onboarding="new"]',
-      "window.redux.document.state().status === 'open'",
+      '.redux-welcome-floating-new[data-onboarding="new"]',
+      "(await window.redux.document.state()).value.status === 'open'",
     );
   }
   await runner.waitFor(
     "blank chart ready",
     () =>
-      runner.evaluate(`(() => {
-        const state = window.redux.document.state();
+      runner.evaluate(`(async () => {
+        const state = (await window.redux.document.state()).value;
         return (
           state.status === 'open' &&
           !document.querySelector('dialog.redux-chart-loading[open]') &&
@@ -293,7 +293,9 @@ export async function experienceFirstChart(runner) {
     "the note inspector panel did not replace the empty inspector",
   );
   await runner.waitFor("unsaved marker after placement", () =>
-    runner.evaluate("document.title.includes('*') && window.redux.document.state().dirty === true"),
+    runner.evaluate(
+      "document.title.includes('*') && (await window.redux.document.state()).value.dirty === true",
+    ),
   );
 
   const tapBeat = beatValue(afterTap.notes[0].note.startTime);
@@ -538,7 +540,7 @@ export async function experienceSettingsWindow(runner) {
   );
   const after = await runner.evaluate(`document.querySelector('${autosaveToggle}').checked`);
   runner.assert(
-    (await runner.evaluate("window.redux.values.byId.get('autosave-enabled')")) === after,
+    (await runner.evaluate("window.redux.values.getHandle('autosave-enabled').get()")) === after,
     "the settings checkbox and the stored value disagree",
   );
   await runner.screenshot("experience-settings-window-open");

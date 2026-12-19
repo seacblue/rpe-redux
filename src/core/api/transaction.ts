@@ -1,7 +1,7 @@
 /** Owns the frozen facade for atomic multi-object chart edits and history. */
 import { getTransactionApi } from "../edit/transaction/service.ts";
-import { apiCall, availabilityFor, unavailableResult } from "./support.ts";
-import type { ApiAvailability, ApiResult } from "./contract.ts";
+import { apiCall, unavailableResult } from "./support.ts";
+import type { ApiResult } from "./contract.ts";
 import type {
   ChartPatch,
   ChartTransactionPreviewResult,
@@ -41,9 +41,9 @@ import type {
   TransactionShaderEventInsert,
   TransactionShaderEventOperations,
   TransactionStatus,
+  TransactionApplyInput,
   TransactionTimingOperations,
-  TransactionUndoSelfOptions,
-  TransactionWorkspaceShaderOperations,
+  TransactionUndoOptions,
 } from "../edit/transaction/contract.ts";
 
 type TransactionRuntime = NonNullable<ReturnType<typeof getTransactionApi>>;
@@ -56,43 +56,42 @@ function withTransaction<T>(run: (api: TransactionRuntime) => T): ApiResult<T> {
     : unavailableResult<T>("No editor transaction runtime connected");
 }
 
-/** Atomic chart edits and history exposed to plugins. */
-export const transaction = Object.freeze({
-  /** Report whether a transaction runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(getTransactionApi(), "No editor transaction runtime connected");
+/** Read-only transaction state exposed without granting chart writes. */
+const transactionRead = Object.freeze({
+  /** Undo and redo availability with their labels. */
+  history(): ApiResult<TransactionHistoryState> {
+    return withTransaction((api) => api.history());
   },
-  /** Apply a transaction request or a previously previewed request id. */
-  apply(
-    requestOrPreviewId?: ChartTransactionRequest | string,
-    previewId?: string,
-  ): ApiResult<ChartTransactionResult> {
-    return withTransaction((api) => api.apply(requestOrPreviewId, previewId));
-  },
+});
+
+/** Transaction mutations and preview lifecycle exposed to plugins. */
+const transactionWrite = Object.freeze({
   /** Validate and preview a transaction; returns a preview id when applicable. */
   preview(request: ChartTransactionRequest): ApiResult<ChartTransactionPreviewResult> {
     return withTransaction((api) => api.preview(request));
+  },
+  /** Apply either a new request or one explicitly selected preview. */
+  apply(input: TransactionApplyInput): ApiResult<ChartTransactionResult> {
+    return withTransaction((api) => api.apply(input));
   },
   /** Discard a preview; true when the id was known. */
   cancel(previewId: string): ApiResult<boolean> {
     return withTransaction((api) => api.cancel(previewId));
   },
-  /** Undo and redo availability with their labels. */
-  history(): ApiResult<TransactionHistoryState> {
-    return withTransaction((api) => api.history());
-  },
-  /** Undo one committed transaction. */
-  undo(): ApiResult<TransactionHistoryResult> {
-    return withTransaction((api) => api.undo());
+  /** Undo a user transaction, or an explicitly selected AI transaction. */
+  undo(options?: TransactionUndoOptions): ApiResult<TransactionHistoryResult> {
+    return withTransaction((api) => api.undo(options));
   },
   /** Redo one undone transaction. */
   redo(): ApiResult<TransactionHistoryResult> {
     return withTransaction((api) => api.redo());
   },
-  /** Roll back one AI-authored history entry without reverting human edits. */
-  undoSelf(options?: TransactionUndoSelfOptions): ApiResult<TransactionHistoryResult> {
-    return withTransaction((api) => api.undoSelf(options));
-  },
+});
+
+/** Atomic chart edits and history grouped by read/write authority. */
+export const transaction = Object.freeze({
+  read: transactionRead,
+  write: transactionWrite,
 });
 
 export type TransactionHandle = typeof transaction;
@@ -102,6 +101,7 @@ export type {
   ChartTransactionPreviewResult,
   ChartTransactionRequest,
   ChartTransactionResult,
+  TransactionApplyInput,
   JudgeLinePatch,
   TransactionBlockAreaInsert,
   TransactionBlockAreaOperations,
@@ -137,8 +137,7 @@ export type {
   TransactionShaderEventOperations,
   TransactionStatus,
   TransactionTimingOperations,
-  TransactionUndoSelfOptions,
-  TransactionWorkspaceShaderOperations,
+  TransactionUndoOptions,
 };
 
 export { JUDGE_LINE_STRUCTURAL_FIELDS } from "../edit/transaction/contract.ts";

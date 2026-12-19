@@ -11,12 +11,12 @@ import {
   createFeedbackDedupe,
   resolveEditorFailure,
 } from "../../../frontend/screens/editor/workspace/runtime/session/feedbackPolicy.ts";
-import { libraryErrorFromResponse } from "../../../core/global/library/http.ts";
+import { documentStoreErrorFromResponse } from "../../../core/global/documentStore/http.ts";
 
 test("normalizes backend codes without exposing backend copy as policy", () => {
   const failure = normalizeFailure(
     Object.assign(new Error("the project changed since it was loaded"), {
-      name: "LocalLibraryError",
+      name: "LocalDocumentError",
       code: "revision_conflict",
     }),
     { source: "backend", operation: "save", resource: "project:one" },
@@ -48,7 +48,7 @@ test("routes storage and conflict failures to one toast surface", () => {
 test("preserves the source and retry hint supplied by a transport adapter", () => {
   const failure = normalizeFailure(
     Object.assign(new Error("the local database is temporarily unavailable"), {
-      name: "LocalLibraryError",
+      name: "LocalDocumentError",
       code: "database_error",
       source: "database",
       retryable: true,
@@ -67,8 +67,8 @@ test("records a progress owner without changing the original error", () => {
   assert.equal(failurePresentationOwner(error), "progress");
 });
 
-test("decodes the Go failure envelope at the local-library seam", async () => {
-  const error = await libraryErrorFromResponse(
+test("decodes the Go failure envelope at the local-documentStore seam", async () => {
+  const error = await documentStoreErrorFromResponse(
     new Response(
       JSON.stringify({
         error: {

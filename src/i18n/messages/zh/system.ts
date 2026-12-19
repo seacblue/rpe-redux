@@ -1,4 +1,4 @@
-/** Platform, document, library, settings and asset error messages and file kinds. */
+/** Platform, document, project, settings and asset error messages and file kinds. */
 export default {
   // Audio asset loading and playback.
   "system.audio.loadCancelled": "音乐载入已取消",
@@ -46,16 +46,16 @@ export default {
   "system.document.extractDirectory": "选择谱面资源导出目录（现有文件不会覆盖）",
 
   // Local service integration.
-  "system.library.unreachable": "无法连接本地服务：{message}",
-  "system.library.nonJsonResponse": "本地服务返回了非 JSON 响应（HTTP {status}）",
-  "system.library.requestFailed": "请求失败（HTTP {status}）",
-  "system.library.requestFailedGeneric": "本地素材库无法完成此请求。",
-  "system.library.notFound": "找不到请求的本地素材库项目。",
-  "system.library.invalidRequest": "本地素材库拒绝了此请求。",
-  "system.library.unavailable": "本地素材库当前不可用。",
-  "system.library.storageError":
+  "system.project.unreachable": "无法连接本地服务：{message}",
+  "system.project.nonJsonResponse": "本地服务返回了非 JSON 响应（HTTP {status}）",
+  "system.project.requestFailed": "请求失败（HTTP {status}）",
+  "system.project.requestFailedGeneric": "本地素材库无法完成此请求。",
+  "system.project.notFound": "找不到请求的本地素材库项目。",
+  "system.project.invalidRequest": "本地素材库拒绝了此请求。",
+  "system.project.unavailable": "本地素材库当前不可用。",
+  "system.project.storageError":
     "本地数据存储失败，可能是磁盘空间不足或数据库不可写。请先导出备份，再检查磁盘和权限。",
-  "system.library.notRunning": "本地服务未运行",
+  "system.project.notRunning": "本地服务未运行",
 
   "system.backup.title": "保护本地数据",
   "system.backup.fileType": "RPE Redux 应用数据备份",

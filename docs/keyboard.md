@@ -134,17 +134,17 @@ Play/pause and undo/redo use workspace scope because they belong to the open doc
 
 ## File and application keys
 
-| Action                                    | Default        |
-| ----------------------------------------- | -------------- |
-| New chart                                 | `Ctrl+N`       |
-| Open chart                                | `Ctrl+O`       |
-| Save chart                                | `Ctrl+S`       |
-| Settings                                  | `Ctrl+K`       |
-| Settings fallback                         | `Esc`          |
-| Show chart library                        | `Ctrl+Shift+H` |
-| Previous / next chart on the library page | `Q` / `E`      |
+| Action                                                  | Default        |
+| ------------------------------------------------------- | -------------- |
+| New chart                                               | `Ctrl+N`       |
+| Open chart                                              | `Ctrl+O`       |
+| Save chart                                              | `Ctrl+S`       |
+| Settings                                                | `Ctrl+K`       |
+| Settings fallback                                       | `Esc`          |
+| Show Project document list                              | `Ctrl+Shift+H` |
+| Previous / next chart on the Project document list page | `Q` / `E`      |
 
-New chart, open, and settings work on the chart library page before a chart is open. Save requires an open document. The show-library action requires an open document and is enabled away from the library page. `Q` and `E` move the selection through the visible library rows, including the current search result. `Esc` opens Settings only when the library or editor has nothing else to cancel; a dialog, menu, control popup, onboarding step, text field, or active gesture keeps the key.
+New chart, open, and settings work on the Project document list page before a chart is open. Save requires an open document. The show-project-list action requires an open document and is enabled away from the Project document list page. `Q` and `E` move the selection through the visible Project rows, including the current search result. `Esc` opens Settings only when the Project list or editor has nothing else to cancel; a dialog, menu, control popup, onboarding step, text field, or active gesture keeps the key.
 
 ## Developer mode
 
@@ -176,4 +176,4 @@ Bindings are registered in one of these scopes: `emergency`, `modal`, `surface`,
 
 Scope availability decides whether two commands can collide. `emergency` is always available; `instrument` survives ordinary dialogs; `app`, `workspace`, `editor`, and `surface` require no modal; `workspace` and `editor` also require an open document away from the home screen and text entry, while `surface` requires a drawing surface. `editor` and `surface` are disjoint because a drawn surface excludes the editor's own key table, and `modal` is disjoint from all four modal-free scopes.
 
-`Esc` is a fixed system cancel key rather than a registered shortcut: the surface that owns the current gesture consumes it, and it never appears in the shortcut editor. When no surface owns it, the library and editor open Settings.
+`Esc` is a fixed system cancel key rather than a registered shortcut: the surface that owns the current gesture consumes it, and it never appears in the shortcut editor. When no surface owns it, the Project document store and editor open Settings.

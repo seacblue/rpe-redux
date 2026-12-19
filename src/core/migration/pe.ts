@@ -4,7 +4,7 @@
  * PhiEditer keeps its charts as PEC files, its media under `Resources`, and a
  * `Settings.txt` whose leading block holds editor preferences and whose `#`
  * blocks index every chart. This module owns the preference mapping and the
- * scan/plan types; chart conversion and library writes live in the welcome
+ * scan/plan types; chart conversion and document store writes live in the welcome
  * importer.
  */
 import type { RpeChartFolder, RpeMigrationPlan } from "./rpe.ts";

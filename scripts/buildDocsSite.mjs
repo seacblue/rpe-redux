@@ -28,7 +28,7 @@ const API_HANDLE_ORDER = Object.freeze([
   "transaction",
   "selection",
   "document",
-  "library",
+  "project",
   "playback",
   "toolbar",
   "sidebar",
@@ -39,11 +39,9 @@ const API_HANDLE_ORDER = Object.freeze([
   "diagnostics",
   "hitTest",
   "preview",
-  "layout",
   "theme",
   "help",
   "ui",
-  "events",
   "scripts",
   "storage",
   "timers",
@@ -54,7 +52,7 @@ const API_HANDLE_LABELS = Object.freeze({
   transaction: "事务写入与撤销历史",
   selection: "选区读取与修改",
   document: "文档生命周期",
-  library: "曲库项目与资源",
+  project: "Project 文档列表与资源",
   playback: "播放状态与预览帧",
   toolbar: "工具栏贡献",
   sidebar: "侧栏入口",
@@ -65,7 +63,6 @@ const API_HANDLE_LABELS = Object.freeze({
   diagnostics: "诊断与跟踪",
   hitTest: "命中测试",
   preview: "预览快照",
-  layout: "布局锚点",
   theme: "主题 token 快照",
   help: "帮助与教程",
   ui: "通知、对话框与表面注册",
@@ -80,19 +77,18 @@ const API_HANDLE_DESCRIPTIONS = Object.freeze({
   transaction: "用 preview/apply 提交批量修改，并进入撤销历史。",
   selection: "读取或替换用户当前选中的音符和事件。",
   document: "新建、打开、保存、关闭文档，以及读取文档状态。",
-  library: "浏览曲库项目、资源和修订。",
+  project: "浏览 Project 文档、资源和修订。",
   playback: "控制播放、跳转、倍速，读取预览帧和性能指标。",
-  toolbar: "注册或查询工具栏动作。",
+  toolbar: "注册工具栏动作。",
   sidebar: "注册并打开侧栏入口。",
   contextMenu: "注册对象或表面的右键菜单项。",
   settings: "注册设置页导航和设置行 schema；读写值用 values。",
   values: "声明、读取和写入包自己的可观察值。",
-  shortcuts: "注册快捷键分类和命令；绑定本身通过 values 读写。",
+  shortcuts: "注册快捷键分类和命令，或按 id 直接触发命令。",
   diagnostics: "读取诊断快照并控制跟踪开关。",
   hitTest: "对预览执行命中测试并读取几何信息。",
   preview: "读取预览快照，或订阅预览帧。",
-  layout: "读取预览和面板的布局锚点，只读。",
-  theme: "读取当前主题实际应用的设计 token，只读。",
+  theme: "读取当前主题 token 和布局锚点，只读。",
   help: "打开帮助、更新日志和教程注册入口。",
 });
 const API_HANDLE_WHEN = Object.freeze({
@@ -100,7 +96,7 @@ const API_HANDLE_WHEN = Object.freeze({
   transaction: "批量插入、移动、修改或删除对象；谱面写入统一走事务。",
   selection: "对用户已经选中的对象做操作，或替用户建立选择。",
   document: "做文件入口、打开/保存流程，或读取当前文档身份。",
-  library: "做曲库列表、导入导出和资源管理。",
+  project: "做 Project 文档列表、导入导出和资源管理。",
   playback: "做播放控制、预览截图或播放性能测量。",
   toolbar: "给扩展添加一个常驻按钮或菜单动作。",
   sidebar: "给扩展添加一个常驻侧栏入口。",
@@ -111,14 +107,12 @@ const API_HANDLE_WHEN = Object.freeze({
   diagnostics: "开发调试或让用户导出诊断信息。",
   hitTest: "把自定义 UI 对准预览里的音符、事件或判定线。",
   preview: "做画中画或叠加层，需要读取当前预览内容时。",
-  layout: "把浮层贴到宿主面板或预览区域，不需要修改宿主 DOM。",
-  theme: "让扩展颜色、圆角和间距跟随当前主题。",
+  theme: "让扩展颜色、圆角、间距和布局锚点跟随当前主题。",
   help: "从扩展里打开帮助页面或注册自己的教程。",
 });
 /** Common public types that have a section in the types guide. */
 const TYPE_LINKS = Object.freeze({
   ChartReadCollection: "chartreadcollection",
-  ChartReadPage: "chartreadpage",
   ChartReadItem: "chartreaditem",
   ChartReadMeta: "chartreadmeta",
   ChartObjectId: "chartobjectid",
@@ -127,10 +121,8 @@ const TYPE_LINKS = Object.freeze({
   ChartReadLine: "chartreadline",
   ChartReadNote: "chartreadnote",
   ChartReadEvent: "chartreadevent",
-  ChartReadSnapshot: "chartreadsnapshot",
   ChartReadState: "chartreadstate",
   ApiResult: "apiresult",
-  ApiAvailability: "apiavailability",
   ExtensionThemeTokens: "extensionthemetokens",
   SettingDefinition: "settingdefinition",
 });
@@ -138,20 +130,13 @@ const TYPE_LINKS = Object.freeze({
 const TYPE_DETAILS = Object.freeze({
   chartreadcollection: {
     name: "ChartReadCollection",
-    summary: "分页读取的谱面集合名称。",
+    summary: "可由 chart.read 读取的谱面集合名称。",
     source: "src/core/api/chart.ts",
-    definition: '"metadata" | "lines" | "notes" | "events"',
-  },
-  chartreadpage: {
-    name: "ChartReadPage<T>",
-    summary: "带有不透明游标的谱面分页结果。",
-    source: "src/core/api/chart.ts",
-    definition:
-      '{ status: "ok" | "stale_read" | "invalid_request"; items: T[]; nextCursor: string | null }',
+    definition: '"metadata" | "timing" | "lines" | "notes" | "events"',
   },
   chartreaditem: {
     name: "ChartReadItem",
-    summary: "分页读取结果中的谱面对象联合类型。",
+    summary: "完整集合读取结果中的谱面对象联合类型。",
     source: "src/core/api/chart.ts",
     definition: "ChartReadMeta | ChartReadLine | ChartReadNote | ChartReadEvent",
   },
@@ -220,13 +205,6 @@ const TYPE_DETAILS = Object.freeze({
     definition:
       "{ ok: true; value: T } | { ok: false; error: { code: string; message: string; details?: unknown } }",
   },
-  apiavailability: {
-    name: "ApiAvailability",
-    summary: "运行时是否已挂载的结构化状态。",
-    source: "src/core/api/contract.ts",
-    definition:
-      '{ status: "available" | "unavailable"; error?: { code: string; message: string } }',
-  },
   extensionthemetokens: {
     name: "ExtensionThemeTokens",
     summary: "宿主当前实际应用的主题身份、颜色、间距、字体、阴影和动效。",
@@ -241,8 +219,8 @@ const TYPE_DETAILS = Object.freeze({
       "{ key; navigation; group; label; description; control; default; min?; max?; step? }",
   },
 });
-/** Context helpers that are not `context.api` handles. */
-const CONTEXT_GROUPS = Object.freeze([
+/** Unified Redux facade groups exposed to Extension packages. */
+const REDUX_GROUPS = Object.freeze([
   ["scripts", "scripts — 注册命令", "注册脚本、参数和默认快捷键。"],
   ["ui", "ui — 通知与表面", "通知、确认、输入、选择、引导、面板、侧栏和覆盖层。"],
   ["events", "events — 宿主事件", "订阅固定白名单内的宿主事件。"],
@@ -254,15 +232,10 @@ const CONTEXT_GROUPS = Object.freeze([
 ]);
 
 const ATTRIBUTE_NAMES = new Set([
-  "availability",
   "state",
   "snapshot",
   "fingerprint",
-  "metadata",
   "resources",
-  "lines",
-  "notes",
-  "events",
   "history",
   "inspect",
   "textures",
@@ -284,15 +257,17 @@ const METHOD_SUMMARY_OVERRIDES = Object.freeze({
   "ui.registerSidebar": "注册侧栏图标或分隔线。",
   "ui.registerOverlay": "注册舞台或窗口覆盖层。",
   "chart.state": "读取谱面指纹和修订代数。",
+  "chart.metadata": "读取谱面 META 元数据。",
   "chart.lines": "读取按谱面顺序排列的全部判定线。",
-  "transaction.preview": "预览一次事务，返回 previewId 或拒绝原因。",
-  "transaction.apply": "应用预览过的事务，并写入撤销历史。",
+  "chart.notes": "读取带所属判定线信息的全部音符引用。",
+  "chart.events": "读取带判定线、轨道和层信息的全部事件引用。",
+  "transaction.write.preview": "预览一次事务，返回 previewId 或拒绝原因。",
+  "transaction.write.apply": "应用一个新请求或明确指定的 previewId，并写入撤销历史。",
   "selection.state": "读取当前选中的音符和事件。",
   "document.state": "读取当前文档状态和身份。",
   "playback.state": "读取播放状态、时间和速率。",
-  "library.scope": "打开一个曲库项目作用域句柄。",
-  "values.byId.subscribe": "订阅一个命名值的变化。",
-  "values.byId.snapshot": "读取本包命名值的快照。",
+  "project.document": "打开一个曲库项目作用域句柄。",
+  "values.getHandle": "获取一个命名值句柄；句柄负责读取、写入和订阅。",
   "ui.notice": "显示一条官方通知。",
   "ui.progress": "显示可更新的长任务进度。",
   "ui.select": "显示一个官方选择框。",
@@ -303,7 +278,7 @@ const PARAM_RULES = Object.freeze({
   parentId: [["id", "ChartObjectId", "", "是", "音符、事件或判定线 id"]],
   note: [["id", "ChartObjectId", "", "是", "音符 id"]],
   event: [["id", "ChartObjectId", "", "是", "事件 id"]],
-  apply: [["request", "ChartTransactionRequest | string", "", "是", "事务请求或 previewId"]],
+  apply: [["input", "TransactionApplyInput", "", "是", "{ request } 或 { previewId }"]],
   preview: [["request", "ChartTransactionRequest", "", "是", "事务请求"]],
   cancel: [["previewId", "string", "", "是", "预览 id"]],
   paste: [["request", "SelectionPasteRequest", "", "否", "粘贴请求"]],
@@ -350,31 +325,25 @@ const PARAM_RULES = Object.freeze({
   createRevision: [["input", "unknown", "", "是", "修订内容"]],
   revision: [["revisionId", "string", "", "是", "修订 id"]],
   removeRevision: [["revisionId", "string", "", "是", "修订 id"]],
-  seek: [["seconds", "number", "", "是", "目标时间（秒）"]],
-  seekBeat: [["beat", "number", "", "是", "目标拍"]],
+  play: [
+    [
+      "start",
+      "number | { beat: number }",
+      "",
+      "否",
+      "省略时从当前位置播放；number 为 chart 秒，{ beat } 为拍数",
+    ],
+  ],
   setRate: [["rate", "number", "", "是", "播放倍率"]],
-  renderAt: [["time", "number", "", "是", "渲染时间（秒）"]],
   register: [["entry", "object", "", "是", "要注册的条目"]],
   unregister: [["id", "string", "", "是", "要移除的条目 id"]],
-  registerDivider: [["divider", "object", "", "是", "分隔线描述"]],
-  registerAll: [["entries", "readonly object[]", "", "是", "要注册的条目数组"]],
   open: [["id", "string", "", "是", "侧栏项或面板 id"]],
   subscribe: [["listener", "() => void", "", "是", "变化监听器"]],
   entry: [["id", "string", "", "是", "条目 id"]],
-  available: [["action", "ToolbarAction", "", "是", "要查询的动作"]],
-  bindings: [["action", "ToolbarAction", "", "是", "要查询的动作"]],
-  shortcutText: [["action", "ToolbarAction", "", "是", "要查询的动作"]],
   registerNavigation: [["navigation", "SettingsNavigation", "", "是", "设置页导航"]],
   registerSetting: [["definition", "SettingDefinition", "", "是", "设置行定义"]],
   define: [["definition", "PublicValueDefinition", "", "是", "值定义"]],
   getHandle: [["id", "string", "", "是", "值 id"]],
-  has: [["id", "string", "", "是", "值 id"]],
-  ownerOf: [["id", "string", "", "是", "值 id"]],
-  set: [
-    ["id", "string", "", "是", "对象或值的 id"],
-    ["value", "unknown", "", "是", "要写入的值"],
-  ],
-  subscribeAll: [["listener", "() => void", "", "是", "变化监听器"]],
   registerCategory: [["category", "ShortcutCategory", "", "是", "快捷键分类"]],
   registerShortcut: [["definition", "ShortcutDefinition", "", "是", "快捷键定义"]],
   "trace.setEnabled": [["enabled", "boolean", "", "是", "是否启用跟踪"]],
@@ -430,7 +399,7 @@ const PARAM_RULES = Object.freeze({
     ["key", "string", "", "是", "存储 key"],
     ["value", "unknown", "", "是", "JSON 值"],
   ],
-  "library.update": [
+  "project.update": [
     ["id", "string", "", "是", "项目 id"],
     ["patch", "ProjectPatch", "", "是", "项目补丁"],
   ],
@@ -440,21 +409,8 @@ const PARAM_RULES = Object.freeze({
   "toolbar.get": [],
   "sidebar.get": [],
   "contextMenu.get": [],
-  "values.byId.update": [
-    ["id", "string", "", "是", "值 id"],
-    ["partial", "unknown", "", "是", "部分更新内容"],
-  ],
-  "values.byId.set": [
-    ["id", "string", "", "是", "值 id"],
-    ["value", "unknown", "", "是", "新值"],
-  ],
-  "values.byId.subscribe": [
-    ["id", "string", "", "是", "值 id"],
-    ["listener", "() => void", "", "是", "变化监听器"],
-  ],
 });
 const RETURN_RULES = Object.freeze({
-  availability: "返回 `ApiAvailability`，说明运行时是否连接。",
   state: "返回当前状态对象。",
   snapshot: "返回只读快照。",
   tokens: "返回 `ExtensionThemeTokens`，包含主题、颜色、圆角、间距、字体、阴影和动效。",
@@ -468,25 +424,22 @@ const RETURN_RULES = Object.freeze({
   select: "返回 `Promise<string | null>`；取消时为 `null`。",
   guide: "返回 `Promise<{ status, values }>`。",
   "chart.state": "`value` 包含谱面指纹和修订代数。",
-  "chart.read":
-    "`value.status` 为 `ok` 时读 `items` 和 `nextCursor`；`stale_read` 表示读取期间谱面已变化。",
-  "chart.snapshot": "`value` 是整张谱面的冻结副本；没有打开谱面时为 `null`。",
-  "chart.metadata": "`value` 是元数据；没有打开谱面时为 `null`。",
+  "chart.read": "读取一个完整集合；分页由宿主内部处理，结果直接是数组。",
+  "chart.metadata": "`ApiResult.value` 是谱面 META 元数据。",
+  "chart.lines": "`ApiResult.value` 是按谱面顺序排列的判定线数组。",
+  "chart.notes": "`ApiResult.value` 是带所属判定线信息的音符引用数组。",
+  "chart.events": "`ApiResult.value` 是带判定线、轨道和层信息的事件引用数组。",
   "chart.resources": "`value` 是资源引用数组。",
-  "chart.lines": "`value` 是按谱面顺序排列的判定线数组。",
   "chart.line": "`value` 是判定线；id 未知时为 `null`。",
-  "chart.notes": "`value` 是带所属线和索引的音符引用数组。",
   "chart.note": "`value` 是音符引用；id 未知时为 `null`。",
-  "chart.events": "`value` 是带所属线和轨道的能量事件引用数组。",
   "chart.event": "`value` 是事件引用；id 未知时为 `null`。",
-  "transaction.preview":
-    "`value.status` 为 `previewed` 时，才能把 `previewId` 交给 `transaction.apply`。",
-  "transaction.apply": "`value.status` 为 `committed` 时表示已提交并进入撤销历史。",
-  "values.byId.get": "直接返回值本身的快照，不包 `ApiResult`。",
-  "values.byId.set": "写入成功时完成；值定义中的规则会在写入前校验。",
+  "transaction.write.preview":
+    "`value.status` 为 `previewed` 时，才能把 `previewId` 交给 `transaction.write.apply({ previewId })`。",
+  "transaction.write.apply": "`value.status` 为 `committed` 时表示已提交并进入撤销历史。",
+  "values.getHandle": "返回一个值句柄；句柄方法负责读取、写入和订阅。",
   "theme.tokens": "沙箱中返回 `Promise<ExtensionThemeTokens>`。",
   "theme.subscribe": "沙箱中返回 `void`；订阅随本次激活结束自动释放。",
-  "layout.anchors": "`value` 是只读锚点数组，可用于定位自定义浮层。",
+  "theme.layout.anchors": "`value` 是只读锚点数组，可用于定位自定义浮层。",
   "hitTest.pick": "`value` 是命中结果；没有命中时按方法说明返回空值。",
   "preview.snapshot": "`value` 是当前预览快照，没有预览时可能为 `null`。",
   "selection.state": "`value` 是当前选中的音符和事件引用。",
@@ -494,26 +447,24 @@ const RETURN_RULES = Object.freeze({
 });
 const RETURN_TYPES = Object.freeze({
   "chart.state": "ApiResult<ChartReadState>",
-  "chart.read": "ApiResult<ChartReadPage<ChartReadItem>>",
-  "chart.snapshot": "ApiResult<ChartReadSnapshot | null>",
+  "chart.read": "ApiResult<readonly ChartReadItem<Collection>[]>",
   "chart.metadata": "ApiResult<ChartReadMeta | null>",
-  "chart.resources": "ApiResult<readonly ChartResourceReference[]>",
   "chart.lines": "ApiResult<readonly ChartReadLine[]>",
-  "chart.line": "ApiResult<ChartReadLine | null>",
   "chart.notes": "ApiResult<readonly ChartNoteReadRef[]>",
-  "chart.note": "ApiResult<ChartNoteReadRef | null>",
   "chart.events": "ApiResult<readonly ChartEventReadRef[]>",
+  "chart.resources": "ApiResult<readonly ChartResourceReference[]>",
+  "chart.line": "ApiResult<ChartReadLine | null>",
+  "chart.note": "ApiResult<ChartNoteReadRef | null>",
   "chart.event": "ApiResult<ChartEventReadRef | null>",
-  "transaction.preview": "ApiResult<ChartTransactionPreviewResult>",
-  "transaction.apply": "ApiResult<ChartTransactionResult>",
-  "values.byId.get": "Promise<T>",
-  "values.byId.set": "Promise<void>",
+  "transaction.write.preview": "ApiResult<ChartTransactionPreviewResult>",
+  "transaction.write.apply": "ApiResult<ChartTransactionResult>",
+  "values.getHandle": "Promise<ValueHandle<T>>",
   "theme.tokens": "Promise<ExtensionThemeTokens>",
-  "layout.anchors": "ApiResult<readonly LayoutAnchor[]>",
+  "theme.layout.anchors": "ApiResult<readonly LayoutAnchor[]>",
   "hitTest.pick": "ApiResult<HitTestResult>",
   "preview.snapshot": "ApiResult<PreviewSnapshot | null>",
   "selection.state": "ApiResult<SelectionSnapshot>",
-  "document.state": "ApiResult<DocumentState>",
+  "document.state": "Promise<ApiResult<DocumentState>>",
 });
 const SAMPLE_VALUES = Object.freeze({
   id: '"item-id"',
@@ -583,15 +534,13 @@ const CAPABILITY_DESCRIPTIONS = Object.freeze({
   scripts: "注册并运行包内脚本（命令、快捷键和菜单动作）。",
   "chart.read": "读取谱面元数据、判定线、音符、事件和资源引用。",
   "chart.write": "通过事务写入谱面，不直接修改谱面对象。",
-  "chart.persistence": "在保存、恢复和导出副本上投影扩展字段（敏感）。",
-  "chart.note-fields": "向原生音符检查器和批量编辑器注册扩展字段。",
-  "workspace.shader": "向 Workspace 预览注册可排序的全局 Shader pass（敏感）。",
+  "chart.extend-fields": "向原生谱面对象检查器和批量编辑器注册扩展字段。",
   "selection.read": "读取当前选中的音符和事件。",
   "selection.write": "修改选区（复制、剪切、删除、粘贴、范围选择）。",
   "document.read": "读取文档状态、快照和指纹。",
   "document.write": "新建、打开、保存或关闭文档（敏感）。",
-  "library.read": "读取曲库项目、资源与修订。",
-  "library.write": "创建、更新、删除曲库项目与修订（敏感）。",
+  "project.read": "读取曲库项目、资源与修订。",
+  "project.write": "创建、更新、删除曲库项目与修订（敏感）。",
   "assets.write": "向项目添加或移除资源（敏感）。",
   "assets.read": "读取扩展包内声明的图片、GIF 和动画帧（只读）。",
   "playback.read": "读取播放状态、帧、纹理和性能指标。",
@@ -1696,7 +1645,6 @@ function apiSummaryOf(entry) {
     const verb = entry.method.split(".").at(-1);
     const subject = apiHandleOf(entry);
     const english = {
-      availability: "Reports whether this API is available.",
       state: `Reads the current ${subject} state.`,
       snapshot: `Reads a ${subject} snapshot.`,
       preview: "Previews a transaction without committing it.",
@@ -1722,19 +1670,15 @@ function apiSummaryOf(entry) {
   const label = API_HANDLE_LABELS[handle] ?? handle;
   const verb = entry.method.split(".").at(-1);
   const summaries = {
-    availability: `查询${label}是否可用。`,
     read: "分页读取一个集合。",
     state: `读取${label}当前状态。`,
     snapshot: `读取${label}快照。`,
     fingerprint: "读取当前文档指纹。",
     metadata: "读取谱面元数据。",
     resources: "读取谱面声明的资源引用。",
-    lines: "读取全部判定线。",
     line: "按 id 读取一条判定线。",
     parentId: "读取对象的父判定线 id。",
-    notes: "读取全部音符引用。",
     note: "按 id 读取一个音符引用。",
-    events: "读取全部事件引用。",
     event: "按 id 读取一个事件引用。",
     apply: "应用一次事务。",
     preview: "预览一次事务。",
@@ -1769,40 +1713,19 @@ function apiSummaryOf(entry) {
     createRevision: "创建项目修订。",
     revision: "读取一个修订。",
     removeRevision: "删除一个修订。",
-    play: "开始播放。",
     pause: "暂停播放。",
-    stop: "停止播放。",
-    replay: "从头重新播放。",
-    seek: "跳转到指定时间。",
-    seekBeat: "跳转到指定拍。",
+    play: "从当前位置或指定的秒数/拍数开始播放。",
     setRate: "设置播放倍率。",
-    inspect: "读取播放诊断信息。",
-    renderAt: "渲染指定时间的预览帧。",
-    textures: "读取预览纹理状态。",
-    frames: "读取预览帧统计。",
-    startMeasurement: "开始播放性能测量。",
-    stopMeasurement: "停止播放性能测量。",
-    metrics: "读取播放性能指标。",
-    resetDiagnostics: "清空播放诊断。",
     register: "注册一个贡献。",
     unregister: "移除一个贡献。",
-    registerDivider: "注册一个侧栏分隔线。",
-    registerAll: "批量注册贡献。",
     open: "打开一个面板或侧栏入口。",
     subscribe: "订阅变化。",
     entry: "按 id 读取一个条目。",
-    refresh: "重新计算动作可用性。",
-    available: "查询动作是否可用。",
-    bindings: "读取动作的快捷键绑定。",
-    shortcutText: "读取动作的快捷键显示文本。",
     registerNavigation: "注册设置页导航。",
     registerSetting: "注册设置行。",
     define: "声明一个命名值。",
     getHandle: "获取命名值句柄。",
-    has: "判断命名值是否存在。",
-    ownerOf: "读取命名值的所有者。",
-    set: "写入一个值。",
-    subscribeAll: "订阅本包全部值变化。",
+    trigger: "按 id 直接触发一个快捷命令。",
     registerCategory: "注册快捷键分类。",
     registerShortcut: "注册快捷键。",
     setEnabled: "设置跟踪开关。",
@@ -1881,108 +1804,35 @@ function apiReturnOf(entry) {
 /** Render the fixed example block for one API member. */
 function apiExampleOf(entry) {
   const handle = apiHandleOf(entry);
-  const member = apiMemberMethodOf(entry);
   const full = apiFullPathOf(entry);
-  if (activeLocale === "en") {
-    const params = apiParamsOf(entry);
-    const args = params.map(([name]) => SAMPLE_VALUES[name] ?? "undefined").join(", ");
-    const destructure = entry.handle
-      ? "const { api } = context;"
-      : `const { ${handle} } = context;`;
-    const expression = entry.handle ? `api.${handle}.${entry.method}` : `${handle}.${member}`;
-    return `async function example(context) {
-  ${destructure}
-  const result = await ${expression}(${args});
-  if (result && typeof result === "object" && "ok" in result && !result.ok) {
-    throw new Error(result.error.message);
-  }
-  return result && typeof result === "object" && "ok" in result ? result.value : result;
-}`;
-  }
+  const params = apiParamsOf(entry);
+  const args = params.map(([name]) => SAMPLE_VALUES[name] ?? "undefined").join(", ");
+  const expression = entry.handle ? `redux.${handle}.${entry.method}` : `redux.${entry.method}`;
   if (full === "theme.tokens") {
-    return `async function example(context) {
-  const { api } = context;
-  // 读取当前主题实际应用的设计 token
-  const tokens = await api.theme.tokens();
-  return {
-    theme: tokens.theme,
-    colors: tokens.colors,
-    spacing: tokens.spacing,
-  };
+    return `async function example(redux) {
+  const tokens = await redux.theme.tokens();
+  return { theme: tokens.theme, colors: tokens.colors, spacing: tokens.spacing };
 }`;
   }
   if (full === "storage.getJSON") {
-    return `async function example(context) {
-  const { storage } = context;
-  // 读取并解析 config
-  const config = await storage.getJSON("config");
-  return config;
+    return `async function example(redux) {
+  return await redux.storage.getJSON("config");
 }`;
   }
   if (full === "storage.setJSON") {
-    return `async function example(context) {
-  const { storage } = context;
-  // 保存带版本号的 JSON 配置
-  await storage.setJSON("config", { version: 1, data: { quality: 80 } });
+    return `async function example(redux) {
+  await redux.storage.setJSON("config", { version: 1, data: { quality: 80 } });
 }`;
   }
-  if (full === "transaction.preview") {
-    return `async function example(context) {
-  const { api, ui } = context;
-  const result = await api.transaction.preview({
-    label: "移动一个音符",
-    notes: { update: [{ id: "note-id", patch: { positionX: 100 } }] },
-  });
-  if (!result.ok) {
-    ui.notice(result.error.message, { level: "error" });
-    return;
-  }
-  return result.value.previewId;
-}`;
-  }
-  if (full === "transaction.apply") {
-    return `async function example(context) {
-  const { api, ui } = context;
-  const result = await api.transaction.apply("preview-id");
-  if (!result.ok) {
-    ui.notice(result.error.message, { level: "error" });
-    return;
-  }
-  return result.value.status;
-}`;
-  }
-  if (full === "values.byId.get") {
-    return `async function example(context) {
-  const { api } = context;
-  const value = await api.values.byId.get("quality");
-  return value;
-}`;
-  }
-  if (full === "values.byId.set") {
-    return `async function example(context) {
-  const { api } = context;
-  await api.values.byId.set("quality", 80);
-}`;
-  }
-  const params = apiParamsOf(entry);
-  const args = params.map(([name]) => SAMPLE_VALUES[name] ?? "undefined").join(", ");
-  const destructure = entry.handle
-    ? "const { api, ui } = context;"
-    : `const { ${handle} } = context;`;
-  const expression = entry.handle ? `api.${handle}.${entry.method}` : `${handle}.${member}`;
-  const summary = apiSummaryOf(entry);
-  return `async function example(context) {
-  ${destructure}
-  // ${summary.replaceAll("`", "")}
+  return `async function example(redux) {
   const result = await ${expression}(${args});
   if (result && typeof result === "object" && "ok" in result && !result.ok) {
-    ui.notice(result.error.message, { level: "error" });
+    redux.ui.notice(result.error.message, { level: "error" });
     return;
   }
   return result && typeof result === "object" && "ok" in result ? result.value : result;
 }`;
 }
-
 /** Render the five-column parameter table for one method page. */
 function apiParameterTable(entry) {
   const params = apiParamsOf(entry);
@@ -2025,6 +1875,7 @@ function apiParameterTable(entry) {
 /** Render one generated API member page. */
 function renderApiMemberPage(entry) {
   const handle = apiHandleOf(entry);
+  const full = apiFullPathOf(entry);
   const member = apiMemberMethodOf(entry);
   const short = member.split(".").at(-1);
   const attribute = isApiAttribute(entry);
@@ -2033,8 +1884,9 @@ function renderApiMemberPage(entry) {
   const params = attribute ? [] : apiParamsOf(entry);
   // The public facade takes positional arguments, so repeat the parameter names
   // in call order instead of wrapping each one in an object literal.
-  const syntaxArgs = params.map(([name]) => name).join(", ");
-  const call = `${entry.handle ? `context.api.${handle}.${entry.method}` : `context.${entry.method}`}(${syntaxArgs})`;
+  const syntaxArgs =
+    full === "transaction.write.apply" ? "{ request }" : params.map(([name]) => name).join(", ");
+  const call = `redux.${entry.handle ? `${handle}.${entry.method}` : entry.method}(${syntaxArgs})`;
   const headings = [];
   const sections = [
     `<h1>${escapeHtml(short)}</h1>`,
@@ -2206,7 +2058,7 @@ function renderApiIndexPage(handles, entries) {
   const html = [
     `<h1>${activeLocale === "en" ? "API overview" : "API"}</h1>`,
     `<div class="docs-pills"><span class="docs-pill">${handles.length} ${activeLocale === "en" ? "handles" : "个 handle"}</span><span class="docs-pill">${entries.length} ${activeLocale === "en" ? "members" : "个成员"}</span></div>`,
-    `<p class="docs-lede">${activeLocale === "en" ? "Start with a common task, then open a handle for its exact methods. Read the context and types guides when you need the surrounding contract." : "先看“常见任务”，再按 handle 查具体方法。每个 handle 都是一组相关能力；不确定从哪里开始时，先读任务页和类型说明。"}</p>`,
+    `<p class="docs-lede">${activeLocale === "en" ? "Start with a common task, then open a handle for its exact methods. Read the Redux facade and types guides when you need the surrounding contract." : "先看“常见任务”，再按 handle 查具体方法。每个 handle 都是一组相关能力；不确定从哪里开始时，先读任务页和类型说明。"}</p>`,
     `<h2 id="${activeLocale === "en" ? "Common tasks" : "常见任务"}">${activeLocale === "en" ? "Common tasks" : "常见任务"}</h2>`,
     `<table><thead><tr><th>${activeLocale === "en" ? "I want to…" : "我想…"}</th><th>${activeLocale === "en" ? "Read first" : "先读"}</th></tr></thead><tbody>`,
     taskRows,
@@ -2215,7 +2067,7 @@ function renderApiIndexPage(handles, entries) {
     `<table><thead><tr><th>Handle</th><th>${activeLocale === "en" ? "Purpose" : "是什么"}</th><th>${activeLocale === "en" ? "When to use" : "什么时候用"}</th></tr></thead><tbody>`,
     rows,
     "</tbody></table>",
-    `<p class="docs-hint">${activeLocale === "en" ? '<code>ui</code>, <code>scripts</code>, <code>storage</code>, <code>events</code>, <code>timers</code>, and <code>styles</code> are context helpers rather than API handles. See the <a href="#/page/context" data-route="context">extension context</a> guide.' : '<code>ui</code>、<code>scripts</code>、<code>storage</code>、<code>events</code>、<code>timers</code> 和 <code>styles</code> 不是 API handle，而是扩展上下文的一部分，见<a href="#/page/context" data-route="context">扩展上下文</a>。'}</p>`,
+    `<p class="docs-hint">${activeLocale === "en" ? '<code>ui</code>, <code>scripts</code>, <code>storage</code>, <code>events</code>, <code>timers</code>, and <code>styles</code> are direct Redux namespaces. See the <a href="#/page/context" data-route="context">Redux facade</a> guide.' : '<code>ui</code>、<code>scripts</code>、<code>storage</code>、<code>events</code>、<code>timers</code> 和 <code>styles</code> 都是直接挂在 redux 下的命名空间，见<a href="#/page/context" data-route="context">Redux facade</a>。'}</p>`,
   ].join("\n");
   return {
     slug: "api",
@@ -2244,8 +2096,8 @@ function renderApiIndexPage(handles, entries) {
   };
 }
 
-/** Render the context helper reference used by the context guide page. */
-function renderContextMethodsTable(entries) {
+/** Render the Redux namespace reference used by the facade guide page. */
+function renderReduxMethodsTable(entries) {
   const groups = new Map();
   for (const entry of entries) {
     if (entry.handle) {
@@ -2259,9 +2111,9 @@ function renderContextMethodsTable(entries) {
       groups.set(prefix, [entry]);
     }
   }
-  const known = new Set(CONTEXT_GROUPS.map(([prefix]) => prefix));
+  const known = new Set(REDUX_GROUPS.map(([prefix]) => prefix));
   const ordered = [
-    ...CONTEXT_GROUPS,
+    ...REDUX_GROUPS,
     ...[...groups.keys()]
       .filter((prefix) => !known.has(prefix))
       .map((prefix) => [prefix, prefix, ""]),
@@ -2273,12 +2125,11 @@ function renderContextMethodsTable(entries) {
       continue;
     }
     const rows = members.map(
-      (entry) =>
-        `| \`context.${entry.method}\` | ${apiSummaryOf(entry)} | \`${entry.capability}\` |`,
+      (entry) => `| \`redux.${entry.method}\` | ${apiSummaryOf(entry)} | \`${entry.capability}\` |`,
     );
-    const localizedTitle = activeLocale === "en" ? `${prefix} — context helper` : title;
+    const localizedTitle = activeLocale === "en" ? `${prefix} — Redux namespace` : title;
     const localizedSummary =
-      activeLocale === "en" ? `${prefix} is available from the extension context.` : summary;
+      activeLocale === "en" ? `${prefix} is available directly from the Redux facade.` : summary;
     sections.push(
       [
         `### ${localizedTitle}`,
@@ -2598,7 +2449,7 @@ async function loadDocs({ locale = DEFAULT_LOCALE, localeCatalog } = {}) {
     ["{{UI_INPUT_TYPES_TABLE}}", runtime.ui.inputTypes],
     ["{{UI_ATTRS_TABLE}}", runtime.ui.attrs],
     ["{{UI_LIMITS_TABLE}}", runtime.ui.limits],
-    ["{{CONTEXT_METHODS_TABLE}}", runtime.contextMethodsTable],
+    ["{{REDUX_METHODS_TABLE}}", runtime.reduxMethodsTable],
     ["{{ICON_NAMES}}", renderIconBlock(runtime.icons)],
   ]);
 
@@ -2738,7 +2589,7 @@ async function loadRuntimeTables() {
       methods.EXTENSION_METHODS,
       capabilities.EXTENSION_CAPABILITIES,
     ),
-    contextMethodsTable: renderContextMethodsTable(methods.EXTENSION_METHODS),
+    reduxMethodsTable: renderReduxMethodsTable(methods.EXTENSION_METHODS),
     icons: icons.ICON_NAMES,
     tokenNames,
     ui: renderUiTables(uiContract),

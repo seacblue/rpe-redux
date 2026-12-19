@@ -7,20 +7,20 @@
  * gate, and the SDK on one spelling.
  */
 
+import { ApiProtocolError } from "../contracts/result.ts";
+
 /** Every capability a sandboxed Extension may declare in this host major. */
 export const EXTENSION_CAPABILITIES = Object.freeze([
   "scripts",
   "chart.read",
   "chart.write",
-  "chart.persistence",
-  "chart.note-fields",
-  "workspace.shader",
+  "chart.extend-fields",
   "selection.read",
   "selection.write",
   "document.read",
   "document.write",
-  "library.read",
-  "library.write",
+  "project.read",
+  "project.write",
   "assets.write",
   "assets.read",
   "playback.read",
@@ -34,7 +34,7 @@ export const EXTENSION_CAPABILITIES = Object.freeze([
   "ui.guide",
   "ui.contextMenu",
   "shortcuts",
-  /** Read host shortcut bindings through `api.toolbar.bindings`/`shortcutText`. */
+  /** Reserved compatibility grant for host shortcut metadata; no package method uses it. */
   "shortcuts.read",
   "settings",
   "hooks",
@@ -95,10 +95,10 @@ export function normalizeCapabilities(
 export function extensionActionId(owner: string, localId: string): string {
   const id = localId.trim();
   if (!id) {
-    throw new Error("Extension action id must be non-empty");
+    throw new ApiProtocolError("invalid_request", "Extension action id must be non-empty");
   }
   if (id.startsWith("extension.") || id.startsWith("mod.")) {
-    throw new Error(`Extension action id must be local: ${localId}`);
+    throw new ApiProtocolError("invalid_request", `Extension action id must be local: ${localId}`);
   }
   return `extension.${owner}.${id}`;
 }
@@ -107,13 +107,16 @@ export function extensionActionId(owner: string, localId: string): string {
 export type CapabilityDeniedCode = "capabilityDenied";
 
 /** Thrown when a package reaches a host entry point it did not declare. */
-export class ExtensionCapabilityError extends Error {
+export class ExtensionCapabilityError extends ApiProtocolError {
   readonly code: CapabilityDeniedCode = "capabilityDenied";
   readonly capability: ExtensionCapability;
 
   /** Build the denial for one capability and the action that requested it. */
   constructor(capability: ExtensionCapability, action: string) {
-    super(`Extension capability is not granted: ${capability} (${action})`);
+    super("capabilityDenied", `Extension capability is not granted: ${capability} (${action})`, {
+      details: Object.freeze({ capability, action }),
+      retryable: false,
+    });
     this.name = "ExtensionCapabilityError";
     this.capability = capability;
   }

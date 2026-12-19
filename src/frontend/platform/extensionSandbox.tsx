@@ -36,14 +36,14 @@ import {
 import {
   buildSandboxInputEvent,
   cloneForSandbox,
-  createSandboxLibraryProjectHandleTable,
+  createSandboxProjectDocumentHandleTable,
   createSandboxMessageDispatcher,
   createSandboxValueHandleTable,
   decodeBridgeArgs,
-  dispatchLibraryProjectBridgeCall,
+  dispatchProjectDocumentBridgeCall,
   encodeBridgeResult,
   handleSandboxRpcFrame,
-  isLibraryProjectHandle,
+  isProjectDocumentHandle,
   recordModalSurfaceEventValue,
   registerSandboxProgressHandle,
   resolveSandboxApiPath,
@@ -52,14 +52,16 @@ import {
 import { SandboxUiUpdateBudget, UI_UPDATE_BURST, UI_UPDATE_STEADY_HZ } from "./sandboxUiBudget.ts";
 import { getLanguage, t } from "../../i18n/index.ts";
 import { errorMessage } from "../../core/utils/errors.ts";
+import { ApiProtocolError } from "../../core/contracts/result.ts";
+import { normalizeApiError } from "../../core/api/support.ts";
 import type {
   ExtensionScriptDefinition,
   ExtensionScriptStep,
   ScriptUiContext,
 } from "../../core/extensions/scripts.ts";
-import type { ExtensionParameterSchema } from "../../core/extensions/parameters.ts";
-import type { ExtensionText } from "../../core/extensions/i18n.ts";
-import type { ExpressionRegistration } from "../../core/extensions/expressionRegistry.ts";
+import type { ExtensionParameterSchema } from "../../core/scripts/parameters.ts";
+import type { ExtensionText } from "../../core/scripts/i18n.ts";
+import type { ExpressionRegistration } from "../../core/scripts/expressionRegistry.ts";
 import type { MaterializedExtensionManifest } from "../../core/extensions/extensionContract.ts";
 import type {
   ExtensionSandboxFactoryInput,
@@ -212,7 +214,14 @@ interface SandboxPayload {
         name?: string;
         stack?: string;
         details?: unknown;
+        retryable?: boolean;
       };
+  errorInfo?: {
+    message?: string;
+    code?: string;
+    details?: unknown;
+    retryable?: boolean;
+  };
   action?: string;
   source?: string;
   workerSource?: string;
@@ -283,37 +292,34 @@ function normalizeCellLogs(value: unknown): SandboxCellResult["logs"] {
 }
 
 /** Serializes an error message, stable code, and structured details for the iframe. */
-function describeError(error?: Error): {
+function describeError(error?: unknown): {
   message: string;
   code?: string;
   details?: unknown;
+  retryable?: boolean;
 } {
-  const record = error as { code?: unknown; details?: unknown } | undefined;
-  const code = record?.code;
-  const details = record?.details;
+  const normalized = normalizeApiError(error);
   return {
-    message: errorMessage(error),
-    ...(typeof code === "string" ? { code } : {}),
-    ...(details && typeof details === "object" ? { details } : {}),
+    message: normalized.message ?? errorMessage(error),
+    code: normalized.code,
+    ...(normalized.details ? { details: normalized.details } : {}),
+    ...(normalized.retryable === undefined ? {} : { retryable: normalized.retryable }),
   };
 }
 
-/** Adds the API path to a failure without losing its stable code or details. */
+/** Adds the API path to a failure without losing its stable protocol fields. */
 function withCallContext(label: string, error: unknown): Error {
-  const wrapped = new Error(`${label}: ${errorMessage(error)}`, {
-    cause: error instanceof Error ? error : undefined,
-  }) as Error & { code?: string; capability?: string; details?: unknown };
-  const record = error as { code?: unknown; capability?: unknown; details?: unknown } | undefined;
-  if (typeof record?.code === "string") {
-    wrapped.code = record.code;
-  }
-  if (typeof record?.capability === "string") {
-    wrapped.capability = record.capability;
-  }
-  if (record?.details && typeof record.details === "object") {
-    wrapped.details = record.details;
-  }
-  return wrapped;
+  const normalized = normalizeApiError(error);
+  return new ApiProtocolError(
+    normalized.code,
+    `${label}: ${normalized.message ?? errorMessage(error)}`,
+    {
+      cause: error,
+      details: Object.freeze({ ...(normalized.details ?? {}), path: label }),
+      issues: normalized.issues,
+      retryable: normalized.retryable,
+    },
+  );
 }
 
 /** Read the capability from one refused call without depending on its class. */
@@ -350,7 +356,8 @@ function assertBridgedValueDefinition(value: unknown): void {
   const definition = value as Record<string, unknown>;
   for (const key of ["initial", "validate", "merge", "equals"]) {
     if (typeof definition[key] === "function") {
-      throw new Error(
+      throw new ApiProtocolError(
+        "invalid_request",
         `Value definition option is not available inside the Extension sandbox: ${key}`,
       );
     }
@@ -615,7 +622,7 @@ function sanitizeNode(value: unknown, depth = 0, budget = { count: 0 }): Sandbox
 function sanitizeTree(value: unknown): SandboxUiNode {
   const tree = sanitizeNode(value);
   if (!tree) {
-    throw new Error("Extension UI tree is invalid or too large");
+    throw new ApiProtocolError("invalid_request", "Extension UI tree is invalid or too large");
   }
   return tree;
 }
@@ -1231,7 +1238,7 @@ function attachSurfaceDrag(
 /** Validate the surface fields shared by persistent, modal, and anchored surfaces. */
 function sanitizeSurface(definition: Record<string, unknown>): SanitizedSurface {
   if (!definition || typeof definition.id !== "string" || !definition.id.trim()) {
-    throw new Error("Extension surface id must be non-empty");
+    throw new ApiProtocolError("invalid_request", "Extension surface id must be non-empty");
   }
   const width = boundedNumber(definition.width, 1, 100_000);
   const height = boundedNumber(definition.height, 1, 100_000);
@@ -1356,7 +1363,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const disposers = new Map<string, () => void>();
   let nextId = 1;
   const valueHandles = createSandboxValueHandleTable(() => nextId++);
-  const libraryProjectHandles = createSandboxLibraryProjectHandleTable(() => nextId++);
+  const projectDocumentHandles = createSandboxProjectDocumentHandleTable(() => nextId++);
   const surfaces = new Map<string, Surface>();
   const surfaceHosts = new Map<string, HTMLElement>();
   const modalSurfaces = new Map<string, () => void>();
@@ -1482,7 +1489,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     progress.clear();
     valueHandles.clear();
-    libraryProjectHandles.clear();
+    projectDocumentHandles.clear();
     for (const disposeEntry of disposers.values()) {
       try {
         disposeEntry();
@@ -1523,7 +1530,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       });
     });
     if (!result || result.ok !== true) {
-      throw new Error(result?.error || "Extension script failed");
+      throw new ApiProtocolError("invalid_request", result?.error || "Extension script failed");
     }
   };
 
@@ -1565,7 +1572,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     target: object;
     method: (...args: unknown[]) => unknown;
     label: string;
-  } => resolveSandboxApiPath(input.context.api, path, cellMode);
+  } => resolveSandboxApiPath(input.context, path, cellMode);
 
   /** Decodes bridged arguments, restoring byte payloads and callbacks. */
   const decodeArgs = (value: unknown): unknown =>
@@ -1581,13 +1588,13 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       },
     });
 
-  /** Encodes an API result, registering value/library handles and returned disposers. */
+  /** Encodes an API result, registering value/Project document handles and returned disposers. */
   const encodeResult = (value: unknown): unknown => {
     return encodeBridgeResult(value, {
       valueHandle: (candidate) =>
         isValueHandle(candidate) ? valueHandles.encode(candidate) : undefined,
-      libraryProjectHandle: (candidate) =>
-        isLibraryProjectHandle(candidate) ? libraryProjectHandles.encode(candidate) : undefined,
+      projectDocumentHandle: (candidate) =>
+        isProjectDocumentHandle(candidate) ? projectDocumentHandles.encode(candidate) : undefined,
       function: (candidate) => {
         const id = `disposer:${nextId++}`;
         disposers.set(id, candidate as () => void);
@@ -1606,7 +1613,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   ): ((...args: unknown[]) => void) => {
     const callback = decodeArgs(value);
     if (typeof callback !== "function") {
-      throw new Error(`${label} requires a callback`);
+      throw new ApiProtocolError("invalid_request", `${label} requires a callback`);
     }
     return callback as (...args: unknown[]) => void;
   };
@@ -1648,21 +1655,27 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   ): void => {
     const surfaceId = typeof payload.surfaceId === "string" ? payload.surfaceId : "";
     if (!surfaceId || surfaces.has(surfaceId)) {
-      throw new Error("Extension UI surface id is invalid or already registered");
+      throw new ApiProtocolError(
+        "invalid_request",
+        "Extension UI surface id is invalid or already registered",
+      );
     }
     if (surfaces.size >= MAX_UI_SURFACES) {
-      throw new Error(`Extension UI surface limit reached: ${MAX_UI_SURFACES}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension UI surface limit reached: ${MAX_UI_SURFACES}`,
+      );
     }
     const rawDefinition = payload.definition;
     if (!rawDefinition || typeof rawDefinition.id !== "string" || !rawDefinition.id.trim()) {
-      throw new Error("Extension UI surface id must be non-empty");
+      throw new ApiProtocolError("invalid_request", "Extension UI surface id must be non-empty");
     }
     const tree =
       kind === "surface" || kind === "anchored" ? undefined : sanitizeTree(rawDefinition.tree);
     const surface =
       kind === "surface" || kind === "anchored" ? sanitizeSurface(rawDefinition) : undefined;
     if (kind === "anchored" && surface && !surface.anchor) {
-      throw new Error("An anchored surface requires an anchor");
+      throw new ApiProtocolError("invalid_request", "An anchored surface requires an anchor");
     }
     const eventId = typeof rawDefinition.eventId === "number" ? rawDefinition.eventId : undefined;
     const closeId = typeof rawDefinition.closeId === "number" ? rawDefinition.closeId : undefined;
@@ -1882,7 +1895,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       });
       return;
     } else {
-      throw new Error("Extension surface definition is invalid");
+      throw new ApiProtocolError("invalid_request", "Extension surface definition is invalid");
     }
     surfaces.set(surfaceId, { store, dispose: disposeSurface });
   };
@@ -1895,11 +1908,17 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       return Promise.resolve({ action: null, values: {}, dismissed: true });
     }
     if (modalSurfaces.size >= MAX_MODAL_SURFACES) {
-      throw new Error(`Extension modal surface limit reached: ${MAX_MODAL_SURFACES}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Extension modal surface limit reached: ${MAX_MODAL_SURFACES}`,
+      );
     }
     const definition = payload?.definition;
     if (!definition) {
-      throw new Error("Extension modal surface definition is invalid");
+      throw new ApiProtocolError(
+        "invalid_request",
+        "Extension modal surface definition is invalid",
+      );
     }
     const surface = sanitizeSurface(definition);
     const eventId = typeof definition.eventId === "number" ? definition.eventId : undefined;
@@ -2092,7 +2111,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         ? (value as Record<string, unknown>)
         : {};
     if (typeof record.suggestedName !== "string" || !record.suggestedName.trim()) {
-      throw new Error("A file name is required");
+      throw new ApiProtocolError("invalid_request", "A file name is required");
     }
     const name = safeDownloadName(record.suggestedName);
     const bytes =
@@ -2102,7 +2121,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           ? new Uint8Array(record.bytes)
           : new Uint8Array();
     if (bytes.byteLength > MAX_FILE_BYTES) {
-      throw new Error("File exceeds the Extension save limit");
+      throw new ApiProtocolError("invalid_request", "File exceeds the Extension save limit");
     }
     const mimeType =
       typeof record.mimeType === "string" &&
@@ -2141,22 +2160,25 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (
       cellMode &&
       method !== "api.call" &&
-      method !== "libraryProject.call" &&
-      method !== "libraryProject.release"
+      method !== "projectDocument.call" &&
+      method !== "projectDocument.release"
     ) {
-      throw new Error(`Code cell sandbox only permits api.call: ${method}`);
+      throw new ApiProtocolError(
+        "invalid_request",
+        `Code cell sandbox only permits api.call: ${method}`,
+      );
     }
     const args = Array.isArray(message.args) ? message.args : [];
     switch (method) {
       case "api.call":
         return callApi(args);
-      case "libraryProject.call": {
+      case "projectDocument.call": {
         const label =
-          typeof args[1] === "string" ? `library.scope.${args[1]}` : "libraryProject.call";
+          typeof args[1] === "string" ? `project.document.${args[1]}` : "projectDocument.call";
         try {
           reportDevApiCall(label);
-          return await dispatchLibraryProjectBridgeCall(
-            libraryProjectHandles,
+          return await dispatchProjectDocumentBridgeCall(
+            projectDocumentHandles,
             args,
             decodeArgs,
             encodeResult,
@@ -2170,25 +2192,25 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           throw withCallContext(label, error);
         }
       }
-      case "libraryProject.release":
-        libraryProjectHandles.release(args[0]);
+      case "projectDocument.release":
+        projectDocumentHandles.release(args[0]);
         return undefined;
-      case "assets.read":
+      case "extension.assets.read":
         requireExtensionCapability(granted, "assets.read", "assets.read");
         if (!input.assets) {
-          throw new Error("Extension package has no declared assets");
+          throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
         return encodeResult(await input.assets.read(String(args[0])));
-      case "assets.url":
+      case "extension.assets.url":
         requireExtensionCapability(granted, "assets.read", "assets.url");
         if (!input.assets) {
-          throw new Error("Extension package has no declared assets");
+          throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
         return input.assets.url(String(args[0]));
-      case "assets.info":
+      case "extension.assets.info":
         requireExtensionCapability(granted, "assets.read", "assets.info");
         if (!input.assets) {
-          throw new Error("Extension package has no declared assets");
+          throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
         return input.assets.info(String(args[0]));
       case "values.get":
@@ -2296,7 +2318,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         const surfaceId = typeof payload?.surfaceId === "string" ? payload.surfaceId : "";
         const definition = payload?.definition;
         if (!surfaceId || !definition) {
-          throw new Error("Extension design panel definition is invalid");
+          throw new ApiProtocolError(
+            "invalid_request",
+            "Extension design panel definition is invalid",
+          );
         }
         const eventId = typeof definition.eventId === "number" ? definition.eventId : undefined;
         const onEvent =
@@ -2352,7 +2377,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         const surfaceId = String(payload?.surfaceId);
         const surface = surfaces.get(surfaceId);
         if (!surface) {
-          throw new Error("Extension UI surface is not registered");
+          throw new ApiProtocolError("invalid_request", "Extension UI surface is not registered");
         }
         const admission = uiUpdateBudget.submit(
           surfaceId,
@@ -2408,7 +2433,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         };
         const localId = typeof payload?.surfaceId === "string" ? payload.surfaceId : "";
         if (!localId || !payload.definition) {
-          throw new Error("Extension sidebar definition is invalid");
+          throw new ApiProtocolError("invalid_request", "Extension sidebar definition is invalid");
         }
         disposers.set(
           localId,
@@ -2431,7 +2456,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           runId?: unknown;
         };
         if (!metadata || typeof metadata.id !== "string" || !metadata.id.trim()) {
-          throw new Error("Extension script id must be non-empty");
+          throw new ApiProtocolError("invalid_request", "Extension script id must be non-empty");
         }
         const defaultShortcuts = Array.isArray(metadata.defaultShortcuts)
           ? (metadata.defaultShortcuts as ExtensionScriptDefinition["defaultShortcuts"])
@@ -2475,12 +2500,15 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           inlineVariables?: Record<string, unknown>;
         };
         if (!metadata || typeof metadata !== "object") {
-          throw new Error("Expression registration is invalid");
+          throw new ApiProtocolError("invalid_request", "Expression registration is invalid");
         }
         const methods = (metadata.methods ?? []).map((method) => {
           const callbackId = Number(callbackIds?.methods?.[method.id]);
           if (!Number.isSafeInteger(callbackId)) {
-            throw new Error(`Expression method callback is invalid: ${method.id}`);
+            throw new ApiProtocolError(
+              "invalid_request",
+              `Expression method callback is invalid: ${method.id}`,
+            );
           }
           return {
             ...method,
@@ -2491,7 +2519,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         const inlineVariables = (metadata.inlineVariables ?? []).map((variable) => {
           const callbackId = Number(callbackIds?.inlineVariables?.[variable.id]);
           if (!Number.isSafeInteger(callbackId)) {
-            throw new Error(`Expression inline variable callback is invalid: ${variable.id}`);
+            throw new ApiProtocolError(
+              "invalid_request",
+              `Expression inline variable callback is invalid: ${variable.id}`,
+            );
           }
           return {
             ...variable,
@@ -2557,7 +2588,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
             ? (args[2] as { timeoutMs?: number })
             : undefined,
         );
-      case "services.provide": {
+      case "extension.services.provide": {
         const localId = String(args[0]);
         const payload = args[1] as {
           id?: unknown;
@@ -2572,19 +2603,22 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           !callbackIds ||
           typeof callbackIds !== "object"
         ) {
-          throw new Error("Extension service definition is invalid");
+          throw new ApiProtocolError("invalid_request", "Extension service definition is invalid");
         }
         const methods: Record<string, (...values: readonly unknown[]) => Promise<unknown>> = {};
         for (const [name, value] of Object.entries(callbackIds)) {
           const callbackId = Number(value);
           if (!Number.isSafeInteger(callbackId)) {
-            throw new Error(`Extension service callback is invalid: ${name}`);
+            throw new ApiProtocolError(
+              "invalid_request",
+              `Extension service callback is invalid: ${name}`,
+            );
           }
           methods[name] = (...values) => invokeSandboxCallback(callbackId, values);
         }
         disposers.set(
           localId,
-          input.context.services.provide({
+          input.context.extension.services.provide({
             id: payload.id,
             version: payload.version,
             methods,
@@ -2592,37 +2626,40 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         );
         return undefined;
       }
-      case "services.resolve":
-        return input.context.services.resolve(
+      case "extension.services.resolve":
+        return input.context.extension.services.resolve(
           String(args[0]),
           typeof args[1] === "string" ? args[1] : undefined,
         );
-      case "services.call":
-        return input.context.services.call(
+      case "extension.services.call":
+        return input.context.extension.services.call(
           String(args[0]),
           String(args[1]),
           Array.isArray(args[2]) ? (decodeArgs(args[2]) as readonly unknown[]) : [],
         );
-      case "services.onChange": {
+      case "extension.services.onChange": {
         const localId = String(args[0]);
         const serviceId = String(args[1]);
         const callbackId = Number(args[2]);
         if (!Number.isSafeInteger(callbackId)) {
-          throw new Error("Extension service listener is invalid");
+          throw new ApiProtocolError("invalid_request", "Extension service listener is invalid");
         }
         disposers.set(
           localId,
-          input.context.services.onChange(serviceId, (info: ExtensionServiceInfo | null) => {
-            send({
-              type: "callback",
-              id: callbackId,
-              args: [cloneForSandbox(info)],
-            });
-          }),
+          input.context.extension.services.onChange(
+            serviceId,
+            (info: ExtensionServiceInfo | null) => {
+              send({
+                type: "callback",
+                id: callbackId,
+                args: [cloneForSandbox(info)],
+              });
+            },
+          ),
         );
         return undefined;
       }
-      case "services.provideData": {
+      case "extension.services.provideData": {
         const localId = String(args[0]);
         const payload = args[1] as {
           id?: unknown;
@@ -2630,11 +2667,14 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           initial?: unknown;
         };
         if (!payload || typeof payload.id !== "string" || typeof payload.version !== "string") {
-          throw new Error("Extension data provider definition is invalid");
+          throw new ApiProtocolError(
+            "invalid_request",
+            "Extension data provider definition is invalid",
+          );
         }
         disposers.set(
           localId,
-          input.context.services.provideData({
+          input.context.extension.services.provideData({
             id: payload.id,
             version: payload.version,
             initial: decodeArgs(payload.initial),
@@ -2642,30 +2682,33 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         );
         return undefined;
       }
-      case "services.readData":
-        return input.context.services.readData(
+      case "extension.services.readData":
+        return input.context.extension.services.readData(
           String(args[0]),
           typeof args[1] === "string" ? args[1] : undefined,
         );
-      case "services.updateData":
-        input.context.services.updateData(String(args[0]), decodeArgs(args[1]));
+      case "extension.services.updateData":
+        input.context.extension.services.updateData(String(args[0]), decodeArgs(args[1]));
         return undefined;
-      case "services.onDataChange": {
+      case "extension.services.onDataChange": {
         const localId = String(args[0]);
         const providerId = String(args[1]);
         const callbackId = Number(args[2]);
         if (!Number.isSafeInteger(callbackId)) {
-          throw new Error("Extension data listener is invalid");
+          throw new ApiProtocolError("invalid_request", "Extension data listener is invalid");
         }
         disposers.set(
           localId,
-          input.context.services.onDataChange(providerId, (info: ExtensionDataInfo | null) => {
-            send({
-              type: "callback",
-              id: callbackId,
-              args: [cloneForSandbox(info)],
-            });
-          }),
+          input.context.extension.services.onDataChange(
+            providerId,
+            (info: ExtensionDataInfo | null) => {
+              send({
+                type: "callback",
+                id: callbackId,
+                args: [cloneForSandbox(info)],
+              });
+            },
+          ),
         );
         return undefined;
       }
@@ -2675,7 +2718,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         );
       case "store.getJSON":
         if (args[0] !== "storage") {
-          throw new Error("JSON storage methods are only available on context.storage");
+          throw new ApiProtocolError(
+            "invalid_request",
+            "JSON storage methods are only available on redux.storage",
+          );
         }
         return input.context.storage.getJSON(String(args[1]));
       case "store.set":
@@ -2686,7 +2732,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         return undefined;
       case "store.setJSON":
         if (args[0] !== "storage") {
-          throw new Error("JSON storage methods are only available on context.storage");
+          throw new ApiProtocolError(
+            "invalid_request",
+            "JSON storage methods are only available on redux.storage",
+          );
         }
         input.context.storage.setJSON(String(args[1]), decodeArgs(args[2]));
         return undefined;
@@ -2704,7 +2753,10 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         return undefined;
       }
       default:
-        throw new Error(`Unknown Extension sandbox method: ${method}`);
+        throw new ApiProtocolError(
+          "invalid_request",
+          `Unknown Extension sandbox method: ${method}`,
+        );
     }
   };
 
@@ -2728,7 +2780,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (method === "hooks.register" || method === "hooks.invoke") {
       return "hooks";
     }
-    if (method.startsWith("services.")) {
+    if (method.startsWith("extension.services.")) {
       return "services";
     }
     if (method === "styles.add") {
@@ -2791,16 +2843,24 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       return;
     }
     if (message.type === "failure") {
+      const errorInfo =
+        message.errorInfo ?? (typeof message.error === "object" ? message.error : undefined);
       const detail =
         typeof message.error === "string"
           ? message.error
-          : message.error?.message || "Extension sandbox failure";
-      reportFailure(new Error(detail), message.action ?? "sandbox");
+          : errorInfo?.message || "Extension sandbox failure";
+      const failure = errorInfo?.code
+        ? new ApiProtocolError(errorInfo.code, detail, {
+            details: errorInfo.details as Record<string, unknown> | undefined,
+            retryable: errorInfo.retryable,
+          })
+        : new ApiProtocolError("failed", detail);
+      reportFailure(failure, message.action ?? "sandbox");
       return;
     }
     if (message.type === "dispose-handle") {
       const id = String(message.id);
-      if (libraryProjectHandles.release(id)) {
+      if (projectDocumentHandles.release(id)) {
         return;
       }
       const disposeEntry = disposers.get(id);
@@ -2929,7 +2989,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   /** Creates the iframe, waits for its ready handshake, then loads the package. */
   const start = async (): Promise<void> => {
     if (disposed) {
-      throw new Error("Extension sandbox was disposed");
+      throw new ApiProtocolError("invalid_request", "Extension sandbox was disposed");
     }
     cellLogs = [];
     const loaded = cellMode

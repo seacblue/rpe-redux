@@ -191,11 +191,10 @@ function addCallback(sandbox) {
  * travel through the sandbox disposer table or the activation abort signal.
  * Values are owned by the runtime's owner sweep.
  */
-export function installLedgerResources(context, sandbox) {
-  const owner = context.manifest.id;
-  const api = context.api;
+export function installLedgerResources(redux, sandbox) {
+  const owner = redux.manifest.id;
   sandbox.track(
-    api.toolbar.register({
+    redux.toolbar.register({
       kind: "action",
       id: "command",
       order: 900,
@@ -207,7 +206,7 @@ export function installLedgerResources(context, sandbox) {
     }),
   );
   sandbox.track(
-    api.sidebar.register({
+    redux.sidebar.register({
       id: "entry",
       order: 900,
       icon: { name: "info", label: "Ledger entry" },
@@ -215,7 +214,7 @@ export function installLedgerResources(context, sandbox) {
     }),
   );
   sandbox.track(
-    api.contextMenu.register({
+    redux.contextMenu.register({
       id: "menu",
       order: 900,
       contexts: ["notes"],
@@ -224,14 +223,14 @@ export function installLedgerResources(context, sandbox) {
     }),
   );
   sandbox.track(
-    api.settings.registerNavigation({
+    redux.settings.registerNavigation({
       key: "nav",
       label: "Ledger navigation",
       order: 900,
     }),
   );
   sandbox.track(
-    api.settings.registerSetting({
+    redux.settings.registerSetting({
       key: "flag",
       navigation: "nav",
       group: "Ledger",
@@ -240,14 +239,14 @@ export function installLedgerResources(context, sandbox) {
       default: false,
     }),
   );
-  const category = api.shortcuts.registerCategory({
+  const category = redux.shortcuts.registerCategory({
     id: "probe",
     title: "Ledger probe",
     order: 900,
   });
   sandbox.track(category.dispose);
   sandbox.track(
-    api.shortcuts.registerShortcut({
+    redux.shortcuts.registerShortcut({
       id: "probe",
       category: "probe",
       title: "Ledger probe",
@@ -255,13 +254,13 @@ export function installLedgerResources(context, sandbox) {
       defaults: [{ key: "F6" }],
     }),
   );
-  const counter = api.values.define({ id: "counter", initial: 0, persist: true });
+  const counter = redux.values.define({ id: "counter", initial: 0, persist: true });
   counter.set(3);
-  api.values.byId.set("flag", true);
+  redux.values.getHandle("flag").set(true);
   // Event fixtures must use the host allowlist; arbitrary names are refused.
-  context.events.on("document:opened", () => undefined);
+  redux.events.on("document:opened", () => undefined);
   addCallback(sandbox);
-  context.scripts.register({
+  redux.scripts.register({
     id: "script",
     label: "Ledger script",
     defaultShortcuts: [{ key: "F7" }],
@@ -269,19 +268,19 @@ export function installLedgerResources(context, sandbox) {
   });
   // Override both shortcut defaults so the shortcut section has persisted keys
   // in addition to the in-memory binding views.
-  api.values.byId.set(`shortcut:extension.${owner}.probe`, ["F10"]);
-  api.values.byId.set(`shortcut:extension.${owner}.script.script`, ["F11"]);
-  context.styles.add(".extension-ledger-fixture { color: red; }");
-  context.timers.setInterval(() => undefined, 1000);
-  sandbox.track(context.ui.registerPanel({ id: "panel", component: () => null }));
+  redux.values.getHandle(`shortcut:extension.${owner}.probe`).set(["F10"]);
+  redux.values.getHandle(`shortcut:extension.${owner}.script.script`).set(["F11"]);
+  redux.styles.add(".extension-ledger-fixture { color: red; }");
+  redux.timers.setInterval(() => undefined, 1000);
+  sandbox.track(redux.ui.registerPanel({ id: "panel", component: () => null }));
   sandbox.track(
-    context.ui.registerOverlay({
+    redux.ui.registerOverlay({
       id: "overlay",
       mount: () => () => undefined,
     }),
   );
   sandbox.track(
-    context.ui.registerSidebar({
+    redux.ui.registerSidebar({
       id: "sidebar",
       panelId: "panel",
       icon: { name: "info", label: "Ledger sidebar" },

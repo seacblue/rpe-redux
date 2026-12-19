@@ -1,7 +1,7 @@
 /**
- * Owns the asset-library organization stored with the chart.
+ * Owns the asset store organization stored with the chart.
  *
- * RPE's chart schema has no folder field, and folders group the library list
+ * RPE's chart schema has no folder field, and folders group the documentStore list
  * rather than the filesystem. The organization is therefore an extra top-level
  * chart field. Because the chart serializes whole, JSON projects, PEZ archives
  * and browser exports all carry it without a sidecar. Unknown top-level fields

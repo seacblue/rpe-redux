@@ -182,8 +182,8 @@ function tree() {
 }
 
 export default {
-  activate(context) {
-    panel = context.ui.registerPanel({
+  activate(redux) {
+    panel = redux.ui.registerPanel({
       id: "main",
       tree: tree(),
       onEvent(event) {
@@ -256,7 +256,7 @@ h("button", {
 // onEvent:
 if (event.kind === "file" && event.nodeId === "pick") {
   const image = event.file;
-  context.ui.notice(`已选择 ${image?.name ?? "图片"}`, { level: "success" });
+  redux.ui.notice(`已选择 ${image?.name ?? "图片"}`, { level: "success" });
 }
 ```
 
@@ -272,7 +272,7 @@ panel.update(tree(), { replace: true }); // 重新挂载输入，恢复模型值
 ### 覆盖层
 
 ```js
-const overlay = context.ui.registerOverlay({
+const overlay = redux.ui.registerOverlay({
   id: "hud",
   scope: "stage",
   order: 20,
@@ -330,7 +330,7 @@ const tree = {
 同一棵树可以挂到三种生命周期。`registerSurface` 保持挂载直到 `close()`/`dispose()`，支持 `setPlacement`、`setVisible`、`draggable`、`clickThrough`；桌宠只是它的一个例子，不是单独的 API。
 
 ```js
-const surface = context.ui.registerSurface({
+const surface = redux.ui.registerSurface({
   id: "hud",
   width: 220,
   height: 220,
@@ -348,7 +348,7 @@ const surface = context.ui.registerSurface({
 `openModalSurface` 阻塞外壳，点击一等 `button` 或关闭时返回结果；每个一等按钮都会以其 id 作为 `result.action` 关闭模态，若按钮需要留在 surface 内，请使用 `tag: "button"` 的 `element`。`chrome: "none"` 让树成为全部视觉，`chrome: "host"` 加标准外框。`openAnchoredSurface` 非模态，跟随指针、点、节点或另一个 surface，并返回同一个可更新 handle。用 `anchor: { kind: "pointer" }` 做跟随指针的气泡。
 
 ```js
-const result = await context.ui.openModalSurface({
+const result = await redux.ui.openModalSurface({
   id: "confirm",
   chrome: "none",
   width: 360,
@@ -383,11 +383,11 @@ if (result.action === "yes") {
 `pickFile` 返回复制后的字节和显示名，永远不返回文件路径；`saveFile` 打开宿主保存对话框，只返回显示名。两者都受大小限制并需要 `ui.dialog`；`pickImage` 保留为图片专用便捷方法。
 
 ```js
-const files = await context.ui.pickFile({ accept: ["image/*"], multiple: true });
+const files = await redux.ui.pickFile({ accept: ["image/*"], multiple: true });
 if (files) {
   for (const file of files) upload(file.name, file.type, file.bytes);
 }
-await context.ui.saveFile({
+await redux.ui.saveFile({
   suggestedName: "notes.txt",
   mimeType: "text/plain",
   bytes: new TextEncoder().encode("hello"),
@@ -396,7 +396,7 @@ await context.ui.saveFile({
 
 ### 包内资源
 
-媒体文件随扩展包分发，而不是运行时再让用户选择。在 manifest 的 `assets` 中声明文件，通过 `context.assets` 读取；宿主只返回字节或 data URL，不暴露文件系统路径。
+媒体文件随扩展包分发，而不是运行时再让用户选择。在 manifest 的 `assets` 中声明文件，通过 `redux.extension.assets` 读取；宿主只返回字节或 data URL，不暴露文件系统路径。
 
 ```json
 {
@@ -408,13 +408,13 @@ await context.ui.saveFile({
 ```
 
 ```js
-const idle = await context.assets.url("idle");
-const wave = await context.assets.url("wave");
-const bytes = await context.assets.read("idle");
-const info = await context.assets.info("idle"); // { name, type, bytes, width, height, atlas }
-const names = context.assets.names();
+const idle = await redux.extension.assets.url("idle");
+const wave = await redux.extension.assets.url("wave");
+const bytes = await redux.extension.assets.read("idle");
+const info = await redux.extension.assets.info("idle"); // { name, type, bytes, width, height, atlas }
+const names = redux.extension.assets.names();
 
-const pet = context.ui.registerSurface({
+const pet = redux.ui.registerSurface({
   id: "pet",
   width: 160,
   height: 160,
@@ -443,16 +443,16 @@ const pet = context.ui.registerSurface({
 }
 ```
 
-`context.assets.info("sheet")` 会返回 `width`、`height` 和同一个 `atlas` 对象。宽高从媒体头读取；无法解析时返回 `null`，而不是猜测。
+`redux.extension.assets.info("sheet")` 会返回 `width`、`height` 和同一个 `atlas` 对象。宽高从媒体头读取；无法解析时返回 `null`，而不是猜测。
 
 ## 权限与上限
 
-| 能力         | 授予的表面                                                             |
-| ------------ | ---------------------------------------------------------------------- |
-| `ui.panel`   | `context.ui.registerPanel`                                             |
-| `ui.overlay` | `context.ui.registerOverlay`、`registerSurface`、`openAnchoredSurface` |
-| `ui.sidebar` | `context.ui.registerSidebar`                                           |
-| `ui.dialog`  | `openModalSurface`、`pickFile`、`saveFile`、`pickImage`                |
+| 能力         | 授予的表面                                                           |
+| ------------ | -------------------------------------------------------------------- |
+| `ui.panel`   | `redux.ui.registerPanel`                                             |
+| `ui.overlay` | `redux.ui.registerOverlay`、`registerSurface`、`openAnchoredSurface` |
+| `ui.sidebar` | `redux.ui.registerSidebar`                                           |
+| `ui.dialog`  | `openModalSurface`、`pickFile`、`saveFile`、`pickImage`              |
 
 {{UI_LIMITS_TABLE}}
 

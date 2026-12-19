@@ -70,7 +70,7 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := decodeAPI[store.Project](t, response, "project")
+	project := decodeAPI[store.Project](t, response, "document")
 
 	payload := []byte("0123456789")
 	request, err = http.NewRequest(
@@ -110,7 +110,7 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	committed := decodeAPI[store.Project](t, response, "project")
+	committed := decodeAPI[store.Project](t, response, "document")
 	if committed.Revision != project.Revision+1 {
 		t.Fatalf("revision = %d, want %d", committed.Revision, project.Revision+1)
 	}

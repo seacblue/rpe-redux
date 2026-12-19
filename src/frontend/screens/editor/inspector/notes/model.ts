@@ -21,6 +21,8 @@ export interface NoteHitSoundOptions {
 export interface NotePropertyField {
   key: string;
   label: string;
+  /** Extension owner shown through the field label provenance tooltip. */
+  sourceOwner?: string;
   kind: "select" | "beat" | "number" | "duration" | "text" | "color" | "boolean";
   /** Text value of a select, number, duration or text control; empty for a beat control. */
   value: string;

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Imperative prompts built on the shared modal queue.
  *
  * Callers await a confirm, input, select, or notice answer without owning a modal

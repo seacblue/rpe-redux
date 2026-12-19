@@ -78,7 +78,7 @@ import {
 const NOISE_SPEC = "../../../core/global/chart/noise/noiseLineSettings.ts";
 const COLLECTIONS_SPEC =
   "../../../frontend/screens/editor/workspace/preview/scene/sceneCollections.ts";
-const META_SPEC = "../../../core/platform/browser/library/chartMeta.ts";
+const META_SPEC = "../../../core/platform/browser/documentStore/chartMeta.ts";
 
 // --- Area A: Scoring & RPE Contract (F1, F2) ---
 

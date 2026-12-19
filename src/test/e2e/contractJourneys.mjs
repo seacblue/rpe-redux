@@ -9,14 +9,15 @@ const PACKAGE_VERSION = JSON.parse(
 
 const SANDBOX_BRIDGE_SOURCE = `
 export default {
-  async activate(context) {
+  async activate(redux) {
     const result = {
       value: {},
       timers: {},
       globals: {},
+      facade: {},
       errors: {},
     };
-    const handle = await context.api.values.define({ id: "probe", initial: "initial" });
+    const handle = await redux.values.define({ id: "probe", initial: "initial" });
     result.value.id = handle.id;
     result.value.initial = await handle.get();
     await handle.set("set-value");
@@ -28,49 +29,48 @@ export default {
     const stop = await handle.subscribe(() => {
       updates += 1;
     });
-    await context.api.values.byId.set("extension.mock.probe", "by-id");
+    const fetched = await redux.values.getHandle("extension.mock.probe");
+    await fetched.set("by-id");
     result.value.updates = updates;
     stop();
-    await context.api.values.byId.set("extension.mock.probe", "after-stop");
+    await fetched.set("after-stop");
     result.value.updatesAfterStop = updates;
-    result.value.byId = await context.api.values.byId.get("extension.mock.probe");
-    const fetched = await context.api.values.getHandle("extension.mock.probe");
     result.value.fetched = await fetched.get();
     try {
-      await context.api.values.getHandle("missing.value");
+      await redux.values.getHandle("missing.value");
     } catch (error) {
       result.errors.missing = error.message;
     }
     try {
-      await context.api.values.define({ id: "probe", initial: "duplicate" });
+      await redux.values.define({ id: "probe", initial: "duplicate" });
     } catch (error) {
       result.errors.duplicate = error.message;
     }
 
     const fired = [];
-    const timeout = context.timers.setTimeout(() => fired.push("timeout"), 5);
+    const timeout = redux.timers.setTimeout(() => fired.push("timeout"), 5);
     result.timers.timeoutHandle = typeof timeout;
     await new Promise((resolve) => {
-      context.timers.setTimeout(resolve, 10);
+      redux.timers.setTimeout(resolve, 10);
     });
     result.timers.fired = fired.length;
-    const interval = context.timers.setInterval(() => {}, 1);
+    const interval = redux.timers.setInterval(() => {}, 1);
     result.timers.intervalHandle = typeof interval;
-    context.timers.clearInterval(interval);
-    const frame = context.timers.requestAnimationFrame(() => {});
+    redux.timers.clearInterval(interval);
+    const frame = redux.timers.requestAnimationFrame(() => {});
     result.timers.frameHandle = typeof frame;
-    context.timers.cancelAnimationFrame(frame);
+    redux.timers.cancelAnimationFrame(frame);
     const pending = [];
     for (let index = 0; index < 64; index += 1) {
-      pending.push(context.timers.setTimeout(() => {}, 1_000));
+      pending.push(redux.timers.setTimeout(() => {}, 1_000));
     }
     try {
-      context.timers.setTimeout(() => {}, 1_000);
+      redux.timers.setTimeout(() => {}, 1_000);
     } catch (error) {
       result.timers.overflow = error.message;
     }
     for (const handle of pending) {
-      context.timers.clearTimeout(handle);
+      redux.timers.clearTimeout(handle);
     }
 
     try {
@@ -118,6 +118,9 @@ export default {
     } catch (error) {
       result.globals.setImmediate = error.message;
     }
+    result.facade.directValues = typeof redux.values.define;
+    result.facade.nestedApi = typeof redux.api;
+    result.facade.nestedContext = typeof redux.context;
     result.isolation = {
       tauri: typeof window.__TAURI__,
       externalFrozen: Object.isFrozen(window.external),
@@ -175,11 +178,11 @@ export default {
           (error) => "rejected: " + (error?.message ?? error),
         ),
         new Promise((resolve) => {
-          context.timers.setTimeout(() => resolve("timeout"), 50);
+          redux.timers.setTimeout(() => resolve("timeout"), 50);
         }),
       ]);
     })();
-    context.ui.notice(JSON.stringify(result));
+    redux.ui.notice(JSON.stringify(result));
   },
 };
 `;
@@ -459,8 +462,17 @@ async function extensionSandboxBridge(runner) {
     result.value.updatesAfterStop === 1,
     "sandbox value subscription disposer did not run",
   );
-  runner.assert(result.value.byId === "after-stop", "sandbox byId did not reach the host");
+  runner.assert(
+    result.value.fetched === "after-stop",
+    "sandbox ValueHandle did not reach the host",
+  );
   runner.assert(result.value.fetched === "after-stop", "sandbox getHandle did not resolve");
+  runner.assert(
+    result.facade.directValues === "function",
+    "sandbox did not receive direct Redux namespaces",
+  );
+  runner.assert(result.facade.nestedApi === "undefined", "sandbox still exposes redux.api");
+  runner.assert(result.facade.nestedContext === "undefined", "sandbox still exposes redux.context");
   runner.assert(
     String(result.errors.missing).includes("Value is not defined"),
     "sandbox getHandle error did not reach the script",
@@ -494,13 +506,13 @@ async function extensionSandboxBridge(runner) {
     "setImmediate",
   ]) {
     runner.assert(
-      String(result.globals[name]).includes("context.timers"),
+      String(result.globals[name]).includes("redux.timers"),
       `sandbox global ${name} was not blocked: ${result.globals[name]}`,
     );
   }
   const prototypeTimer = String(result.globals.prototypeSetTimeout);
   runner.assert(
-    prototypeTimer.includes("context.timers") || prototypeTimer.includes("not a function"),
+    prototypeTimer.includes("redux.timers") || prototypeTimer.includes("not a function"),
     `sandbox prototype timer was not blocked: ${prototypeTimer}`,
   );
   const isolation = result.isolation;
@@ -536,29 +548,29 @@ export async function replacePolicy(runner) {
   const paths = ensureFixtures();
   await createCanonical(runner, "e2e-replace-policy.json");
   const edited = await runner.callApi(
-    `window.redux.transaction.apply(${expression({
+    `window.redux.transaction.write.apply({ request: ${expression({
       label: "e2e replacement guard",
       metadata: { name: "Unsaved Replacement" },
-    })})`,
+    })} })`,
   );
   runner.assert(
     edited.ok === true && edited.value.status === "committed",
     "replacement guard edit did not commit",
   );
-  const before = await runner.callApi("window.redux.document.state().fingerprint");
+  const before = (await runner.callApi("(await window.redux.document.state()).value")).fingerprint;
   const rejected = await runner.callApi(
     `window.redux.document.openPath(${expression(paths.json)}, { replace: "reject" })`,
   );
   runner.assert(rejected.ok === false, "dirty replacement with reject policy was accepted");
   runner.assert(
-    (await runner.callApi("window.redux.document.state().fingerprint")) === before,
+    (await runner.callApi("(await window.redux.document.state()).value.fingerprint")) === before,
     "rejected replacement changed the current document",
   );
   const discarded = await runner.callApi(
     `window.redux.document.openPath(${expression(paths.json)}, { replace: "discard" })`,
   );
   runner.assert(discarded.ok === true, "discard replacement was not accepted");
-  const state = await runner.callApi("window.redux.document.state()");
+  const state = (await runner.callApi("window.redux.document.state()")).value;
   const actualPath = String(state.path ?? "")
     .replaceAll("\\", "/")
     .toLowerCase();
@@ -580,8 +592,7 @@ export async function apiContract(runner) {
       hasSetShortcut: Object.hasOwn(redux?.values ?? {}, 'set'),
       hasDefine: typeof redux?.values?.define === 'function',
       hasGetHandle: typeof redux?.values?.getHandle === 'function',
-      hasById: typeof redux?.values?.byId?.set === 'function',
-      availability: redux?.document?.availability()?.status,
+      documentState: redux?.document?.state?.(),
     };
   })()`);
   runner.assert(shape.frozen, "public redux facade is not frozen");
@@ -590,22 +601,25 @@ export async function apiContract(runner) {
     `redux version does not match package.json: ${shape.version} !== ${PACKAGE_VERSION}`,
   );
   runner.assert(!shape.hasSetShortcut, "values.set leaked into the public API");
-  runner.assert(shape.hasDefine && shape.hasGetHandle && shape.hasById, "values API is incomplete");
-  runner.assert(shape.availability === "available", "document API is unavailable");
+  runner.assert(shape.hasDefine && shape.hasGetHandle, "values API is incomplete");
+  runner.assert(
+    shape.documentState && typeof shape.documentState.status === "string",
+    "document API is unavailable",
+  );
 
   const valueId = `smoke.contract.${Date.now()}`;
   const value = await runner.callApi(`(() => {
     const handle = window.redux.values.define({ id: ${expression(valueId)}, initial: 'initial' });
     handle.set('handle-value');
-    window.redux.values.byId.set(${expression(valueId)}, 'dynamic-value');
+    window.redux.values.getHandle(${expression(valueId)}).set('dynamic-value');
     return {
       handle: handle.get(),
-      dynamic: window.redux.values.byId.get(${expression(valueId)}),
+      dynamic: window.redux.values.getHandle(${expression(valueId)}).get(),
       sameHandle: window.redux.values.getHandle(${expression(valueId)}) === handle,
     };
   })()`);
-  runner.assert(value.handle === "dynamic-value", "value handle did not observe byId writes");
-  runner.assert(value.dynamic === "dynamic-value", "byId value was not readable");
+  runner.assert(value.handle === "dynamic-value", "value handle did not observe handle writes");
+  runner.assert(value.dynamic === "dynamic-value", "ValueHandle value was not readable");
   runner.assert(value.sameHandle, "getHandle did not return the registered handle");
 
   const directHandles = await runner.evaluate(`({
@@ -613,7 +627,7 @@ export async function apiContract(runner) {
     help: typeof window.redux.help?.openChangelog === "function",
   })`);
   runner.assert(
-    directHandles.workspace && directHandles.help,
+    !directHandles.workspace && directHandles.help,
     `direct workspace/help handles are missing: ${JSON.stringify(directHandles)}`,
   );
 

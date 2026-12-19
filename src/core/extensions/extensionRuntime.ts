@@ -5,6 +5,7 @@
  * `ExtensionRuntime` validates manifests and consent, installs toolbar/sidebar UI and
  * persistence, and keeps status snapshots for the extensions surface.
  */
+import { ApiProtocolError } from "../contracts/result.ts";
 import { PREFERENCE_SECTIONS, preferences, type PreferenceStore } from "../state/preferences.ts";
 import { BUILD_APP_VERSION } from "../platform/buildInfo.ts";
 import { getLanguage, onLanguageChange, t } from "../../i18n/index.ts";
@@ -12,18 +13,22 @@ import { extensionRegistry } from "./runtime.ts";
 import { ExtensionEventNameError, isExtensionEventName } from "./contract.ts";
 import { settingsRegistry } from "../settings/settings.ts";
 import { values as valueRegistry } from "../state/values.ts";
-import { expressionRegistry, type ExpressionRegistration } from "./expressionRegistry.ts";
+import { expressionRegistry, type ExpressionRegistration } from "../scripts/expressionRegistry.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
-import { createExtensionUiContext, scriptRegistry } from "./scripts.ts";
+import {
+  createExtensionUiContext,
+  scriptRegistry,
+  type ExtensionScriptDefinition,
+} from "./scripts.ts";
 import { requireExtensionApi } from "./extensionApi.ts";
-import type { ReduxApi } from "../api/index.ts";
+import type { PluginApi } from "../api/layers.ts";
 import {
   createExtensionI18n,
   registerExtensionTranslations,
   resolveExtensionText,
   type ExtensionText,
   type ExtensionTranslations,
-} from "./i18n.ts";
+} from "../scripts/i18n.ts";
 import {
   contentOf,
   consentOf,
@@ -55,7 +60,7 @@ import {
   updateExtensionData,
   type ExtensionDataInfo,
 } from "./serviceRegistry.ts";
-import type { SandboxExtensionContext } from "./sandbox.ts";
+import type { SandboxExtensionApi } from "./sandbox.ts";
 import {
   decodeExtensionStorageJson,
   encodeExtensionStorageJson,
@@ -73,18 +78,17 @@ import type {
   ExtensionOperationResult,
   ExtensionStyleHost,
   ExtensionTimerHost,
-  ExtensionHostContext,
+  ExtensionHostApi,
+  ExtensionAssetResolver,
   SandboxedExtensionLoader,
   SandboxedExtensionSource,
   TrustedExtensionDefinition,
   TrustedExtensionManifest,
 } from "./extensionContract.ts";
 import type { ExtensionSandboxFactory, ExtensionSandboxHost } from "./sandbox.ts";
-import { clearRecipePlans } from "./recipePlans.ts";
+import { createSettingsApi, type SettingsApi } from "../api/settings.ts";
 import { clearPlaybackSubscriptions } from "../api/playback.ts";
-import { persistenceRules } from "../global/chart/persistence.ts";
-import { workspaceShaderPasses } from "../global/chart/shader/workspacePasses.ts";
-import { noteFields } from "../global/chart/noteFields.ts";
+import { extendFields } from "../global/chart/extendFields.ts";
 import {
   clearPersistedExtensionState,
   errorMessage,
@@ -121,7 +125,7 @@ export type {
   ExtensionStatusSnapshot,
   ExtensionStyleHost,
   ExtensionTimerHost,
-  ExtensionHostContext,
+  ExtensionHostApi,
   SandboxedExtensionLoader,
   SandboxedExtensionSource,
   TrustedExtensionDefinition,
@@ -510,9 +514,7 @@ export class ExtensionRuntime {
         scope?.dispose();
       } finally {
         extensionRegistry.removeOwner(record.manifest.id);
-        persistenceRules.removeOwner(record.manifest.id);
-        noteFields.removeOwner(record.manifest.id);
-        workspaceShaderPasses.removeOwner(record.manifest.id);
+        extendFields.removeOwner(record.manifest.id);
         if (purge) {
           settingsRegistry.purgeOwner(record.manifest.id);
         } else {
@@ -569,10 +571,13 @@ export class ExtensionRuntime {
           return this.cancelledActivation(record);
         }
         if (!source || typeof source.source !== "string" || !source.source.trim()) {
-          throw new Error("Extension entry source is empty");
+          throw new ApiProtocolError("invalid_request", "Extension entry source is empty");
         }
         if (utf8ByteLength(source.source) > MAX_ENTRY_SOURCE_BYTES) {
-          throw new Error(`Extension entry source exceeds ${MAX_ENTRY_SOURCE_BYTES} bytes`);
+          throw new ApiProtocolError(
+            "invalid_request",
+            `Extension entry source exceeds ${MAX_ENTRY_SOURCE_BYTES} bytes`,
+          );
         }
         record.sandboxSource = source;
         if (source.translations) {
@@ -1340,7 +1345,13 @@ export class ExtensionRuntime {
       if (!this.isActivationCurrent(record, activation)) {
         return this.cancelledActivation(record);
       }
-      const context = this.createContext(record, scope, record.translations, generation);
+      const context = this.createContext(
+        record,
+        scope,
+        record.translations,
+        generation,
+        source.assets,
+      );
       sandbox = factory({
         manifest: record.manifest,
         translations: record.translations,
@@ -1411,7 +1422,8 @@ export class ExtensionRuntime {
     scope: ExtensionScope,
     translations: ExtensionTranslations | undefined,
     generation?: number,
-  ): ExtensionHostContext {
+    assetResolver?: ExtensionAssetResolver,
+  ): ExtensionHostApi {
     const manifest = record.manifest;
     const granted = new Set(record.capabilities);
     const add = (cleanup: ExtensionDisposer): ExtensionDisposer => scope.add(cleanup);
@@ -1421,7 +1433,6 @@ export class ExtensionRuntime {
     add(() => valueRegistry.removeOwner(manifest.id));
     add(() => expressionRegistry.removeOwner(manifest.id));
     add(() => removeExtensionServices(manifest.id));
-    add(() => clearRecipePlans(manifest.id));
     add(() => clearPlaybackSubscriptions(manifest.id));
     let activeSubscriptions = 0;
     let activeScripts = 0;
@@ -1459,7 +1470,10 @@ export class ExtensionRuntime {
         }
       };
       if (activeSubscriptions >= MAX_EVENT_SUBSCRIPTIONS) {
-        throw new Error(`Extension event subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`);
+        throw new ApiProtocolError(
+          "limit_exceeded",
+          `Extension event subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`,
+        );
       }
       const disposer = extensionRegistry.onEvent(name, wrapped, {
         owner: manifest.id,
@@ -1482,7 +1496,10 @@ export class ExtensionRuntime {
     ): ExtensionDisposer => {
       requireCapability("hooks", `hooks.register.${name}`);
       if (activeSubscriptions >= MAX_EVENT_SUBSCRIPTIONS) {
-        throw new Error(`Extension hook subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`);
+        throw new ApiProtocolError(
+          "limit_exceeded",
+          `Extension hook subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`,
+        );
       }
       const disposer = publicHookRegistry.register(name, callback, {
         owner: manifest.id,
@@ -1513,7 +1530,10 @@ export class ExtensionRuntime {
      */
     const subscribeTheme = (listener: () => void): void => {
       if (activeSubscriptions >= MAX_EVENT_SUBSCRIPTIONS) {
-        throw new Error(`Extension event subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`);
+        throw new ApiProtocolError(
+          "limit_exceeded",
+          `Extension event subscription limit reached: ${MAX_EVENT_SUBSCRIPTIONS}`,
+        );
       }
       const dispose = requireExtensionApi().theme.subscribe(listener);
       activeSubscriptions += 1;
@@ -1524,8 +1544,8 @@ export class ExtensionRuntime {
         dispose();
       });
     };
-    let gatedApi: ReduxApi | null = null;
-    const api = (): ReduxApi => {
+    let gatedApi: PluginApi | null = null;
+    const api = (): PluginApi => {
       gatedApi ??= gateExtensionApi(requireExtensionApi(), granted, manifest.id, {
         subscribeTheme,
         reportFailure,
@@ -1633,6 +1653,26 @@ export class ExtensionRuntime {
         );
       },
     };
+    const packageAssets = assetResolver
+      ? {
+          names: () => {
+            requireCapability("assets.read", "extension.assets.names");
+            return [...assetResolver.names];
+          },
+          read: (name: string) => {
+            requireCapability("assets.read", "extension.assets.read");
+            return assetResolver.read(name);
+          },
+          url: (name: string) => {
+            requireCapability("assets.read", "extension.assets.url");
+            return assetResolver.url(name);
+          },
+          info: (name: string) => {
+            requireCapability("assets.read", "extension.assets.info");
+            return assetResolver.info(name);
+          },
+        }
+      : undefined;
     const resolveExpressionText = (value: ExtensionText): string =>
       resolveExtensionText(manifest.id, translations, value);
     const localizeExpressionRegistration = (
@@ -1656,21 +1696,77 @@ export class ExtensionRuntime {
         ...(variable.label === undefined ? {} : { label: resolveExpressionText(variable.label) }),
       })),
     });
-    return {
+    let extensionApi: PluginApi | null = null;
+    const getExtensionApi = (): PluginApi => (extensionApi ??= api());
+    const extensionFacade = new Proxy(
+      {},
+      {
+        get(target, property, receiver) {
+          if (Reflect.has(target, property)) {
+            return Reflect.get(target, property, receiver);
+          }
+          if (typeof property === "string" && property !== "then") {
+            const handleNames = new Set([
+              "version",
+              "capabilities",
+              "extension",
+              "chart",
+              "beats",
+              "schema",
+              "transaction",
+              "selection",
+              "document",
+              "project",
+              "playback",
+              "toolbar",
+              "sidebar",
+              "contextMenu",
+              "values",
+              "shortcuts",
+              "diagnostics",
+              "hitTest",
+              "preview",
+              "theme",
+              "help",
+              "extendFields",
+            ]);
+            if (handleNames.has(property)) {
+              return (getExtensionApi() as Record<string, unknown>)[property];
+            }
+          }
+          return undefined;
+        },
+      },
+    ) as ExtensionHostApi;
+    let extensionSettings: (SettingsApi & ExtensionKeyValueStore) | undefined;
+    Object.defineProperty(extensionFacade, "settings", {
+      enumerable: true,
+      get: () => {
+        requireCapability("settings", "settings");
+        return (extensionSettings ??= {
+          ...createSettingsApi(manifest.id),
+          ...guardedStore(settingsStore, "settings", "settings"),
+        });
+      },
+    });
+    return Object.assign(extensionFacade, {
       manifest,
       signal: scope.controller.signal,
-      get api() {
-        return api();
-      },
       i18n: createExtensionI18n(manifest.id, translations),
       ui: createExtensionUiContext(manifest, translations, scope.controller.signal, granted),
-      events: { on: (name, callback, priority) => subscribe(name, callback, priority) },
+      events: {
+        on: (name: string, callback: ExtensionCallback<unknown>, priority?: number) =>
+          subscribe(name, callback, priority),
+      },
       hooks: { register: registerHook, invoke: invokeHook },
       scripts: {
-        register: (definition) => {
+        register: (definition: ExtensionScriptDefinition) => {
           requireCapability("scripts", "scripts.register");
           if (activeScripts >= MAX_EXTENSION_SCRIPTS) {
-            throw new Error(`Extension script limit reached: ${MAX_EXTENSION_SCRIPTS}`);
+            throw new ApiProtocolError(
+              "limit_exceeded",
+              `Extension script limit reached: ${MAX_EXTENSION_SCRIPTS}`,
+            );
           }
           const dispose = scriptRegistry.register(
             manifest.id,
@@ -1699,9 +1795,11 @@ export class ExtensionRuntime {
           );
         },
       },
-      settings: guardedStore(settingsStore, "settings", "settings"),
       storage: guardedJsonStore(storageStore),
-      services,
+      extension: {
+        assets: packageAssets,
+        services,
+      },
       timers: (() => {
         const timeouts = new Set<ReturnType<typeof globalThis.setTimeout>>();
         const intervals = new Set<ReturnType<typeof globalThis.setInterval>>();
@@ -1728,11 +1826,14 @@ export class ExtensionRuntime {
         });
         const requireTimerSlot = (): void => {
           if (timerCount() >= MAX_TIMER_HANDLES) {
-            throw new Error(`Extension timer limit reached: ${MAX_TIMER_HANDLES}`);
+            throw new ApiProtocolError(
+              "limit_exceeded",
+              `Extension timer limit reached: ${MAX_TIMER_HANDLES}`,
+            );
           }
         };
         return {
-          setTimeout: (callback, delay) => {
+          setTimeout: (callback: () => void, delay: number) => {
             requireCapability("timers", "timers.setTimeout");
             requireTimerSlot();
             const slot: { handle?: ReturnType<typeof globalThis.setTimeout> } = {};
@@ -1753,12 +1854,12 @@ export class ExtensionRuntime {
             timeouts.add(handle);
             return handle;
           },
-          clearTimeout: (handle) => {
+          clearTimeout: (handle: ReturnType<typeof globalThis.setTimeout>) => {
             requireCapability("timers", "timers.clearTimeout");
             timeouts.delete(handle);
             this.timers.clearTimeout?.(handle);
           },
-          setInterval: (callback, delay) => {
+          setInterval: (callback: () => void, delay: number) => {
             requireCapability("timers", "timers.setInterval");
             requireTimerSlot();
             const handle = this.timers.setInterval(
@@ -1774,12 +1875,12 @@ export class ExtensionRuntime {
             intervals.add(handle);
             return handle;
           },
-          clearInterval: (handle) => {
+          clearInterval: (handle: ReturnType<typeof globalThis.setInterval>) => {
             requireCapability("timers", "timers.clearInterval");
             intervals.delete(handle);
             this.timers.clearInterval?.(handle);
           },
-          requestAnimationFrame: (callback) => {
+          requestAnimationFrame: (callback: FrameRequestCallback) => {
             requireCapability("timers", "timers.requestAnimationFrame");
             requireTimerSlot();
             let handle = 0;
@@ -1797,7 +1898,7 @@ export class ExtensionRuntime {
             animationFrames.add(handle);
             return handle;
           },
-          cancelAnimationFrame: (handle) => {
+          cancelAnimationFrame: (handle: number) => {
             requireCapability("timers", "timers.cancelAnimationFrame");
             animationFrames.delete(handle);
             (this.timers.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)(handle);
@@ -1805,7 +1906,7 @@ export class ExtensionRuntime {
         };
       })(),
       styles: {
-        add: (cssText) => {
+        add: (cssText: string) => {
           requireCapability("styles", "styles.add");
           if (typeof cssText !== "string" || !cssText.trim()) {
             throw new TypeError("Extension style must be a non-empty string");
@@ -1814,7 +1915,10 @@ export class ExtensionRuntime {
             throw new RangeError(`Extension style exceeds ${MAX_STYLE_BYTES} bytes`);
           }
           if (activeStyles >= MAX_EXTENSION_STYLES) {
-            throw new Error(`Extension style limit reached: ${MAX_EXTENSION_STYLES}`);
+            throw new ApiProtocolError(
+              "limit_exceeded",
+              `Extension style limit reached: ${MAX_EXTENSION_STYLES}`,
+            );
           }
           const dispose = this.styleHost?.add(cssText, manifest.id) ?? (() => {});
           activeStyles += 1;
@@ -1828,7 +1932,7 @@ export class ExtensionRuntime {
         },
       },
       addCleanup: add,
-    };
+    });
   }
 
   /** Dispose the sandbox, scope cleanups, and owner registrations. */
@@ -1846,9 +1950,7 @@ export class ExtensionRuntime {
         scope.dispose();
       } finally {
         extensionRegistry.removeOwner(record.manifest.id);
-        persistenceRules.removeOwner(record.manifest.id);
-        noteFields.removeOwner(record.manifest.id);
-        workspaceShaderPasses.removeOwner(record.manifest.id);
+        extendFields.removeOwner(record.manifest.id);
         if (purge) {
           settingsRegistry.purgeOwner(record.manifest.id);
         } else {
@@ -1884,5 +1986,5 @@ onLanguageChange((language) => {
   void extensionRuntime.reloadEnabled();
 });
 
-/** Canonical context type for a sandboxed Extension entry. */
-export type TrustedExtensionContext = SandboxExtensionContext;
+/** Canonical unified facade type for a sandboxed Extension entry. */
+export type TrustedExtensionApi = SandboxExtensionApi;

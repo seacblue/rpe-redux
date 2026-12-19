@@ -22,7 +22,7 @@
  *   control: "toggle",
  *   default: false,
  * });
- * redux.values.byId.set("plugin.enabled", true);
+ * redux.values.getHandle("plugin.enabled").set(true);
  * ```
  */
 import type { SettingDefinition, SettingsNavigation } from "../settings/types.ts";

@@ -8,7 +8,7 @@
  * from the state that is still on screen.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { editorProjectId } from "../../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../../core/edit/state/publishedValues.ts";
 import {
   getEditorVisibility,
   subscribeToEditorVisibility,
@@ -62,7 +62,7 @@ function readStateRoute(): AppRoute {
   return routeFromState(
     visibility.atHome,
     visibility.hasDocument,
-    editorProjectId.get(),
+    editorDocumentId.get(),
     settings.open,
     settings.category,
   );
@@ -78,7 +78,7 @@ function syncFromState(mode: "push" | "replace"): AppRoute {
 /** Apply the destination part of a history target through the editor's own guards. */
 async function applyDestination(target: AppRoute, actions: RouteDocumentActions): Promise<boolean> {
   const visibility = getEditorVisibility();
-  const projectId = editorProjectId.get();
+  const projectId = editorDocumentId.get();
   switch (target.kind) {
     case "home":
       return visibility.atHome ? true : actions.leaveEditor();
@@ -136,9 +136,9 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
     getEditorVisibility,
   );
   const projectId = useSyncExternalStore(
-    editorProjectId.subscribe,
-    editorProjectId.get,
-    editorProjectId.get,
+    editorDocumentId.subscribe,
+    editorDocumentId.get,
+    editorDocumentId.get,
   );
   const settings = useSyncExternalStore(
     subscribeSettingsWindowState,

@@ -1,111 +1,12 @@
-/** Verifies recipe plan retention policy and extended script run history persistence. */
+/** Verifies extended script run history persistence. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  clearRecipePlans,
-  consumeRecipePlan,
-  peekRecipePlan,
-  storeRecipePlan,
-  takeRecipePlan,
-} from "../../../core/extensions/recipePlans.ts";
 import {
   appendScriptRun,
   scriptRunEntries,
   scriptRunEntriesForChart,
 } from "../../../core/extensions/scriptRunHistory.ts";
 import { values } from "../../../core/state/values.ts";
-
-/** Minimal RuntimePlan stub sufficient for plan-pool retention tests. */
-function fakePlan(tag) {
-  return Object.freeze({
-    beforeFingerprint: `before-${tag}`,
-    afterFingerprint: `after-${tag}`,
-    chart: { BPMList: [{ bpm: 120, startTime: [0, 0, 1] }], judgeLineList: [] },
-    affectedObjectIds: [],
-    changedObjectIds: [],
-    currentObjectIds: [],
-    focus: "notes",
-    lineIndex: 0,
-    eventLayer: 0,
-    notices: [],
-    intermediate: [],
-  });
-}
-
-test("peekRecipePlan retains plans across reads while consumeRecipePlan and takeRecipePlan release them", () => {
-  clearRecipePlans();
-  try {
-    const id = storeRecipePlan("owner.a", fakePlan("1"), "Test Plan", { amount: 2 });
-
-    // Other owners cannot read or remove the plan.
-    assert.equal(peekRecipePlan("owner.b", id), undefined);
-    assert.equal(consumeRecipePlan("owner.b", id), undefined);
-
-    const firstPeek = peekRecipePlan("owner.a", id);
-    const secondPeek = peekRecipePlan("owner.a", id);
-    assert.ok(firstPeek);
-    assert.equal(firstPeek, secondPeek);
-    assert.equal(firstPeek.label, "Test Plan");
-    assert.deepEqual(firstPeek.params, { amount: 2 });
-
-    const consumed = consumeRecipePlan("owner.a", id);
-    assert.equal(consumed, firstPeek);
-    assert.equal(peekRecipePlan("owner.a", id), undefined);
-    assert.equal(consumeRecipePlan("owner.a", id), undefined);
-
-    const legacyId = storeRecipePlan("owner.a", fakePlan("legacy"), "Legacy Take", {});
-    const taken = takeRecipePlan("owner.a", legacyId);
-    assert.equal(taken?.id, legacyId);
-    assert.equal(peekRecipePlan("owner.a", legacyId), undefined);
-  } finally {
-    clearRecipePlans();
-  }
-});
-
-test("recipe plan pool keeps up to 32 entries and expires entries past the 15 minute TTL", () => {
-  clearRecipePlans();
-  const realNow = Date.now;
-  let now = 1_700_000_000_000;
-  Date.now = () => now;
-  try {
-    const ids = [];
-    for (let index = 0; index < 35; index += 1) {
-      now += 10;
-      ids.push(storeRecipePlan("owner.pool", fakePlan(String(index)), `Plan ${index}`, {}));
-    }
-
-    // Oldest 3 are evicted; newest 32 remain readable.
-    for (const evicted of ids.slice(0, 3)) {
-      assert.equal(peekRecipePlan("owner.pool", evicted), undefined);
-    }
-    for (const retained of ids.slice(3)) {
-      assert.ok(peekRecipePlan("owner.pool", retained));
-    }
-
-    const ttlTarget = ids.at(-1);
-    const createdAt = peekRecipePlan("owner.pool", ttlTarget).createdAt;
-
-    // Still alive at 14m 59s.
-    now = createdAt + 14 * 60_000 + 59_000;
-    assert.ok(peekRecipePlan("owner.pool", ttlTarget));
-
-    // Expired past 15m: peek deletes it and returns undefined.
-    now = createdAt + 15 * 60_000 + 1;
-    assert.equal(peekRecipePlan("owner.pool", ttlTarget), undefined);
-    // Even if the clock moves back, the expired plan was deleted on peek.
-    now = createdAt;
-    assert.equal(consumeRecipePlan("owner.pool", ttlTarget), undefined);
-
-    // Expired consume also deletes and returns undefined.
-    const secondTarget = ids.at(-2);
-    const secondCreatedAt = peekRecipePlan("owner.pool", secondTarget).createdAt;
-    now = secondCreatedAt + 15 * 60_000 + 1;
-    assert.equal(consumeRecipePlan("owner.pool", secondTarget), undefined);
-  } finally {
-    Date.now = realNow;
-    clearRecipePlans();
-  }
-});
 
 test("scriptRunHistory stores extended metadata, truncates long fields, and filters by chartId", () => {
   const previous = values.byId.get("script-run-history");

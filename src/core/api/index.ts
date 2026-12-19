@@ -2,14 +2,14 @@
  * Owns the host facade assembled from the owning registries and editor services.
  *
  * Internal features register through those owners. Packaged Extensions receive
- * a capability-gated view through `context.api`; the full facade is installed
+ * a capability-gated view through one owner-scoped Redux facade; the full facade is installed
  * as `window.redux` only by the development server, debug builds, and attached
  * automation. This module is the compatibility boundary for that surface.
  *
  * Minimal browser usage:
  * ```js
- * window.redux.values.byId.get("editor.rate");
- * window.redux.playback.seek(12);
+ * window.redux.values.getHandle("editor.rate").get();
+ * window.redux.playback.play(12);
  * console.log(window.redux.playback.state().value);
  * ```
  *
@@ -18,7 +18,7 @@
  * breaking change and raises the application MAJOR version.
  */
 import { contextMenu as contextMenuApi } from "./contextMenu.ts";
-import { library as libraryApi } from "./library.ts";
+import { project as projectApi } from "./project.ts";
 import { settings as settingsApi } from "./settings.ts";
 import { shortcuts as shortcutsApi } from "./shortcuts.ts";
 import { sidebar as sidebarApi } from "./sidebar.ts";
@@ -28,23 +28,34 @@ import { playback as playbackFacade } from "./playback.ts";
 import { selection as selectionApi } from "./selection.ts";
 import { document as documentApi } from "./document.ts";
 import { chart as chartApi } from "./chart.ts";
-import { recipe as recipeApi } from "./recipe.ts";
+import { beats as beatsApi } from "./beats.ts";
 import { transaction as transactionApi } from "./transaction.ts";
 import { diagnostics as diagnosticsApi } from "./diagnostics.ts";
 import { extensions as extensionsApi } from "./extensions.ts";
 import { hitTest as hitTestApi } from "./hitTest.ts";
-import { preview as previewApi } from "./preview.ts";
-import { media as mediaApi } from "./media.ts";
-import { layout as layoutApi } from "./layout.ts";
+import { previewWithMedia as previewApi } from "./preview.ts";
 import { theme as themeApi } from "./theme.ts";
-import { workspace as workspaceApi } from "./workspace.ts";
 import { help as helpApi } from "./help.ts";
-import { persistence as persistenceApi } from "./persistence.ts";
-import { shader as shaderApi } from "./shader.ts";
-import { noteFieldApi as noteFieldsApi } from "./noteFields.ts";
+import { extendFieldsApi } from "./extendFields.ts";
 import { scripts as scriptsApi } from "./scripts.ts";
+import { connectScriptsApi } from "./scripts.ts";
+import { schema as schemaApi } from "./schema.ts";
 import { BUILD_APP_VERSION } from "../platform/buildInfo.ts";
 import { guardDevFacade } from "../dev/apiGuard.ts";
+
+export {
+  GLOBAL_API,
+  PLUGIN_API,
+  SCRIPT_API,
+  apiCatalogue,
+  apiLayerForPath,
+  assertApiLayerHierarchy,
+  type ApiCatalogueEntry,
+  type ApiLayer,
+  type GlobalApi,
+  type PluginApi,
+  type ScriptApi,
+} from "./layers.ts";
 
 export const settings = settingsApi;
 export const shortcuts = shortcutsApi;
@@ -53,25 +64,21 @@ export const sidebar = sidebarApi;
 export const contextMenu = contextMenuApi;
 export const values = valuesApi;
 export const playback = playbackFacade;
-export const library = libraryApi;
+export const project = projectApi;
 export const selection = selectionApi;
 export const document = documentApi;
 export const chart = chartApi;
+export const beats = beatsApi;
 export const transaction = transactionApi;
-export const recipe = recipeApi;
 export const diagnostics = diagnosticsApi;
 export const extensions = extensionsApi;
 export const hitTest = hitTestApi;
 export const preview = previewApi;
-export const media = mediaApi;
-export const layout = layoutApi;
 export const theme = themeApi;
-export const workspace = workspaceApi;
 export const help = helpApi;
-export const persistence = persistenceApi;
-export const shader = shaderApi;
-export const noteFields = noteFieldsApi;
+export const extendFields = extendFieldsApi;
 export const scripts = scriptsApi;
+export const schema = schemaApi;
 
 /** The complete host facade shared by every public handle. */
 export const redux = Object.freeze({
@@ -86,29 +93,26 @@ export const redux = Object.freeze({
   contextMenu,
   values,
   playback,
-  library,
+  project,
   selection,
   document,
   chart,
+  beats,
   transaction,
-  recipe,
   diagnostics,
   extensions,
   hitTest,
   preview,
-  media,
-  layout,
   theme,
-  workspace,
   help,
-  persistence,
-  shader,
-  noteFields,
+  extendFields,
   scripts,
+  schema,
 });
 
 /** The complete public facade type; feature contracts stay with their handles. */
 export type ReduxApi = typeof redux;
+connectScriptsApi(() => redux);
 
 declare global {
   interface Window {

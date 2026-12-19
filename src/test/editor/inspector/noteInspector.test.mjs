@@ -8,6 +8,7 @@ import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { noteIsAbove } from "../../../core/global/chart/noteDirection.ts";
 import { fromNumber } from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
+import { extendFields } from "../../../core/global/chart/extendFields.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createNotesInspectorState } from "../../../frontend/screens/editor/inspector/notes/model.ts";
 import {
@@ -25,6 +26,31 @@ function renderField(session, state, tempo, key, errors = []) {
   assert.ok(field, `expected field "${key}"`);
   return field;
 }
+
+test("noteInspector carries the Extension owner on contributed fields", () => {
+  extendFields.register(
+    {
+      id: "test-owner-hand",
+      objectKind: "note",
+      field: "testOwnerHand",
+      label: "Hand",
+      kind: "text",
+    },
+    "plugin.hand",
+  );
+  const chart = createChart();
+  chart.judgeLineList[0].notes = [createNote(1, 1, 0)];
+  const session = new EditorSession(chart);
+  session.selection = new Set([0]);
+  const state = createNotesInspectorState();
+  try {
+    const field = renderField(session, state, new TempoMap(chart.BPMList), "testOwnerHand");
+    assert.equal(field.sourceOwner, "plugin.hand");
+  } finally {
+    disposeProperties(state);
+    extendFields.unregister("test-owner-hand", "plugin.hand");
+  }
+});
 
 test("noteInspector evaluates isFake via canonical noteIsFake across coerced and malformed values", () => {
   const fakeValues = [1, "1", true];

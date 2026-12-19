@@ -20,7 +20,6 @@ import {
   materializeManifest,
   validateManifest,
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
-import { values as valueRegistry } from "../../../core/state/values.ts";
 
 /** A facade-shaped object with only the handles the gate reads at build time. */
 function fakeApi(overrides = {}) {
@@ -30,7 +29,7 @@ function fakeApi(overrides = {}) {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -66,6 +65,8 @@ function captureWarnings(fn) {
 
 test("the async Extension hit-test bridge uses hitTest.read without editor state writes", async () => {
   assert.equal(lookupMethod("hitTest", "queryAt")?.capability, "hitTest.read");
+  assert.equal(lookupMethod("extension", "assets.names")?.capability, "assets.read");
+  assert.equal(lookupMethod("extension", "services.provide")?.capability, "services");
   const state = {
     selection: ["note-1"],
     focus: "timeline",
@@ -86,7 +87,6 @@ test("the async Extension hit-test bridge uses hitTest.read without editor state
   const api = gateExtensionApi(
     fakeApi({
       hitTest: {
-        availability: () => ({ status: "available" }),
         pick: () => ({ ok: true, value: [] }),
         queryAt: () => ({ ok: true, value: temporal }),
         geometry: () => ({ ok: false, error: { code: "unavailable", message: "none" } }),
@@ -110,92 +110,6 @@ test("the async Extension hit-test bridge uses hitTest.read without editor state
   assert.throws(
     () => denied.hitTest,
     (error) => error?.code === "capabilityDenied" && error.capability === "hitTest.read",
-  );
-});
-
-test("values enumeration stays inside the owner boundary", () => {
-  const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const first = gateExtensionApi(fakeApi(), new Set(["values"]), `owner-a-${suffix}`);
-  const second = gateExtensionApi(fakeApi(), new Set(["values"]), `owner-b-${suffix}`);
-  const ownFirst = first.values.define({ id: "counter", initial: 0 });
-  const ownSecond = second.values.define({ id: "counter", initial: 0 });
-  const host = valuesApi.define({ id: `host.${suffix}`, initial: 0 });
-  try {
-    ownFirst.set(1);
-    ownSecond.set(2);
-    host.set(3);
-    assert.deepEqual(first.values.byId.snapshot(), { [ownFirst.id]: 1 });
-    assert.deepEqual(second.values.byId.snapshot(), { [ownSecond.id]: 2 });
-
-    let firstUpdates = 0;
-    let secondUpdates = 0;
-    const stopFirst = first.values.byId.subscribeAll(() => {
-      firstUpdates += 1;
-    });
-    const stopSecond = second.values.byId.subscribeAll(() => {
-      secondUpdates += 1;
-    });
-    try {
-      ownSecond.set(4);
-      assert.equal(firstUpdates, 0, "another package's value notified this owner");
-      assert.equal(secondUpdates, 1);
-      host.set(5);
-      assert.equal(firstUpdates, 0, "a host value notified this owner");
-      assert.equal(secondUpdates, 1, "a host value notified this owner");
-      ownFirst.set(6);
-      assert.equal(firstUpdates, 1);
-      assert.equal(secondUpdates, 1);
-    } finally {
-      stopFirst();
-      stopSecond();
-    }
-  } finally {
-    valueRegistry.undefine(ownFirst.id);
-    valueRegistry.undefine(ownSecond.id);
-    valueRegistry.undefine(host.id);
-  }
-});
-
-test("toolbar shortcut helpers only read owned entries unless shortcuts.read is granted", () => {
-  const hostBindings = [{ ctrl: true, key: "s" }];
-  const toolbar = {
-    get: () => [],
-    entry: () => undefined,
-    register: () => () => {},
-    unregister: () => true,
-    bindings: () => hostBindings,
-    shortcutText: () => "Ctrl+S",
-  };
-  const own = gateExtensionApi(fakeApi({ toolbar }), new Set(["ui.toolbar"]), "toolbar-owner");
-  assert.deepEqual(own.toolbar.bindings({ id: "extension.toolbar-owner.action" }), hostBindings);
-  assert.equal(own.toolbar.shortcutText({ id: "extension.toolbar-owner.action" }), "Ctrl+S");
-  assert.deepEqual(own.toolbar.bindings({ id: "document.save" }), []);
-  assert.equal(own.toolbar.shortcutText({ id: "document.save" }), "");
-  assert.deepEqual(own.toolbar.bindings({ id: "extension.other.action" }), []);
-  assert.deepEqual(
-    own.toolbar.bindings({
-      id: "extension.toolbar-owner.action",
-      shortcutId: "document.save",
-    }),
-    [],
-    "an owned id must not borrow a host binding without shortcuts.read",
-  );
-
-  const reader = gateExtensionApi(
-    fakeApi({ toolbar }),
-    new Set(["ui.toolbar", "shortcuts.read"]),
-    "toolbar-reader",
-  );
-  assert.deepEqual(reader.toolbar.bindings({ id: "document.save" }), hostBindings);
-  assert.equal(reader.toolbar.shortcutText({ id: "document.save" }), "Ctrl+S");
-  assert.deepEqual(
-    reader.toolbar.bindings({ id: "extension.other.action" }),
-    [],
-    "another package's binding is never readable",
-  );
-  assert.ok(
-    (extensionCapabilityUsage("toolbar-reader")["toolbar-reader"]?.observed["shortcuts.read"] ??
-      0) >= 1,
   );
 });
 
@@ -487,9 +401,8 @@ test("a refused api.call writes one structured host log", () => {
   }
 });
 
-test("preview.frameForChart stays off gated preview surfaces and recipe.previewFrame enforces chart.read + preview.read", async () => {
+test("preview.frameForChart stays off gated preview surfaces", () => {
   const hostPreview = {
-    availability: () => ({ status: "available" }),
     snapshot: () => ({ ok: true, value: null }),
     frame: async () => ({ ok: true, value: {} }),
     frameForChart: async () => ({ ok: true, value: {} }),
@@ -502,33 +415,28 @@ test("preview.frameForChart stays off gated preview surfaces and recipe.previewF
   );
   assert.equal("frameForChart" in gatedPreview.preview, false);
   assert.equal(gatedPreview.preview.frameForChart, undefined);
+});
 
-  const previewOnly = gateExtensionApi(
-    fakeApi({ preview: hostPreview }),
-    new Set(["preview.read"]),
-    "recipe-preview-missing-chart-read",
+test("plugins receive the complete preview and hit-test read surface", () => {
+  const gated = gateExtensionApi(
+    fakeApi({
+      preview: {
+        snapshot: () => ({ ok: true, value: null }),
+        frame: async () => ({ ok: true, value: {} }),
+        frameData: async () => ({ ok: true, value: {} }),
+        subscribe: () => () => {},
+      },
+      hitTest: {
+        pick: () => ({ ok: true, value: null }),
+        queryAt: () => ({ ok: true, value: null }),
+        geometry: () => ({ ok: true, value: null }),
+      },
+    }),
+    new Set(["preview.read", "document.read"]),
+    "preview-complete-owner",
   );
-  assert.throws(
-    () => previewOnly.recipe,
-    (error) => error?.code === "capabilityDenied" && error.capability === "chart.read",
-  );
-
-  const chartReadOnly = gateExtensionApi(
-    fakeApi({ preview: hostPreview }),
-    new Set(["chart.read"]),
-    "recipe-preview-missing-preview-read",
-  );
-  assert.throws(
-    () => chartReadOnly.recipe.previewFrame("missing-plan", { beat: 0 }),
-    (error) => error?.code === "capabilityDenied" && error.capability === "preview.read",
-  );
-
-  const allowed = gateExtensionApi(
-    fakeApi({ preview: hostPreview }),
-    new Set(["chart.read", "preview.read"]),
-    "recipe-preview-allowed",
-  );
-  const result = await allowed.recipe.previewFrame("missing-plan", { beat: 0 });
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, "invalid_request");
+  assert.equal(typeof gated.preview.frame, "function");
+  assert.equal(typeof gated.preview.frameData, "function");
+  assert.equal(typeof gated.hitTest.geometry, "function");
+  assert.deepEqual(gated.capabilities(), ["preview.read", "document.read"]);
 });

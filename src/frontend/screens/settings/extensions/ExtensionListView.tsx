@@ -16,7 +16,7 @@ import {
   type ExtensionOperationResult,
   type ExtensionStatusSnapshot,
 } from "../../../../core/extensions/extensionRuntime.ts";
-import { resolveExtensionText } from "../../../../core/extensions/i18n.ts";
+import { resolveExtensionText } from "../../../../core/scripts/i18n.ts";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Card } from "../../../../design/components/card/Card.tsx";
 import { InlineAlert } from "../../../../design/components/alert/InlineAlert.tsx";

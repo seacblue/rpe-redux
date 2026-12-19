@@ -8,7 +8,7 @@
 import type { BlockArea, BlockAreaInterval } from "./blockArea.ts";
 import { compareBeats, isBeat, type Beat } from "../timing/beat.ts";
 
-/** Stored separately from PEZ chart data by the editor's library adapter. */
+/** Stored separately from PEZ chart data by the editor's documentStore adapter. */
 export interface NoiseLineSettings {
   readonly version: 2;
   readonly invert: boolean;

@@ -55,7 +55,7 @@ import {
   type NotePropertyField,
   type PropertyControl,
 } from "./model.ts";
-import { noteFields } from "../../../../../core/global/chart/noteFields.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 
 type FieldName =
   | "type"
@@ -146,7 +146,7 @@ interface PropertiesRenderContext {
  * The last published context per inspector state.
  *
  * Session notifications also fire for event selection and other UI state. When
- * none of the note fields can have changed, rebuilding the same row descriptors
+ * none of the extend fields can have changed, rebuilding the same row descriptors
  * only wakes React for another identical render.
  */
 const renderContexts = new WeakMap<NotesInspectorState, PropertiesRenderContext>();
@@ -280,7 +280,7 @@ export function renderProperties(
     previous.language === language &&
     sameEntries(previous.entries, entries) &&
     sameNames(previous.hitSoundNames, hitSoundNames) &&
-    previous.noteFieldRevision === noteFields.getRevision()
+    previous.noteFieldRevision === extendFields.getRevision()
   ) {
     return;
   }
@@ -294,7 +294,7 @@ export function renderProperties(
     language,
     entries,
     hitSoundNames,
-    noteFieldRevision: noteFields.getRevision(),
+    noteFieldRevision: extendFields.getRevision(),
   });
   state.selectedCount.set(entries.length);
   const selectedEntry = entries[0];
@@ -334,6 +334,18 @@ export function renderProperties(
       ["hitSound", t("editorPanels.inspector.field.hitSound"), "text"],
       ["color", t("editorPanels.inspector.field.color"), "color"],
     ];
+    const focus = () => {
+      session.noteDraftActive = true;
+      captureNoteDraftSelection(session);
+    };
+    const blur = () => {
+      session.noteDraftActive = false;
+      queueMicrotask(() => {
+        if (!session.noteDraftActive) {
+          renderProperties(session, state, tempo, reportError, nudgeBeatInput);
+        }
+      });
+    };
 
     for (const [key, label, kind, options] of definitions) {
       const duration = key === "visibleTime";
@@ -345,18 +357,6 @@ export function renderProperties(
             : key === "positionX" || key === "yOffset"
               ? 5
               : 1;
-      const focus = () => {
-        session.noteDraftActive = true;
-        captureNoteDraftSelection(session);
-      };
-      const blur = () => {
-        session.noteDraftActive = false;
-        queueMicrotask(() => {
-          if (!session.noteDraftActive) {
-            renderProperties(session, state, tempo, reportError, nudgeBeatInput);
-          }
-        });
-      };
       if (kind === "beat") {
         const defaultBeat =
           key === "startTime"
@@ -678,7 +678,7 @@ export function renderProperties(
           : undefined,
       });
     }
-    for (const definition of noteFields.list()) {
+    for (const definition of extendFields.list()) {
       if (fields.some((field) => field.key === definition.field)) {
         continue;
       }
@@ -704,6 +704,7 @@ export function renderProperties(
       fields.push({
         key: definition.field,
         label: definition.label,
+        sourceOwner: definition.owner,
         kind: definition.kind,
         value,
         preservesDraft: definition.kind !== "select",

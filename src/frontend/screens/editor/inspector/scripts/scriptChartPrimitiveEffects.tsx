@@ -6,7 +6,7 @@
  * required fields.
  */
 
-import type { MarkerStep, ShaderEffectStep } from "../../../../../core/extensions/steps.ts";
+import type { MarkerStep, ShaderEffectStep } from "../../../../../core/scripts/steps.ts";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";

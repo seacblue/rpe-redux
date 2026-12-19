@@ -5,9 +5,9 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { expressionRegistry } from "../../../../../core/extensions/expressionRegistry.ts";
-import { extensionCatalogKey, type ExtensionText } from "../../../../../core/extensions/i18n.ts";
-import type { StepScopeBinding } from "../../../../../core/extensions/steps.ts";
+import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
+import { extensionCatalogKey, type ExtensionText } from "../../../../../core/scripts/i18n.ts";
+import type { StepScopeBinding } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExpressionDraftValue } from "./scriptExpressionEditorModel.ts";

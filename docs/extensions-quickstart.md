@@ -20,8 +20,8 @@ Create a folder named `example.hello` in an Extension root with these two files.
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "hello",
       label: "Say hello",
       steps: [{ op: "notice", message: "Hello from my Extension!" }],
@@ -30,24 +30,26 @@ export default {
 };
 ```
 
-Open Extensions in settings, enable the package, and run **Say hello** from the script surface. The hello example needs only `scripts` and `ui.notice`; the chart example below also needs `chart.read` and `chart.write`. Code runs in an isolated iframe; host operations use the asynchronous context bridge. Disable or remove the Extension from settings when finished.
+Open Extensions in settings, enable the package, and run **Say hello** from the script surface. The hello example needs only `scripts` and `ui.notice`; the chart example below also needs `chart.read` and `chart.write`. Code runs in an isolated iframe; host operations use the asynchronous owner-scoped Redux facade. Disable or remove the Extension from settings when finished.
 
 ## Change the chart
 
 Chart writes use one atomic `transaction` request. Add `chart.read` and `chart.write` to the manifest capabilities first, then read the chart and submit note, event, line, BPM, or metadata changes:
 
 ```js
-const lines = await context.api.chart.lines();
+const lines = await redux.chart.read("lines");
 if (lines.ok && lines.value.length > 0) {
-  await context.api.transaction.apply({
-    label: "Add tap",
-    notes: {
-      insert: [
-        {
-          lineIndex: 0,
-          note: { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0, above: 1 },
-        },
-      ],
+  await redux.transaction.write.apply({
+    request: {
+      label: "Add tap",
+      notes: {
+        insert: [
+          {
+            lineIndex: 0,
+            note: { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0, above: 1 },
+          },
+        ],
+      },
     },
   });
 }

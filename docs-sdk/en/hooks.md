@@ -4,29 +4,29 @@ The SDK has three related but different callback surfaces:
 
 | Surface | Direction | Data contract | Available to a package |
 | --- | --- | --- | --- |
-| `context.hooks` | Extension ↔ extension | Namespaced JSON payloads | Yes, with `hooks` |
-| `context.events` | Host → extension | Fixed, versioned event payloads | Yes, with `events` |
+| `redux.hooks` | Extension ↔ extension | Namespaced JSON payloads | Yes, with `hooks` |
+| `redux.events` | Host → extension | Fixed, versioned event payloads | Yes, with `events` |
 | `ExtensionHookPayloads` | Host lifecycle | Typed editor objects and mutable control fields | No; host integration only |
 
-Do not use a public hook as a replacement for a chart transaction. Public hooks are for optional cooperation between packages. Chart writes go through `context.api.transaction`.
+Do not use a public hook as a replacement for a chart transaction. Public hooks are for optional cooperation between packages. Chart writes go through `redux.transaction`.
 
 ## Public hooks
 
-`context.hooks` is a namespaced JSON extension point. It is not React, a DOM event bus, or a way to exchange host objects.
+`redux.hooks` is a namespaced JSON extension point. It is not React, a DOM event bus, or a way to exchange host objects.
 
 ### Methods
 
 | Method | Purpose | Returns |
 | --- | --- | --- |
-| `context.hooks.register(name, handler, schema, priority?)` | Publish a handler under the current package's namespace | `() => void` disposer |
-| `context.hooks.invoke(name, payload, options?)` | Run the handlers published under a name | `Promise<PublicHookInvocationResult>` |
+| `redux.hooks.register(name, handler, schema, priority?)` | Publish a handler under the current package's namespace | `() => void` disposer |
+| `redux.hooks.invoke(name, payload, options?)` | Run the handlers published under a name | `Promise<PublicHookInvocationResult>` |
 
 Both methods require the `hooks` capability. A package may register only names whose owner prefix is its own manifest id. It may invoke a hook published by another package. Registrations are disposed automatically when the package is disabled or unloaded.
 
 ### Register and invoke
 
 ```js
-const dispose = context.hooks.register(
+const dispose = redux.hooks.register(
   "example.chart-tools:decorate-summary",
   (payload) => ({
     ...payload,
@@ -41,7 +41,7 @@ const dispose = context.hooks.register(
   10,
 );
 
-const result = await context.hooks.invoke(
+const result = await redux.hooks.invoke(
   "example.chart-tools:decorate-summary",
   { label: "Notes" },
   { timeoutMs: 1200, signal: context.signal },
@@ -96,7 +96,7 @@ interface PublicHookInvokeOptions {
 
 ## Host events
 
-`context.events.on(name, callback, priority?)` subscribes to the fixed host event allowlist. It returns a disposer and requires the `events` capability. Event callbacks are notifications: they cannot cancel the host operation, and their return value is ignored. A callback must not return a promise that the host needs to await; rejected asynchronous work is reported as an extension callback failure.
+`redux.events.on(name, callback, priority?)` subscribes to the fixed host event allowlist. It returns a disposer and requires the `events` capability. Event callbacks are notifications: they cannot cancel the host operation, and their return value is ignored. A callback must not return a promise that the host needs to await; rejected asynchronous work is reported as an extension callback failure.
 
 The host projects payload fields according to the package capabilities. A document event includes `chart: null` without `chart.read`. The paste event omits its request and selection references without `selection.read`, and omits chart fingerprints without `chart.read`.
 
@@ -144,7 +144,7 @@ The projected paste payload keeps `changed` and `count` for every subscriber. `r
 
 ## Built-in lifecycle hooks
 
-The following names are the complete current `ExtensionHookPayloads` map. They are synchronous, ordered host seams used by trusted host integrations. They are not registrations that a sandboxed package can make through `context.hooks`, and they are not names accepted by `context.events.on`.
+The following names are the complete current `ExtensionHookPayloads` map. They are synchronous, ordered host seams used by trusted host integrations. They are not registrations that a sandboxed package can make through `redux.hooks`, and they are not names accepted by `redux.events.on`.
 
 When a future release makes one of these hooks package-visible, it must first define its bridge-safe payload and capability in the public SDK contract.
 
@@ -177,11 +177,11 @@ These hooks are cancellation points, not notifications. The corresponding succes
 
 | Need | Use |
 | --- | --- |
-| Let another package decorate or calculate JSON data | `context.hooks` |
-| Observe open, save, close, or paste completion | `context.events` |
-| React to a committed chart edit | `context.events.on("chart:changed", ...)` |
+| Let another package decorate or calculate JSON data | `redux.hooks` |
+| Observe open, save, close, or paste completion | `redux.events` |
+| React to a committed chart edit | `redux.events.on("chart:changed", ...)` |
 | Change or reject a host lifecycle operation | Host lifecycle hook, if you are writing a trusted host integration |
-| Change chart state from a package | `context.api.transaction.apply(request)` (preview first when confirming) |
+| Change chart state from a package | `redux.transaction.write.apply(request)` (preview first when confirming) |
 
 For package code, request `hooks` only for public hook cooperation and `events` only for host notifications. A package must not depend on the host-only hook names being present in the sandbox.
 

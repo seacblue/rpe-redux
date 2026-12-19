@@ -3,7 +3,7 @@
  * diagnostics.
  *
  * Management operations live in the settings surface, and package subscriptions
- * live in the capability-gated `TrustedExtensionContext`. This handle exposes no load,
+ * live in the capability-gated `TrustedExtensionApi`. This handle exposes no load,
  * enable, unload, or run operation.
  */
 import {
@@ -58,16 +58,15 @@ export type {
   ExtensionRuntimeOptions,
   ExtensionStatus,
   ExtensionStatusSnapshot,
-  TrustedExtensionContext,
+  TrustedExtensionApi,
   TrustedExtensionManifest,
 } from "../extensions/extensionRuntime.ts";
 export type {
   SandboxedExtensionDefinition as TrustedExtensionDefinition,
   SandboxElementNode,
-  SandboxExtensionContext,
+  SandboxExtensionApi,
   SandboxPickedImage,
-  SandboxReduxApi,
-  SandboxScriptContext as ExtensionScriptContext,
+  SandboxScriptApi as ExtensionScriptApi,
   SandboxScriptDefinition as ExtensionScriptDefinition,
   SandboxStore,
   SandboxSurfaceHandle,
@@ -77,31 +76,10 @@ export type {
   SandboxUiNode,
 } from "../extensions/sandbox.ts";
 export type {
-  PersistenceJson,
-  PersistenceMatch,
-  PersistenceObjectKind,
-  PersistenceOutput,
-  PersistenceProjection,
-  PersistenceRuleDefinition,
-  PersistenceRuleStatus,
-  PersistenceWarning,
-} from "./persistence.ts";
-export type {
-  WorkspaceShaderExportPolicy,
-  WorkspaceShaderMaskBinding,
-  WorkspaceShaderMaskDefinition,
-  WorkspaceShaderPortableDefinition,
-  WorkspaceShaderExportMode,
-  WorkspaceShaderPassDefinition,
-  WorkspaceShaderPassStatus,
-  WorkspaceShaderPosition,
-  WorkspaceShaderWarning,
-} from "./shader.ts";
-export type { NoteFieldDefinition, NoteFieldOption, NoteFieldStatus } from "./noteFields.ts";
-export type {
-  ChartRenderLayerDefinition,
-  ChartRenderLayerId,
-} from "../global/chart/shader/renderLayers.ts";
+  ExtendFieldDefinition,
+  ExtendFieldOption,
+  ExtendFieldStatus,
+} from "./extendFields.ts";
 export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
 export type {
   ExpressionEnumOption,
@@ -113,4 +91,4 @@ export type {
   ExpressionRegistration,
   ExpressionRegistrationRef,
   ExpressionValueType,
-} from "../extensions/expressionRegistry.ts";
+} from "../scripts/expressionRegistry.ts";

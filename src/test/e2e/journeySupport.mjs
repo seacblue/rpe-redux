@@ -51,20 +51,25 @@ function valueOf(result) {
 
 /** Public document and chart snapshot shared by the document journeys. */
 export function readStateExpression() {
-  return `(() => {
+  return `(async () => {
     const value = (result) => {
       if (!result?.ok) throw new Error(JSON.stringify(result));
       return result.value;
     };
     return {
-      document: window.redux.document.state(),
-      fingerprint: window.redux.document.state().fingerprint,
-      chart: value(window.redux.chart.snapshot()),
-      metadata: value(window.redux.chart.metadata()),
+      document: value(await window.redux.document.state()),
+      fingerprint: value(await window.redux.document.state()).fingerprint,
+      metadata: value(window.redux.chart.read("metadata"))[0] ?? {},
+      lines: value(window.redux.chart.read("lines")),
+      notes: value(window.redux.chart.read("notes")),
+      events: value(window.redux.chart.read("events")),
+      timing: value(window.redux.chart.read("timing")),
       resources: value(window.redux.chart.resources()),
-      lines: value(window.redux.chart.lines()),
-      notes: value(window.redux.chart.notes()),
-      events: value(window.redux.chart.events()),
+      chart: {
+        META: value(window.redux.chart.read("metadata"))[0] ?? {},
+        judgeLineList: value(window.redux.chart.read("lines")),
+        BPMList: value(window.redux.chart.read("timing")),
+      },
     };
   })()`;
 }
@@ -104,7 +109,7 @@ export async function closeDocument(runner) {
   const result = await runner.callApi('window.redux.document.close({ replace: "discard" })');
   runner.assert(result.ok === true, `document close failed: ${JSON.stringify(result)}`);
   runner.assert(
-    (await runner.callApi("window.redux.document.state()")).status === "empty",
+    (await runner.callApi("window.redux.document.state()")).value.status === "empty",
     "closing a document did not return to the empty state",
   );
 }
@@ -120,7 +125,7 @@ export async function assertAudioTransport(runner) {
     `audio did not decode to a usable duration: ${JSON.stringify(audio)}`,
   );
   const seekTarget = Number((audio.duration / 2).toFixed(3));
-  const seeked = valueOf(await runner.callApi(`window.redux.playback.seek(${seekTarget})`));
+  const seeked = valueOf(await runner.callApi(`window.redux.playback.play(${seekTarget})`));
   runner.assert(
     Math.abs(seeked.chartSeconds - seekTarget) < 0.001,
     `audio seek did not reach its target: ${JSON.stringify({ seekTarget, seeked })}`,
@@ -138,7 +143,7 @@ export async function assertAudioTransport(runner) {
   );
   // Any rate, not just the toolbar presets, must feed the time-stretcher path.
   const runFrom = Number((audio.duration / 4).toFixed(3));
-  valueOf(await runner.callApi(`window.redux.playback.seek(${runFrom})`));
+  valueOf(await runner.callApi(`window.redux.playback.play(${runFrom})`));
   valueOf(await runner.callApi("window.redux.playback.setRate(0.33)"));
   valueOf(await runner.callApi("window.redux.playback.play()"));
   await delay(320);
@@ -149,7 +154,7 @@ export async function assertAudioTransport(runner) {
     `arbitrary-rate time-stretched playback did not advance: ${JSON.stringify({ runFrom, running })}`,
   );
   valueOf(await runner.callApi("window.redux.playback.setRate(1)"));
-  valueOf(await runner.callApi("window.redux.playback.seek(0)"));
+  valueOf(await runner.callApi("window.redux.playback.play(0)"));
 }
 
 export async function assertHomeScreen(runner) {

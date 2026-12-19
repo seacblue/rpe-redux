@@ -8,13 +8,13 @@ import {
   normalizeChartObjectIds,
 } from "../../../core/global/chart/chart.ts";
 import { projectChartForExport } from "../../../core/global/chart/exportProjection.ts";
-import { programFromSteps } from "../../../core/extensions/stepProgram.ts";
+import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import {
   compileProgram,
   entityId,
   entityTargetCandidates,
   runProgram,
-} from "../../../core/extensions/compiler/index.ts";
+} from "../../../core/scripts/compiler/index.ts";
 
 /** Build a clean compile environment with optional typed parameters. */
 function compileEnv(parameters = new Map()) {

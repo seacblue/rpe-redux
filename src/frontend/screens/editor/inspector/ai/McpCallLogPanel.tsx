@@ -13,7 +13,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { aiServiceOrigin } from "../../../../../core/global/library/client.ts";
+import { aiServiceOrigin } from "../../../../../core/global/documentStore/client.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";

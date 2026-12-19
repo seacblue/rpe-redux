@@ -72,7 +72,7 @@ Run `npm run check:native` when a change touches Rust. Run `npm run test:server`
 | --- | --- |
 | Chart rules, timing, serialization, resources | `src/core/global/chart/` |
 | Editing session, operations, transactions | `src/core/edit/` |
-| Document lifecycle and library | `src/core/global/document/`, `src/core/global/library/` |
+| Document lifecycle and Project document store | `src/core/global/document/`, `src/core/global/documentStore/` |
 | Shared visual primitives and tokens | `src/design/` |
 | Visible product surfaces | `src/frontend/screens/` |
 | Host bridges and platform adapters | `src/core/platform/`, `src/frontend/platform/` |

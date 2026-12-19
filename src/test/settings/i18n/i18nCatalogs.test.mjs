@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CAPABILITY_CATALOG } from "../../../core/extensions/capabilityCatalog.ts";
-import { DIAGNOSTIC_CODES } from "../../../core/extensions/compiler/diagnostics.ts";
+import { DIAGNOSTIC_CODES } from "../../../core/scripts/compiler/diagnostics.ts";
 import { enDeferred, zhDeferred } from "../../../i18n/deferred.ts";
 import { en, zh } from "../../../i18n/messages/index.ts";
 

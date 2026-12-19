@@ -6,9 +6,10 @@
 import type {
   ChartTransactionPreviewResult,
   ChartTransactionResult,
+  TransactionApplyInput,
   TransactionHistoryResult,
   TransactionHistoryState,
-  TransactionUndoSelfOptions,
+  TransactionUndoOptions,
 } from "./contract.ts";
 import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
@@ -70,8 +71,15 @@ function createTransactionApi(host: TransactionApiHost) {
   };
   return {
     version: 1,
-    apply(requestOrPreviewId?: unknown, previewId?: string): ChartTransactionResult {
-      return applyChartTransaction(host.session(), requestOrPreviewId, previewId, {
+    apply(input: TransactionApplyInput): ChartTransactionResult {
+      const isObject = typeof input === "object" && input !== null;
+      const requestOrPreviewId =
+        isObject && "previewId" in input
+          ? input.previewId
+          : isObject && "request" in input
+            ? input.request
+            : null;
+      return applyChartTransaction(host.session(), requestOrPreviewId, undefined, {
         currentGeneration: host.revision?.().generation ?? 0,
       });
     },
@@ -86,13 +94,17 @@ function createTransactionApi(host: TransactionApiHost) {
     history(): TransactionHistoryState {
       return historyOf(host.session());
     },
-    undo(): TransactionHistoryResult {
-      return travel("undo");
+    undo(options: TransactionUndoOptions = {}): TransactionHistoryResult {
+      const hasSelector =
+        options.entryId !== undefined ||
+        options.requestId !== undefined ||
+        options.clientId !== undefined;
+      return hasSelector ? this.undoSelected(options) : travel("undo");
     },
     redo(): TransactionHistoryResult {
       return travel("redo");
     },
-    undoSelf(options: TransactionUndoSelfOptions = {}): TransactionHistoryResult {
+    undoSelected(options: TransactionUndoOptions = {}): TransactionHistoryResult {
       const session = host.session();
       if (!session || !session.editable) {
         return {

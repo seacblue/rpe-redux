@@ -6,7 +6,7 @@
  * track — is collected as one line instead of collapsing into a warning count, so
  * the author can see whether a difference matters before they start editing.
  *
- * Reports are stored per library project. The title bar shows a badge for the
+ * Reports are stored per project project. The title bar shows a badge for the
  * project currently open, and the notice that follows an import links to the same
  * list.
  */
@@ -23,7 +23,7 @@ export interface ImportIssue {
 
 /** The compatibility report for one imported project. */
 export interface ImportReport {
-  /** Library project id the report belongs to. */
+  /** Project project id the report belongs to. */
   projectId: string;
   /** Display name shown in the report heading. */
   title: string;

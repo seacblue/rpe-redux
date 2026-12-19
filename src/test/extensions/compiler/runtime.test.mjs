@@ -17,9 +17,9 @@ import {
   executeProgram,
   requiredProgramCapabilities,
   runProgram,
-} from "../../../core/extensions/compiler/runtime.ts";
-import { compileProgram } from "../../../core/extensions/compiler/index.ts";
-import { NUMBER, arrayOf, unknown } from "../../../core/extensions/compiler/types.ts";
+} from "../../../core/scripts/compiler/runtime.ts";
+import { compileProgram } from "../../../core/scripts/compiler/index.ts";
+import { NUMBER, arrayOf, unknown } from "../../../core/scripts/compiler/types.ts";
 
 /** A source range wide enough to tell two nodes apart in a diagnostic. */
 const at = (start, end = start + 1) => ({ start, end });

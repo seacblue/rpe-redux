@@ -85,7 +85,7 @@ import {
 } from "./harnesses.mjs";
 
 const NOISE_SPEC = "../../../core/global/chart/noise/noiseLineSettings.ts";
-const META_SPEC = "../../../core/platform/browser/library/chartMeta.ts";
+const META_SPEC = "../../../core/platform/browser/documentStore/chartMeta.ts";
 
 // --- Area A: Scoring & RPE Contract Boundaries (F1, F2) ---
 

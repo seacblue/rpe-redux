@@ -16,10 +16,10 @@ export default {
   "shortcuts.category.editorSelection": "Selection and multi-line",
   "shortcuts.category.sampling": "Sampling",
 
-  "shortcuts.library.previous": "Previous chart",
-  "shortcuts.library.next": "Next chart",
-  "shortcuts.library.seekBackward": "Seek preview backward 5 seconds",
-  "shortcuts.library.seekForward": "Seek preview forward 5 seconds",
+  "shortcuts.project.previous": "Previous chart",
+  "shortcuts.project.next": "Next chart",
+  "shortcuts.project.seekBackward": "Seek preview backward 5 seconds",
+  "shortcuts.project.seekForward": "Seek preview forward 5 seconds",
 
   "shortcuts.editor.save": "Save chart",
   "shortcuts.editor.undo": "Undo",

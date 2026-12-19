@@ -12,10 +12,10 @@ import { activeTheme, setActiveTheme, subscribeActiveTheme } from "../../core/th
 import { applyTheme } from "../../core/theme/applyTheme.ts";
 import { refreshExternalThemes } from "./externalThemeCatalog.ts";
 import { syncNativeWindowTheme } from "../platform/desktop/windowTheme.ts";
-import { waitForLocalService } from "../../core/global/library/service.ts";
+import { waitForLocalService } from "../../core/global/documentStore/service.ts";
 import {
   createDesktopPreferenceClient,
-  installDesktopLibraryAuth,
+  installDesktopDocumentStoreAuth,
 } from "../platform/preferencesClient.ts";
 import {
   adoptRuntimePortSettings,
@@ -145,7 +145,7 @@ function AppContent() {
     let cancelled = false;
 
     // Construct the provider tree only after the owned backend is healthy.
-    const uninstallLibraryAuth = installDesktopLibraryAuth();
+    const uninstallLibraryAuth = installDesktopDocumentStoreAuth();
     initializeRuntimePorts()
       .then(() => startBackend())
       .then(async () => {
@@ -158,7 +158,7 @@ function AppContent() {
         if (!found) {
           throw new Error("The local library service did not become ready during startup.");
         }
-        await preferences.attach(createDesktopPreferenceClient(found.library));
+        await preferences.attach(createDesktopPreferenceClient(found.project));
         // A crash between saving a replacement image and committing its
         // setting can leave an unreferenced file behind. Reconcile the
         // dedicated folder once the stored value is readable; a failed read

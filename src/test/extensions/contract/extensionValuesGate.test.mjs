@@ -23,7 +23,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -57,12 +57,7 @@ test("a defined value and a host value both keep the owner write check", () => {
     (error) => error?.code === "capabilityDenied",
     "a host value accepted a bridged write",
   );
-  assert.throws(
-    () => gated.values.byId.set(hostId, "changed"),
-    (error) => error?.code === "capabilityDenied",
-    "byId accepted a host write",
-  );
-  assert.equal(valuesApi.byId.get(hostId), "host");
+  assert.equal(valuesApi.getHandle(hostId).get(), "host");
 });
 
 test("a bridged handle keeps its writes and subscriptions inside the owner table", () => {
@@ -99,7 +94,7 @@ test("a bridged handle keeps its writes and subscriptions inside the owner table
     (error) => error?.code === "capabilityDenied",
     "a bridged host handle accepted a write",
   );
-  assert.equal(valuesApi.byId.get(hostId), "host");
+  assert.equal(valuesApi.getHandle(hostId).get(), "host");
 
   table.clear();
   assert.throws(() => table.require(marker.__valueHandle), /not available/u);
@@ -178,21 +173,21 @@ test("a package reaches its own setting through the local id alias", () => {
   });
   valuesApi.define({ id: hostId, initial: "host" });
   try {
-    assert.equal(gated.values.byId.has("flag"), true);
-    assert.equal(gated.values.byId.ownerOf("flag"), owner);
-    assert.equal(gated.values.byId.get("flag"), false);
-    gated.values.byId.set("flag", true);
-    assert.equal(valuesApi.byId.get(`extension.${owner}.flag`), true);
+    const flag = gated.values.getHandle("flag");
+    assert.equal(flag.id, `extension.${owner}.flag`);
+    assert.equal(flag.get(), false);
+    flag.set(true);
+    assert.equal(valuesApi.getHandle(`extension.${owner}.flag`).get(), true);
     assert.equal(readPreference(PREFERENCE_SECTIONS.settings, {})[`extension.${owner}.flag`], true);
 
-    // By-id reads stay compatible with published host values; writes do not.
-    assert.equal(gated.values.byId.get(hostId), "host");
+    // Handle reads stay compatible with published host values; writes do not.
+    assert.equal(gated.values.getHandle(hostId).get(), "host");
     assert.throws(
-      () => gated.values.byId.set(hostId, "changed"),
+      () => gated.values.getHandle(hostId).set("changed"),
       (error) => error?.code === "capabilityDenied",
       "the local alias let a package write a host value",
     );
-    assert.equal(valuesApi.byId.get(hostId), "host");
+    assert.equal(valuesApi.getHandle(hostId).get(), "host");
   } finally {
     dispose();
     settingsRegistry.purgeOwner(owner);

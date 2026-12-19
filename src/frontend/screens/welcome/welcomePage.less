@@ -1,5 +1,5 @@
 // Home screen layout: a quiet header, the selected-chart sleeve, and the
-// vertical library column. The page fills the shell content height so the
+// vertical project column. The page fills the shell content height so the
 // columns share every pixel the window offers; the selected cover is also
 // supplied to the window-level welcome backdrop by the owning Shell.
 
@@ -12,7 +12,7 @@
   --welcome-floating-button-width: calc(var(--welcome-floating-button-height) * 1.8);
   --welcome-floating-button-bottom: calc(var(--space-5) * 3);
   // The vertical rhythm compresses with the window so short windows keep a
-  // usable card and library instead of crowding the header.
+  // usable card and project instead of crowding the header.
   padding-block: clamp(24px, 3.4vh, 48px);
   padding-inline: clamp(20px, 3.6vw, 56px);
   background: var(--surface);
@@ -98,11 +98,11 @@
 // ----------------------------------------------------------------- columns
 
 // The two columns stay mounted for every read phase, including an empty
-// library. They share one explicit row, so they always end on the same line;
+// project. They share one explicit row, so they always end on the same line;
 // the row may shrink to zero and each column owns its own overflow and minimum.
 .redux-welcome-columns {
   // The detail card keeps one fixed width on the right instead of growing with
-  // the window, while the library receives the remaining space on the left.
+  // the window, while the project receives the remaining space on the left.
   // The viewport guard is inert above the stacking breakpoint: 40vw only drops
   // below 380px beneath 950px, where the page already stacks.
   --welcome-detail-width: min(380px, 40vw);
@@ -113,13 +113,13 @@
 
   display: grid;
   flex: 1;
-  // The library owns every pixel the fixed detail column does not need.
+  // The project owns every pixel the fixed detail column does not need.
   grid-template-columns: minmax(0, 1fr) var(--welcome-detail-width);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   gap: clamp(20px, 3vw, 56px);
   // The header is pinned to the page's toolbar corner, so reserve its original
-  // row and gap here to keep the library content at the same vertical rhythm.
+  // row and gap here to keep the project content at the same vertical rhythm.
   margin-block-start: calc(var(--control-height) + clamp(20px, 2.6vh, 36px));
   min-width: 0;
   min-height: 0;
@@ -142,10 +142,10 @@
   min-width: 0;
 }
 
-// Edge-mounted home actions stay outside the library flow so they do not
-// change the list's width. The library reserves bottom clearance for them,
+// Edge-mounted home actions stay outside the project flow so they do not
+// change the list's width. The project reserves bottom clearance for them,
 // which keeps the last card reachable when the viewport is short.
-.redux-app-root .redux-home-page .redux-welcome-library {
+.redux-app-root .redux-home-page .redux-welcome-project {
   padding-bottom: calc(
     var(--space-7) + var(--welcome-floating-button-height) + var(--welcome-floating-button-bottom)
   );
@@ -464,8 +464,8 @@
 }
 
 // Below the supported minimum width the page stacks: the selected chart keeps
-// its content height and the library takes the remaining height. The columns
-// become a flex stack so the library always starts below the card instead of
+// its content height and the project takes the remaining height. The columns
+// become a flex stack so the project always starts below the card instead of
 // overlapping it when the page is shorter than both.
 @media (max-width: 999px) {
   .redux-welcome-columns {
@@ -483,7 +483,7 @@
     );
   }
 
-  .redux-app-root .redux-home-page .redux-welcome-library {
+  .redux-app-root .redux-home-page .redux-welcome-project {
     flex: 1 1 auto;
     min-height: clamp(260px, 36vh, 380px);
   }

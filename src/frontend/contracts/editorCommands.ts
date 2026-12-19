@@ -77,9 +77,9 @@ export interface EditorViewCommands {
 /** Workspace navigation shared by the application menu and shortcuts. */
 export interface EditorNavigationCommands {
   /** Show the library and leave the chart open behind it. */
-  openLibrary(): void;
+  openProjectList(): void;
   /** Return to the library and release the open document after one confirmation. */
-  closeLibrary(): void;
+  closeProjectList(): void;
 }
 
 /** Inspector entry point used by the workspace host API. */

@@ -139,10 +139,7 @@ export class SmokeRunner {
     );
     await this.waitFor(
       "document runtime availability",
-      () =>
-        this.evaluate(
-          "globalThis.window?.redux?.document?.availability?.().status === 'available'",
-        ),
+      () => this.evaluate("typeof globalThis.window?.redux?.document?.state === 'function'"),
       deadline,
     );
     await this.waitFor(

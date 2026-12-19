@@ -1,7 +1,7 @@
 /**
- * Note-skin packages stored in the browser library database.
+ * Note-skin packages stored in the browser documentStore database.
  *
- * Skins travel with themes, Extensions, preferences, and the chart library in
+ * Skins travel with themes, Extensions, preferences, and the chart documentStore in
  * one SQLite file, so a browser SQLite export carries them together.
  */
 import { isPackageName, type PackageName } from "../../utils/packageName.ts";
@@ -10,7 +10,7 @@ import type {
   ExternalNoteSkinPackage,
   ExternalNoteSkinSummary,
 } from "../desktop/noteSkinPackages.ts";
-import { openBrowserLibrary } from "./library/browserLibrary.ts";
+import { openDocumentStore } from "./documentStore/documentStore.ts";
 import {
   BUILTIN_NOTE_SKIN_PACKAGE_IDS,
   DEFAULT_BUILTIN_NOTE_SKIN_PACKAGE_ID,
@@ -66,7 +66,7 @@ function readName(text: string): PackageName {
   return text;
 }
 
-/** Convert the library's persisted timestamp to a sortable number. */
+/** Convert the documentStore's persisted timestamp to a sortable number. */
 function readAddedAt(value: string): number {
   const timestamp = Date.parse(value);
   if (Number.isFinite(timestamp)) {
@@ -76,10 +76,10 @@ function readAddedAt(value: string): number {
   return Number.isFinite(numeric) ? numeric : 0;
 }
 
-/** Open the shared browser library, translating a storage failure. */
-async function library() {
+/** Open the shared browser documentStore, translating a storage failure. */
+async function documentStore() {
   try {
-    return await openBrowserLibrary();
+    return await openDocumentStore();
   } catch {
     throw new Error(t("settings.skin.error.browserStorage"));
   }
@@ -88,7 +88,7 @@ async function library() {
 /** List every installed web skin, including a possible built-in override. */
 export async function listBrowserNoteSkins(): Promise<ExternalNoteSkinSummary[]> {
   try {
-    const store = await library();
+    const store = await documentStore();
     const packages = await store.appPackageList(PACKAGE_KIND);
     return orderNoteSkins(
       packages.map((entry) => ({
@@ -107,7 +107,7 @@ export async function listBrowserNoteSkins(): Promise<ExternalNoteSkinSummary[]>
 
 /** Read one installed web skin, or throw when the id is unknown. */
 export async function readBrowserNoteSkin(id: string): Promise<ExternalNoteSkinPackage> {
-  const store = await library();
+  const store = await documentStore();
   const record = await store.appPackageRead(PACKAGE_KIND, id);
   return {
     files: new Map(record.files.map(({ name, bytes }) => [name, bytes])),
@@ -121,7 +121,7 @@ export async function installBrowserNoteSkin(
   name: PackageName,
   files: ReadonlyMap<string, Uint8Array>,
 ): Promise<void> {
-  const store = await library();
+  const store = await documentStore();
   await store.appPackageInstall(
     PACKAGE_KIND,
     id,
@@ -133,6 +133,6 @@ export async function installBrowserNoteSkin(
 
 /** Remove one installed web skin; an unknown id is already absent. */
 export async function removeBrowserNoteSkin(id: string): Promise<void> {
-  const store = await library();
+  const store = await documentStore();
   await store.appPackageRemove(PACKAGE_KIND, id);
 }

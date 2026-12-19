@@ -50,7 +50,7 @@ export interface ChartReadLineSummary {
   readonly isNoise: boolean;
 }
 
-/** Optional filter predicates shared by `chart.read` and `chart.readAll`. */
+/** Optional filter predicates shared by `chart.read`. */
 export interface ChartReadFilterOptions {
   readonly lineId?: ChartObjectId;
   readonly lineIndex?: number;

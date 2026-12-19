@@ -20,7 +20,7 @@ const EASING_TYPE_DESCRIPTION =
   `"Out" presets start fast and settle, "In" presets start slow, and "InOut" presets blend both. ` +
   `Ids outside the range render as Linear (1).`;
 
-/** Schema documents currently published by `redux.chart.schema`. */
+/** Schema documents currently published by `redux.schema.get`. */
 export type ChartSchemaKind = "chart" | "transaction" | "script";
 
 /** One versioned schema document with examples and authoring notes. */
@@ -442,11 +442,6 @@ const TRANSACTION_SCHEMA = Object.freeze({
       description: "Timeline marker insert/update/delete.",
     },
     curveNotes: { type: "array", items: { type: "object", additionalProperties: true } },
-    workspaceShaders: {
-      type: "object",
-      additionalProperties: true,
-      description: "Workspace shader mutations; refused in collaboration rooms.",
-    },
   },
 });
 
@@ -526,7 +521,7 @@ export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocumen
         { label: "Update metadata", metadata: { name: "Untitled" } },
       ]),
       notes: Object.freeze([
-        "The top level groups operations by family: metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, curveNotes, workspaceShaders.",
+        "The top level groups operations by family: metadata, timing, lines, lineGroups, notes, events, shaderEvents, effects, blockAreas, markers, and curveNotes.",
         "notes.insert entries are { lineId | lineIndex, note }; events.insert entries are { lineId | lineIndex, eventType, layer?, event }. notes.update, events.update, and lines.update entries are { id, patch }; *.delete arrays hold object ids.",
         `eventType is one of ${EVENT_TRACKS.join(", ")}. ${EVENT_TYPES.join(", ")} use base layers 0-3 (default 0); extended tracks ${EXTENDED_TYPES.join(", ")} use no layer or "extended", never a number.`,
         "On one line, layer, and event track, intervals must not overlap; adjacent endpoints are valid and zero-length events never overlap. Different layers are independent and additive where sampled. Each base layer samples alphaEvents independently in 0–255 units; a missing track contributes 0, a track holds its final end value, and RPE extends the first event before its start. The rendered line alpha is the sum across base layers clamped to 0–255, while alphaControl only multiplies note opacity by floor distance.",

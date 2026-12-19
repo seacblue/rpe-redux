@@ -1,6 +1,6 @@
 # Extensions
 
-Extensions are sandboxed JavaScript packages that contribute scripts, toolbar and sidebar entries, declarative panels and overlays, notices, settings, and shortcuts. The runtime, manifest validation, capability gate, script host, parameters, and steps live in `src/core/extensions/`; `sandbox.ts` defines the package-facing types and `capabilityGate.ts` builds the API a package may call. Built-in packages live in `src/assets/extensions/`, and `sdk/index.d.ts` is the types-only author surface. The Extensions settings page can install a package from a GitHub repository or browse a JSON marketplace catalog; the Help page opens the generated Extension development docs site. The public Extension pages and their Chinese locale live in `docs-sdk/`.
+Extensions are sandboxed JavaScript packages that contribute scripts, toolbar and sidebar entries, declarative panels and overlays, notices, settings, and shortcuts. The reusable script language, steps, compiler, projections, templates, and parameter semantics live in `src/core/scripts/` and stay independent of package runtime code. `src/core/extensions/` owns manifest validation, capability gating, owner-scoped registration, sandbox adapters, script lifecycle, and package-facing types; `sandbox.ts` defines the package contract and `capabilityGate.ts` builds the API a package may call. Built-in packages live in `src/assets/extensions/`, and `sdk/index.d.ts` is the types-only author surface. The Extensions settings page can install a package from a GitHub repository or browse a JSON marketplace catalog; the Help page opens the generated Extension development docs site. The public Extension pages and their Chinese locale live in `docs-sdk/`.
 
 Start with the [minimal extension guide](extensions-quickstart.md), then use this page as the reference for each capability.
 
@@ -26,8 +26,8 @@ Each directory is one package, and its directory name must equal the manifest `i
 | `engines` | `{ "rpe-redux": <major> }` for the legacy major check, or a semver range string over the full host version. |
 | `entry` | Optional package-relative JavaScript file. Its absence makes the package data-only. |
 | `i18n` | Optional package-relative JSON catalog; `i18n.json` is read when present and undeclared. |
-| `assets` | Optional name-to-relative-path map for package media. Only bounded image extensions are accepted; reading requires `assets.read`, and `context.assets` returns bytes, metadata, or data URLs. |
-| `assetMetadata` | Optional atlas metadata keyed by an asset name: `frameWidth`, `frameHeight`, and optional `columns`, `rows`, `frameCount`, `margin`, and `spacing`. `context.assets.info()` returns the declared atlas beside the detected intrinsic size. |
+| `assets` | Optional name-to-relative-path map for package media. Only bounded image extensions are accepted; reading requires `assets.read`, and `redux.extension.assets` returns bytes, metadata, or data URLs. |
+| `assetMetadata` | Optional atlas metadata keyed by an asset name: `frameWidth`, `frameHeight`, and optional `columns`, `rows`, `frameCount`, `margin`, and `spacing`. `redux.extension.assets.info()` returns the declared atlas beside the detected intrinsic size. |
 | `capabilities` | Optional capability names; unknown names and duplicates are rejected. |
 | `pagedChartSafe` | Built-in-only compatibility declaration for dense paged chart facades; external packages cannot use it to bypass eager loading. |
 | `collaboration` | Optional scope: `local` (default), `chart` for changes carried by normal chart transactions, or `shared-service` when peers using the feature must install the same package. The room never transfers or executes Extension code. |
@@ -103,7 +103,7 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 | Chart | `chart.read`, `chart.write` |
 | Selection | `selection.read`, `selection.write` |
 | Document | `document.read`, `document.write` |
-| Library | `library.read`, `library.write`, `assets.write` |
+| Project | `project.read`, `project.write`, `assets.write` |
 | Playback | `playback.read`, `playback.control` |
 | UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
 | Host services | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
@@ -113,25 +113,25 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 
 The vocabulary has 36 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 37, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
 
-Runtime-backed handles expose `availability()`; a missing capability or runtime is returned as an unavailable result or a `capabilityDenied` error. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
+Runtime-backed handles expose their operations directly; every fallible call returns an `ApiResult`, with `unavailable` for an unmounted runtime and `capabilityDenied` for missing consent. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
 
 ### Capability and payload rules
 
-- `values.byId.snapshot()` and `subscribeAll()` are owner-scoped: they return or notify only values the calling package declared. Reading a known value by id through `get`/`subscribe` stays available, but a write to a host value or another package's value is refused with `capabilityDenied`. Enumerating the registry is not a way to discover host or sibling state.
+- Values are handle-only on the package surface. `values.getHandle(id)` resolves an owner-qualified or package-local id; reads of published host values stay available, while writes to host or sibling values are refused with `capabilityDenied`. The package surface does not enumerate the registry.
 - `events` delivers lifecycle facts from a fixed allowlist: `extension:callback-error`, `document:opened`, `document:created`, `document:restored`, `document:saved`, `document:closed`, and `selection:after-paste`. Any other name is refused with the stable `eventNotAllowed` code before a subscriber is registered, so a new host event stays invisible until it is added to `EXTENSION_EVENT_NAMES` and documented. `document:*` payloads carry `chart: null` unless the subscriber also declares `chart.read`. `selection:after-paste` omits its request/selection references without `selection.read`, and its chart fingerprints without `chart.read`.
 - `ui.contextMenu` and `ui.toolbar` action runners receive a projected `ContextMenuTarget`. `noteIds` and event `refs` require `selection.read`; `beat`, `chartSeconds`, and a notes target's `lineIndex` require `chart.read`. Without either grant the runner still receives `surface` so the action can run.
-- `ui.toolbar.bindings(action)` and `shortcutText(action)` answer only for ids owned by the calling package. Host ids additionally require `shortcuts.read`; another package's `extension.<owner>.*` ids are never readable.
+- Toolbar contributions do not expose binding-display helpers. Use `shortcuts.trigger(id)` for an explicit command invocation; keyboard binding inspection remains host-owned.
 - A script's `defaultShortcuts` requires the `shortcuts` capability. Without it the bindings are ignored and the host writes a warning instead of silently registering a global shortcut.
 - `host.patch` is a deprecated host-only gate name kept for installed manifests. The host strips it while materializing the manifest, so it declares no handle and grants nothing.
-- `shortcuts.read` is an additive capability used only by the toolbar shortcut helpers; it does not grant `api.shortcuts` by itself.
+- `shortcuts.trigger` is part of the `shortcuts` capability and invokes only an enabled registered command; it does not expose keyboard matching details.
 
 These rules affect the payload and enumeration surfaces only. Existing registrations, menu rows, toolbar actions, and UI rendering keep their current behavior. The host keeps a per-owner capability ledger exposed to tests and audits as `extensionCapabilityUsage()` in `src/core/extensions/extensionApi.ts`; it is not part of the package API.
 
-`document.save` always uses the host save flow. The capability gate drops a caller-supplied `path`, so a package cannot create or overwrite a file in a directory it chooses; the host saves to the library or to its own current/native target. There is no Extension export-to-path operation. Development and automation through `window.redux`, and the internal document API, keep the explicit target.
+`document.save` always uses the host save flow. The capability gate drops a caller-supplied `path`, so a package cannot create or overwrite a file in a directory it chooses; the host saves to the Project document store or to its own current/native target. There is no Extension export-to-path operation. Development and automation through `window.redux`, and the internal document API, keep the explicit target.
 
 ## Method registry
 
-Every method reachable through `context.api` is listed in `src/core/extensions/methodRegistry.ts` with its granting capability, consent risk tier, and whether it writes host state. The sandbox resolves an `api.call` path to a facade handle and member, then looks the pair up before invoking it. An unregistered path is rejected with the stable `methodNotRegistered` code and the dotted path; it is separate from `capabilityDenied`, so a host registration gap is not charged to the package's failure budget. `context.*` methods such as `ui.notice` and `events.on` do not pass through this check; their runner keeps the capability check.
+Every method reachable through `redux` is listed in `src/core/extensions/methodRegistry.ts` with its granting capability, consent risk tier, and whether it writes host state. The sandbox resolves an `api.call` path to a facade handle and member, then looks the pair up before invoking it. An unregistered path is rejected with the stable `methodNotRegistered` code and the dotted path; it is separate from `capabilityDenied`, so a host registration gap is not charged to the package's failure budget. `context.*` methods such as `ui.notice` and `events.on` do not pass through this check; their runner keeps the capability check.
 
 `npm run check:extensions` (also part of `npm run check`) verifies that the registry's handle set matches the handles `capabilityGate.ts` allows. The consent catalog reads the same table for its method examples.
 
@@ -139,40 +139,34 @@ Every method reachable through `context.api` is listed in `src/core/extensions/m
 
 `settings.registerSetting` and `settings.registerNavigation` take package-local keys. An owner registration is stored as `extension.<owner>.<key>`, and an already qualified key in that namespace is accepted unchanged. Another `extension.*` or `mod.*` key is rejected, so a package cannot claim a host or another package's setting. Register a navigation page for package settings with `settings.registerNavigation`; a row may also point at an existing host page such as `help` by naming that registered navigation key.
 
-`values.define` accepts only `{ id, initial }` on the package surface. Package values always persist in the `values` preference section; `persist`, `storageKey`, and `legacyStorageKey` are ignored. A package therefore cannot select a preference section, adopt a host value, or migrate or delete a host preference key. Use `context.storage` or a settings row for package configuration.
+`values.define` accepts only `{ id, initial }` on the package surface. Package values always persist in the `values` preference section; `persist`, `storageKey`, and `legacyStorageKey` are ignored. A package therefore cannot select a preference section, adopt a host value, or migrate or delete a host preference key. Use `redux.storage` or a settings row for package configuration.
 
-`values.byId` and `values.getHandle` accept either the owner-qualified id or the package-local id. A local id resolves to `extension.<owner>.<id>` when that value is registered, and otherwise keeps the original id: reads of published host values stay available while writes to host or sibling values remain `capabilityDenied`. `byId.snapshot` and `byId.subscribeAll` stay owner-scoped.
+`values.getHandle` accepts either the owner-qualified id or the package-local id. A local id resolves to `extension.<owner>.<id>` when that value is registered, and otherwise keeps the original id. The returned handle keeps the owner write check for every `set` and `update`.
 
 ## Toolbar entries
 
 A toolbar registration is a structural descriptor. `kind` must be `action`, `control`, `field`, `divider`, or `spacer`; a `field` needs a non-empty `value` id, and a `control` must name a host-rendered control id (`playback`, `audition`, `extensions`, or `noiseRendering`). A malformed entry is rejected with `invalid_request` before it enters the registry, so it cannot fail the toolbar renderer or displace another contribution.
 
-## Scripts and context
+## Scripts and the Redux facade
 
-A code package registers scripts from its `activate(context)` entry. A data-only package declares the same script shape in the manifest. `activate` receives `manifest`, `signal`, the gated `api`, `i18n`, `ui`, `assets`, `events`, `scripts`, `settings`, `storage`, `timers`, `styles`, and `addCleanup`.
+A code package registers scripts from its `activate(redux)` entry. A data-only package declares the same script shape in the manifest. The activation argument is one owner-scoped facade: `redux.manifest`, `redux.signal`, `redux.i18n`, `redux.ui`, `redux.extension.assets`, `redux.events`, `redux.scripts`, `redux.settings`, `redux.storage`, `redux.timers`, `redux.styles`, and every editor/domain handle are direct members of `redux`.
 
-A script provides either `run(context)` or a declarative `steps` array, never both. Authors never provide a compiler AST or `program`; the host validates and converts declarative steps into its own internal program, and MCP temporary scripts accept only validated steps (never `run` or `program` callbacks). A script `run` context contains `api`, `params`, `i18n`, `ui`, `assets`, `signal`, and `manifest`. Every sandbox API call is asynchronous and returns a promise. Snippets below use `api` for that gated facade. Package event subscriptions are read-only host events; mutating hooks and host DOM listeners are not part of the sandbox contract. The context never exposes the editor session, timeline, canvas, React state, or file handles.
+A script provides either `run(redux)` or a declarative `steps` array, never both. Script callbacks receive the same facade with `redux.params` for this invocation. Authors never provide a compiler AST or `program`; the host validates and converts declarative steps into its own internal program. Every sandbox API call is asynchronous and returns a promise. Package event subscriptions are read-only host events; mutating hooks and host DOM listeners are not part of the sandbox contract. The facade never exposes the editor session, timeline, canvas, React state, or file handles. Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Script formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
 
-Runtime limits: 2 MB entry source; 64 active scripts; 32 stylesheets of 100 KB each; 128 event subscriptions (theme listeners share this budget); 64 live timers with a 16 ms minimum interval; 128-character store keys and 256 KB store values, including JSON-encoded storage entries. Package media is limited to 64 declared files, 4 MB per file and 12 MB per package.
-
-`context.timers` is the only timer surface inside the sandbox. Global `setTimeout`, `setInterval`, `setImmediate`, and animation-frame helpers are blocked whether or not the package holds `timers`; granted handles cross the bridge to the host timer wrapper, which owns the 64-handle budget and clamps every interval to at least 16 ms. Timer calls still return their synchronous local handle.
-
-Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Script formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
-
-### `context.services`
+### `redux.extension.services`
 
 Extensions with the `services` capability can publish a namespaced, versioned service or consume one from another Extension. A service exposes JSON-safe operation arguments and results through the asynchronous bridge.
 
 ```ts
-const stop = context.services.provide({
+const stop = redux.extension.services.provide({
   id: "example.summary",
   version: "1.0.0",
   methods: { summarize: (value) => ({ value }) },
 });
 
-const available = await context.services.resolve("example.summary", "1.0.0");
-const result = await context.services.call("example.summary", "summarize", [42]);
-const off = context.services.onChange("example.summary", (next) => {
+const available = await redux.extension.services.resolve("example.summary", "1.0.0");
+const result = await redux.extension.services.call("example.summary", "summarize", [42]);
+const off = redux.extension.services.onChange("example.summary", (next) => {
   console.log(next?.provider ?? "unavailable");
 });
 ```
@@ -184,20 +178,23 @@ Service ids are lowercase namespaced identifiers. Only the provider Extension ma
 Use `provideData` when the value itself is the contract between packages. The provider owns the snapshot and advances its epoch whenever the value changes:
 
 ```ts
-const stop = context.services.provideData({
+const stop = redux.extension.services.provideData({
   id: "example.summary",
   version: "1.0.0",
   initial: { count: 0 },
 });
 
-await context.services.updateData("example.summary", { count: 1 });
+await redux.extension.services.updateData("example.summary", { count: 1 });
 ```
 
 A consumer reads the latest bounded JSON snapshot and can subscribe to the same stream:
 
 ```ts
-const current = await context.services.readData<{ count: number }>("example.summary", "1.0.0");
-const off = context.services.onDataChange("example.summary", (next) => {
+const current = await redux.extension.services.readData<{ count: number }>(
+  "example.summary",
+  "1.0.0",
+);
+const off = redux.extension.services.onDataChange("example.summary", (next) => {
   if (!next) return; // The provider is unavailable.
   console.log(next.epoch, next.value.count);
 });
@@ -205,21 +202,21 @@ const off = context.services.onDataChange("example.summary", (next) => {
 
 The first snapshot starts at epoch `0`; every update increments it. Replacing, disabling, unloading, or reloading a provider advances the epoch and sends `null` to subscribers until a compatible provider becomes available. Consumers should discard a computation when its captured epoch differs from the latest snapshot. Values are JSON-cloned and stay within the bridge's depth, node, and byte limits.
 
-`context.api.values.define` and `getHandle` return bridged handles. Every handle method returns a promise, `subscribe` resolves to a disposer, and `subscribeKey` is an alias for `subscribe`. `define` takes the public `{ id, initial }` shape; `persist`, `storageKey`, and `legacyStorageKey` are ignored, and `validate`, `merge`, and `equals` cannot cross the asynchronous bridge and must be omitted from a definition. A package still writes only its own declared values, and a local id resolves to its owner-qualified value when that value is registered.
+`redux.values.define` and `getHandle` return bridged handles. Every handle method returns a promise, `subscribe` resolves to a disposer, and `subscribeKey` is an alias for `subscribe`. `define` takes the public `{ id, initial }` shape; `persist`, `storageKey`, and `legacyStorageKey` are ignored, and `validate`, `merge`, and `equals` cannot cross the asynchronous bridge and must be omitted from a definition. A package still writes only its own declared values, and a local id resolves to its owner-qualified value when that value is registered.
 
 ### Public hooks
 
-Packages that declare the `hooks` capability can publish and invoke namespaced hooks through `context.hooks`:
+Packages that declare the `hooks` capability can publish and invoke namespaced hooks through `redux.hooks`:
 
 ```ts
-context.hooks.register(
+redux.hooks.register(
   "example.provider:decorate",
   (payload) => ({ label: `${payload.label} ✓` }),
   { fields: { label: { type: "string", required: true } } },
   10,
 );
 
-const result = await context.hooks.invoke("example.provider:decorate", { label: "Note" });
+const result = await redux.hooks.invoke("example.provider:decorate", { label: "Note" });
 ```
 
 Hook names use the provider package id as their namespace. Each hook publishes a field schema; required fields and primitive types are checked before invocation and after every handler result. Handlers run from highest priority to lowest, then registration order. Each handler may return a JSON object whose fields are shallow-merged into the payload; returning `{ cancel: true }` stops the remaining handlers and sets `result.cancelled`. Unknown names, invalid JSON payloads, cancellation, timeout, and handler failures use stable `PublicHookError` codes. Registrations belong to the activation scope and disappear when the package is disabled or unloaded.
@@ -263,7 +260,7 @@ Chart metadata is a record with typed fields, not a step: `metadata.composer` re
 
 Field expressions always name their source explicitly. A `forEach` step exposes a stable selection array (`lines`, `notes`, or `events`) through its declared `binding`; field reads and writes in its body reference that binding. There is no implicit `self` object and array indexes are never persisted. Use an `if` condition with `test: "count"` and a comparison operator to guard on selection size. The editor renders the loop body below its header with indentation, but execution remains the same bounded Step program.
 
-The declarative vocabulary is intentionally finite and host-owned. It is suitable for small, bounded recipes, but it must not grow a business-specific operation for one workflow. Algorithmic scripts compose the public API instead: read detached data with `api.chart.read` or `api.chart.readAll`, calculate the desired result in `run(context)`, then submit one atomic `api.transaction.apply` request. A package that only does this needs `scripts`, `chart.read`, and `chart.write`; it does not need `selection.read` unless it also reads the current selection, and it does not need `selection.write` for chart transactions. `batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
+The declarative vocabulary is intentionally finite and host-owned. It is suitable for small, bounded recipes, but it must not grow a business-specific operation for one workflow. Algorithmic scripts compose the public API instead: read complete collections with `api.chart.read`, calculate the desired result in `run(context)`, then submit one atomic `api.transaction.apply` request. A package that only does this needs `scripts`, `chart.read`, and `chart.write`; it does not need `selection.read` unless it also reads the current selection, and it does not need `selection.write` for chart transactions. `batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
 
 ## Panels, overlays, and sidebar entries
 
@@ -289,7 +286,7 @@ api.theme.subscribe(listener: () => void): Promise<void>;
 ```js
 // Read the active tokens once, then build the tree from them.
 const tokens = await api.theme.tokens();
-const card = context.ui.registerPanel({
+const card = redux.ui.registerPanel({
   id: "theme-card",
   tree: {
     kind: "element",
@@ -307,8 +304,8 @@ const card = context.ui.registerPanel({
 });
 
 // Re-read tokens after a theme change and redraw once.
-context.api.theme.subscribe(() => {
-  void context.api.theme.tokens().then((next) => {
+redux.theme.subscribe(() => {
+  void redux.theme.tokens().then((next) => {
     card.update({
       kind: "element",
       tag: "div",
@@ -321,11 +318,11 @@ context.api.theme.subscribe(() => {
 
 The snapshot contains `theme` (`id`, `name`, `appearance`), semantic `colors` (`foreground`, `background`, `panel`, `border`, `accent`, `danger`, `warning`, `success`, `muted`), `radii`, `spacing`, `fonts` (`family`, `monoFamily`, `sizes`), `shadows`, and `motion` (`durations`, `easings`). Every leaf is a string read from the document's applied tokens. Use these fields for extension-owned trees and styles so the surface follows the active theme.
 
-**Permission and limits:** `styles`, shared with `context.styles`. Theme listeners share the 128 event-subscription budget and are released with the activation; `subscribe` has no cancellation hook. A listener that throws is charged to the package failure budget and does not interrupt other listeners.
+**Permission and limits:** `styles`, shared with `redux.styles`. Theme listeners share the 128 event-subscription budget and are released with the activation; `subscribe` has no cancellation hook. A listener that throws is charged to the package failure budget and does not interrupt other listeners.
 
 **Failures:** accessing `api.theme` without `styles` throws `capabilityDenied`. `tokens()` rejects when the host token surface is unavailable. There is no separate theme error code.
 
-**Related:** `context.styles.add`, declarative panel and overlay trees, `ui.registerPanel` / `ui.registerOverlay`.
+**Related:** `redux.styles.add`, declarative panel and overlay trees, `ui.registerPanel` / `ui.registerOverlay`.
 
 ### `api.sidebar.open(id)` and `api.sidebar.close(id)`
 
@@ -338,52 +335,52 @@ api.sidebar.close(id: string): Promise<boolean>;
 
 ```js
 // The route was registered earlier:
-// context.ui.registerSidebar({ id: "inspector", panelId: "panel", icon: {...} });
+// redux.ui.registerSidebar({ id: "inspector", panelId: "panel", icon: {...} });
 const opened = await api.sidebar.open("inspector");
 if (!opened) {
-  context.ui.notice({ key: "notice.sidebarMissing" }, { level: "warning" });
+  redux.ui.notice({ key: "notice.sidebarMissing" }, { level: "warning" });
 }
 
 // Closing is a no-op when another panel is active.
 const closed = await api.sidebar.close("inspector");
 ```
 
-A bare local id resolves to this package's `api.sidebar` registration or its `context.ui.registerSidebar` route. Both methods return `false` for a missing item or a separator. `open` runs the route's normal activation path; `close` asks the mounted inspector to close only while that route's panel is the active pane.
+A bare local id resolves to this package's `api.sidebar` registration or its `redux.ui.registerSidebar` route. Both methods return `false` for a missing item or a separator. `open` runs the route's normal activation path; `close` asks the mounted inspector to close only while that route's panel is the active pane.
 
 **Permission and limits:** `ui.sidebar`, with an owner check. An id registered by another package or a host entry is refused with `capabilityDenied`; opening or closing another route never changes that route's state.
 
 **Failures:** `capabilityDenied` for another owner; `false` for an unknown id or a non-item entry.
 
-**Related:** `api.sidebar.register`, `context.ui.registerSidebar`, `api.contextMenu` and `api.toolbar` action runners.
+**Related:** `api.sidebar.register`, `redux.ui.registerSidebar`, `api.contextMenu` and `api.toolbar` action runners.
 
-### `context.storage.getJSON(key)` and `context.storage.setJSON(key, value)`
+### `redux.storage.getJSON(key)` and `redux.storage.setJSON(key, value)`
 
 Store and read plain JSON through the package's owner-scoped storage entries.
 
 ```ts
-context.storage.getJSON<T = unknown>(key: string): Promise<T | null>;
-context.storage.setJSON(key: string, value: unknown): Promise<void>;
+redux.storage.getJSON<T = unknown>(key: string): Promise<T | null>;
+redux.storage.setJSON(key: string, value: unknown): Promise<void>;
 ```
 
 ```js
 // Missing or unparseable entries read as null, so a default keeps working.
-const previous = (await context.storage.getJSON("recent-opens")) ?? [];
-await context.storage.setJSON(
+const previous = (await redux.storage.getJSON("recent-opens")) ?? [];
+await redux.storage.setJSON(
   "recent-opens",
   [Date.now(), ...(Array.isArray(previous) ? previous : [])].slice(0, 10),
 );
 
-const history = await context.storage.getJSON("recent-opens");
+const history = await redux.storage.getJSON("recent-opens");
 console.log(history);
 ```
 
-`setJSON` accepts objects, arrays, strings, finite numbers, booleans, and null. It serializes once and writes the same owner-scoped string entry used by `context.storage.set`; `getJSON` parses that entry.
+`setJSON` accepts objects, arrays, strings, finite numbers, booleans, and null. It serializes once and writes the same owner-scoped string entry used by `redux.storage.set`; `getJSON` parses that entry.
 
 **Permission and limits:** `storage`; keys are 1-128 characters and the encoded value is limited to 256,000 bytes. The key is scoped to the calling package, so another package's entry is not addressable. Disabling or unloading preserves these entries; uninstalling the package removes them.
 
 **Failures:** `getJSON` returns `null` for a missing key, malformed JSON, or an entry over the size bound. `setJSON` with a non-JSON value throws `storageValueNotJson`; an encoded value over 256,000 bytes throws `storageValueTooLarge`. The owner-scoped string entry is unchanged when either check fails.
 
-**Related:** `context.storage.get`, `set`, `delete`, and `clear`.
+**Related:** `redux.storage.get`, `set`, `delete`, and `clear`.
 
 ## Right-click menu rows
 
@@ -413,11 +410,11 @@ Extension UI owns its own panels, overlays, sidebar routes, and toolbar entries.
 
 ## Versioned design components
 
-The sandbox exposes a host-owned design catalog through `context.ui`. The catalog lists supported slots and versioned primitives; the first export contains `text`, `button`, and `stack` for the `inspector.panel` and `editor.drawer` slots.
+The sandbox exposes a host-owned design catalog through `redux.ui`. The catalog lists supported slots and versioned primitives; the first export contains `text`, `button`, and `stack` for the `inspector.panel` and `editor.drawer` slots.
 
 ```ts
-const catalog = await context.ui.designCatalog();
-const dispose = context.ui.registerDesignPanel({
+const catalog = await redux.ui.designCatalog();
+const dispose = redux.ui.registerDesignPanel({
   id: "summary",
   slot: "inspector.panel",
   component: {
@@ -441,12 +438,12 @@ The complete provider/consumer, hook, and design-slot example is in [`sdk/exampl
 
 Chart writes are one atomic `transaction` request and require `chart.write`. Read with `api.chart` or `api.selection`, build a request, then call `api.transaction.preview` or `api.transaction.apply`. Do not mutate a read snapshot; use the ids and values it returns.
 
-`api.chart.range()` returns the authored content boundary as `startBeat`, `endBeat`, `startSeconds`, and `endSeconds`. It covers notes, ordinary event tracks, and Shader events; it is not the duration of the referenced audio file.
+`api.chart.range()` returns the authored content boundary as `startBeat`, `endBeat`, `startSeconds`, and `endSeconds`. It covers notes, ordinary event tracks, and Shader events; it is not the duration of the referenced audio file. The stable convenience reads api.chart.metadata(), api.chart.lines(), api.chart.notes(), and api.chart.events() remain available; api.chart.read() is the unified filtered reader.
 
-`api.chart.beats` provides exact arithmetic for reduced beat triples without converting through floating point. `add` and `subtract` combine two triples; `addFraction` adds a numerator/denominator fraction. Each helper returns an `ApiResult` and is available with `chart.read`.
+`api.beats` provides exact arithmetic for reduced beat triples without converting through floating point. `add` and `subtract` combine two triples; `addFraction` adds a numerator/denominator fraction. Each helper returns an `ApiResult` and is available with `chart.read`.
 
 ```js
-const end = await api.chart.beats.addFraction([2, 0, 1], 1, 2);
+const end = await api.beats.addFraction([2, 0, 1], 1, 2);
 if (end.ok) {
   console.log(end.value); // [2, 1, 2]
 }
@@ -455,17 +452,19 @@ if (end.ok) {
 `api.chart.lineGroups()` returns the flat judge-line folders as `{ index, name, lineIndices }` without materializing the complete chart snapshot. Use the returned name with `lineGroups.assign` when a script should keep working after folder indices change.
 
 ```js
-const lines = await api.chart.lines();
+const lines = await api.chart.read("lines");
 if (lines.ok && lines.value.length > 0) {
-  const result = await api.transaction.apply({
-    label: "Add tap",
-    notes: {
-      insert: [
-        {
-          lineIndex: 0,
-          note: { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0, above: 1 },
-        },
-      ],
+  const result = await api.transaction.write.apply({
+    request: {
+      label: "Add tap",
+      notes: {
+        insert: [
+          {
+            lineIndex: 0,
+            note: { type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1], positionX: 0, above: 1 },
+          },
+        ],
+      },
     },
   });
   if (result.ok && result.value.status === "committed") {
@@ -480,33 +479,14 @@ A request may update chart `metadata`, replace the tempo map under `timing.bpmLi
 
 The public [Chart operations](../docs-sdk/en/place-note.md) guide walks through a complete plugin, selected-note updates, events, and result handling.
 
-### Persistent projections and workspace shaders
+### Extend fields
 
-Extensions that need a durable chart-side convention can request `chart.persistence`. A rule matches `chart`, `meta`, `judgeLine`, `note`, `event`, or any JSON object, then assigns or removes fields on the detached copy used by save, recovery, and export. It never mutates the live editor chart, and `enable`/`disable` controls each rule independently.
-
-```js
-const rule = await api.persistence.register({
-  id: "accent-taps",
-  label: "Accent tap notes",
-  kind: "note",
-  match: { type: 1 },
-  set: { reduxAccent: "gold" },
-  warning: {
-    code: "accent-taps.external-player",
-    message: "Accent metadata is Redux-specific.",
-  },
-});
-await api.persistence.disable("accent-taps");
-await api.persistence.enable("accent-taps");
-```
-
-The export pipeline calls `persistence.inspect(chart, "export")` and merges its structured warnings with format-loss warnings before the user confirms an export. The rule is applied again to the actual artifact, so inspecting is side-effect free.
-
-To make an injected note property feel native, request `chart.note-fields` and register its control schema. The host writes the named property through the normal transaction path and automatically adds the field to the note inspector and batch editor; the package remains the owner of the property meaning.
+Extensions can request `chart.extend-fields` and register schemas for properties on chart objects. Set `objectKind` to `note`, `event`, or `judgeLine`; the host keeps field names isolated per object kind and exposes note fields in the native inspector and batch editor today, leaving the same contract available for event and judge-line editors.
 
 ```js
-await api.noteFields.register({
+await api.extendFields.register({
   id: "hand",
+  objectKind: "note",
   field: "hand",
   label: "Hand",
   kind: "select",
@@ -519,44 +499,9 @@ await api.noteFields.register({
 });
 ```
 
-Extensions that need a full-screen render stage can request `workspace.shader` and register a GLSL pass. `position` is `before-chart` or `after-chart`, `order` is deterministic within that stage, and `exportPolicy: "embed"` writes the source and uniform defaults to `META.ReduxWorkspaceShaderPasses`; `warn` leaves the pass runtime-only and warns that external players may ignore it; `ignore` omits both.
+The field registry is owner-scoped and is cleared when the Extension is disabled or unloaded. Field values remain ordinary chart properties and are written through the normal transaction path; the registry only supplies editor controls and validation metadata.
 
-Passes that affect chart objects can select the shared PhiZone-style hierarchy instead of guessing from output colours. Set `mask.layers` to one or more semantic ids such as `chart.note.hold`, `chart.note.drag`, `chart.note.tap`, and `chart.note.flick`; the renderer builds one RGBA note-layer atlas and exposes `rpeLayerMask(uv)` to the GLSL source. A package can also register a native note field with `api.noteFields.register`, then select its authored value with `mask: { kind: "note-field", field: "yourField", value: "yourValue", channel: 0 }`; the renderer exposes that atlas through `rpeNoteFieldMask(uv)`. The field name is not known to the editor, so the same seam works for hand markers, lane groups, or another package-defined property. The current layer adapter covers the four note layers and the field adapter covers contributed note shapes. The remaining stable ids (`chart.judge-line`, `chart.hit-effect`, and the `hud.*` layers) are reserved for their corresponding renderer adapters, so adding a new object type does not require a new public mask method.
-
-Advanced editing exposes two export modes. Layered is the lossless Redux/PhiZone contract: it preserves semantic masks and ordered passes. Standalone selects `portable.source` for each embedded pass and removes the built-in mask dependency; a pass without that fallback is omitted with an export warning, and an approximate fallback is warned about. This is the honest portability boundary: a player that only receives the final screen texture cannot reconstruct arbitrary object identity, so only a plugin-declared fallback can preserve the intended effect.
-
-```js
-await api.shader.register({
-  id: "note-outline",
-  label: "Note outline",
-  source: `uniform sampler2D screenTexture;
-uniform vec4 outlineColor;
-void main() {
-  vec4 base = texture2D(screenTexture, uv);
-  float note = rpeLayerMask(uv);
-  gl_FragColor = mix(base, outlineColor, note * outlineColor.a);
-}`,
-  values: { outlineColor: [50, 135, 255, 0.35] },
-  mask: { layers: ["chart.note.tap", "chart.note.flick"] },
-  portable: { source: "...same effect without rpeLayerMask or rpeNoteFieldMask..." },
-  position: "after-chart",
-  exportPolicy: "embed",
-});
-```
-
-```js
-await api.shader.register({
-  id: "soft-vignette",
-  label: "Soft vignette",
-  source:
-    "precision mediump float; uniform sampler2D u_texture; varying vec2 v_texCoord; void main(){ vec2 p=v_texCoord-.5; float v=1.-dot(p,p)*.8; gl_FragColor=texture2D(u_texture,v_texCoord)*v; }",
-  values: {},
-  position: "after-chart",
-  exportPolicy: "embed",
-});
-```
-
-Both registries are owner-scoped and are cleared when the Extension is disabled or unloaded. Shader passes are composed into live and offscreen preview rendering; export warning metadata makes their portability boundary explicit.
+When a contributed field is visible in the note Inspector or batch editor, its label has a dashed underline. Hovering or focusing that label opens the shared tooltip with the owning Extension id; native fields have no provenance marker. This is presentation metadata derived from the owner-scoped registry entry and does not change the field value or transaction contract.
 
 ## Trust
 

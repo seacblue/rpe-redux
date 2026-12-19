@@ -11,6 +11,7 @@ import {
   type PreferenceSection,
   type PreferenceStore,
 } from "../state/preferences.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 import { isRecord } from "../utils/guards.ts";
 import { isVersionRange, satisfiesVersionRange } from "../utils/version.ts";
 import { t } from "../../i18n/index.ts";
@@ -23,7 +24,7 @@ import type {
   TrustedExtensionDefinition,
 } from "./extensionRuntime.ts";
 import type { ExtensionDisposer } from "./registry.ts";
-import type { ExtensionTranslations } from "./i18n.ts";
+import type { ExtensionTranslations } from "../scripts/i18n.ts";
 import type { Shortcut } from "../shortcuts/types.ts";
 import {
   EXTENSION_CAPABILITIES,
@@ -1163,11 +1164,14 @@ export function validateDataOnlyManifest(manifest: TrustedExtensionManifest): {
 /** Build the synthetic definition that registers every declarative recipe. */
 export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedExtensionDefinition {
   if (!hasDeclarativeScripts(manifest)) {
-    throw new Error("Data-only Extension must provide declarative scripts");
+    throw new ApiProtocolError(
+      "invalid_request",
+      "Data-only Extension must provide declarative scripts",
+    );
   }
   return {
     manifest,
-    activate(context) {
+    activate(redux) {
       for (const script of manifest.scripts ?? []) {
         const defaultShortcuts = grantScriptDefaultShortcuts(
           manifest.id,
@@ -1175,10 +1179,10 @@ export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedE
           script.defaultShortcuts,
           new Set(manifest.capabilities ?? []),
         );
-        const dispose = context.scripts.register({
+        const dispose = redux.scripts.register({
           id: script.id,
-          label: context.i18n.text(script.label ?? { key: `script.${script.id}.label` }),
-          description: context.i18n.text(
+          label: redux.i18n.text(script.label ?? { key: `script.${script.id}.label` }),
+          description: redux.i18n.text(
             script.description ?? { key: `script.${script.id}.description` },
           ),
           ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
@@ -1186,7 +1190,7 @@ export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedE
           parameters: script.parameters,
           steps: script.steps,
         });
-        context.addCleanup(dispose);
+        redux.addCleanup(dispose);
       }
     },
   };

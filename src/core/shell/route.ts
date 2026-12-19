@@ -1,8 +1,8 @@
 /**
  * The editor's addressable destinations.
  *
- * A route names the window's visible destination - the chart library, an open
- * library project, the anonymous editor, and the settings page above either -
+ * A route names the window's visible destination - the chart documentStore, an open
+ * project document store, the anonymous editor, and the settings page above either -
  * without touching the DOM. The browser adapter in `frontend/app/routing/`
  * parses `location`, writes history, and applies the route to the live editor;
  * this module only owns the grammar so every host and test reads it the same.
@@ -179,7 +179,7 @@ export type RouteHistoryMode = "push" | "replace";
  * Opening a chart, returning to an open document, opening settings, and the
  * first boot write push. Closing a document, changing or closing a settings
  * page, and a failed explicit boot destination replace. An anonymous editor
- * route that acquires a library project is the same destination, so it keeps
+ * route that acquires a project document store is the same destination, so it keeps
  * one entry.
  */
 export function routeHistoryMode(

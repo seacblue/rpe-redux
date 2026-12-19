@@ -4,22 +4,22 @@ Extensions have separate storage surfaces for package-private settings, JSON dat
 
 ## Purpose
 
-Use `context.settings` for simple package-local strings, `context.storage` for structured JSON, and `context.api.values` when a value should be observable or bound to a Settings control.
+Use `redux.settings` for simple package-local strings, `redux.storage` for structured JSON, and `redux.values` when a value should be observable or bound to a Settings control.
 
 ## Signature
 
 ```js
-const raw = await context.settings.get("quality");
-const config = await context.storage.getJSON("config");
-await context.storage.setJSON("config", { version: 1, quality: 80 });
+const raw = await redux.settings.get("quality");
+const config = await redux.storage.getJSON("config");
+await redux.storage.setJSON("config", { version: 1, quality: 80 });
 ```
 
 ## Minimal example
 
 ```js
-const config = (await context.storage.getJSON("config")) ?? { version: 1 };
+const config = (await redux.storage.getJSON("config")) ?? { version: 1 };
 config.quality ??= 80;
-await context.storage.setJSON("config", config);
+await redux.storage.setJSON("config", config);
 ```
 
 ## Advanced use
@@ -36,4 +36,4 @@ Handle quota, malformed JSON, unavailable storage, and permission errors as sepa
 
 ## Related APIs
 
-See `context.storage.getJSON`, `context.storage.setJSON`, `context.api.values.define`, the generated `persistence` API pages, and [Types](types.md).
+See `redux.storage.getJSON`, `redux.storage.setJSON`, `redux.values.define`, the generated `persistence` API pages, and [Types](types.md).

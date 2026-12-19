@@ -6,13 +6,13 @@
  */
 
 import { useState, type ReactNode } from "react";
-import type { SemanticTargetRef } from "../../../../../core/extensions/compiler/ast.ts";
-import { expressionToSource } from "../../../../../core/extensions/scriptBlocks.ts";
+import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
+import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
   StepCondition,
-} from "../../../../../core/extensions/steps.ts";
+} from "../../../../../core/scripts/steps.ts";
 import { NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";

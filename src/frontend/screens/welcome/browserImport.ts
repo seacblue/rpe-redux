@@ -3,13 +3,13 @@
  *
  * The desktop importer reads native paths through the document store. A web
  * host has no paths, so the picked File objects go through the same parser and
- * library writer as an opened chart, without registering the files as the live
- * document. Each archive candidate becomes its own library project.
+ * project writer as an opened chart, without registering the files as the live
+ * document. Each archive candidate becomes its own project project.
  */
 import { openFiles } from "../../../core/global/document/import.ts";
 import type { OpenCandidate } from "../../../core/global/document/types.ts";
-import { importChartToLibrary } from "../../../core/global/library/import.ts";
-import { localService } from "../../../core/global/library/service.ts";
+import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { startLongTask } from "../../../core/state/longTasks.ts";
 import { t } from "../../../i18n/index.ts";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
@@ -39,7 +39,7 @@ function disposeCandidates(candidates: readonly OpenCandidate[]): void {
 }
 
 /**
- * Import picked chart files into the browser library.
+ * Import picked chart files into the browser project.
  *
  * One archive expands into every RPE JSON it contains, so multi-chart PEZ
  * packages keep all of their charts. Progress is retained as a background task
@@ -62,7 +62,7 @@ export async function importBrowserChartFiles(
   }
   const found = await localService();
   if (!found) {
-    throw new Error(t("editor.app.error.libraryServiceDown"));
+    throw new Error(t("editor.app.error.documentStoreDown"));
   }
   let cancelled = false;
   const projectIds = await new Promise<string[]>((resolve, reject) => {
@@ -92,8 +92,8 @@ export async function importBrowserChartFiles(
             const name = chartTitle(candidate);
             const stage = t("workspace.welcome.importing", { name });
             report(stage, 0.2);
-            const imported = await importChartToLibrary({
-              library: found.library,
+            const imported = await importChartToDocumentStore({
+              documentStore: found.project,
               chart: candidate.chart,
               name,
               assets: opened.assets,

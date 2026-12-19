@@ -191,6 +191,16 @@ export class ShortcutRegistry {
     return this.definitions.node(id);
   }
 
+  /** Invoke one registered shortcut directly when it has an enabled runner. */
+  trigger(id: string, input?: unknown): boolean {
+    const definition = this.definition(id);
+    if (!definition || definition.enabled?.() === false || !definition.run) {
+      return false;
+    }
+    definition.run(input);
+    return true;
+  }
+
   // ---------------------------------------------------------------- readings
 
   /** Every registered category in registration order. */

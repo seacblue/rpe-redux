@@ -1,6 +1,6 @@
 //! SQLite persistence for crash-recovery drafts.
 //!
-//! Drafts live in the same `redux.db` as the library and preferences. They are
+//! Drafts live in the same `redux.db` as the project and preferences. They are
 //! implementation data rather than user files: no recovery directory is created,
 //! and the files page does not list them. Assets are content-addressed, so a
 //! blob is stored once and shared by every draft that references the same bytes.
@@ -24,7 +24,7 @@ const SCHEMA_VERSION: i64 = 2;
 
 /// One draft handed to the store after its chart and assets have been read.
 pub(crate) struct RecoveryDraftInput {
-    /// Stable caller identity for a document without a path. A library project
+    /// Stable caller identity for a document without a path. A project project
     /// id becomes a project-owned draft; any other value becomes an explicit
     /// untitled family shared across restarts.
     pub document_id: String,
@@ -37,9 +37,9 @@ pub(crate) struct RecoveryDraftInput {
     pub limit: usize,
 }
 
-/// The recovery tables; created on demand so any library database opens without
+/// The recovery tables; created on demand so any project database opens without
 /// a separate migration step. `recovery_drafts.project_id` stores the namespaced
-/// owner key described by [`owner_key`], not a library project id directly.
+/// owner key described by [`owner_key`], not a project project id directly.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS recovery_drafts (
     id          TEXT PRIMARY KEY,
@@ -85,7 +85,7 @@ fn open(path: &Path) -> Result<Connection> {
         }
     }
     let mut connection = Connection::open(path).map_err(|error| error.to_string())?;
-    // The library service uses the same WAL database from another connection.
+    // The project service uses the same WAL database from another connection.
     connection
         .busy_timeout(Duration::from_secs(15))
         .map_err(|error| error.to_string())?;
@@ -327,7 +327,7 @@ fn normalize_limit(limit: usize) -> i64 {
 /// Resolve the stable owner family for one draft.
 ///
 /// A document with a path is owned by that path, so reopening the same file
-/// keeps writing to one family. A pathless writer that names a real library
+/// keeps writing to one family. A pathless writer that names a real project
 /// project is project-owned; anything else is an explicit untitled family whose
 /// id the frontend persists across restarts.
 fn owner_key(connection: &Connection, document_id: &str, path: &Option<String>) -> Result<String> {
@@ -376,7 +376,7 @@ fn table_exists(connection: &Connection, name: &str) -> Result<bool> {
     Ok(count > 0)
 }
 
-/// Whether a library project row exists.
+/// Whether a project project row exists.
 fn project_exists(connection: &Connection, id: &str) -> Result<bool> {
     let count: i64 = connection
         .query_row("SELECT COUNT(*) FROM projects WHERE id = ?", [id], |row| {

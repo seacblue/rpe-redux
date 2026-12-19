@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { expressionToSource } from "../../../core/extensions/scriptBlocks.ts";
-import { coerceField } from "../../../core/extensions/compiler/values.ts";
+import { expressionToSource } from "../../../core/scripts/scriptBlocks.ts";
+import { coerceField } from "../../../core/scripts/compiler/values.ts";
 import { planSteps } from "./scriptRun.mjs";
 import {
   analyzeStepScopes,
@@ -15,7 +15,7 @@ import {
   stepValueTypeMatches,
   validateAssignableExpression,
   validateStepProgram,
-} from "../../../core/extensions/steps.ts";
+} from "../../../core/scripts/steps.ts";
 
 const assign = (object, field, value, receiver = contextProperty("selection", object)) => ({
   op: "assign",

@@ -13,9 +13,9 @@ import {
   collaborationRoom,
   collaborationRoomDocument,
 } from "../../../../../../core/collaboration/ui.ts";
-import { bindLibraryAssetSync } from "../../../../../../core/collaboration/libraryAssetSync.ts";
+import { bindDocumentAssetSync } from "../../../../../../core/collaboration/documentAssetSync.ts";
 import type { AssetMap, EditorCandidate } from "../../../../../../core/global/document/types.ts";
-import { materializeAssets } from "../../../../../../core/global/library/document.ts";
+import { materializeAssets } from "../../../../../../core/global/documentStore/document.ts";
 import { openFiles } from "../../../../../../core/global/document/import.ts";
 import { parseChartEntriesOffThread } from "../../document/open/chartParseOffThread.ts";
 import { openChartDocumentFromBytes } from "../../document/open/chartStreamOffThread.ts";
@@ -33,7 +33,7 @@ import type { PlaybackRuntime } from "./PlaybackProvider.tsx";
 import type { InspectorRuntime } from "./InspectorProvider.tsx";
 import type { ResourceScope } from "../../../../../../core/utils/resourceScope.ts";
 import type { TauriDocumentStore } from "../../../../../../core/platform/desktop/documentStore.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { createDocumentRelease } from "../../document/lifecycle/release.ts";
 import { createSessionInstaller } from "../../document/lifecycle/sessionInstaller.ts";
 import { createDocumentPresentation } from "../../document/lifecycle/presentation.ts";
@@ -41,7 +41,7 @@ import { createDocumentReplacer } from "../../document/lifecycle/replacer.ts";
 import { createQueuedCandidateLoader } from "../../document/lifecycle/queuedCandidateLoader.ts";
 import { prepareEditorCandidate } from "../../document/lifecycle/candidatePreparation.ts";
 import { createDocumentSaver } from "../../document/save/saver.ts";
-import { editorProjectId } from "../../../../../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../../../../../core/edit/state/publishedValues.ts";
 import { showToast } from "../../../../../../design/patterns/ToastHost.tsx";
 import { createMusicLoader } from "../../document/open/musicLoader.ts";
 import { createMetadataMedia } from "../../document/open/metadataMedia.ts";
@@ -55,10 +55,10 @@ import {
   documentKeyForProject,
   type DocumentLeaseHandle,
 } from "../../document/open/documentLease.ts";
-import { localService } from "../../../../../../core/global/library/service.ts";
-import { openLibraryChartDocument } from "../../../../../../core/global/library/document.ts";
-import { libraryDocumentCandidate } from "../../document/open/libraryCandidate.ts";
-import { serverOrigin } from "../../../../../../core/global/library/client.ts";
+import { localService } from "../../../../../../core/global/documentStore/service.ts";
+import { openDocumentChartDocument } from "../../../../../../core/global/documentStore/document.ts";
+import { documentCandidate } from "../../document/open/projectCandidate.ts";
+import { serverOrigin } from "../../../../../../core/global/documentStore/client.ts";
 import { editorDocumentCoverUrl } from "../../../../../app/coverBackdropUrl.ts";
 import {
   connectDocumentService,
@@ -127,7 +127,7 @@ export interface WorkspaceDocumentState {
   assetFolders: Set<string>;
   assetDirty: boolean;
   chartName: string;
-  libraryProject: LibraryProjectRef | null;
+  projectDocument: DocumentRef | null;
   lastDraftDocument: Chart | undefined;
   markAssetDirty(): void;
 }
@@ -155,7 +155,7 @@ export interface DocumentRuntime {
   readonly save: () => Promise<SaveResult | null>;
   readonly saveAs: () => Promise<SaveResult | null>;
   /**
-   * Commit a background library revision for crash recovery without marking the
+   * Commit a background Project revision for crash recovery without marking the
    * live session saved. The browser host uses it because it has no native
    * recovery store.
    */
@@ -163,9 +163,9 @@ export interface DocumentRuntime {
   readonly documentSaver: ReturnType<typeof createDocumentSaver>;
   readonly currentAssets: () => AssetMap;
   readonly currentChartName: () => string;
-  /** The open chart's cover URL, resolved through the library or its asset map. */
+  /** The open chart's cover URL, resolved through the Project document store or its asset map. */
   readonly coverUrl: () => string;
-  /** Install a verified room or library asset and refresh the surfaces that use it. */
+  /** Install a verified room or Project asset and refresh the surfaces that use it. */
   readonly adoptAsset: (
     name: string,
     bytes: Uint8Array,
@@ -249,8 +249,8 @@ export function createDocumentRuntime(options: {
    * archive open finds no RPE chart entry.
    */
   openExternalChart?: (path: string) => Promise<boolean>;
-  /** Imports a native chart into the library and opens the imported project. */
-  openFileThroughLibrary?: (path: string) => Promise<boolean>;
+  /** Imports a native chart into the Project document store and opens the imported project. */
+  openFileThroughProject?: (path: string) => Promise<boolean>;
   session: Pick<EditorSessionRuntime, "current" | "replace">;
   /** Re-applies editor preferences a replacement session does not inherit. */
   applySessionSettings?: () => void;
@@ -447,7 +447,7 @@ export function createDocumentRuntime(options: {
       hasDocument,
       chartName: hasDocument ? getChartName() : "",
       chartTitle: hasDocument ? (getSession().chart.META.name ?? "") : "",
-      projectId: hasDocument ? (options.document.libraryProject?.id ?? null) : null,
+      projectId: hasDocument ? (options.document.projectDocument?.id ?? null) : null,
       mcpEnabled: mcpEnabled(),
     });
   };
@@ -461,14 +461,14 @@ export function createDocumentRuntime(options: {
     disconnectMcpApi = null;
   };
   /**
-   * Point the document at a library project, or clear it.
+   * Point the document at a Project document, or clear it.
    *
    * The published id lets chrome outside the document runtime — the title bar's
    * compatibility badge — know which imported project is on screen.
    */
-  const assignLibraryProject = (project: LibraryProjectRef | null): void => {
-    options.document.libraryProject = project;
-    editorProjectId.set(project?.id ?? "");
+  const assignDocumentRecord = (project: DocumentRef | null): void => {
+    options.document.projectDocument = project;
+    editorDocumentId.set(project?.id ?? "");
     if (options.hasDocument() && !closingDocument) {
       publishMcpBridgeState(true);
     }
@@ -487,8 +487,8 @@ export function createDocumentRuntime(options: {
     hitSounds: preview.hitSounds,
     images: preview.images,
     disposeChartDocument: () => getSession().chartDocument?.dispose?.(),
-    clearLibraryProject: () => {
-      assignLibraryProject(null);
+    clearDocumentRecord: () => {
+      assignDocumentRecord(null);
     },
     discardLocalStats: localStats.discard,
   });
@@ -574,7 +574,7 @@ export function createDocumentRuntime(options: {
    * The normal open/create paths complete the document coordinator themselves.
    * This path bypasses the file loader, so it must publish the new generation
    * and chart fingerprint here; otherwise a save sees a stale generation and
-   * the document cannot acquire a local library copy.
+   * the document cannot acquire a local Project copy.
    */
   const adoptChart = (chart: Chart, name: string): void => {
     replaceChart(chart, name);
@@ -631,8 +631,8 @@ export function createDocumentRuntime(options: {
     images: preview.images,
     hitSounds: preview.hitSounds,
     replaceChart,
-    setLibraryProject: (project) => {
-      assignLibraryProject(project);
+    setDocumentRecord: (project) => {
+      assignDocumentRecord(project);
     },
     currentChart: () => getSession().chart,
     currentAssets: getAssets,
@@ -658,7 +658,7 @@ export function createDocumentRuntime(options: {
     reportError: options.reportError,
   });
   const documentLeases = createDocumentLeaseManager({
-    library: async () => (await localService())?.library ?? null,
+    documentStore: async () => (await localService())?.project ?? null,
   });
   /** Tries the two force-open cleanup levels in order, returning a new lease when possible. */
   const forceAcquireDocumentLease = async (
@@ -752,8 +752,8 @@ export function createDocumentRuntime(options: {
   const openNativeChart = (path: string): Promise<void> =>
     openNativeChartPath(path, {
       open: async (target) => {
-        if (options.openFileThroughLibrary) {
-          const imported = await options.openFileThroughLibrary(target);
+        if (options.openFileThroughProject) {
+          const imported = await options.openFileThroughProject(target);
           if (imported) {
             return;
           }
@@ -779,7 +779,7 @@ export function createDocumentRuntime(options: {
     currentGeneration: () => documentCoordinator.snapshot().revisions.generation,
     currentAssets: getAssets,
     currentChartName: getChartName,
-    currentLibraryProject: () => options.document.libraryProject,
+    currentDocumentRecord: () => options.document.projectDocument,
     currentSourcePath: () => options.documents?.current?.path ?? null,
     currentAssetFolders: () => [...options.document.assetFolders],
     currentEditSeconds: options.currentEditSeconds,
@@ -787,8 +787,8 @@ export function createDocumentRuntime(options: {
     setAssetDirty: (dirty) => {
       options.document.assetDirty = dirty;
     },
-    setLibraryProject: (project) => {
-      assignLibraryProject(project);
+    setDocumentRecord: (project) => {
+      assignDocumentRecord(project);
     },
     setChartName: (name) => {
       options.document.chartName = name;
@@ -810,7 +810,7 @@ export function createDocumentRuntime(options: {
       if (result.disk_snapshot) {
         diskObserver?.markSelfWrite(result.disk_snapshot);
       }
-      if (result.storage === "library") {
+      if (result.storage === "project") {
         localStats.markSaved();
       }
       // runSave publishes the post-write snapshot when the coordinator accepts
@@ -1055,7 +1055,7 @@ export function createDocumentRuntime(options: {
   /** Replaces the open document with a blank chart and no name on disk. */
   const installBlankChart = () => replaceChart(createChart(), "chart.json");
   /**
-   * Creates an empty document and saves it into the library immediately.
+   * Creates an empty document and saves it into the Project document store immediately.
    *
    * A failed load restores the previous document. A failed initial save leaves
    * the new chart open so the user can retry with Save.
@@ -1068,7 +1068,7 @@ export function createDocumentRuntime(options: {
     const previous = getSession();
     const previousAssets = getAssets();
     const previousName = getChartName();
-    const previousProject = options.document.libraryProject;
+    const previousProject = options.document.projectDocument;
     const previousAssetDirty = options.document.assetDirty;
     const previousFolders = options.document.assetFolders;
     const previousDraft = options.document.lastDraftDocument;
@@ -1111,7 +1111,7 @@ export function createDocumentRuntime(options: {
         previous.addEventListener("change", options.renderSession);
         options.document.assets = previousAssets;
         options.document.chartName = previousName;
-        assignLibraryProject(previousProject);
+        assignDocumentRecord(previousProject);
         options.document.assetFolders = previousFolders;
         options.document.assetDirty = previousAssetDirty;
         options.document.lastDraftDocument = previousDraft;
@@ -1142,8 +1142,8 @@ export function createDocumentRuntime(options: {
     });
     options.document.assetDirty = false;
     options.renderSession();
-    // A new chart is a library project from the start. Creating the project now,
-    // rather than on the first manual save, keeps it in the home library and
+    // A new chart is a Project document from the start. Creating the project now,
+    // rather than on the first manual save, keeps it in the home Project list and
     // gives the session a revision to save against. The save reports its own
     // failure toast; reportError adds the diagnostic detail and recovery path.
     try {
@@ -1392,18 +1392,18 @@ export function createDocumentRuntime(options: {
       getAssets,
       getSession,
       getChartName,
-      libraryProjectId: () => options.document.libraryProject?.id ?? null,
-      setLibraryProject: (project) => {
-        assignLibraryProject(project);
+      projectDocumentId: () => options.document.projectDocument?.id ?? null,
+      setDocumentRecord: (project) => {
+        assignDocumentRecord(project);
       },
       reloadProject: async (projectId) => {
         const found = await localService();
         if (!found) {
-          throw new Error(t("editor.app.error.libraryServiceDown"));
+          throw new Error(t("editor.app.error.documentStoreDown"));
         }
-        const opened = await openLibraryChartDocument(found.library, projectId);
+        const opened = await openDocumentChartDocument(found.project, projectId);
         await loadCandidate(
-          libraryDocumentCandidate(opened.project, projectId, opened.chartDocument),
+          documentCandidate(opened.project, projectId, opened.chartDocument),
           opened.assets,
           undefined,
           "restore",
@@ -1417,13 +1417,13 @@ export function createDocumentRuntime(options: {
   );
   options.scope.listen(window, EXPORT_DOCUMENT_EVENT, () => {
     void (async () => {
-      // A library document has no native asset store behind it. Materialize the
+      // A Project document has no native asset store behind it. Materialize the
       // lazy map once so PEZ export includes every referenced resource.
       const live = getAssets();
       const backgroundPath = assetPath(live, getSession().chart.META.background, getChartName());
       const background = backgroundPath ? live.uri?.(backgroundPath) : undefined;
       const assets =
-        options.document.libraryProject?.id && !options.documents?.current
+        options.document.projectDocument?.id && !options.documents?.current
           ? await materializeAssets(live)
           : new Map(live);
       showExportDialog(getSession().chart, assets, getChartName(), (name) => {
@@ -1468,7 +1468,7 @@ export function createDocumentRuntime(options: {
     }
   });
 
-  /** Installs a room or library asset, reloads its media, and refreshes the document. */
+  /** Installs a room or Project asset, reloads its media, and refreshes the document. */
   const adoptAsset = (
     name: string,
     bytes: Uint8Array,
@@ -1513,19 +1513,19 @@ export function createDocumentRuntime(options: {
   };
 
   options.scope.add(
-    bindLibraryAssetSync({
+    bindDocumentAssetSync({
       activeProjectId: () =>
-        options.hasDocument() ? (options.document.libraryProject?.id ?? "") : "",
+        options.hasDocument() ? (options.document.projectDocument?.id ?? "") : "",
       adoptAsset,
       removeAsset,
       bumpAssetRevision: bumpCollaborationAssetRevision,
     }),
   );
 
-  /** Resolve the chart cover through the library project or the document assets. */
+  /** Resolve the chart cover through the Project document or the document assets. */
   const coverUrl = (): string => {
     const chart = getSession().chart;
-    const project = options.document.libraryProject;
+    const project = options.document.projectDocument;
     return editorDocumentCoverUrl(
       serverOrigin(),
       project?.id ?? "",

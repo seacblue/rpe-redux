@@ -36,19 +36,19 @@ Contributor credits are generated from the Changesets. A Changeset names them in
 - 脚本工作台改用 `redux-service` 的 SQLite 持久化（schema v8，`workbench_scripts` 表），新增 `GET/PUT/DELETE /api/workbench-scripts` 与 `POST /api/workbench-scripts/import`，并从旧 `localStorage` 做一次性无损迁移。
 - 宏录制可回放并可直接转换为可编辑的工作台脚本。
 - 新增 `npm run benchmark:inspector`，在多种选区规模下测量一次选区发布给 Inspector 带来的同步开销。
-- 新增 `redux.media` 异步渲染任务：`render` 入队一帧图像或帧数据，`job`/`cancel`/`artifact` 通过 id 读取、取消和获取结果；Code Cell 与 MCP 共用同一套任务和渲染实现。
+- `redux.preview` 现在同时承载异步媒体渲染任务：`render` 入队一帧图像或帧数据，`job`/`cancel`/`artifact` 通过 id 读取、取消和获取结果；Code Cell 与 MCP 共用同一套任务和渲染实现。
 - `media` 支持 `kind: "clip" | "audio"`，复用桌面录制器输出 mp4/mkv/mov/webm/gif/apng/webp 或 mp3/flac/wav/ogg 文件；结果为 `filePath` artifact，浏览器主机会明确报告不可用。
 - MCP 新增 `media` 工具，以 `action: "render" | "job" | "cancel" | "artifact"` 走同一套异步媒体管线。
 - 新增 `redux.chart.schema()` 和 MCP 资源 `redux://schema/chart`，无需打开谱面即可读取带版本、示例和说明的 JSON Schema。
 - 新增 `redux.chart.inspect()` 与 MCP `chart_inspect`，复用编辑器自带的谱面检测器，返回重叠、非法区间、负拍、密度和缺失资源的定位结果。
 - 新增 transaction 和 script 的 JSON Schema，并通过 `redux://schema/transaction`、`redux://schema/script` 提供。
-- 新增 `redux.scripts.listExtensions()` / `previewExtension()` 和 MCP `extension_scripts`，让 AI 可以列出并预览内置 Extension 脚本，作为可复用操作。
+- 新增只读 `redux.scripts.list()` / `preview()` 与 MCP `scripts.list` / `scripts.preview`，用于列出和预览可复用的声明式脚本。
 - AI 的谱面读取保留作者实际写入的数据：非默认值的高级字段（包括 fake note 的 `isFake=1` 和非基础事件层）即使关闭对应 AI 修改开关仍可读；等于格式默认值的可选字段（如默认 RGB、`isFake=0`）不暴露，fake note 本身仍会出现。`chart.schema()` 按当前谱面实际使用的非默认字段裁剪可选属性，避免 AI 对普通谱面主动写高级字段。
 
 **改进**
 
 - AI 活动面板为每个方法显示可读的中英文名称，支持隐藏、显示和定位 AI 游标，并在房间中显示不可用提示。
-- `chart.notes`、`chart.events`、`chart.lines`、`chart.metadata` 明确为永久稳定的便捷读取器，并补充实现引导；`redux.recipe` 标记 deprecated，文档改为 `transaction.preview` + `preview.frame({ previewId })` + `transaction.apply(previewId)`。
+- `chart.notes`、`chart.events`、`chart.lines`、`chart.metadata` 明确为永久稳定的便捷读取器，并补充实现引导；移除重复的 `redux.recipe`，统一使用 `transaction.preview` + `preview.frame({ previewId })` + `transaction.apply(previewId)`。
 - 更新 LLM 指南中的 Workbench MCP 工具、只读 playback、资源写入、时间集合和协作房间契约。
 - 清理过程总结、研究草稿和中文草稿文档，修正保留文档中的链接。
 - 在 `src-tauri/` 发生变更时新增 Windows Rust 持续集成检查，并在 Linux 与 Windows 流水线中统一运行 `cargo fmt --check`、`cargo check` 与 `cargo test`。
@@ -137,19 +137,19 @@ Contributor credits are generated from the Changesets. A Changeset names them in
 - Persist workbench scripts in `redux-service` SQLite (schema v8, `workbench_scripts`) with `GET/PUT/DELETE /api/workbench-scripts` and `POST /api/workbench-scripts/import`, plus a one-time lossless migration from the legacy `localStorage` library.
 - Make recorded macros replayable and convertible into editable workbench scripts.
 - Added `npm run benchmark:inspector`, which measures the synchronous Inspector cost of one selection publication across selection sizes.
-- Added `redux.media` asynchronous render jobs: `render` queues one frame image or frame-data render, and `job`/`cancel`/`artifact` address it by id; Code Cells and MCP share the same job and renderer implementation.
+- `redux.preview` now also owns asynchronous render jobs: `render` queues one frame image or frame-data render, and `job`/`cancel`/`artifact` address it by id; Code Cells and MCP share the same job and renderer implementation.
 - `media` now supports `kind: "clip" | "audio"` through the desktop recorder for mp4/mkv/mov/webm/gif/apng/webp and mp3/flac/wav/ogg files, returning a `filePath` artifact; browser-only hosts report it unavailable.
 - Added the MCP `media` tool with `action: "render" | "job" | "cancel" | "artifact"` over the same asynchronous pipeline.
 - Added `redux.chart.schema()` and the `redux://schema/chart` MCP resource, returning a versioned JSON Schema with examples and authoring notes without an open document.
 - Added `redux.chart.inspect()` and the MCP `chart_inspect` tool, reusing the editor's built-in issue scan for overlap, invalid-range, negative-beat, density, and missing-resource findings with located object ids and beat ranges.
 - Added transaction and script JSON Schemas through `redux://schema/transaction` and `redux://schema/script`.
-- Added `redux.scripts.listExtensions()` / `previewExtension()` and the MCP `extension_scripts` tool so an agent can list and preview built-in Extension scripts as reusable operations.
+- Added the read-only `redux.scripts.list()` / `preview()` facade and MCP `scripts.list` / `scripts.preview` methods for reusable declarative scripts.
 - AI chart reads preserve authored data: non-default advanced fields (including fake-note `isFake: 1` and non-base event layers) stay readable when their AI edit switch is off; optional fields equal to format defaults (such as default RGB or `isFake: 0`) are omitted, and fake notes themselves remain. `chart.schema()` trims optional properties to non-default fields the current chart actually uses, so an AI does not add advanced fields to a plain chart.
 
 **Improvements**
 
 - The AI activity panel shows readable English and Chinese method names, supports hiding, showing, and locating the AI cursor, and explains the room restriction.
-- `chart.notes`, `chart.events`, `chart.lines`, and `chart.metadata` are documented as permanent convenience readers with implementation guidance; `redux.recipe` is deprecated in favor of `transaction.preview` + `preview.frame({ previewId })` + `transaction.apply(previewId)`.
+- `chart.notes`, `chart.events`, `chart.lines`, and `chart.metadata` are documented as permanent convenience readers with implementation guidance; the redundant `redux.recipe` facade is removed in favor of `transaction.preview` + `preview.frame({ previewId })` + `transaction.apply(previewId)`.
 - Updated the LLM guide for Workbench MCP tools, read-only playback, asset writes, timing collections, and collaboration-room contracts.
 - Removed process summaries, research drafts, and Chinese draft documents, and fixed links in the retained docs.
 - Add conditional Windows Rust CI checks whenever `src-tauri/` changes, and run `cargo fmt --check`, `cargo check`, and `cargo test` on both Linux and Windows runners.

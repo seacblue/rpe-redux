@@ -9,7 +9,7 @@ import { registerCoreCatalog } from "./index.ts";
 import enModel from "./messages/en/model.ts";
 import enShortcuts from "./messages/en/shortcuts.ts";
 import enWorkspace from "./messages/en/workspace.ts";
-import enWelcomeLibrary from "./messages/en/welcomeLibrary.ts";
+import enWelcomeProjects from "./messages/en/welcomeProjects.ts";
 import enWelcomeReview from "./messages/en/welcomeReview.ts";
 import enWorkspaceProgress from "./messages/en/workspaceProgress.ts";
 import enDocumentErrors from "./messages/en/documentErrors.ts";
@@ -29,7 +29,7 @@ import enScriptWorkbench from "./messages/en/scriptWorkbench.ts";
 import zhModel from "./messages/zh/model.ts";
 import zhShortcuts from "./messages/zh/shortcuts.ts";
 import zhWorkspace from "./messages/zh/workspace.ts";
-import zhWelcomeLibrary from "./messages/zh/welcomeLibrary.ts";
+import zhWelcomeProjects from "./messages/zh/welcomeProjects.ts";
 import zhWelcomeReview from "./messages/zh/welcomeReview.ts";
 import zhWorkspaceProgress from "./messages/zh/workspaceProgress.ts";
 import zhDocumentErrors from "./messages/zh/documentErrors.ts";
@@ -51,7 +51,7 @@ export const enDeferred = {
   ...enModel,
   ...enShortcuts,
   ...enWorkspace,
-  ...enWelcomeLibrary,
+  ...enWelcomeProjects,
   ...enWelcomeReview,
   ...enWorkspaceProgress,
   ...enDocumentErrors,
@@ -74,7 +74,7 @@ export const zhDeferred = {
   ...zhModel,
   ...zhShortcuts,
   ...zhWorkspace,
-  ...zhWelcomeLibrary,
+  ...zhWelcomeProjects,
   ...zhWelcomeReview,
   ...zhWorkspaceProgress,
   ...zhDocumentErrors,

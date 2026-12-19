@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The asset-library panel model: builds the folder tree and thumbnail URLs from
  * the chart's asset map and applies add, rename, delete, and folder
  * actions.

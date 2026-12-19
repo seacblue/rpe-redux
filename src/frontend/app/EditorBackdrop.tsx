@@ -7,7 +7,7 @@
  * editor is visible; the home page owns its own backdrop.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { editorProjectId } from "../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../core/edit/state/publishedValues.ts";
 import { useEditorHostRuntime } from "../contracts/editorHostReact.tsx";
 import { useDocumentRuntime } from "../screens/editor/workspace/runtime/providers/DocumentProvider.tsx";
 import {
@@ -34,9 +34,9 @@ export function EditorBackdrop() {
   // The project id is also the signal that the library binding changed; the
   // document runtime reads the project's background fallback from that binding.
   const projectId = useSyncExternalStore(
-    editorProjectId.subscribe,
-    editorProjectId.get,
-    editorProjectId.get,
+    editorDocumentId.subscribe,
+    editorDocumentId.get,
+    editorDocumentId.get,
   );
   const cards = useSyncExternalStore(
     subscribeHomeProjectCards,
@@ -49,7 +49,7 @@ export function EditorBackdrop() {
   // where the previous document was still empty.
   const coverUrl =
     document?.coverUrl() ||
-    cards?.libraryProjects.find((project) => project.id === projectId)?.coverUrl ||
+    cards?.projectDocuments.find((project) => project.id === projectId)?.coverUrl ||
     "";
   return <CoverBackdrop scope="editor" url={customBackgroundUrl || coverUrl} />;
 }

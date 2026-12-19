@@ -18,7 +18,7 @@ import (
 
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/instances"
-	"rperedux/server/internal/librarybackup"
+	"rperedux/server/internal/projectbackup"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -355,7 +355,7 @@ func TestDestructiveRoutesRequireInternalWriteToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = live.Close()
-	backupSvc, err := librarybackup.Open(dbPath, filepath.Join(backupDir, "history"), "test", "go")
+	backupSvc, err := projectbackup.Open(dbPath, filepath.Join(backupDir, "history"), "test", "go")
 	if err != nil {
 		t.Fatal(err)
 	}

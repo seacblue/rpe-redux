@@ -27,7 +27,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -160,7 +160,7 @@ test("disable and language reload keep settings; uninstall purges them", async (
       const sandbox = {
         disposed: false,
         start: async () => {
-          const api = input.context.api;
+          const api = input.context;
           api.values.define({ id: "counter", initial: 0 });
           api.settings.registerSetting({
             key: "flag",
@@ -170,7 +170,7 @@ test("disable and language reload keep settings; uninstall purges them", async (
             control: "toggle",
             default: false,
           });
-          api.values.byId.set(settingKey, true);
+          api.values.getHandle(settingKey).set(true);
         },
         dispose: () => {
           sandbox.disposed = true;
@@ -332,7 +332,7 @@ test("a category registration can be disposed and registered again", async () =>
       const sandbox = {
         registration: null,
         start: async () => {
-          sandbox.registration = input.context.api.shortcuts.registerCategory({
+          sandbox.registration = input.context.shortcuts.registerCategory({
             id: "probe",
             title: "Probe",
             order: 900,

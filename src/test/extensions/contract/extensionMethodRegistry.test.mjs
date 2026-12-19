@@ -25,8 +25,7 @@ const FACADE_HANDLES = [
   "transaction",
   "selection",
   "document",
-  "recipe",
-  "library",
+  "project",
   "playback",
   "toolbar",
   "sidebar",
@@ -96,32 +95,25 @@ test("read methods never claim to write host state", () => {
 test("the completeness check accepts a facade built from the registry", () => {
   const facade = facadeFrom(EXTENSION_METHODS);
   assert.doesNotThrow(() => assertRegistryComplete(facade));
-  assert.equal(lookupMethod("chart", "readAll")?.capability, "chart.read");
-  assert.equal(lookupMethod("chart", "lines")?.capability, "chart.read");
+  assert.equal(lookupMethod("chart", "read")?.capability, "chart.read");
   assert.equal(lookupMethod("chart", "lineGroups")?.capability, "chart.read");
+  assert.equal(lookupMethod("beats", "addFraction")?.capability, "chart.read");
+  assert.equal(lookupMethod("schema", "get")?.capability, "chart.read");
+  assert.equal(lookupMethod("chart", "metadata")?.capability, "chart.read");
+  assert.equal(lookupMethod("chart", "lines")?.capability, "chart.read");
   assert.equal(lookupMethod("chart", "notes")?.capability, "chart.read");
   assert.equal(lookupMethod("chart", "events")?.capability, "chart.read");
-  assert.equal(lookupMethod("chart", "beats.addFraction")?.capability, "chart.read");
-  assert.equal(lookupMethod("recipe", "plan")?.capability, "chart.write");
-  assert.deepEqual(lookupMethod("recipe", "plan")?.requiredCapabilities, [
-    "chart.read",
-    "selection.read",
-    "chart.write",
-  ]);
-  assert.equal(lookupMethod("recipe", "previewFrame")?.capability, "preview.read");
-  assert.deepEqual(lookupMethod("recipe", "previewFrame")?.requiredCapabilities, [
-    "chart.read",
-    "preview.read",
-  ]);
-  assert.equal(lookupMethod("library", "current.createRevision")?.capability, "library.write");
+  assert.equal(lookupMethod("project", "document")?.capability, "project.read");
   assert.equal(lookupMethod("", "ui.notice")?.capability, "ui.notice");
 });
 
 test("host-only operations stay out of the package registry", () => {
   const removed = [
     ["chart", "snapshot"],
-    ["chart", "metadata"],
     ["playback", "replay"],
+    ["playback", "stop"],
+    ["playback", "seek"],
+    ["playback", "seekBeat"],
     ["playback", "inspect"],
     ["playback", "renderAt"],
     ["playback", "textures"],
@@ -134,9 +126,6 @@ test("host-only operations stay out of the package registry", () => {
     ["toolbar", "available"],
     ["toolbar", "bindings"],
     ["toolbar", "shortcutText"],
-    ["values", "getHandle"],
-    ["values", "byId.subscribeAll"],
-    ["values", "byId.snapshot"],
     ["diagnostics", "trace.enabled"],
     ["diagnostics", "trace.setEnabled"],
     ["diagnostics", "trace.clear"],
@@ -144,7 +133,6 @@ test("host-only operations stay out of the package registry", () => {
     ["preview", "frame"],
     ["preview", "frameData"],
     ["preview", "frameForChart"],
-    ["layout", "availability"],
     ["layout", "anchors"],
     ["help", "openChangelog"],
     ["help", "openGuide"],
@@ -174,12 +162,12 @@ test("the completeness check rejects an unregistered facade method", () => {
 
 test("the completeness check rejects an unregistered nested method", () => {
   const facade = facadeFrom(EXTENSION_METHODS);
-  facade.values.byId.unregisteredByIdMethod = () => {};
+  facade.theme.layout.unregisteredLayoutMethod = () => {};
   assert.throws(
     () => assertRegistryComplete(facade),
     (error) => {
       assert.equal(error.code, "methodNotRegistered");
-      assert.equal(error.path, "values.byId.unregisteredByIdMethod");
+      assert.equal(error.path, "theme.layout.unregisteredLayoutMethod");
       return true;
     },
   );
@@ -204,7 +192,7 @@ test("the capability vocabulary stays under the charter cap and excludes univers
 });
 
 test("the capability catalog covers all names and consent excludes host.patch", () => {
-  assert.equal(EXTENSION_CAPABILITIES.length, 38);
+  assert.equal(EXTENSION_CAPABILITIES.length, 36);
   assert.equal(CAPABILITY_CATALOG.length, EXTENSION_CAPABILITIES.length);
   assert.deepEqual(
     CAPABILITY_CATALOG.map((row) => row.capability),
@@ -242,7 +230,7 @@ test("the capability catalog covers all names and consent excludes host.patch", 
 
   const grantable = EXTENSION_CAPABILITIES.filter((capability) => capability !== "host.patch");
   assert.equal(CAPABILITY_CONSENT_ROWS.length, grantable.length);
-  assert.equal(CAPABILITY_CONSENT_ROWS.length, 37);
+  assert.equal(CAPABILITY_CONSENT_ROWS.length, 35);
   assert.deepEqual(
     CAPABILITY_CONSENT_ROWS.map((row) => row.capability),
     grantable,

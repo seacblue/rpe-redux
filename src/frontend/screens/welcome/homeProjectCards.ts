@@ -1,7 +1,7 @@
 /**
- * Snapshot and adapter for the home screen's library cards.
+ * Snapshot and adapter for the home screen's project cards.
  *
- * The SQLite library is the only source of charts; this adapter resolves cover
+ * The SQLite project is the only source of charts; this adapter resolves cover
  * and audio URLs and forwards the card actions to their owning controller. The
  * load phase travels with the list so the surface can draw a skeleton on the
  * first read and keep stale cards visible when a refresh fails.
@@ -11,19 +11,19 @@ import type { ResourcePhase } from "../../../core/io/resourceState.ts";
 import {
   projectAssetUrl,
   serverOrigin,
-  type LibraryProjectSummary,
-} from "../../../core/global/library/client.ts";
-import type { LibrarySort } from "./librarySort.ts";
+  type DocumentSummary,
+} from "../../../core/global/documentStore/client.ts";
+import type { ProjectSort } from "./projectSort.ts";
 
 /** A confirmed delete that failed, tagged so the surface can reselect its chart. */
-export interface HomeLibraryRemoveFailure {
+export interface HomeProjectRemoveFailure {
   readonly projectId: string;
   /** Monotonic id; a repeated failure for the same chart must still reach the UI. */
   readonly nonce: number;
 }
 
-/** A library project with its media resolved for the card grid. */
-export interface HomeLibraryProject extends LibraryProjectSummary {
+/** A project project with its media resolved for the card grid. */
+export interface HomeDocumentRecord extends DocumentSummary {
   /** Server URL for the project's stored cover, when it has one. */
   coverUrl?: string;
   /** Server URL for the generated low-resolution welcome-page cover. */
@@ -33,7 +33,7 @@ export interface HomeLibraryProject extends LibraryProjectSummary {
 }
 
 /** Load state shown beside the cards. */
-export interface HomeLibraryStatus {
+export interface HomeProjectStatus {
   readonly phase: ResourcePhase;
   readonly error: string;
   /** The cards predate the last failed refresh and remain usable. */
@@ -41,20 +41,20 @@ export interface HomeLibraryStatus {
 }
 
 /** Published home cards plus the actions each card invokes. */
-export interface HomeProjectCardsSnapshot extends HomeLibraryStatus {
-  libraryProjects: HomeLibraryProject[];
+export interface HomeProjectCardsSnapshot extends HomeProjectStatus {
+  projectDocuments: HomeDocumentRecord[];
   /** Project whose open request is currently loading. */
   openingProjectId: string | null;
   /** Project whose delete has been confirmed and is still in flight. */
   removingProjectId: string | null;
   /** The last failed delete; cleared when the next delete starts. */
-  removeFailure: HomeLibraryRemoveFailure | null;
+  removeFailure: HomeProjectRemoveFailure | null;
   onOpenProject(id: string): void;
   onExportProject(id: string): void;
-  onRenameProject(project: LibraryProjectSummary): void;
-  onEditGroup(project: LibraryProjectSummary, groups: readonly string[]): void;
-  onDelete(project: LibraryProjectSummary): void;
-  onSort(sort: LibrarySort): void;
+  onRenameProject(project: DocumentSummary): void;
+  onEditGroup(project: DocumentSummary, groups: readonly string[]): void;
+  onDelete(project: DocumentSummary): void;
+  onSort(sort: ProjectSort): void;
   onRetry(): void;
 }
 
@@ -62,18 +62,18 @@ export interface HomeProjectCardsSnapshot extends HomeLibraryStatus {
 export interface HomeProjectCardsActions {
   onOpenProject(id: string): void;
   onExportProject(id: string): void;
-  onRenameProject(project: LibraryProjectSummary): void;
-  onEditGroup(project: LibraryProjectSummary, groups: readonly string[]): void;
-  onDelete(project: LibraryProjectSummary): void;
-  onSort(sort: LibrarySort): void;
+  onRenameProject(project: DocumentSummary): void;
+  onEditGroup(project: DocumentSummary, groups: readonly string[]): void;
+  onDelete(project: DocumentSummary): void;
+  onSort(sort: ProjectSort): void;
   onRetry(): void;
 }
 
 /** List and load state handed from the controller to the adapter. */
-export interface HomeProjectCardsUpdate extends HomeLibraryStatus {
-  readonly projects: readonly LibraryProjectSummary[];
+export interface HomeProjectCardsUpdate extends HomeProjectStatus {
+  readonly projects: readonly DocumentSummary[];
   readonly removingProjectId?: string | null;
-  readonly removeFailure?: HomeLibraryRemoveFailure | null;
+  readonly removeFailure?: HomeProjectRemoveFailure | null;
 }
 
 const cards = createValue<HomeProjectCardsSnapshot | null>({ initial: null });
@@ -83,11 +83,11 @@ export const setHomeProjectCardsSnapshot = cards.set;
 
 /** Publishes the sidecar's project list in its requested sort order. */
 export class HomeProjectCardsAdapter {
-  private projects: LibraryProjectSummary[] = [];
+  private projects: DocumentSummary[] = [];
   private removingProjectId: string | null = null;
   private openingProjectId: string | null = null;
-  private removeFailure: HomeLibraryRemoveFailure | null = null;
-  private status: HomeLibraryStatus = Object.freeze({
+  private removeFailure: HomeProjectRemoveFailure | null = null;
+  private status: HomeProjectStatus = Object.freeze({
     phase: "loading",
     error: "",
     stale: false,
@@ -102,7 +102,7 @@ export class HomeProjectCardsAdapter {
   }
 
   /** Replace the published project list and its load state. */
-  updateProjects(update: HomeProjectCardsUpdate | readonly LibraryProjectSummary[]): void {
+  updateProjects(update: HomeProjectCardsUpdate | readonly DocumentSummary[]): void {
     if (this.disposed) {
       return;
     }
@@ -155,7 +155,7 @@ export class HomeProjectCardsAdapter {
       return;
     }
     const origin = serverOrigin();
-    const libraryProjects = this.projects.map((project): HomeLibraryProject => {
+    const projectDocuments = this.projects.map((project): HomeDocumentRecord => {
       const coverUrl = project.background
         ? projectAssetUrl(origin, project.id, project.background)
         : "";
@@ -172,7 +172,7 @@ export class HomeProjectCardsAdapter {
     });
     setHomeProjectCardsSnapshot({
       ...this.status,
-      libraryProjects,
+      projectDocuments,
       removingProjectId: this.removingProjectId,
       openingProjectId: this.openingProjectId,
       removeFailure: this.removeFailure,

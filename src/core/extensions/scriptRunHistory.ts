@@ -5,6 +5,7 @@
  * section. The records intentionally keep ids and values only; labels belong
  * to the current extension catalog and must not make old runs language-bound.
  */
+import { ApiProtocolError } from "../contracts/result.ts";
 import { defineValue } from "../state/values.ts";
 import { PREFERENCE_SECTIONS } from "../state/preferences.ts";
 
@@ -49,7 +50,7 @@ const history = defineValue<string>({
   persist: PREFERENCE_SECTIONS.settings,
   validate(value) {
     if (typeof value !== "string" || !Array.isArray(JSON.parse(value))) {
-      throw new Error("Script run history must be a JSON array");
+      throw new ApiProtocolError("invalid_request", "Script run history must be a JSON array");
     }
   },
 });

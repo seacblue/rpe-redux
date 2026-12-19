@@ -26,7 +26,6 @@ import {
 import { CONTROL_TRACKS, type ControlTrackField } from "./chartTracks.ts";
 import { NOTE_ABOVE } from "./noteDirection.ts";
 import { projectNoiseLinesForExport } from "./noise/noiseLine.ts";
-import { prepareChartForPersistence, type PersistenceWarning } from "./persistence.ts";
 
 /** Range for the 16-digit numeric package ids native RPE uses. */
 const PACKAGE_ID_MODULUS = 10_000_000_000_000_000n;
@@ -365,15 +364,14 @@ function projectChartForExportCore(chart: Chart, chartName = ""): Chart {
   return fileChart;
 }
 
-/** Project a chart and preserve warnings from Extension-owned output rules. */
+/** Project a chart into the native export shape without Extension-owned output rules. */
 export function projectChartForExportWithWarnings(
   chart: Chart,
   chartName = "",
-): { readonly chart: Chart; readonly warnings: readonly PersistenceWarning[] } {
-  const prepared = prepareChartForPersistence(chart, "export");
+): { readonly chart: Chart; readonly warnings: readonly { code: string; message: string }[] } {
   return {
-    chart: projectChartForExportCore(prepared.chart, chartName),
-    warnings: prepared.warnings,
+    chart: projectChartForExportCore(chart, chartName),
+    warnings: [],
   };
 }
 

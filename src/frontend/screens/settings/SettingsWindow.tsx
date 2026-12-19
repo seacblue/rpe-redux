@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The settings dialog.
  *
  * Category pages are one continuous scroll rather than swapped panels: the

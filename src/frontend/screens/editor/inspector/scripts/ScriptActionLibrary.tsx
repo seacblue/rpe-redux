@@ -3,8 +3,8 @@
  * filtering and optional branch/body insertion-target selection.
  */
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
-import { SCRIPT_NODE_REGISTRY } from "../../../../../core/extensions/scriptNodeRegistry.ts";
-import type { ExtensionScriptStep } from "../../../../../core/extensions/steps.ts";
+import { SCRIPT_NODE_REGISTRY } from "../../../../../core/scripts/scriptNodeRegistry.ts";
+import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";

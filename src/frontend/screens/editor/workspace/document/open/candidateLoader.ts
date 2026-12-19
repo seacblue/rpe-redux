@@ -32,7 +32,7 @@ import { HitSounds } from "../../../../../../core/media/hitsounds.ts";
 import { ProjectImages } from "../../../../../../core/media/images.ts";
 import type { EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import type { ChartRevisionSeed } from "../../../../../../core/global/chart/chartRevisionSeed.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { t } from "../../../../../../i18n/index.ts";
 
 const YIELD_INTERVAL = 512;
@@ -106,7 +106,7 @@ export interface CandidateLoaderDependencies {
     document?: ChartDocument,
     revisionSeed?: ChartRevisionSeed,
   ) => void;
-  setLibraryProject: (project: LibraryProjectRef | null) => void;
+  setDocumentRecord: (project: DocumentRef | null) => void;
   currentChart: () => Chart;
   currentAssets: () => AssetMap;
   currentChartName: () => string;
@@ -218,7 +218,7 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
           chartDocument,
           revisionSeed,
         );
-        deps.setLibraryProject(candidate.project ?? null);
+        deps.setDocumentRecord(candidate.project ?? null);
         installed = true;
         // Audio and the browser digest pool do not depend on materialized
         // lines, so both run beside the line parse. By the time the content
@@ -288,7 +288,7 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
         chartDocumentForSession,
         revisionSeed,
       );
-      deps.setLibraryProject(candidate.project ?? null);
+      deps.setDocumentRecord(candidate.project ?? null);
       // Start the track only after the old audio owner was released; the
       // decode then overlaps textures, scene preparation, and the first frame.
       audioPromise = loadAudio(chart, nextAssets, candidate.name);

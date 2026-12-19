@@ -96,7 +96,7 @@ test("editor.context returns the current selection and playback state read-only"
   }
 });
 
-test("chart.read exposes beat, line, and note filters plus the timing collection", async () => {
+test("chart.read exposes complete filtered collections plus timing", async () => {
   const chart = createChart();
   const line = chart.judgeLineList[0];
   line.notes.push(createNote(1, 1, 0), createNote(1, 4, 100), createNote(2, 8, -100));
@@ -107,21 +107,21 @@ test("chart.read exposes beat, line, and note filters plus the timing collection
       params: { collection: "notes", fromBeat: [2, 0, 1], toBeat: [5, 0, 1] },
     });
     assert.equal(beatSlice.ok, true);
-    assert.equal(beatSlice.value.items.length, 1);
-    assert.equal(beatSlice.value.items[0].note.startTime[0], 4);
+    assert.equal(beatSlice.value.length, 1);
+    assert.equal(beatSlice.value[0].note.startTime[0], 4);
 
     const lineSlice = await adapter.handle({
       method: "chart.read",
       params: { collection: "notes", lineIndex: 0, noteType: 2 },
     });
     assert.equal(lineSlice.ok, true);
-    assert.equal(lineSlice.value.items.length, 1);
-    assert.equal(lineSlice.value.items[0].note.type, 2);
+    assert.equal(lineSlice.value.length, 1);
+    assert.equal(lineSlice.value[0].note.type, 2);
 
     const timing = await adapter.handle({ method: "chart.read", params: { collection: "timing" } });
     assert.equal(timing.ok, true);
-    assert.equal(timing.value.items.length, 1);
-    assert.equal(timing.value.items[0].bpm, 120);
+    assert.equal(timing.value.length, 1);
+    assert.equal(timing.value[0].bpm, 120);
   } finally {
     // The adapter has no listeners to remove.
   }
@@ -133,11 +133,11 @@ test("chart.summary exposes line summaries without cloning notes", async () => {
   const adapter = makeAdapter(chart);
   const result = await adapter.handle({ method: "chart.summary" });
   assert.equal(result.ok, true);
-  assert.equal(result.value.lineSummaries.length, 1);
-  assert.equal(result.value.lineSummaries[0].noteCount, 2);
-  assert.ok(result.value.lineSummaries[0].startBeat <= 1);
-  assert.ok(result.value.lineSummaries[0].endBeat >= 4);
-  assert.equal(result.value.lineSummaries[0].id, chart.judgeLineList[0].id);
+  assert.equal(result.value.lines.length, 1);
+  assert.equal(result.value.lines[0].noteCount, 2);
+  assert.ok(result.value.lines[0].startBeat <= 1);
+  assert.ok(result.value.lines[0].endBeat >= 4);
+  assert.equal(result.value.lines[0].id, chart.judgeLineList[0].id);
   assert.equal(result.value.metadata.name, chart.META.name);
   assert.equal(typeof result.value.range.startBeat, "number");
   assert.equal(result.value.revisions.chartFingerprint, "fixture-fp");
@@ -155,11 +155,11 @@ test("filtered reads sort by beat, filter multiple lines, and accept seconds", a
 
   const filtered = await adapter.handle({
     method: "chart.read",
-    params: { collection: "notes", fromBeat: [0, 0, 1], toBeat: [5, 0, 1], limit: 10 },
+    params: { collection: "notes", fromBeat: [0, 0, 1], toBeat: [5, 0, 1] },
   });
   assert.equal(filtered.ok, true);
   assert.deepEqual(
-    filtered.value.items.map((item) => item.note.startTime[0]),
+    filtered.value.map((item) => item.note.startTime[0]),
     [0, 1, 2, 4],
   );
 
@@ -175,7 +175,7 @@ test("filtered reads sort by beat, filter multiple lines, and accept seconds", a
   });
   assert.equal(multiLine.ok, true);
   assert.deepEqual(
-    multiLine.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
+    multiLine.value.map((item) => [item.lineIndex, item.note.startTime[0]]),
     [
       [0, 0],
       [1, 1],
@@ -195,18 +195,18 @@ test("filtered reads sort by beat, filter multiple lines, and accept seconds", a
   });
   assert.equal(multiIndex.ok, true);
   assert.deepEqual(
-    multiIndex.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
-    multiLine.value.items.map((item) => [item.lineIndex, item.note.startTime[0]]),
+    multiIndex.value.map((item) => [item.lineIndex, item.note.startTime[0]]),
+    multiLine.value.map((item) => [item.lineIndex, item.note.startTime[0]]),
   );
 
   // At 120 BPM, 0.5..1.5 seconds maps to beats 1..3: only beats 1 and 2 match.
   const seconds = await adapter.handle({
     method: "chart.read",
-    params: { collection: "notes", fromSeconds: 0.5, toSeconds: 1.5, limit: 10 },
+    params: { collection: "notes", fromSeconds: 0.5, toSeconds: 1.5 },
   });
   assert.equal(seconds.ok, true);
   assert.deepEqual(
-    seconds.value.items.map((item) => item.note.startTime[0]),
+    seconds.value.map((item) => item.note.startTime[0]),
     [1, 2],
   );
 });
