@@ -28,6 +28,7 @@ import type { TimelineSelectionReceiver } from "../drawing/timelineReceiver.ts";
 import { noteOverlapRotation } from "../notes/noteRotation.ts";
 import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 import { clearEventSelectionAnchor } from "../../../../../../core/edit/selection/eventSelectionAnchor.ts";
+import { isShiftLeftPointer } from "./selectionGestureCompletion.ts";
 
 /** Returns whether the requested timeline area still contains a selection. */
 function hasAreaSelection(
@@ -292,6 +293,9 @@ export function eventSelectionGeometry(
 export function updateRectangle(this: TimelineSelectionReceiver, event: PointerEvent): void {
   const selection = this.rectangleSelection();
   if (!selection) {
+    return;
+  }
+  if (selection.drag.awaitingEndpoint) {
     return;
   }
   if (selection.drag.pointerId !== undefined && selection.drag.pointerId !== event.pointerId) {
@@ -561,6 +565,9 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
     ) {
       return false;
     }
+    if (event.type === "pointerdown" && !isShiftLeftPointer(event)) {
+      return false;
+    }
     this.updateSweep(event);
     const moved = timelineSweepMoved(sweep.drag.start, sweep.drag.current);
     if (!moved && event.type === "pointerup" && !sweep.drag.remove) {
@@ -591,14 +598,16 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
   ) {
     return false;
   }
-  // A Shift/Ctrl press that has not moved is the first corner of a two-click
-  // marquee. Keep it alive across pointerup; the next press is the end point.
-  const moved =
-    Math.hypot(
-      selection.drag.current.x - selection.drag.start.x,
-      selection.drag.current.y - selection.drag.start.y,
-    ) > 3;
-  if (event.type === "pointerup" && selection.drag.append && !moved) {
+  if (event.type === "pointerdown" && !isShiftLeftPointer(event)) {
+    return false;
+  }
+  if (selection.drag.awaitingEndpoint) {
+    selection.drag.awaitingEndpoint = false;
+  }
+  if (event.type === "pointerup") {
+    // A marquee is a two-Shift-click gesture: releasing the first press only
+    // freezes its current corner. The next Shift+left pointerdown commits it.
+    selection.drag.awaitingEndpoint = true;
     return false;
   }
   refreshRectangleSelection.call(this);

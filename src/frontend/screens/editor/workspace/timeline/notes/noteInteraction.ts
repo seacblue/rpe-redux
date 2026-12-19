@@ -50,6 +50,7 @@ import { lockSweepArea, timelineSweepMode } from "../selection/sweepSelection.ts
 import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 import { SELECTION_SHORTCUT_IDS } from "../../../../../../core/edit/selection/control.ts";
 import { matchesSelectionShortcut } from "../selection/selectionShortcuts.ts";
+import { isShiftLeftPointer } from "../selection/selectionGestureCompletion.ts";
 import {
   captureNoteDragGeometry,
   noteDragPoint,
@@ -247,7 +248,16 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
   }
   event.preventDefault?.();
   this.setPreviewChart(null);
+  if (
+    (this.gestures.drag?.kind === "rectangle" || this.gestures.drag?.kind === "sweep") &&
+    !isShiftLeftPointer(event)
+  ) {
+    return;
+  }
   if (this.finishRectangle(event)) {
+    return;
+  }
+  if (this.gestures.drag?.kind === "rectangle" || this.gestures.drag?.kind === "sweep") {
     return;
   }
   if (document.activeElement !== this.notesCanvas) {

@@ -38,6 +38,7 @@ import {
 import { lockSweepArea, timelineSweepMode } from "../selection/sweepSelection.ts";
 import { SELECTION_SHORTCUT_IDS } from "../../../../../../core/edit/selection/control.ts";
 import { matchesSelectionShortcut } from "../selection/selectionShortcuts.ts";
+import { isShiftLeftPointer } from "../selection/selectionGestureCompletion.ts";
 import {
   clearEventSelectionAnchor,
   reconcileEventSelectionAnchor,
@@ -295,7 +296,17 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     event.preventDefault?.();
+    if (
+      this.drag &&
+      (this.drag.kind === "rectangle" || this.drag.kind === "sweep") &&
+      !isShiftLeftPointer(event)
+    ) {
+      return;
+    }
     if (this.timeline.finishRectangle(event)) {
+      return;
+    }
+    if (this.drag?.kind === "rectangle" || this.drag?.kind === "sweep") {
       return;
     }
     const session = this.timeline.getSession();
