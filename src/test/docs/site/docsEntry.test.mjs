@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_SERVER_ORIGIN } from "../../../core/global/documentStore/client.ts";
+import { getRuntimePorts, setRuntimePorts } from "../../../core/platform/runtimePorts.ts";
 import {
   docsSiteUrl,
   isAllowedDocsUrl,
@@ -11,6 +12,24 @@ import {
 
 test("the docs URL is the default service origin plus /docs/", () => {
   assert.equal(docsSiteUrl(), `${DEFAULT_SERVER_ORIGIN}/docs/`);
+});
+
+test("the docs URL follows the active backend port", () => {
+  const previousTauri = globalThis.__TAURI_INTERNALS__;
+  const previousPorts = getRuntimePorts();
+  globalThis.__TAURI_INTERNALS__ = {};
+  setRuntimePorts({ ...previousPorts, backendPort: 43028 });
+  try {
+    assert.equal(docsSiteUrl(), "http://127.0.0.1:43028/docs/");
+    assert.equal(isAllowedDocsUrl("http://127.0.0.1:43028/docs/"), true);
+  } finally {
+    setRuntimePorts(previousPorts);
+    if (previousTauri === undefined) {
+      delete globalThis.__TAURI_INTERNALS__;
+    } else {
+      globalThis.__TAURI_INTERNALS__ = previousTauri;
+    }
+  }
 });
 
 test("loopback docs URLs on the service port are accepted", () => {

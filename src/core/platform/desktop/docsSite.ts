@@ -7,15 +7,15 @@
  * URL to the Tauri opener; it never reuses or relaxes `openExternalUrl`.
  */
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { DEFAULT_SERVER_ORIGIN } from "../../global/documentStore/client.ts";
+import { DEFAULT_SERVER_ORIGIN, serverOrigin } from "../../global/documentStore/client.ts";
 import { isDesktop } from "../environment.ts";
 import { errorMessage } from "../../utils/errors.ts";
 
 /** Path prefix the local service reserves for the documentation site. */
 const DOCS_PATH = "/docs";
 
-/** Parsed default origin whose port the docs URL must match. */
-const SERVER_ORIGIN = new URL(DEFAULT_SERVER_ORIGIN);
+/** Parsed fallback origin used when no HTTP service origin is available. */
+const DEFAULT_DOCS_ORIGIN = new URL(DEFAULT_SERVER_ORIGIN);
 
 /** Opens one already-validated URL in the host browser. */
 export type DocsOpener = (url: string) => Promise<void>;
@@ -37,25 +37,39 @@ export function setDocsOpenerForTests(opener: DocsOpener | null): void {
   docsOpener = opener ?? pluginOpener;
 }
 
-/** The local documentation URL derived from the service's default origin. */
+/** Resolve the active loopback service origin that hosts the documentation. */
+function docsServiceOrigin(): URL {
+  try {
+    const parsed = new URL(serverOrigin());
+    if (parsed.protocol === "http:" && parsed.hostname === "127.0.0.1") {
+      return new URL(parsed.origin);
+    }
+  } catch {
+    // The browser-only documentStore has no HTTP service origin.
+  }
+  return DEFAULT_DOCS_ORIGIN;
+}
+
+/** The local documentation URL derived from the active service origin. */
 export function docsSiteUrl(): string {
-  return `${DEFAULT_SERVER_ORIGIN}${DOCS_PATH}/`;
+  return `${docsServiceOrigin().origin}${DOCS_PATH}/`;
 }
 
 /**
  * Whether `value` is exactly the loopback docs origin under the `/docs` prefix.
  *
- * Accepts only HTTP on `127.0.0.1`, the configured service port, and a pathname
- * of `/docs` or below. Credentials, other hosts (`localhost` included), other
+ * Accepts only HTTP on `127.0.0.1`, the active service port, and a pathname of
+ * `/docs` or below. Credentials, other hosts (`localhost` included), other
  * ports, and non-document paths are rejected.
  */
 export function isAllowedDocsUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
+    const serviceOrigin = docsServiceOrigin();
     return (
       parsed.protocol === "http:" &&
       parsed.hostname === "127.0.0.1" &&
-      parsed.port === SERVER_ORIGIN.port &&
+      parsed.port === serviceOrigin.port &&
       parsed.username === "" &&
       parsed.password === "" &&
       (parsed.pathname === DOCS_PATH || parsed.pathname.startsWith(`${DOCS_PATH}/`))

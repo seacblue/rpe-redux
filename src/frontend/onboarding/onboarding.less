@@ -1,75 +1,42 @@
-/* First-run walkthrough: the entry choice cards and the anchored coach card.
+/* First-run preferences and the anchored coach card.
    The dimmed layer lets the highlighted control keep receiving pointer input. */
 
-.redux-onboarding-choice-dialog {
-  width: min(720px, calc(100vw - var(--space-7)));
+.redux-onboarding-preference-dialog {
+  width: min(760px, calc(100vw - var(--space-7)));
 }
 
-.redux-onboarding-choices {
+.redux-onboarding-preferences {
   display: grid;
-  gap: var(--space-2);
-}
-
-.redux-onboarding-choice {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: start;
   gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-3);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  color: var(--foreground);
-  background: var(--surface-raised);
-  text-align: left;
-  cursor: var(--app-cursor-pointer);
-  transition:
-    border-color var(--design-dur-tint) ease,
-    background-color var(--design-dur-tint) ease;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--edge-divider);
 }
 
-.redux-onboarding-choice:hover,
-.redux-onboarding-choice:focus-visible {
-  border-color: var(--accent);
-  background: var(--surface-hover);
-}
-
-.redux-onboarding-choice:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.redux-onboarding-choice-icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--edge-divider));
-  border-radius: var(--radius-control);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.redux-onboarding-choice-copy {
+.redux-onboarding-preferences-heading {
   display: grid;
   gap: var(--space-1);
-  min-width: 0;
 }
 
-.redux-onboarding-choice-copy strong {
-  font-size: var(--type-body);
-  font-weight: 600;
+.redux-onboarding-preferences-heading h2 {
+  margin: 0;
+  font-size: var(--type-title);
+  line-height: 1.2;
 }
 
-.redux-onboarding-choice-copy span,
-.redux-onboarding-choice-note {
+.redux-onboarding-preferences-heading p {
+  margin: 0;
   color: var(--foreground-muted);
   line-height: var(--line-body);
 }
 
-.redux-onboarding-choice-note {
-  margin: var(--space-3) 0 0;
-  font-size: var(--type-caption);
+.redux-onboarding-preference-sliders {
+  display: grid;
+  gap: 0;
+}
+
+.redux-onboarding-preference-ratio {
+  padding: 0;
+  border: 0;
 }
 
 .redux-onboarding-layer {
