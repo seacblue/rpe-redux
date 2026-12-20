@@ -79,9 +79,16 @@ test("the official built-in package validates after the package cleanup", () => 
   const i18n = JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8"));
   const materialized = materializeManifest(manifest, i18n);
   assert.equal(validateManifest(materialized, 1), null, id);
+  assert.equal(validateDataOnlyManifest(materialized)?.code, "dataOnlyCapabilities");
   // The built-in catalogue ships declarative scripts, so it needs no entry module.
   assert.equal(materialized.entry, undefined);
   assert.equal(hasDeclarativeScripts(materialized), true);
+  assert.ok(materialized.capabilities.includes("ui.notice"));
+  assert.equal(
+    materialized.scripts.every((script) => script.steps.at(-1)?.op === "notice"),
+    true,
+    "official built-in scripts must own their completion notice",
+  );
 });
 
 /** Build a minimal manifest the script registry and script context accept. */
@@ -206,6 +213,56 @@ test("aborting a package mid-run cancels without reporting a timeout", async () 
     assert.match(result.reason, /cancelled/);
     assert.doesNotMatch(result.reason, /scriptTimeout/);
     assert.equal(failures.length, 0, "cancellation must not consume the failure budget");
+  } finally {
+    dispose();
+    disconnect();
+  }
+});
+
+test("concurrent declarative runs are serialized instead of rejecting a stale plan", async () => {
+  const disconnect = bindEditor();
+  const owner = uniqueOwner("concurrent");
+  const controller = new AbortController();
+  const completions = [];
+  const dispose = scriptRegistry.register(
+    owner,
+    {
+      ...manifestFor(owner),
+      capabilities: ["scripts", "chart.read", "chart.write"],
+    },
+    {
+      id: "write-bpm",
+      label: "Write BPM",
+      steps: Array.from({ length: 200 }, (_, index) => ({
+        op: "setBpm",
+        action: "add",
+        startTime: [index + 1, 0, 1],
+        bpm: 120 + (index % 10),
+      })),
+    },
+    controller.signal,
+    undefined,
+    () => redux,
+  );
+  try {
+    const results = await Promise.all([
+      scriptRegistry.run(`${owner}:write-bpm`, undefined, {
+        onComplete: (summary) => completions.push(summary),
+      }),
+      scriptRegistry.run(`${owner}:write-bpm`, undefined, {
+        onComplete: (summary) => completions.push(summary),
+      }),
+    ]);
+    assert.deepEqual(
+      results.map((result) => result.ok),
+      [true, true],
+      "back-to-back runs must both commit instead of exposing a stale-plan race",
+    );
+    assert.equal(
+      completions.length,
+      2,
+      "each successful run must still publish completion feedback",
+    );
   } finally {
     dispose();
     disconnect();

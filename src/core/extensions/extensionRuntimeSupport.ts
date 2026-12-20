@@ -1111,10 +1111,15 @@ export function isDataOnlyManifest(manifest: TrustedExtensionManifest): boolean 
  * Validate a data-only package.
  *
  * Recipes need unique local ids and at least one step, and the package may not
- * declare UI, panel, or sidebar capabilities. Shortcut metadata is still
- * host-owned and may be declared when the package grants `shortcuts`.
+ * declare UI, panel, or sidebar capabilities. The host may explicitly allow
+ * the safe `ui.notice` capability for a verified built-in package. Shortcut
+ * metadata is still host-owned and may be declared when the package grants
+ * `shortcuts`.
  */
-export function validateDataOnlyManifest(manifest: TrustedExtensionManifest): {
+export function validateDataOnlyManifest(
+  manifest: TrustedExtensionManifest,
+  options: { readonly allowBuiltinNotice?: boolean } = {},
+): {
   reason: string;
   code: ExtensionOperationErrorCode;
   value?: string;
@@ -1147,9 +1152,12 @@ export function validateDataOnlyManifest(manifest: TrustedExtensionManifest): {
   const forbidden = capabilities.filter(
     (capability): capability is string =>
       typeof capability === "string" &&
-      DATA_ONLY_FORBIDDEN_CAPABILITIES.some(
-        (prefix) => capability === prefix || capability.startsWith(`${prefix}.`),
-      ),
+      DATA_ONLY_FORBIDDEN_CAPABILITIES.some((prefix) => {
+        if (options.allowBuiltinNotice && capability === "ui.notice") {
+          return false;
+        }
+        return capability === prefix || capability.startsWith(`${prefix}.`);
+      }),
   );
   if (forbidden.length > 0) {
     return {
