@@ -189,7 +189,8 @@
 // The compact inspector is a bounded side surface. Keep its frame visible
 // even when a chrome material removes the generic panel border.
 .redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
 }
 
 // A document task expands the inspector itself. The wrapper stays in its grid
@@ -228,7 +229,8 @@
   // The frame border keeps its compact width while the panel grows; the radius
   // and the page columns finish exactly on the compact rectangle when the
   // collapse lands, so no edge jumps on the last frame.
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
   border-radius: calc(var(--radius-panel) * (1 - var(--inspector-morph-shift)));
 }
 
@@ -238,17 +240,13 @@
 .workbench-inspector > .inspector[data-mode-surface="true"]::before {
   content: "";
   position: absolute;
-  top: calc(-1 * var(--cover-backdrop-workbench-top, 0px) - 10vh);
-  left: -10vw;
-  width: 120vw;
-  height: 120vh;
+  inset: 0;
   z-index: -1;
   background-image: var(--cover-backdrop-image, none);
   background-position: center;
   background-size: cover;
   filter: blur(var(--cover-backdrop-blur, 24px)) brightness(var(--cover-backdrop-brightness, 0.55));
-  transform: scale(1.03);
-  transform-origin: center;
+  clip-path: inset(0);
   pointer-events: none;
 }
 
@@ -267,7 +265,8 @@
 // width so the body box matches the compact panel at both ends of the morph.
 .redux-app-root .workbench-inspector > .inspector[data-mode-surface="true"] {
   background: var(--surface);
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
 }
 
 @media (prefers-reduced-motion: reduce) {

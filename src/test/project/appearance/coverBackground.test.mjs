@@ -5,9 +5,10 @@ import { COVER_BACKGROUND_KEYS } from "../../../core/settings/features/coverBack
 import "../../../core/settings/features/appearance.ts";
 import { settingsRegistry } from "../../../core/settings/settings.ts";
 import { editorCoverUrl, editorDocumentCoverUrl } from "../../../frontend/app/coverBackdropUrl.ts";
+import { brightenedBackdropEdgeColor } from "../../../frontend/app/coverBackdropContrast.ts";
 import { resourceReferences } from "../../../core/global/document/resources.ts";
 
-test("the editor cover URL prefers the documentStore project, then document assets", () => {
+test("the editor cover URL resolves project assets and document assets", () => {
   assert.equal(
     editorCoverUrl("http://127.0.0.1:47821", "project-a", "cover art.png"),
     "http://127.0.0.1:47821/api/projects/project-a/assets/cover%20art.png",
@@ -24,6 +25,31 @@ test("the editor cover URL prefers the documentStore project, then document asse
     editorCoverUrl("http://127.0.0.1:47821", "", "cover.png", assets, "chart.json"),
     "http://redux.localhost/doc/cover.png",
   );
+});
+
+test("the live chart cover wins over a stale saved project cover", () => {
+  const assets = new Map([
+    ["old-cover.png", new Uint8Array()],
+    ["new-cover.png", new Uint8Array()],
+  ]);
+  assets.uri = (name) => `http://redux.localhost/doc/${name}`;
+  assert.equal(
+    editorDocumentCoverUrl(
+      "http://127.0.0.1:47821",
+      "",
+      { META: { background: "new-cover.png" } },
+      assets,
+      "chart.json",
+      "old-cover.png",
+    ),
+    "http://redux.localhost/doc/new-cover.png",
+  );
+});
+
+test("backdrop edge selection brightens the sampled color without rotating its hue", () => {
+  const edge = brightenedBackdropEdgeColor(80, 120, 160);
+  assert.match(edge, /^hsl\(210 33% 64% \/ 0\.72\)$/u);
+  assert.doesNotMatch(edge, /rgb\(0 0 0|rgb\(255 255 255/u);
 });
 
 test("the editor cover URL resolves an inferred document image", () => {

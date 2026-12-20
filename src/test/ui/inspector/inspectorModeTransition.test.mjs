@@ -9,6 +9,7 @@ const inspectorSource = read("frontend/screens/editor/inspector/InspectorPanel.t
 const inspectorStyles = read("frontend/screens/editor/inspector/inspector.less");
 const pageStyles = read("frontend/chrome/inspectorPage/inspectorPage.less");
 const shellStyles = read("frontend/app/shell.less");
+const backdropStyles = read("frontend/app/coverBackdrop.less");
 const themeChromeStyles = read("frontend/app/themeChrome.less");
 const assetStyles = read("frontend/screens/global/sections/assets/assetLibrary.less");
 const lineStyles = read("frontend/screens/global/sections/lines/linePanel.less");
@@ -67,6 +68,22 @@ test("an expanded mode is the mounted page, not a second page copy", () => {
   // The one page is interactive for the whole motion.
   assert.doesNotMatch(inspectorSource, /inert=\{locked \|\| modeSurface/u);
   assert.match(inspectorSource, /inert=\{locked \|\| undefined\}/u);
+});
+
+test("editor backdrop chrome keeps only its owned seam", () => {
+  assert.match(shellStyles, /border: 0;\s*border-left: 1px solid var\(--edge-divider\);/u);
+  assert.match(
+    backdropStyles,
+    /\.redux-toolbar \{[\s\S]*?border-top: 1px solid var\(--cover-backdrop-edge, var\(--edge-divider\)\);[\s\S]*?border-bottom-color:/u,
+  );
+  assert.match(
+    backdropStyles,
+    /\.workbench-inspector\s*> \.inspector:not\(\.is-drawer\) \{[\s\S]*?border-left-color:/u,
+  );
+  assert.doesNotMatch(
+    backdropStyles,
+    /\.cover-backdrop-editor\)[\s\S]*?\.workbench-inspector\s*> \.inspector,[\s\S]*?border-color:/u,
+  );
 });
 
 test("two overlapping progress numbers drive the panel and the page geometry", () => {
@@ -232,6 +249,20 @@ test("theme material rules keep an expanded inspector opaque", () => {
     themeChromeStyles,
     /\.redux-app-root \.workbench-inspector > \.inspector\[data-mode-surface="true"\] \{[\s\S]*?background: var\(--surface\);/u,
   );
+});
+
+test("the expanded backdrop stays inside the Inspector frame", () => {
+  const backdropRule = shellStyles.match(
+    /\.workbench-inspector > \.inspector\[data-mode-surface="true"\]::before \{([\s\S]*?)\n\}/u,
+  );
+  assert.ok(backdropRule);
+  // The expanded frame is already the floating layer above the workspace. Its
+  // backdrop must be bounded by that frame; a viewport-sized pseudo-element
+  // leaks across the title bar, workspace, and rail when overflow is visible.
+  assert.match(backdropRule[1], /inset: 0;/u);
+  assert.match(backdropRule[1], /clip-path: inset\(0\);/u);
+  assert.doesNotMatch(backdropRule[1], /top:|left:|width: 120vw|height: 120vh/u);
+  assert.doesNotMatch(backdropRule[1], /transform: scale/u);
 });
 
 test("pages register a mode, not a studio component", () => {
