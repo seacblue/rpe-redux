@@ -457,10 +457,10 @@ test("multiple previews coexist and can be cancelled independently", () => {
   }
 });
 
-test("chart.range reports audioDuration when playback runtime is connected and null otherwise", () => {
+test("chart.range reports audioDuration when playback runtime is connected and null otherwise", async () => {
   const chart = buildFixtureChart();
   const api = createChartApi({ chart: () => chart });
-  assert.equal(api.range().audioDuration, null);
+  assert.equal((await api.range()).audioDuration, null);
 
   const disconnectPlayback = connectPlaybackApi({
     state: () => ({
@@ -488,14 +488,14 @@ test("chart.range reports audioDuration when playback runtime is connected and n
     },
   });
   try {
-    assert.equal(api.range().audioDuration, 123.45);
+    assert.equal((await api.range()).audioDuration, 123.45);
   } finally {
     disconnectPlayback();
   }
-  assert.equal(api.range().audioDuration, null);
+  assert.equal((await api.range()).audioDuration, null);
 });
 
-test("chart.read supports line, beat, noteType, eventType, and layer filters plus the line summary projection", () => {
+test("chart.read supports line, beat, noteType, eventType, and layer filters plus the line summary projection", async () => {
   const chart = buildFixtureChart();
   const api = createChartApi({ chart: () => chart });
 
@@ -505,28 +505,32 @@ test("chart.read supports line, beat, noteType, eventType, and layer filters plu
   const line1FlickId = chart.judgeLineList[1].notes[0].id;
   const layer1EventId = chart.judgeLineList[0].eventLayers[1].moveYEvents[0].id;
 
-  const line0Notes = api.read("notes", { lineId: line0Id });
+  const line0Notes = await api.read("notes", { lineId: line0Id });
   assert.equal(line0Notes.status, "ok");
   assert.deepEqual(
     line0Notes.items.map((item) => item.id),
     [line0TapId, line0HoldId],
   );
 
-  const holds = api.read("notes", { lineIndex: 0, noteType: 2 });
+  const holds = await api.read("notes", { lineIndex: 0, noteType: 2 });
   assert.equal(holds.status, "ok");
   assert.deepEqual(
     holds.items.map((item) => item.id),
     [line0HoldId],
   );
 
-  const beatSlice = api.read("notes", { fromBeat: [1, 1, 2], toBeat: [2, 1, 2] });
+  const beatSlice = await api.read("notes", { fromBeat: [1, 1, 2], toBeat: [2, 1, 2] });
   assert.equal(beatSlice.status, "ok");
   assert.deepEqual(
     beatSlice.items.map((item) => item.id),
     [line1FlickId],
   );
 
-  const layer1Events = api.read("events", { lineIndex: 0, layer: 1, eventType: "moveYEvents" });
+  const layer1Events = await api.read("events", {
+    lineIndex: 0,
+    layer: 1,
+    eventType: "moveYEvents",
+  });
   assert.equal(layer1Events.status, "ok");
   assert.deepEqual(
     layer1Events.items.map((item) => item.id),
@@ -534,11 +538,11 @@ test("chart.read supports line, beat, noteType, eventType, and layer filters plu
   );
 
   // Filtered paging preserves filter across cursors.
-  const page1 = api.read("notes", { lineIndex: 0, limit: 1 });
+  const page1 = await api.read("notes", { lineIndex: 0, limit: 1 });
   assert.equal(page1.status, "ok");
   assert.equal(page1.items.length, 1);
   assert.ok(page1.nextCursor);
-  const page2 = api.read("notes", { cursor: page1.nextCursor });
+  const page2 = await api.read("notes", { cursor: page1.nextCursor });
   assert.equal(page2.status, "ok");
   assert.deepEqual(
     page2.items.map((item) => item.id),
@@ -546,15 +550,15 @@ test("chart.read supports line, beat, noteType, eventType, and layer filters plu
   );
 
   // Invalid filters fail with invalid_request / invalid_filter.
-  const badLayer = api.read("notes", { layer: 4 });
+  const badLayer = await api.read("notes", { layer: 4 });
   assert.equal(badLayer.status, "invalid_request");
   assert.equal(badLayer.reason, "invalid_filter");
-  const badRange = api.read("notes", { fromBeat: [5, 0, 1], toBeat: [1, 0, 1] });
+  const badRange = await api.read("notes", { fromBeat: [5, 0, 1], toBeat: [1, 0, 1] });
   assert.equal(badRange.status, "invalid_request");
   assert.equal(badRange.reason, "invalid_filter");
 
   // lineSummaries returns lightweight per-line counts without deep cloning chart notes/events.
-  const summaries = api.lineSummaries();
+  const summaries = await api.lineSummaries();
   assert.equal(summaries.length, chart.judgeLineList.length);
   assert.equal(summaries[0].index, 0);
   assert.equal(summaries[0].name, "Lead");

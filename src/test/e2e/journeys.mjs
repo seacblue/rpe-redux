@@ -102,7 +102,7 @@ export async function openResourceChart(runner) {
       if (!result?.ok) throw new Error(JSON.stringify(result));
       return result.value;
     };
-    const meta = value(window.redux.chart.read("metadata"))[0] ?? {};
+    const meta = value(await window.redux.chart.read("metadata"))[0] ?? {};
     const panel = document.querySelector('#inspector [data-panel="metadata"]:not([hidden])');
     const shown = {};
     for (const key of ${expression(fields)}) {

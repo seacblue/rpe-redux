@@ -141,14 +141,16 @@ function chartIssueSummary(value: readonly { kind: string; severity: string }[])
 }
 
 /** Metadata and object counts for the open chart; the chart body stays out. */
-function chartSummary(): unknown {
+async function chartSummary(): Promise<unknown> {
   const documentState = getDocumentApi()?.state() ?? null;
-  const apiState = chart.state();
-  const metadata = chart.read("metadata");
-  const lines = chart.read("lines", { projection: "summary" });
-  const notes = chart.read("notes");
-  const events = chart.read("events");
-  const timing = chart.read("timing");
+  const [apiState, metadata, lines, notes, events, timing] = await Promise.all([
+    chart.state(),
+    chart.read("metadata"),
+    chart.read("lines", { projection: "summary" }),
+    chart.read("notes"),
+    chart.read("events"),
+    chart.read("timing"),
+  ]);
   if (!metadata.ok) {
     return {
       open: false,
@@ -184,7 +186,7 @@ function chartSummary(): unknown {
       error: redactDiagnosticValue(timing.error),
     };
   }
-  const inspection = chart.inspect();
+  const inspection = await chart.inspect();
   return {
     open: true,
     document: documentSummary(documentState),
@@ -250,7 +252,7 @@ export async function collectDiagnosticReport(): Promise<Record<string, unknown>
     environment: await environmentSummary(),
     diagnostics: captureDiagnosticsSnapshot(),
     extensions: extensionSummary(),
-    chart: chartSummary(),
+    chart: await chartSummary(),
     renderer: renderDiagnosticsSnapshot(),
     frame: frameSummary(),
     actions: {

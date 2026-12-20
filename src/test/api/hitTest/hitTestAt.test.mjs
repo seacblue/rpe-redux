@@ -34,11 +34,11 @@ const eventResult = {
   easingRight: 1,
 };
 
-test("queryAt accepts either seconds or beat and freezes the returned temporal hits", () => {
+test("queryAt accepts either seconds or beat and freezes the returned temporal hits", async () => {
   const requests = [];
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: (request) => {
+    queryAt: async (request) => {
       requests.push(request);
       return {
         chartFingerprint: "chart-a",
@@ -51,7 +51,7 @@ test("queryAt accepts either seconds or beat and freezes the returned temporal h
     },
   });
   try {
-    const response = hitTest.queryAt({
+    const response = await hitTest.queryAt({
       surface: "preview",
       time: { seconds: 1.5 },
       include: ["note"],
@@ -86,10 +86,10 @@ test("queryAt accepts either seconds or beat and freezes the returned temporal h
   }
 });
 
-test("timeline queries require a line, event layer, and coordinate space", () => {
+test("timeline queries require a line, event layer, and coordinate space", async () => {
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: () => ({
+    queryAt: async () => ({
       chartFingerprint: null,
       generation: 0,
       totalHits: 0,
@@ -99,7 +99,7 @@ test("timeline queries require a line, event layer, and coordinate space", () =>
     }),
   });
   try {
-    const response = hitTest.queryAt({
+    const response = await hitTest.queryAt({
       surface: "timeline",
       time: { beat: [4, 0, 1] },
     });
@@ -113,10 +113,10 @@ test("timeline queries require a line, event layer, and coordinate space", () =>
   }
 });
 
-test("timeline accepts a stable line id instead of a positional line index", () => {
+test("timeline accepts a stable line id instead of a positional line index", async () => {
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: (request) => ({
+    queryAt: async (request) => ({
       chartFingerprint: "chart-a",
       generation: 7,
       totalHits: 1,
@@ -131,7 +131,7 @@ test("timeline accepts a stable line id instead of a positional line index", () 
     }),
   });
   try {
-    const response = hitTest.queryAt({
+    const response = await hitTest.queryAt({
       surface: "timeline",
       time: { beat: [4, 0, 1] },
       lineId: "line-2",
@@ -147,11 +147,11 @@ test("timeline accepts a stable line id instead of a positional line index", () 
   }
 });
 
-test("preview queries that omit eventLayer query all base layers and extended tracks", () => {
+test("preview queries that omit eventLayer query all base layers and extended tracks", async () => {
   let received = null;
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: (request) => {
+    queryAt: async (request) => {
       received = request;
       return {
         chartFingerprint: null,
@@ -164,7 +164,7 @@ test("preview queries that omit eventLayer query all base layers and extended tr
     },
   });
   try {
-    const response = hitTest.queryAt({
+    const response = await hitTest.queryAt({
       surface: "preview",
       time: { seconds: 1 },
     });
@@ -176,10 +176,10 @@ test("preview queries that omit eventLayer query all base layers and extended tr
   }
 });
 
-test("preview rejects invalid optional line, layer, and coordinate fields", () => {
+test("preview rejects invalid optional line, layer, and coordinate fields", async () => {
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: () => ({
+    queryAt: async () => ({
       chartFingerprint: null,
       generation: 0,
       totalHits: 0,
@@ -195,7 +195,7 @@ test("preview rejects invalid optional line, layer, and coordinate fields", () =
       { surface: "preview", time: { seconds: 1 }, coordinateSpace: "invalid" },
       { surface: "preview", time: { seconds: 1 }, include: 1 },
     ]) {
-      assert.deepEqual(hitTest.queryAt(request), {
+      assert.deepEqual(await hitTest.queryAt(request), {
         ok: false,
         error: { code: "invalid_request", message: "Invalid hit-test time request" },
       });
@@ -205,10 +205,10 @@ test("preview rejects invalid optional line, layer, and coordinate fields", () =
   }
 });
 
-test("preview rejects invalid temporal limits and event filters", () => {
+test("preview rejects invalid temporal limits and event filters", async () => {
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: () => ({
+    queryAt: async () => ({
       chartFingerprint: null,
       generation: 0,
       totalHits: 0,
@@ -223,7 +223,7 @@ test("preview rejects invalid temporal limits and event filters", () => {
       { surface: "preview", time: { seconds: 1 }, eventTypes: [] },
       { surface: "preview", time: { seconds: 1 }, eventTypes: ["unknownEvents"] },
     ]) {
-      assert.deepEqual(hitTest.queryAt(request), {
+      assert.deepEqual(await hitTest.queryAt(request), {
         ok: false,
         error: { code: "invalid_request", message: "Invalid hit-test time request" },
       });
@@ -233,10 +233,10 @@ test("preview rejects invalid temporal limits and event filters", () => {
   }
 });
 
-test("a time request cannot specify both seconds and beat", () => {
+test("a time request cannot specify both seconds and beat", async () => {
   const disconnect = connectHitTestApi({
     pick: () => [],
-    queryAt: () => ({
+    queryAt: async () => ({
       chartFingerprint: null,
       generation: 0,
       totalHits: 0,
@@ -246,7 +246,7 @@ test("a time request cannot specify both seconds and beat", () => {
     }),
   });
   try {
-    const response = hitTest.queryAt({
+    const response = await hitTest.queryAt({
       surface: "preview",
       time: { seconds: 1, beat: [2, 0, 1] },
     });

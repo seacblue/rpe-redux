@@ -151,9 +151,11 @@ async function clickSelector(runner, selector, check, attempts = 3) {
 async function readState(runner) {
   return runner.evaluate(`(async () => {
     const doc = (await window.redux.document.state()).value;
-    const notes = window.redux.chart.read("notes");
-    const events = window.redux.chart.read("events");
-    const selection = window.redux.selection.state();
+    const [notes, events, selection] = await Promise.all([
+      window.redux.chart.read("notes"),
+      window.redux.chart.read("events"),
+      window.redux.selection.state(),
+    ]);
     return {
       document: { status: doc.status, name: doc.name, dirty: doc.dirty },
       notes: notes.ok ? notes.value : null,

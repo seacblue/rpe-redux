@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
-import { createChartApi } from "../../../core/edit/chart/api.ts";
+import { connectChartApi, createChartApi } from "../../../core/edit/chart/api.ts";
 import { connectPlaybackApi } from "../../../core/edit/playback/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
@@ -14,7 +14,7 @@ import { selection } from "../../../core/api/selection.ts";
 
 function makeAdapter(chart, extras = {}) {
   const chartApi = createChartApi({ chart: () => chart });
-  return createMcpAdapter({
+  const adapter = createMcpAdapter({
     state: () => ({
       lifecycle: "open",
       operation: "idle",
@@ -30,6 +30,17 @@ function makeAdapter(chart, extras = {}) {
     chart: () => chartApi,
     ...extras,
   });
+  return {
+    ...adapter,
+    async handle(...args) {
+      const disconnect = connectChartApi({ chart: () => chart });
+      try {
+        return await adapter.handle(...args);
+      } finally {
+        disconnect();
+      }
+    },
+  };
 }
 
 test("editor.context returns the current selection and playback state read-only", async () => {

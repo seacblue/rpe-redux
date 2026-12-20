@@ -467,6 +467,7 @@ export type DrainableChartPage<T> =
 export interface DrainChartPagesOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
   readonly limit?: number;
+  readonly projection?: "full" | "summary";
 }
 
 /** Outcome of draining every page of one chart collection. */
@@ -498,7 +499,7 @@ export type DrainChartPagesResult<T> =
  *
  * The caller receives one array and never handles a cursor or page offset.
  */
-export function drainChartPages<Collection extends ChartReadCollectionName, Item>(
+export async function drainChartPages<Collection extends ChartReadCollectionName, Item>(
   read: (
     collection: Collection,
     options?: ChartReadFilterOptions & {
@@ -506,11 +507,12 @@ export function drainChartPages<Collection extends ChartReadCollectionName, Item
       readonly cursor?: string | null;
       readonly offset?: number;
       readonly limit?: number;
+      readonly projection?: "full" | "summary";
     },
-  ) => DrainableChartPage<Item>,
+  ) => DrainableChartPage<Item> | Promise<DrainableChartPage<Item>>,
   collection: Collection,
   options: DrainChartPagesOptions = {},
-): DrainChartPagesResult<Item> {
+): Promise<DrainChartPagesResult<Item>> {
   const items: Item[] = [];
   const limit = options.limit ?? MAX_PAGE_SIZE;
   const filterOptions: ChartReadFilterOptions = {
@@ -528,9 +530,10 @@ export function drainChartPages<Collection extends ChartReadCollectionName, Item
   };
   let cursor: string | null = null;
   for (;;) {
-    const page = read(collection, {
+    const page = await read(collection, {
       ...(cursor ? { cursor } : { offset: 0, ...filterOptions }),
       limit,
+      ...(options.projection ? { projection: options.projection } : {}),
       ...(options.chartFingerprint === undefined
         ? {}
         : { chartFingerprint: options.chartFingerprint }),

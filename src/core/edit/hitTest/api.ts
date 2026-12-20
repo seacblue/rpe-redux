@@ -105,6 +105,10 @@ export interface HitTestAtRequest {
   readonly limit?: number;
   /** Restrict event hits while preserving the public traversal order. */
   readonly eventTypes?: readonly HitTestEventType[];
+  /** Caller-owned token used to supersede an older live analysis request. */
+  readonly requestId?: string;
+  readonly chartFingerprint?: string | null;
+  readonly generation?: number;
 }
 
 export interface HitTestNoteGeometry {
@@ -159,7 +163,7 @@ export interface HitTestPreviewGeometry {
 
 export interface HitTestApiHost {
   pick(request: HitTestRequest): readonly HitTestResult[];
-  queryAt(request: HitTestAtRequest): HitTestAtSnapshot;
+  queryAt(request: HitTestAtRequest): Promise<HitTestAtSnapshot>;
   getPreviewGeometry?(): HitTestPreviewGeometry | null;
 }
 

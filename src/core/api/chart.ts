@@ -1,6 +1,6 @@
 /** Owns the frozen plugin facade for detached chart reads and stable object lookup. */
 import { getChartApi, readAllChartItems, type ChartApi } from "../edit/chart/api.ts";
-import { apiCall, unavailableResult } from "./support.ts";
+import { apiCallAsync, unavailableResult } from "./support.ts";
 import type { ChartInspection, ChartInspectOptions } from "./chartInspect.ts";
 import type { ApiResult } from "./contract.ts";
 import type {
@@ -16,6 +16,7 @@ import type {
   ChartReadTiming,
   ChartNoteReadRef,
   ChartReadAllResult,
+  ChartReadPageOptions,
   ChartReadState,
   ChartReadRange,
   ChartReadItem,
@@ -27,132 +28,110 @@ export type ChartReadProjection = "full" | "summary";
 
 export interface ChartReadOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
+  readonly generation?: number;
+  /** Optional result bound for an asynchronous read. */
+  readonly limit?: number;
+  /** Caller-owned token used to supersede an older asynchronous read. */
+  readonly requestId?: string;
   /** Use the lightweight line projection; omitted means full line data. */
   readonly projection?: ChartReadProjection;
 }
 
 /** Run one facade call against the connected chart runtime. */
-function withChart<T>(run: (api: ChartApi) => T): ApiResult<T> {
+async function withChart<T>(run: (api: ChartApi) => T | Promise<T>): Promise<ApiResult<T>> {
   const api = getChartApi();
-  return api ? apiCall(() => run(api)) : unavailableResult<T>("No editor chart runtime connected");
+  if (!api) {
+    return unavailableResult<T>("No editor chart runtime connected");
+  }
+  return apiCallAsync(async () => await run(api));
 }
 
 /** Detached chart reads exposed to plugins. */
 export const chart = Object.freeze({
   /** Run the editor's structural and density checks over a detached snapshot. */
-  inspect(options: ChartInspectOptions = {}): ApiResult<ChartInspection> {
+  async inspect(options: ChartInspectOptions = {}): Promise<ApiResult<ChartInspection>> {
     const api = getChartApi();
     if (!api) {
       return unavailableResult<ChartInspection>("No editor chart runtime connected");
     }
-    const inspection = api.inspect(options);
+    const result = await apiCallAsync(() => api.inspect(options));
+    if (!result.ok) {
+      return result;
+    }
+    const inspection = result.value;
     if (!inspection) {
       return unavailableResult<ChartInspection>("No chart document is open");
     }
-    return apiCall(() => inspection);
+    return { ok: true, value: inspection };
   },
   /** The current chart fingerprint and revision generation. */
-  state(): ApiResult<ChartReadState> {
+  state(): Promise<ApiResult<ChartReadState>> {
     return withChart((api) => api.state());
   },
   /** Return the authored note/event content bounds, not the media duration. */
-  range(): ApiResult<ChartReadRange> {
+  range(): Promise<ApiResult<ChartReadRange>> {
     return withChart((api) => api.range());
   },
   /** Read one collection completely; paging remains an internal host detail. */
-  read<Collection extends ChartReadCollection>(
+  async read<Collection extends ChartReadCollection>(
     collection: Collection,
     options?: ChartReadOptions,
-  ): ApiResult<readonly ChartReadItem<Collection>[]> {
+  ): Promise<ApiResult<readonly ChartReadItem<Collection>[]>> {
     const api = getChartApi();
     if (!api) {
       return unavailableResult<readonly ChartReadItem<Collection>[]>(
         "No editor chart runtime connected",
       );
     }
-    const { projection, ...readOptions } = options ?? {};
-    if (projection === "summary") {
-      if (collection !== "lines") {
-        return {
-          ok: false,
-          error: { code: "invalid_request", message: "Only line reads support projection=summary" },
-        };
+    return apiCallAsync(async () => {
+      const result = await readAllChartItems(api.read.bind(api), collection, options);
+      if (result.status !== "ok") {
+        throw Object.assign(new Error(`Chart read failed: ${result.status}`), {
+          code: result.status === "stale_read" ? "stale_read" : "invalid_request",
+          details: result,
+        });
       }
-      const summaries = api
-        .lineSummaries()
-        .filter(
-          (line) =>
-            (readOptions.lineId === undefined || line.id === readOptions.lineId) &&
-            (readOptions.lineIndex === undefined || line.index === readOptions.lineIndex) &&
-            (readOptions.lineIds === undefined ||
-              (line.id !== null && readOptions.lineIds.includes(line.id))) &&
-            (readOptions.lineIndices === undefined || readOptions.lineIndices.includes(line.index)),
-        );
-      return apiCall(() => summaries) as ApiResult<readonly ChartReadItem<Collection>[]>;
-    }
-    const result: ChartReadAllResult<ChartReadItem<Collection>> = readAllChartItems(
-      (target, pageOptions) => api.read(target, pageOptions),
-      collection,
-      readOptions,
-    );
-    if (result.status === "invalid_request") {
-      return {
-        ok: false,
-        error: {
-          code: "invalid_request",
-          message: `Chart read request was rejected: ${result.reason}`,
-        },
-      };
-    }
-    if (result.status === "stale_read") {
-      return {
-        ok: false,
-        error: {
-          code: "stale_read",
-          message: "Chart changed while reading; retry against the new revision",
-        },
-      };
-    }
-    return { ok: true, value: result.items };
+      return result.items;
+    });
   },
   /** Return the chart META projection for callers that want the common header directly. */
-  metadata(): ApiResult<ChartReadMeta | null> {
+  metadata(): Promise<ApiResult<ChartReadMeta | null>> {
     return withChart((api) => api.metadata());
   },
   /** Return all detached judge lines in chart order. */
-  lines(): ApiResult<readonly ChartReadLine[]> {
+  lines(): Promise<ApiResult<readonly ChartReadLine[]>> {
     return withChart((api) => api.lines());
   },
   /** Return all detached note references with owning-line metadata. */
-  notes(): ApiResult<readonly ChartNoteReadRef[]> {
+  notes(): Promise<ApiResult<readonly ChartNoteReadRef[]>> {
     return withChart((api) => api.notes());
   },
   /** Return all detached event references with line and layer metadata. */
-  events(): ApiResult<readonly ChartEventReadRef[]> {
+  events(): Promise<ApiResult<readonly ChartEventReadRef[]>> {
     return withChart((api) => api.events());
   },
   /** Song, image, texture, and attach-ui resource names declared by the chart. */
-  resources(): ApiResult<readonly ChartResourceReference[]> {
+  resources(): Promise<ApiResult<readonly ChartResourceReference[]>> {
     return withChart((api) => api.resources());
   },
   /** Return named judge-line folders and their current line indices. */
-  lineGroups(): ApiResult<readonly ChartReadLineGroup[]> {
+  lineGroups(): Promise<ApiResult<readonly ChartReadLineGroup[]>> {
     return withChart((api) => api.lineGroups());
   },
   /** One judge line by id, or null when the id is unknown. */
-  line(id: ChartObjectId): ApiResult<ChartReadLine | null> {
+  line(id: ChartObjectId): Promise<ApiResult<ChartReadLine | null>> {
     return withChart((api) => api.line(id));
   },
   /** A line's parent id, or the owning line id for a note or event. */
-  parentId(id: ChartObjectId): ApiResult<ChartObjectId | null> {
+  parentId(id: ChartObjectId): Promise<ApiResult<ChartObjectId | null>> {
     return withChart((api) => api.parentId(id));
   },
   /** One note reference by id, or null when the id is unknown. */
-  note(id: ChartObjectId): ApiResult<ChartNoteReadRef | null> {
+  note(id: ChartObjectId): Promise<ApiResult<ChartNoteReadRef | null>> {
     return withChart((api) => api.note(id));
   },
   /** One event reference by id, or null when the id is unknown. */
-  event(id: ChartObjectId): ApiResult<ChartEventReadRef | null> {
+  event(id: ChartObjectId): Promise<ApiResult<ChartEventReadRef | null>> {
     return withChart((api) => api.event(id));
   },
 });
@@ -173,6 +152,7 @@ export type {
   ChartReadTiming,
   ChartNoteReadRef,
   ChartReadAllResult,
+  ChartReadPageOptions,
   ChartReadState,
   ChartReadRange,
   ChartResourceReference,

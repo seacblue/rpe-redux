@@ -82,6 +82,7 @@ import {
 import { connectMcpApi } from "../../../../../../core/edit/mcp/api.ts";
 import { createMcpAdapter } from "../../../../../../core/edit/mcp/adapter.ts";
 import { getChartApi } from "../../../../../../core/edit/chart/api.ts";
+import { getTemporalAnalysisApi } from "../../../../../../core/edit/analysis/api.ts";
 import {
   applyChartTransaction,
   cancelPreviewTransaction,
@@ -1356,6 +1357,7 @@ export function createDocumentRuntime(options: {
         chartFingerprint: documentCoordinator.snapshot().revisions.chartFingerprint,
         generation: documentCoordinator.snapshot().revisions.generation,
       }),
+      analysis: () => getTemporalAnalysisApi(),
       assets: getAssets,
       chartName: getChartName,
     }),
