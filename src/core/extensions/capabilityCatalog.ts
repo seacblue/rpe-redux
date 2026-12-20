@@ -55,6 +55,7 @@ const CAPABILITY_RISK = Object.freeze({
   "playback.read": "read",
   "playback.control": "write",
   "ui.notice": "write",
+  "audio.play": "write",
   "ui.dialog": "sensitive",
   "ui.guide": "sensitive",
   "ui.panel": "write",

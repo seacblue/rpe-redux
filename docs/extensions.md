@@ -105,13 +105,13 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 | Document | `document.read`, `document.write` |
 | Project | `project.read`, `project.write`, `assets.write` |
 | Playback | `playback.read`, `playback.control` |
-| UI | `ui.notice`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
+| UI | `ui.notice`, `audio.play`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
 | Host services | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
 | Temporal hit-testing | `hitTest.read` |
 | Preview geometry and layout | `preview.read` |
 | Host-only gate | `host.patch` (deprecated; grants nothing) |
 
-The vocabulary has 36 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 37, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
+The vocabulary has 37 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 38, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `audio.play` exposes only short named host cues and follows the custom effects volume; it does not accept package URLs or arbitrary Web Audio. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
 
 Runtime-backed handles expose their operations directly; every fallible call returns an `ApiResult`, with `unavailable` for an unmounted runtime and `capabilityDenied` for missing consent. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
 

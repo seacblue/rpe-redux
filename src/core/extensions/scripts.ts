@@ -105,6 +105,11 @@ import {
 } from "./scriptRunHistory.ts";
 import { tRaw } from "../../i18n/index.ts";
 import { errorMessage } from "../utils/errors.ts";
+import {
+  normalizeExtensionSoundRequest,
+  requireExtensionAudioHost,
+  type ExtensionSoundRequest,
+} from "./extensionAudio.ts";
 
 export type { ExtensionScriptStep } from "../scripts/steps.ts";
 
@@ -119,6 +124,7 @@ export interface ScriptEditorContext {
 export interface ScriptUiContext {
   readonly capabilities: readonly (ScriptUiCapability | ExtensionUiCapability)[];
   notice(message: ExtensionText, options?: Parameters<ScriptUiHost["notice"]>[2]): void;
+  playSound(request: ExtensionSoundRequest): void;
   confirm(message: ExtensionText): Promise<boolean>;
   progress(title: ExtensionText, totalSteps?: number): ScriptUiProgressHandle;
   input(options: ScriptInputOptions): Promise<string | null>;
@@ -471,6 +477,7 @@ export function createExtensionUiContext(
   const source = sourceOf(manifest, translations);
   const request: ScriptUiRequest = { source, signal };
   const surfaceRequest: ExtensionUiRequest = { source, signal };
+  const soundTimes: number[] = [];
   const capabilities = [
     ...(getScriptUiHost()?.capabilities ?? []),
     ...(getExtensionUiHost()?.capabilities ?? []),
@@ -516,6 +523,20 @@ export function createExtensionUiContext(
         resolveExtensionText(manifest.id, translations, message),
         options,
       );
+    },
+    playSound: (rawRequest) => {
+      requireCapability("audio.play", "ui.playSound");
+      const request = normalizeExtensionSoundRequest(rawRequest);
+      const host = requireExtensionAudioHost();
+      const now = Date.now();
+      while (soundTimes.length && now - soundTimes[0] >= 1_000) {
+        soundTimes.shift();
+      }
+      if (soundTimes.length >= 12) {
+        return;
+      }
+      soundTimes.push(now);
+      host.playSound(request);
     },
     confirm: (message) => {
       requireCapability("ui.dialog", "ui.confirm");

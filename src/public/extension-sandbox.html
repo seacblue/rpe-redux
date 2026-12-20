@@ -765,6 +765,9 @@
             notice(message, options) {
               notify("ui.notice", [message, options]);
             },
+            playSound(request) {
+              notify("ui.playSound", [request]);
+            },
             confirm: (message) => rpc("ui.confirm", [message]),
             input: (options) => rpc("ui.input", [options]),
             select: (options) => rpc("ui.select", [options]),

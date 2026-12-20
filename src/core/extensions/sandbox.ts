@@ -17,6 +17,7 @@ import type { ChartReadCollection, ChartReadItem } from "../edit/chart/api.ts";
 import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type { AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
+import type { ExtensionSoundRequest } from "./extensionAudio.ts";
 import type {
   PublicHookInvokeOptions,
   PublicHookInvocationResult,
@@ -466,6 +467,7 @@ export interface SandboxServices {
 /** Host UI calls available across the sandbox bridge. */
 export interface SandboxUiContext {
   notice(message: ExtensionText, options?: Readonly<Record<string, unknown>>): void;
+  playSound(request: ExtensionSoundRequest): void;
   confirm(message: ExtensionText): Promise<boolean>;
   input(options: Readonly<Record<string, unknown>>): Promise<string | null>;
   select(options: Readonly<Record<string, unknown>>): Promise<string | null>;

@@ -66,6 +66,14 @@ export default {
 
 ## 进阶用法
 
+短促的界面反馈可以请求宿主提供的命名音效，并声明 `audio.play`：
+
+```js
+redux.ui.playSound({ cue: "boop", volume: 0.8 });
+```
+
+支持 `boop`、`sparkle`、`pop` 和 `whoosh`。宿主会应用自定义音效音量并限制调用频率；扩展不能提供任意音频文件或 Web Audio 图。
+
 ### 按功能拆分能力
 
 | 功能                 | 需要的能力                               |
@@ -109,7 +117,7 @@ export default {
 
 ### 能力总表
 
-下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 30 项：29 项可授予，`host.patch` 已退役、不可授予。
+下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 38 项：37 项可授予，`host.patch` 已退役、不可授予。
 
 {{CAPABILITY_TABLE}}
 

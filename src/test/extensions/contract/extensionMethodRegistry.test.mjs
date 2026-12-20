@@ -151,6 +151,7 @@ test("preview inspection surfaces are available to plugins", () => {
   assert.equal(lookupMethod("preview", "frame")?.capability, "preview.read");
   assert.equal(lookupMethod("preview", "frameData")?.capability, "preview.read");
   assert.equal(lookupMethod("", "capabilities")?.capability, "document.read");
+  assert.equal(lookupMethod("", "ui.playSound")?.capability, "audio.play");
 });
 
 test("the completeness check rejects an unregistered facade method", () => {
@@ -199,7 +200,7 @@ test("the capability vocabulary stays under the charter cap and excludes univers
 });
 
 test("the capability catalog covers all names and consent excludes host.patch", () => {
-  assert.equal(EXTENSION_CAPABILITIES.length, 36);
+  assert.equal(EXTENSION_CAPABILITIES.length, 37);
   assert.equal(CAPABILITY_CATALOG.length, EXTENSION_CAPABILITIES.length);
   assert.deepEqual(
     CAPABILITY_CATALOG.map((row) => row.capability),
@@ -237,7 +238,7 @@ test("the capability catalog covers all names and consent excludes host.patch", 
 
   const grantable = EXTENSION_CAPABILITIES.filter((capability) => capability !== "host.patch");
   assert.equal(CAPABILITY_CONSENT_ROWS.length, grantable.length);
-  assert.equal(CAPABILITY_CONSENT_ROWS.length, 35);
+  assert.equal(CAPABILITY_CONSENT_ROWS.length, 36);
   assert.deepEqual(
     CAPABILITY_CONSENT_ROWS.map((row) => row.capability),
     grantable,

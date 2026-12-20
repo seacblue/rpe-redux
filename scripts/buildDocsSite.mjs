@@ -546,6 +546,7 @@ const CAPABILITY_DESCRIPTIONS = Object.freeze({
   "playback.read": "读取播放状态、帧、纹理和性能指标。",
   "playback.control": "控制播放、跳转、倍速、渲染和测量。",
   "ui.notice": "显示官方通知和进度条。",
+  "audio.play": "播放使用自定义音效音量的短促宿主音效。",
   "ui.dialog": "显示确认、输入、选择和引导对话框（敏感）。",
   "ui.guide": "打开帮助、更新日志和教程入口（敏感）。",
   "ui.panel": "注册并打开扩展自己的面板。",

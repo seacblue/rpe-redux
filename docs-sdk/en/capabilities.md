@@ -27,6 +27,14 @@ Separate read and write features in the package. Explain sensitive permissions i
 
 Package media requires `assets.read`; `assets.write` is separate and only applies to Project assets. Interactive overlays require `ui.overlay`, and modal surfaces require `ui.dialog`.
 
+Short interface feedback can request host-owned named cues with `audio.play`:
+
+```js
+redux.ui.playSound({ cue: "boop", volume: 0.8 });
+```
+
+Supported cues are `boop`, `sparkle`, `pop`, and `whoosh`. The host applies the custom effects volume and rate-limits requests; packages cannot provide arbitrary audio files or Web Audio graphs.
+
 ## Permissions and limits
 
 {{CAPABILITY_TABLE}}

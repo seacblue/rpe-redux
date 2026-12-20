@@ -61,6 +61,7 @@ import type {
 } from "../../core/extensions/scripts.ts";
 import type { ExtensionParameterSchema } from "../../core/scripts/parameters.ts";
 import type { ExtensionText } from "../../core/scripts/i18n.ts";
+import type { ExtensionSoundRequest } from "../../core/extensions/extensionAudio.ts";
 import type { ExpressionRegistration } from "../../core/scripts/expressionRegistry.ts";
 import type { MaterializedExtensionManifest } from "../../core/extensions/extensionContract.ts";
 import type {
@@ -2258,6 +2259,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
           args[1] as Record<string, unknown> | undefined,
         );
         return undefined;
+      case "ui.playSound":
+        input.context.ui.playSound(args[0] as ExtensionSoundRequest);
+        return undefined;
       case "ui.confirm":
         return input.context.ui.confirm(args[0] as ExtensionText);
       case "ui.input":
@@ -2795,6 +2799,8 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       case "ui.progress.update":
       case "ui.progress.close":
         return "ui.notice";
+      case "ui.playSound":
+        return "audio.play";
       case "ui.confirm":
       case "ui.input":
       case "ui.select":
