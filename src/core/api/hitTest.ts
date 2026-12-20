@@ -205,22 +205,23 @@ export const hitTest = Object.freeze({
     }
   },
   /** Return chart objects active at an explicit time without touching editor state. */
-  queryAt(request: HitTestAtRequest): ApiResult<HitTestAtSnapshot> {
+  queryAt(request: HitTestAtRequest): Promise<ApiResult<HitTestAtSnapshot>> {
     if (!validAtRequest(request)) {
-      return {
+      return Promise.resolve({
         ok: false,
         error: { code: "invalid_request", message: "Invalid hit-test time request" },
-      };
+      });
     }
     const api: HitTestApiHost | null = getHitTestApi();
     if (!api) {
-      return unavailable();
+      return Promise.resolve(unavailable<HitTestAtSnapshot>());
     }
-    try {
-      return { ok: true, value: frozenAtSnapshot(api.queryAt(request)) };
-    } catch (error) {
-      return temporalFailure(error);
-    }
+    return api
+      .queryAt(request)
+      .then(
+        (value) => ({ ok: true, value: frozenAtSnapshot(value) }) as ApiResult<HitTestAtSnapshot>,
+      )
+      .catch((error) => temporalFailure(error));
   },
   /** The latest preview collision geometry, or unavailable when unsupported. */
   geometry(): ApiResult<HitTestPreviewGeometry> {

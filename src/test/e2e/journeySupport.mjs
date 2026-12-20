@@ -59,16 +59,16 @@ export function readStateExpression() {
     return {
       document: value(await window.redux.document.state()),
       fingerprint: value(await window.redux.document.state()).fingerprint,
-      metadata: value(window.redux.chart.read("metadata"))[0] ?? {},
-      lines: value(window.redux.chart.read("lines")),
-      notes: value(window.redux.chart.read("notes")),
-      events: value(window.redux.chart.read("events")),
-      timing: value(window.redux.chart.read("timing")),
-      resources: value(window.redux.chart.resources()),
+      metadata: value(await window.redux.chart.read("metadata"))[0] ?? {},
+      lines: value(await window.redux.chart.read("lines")),
+      notes: value(await window.redux.chart.read("notes")),
+      events: value(await window.redux.chart.read("events")),
+      timing: value(await window.redux.chart.read("timing")),
+      resources: value(await window.redux.chart.resources()),
       chart: {
-        META: value(window.redux.chart.read("metadata"))[0] ?? {},
-        judgeLineList: value(window.redux.chart.read("lines")),
-        BPMList: value(window.redux.chart.read("timing")),
+        META: value(await window.redux.chart.read("metadata"))[0] ?? {},
+        judgeLineList: value(await window.redux.chart.read("lines")),
+        BPMList: value(await window.redux.chart.read("timing")),
       },
     };
   })()`;

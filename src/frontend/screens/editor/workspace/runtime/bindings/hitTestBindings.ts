@@ -198,9 +198,11 @@ export function createHitTestTimeQuery({ preview, timeline }: HitTestBindings) {
     tempoCache.set(chart, { entries: chart.BPMList, tempo });
     return tempo;
   };
-  const revisionFor = (chart: Chart): { chartFingerprint: string | null; generation: number } => {
+  const revisionFor = async (
+    chart: Chart,
+  ): Promise<{ chartFingerprint: string | null; generation: number }> => {
     const fingerprint = chartFingerprint(chart);
-    const mounted = getChartApi()?.state();
+    const mounted = await getChartApi()?.state();
     if (mounted?.chartFingerprint === fingerprint) {
       return mounted;
     }
@@ -212,7 +214,7 @@ export function createHitTestTimeQuery({ preview, timeline }: HitTestBindings) {
     fallbackRevisions.set(chart, revision);
     return revision;
   };
-  return (request: HitTestAtRequest): HitTestAtSnapshot => {
+  return async (request: HitTestAtRequest): Promise<HitTestAtSnapshot> => {
     const chart = request.surface === "preview" ? preview.chart : timeline.getSession().chart;
     if (!chart) {
       return {
@@ -229,7 +231,7 @@ export function createHitTestTimeQuery({ preview, timeline }: HitTestBindings) {
       tempo: tempoFor(chart),
       request,
     });
-    return { ...revisionFor(chart), ...query };
+    return { ...(await revisionFor(chart)), ...query };
   };
 }
 

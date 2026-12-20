@@ -91,9 +91,16 @@ function wrapMethod<T extends (...args: never[]) => unknown>(
  * picking and preview geometry under the preview capability.
  */
 function hitTestView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["hitTest"] {
+  const queryAt = owner
+    ? (request: Parameters<ReduxApi["hitTest"]["queryAt"]>[0]) =>
+        api.hitTest.queryAt({
+          ...request,
+          requestId: `${owner}:${request.requestId ?? "latest"}`,
+        })
+    : api.hitTest.queryAt;
   return {
     pick: wrapMethod(granted, "preview.read", "api.hitTest.pick", api.hitTest.pick, owner),
-    queryAt: wrapMethod(granted, "hitTest.read", "api.hitTest.queryAt", api.hitTest.queryAt, owner),
+    queryAt: wrapMethod(granted, "hitTest.read", "api.hitTest.queryAt", queryAt, owner),
     geometry: wrapMethod(
       granted,
       "preview.read",
@@ -101,6 +108,21 @@ function hitTestView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi[
       api.hitTest.geometry,
       owner,
     ),
+  };
+}
+
+/** Scope asynchronous chart-read supersession to the calling Extension owner. */
+function chartView(api: ReduxApi, owner?: string): ReduxApi["chart"] {
+  if (!owner) {
+    return api.chart;
+  }
+  return {
+    ...api.chart,
+    read: (collection, options) =>
+      api.chart.read(collection, {
+        ...options,
+        requestId: `${owner}:${options?.requestId ?? "latest"}`,
+      }),
   };
 }
 
@@ -1067,7 +1089,7 @@ export function gateExtensionApi(
     });
   };
 
-  allow("chart", "chart.read", api.chart);
+  allow("chart", "chart.read", chartView(api, owner));
   allow("beats", "chart.read", api.beats);
   allow("schema", "chart.read", api.schema);
   allow("transaction", "chart.read", transactionView(api, granted, owner));

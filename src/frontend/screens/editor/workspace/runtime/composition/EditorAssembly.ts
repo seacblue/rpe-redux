@@ -129,11 +129,9 @@ import type { PrefixSequenceSubmission } from "../../../../../../core/shortcuts/
 import { shortcutKey } from "../../../../../../core/shortcuts/keyMatching.ts";
 import type { ShortcutEventLike } from "../../../../../../core/shortcuts/types.ts";
 import { bindEditorLanguageRefresh } from "../bindings/languageRefresh.ts";
-import {
-  createHitTestPicker,
-  createHitTestTimeQuery,
-  createPreviewGeometryReader,
-} from "../bindings/hitTestBindings.ts";
+import { createHitTestPicker, createPreviewGeometryReader } from "../bindings/hitTestBindings.ts";
+import { createTemporalAnalysisHost } from "../bindings/temporalAnalysisBindings.ts";
+import { connectTemporalAnalysisApi } from "../../../../../../core/edit/analysis/api.ts";
 import { createPreviewApiHost } from "../bindings/previewBindings.ts";
 import { createLayoutApiHost } from "../bindings/layoutBindings.ts";
 import { bindPreviewSelection } from "../../preview/interaction/previewSelection.ts";
@@ -494,12 +492,18 @@ export function createEditorAssembly(
     lineSwitcher,
     selectionClipboard,
   } = timelineRuntime;
+  const temporalAnalysis = createTemporalAnalysisHost({
+    preview: realtimePreview,
+    timeline,
+  });
+  scope.add(() => temporalAnalysis.dispose());
+  scope.add(connectTemporalAnalysisApi(temporalAnalysis));
   // Hit-test geometry is demand-driven: `getCollisionGeometry()` performs one
   // complete preview pass and caches it by draw revision.
   scope.add(
     connectHitTestApi({
       pick: createHitTestPicker({ preview: realtimePreview, timeline }),
-      queryAt: createHitTestTimeQuery({ preview: realtimePreview, timeline }),
+      queryAt: temporalAnalysis.queryAt,
       getPreviewGeometry: createPreviewGeometryReader({ preview: realtimePreview }),
     }),
   );

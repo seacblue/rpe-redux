@@ -8,12 +8,7 @@
  * Preview, media, inspection, and extension methods reuse the same
  * mounted editor services without executing arbitrary code.
  */
-import {
-  readAllChartItems,
-  type ChartApi,
-  type ChartReadCollection,
-  type ChartReadFilterOptions,
-} from "../chart/api.ts";
+import type { ChartApi, ChartReadCollection, ChartReadFilterOptions } from "../chart/api.ts";
 import type {
   ChangeResult,
   DocumentChangeCoordinator,
@@ -754,18 +749,37 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!chart) {
         return failed("unavailable", current, "No editor chart runtime connected");
       }
-      const metadata = readAllChartItems(chart.read.bind(chart), "metadata");
-      const lines = chart.lineSummaries();
-      if (metadata.status !== "ok") {
-        return failed("unavailable", current, "Unable to read chart metadata", metadata);
+      const [metadata, lines, notes, events, timing, range, lineGroups, resources] =
+        await Promise.all([
+          chartApi.read("metadata"),
+          chartApi.read("lines", { projection: "summary" }),
+          chartApi.read("notes"),
+          chartApi.read("events"),
+          chartApi.read("timing"),
+          chartApi.range(),
+          chartApi.lineGroups(),
+          chartApi.resources(),
+        ]);
+      const failedRead = [
+        metadata,
+        lines,
+        notes,
+        events,
+        timing,
+        range,
+        lineGroups,
+        resources,
+      ].find((result) => !result.ok);
+      if (failedRead && !failedRead.ok) {
+        return failed("unavailable", current, "Unable to read chart data", failedRead.error);
       }
       return success(
         Object.freeze({
-          metadata: metadata.items[0] ?? null,
-          range: chart.range(),
-          lineGroups: chart.lineGroups(),
-          lines,
-          resources: chart.resources(),
+          metadata: metadata.ok ? (metadata.value[0] ?? null) : null,
+          range: range.ok ? range.value : null,
+          lineGroups: lineGroups.ok ? lineGroups.value : [],
+          lines: lines.ok ? lines.value : [],
+          resources: resources.ok ? resources.value : [],
           revisions: current,
         }),
         current,
@@ -781,12 +795,12 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!chart) {
         return failed("unavailable", current, "No editor chart runtime connected");
       }
-      const result = readAllChartItems(chart.read.bind(chart), params.collection, params);
-      if (result.status !== "ok") {
-        const code = result.status === "stale_read" ? "stale_read" : "invalid_request";
-        return failed(code, current, "Chart read failed", result);
+      const result = await chartApi.read(params.collection, params);
+      if (!result.ok) {
+        const code = result.error.code === "stale_read" ? "stale_read" : "invalid_request";
+        return failed(code, current, "Chart read failed", result.error);
       }
-      return success(result.items, current);
+      return success(result.value, current);
     }
 
     if (method === "chart.validate") {

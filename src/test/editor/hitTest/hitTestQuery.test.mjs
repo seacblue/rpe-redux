@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { queryChartAtTime } from "../../../core/edit/hitTest/query.ts";
+import {
+  createTemporalChartIndex,
+  queryIndexedChartAtTime,
+  readIndexedWindow,
+} from "../../../core/edit/analysis/temporalIndex.ts";
 import { createHitTestTimeQuery } from "../../../frontend/screens/editor/workspace/runtime/bindings/hitTestBindings.ts";
 
 function chartFixture() {
@@ -68,6 +73,13 @@ function chartFixture() {
 
 test("queryChartAtTime resolves seconds and returns active notes, lines, and events", () => {
   const chart = chartFixture();
+  const indexed = queryIndexedChartAtTime(createTemporalChartIndex(chart), {
+    surface: "timeline",
+    time: { seconds: 0.5 },
+    lineIndex: 0,
+    eventLayer: 0,
+    coordinateSpace: "chart-time",
+  });
   const query = queryChartAtTime({
     chart,
     tempo: new TempoMap(chart.BPMList),
@@ -119,6 +131,7 @@ test("queryChartAtTime resolves seconds and returns active notes, lines, and eve
   assert.equal(query.totalHits, 6);
   assert.equal(query.truncated, false);
   assert.equal(query.ordering, "lineIndex,notes,judgeLine,eventTrack,eventIndex");
+  assert.deepEqual(indexed, query);
 });
 
 test("queryChartAtTime assigns distinct fallback objectIds to id-less events across base layers", () => {
@@ -218,7 +231,7 @@ test("queryChartAtTime applies event filters and reports bounded results", () =>
   assert.equal(query.ordering, "lineIndex,notes,judgeLine,eventTrack,eventIndex");
 });
 
-test("the mounted time-query adapter does not change editor interaction state", () => {
+test("the mounted time-query adapter does not change editor interaction state", async () => {
   const chart = chartFixture();
   const state = Object.freeze({
     selection: ["note-previously-selected"],
@@ -281,7 +294,7 @@ test("the mounted time-query adapter does not change editor interaction state", 
     },
   });
 
-  const results = queryAt({
+  const results = await queryAt({
     surface: "timeline",
     time: { seconds: 0.5 },
     lineIndex: 0,
@@ -294,7 +307,7 @@ test("the mounted time-query adapter does not change editor interaction state", 
   assert.equal(results.generation, 1);
   assert.deepEqual(state, before);
 
-  const previewEvents = queryAt({
+  const previewEvents = await queryAt({
     surface: "preview",
     time: { seconds: 0.5 },
     include: ["event"],
@@ -305,4 +318,42 @@ test("the mounted time-query adapter does not change editor interaction state", 
     true,
   );
   assert.deepEqual(state, before);
+});
+
+test("the temporal index keeps a dense playback query bounded", () => {
+  const events = Array.from({ length: 90_000 }, (_unused, index) => ({
+    id: `event-${index}`,
+    startTime: [index, 0, 1],
+    endTime: [index, 0, 1],
+    start: index,
+    end: index + 1,
+  }));
+  const chart = {
+    BPMList: [{ bpm: 120, startTime: [0, 0, 1] }],
+    judgeLineList: [{ id: "dense-line", eventLayers: [{ moveXEvents: events }] }],
+  };
+  const index = createTemporalChartIndex(chart);
+  const window = readIndexedWindow(index, "events", { fromBeat: 45_000, toBeat: 45_001 }, 8);
+  assert.equal(window.items.length, 2);
+  assert.equal(window.truncated, false);
+
+  const durations = [];
+  for (let probe = 0; probe < 60; probe += 1) {
+    const started = performance.now();
+    const result = queryIndexedChartAtTime(index, {
+      surface: "preview",
+      time: { beat: [probe * 1000, 0, 1] },
+      lineIndex: 0,
+      eventLayer: 0,
+      include: ["event"],
+      eventTypes: ["moveXEvents"],
+      limit: 8,
+    });
+    durations.push(performance.now() - started);
+    assert.equal(result.totalHits, 1);
+  }
+  assert.ok(
+    Math.max(...durations) < 8,
+    `indexed query exceeded frame budget: ${Math.max(...durations)}ms`,
+  );
 });
