@@ -295,7 +295,7 @@ export default {
   "settings.extensions.install.phase.load": "运行时注册",
   "settings.extensions.install.phase.enable": "激活",
   "settings.extensions.consent.title": "请求的内容",
-  "settings.extensions.consent.description": "此插件会请求：",
+  "settings.extensions.consent.description": "此插件会请求以下内容。",
   "settings.extensions.consent.empty": "此插件未声明任何能力。",
   "settings.extensions.review.extensionsDisabled": "所有扩展已关闭。",
   "settings.extensions.review.safeMode": "所有扩展已关闭：{value}",

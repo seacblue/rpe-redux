@@ -346,7 +346,7 @@ export default {
   "settings.extensions.install.phase.load": "Runtime registration",
   "settings.extensions.install.phase.enable": "Activation",
   "settings.extensions.consent.title": "Requested access",
-  "settings.extensions.consent.description": "This Extension requests:",
+  "settings.extensions.consent.description": "This Extension requests the following access.",
   "settings.extensions.consent.empty": "This package declares no capabilities.",
   "settings.extensions.review.extensionsDisabled": "All Extensions are disabled.",
   "settings.extensions.review.safeMode": "All Extensions are disabled: {value}",
