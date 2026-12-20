@@ -947,27 +947,39 @@ export function createEditorAssembly(
   };
   /** Pick files or paths, import every one, and optionally open the single result. */
   const chooseImport = async (openAfterImport: boolean): Promise<void> => {
-    let imported: readonly string[];
-    if (documents) {
-      imported = await home.importPaths(await documents.chooseImportPaths());
-    } else {
-      const files = await pickFiles({
-        accept: CHART_FILE_ACCEPT,
-        browserAccept: CHART_BROWSER_FILE_ACCEPT,
-        multiple: true,
-      });
-      if (!files?.length) {
+    let browserResource: string | undefined;
+    try {
+      let imported: readonly string[];
+      if (documents) {
+        imported = await home.importPaths(await documents.chooseImportPaths());
+      } else {
+        const files = await pickFiles({
+          accept: CHART_FILE_ACCEPT,
+          browserAccept: CHART_BROWSER_FILE_ACCEPT,
+          multiple: true,
+        });
+        if (!files?.length) {
+          return;
+        }
+        browserResource = files.map((file) => file.name).join(", ");
+        imported = await home.importPickedFiles(files);
+      }
+      if (!openAfterImport || imported.length !== 1) {
+        if (openAfterImport && imported.length > 1) {
+          notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
+        }
         return;
       }
-      imported = await home.importPickedFiles(files);
-    }
-    if (!openAfterImport || imported.length !== 1) {
-      if (openAfterImport && imported.length > 1) {
-        notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
+      await openImportedProject(imported[0]);
+    } catch (error) {
+      if (!browserResource) {
+        throw error;
       }
-      return;
+      reportError(error, {
+        operation: "welcome.import.browser",
+        resource: browserResource,
+      });
     }
-    await openImportedProject(imported[0]);
   };
   scope.listen(window, IMPORT_CHART_EVENT, () => {
     void chooseImport(false).catch(reportError);

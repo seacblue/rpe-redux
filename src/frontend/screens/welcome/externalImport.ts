@@ -27,6 +27,7 @@ import { showToast } from "../../../design/patterns/ToastHost.tsx";
 import { showImportReport } from "../../overlays/modals/importReportPrompt.ts";
 import { recordImportReport, type ImportIssue, type ImportReport } from "./importReport.ts";
 import { throwIfAborted } from "./importProgress.ts";
+import { externalImportResult } from "./browserImportRouting.ts";
 import {
   chooseExternalChartFile,
   readPickedBytes,
@@ -558,7 +559,9 @@ export async function importExternalFiles(
     return null;
   }
   const projectId = await importLoadedExternalChart(loaded, deps);
-  return projectId ? [projectId] : [];
+  // A ZIP can contain a regular RPE chart. The external converter returns null
+  // for that format so the caller can hand the same bytes to the RPE importer.
+  return externalImportResult(projectId);
 }
 
 /** Ask for one external chart and import it; false when cancelled or unsupported. */

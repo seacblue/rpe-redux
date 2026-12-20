@@ -39,6 +39,10 @@ function messageFor(failure: NormalizedFailure): string {
     case "invalid_json":
     case "invalid_chart":
       return t("system.project.invalidRequest");
+    case "unsupported_chart_format":
+      return t("workspace.welcome.import.unsupported", {
+        name: failure.resource ?? t("workspace.welcome.import.selectedFile"),
+      });
     case "transport":
     case "unavailable":
     case "not_ready":
@@ -82,7 +86,10 @@ export function resolveEditorFailure(
     message: messageFor(failure),
     detail: failure.message,
     surface: surfaceFor(failure, context.owner),
-    level: failure.kind === "conflict" ? "warning" : "error",
+    level:
+      failure.kind === "conflict" || failure.code === "unsupported_chart_format"
+        ? "warning"
+        : "error",
     dedupeKey: failureDedupeKey(failure),
   };
 }

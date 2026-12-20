@@ -12,6 +12,7 @@ import {
   resolveEditorFailure,
 } from "../../../frontend/screens/editor/workspace/runtime/session/feedbackPolicy.ts";
 import { documentStoreErrorFromResponse } from "../../../core/global/documentStore/http.ts";
+import { unsupportedChartImportError } from "../../../frontend/screens/welcome/browserImportRouting.ts";
 
 test("normalizes backend codes without exposing backend copy as policy", () => {
   const failure = normalizeFailure(
@@ -43,6 +44,17 @@ test("routes storage and conflict failures to one toast surface", () => {
     "toast",
   );
   assert.equal(resolveEditorFailure({ code: "transport", message: "offline" }).surface, "toast");
+});
+
+test("routes an unsupported chart selection to a warning Toast", () => {
+  const failure = resolveEditorFailure(unsupportedChartImportError(["mystery.bin"]), {
+    operation: "welcome.import.browser",
+    resource: "mystery.bin",
+  });
+
+  assert.equal(failure.surface, "toast");
+  assert.equal(failure.level, "warning");
+  assert.equal(failure.failure.code, "unsupported_chart_format");
 });
 
 test("preserves the source and retry hint supplied by a transport adapter", () => {

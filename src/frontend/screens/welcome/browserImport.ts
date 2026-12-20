@@ -18,6 +18,7 @@ import { openChartDocumentFromBytes } from "../editor/workspace/document/open/ch
 import { readZipOffThread } from "../editor/workspace/document/open/zipReadOffThread.ts";
 import { importWriteProgress, throwIfAborted } from "./importProgress.ts";
 import { importExternalFiles } from "./externalImport.ts";
+import { unsupportedChartImportError } from "./browserImportRouting.ts";
 
 /** Host callbacks a browser import reports through. */
 export interface BrowserImportDeps {
@@ -74,13 +75,23 @@ export async function importBrowserChartFiles(
         let candidates: readonly OpenCandidate[] = [];
         try {
           report(t("workspace.welcome.importing", { name: files[0].name }), 0);
-          const opened = await openFiles(
-            files,
-            undefined,
-            parseChartEntriesOffThread,
-            readZipOffThread,
-            openChartDocumentFromBytes,
-          );
+          let opened: Awaited<ReturnType<typeof openFiles>>;
+          try {
+            opened = await openFiles(
+              files,
+              undefined,
+              parseChartEntriesOffThread,
+              readZipOffThread,
+              openChartDocumentFromBytes,
+            );
+          } catch (error) {
+            // Every importer has rejected the selection. Keep the original
+            // failure as the cause while exposing one stable user-facing code.
+            throw unsupportedChartImportError(
+              files.map((file) => file.name),
+              error,
+            );
+          }
           if (!opened) {
             resolve([]);
             return;

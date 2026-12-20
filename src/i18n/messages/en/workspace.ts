@@ -179,6 +179,9 @@ export default {
   "workspace.welcome.import.title": "Import chart",
   "workspace.welcome.import.chartTask": "Import chart {name}",
   "workspace.welcome.importing": "Importing {name}…",
+  "workspace.welcome.import.unsupported":
+    "This file type is not supported for chart import: {name}. Supported types are RPE JSON, PEZ/ZIP, PhiEdit PEC, and official JSON.",
+  "workspace.welcome.import.selectedFile": "the selected file",
   "workspace.welcome.rpe.title": "Migrate from RPE",
   "workspace.welcome.rpe.pickFolder": "Choose an RPE installation folder",
   "workspace.welcome.rpe.chartCount": "{count} chart(s)",
