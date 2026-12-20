@@ -1149,9 +1149,9 @@
           const timers = makeTimers(message);
           const assets = {
             names: () => Object.freeze(Object.keys(message.manifest.assets ?? {})),
-            read: (name) => rpc("assets.read", [String(name)]),
-            url: (name) => rpc("assets.url", [String(name)]),
-            info: (name) => rpc("assets.info", [String(name)]),
+            read: (name) => rpc("extension.assets.read", [String(name)]),
+            url: (name) => rpc("extension.assets.url", [String(name)]),
+            info: (name) => rpc("extension.assets.info", [String(name)]),
           };
           const modules = {
             manifest: message.manifest,

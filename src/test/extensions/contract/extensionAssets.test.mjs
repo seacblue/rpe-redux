@@ -33,6 +33,17 @@ test("media asset paths stay relative and use an image extension", () => {
   assert.equal(isSafeAssetPath("https://example.com/pet.png"), false);
 });
 
+test("sandbox routes asset calls through the host extension namespace", () => {
+  const sandbox = readFileSync(
+    new URL("../../../public/extension-sandbox.html", import.meta.url),
+    "utf8",
+  );
+  for (const method of ["read", "url", "info"]) {
+    assert.match(sandbox, new RegExp(`rpc\\(\\"extension\\.assets\\.${method}\\"`));
+    assert.doesNotMatch(sandbox, new RegExp(`rpc\\(\\"assets\\.${method}\\"`));
+  }
+});
+
 test("asset MIME and data URLs are derived from the declared path", () => {
   assert.equal(assetMime("assets/pet.gif"), "image/gif");
   assert.equal(assetMime("assets/pet.svg"), "image/svg+xml");
