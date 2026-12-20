@@ -48,6 +48,9 @@ export default {
     "播放、暂停、跳转、设置倍率并运行预览测量。",
   "settings.extensions.capability.ui.notice.label": "显示通知",
   "settings.extensions.capability.ui.notice.description": "在宿主界面显示通知和进度消息。",
+  "settings.extensions.capability.audio.play.label": "播放界面音效",
+  "settings.extensions.capability.audio.play.description":
+    "播放受宿主控制、使用自定义音效音量的短音效提示。",
   "settings.extensions.capability.ui.dialog.label": "询问用户",
   "settings.extensions.capability.ui.dialog.description":
     "打开宿主的确认、输入、选择、引导和图片选择对话框。",

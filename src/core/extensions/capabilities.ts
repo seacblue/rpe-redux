@@ -26,6 +26,7 @@ export const EXTENSION_CAPABILITIES = Object.freeze([
   "playback.read",
   "playback.control",
   "ui.notice",
+  "audio.play",
   "ui.dialog",
   "ui.panel",
   "ui.sidebar",

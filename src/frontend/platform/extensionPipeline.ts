@@ -7,6 +7,7 @@
  * The backend awaits the same promise before it loads packaged Extensions.
  */
 import { isDesktop } from "../../core/platform/environment.ts";
+import { connectExtensionAudioHost } from "../../core/extensions/extensionAudio.ts";
 
 let pipeline: Promise<void> | null = null;
 
@@ -29,6 +30,7 @@ async function install(): Promise<void> {
     shortcutBridge,
     sandbox,
     extensionRuntimeModule,
+    extensionAudio,
     guideModule,
     guideText,
   ] = await Promise.all([
@@ -42,6 +44,7 @@ async function install(): Promise<void> {
     import("./extensionShortcutBridge.ts"),
     import("./extensionSandbox.tsx"),
     import("../../core/extensions/extensionRuntime.ts"),
+    import("./extensionAudio.ts"),
     import("../../core/edit/mcp/guide.ts"),
     import("../../../sdk/llm-guide.md?raw"),
   ]);
@@ -54,6 +57,7 @@ async function install(): Promise<void> {
   extensionUi.installExtensionUiHost();
   mcpBridge.installMcpBridge();
   extensionRuntimeModule.extensionRuntime.setSandboxFactory(sandbox.createExtensionSandbox);
+  connectExtensionAudioHost(extensionAudio.createExtensionAudioHost());
   guideModule.connectMcpGuide(guideText.default);
   shortcutBridge.installExtensionRecovery();
 

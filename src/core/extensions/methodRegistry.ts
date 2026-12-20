@@ -280,7 +280,7 @@ type ReduxMethodPath =
   | `storage.${"get" | "set" | "delete" | "clear" | "getJSON" | "setJSON"}`
   | `timers.${"setTimeout" | "setInterval" | "requestAnimationFrame" | "clearTimeout" | "clearInterval" | "cancelAnimationFrame"}`
   | "styles.add"
-  | `ui.${"notice" | "confirm" | "progress" | "input" | "select" | "guide" | "pickImage" | "pickFile" | "saveFile" | "designCatalog" | "registerDesignPanel" | "registerPanel" | "registerSidebar" | "registerOverlay" | "registerSurface" | "openModalSurface" | "openAnchoredSurface"}`;
+  | `ui.${"notice" | "playSound" | "confirm" | "progress" | "input" | "select" | "guide" | "pickImage" | "pickFile" | "saveFile" | "designCatalog" | "registerDesignPanel" | "registerPanel" | "registerSidebar" | "registerOverlay" | "registerSurface" | "openModalSurface" | "openAnchoredSurface"}`;
 
 /** Context seeds carry an already namespaced method path and an empty handle. */
 const REDUX_METHODS = [
@@ -320,6 +320,7 @@ const REDUX_METHODS = [
   ["timers.cancelAnimationFrame", "timers", "write", false],
   ["styles.add", "styles", "write", true],
   ["ui.notice", "ui.notice", "write", false],
+  ["ui.playSound", "audio.play", "write", false],
   ["ui.progress", "ui.notice", "write", false],
   ["ui.confirm", "ui.dialog", "sensitive", false],
   ["ui.input", "ui.dialog", "sensitive", false],

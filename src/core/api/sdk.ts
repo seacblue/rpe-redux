@@ -333,6 +333,7 @@ export type {
   ExtensionText,
   ExtensionTranslations,
 } from "../scripts/i18n.ts";
+export type { ExtensionSoundCue, ExtensionSoundRequest } from "../extensions/extensionAudio.ts";
 export type {
   ExtensionParameter,
   ExtensionParameterInput,
