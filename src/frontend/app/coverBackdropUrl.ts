@@ -50,6 +50,9 @@ export function editorDocumentCoverUrl(
   chartName: string,
   projectBackground = "",
 ): string {
-  const background = projectBackground || resourceReferences(chart, assets, chartName).background;
+  // Prefer the live chart reference so selecting a new cover updates the editor
+  // before the project has been saved. The project manifest remains a fallback
+  // for older documents whose chart metadata does not carry a cover reference.
+  const background = resourceReferences(chart, assets, chartName).background || projectBackground;
   return editorCoverUrl(origin, projectId, background, assets, chartName);
 }

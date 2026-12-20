@@ -91,6 +91,33 @@
   background: color-mix(in srgb, var(--status-bar) 55%, transparent);
 }
 
+// A cover image changes local contrast from one chart to the next. Keep each
+// seam on the edge it owns: the toolbar and footer are horizontal rules, the
+// Inspector and rail are vertical rules, and no panel gets an accidental box.
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-titlebar {
+  border-bottom: 0;
+}
+
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-toolbar {
+  border-top: 1px solid var(--cover-backdrop-edge, var(--edge-divider));
+  border-bottom-color: var(--cover-backdrop-edge, var(--edge-divider));
+}
+
+.redux-app-root
+  .redux-app-shell:has(> .cover-backdrop-editor)
+  .workbench-inspector
+  > .inspector:not(.is-drawer) {
+  border-left-color: var(--cover-backdrop-edge, var(--edge-divider));
+}
+
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .shell-body > footer {
+  border-top-color: var(--cover-backdrop-edge, var(--edge-divider));
+}
+
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .workbench-body > .sidebar::before {
+  background: var(--cover-backdrop-edge, var(--edge-emphasis));
+}
+
 // Let the artwork read through the editor's main panels without turning every
 // control into a translucent surface.
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .workbench-workspace > .workspace,
