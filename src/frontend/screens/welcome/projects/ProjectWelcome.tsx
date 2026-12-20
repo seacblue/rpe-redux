@@ -318,7 +318,7 @@ export function ProjectWelcome({
           <div className="redux-project-welcome-activity-body">
             <div className="redux-project-welcome-activity-weekdays" aria-hidden="true">
               {weekdayNames.map((label, index) => (
-                <span key={label}>{index % 2 === 0 ? label : ""}</span>
+                <span key={label}>{index % 2 === 1 ? label : ""}</span>
               ))}
             </div>
             <div className="redux-project-welcome-activity-months" aria-hidden="true">
@@ -329,28 +329,29 @@ export function ProjectWelcome({
               ))}
             </div>
             <div className="redux-project-welcome-activity-grid" role="list">
-              {activityDays.map((day) => (
-                <span
-                  className="redux-project-welcome-activity-cell"
-                  data-future={day.future ? "true" : undefined}
-                  data-level={day.level}
-                  data-today={day.today ? "true" : undefined}
-                  key={day.key}
-                  role="listitem"
-                  data-tip-title={t("workspace.welcome.project.activity.day", {
-                    date: day.label,
-                    notes: day.activity.notes,
-                    events: day.activity.events,
-                    minutes: Math.floor(day.activity.seconds / 60),
-                  })}
-                  aria-label={t("workspace.welcome.project.activity.day", {
-                    date: day.label,
-                    notes: day.activity.notes,
-                    events: day.activity.events,
-                    minutes: Math.floor(day.activity.seconds / 60),
-                  })}
-                />
-              ))}
+              {activityDays
+                .filter((day) => !day.future)
+                .map((day) => (
+                  <span
+                    className="redux-project-welcome-activity-cell"
+                    data-level={day.level}
+                    data-today={day.today ? "true" : undefined}
+                    key={day.key}
+                    role="listitem"
+                    data-tip-title={t("workspace.welcome.project.activity.day", {
+                      date: day.label,
+                      notes: day.activity.notes,
+                      events: day.activity.events,
+                      minutes: Math.floor(day.activity.seconds / 60),
+                    })}
+                    aria-label={t("workspace.welcome.project.activity.day", {
+                      date: day.label,
+                      notes: day.activity.notes,
+                      events: day.activity.events,
+                      minutes: Math.floor(day.activity.seconds / 60),
+                    })}
+                  />
+                ))}
             </div>
           </div>
           <div className="redux-project-welcome-activity-legend" aria-hidden="true">
