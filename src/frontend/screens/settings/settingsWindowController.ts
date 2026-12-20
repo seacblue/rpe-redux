@@ -1,9 +1,8 @@
 /**
  * Open and close the settings dialog from anywhere in the shell.
  *
- * The window owns its own content state, while this controller also publishes a
- * small snapshot so the window's address query can follow the visible page
- * without threading React state through the shell.
+ * The window owns its content state, while this controller publishes only its
+ * open/closed state so the shell can mirror the settings flag in the address.
  */
 import { createValue } from "../../../core/state/values.ts";
 
@@ -55,13 +54,11 @@ export function takePendingLocalPackage(): string | null {
 /** The visible settings state the route adapter mirrors into the query. */
 export interface SettingsWindowSnapshot {
   readonly open: boolean;
-  /** The resolved page key; empty while the dialog is closed. */
-  readonly category: string;
 }
 
 const windowState = createValue<SettingsWindowSnapshot>({
-  initial: { open: false, category: "" },
-  equals: (left, right) => left.open === right.open && left.category === right.category,
+  initial: { open: false },
+  equals: (left, right) => left.open === right.open,
 });
 
 /** Read the visible settings snapshot. */
@@ -69,9 +66,9 @@ export const getSettingsWindowState = windowState.get;
 /** Subscribe to visible settings changes. */
 export const subscribeSettingsWindowState = windowState.subscribe;
 
-/** Publish the visible settings state after a page or open-state change. */
-export function publishSettingsWindowState(open: boolean, category: string): void {
-  windowState.set({ open, category: open ? category : "" });
+/** Publish the visible settings state after the dialog's open-state changes. */
+export function publishSettingsWindowState(open: boolean): void {
+  windowState.set({ open });
 }
 
 /** Ask the mounted settings window to open, optionally on a category key. */

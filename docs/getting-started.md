@@ -90,7 +90,7 @@ The most useful view shortcuts:
 
 Placement and editing defaults are in [Keyboard](keyboard.md). Every binding is editable in **Settings → Shortcuts**.
 
-The window address names the destination: `#/` is the Project document list, `#/chart/<id>` is one Project document, `#/editor` is a native or untitled document, and `#/?settings=<category>` opens a settings page above the current destination. Reloading a chart address reopens that project; Back returns to the Project document store or closes settings, and an unsaved chart asks before it leaves.
+The window address names the destination: `#/` is the Project document list, `#/chart/<id>` is one Project document, `#/editor` is a native or untitled document, and `#/?settings` opens the settings window above the current destination on its first page. Reloading a chart address reopens that project; Back returns to the Project document store or closes settings, and an unsaved chart asks before it leaves.
 
 ## Save, export, and render
 

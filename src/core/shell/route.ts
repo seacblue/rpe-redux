@@ -3,18 +3,20 @@
  *
  * A route names the window's visible destination - the chart documentStore, an open
  * project document store, the anonymous editor, and the settings page above either -
- * without touching the DOM. The browser adapter in `frontend/app/routing/`
+ * without touching the DOM. The settings value is an empty marker rather than
+ * a page key, so the browser adapter never stores the selected tab in the URL.
+ * The browser adapter in `frontend/app/routing/`
  * parses `location`, writes history, and applies the route to the live editor;
  * this module only owns the grammar so every host and test reads it the same.
  */
 
-/** Where the window is pointed, optionally with the settings page open. */
+/** Where the window is pointed, optionally with the settings window open. */
 export type AppRoute =
   | { readonly kind: "home"; readonly settings: string | null }
   | { readonly kind: "editor"; readonly settings: string | null }
   | { readonly kind: "chart"; readonly projectId: string; readonly settings: string | null };
 
-/** The query key that opens the settings page above the current destination. */
+/** The query key that opens the settings window above the current destination. */
 export const SETTINGS_ROUTE_PARAM = "settings";
 
 /** Ensure a served base is either `/` or a slash-terminated subpath. */
@@ -50,10 +52,10 @@ export function routePathFromLocation(pathname: string, base: string): string | 
   return null;
 }
 
-/** Read the settings value from a query string; `null` means the page is closed. */
+/** Read the settings flag from a query string; `null` means the page is closed. */
 function readSettings(search: string): string | null {
   const params = new URLSearchParams(search);
-  return params.has(SETTINGS_ROUTE_PARAM) ? (params.get(SETTINGS_ROUTE_PARAM) ?? "") : null;
+  return params.has(SETTINGS_ROUTE_PARAM) ? "" : null;
 }
 
 /** Decode one path segment, or return `null` when it is malformed or empty. */
@@ -128,14 +130,14 @@ export function routePath(route: AppRoute): string {
  * The deployment base stays outside the hash for static assets. The route
  * itself is always a hash destination, so a static host never needs an SPA
  * fallback. `carry` keeps unrelated top-level query keys; the route owns only
- * `settings` and writes it inside the hash.
+ * `settings` and writes it inside the hash without a category value.
  */
 export function routeUrl(route: AppRoute, base: string, carry?: URLSearchParams): string {
   const outerParams = new URLSearchParams(carry);
   outerParams.delete(SETTINGS_ROUTE_PARAM);
   const routeParams = new URLSearchParams();
   if (route.settings !== null) {
-    routeParams.set(SETTINGS_ROUTE_PARAM, route.settings);
+    routeParams.set(SETTINGS_ROUTE_PARAM, "");
   }
   const outerQuery = outerParams.toString();
   const routeQuery = routeParams.toString();
@@ -153,12 +155,12 @@ export function routeKey(route: AppRoute): string {
   ]);
 }
 
-/** Whether two routes point at the same destination and settings page. */
+/** Whether two routes point at the same destination and settings window state. */
 export function sameRoute(left: AppRoute, right: AppRoute): boolean {
   return routeKey(left) === routeKey(right);
 }
 
-/** Whether two routes name the same destination, ignoring the settings page. */
+/** Whether two routes name the same destination, ignoring the settings window. */
 export function sameRouteDestination(left: AppRoute, right: AppRoute): boolean {
   if (left.kind !== right.kind) {
     return false;
@@ -177,8 +179,8 @@ export type RouteHistoryMode = "push" | "replace";
  * current one.
  *
  * Opening a chart, returning to an open document, opening settings, and the
- * first boot write push. Closing a document, changing or closing a settings
- * page, and a failed explicit boot destination replace. An anonymous editor
+ * first boot write push. Closing a document, closing the settings window, and a
+ * failed explicit boot destination replace. An anonymous editor
  * route that acquires a project document store is the same destination, so it keeps
  * one entry.
  */
