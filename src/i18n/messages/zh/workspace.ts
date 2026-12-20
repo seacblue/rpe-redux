@@ -167,6 +167,9 @@ export default {
   "workspace.welcome.import.title": "导入谱面",
   "workspace.welcome.import.chartTask": "导入谱面 {name}",
   "workspace.welcome.importing": "正在导入 {name}…",
+  "workspace.welcome.import.unsupported":
+    "不支持导入此文件类型：{name}。支持 RPE JSON、PEZ/ZIP、PhiEdit PEC 和官谱 JSON。",
+  "workspace.welcome.import.selectedFile": "所选文件",
   "workspace.welcome.rpe.title": "从 RPE 迁移",
   "workspace.welcome.rpe.pickFolder": "选择原版 RPE 安装文件夹",
   "workspace.welcome.rpe.chartCount": "{count} 张谱面",

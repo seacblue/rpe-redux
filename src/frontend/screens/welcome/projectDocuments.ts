@@ -9,6 +9,7 @@ import { dropRoute, type DropClassification } from "../../../core/global/documen
 import { HomeProjectCardsAdapter } from "./homeProjectCards.ts";
 import { DocumentRecordsController } from "./projectDocumentsController.ts";
 import type { ProjectSort } from "./projectSort.ts";
+import { unsupportedChartImportError } from "./browserImportRouting.ts";
 
 export type { HomeProjectCardsSnapshot } from "./homeProjectCards.ts";
 export {
@@ -348,13 +349,17 @@ export class ProjectHome {
       if (id) {
         return [id];
       }
-      // The external importer owns every non-RPE format. Once it has examined
-      // the path, falling through to the native importer would misread PE/PEC
-      // input as RPE JSON and surface the wrong loading error.
+      // Every importer has rejected the path. Report that outcome instead of
+      // returning an empty success result that leaves the user with no feedback.
+      this.reportError(unsupportedChartImportError([path]));
       return [];
     }
     const id = await this.importFile(path);
-    return id ? [id] : [];
+    if (id) {
+      return [id];
+    }
+    this.reportError(unsupportedChartImportError([path]));
+    return [];
   }
 
   /** Opens one project project after an import; the caller handled unsaved work. */
