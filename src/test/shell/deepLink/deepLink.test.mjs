@@ -10,7 +10,7 @@ test("a chart link becomes a chart route with its settings query", () => {
   });
   assert.deepEqual(parseAppDeepLink("rperedux://chart/abc?settings=appearance.display"), {
     kind: "chart",
-    route: { kind: "chart", projectId: "abc", settings: "appearance.display" },
+    route: { kind: "chart", projectId: "abc", settings: "" },
   });
   assert.deepEqual(parseAppDeepLink("rperedux://chart/a%20b"), {
     kind: "chart",

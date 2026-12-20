@@ -5,9 +5,9 @@
  * section at the top of the viewport owns the heading breadcrumb, the expanded
  * rail group, and the travelling selection bar. A strong seam between page
  * sections keeps adjacent categories from reading as one page. Search results
- * still stack their matching pages inside the same scroller. A plain reopen resumes the
- * last category and offset and keeps the search text and its results; a deep link
- * still lands on the page it names. Page bodies mount one idle slice at a time, so
+ * still stack their matching pages inside the same scroller. A plain open starts at
+ * the first category; an explicit internal request can still land on the page it
+ * names. Page bodies mount one idle slice at a time, so
  * a large catalog cannot stall the opening frame.
  */
 import { SettingsNavigation } from "./SettingsNavigation.tsx";
@@ -58,11 +58,6 @@ import { matchesSettingsSearch } from "./settingsSearch.ts";
 import { useSettingVisibility } from "./useSetting.ts";
 import { developerReveal } from "../../../core/state/developerReveal.ts";
 import { setShortcutRecording } from "./shortcuts/recordingState.ts";
-import {
-  readSettingsScrollMemory,
-  writeSettingsScrollMemory,
-  type SettingsScrollMemory,
-} from "./settingsScrollMemory.ts";
 import { SettingsPageSkeleton, useSettingsPageHydration } from "./settingsPageHydration.tsx";
 import { resetSettingToDefault } from "./settingResetState.ts";
 import "./settingsFeatures.ts";
@@ -83,7 +78,7 @@ const DEVELOPER_NAVIGATION: SettingsNavigationDefinition = Object.freeze({
  *
  * `offsetTop` is a layout measurement, so it stays in CSS pixels while the
  * dialog plays its opening transform. `getBoundingClientRect` includes that
- * transform, which would make the restored position drift as the scale settles.
+ * transform, which would make a requested position drift as the scale settles.
  * The container's top border is added so the offset still matches its border
  * box if the scroller ever gains one.
  */
@@ -116,8 +111,7 @@ export function SettingsWindow({
   // The window draws its own heading, so it also names itself for the dialog.
   const titleId = useId();
   const [category, setCategory] = useState<string>(() => {
-    // Before the first request the window starts on the first root; a plain open
-    // replaces this with the remembered reading position.
+    // The settings window always starts on the first page when it opens.
     const first = settingsNavigations().find((entry) => !entry.parent);
     return first ? settingsNavigationTarget(first.key) : "";
   });
@@ -132,11 +126,11 @@ export function SettingsWindow({
     }
     return expanded;
   });
-  // The route adapter mirrors this snapshot into the address query, so a
-  // reload or a history step can restore the page the user was reading.
+  // The route adapter mirrors only this open flag into the address query. The
+  // current category stays local to the settings window.
   useEffect(() => {
-    publishSettingsWindowState(open, open ? category : "");
-  }, [open, category]);
+    publishSettingsWindowState(open);
+  }, [open]);
   // Search survives close/open, so the field keeps its text and the same result
   // set. Filtering reads a deferred copy so a long query cannot make typing
   // wait for the whole catalog to be re-matched.
@@ -186,8 +180,6 @@ export function SettingsWindow({
   const sectionRefs = useRef(new Map<string, HTMLElement>());
   const settingControlRefs = useRef(new Map<string, HTMLElement>());
   const pendingScroll = useRef<{ key: string; offset: number } | null>(null);
-  const lastScroll = useRef<SettingsScrollMemory | null>(null);
-  const scrollWriteTimer = useRef(0);
   const [scrollVersion, setScrollVersion] = useState(0);
   const registerSettingControl = useCallback((key: string, node: HTMLElement | null) => {
     if (node) {
@@ -201,49 +193,11 @@ export function SettingsWindow({
     [],
   );
 
-  /** Write the pending reading position now and cancel the debounce. */
-  const flushScrollMemory = useCallback(() => {
-    if (scrollWriteTimer.current) {
-      window.clearTimeout(scrollWriteTimer.current);
-      scrollWriteTimer.current = 0;
-    }
-    if (lastScroll.current) {
-      writeSettingsScrollMemory(lastScroll.current);
-    }
-  }, []);
-
-  /** Debounce a reading-position write and skip positions that did not change. */
-  const rememberScroll = useCallback((category: string, offset: number) => {
-    const next = { category, offset: Math.max(0, Math.round(offset)) };
-    const previous = lastScroll.current;
-    if (previous?.category === next.category && previous.offset === next.offset) {
-      return;
-    }
-    lastScroll.current = next;
-    if (scrollWriteTimer.current) {
-      window.clearTimeout(scrollWriteTimer.current);
-    }
-    scrollWriteTimer.current = window.setTimeout(() => {
-      scrollWriteTimer.current = 0;
-      if (lastScroll.current) {
-        writeSettingsScrollMemory(lastScroll.current);
-      }
-    }, 250);
-  }, []);
-
   /** Queue a section scroll for the next layout pass. */
   const requestScroll = useCallback((key: string, offset = 0) => {
     pendingScroll.current = { key, offset: Math.max(0, offset) };
     setScrollVersion((version) => version + 1);
   }, []);
-
-  // Closing flushes the latest position even when the debounce has not fired.
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    return flushScrollMemory;
-  }, [open, flushScrollMemory]);
 
   // A page is active when its section has crossed the top of the scroll area.
   // The same state feeds the heading breadcrumb, the expanded root, and the
@@ -290,36 +244,22 @@ export function SettingsWindow({
     [activateCategory, categories],
   );
 
-  // A plain open returns to the last reading position and keeps the search text
-  // and its result set. A deep link names a page, so it leaves search to show
-  // the page it was asked for; an unknown remembered page falls back to the
-  // first category without disturbing the search.
+  // A plain settings entry starts at the first category. Explicit internal
+  // requests remain available for actions that intentionally target a page.
   const openSettingsRequest = useCallback(
     (requested?: string) => {
       if (requested) {
         openCategory(requested);
         return;
       }
-      // The ref is newer than the debounced preference write when the dialog is
-      // reopened in the same session; the preference covers a fresh launch.
-      const remembered = lastScroll.current ?? readSettingsScrollMemory();
-      const page = remembered
-        ? pageEntries.find((entry) => entry.key === remembered.category)
-        : undefined;
-      if (remembered && page) {
-        activateCategory(page.key);
-        if (!query.trim()) {
-          requestScroll(page.key, remembered.offset);
-        }
-        return;
-      }
       const fallback =
         categories.find((entry) => !entry.parent)?.key ??
         settingsNavigations().find((entry) => !entry.parent)?.key ??
         "";
-      activateCategory(settingsNavigationTarget(fallback), !query.trim());
+      setQuery("");
+      activateCategory(settingsNavigationTarget(fallback));
     },
-    [activateCategory, categories, openCategory, pageEntries, query, requestScroll],
+    [activateCategory, categories, openCategory],
   );
 
   const searching = query.trim().length > 0;
@@ -332,6 +272,17 @@ export function SettingsWindow({
   // the middle of the result stack, which reads as a broken scroll position.
   useEffect(() => {
     if (!open || !searching) {
+      return;
+    }
+    pendingScroll.current = null;
+    panelsRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [open, searching]);
+
+  // A fresh entry is deliberately anchored at the top. No pending alignment or
+  // resize observer is needed here, so asynchronous page hydration cannot move
+  // the dialog while it is opening.
+  useLayoutEffect(() => {
+    if (!open || searching) {
       return;
     }
     pendingScroll.current = null;
@@ -464,8 +415,8 @@ export function SettingsWindow({
   // The wheel is the other way to move between pages. A page becomes active as
   // its section crosses the top of the scroll area; the title, expanded root,
   // and travelling rail all read the same category state. Alignment runs in the
-  // layout pass so a reopened window paints at the remembered offset instead of
-  // showing the previous one for a frame.
+  // layout pass so an intentional category jump paints at its target instead of
+  // showing a previous one for a frame.
   useLayoutEffect(() => {
     if (!open || searching) {
       return;
@@ -478,7 +429,7 @@ export function SettingsWindow({
     let attempts = 0;
     let observer: ResizeObserver | null = null;
     const timers: number[] = [];
-    /** Scroll the pending section to its remembered offset. */
+    /** Scroll the pending section to its requested offset. */
     const align = () => {
       const container = panelsRef.current;
       const pending = pendingScroll.current;
@@ -498,7 +449,6 @@ export function SettingsWindow({
       }
       const sectionTop = settingsSectionOffset(container, section);
       container.scrollTo({ top: sectionTop + pending.offset, behavior: "auto" });
-      rememberScroll(pending.key, container.scrollTop - sectionTop);
     };
     /** Abandon the pending scroll and stop watching layout. */
     const cancel = () => {
@@ -555,7 +505,7 @@ export function SettingsWindow({
         pendingScroll.current = null;
       }
     };
-  }, [open, searching, scrollVersion, rememberScroll]);
+  }, [open, searching, scrollVersion]);
 
   useEffect(() => {
     if (!open || searching) {
@@ -594,12 +544,9 @@ export function SettingsWindow({
       if (container.scrollTop + container.clientHeight >= container.scrollHeight - 2) {
         const last = sections.at(-1);
         if (last) {
-          activeSection = last;
           active = last.dataset.settingsSection ?? active;
         }
       }
-      const sectionTop = settingsSectionOffset(container, activeSection);
-      rememberScroll(active, container.scrollTop - sectionTop);
       if (active !== category) {
         activateCategory(active);
       }
@@ -620,7 +567,7 @@ export function SettingsWindow({
       container.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [open, searching, category, activateCategory, rememberScroll]);
+  }, [open, searching, category, activateCategory]);
 
   return (
     <Modal

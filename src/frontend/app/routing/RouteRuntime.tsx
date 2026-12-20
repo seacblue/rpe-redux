@@ -2,7 +2,7 @@
  * Keeps the address bar and the live editor on the same destination.
  *
  * The editor state stays authoritative while the user works: opening a chart,
- * returning home, closing a document, or showing a settings page mirrors into
+ * returning home, closing a document, or showing the settings window mirrors into
  * history. A `popstate` event is the one path in the other direction; it drives
  * the same guarded editor operations, and a cancelled prompt restores the URL
  * from the state that is still on screen.
@@ -42,7 +42,6 @@ function routeFromState(
   hasDocument: boolean,
   projectId: string,
   settingsOpen: boolean,
-  settingsCategory: string,
 ): AppRoute {
   let base: AppRoute;
   if (!atHome && hasDocument) {
@@ -52,7 +51,7 @@ function routeFromState(
   } else {
     base = { kind: "home", settings: null };
   }
-  return withSettings(base, settingsOpen ? settingsCategory : null);
+  return withSettings(base, settingsOpen ? "" : null);
 }
 
 /** Read the state-derived route from the live stores. */
@@ -64,7 +63,6 @@ function readStateRoute(): AppRoute {
     visibility.hasDocument,
     editorDocumentId.get(),
     settings.open,
-    settings.category,
   );
 }
 
@@ -114,17 +112,7 @@ function applySettings(target: AppRoute): void {
     return;
   }
   if (!settings.open) {
-    window.dispatchEvent(
-      new CustomEvent(OPEN_SETTINGS_EVENT, {
-        detail: { category: target.settings || undefined },
-      }),
-    );
-    return;
-  }
-  if (target.settings && settings.category !== target.settings) {
-    window.dispatchEvent(
-      new CustomEvent(OPEN_SETTINGS_EVENT, { detail: { category: target.settings } }),
-    );
+    window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
   }
 }
 
@@ -153,8 +141,8 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
   const applying = useRef(false);
   const applyGeneration = useRef(0);
   const appliedBootSettings = useRef(false);
-  /** `undefined` = no boot settings; `null` = waiting; a string = resolved. */
-  const pendingBootSettings = useRef<string | null | undefined>(undefined);
+  /** `undefined` = no boot settings; `true` = waiting for the open event. */
+  const pendingBootSettings = useRef<boolean | undefined>(undefined);
 
   // A rebuilt editor assembly must not mirror the previous assembly's state.
   useEffect(() => {
@@ -171,7 +159,7 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
   }, [bootSettled]);
 
   // Capture the address before the first mirror so a boot restore becomes a
-  // replace, and open the settings page that the address names.
+  // replace, and open the first settings page when the address carries the flag.
   useEffect(() => {
     if (!enabled || !bootSettled) {
       return;
@@ -189,16 +177,12 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
     if (!boot || boot.settings === null) {
       return;
     }
-    pendingBootSettings.current = boot.settings;
-    window.dispatchEvent(
-      new CustomEvent(OPEN_SETTINGS_EVENT, {
-        detail: { category: boot.settings || undefined },
-      }),
-    );
+    pendingBootSettings.current = true;
+    window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
   }, [bootSettled, enabled]);
 
   // Mirror the live editor into history. Opening a destination pushes; closing
-  // a document, changing a settings page, and the first boot write replace.
+  // a document and the first boot write replace. Category changes stay local.
   useEffect(() => {
     if (!enabled || !bootSettled || applying.current) {
       return;
@@ -217,7 +201,6 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
       visibility.hasDocument,
       projectId,
       settings.open,
-      settings.category,
     );
     const nextKey = routeKey(next);
     if (nextKey === lastWritten.current) {
@@ -239,15 +222,7 @@ export function RouteRuntime({ enabled }: { enabled: boolean }) {
     lastWritten.current = nextKey;
     previousState.current = next;
     firstMirror.current = false;
-  }, [
-    bootSettled,
-    enabled,
-    projectId,
-    settings.category,
-    settings.open,
-    visibility.atHome,
-    visibility.hasDocument,
-  ]);
+  }, [bootSettled, enabled, projectId, settings.open, visibility.atHome, visibility.hasDocument]);
 
   // Turn Back/Forward into the same guarded operations the UI uses. The URL is
   // already at the target when this runs; a cancelled prompt restores it from

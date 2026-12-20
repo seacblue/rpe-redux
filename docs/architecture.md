@@ -53,13 +53,13 @@ The frontend tree follows the visible interface:
 | `#/` | Project document list |
 | `#/chart/<projectId>` | one Project document in the editor |
 | `#/editor` | an open document that has no Project document (native file or untitled chart) |
-| `#/?settings=<category>` | the settings page above the current destination |
+| `#/?settings` | the settings window above the current destination; it always opens on the first page |
 
-The live editor remains authoritative while the user works; `RouteRuntime` mirrors document opens, home returns, document closes, and settings pages into browser history. `popstate` and `hashchange` go the other way through the same guarded operations, so a dirty document asks before leaving and a cancelled answer restores the address from the state still on screen. Opening a chart pushes, closing a document replaces, changing a settings page replaces, and opening settings pushes.
+The live editor remains authoritative while the user works; `RouteRuntime` mirrors document opens, home returns, document closes, and the settings window into browser history. `popstate` and `hashchange` go the other way through the same guarded operations, so a dirty document asks before leaving and a cancelled answer restores the address from the state still on screen. Opening a chart pushes, closing a document replaces, category changes stay local to settings, and opening settings pushes.
 
 `main.tsx` reads the boot address after the performance-HUD branch and publishes it through `frontend/contracts/appRoute.ts`. `EditorAssembly` applies that address at boot: an explicit chart address opens that project, and every other launch stays on the Project document list. No launch reopens the previous run's document, so a restart, a crash, a reload, and a hot reload all start empty until the user opens a chart. After the boot address settles, the mirror may write history.
 
-Desktop launch links use the same destinations. `src-tauri/src/app/deep_link.rs` stores the first `rperedux://` argument and `take_deep_link` hands it to `frontend/platform/desktopDeepLink.ts`; `rperedux://chart/<id>` (optionally with `?settings=...`) becomes the boot route, while `rperedux://join?...` is held for the collaboration runtime. The browser build has no custom scheme and uses the page address alone.
+Desktop launch links use the same destinations. `src-tauri/src/app/deep_link.rs` stores the first `rperedux://` argument and `take_deep_link` hands it to `frontend/platform/desktopDeepLink.ts`; `rperedux://chart/<id>` (optionally with `?settings`) becomes the boot route, while `rperedux://join?...` is held for the collaboration runtime. The browser build has no custom scheme and uses the page address alone.
 
 Vite's `base` is the deployment path for static assets. `REDUX_WEB_BASE` sets it for a GitHub Pages project site; destinations stay in the hash, so a direct link never needs an SPA fallback. Tauri serves `/` and falls back to `index.html` for unknown asset paths, so no Rust fallback is required. Project document ids are local to one Project; `#/chart/<id>` is a local address, not a shareable chart link.
 

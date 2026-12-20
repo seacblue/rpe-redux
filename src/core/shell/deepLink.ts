@@ -55,9 +55,7 @@ export function parseAppDeepLink(value: string): AppDeepLink | null {
   if (!projectId) {
     return null;
   }
-  const settings = url.searchParams.has("settings")
-    ? (url.searchParams.get("settings") ?? "")
-    : null;
+  const settings = url.searchParams.has("settings") ? "" : null;
   return { kind: "chart", route: { kind: "chart", projectId, settings } };
 }
 
