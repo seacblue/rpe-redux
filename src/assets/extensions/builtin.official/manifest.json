@@ -4,7 +4,14 @@
   "engines": { "rpe-redux": 1 },
   "kind": "data-only",
   "i18n": "i18n.json",
-  "capabilities": ["scripts", "chart.read", "selection.read", "chart.write", "shortcuts"],
+  "capabilities": [
+    "scripts",
+    "chart.read",
+    "selection.read",
+    "chart.write",
+    "shortcuts",
+    "ui.notice"
+  ],
   "scripts": [
     {
       "id": "mirror-y",
@@ -81,6 +88,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -161,6 +172,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -226,6 +241,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -249,6 +268,10 @@
               "value": 1
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -286,6 +309,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -309,6 +336,10 @@
               "value": 0
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -332,6 +363,10 @@
               "value": 1
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -395,6 +430,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -458,6 +497,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -521,6 +564,10 @@
               }
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     },
@@ -607,6 +654,10 @@
               "value": 2
             }
           ]
+        },
+        {
+          "op": "notice",
+          "message": { "key": "notice.success" }
         }
       ]
     }

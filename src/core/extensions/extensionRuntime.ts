@@ -320,7 +320,11 @@ export class ExtensionRuntime {
     const normalizedManifest = freezeManifest(materializeManifest(manifest, manifest.translations));
     const manifestError =
       validateManifest(normalizedManifest, this.hostVersion) ??
-      (loader === undefined ? validateDataOnlyManifest(normalizedManifest) : null);
+      (loader === undefined
+        ? validateDataOnlyManifest(normalizedManifest, {
+            allowBuiltinNotice: options.verifiedBuiltin === true,
+          })
+        : null);
     if (manifestError) {
       return {
         ok: false,

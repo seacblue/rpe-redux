@@ -891,6 +891,19 @@ export const SCRIPT_RUN_TIMEOUT_MS = 30_000;
 /** Stable error code reported when a script body exceeds its budget. */
 const SCRIPT_TIMEOUT_CODE = "scriptTimeout";
 
+let scriptExecutionTail: Promise<void> = Promise.resolve();
+
+/** Reserve the single chart execution lane and return its release callback. */
+async function acquireScriptExecutionSlot(): Promise<() => void> {
+  const previous = scriptExecutionTail;
+  let release!: () => void;
+  scriptExecutionTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  return release;
+}
+
 /** Rejection used when the package was unloaded or disabled while its script ran. */
 class ScriptCancelledError extends Error {
   readonly code = "scriptCancelled";
@@ -1183,7 +1196,8 @@ export const scriptRegistry = {
    * The script body (code runner or declarative steps) is limited to
    * `SCRIPT_RUN_TIMEOUT_MS`; an overrun fails with a reason prefixed
    * `scriptTimeout`. Aborting the package signal cancels the run without
-   * consuming the failure budget.
+   * consuming the failure budget. Chart-affecting executions share one lane so
+   * a second invocation cannot commit a plan made from an older chart snapshot.
    */
   async run(
     key: string,
@@ -1216,117 +1230,122 @@ export const scriptRegistry = {
         }
         return params;
       }
-      let status: ScriptRunStatus = "committed";
-      let affectedCount = 0;
-      let runCounts:
-        { readonly lines: number; readonly notes: number; readonly events: number } | undefined;
-      const timeoutMs = scriptRunTimeoutMs(options);
-      const executionController = new AbortController();
-      const abortExecution = (): void => executionController.abort();
-      record.signal.addEventListener("abort", abortExecution, { once: true });
-      // The budget covers the script body and the declarative step plan. It
-      // starts after parameter prompts because a dialog legitimately waits for
-      // the user.
+      const releaseExecutionSlot = await acquireScriptExecutionSlot();
       try {
-        await withScriptTimeout(
-          async () => {
-            const program = record.program;
-            if (program !== undefined) {
-              requireProgramCapabilities(program, record.manifest, record.definition);
-              const session = getSelectionSession();
-              const beforeChart = session?.chart;
-              const runOptions: RunProgramOptions = {
-                params: params.values,
-                label: record.definition.label,
-                signal: executionController.signal,
-                timeoutMs,
-                metadata: {
-                  recipe: {
-                    id: key,
-                    name: record.definition.label,
-                    version: Number.parseInt(record.manifest.version, 10) || 1,
-                    params: params.values,
+        let status: ScriptRunStatus = "committed";
+        let affectedCount = 0;
+        let runCounts:
+          { readonly lines: number; readonly notes: number; readonly events: number } | undefined;
+        const timeoutMs = scriptRunTimeoutMs(options);
+        const executionController = new AbortController();
+        const abortExecution = (): void => executionController.abort();
+        record.signal.addEventListener("abort", abortExecution, { once: true });
+        // The budget covers the script body and the declarative step plan. It
+        // starts after parameter prompts because a dialog legitimately waits for
+        // the user.
+        try {
+          await withScriptTimeout(
+            async () => {
+              const program = record.program;
+              if (program !== undefined) {
+                requireProgramCapabilities(program, record.manifest, record.definition);
+                const session = getSelectionSession();
+                const beforeChart = session?.chart;
+                const runOptions: RunProgramOptions = {
+                  params: params.values,
+                  label: record.definition.label,
+                  signal: executionController.signal,
+                  timeoutMs,
+                  metadata: {
+                    recipe: {
+                      id: key,
+                      name: record.definition.label,
+                      version: Number.parseInt(record.manifest.version, 10) || 1,
+                      params: params.values,
+                    },
                   },
-                },
-                onNotice: (message) =>
-                  createExtensionUiContext(
-                    record.manifest,
-                    record.translations,
-                    record.signal,
-                    granted,
-                  ).notice(message),
-              };
-              const result = await runProgramAsync(
-                session,
-                {
-                  name: record.definition.id,
-                  source: program.source,
-                  statements: program.statements,
-                },
-                environmentFor(record.definition),
-                runOptions,
-              );
-              if (!result.ok) {
-                failedAffectedCount = result.plan?.affectedObjectIds.length ?? 0;
-                failedDiagnosticCode = result.code;
-                failedDiagnostic = result.diagnostic;
-                if (result.code === "cancelled") {
-                  throw new ScriptCancelledError(key);
-                }
-                if (result.code === "timeout") {
-                  throw new ScriptTimeoutError(key, timeoutMs);
-                }
-                throw new ApiProtocolError("invalid_request", result.reason);
-              }
-              status = result.status;
-              affectedCount = result.plan.affectedObjectIds.length;
-              if (beforeChart) {
-                const summary = summarizeRuntimePlan(beforeChart, result.plan);
-                runCounts = {
-                  lines: summary.lines.added + summary.lines.updated + summary.lines.deleted,
-                  notes: summary.notes.added + summary.notes.updated + summary.notes.deleted,
-                  events: summary.events.added + summary.events.updated + summary.events.deleted,
+                  onNotice: (message) =>
+                    createExtensionUiContext(
+                      record.manifest,
+                      record.translations,
+                      record.signal,
+                      granted,
+                    ).notice(message),
                 };
-              }
-            } else {
-              const affectedIds = new Set<string>();
-              let sawTransaction = false;
-              await record.definition.run?.(
-                contextFor(record, params.values, (txResult) => {
-                  sawTransaction = true;
-                  if (txResult.status === "committed") {
-                    for (const objectId of txResult.affectedObjectIds) {
-                      affectedIds.add(objectId);
-                    }
+                const result = await runProgramAsync(
+                  session,
+                  {
+                    name: record.definition.id,
+                    source: program.source,
+                    statements: program.statements,
+                  },
+                  environmentFor(record.definition),
+                  runOptions,
+                );
+                if (!result.ok) {
+                  failedAffectedCount = result.plan?.affectedObjectIds.length ?? 0;
+                  failedDiagnosticCode = result.code;
+                  failedDiagnostic = result.diagnostic;
+                  if (result.code === "cancelled") {
+                    throw new ScriptCancelledError(key);
                   }
-                }),
-              );
-              if (affectedIds.size > 0) {
-                affectedCount = affectedIds.size;
-                status = "committed";
-              } else if (sawTransaction) {
-                status = "unchanged";
+                  if (result.code === "timeout") {
+                    throw new ScriptTimeoutError(key, timeoutMs);
+                  }
+                  throw new ApiProtocolError("invalid_request", result.reason);
+                }
+                status = result.status;
+                affectedCount = result.plan.affectedObjectIds.length;
+                if (beforeChart) {
+                  const summary = summarizeRuntimePlan(beforeChart, result.plan);
+                  runCounts = {
+                    lines: summary.lines.added + summary.lines.updated + summary.lines.deleted,
+                    notes: summary.notes.added + summary.notes.updated + summary.notes.deleted,
+                    events: summary.events.added + summary.events.updated + summary.events.deleted,
+                  };
+                }
+              } else {
+                const affectedIds = new Set<string>();
+                let sawTransaction = false;
+                await record.definition.run?.(
+                  contextFor(record, params.values, (txResult) => {
+                    sawTransaction = true;
+                    if (txResult.status === "committed") {
+                      for (const objectId of txResult.affectedObjectIds) {
+                        affectedIds.add(objectId);
+                      }
+                    }
+                  }),
+                );
+                if (affectedIds.size > 0) {
+                  affectedCount = affectedIds.size;
+                  status = "committed";
+                } else if (sawTransaction) {
+                  status = "unchanged";
+                }
               }
-            }
-          },
-          timeoutMs,
-          record.signal,
-          key,
-        );
+            },
+            timeoutMs,
+            record.signal,
+            key,
+          );
+        } finally {
+          executionController.abort();
+          record.signal.removeEventListener("abort", abortExecution);
+        }
+        recordRun(record, rawValues, status, affectedCount, {
+          durationMs: Date.now() - runStartedAt,
+          ...(runCounts ? { counts: runCounts } : {}),
+        });
+        options.onComplete?.({
+          status,
+          affectedCount,
+          ...(runCounts ? { counts: runCounts } : {}),
+        });
+        return { ok: true };
       } finally {
-        executionController.abort();
-        record.signal.removeEventListener("abort", abortExecution);
+        releaseExecutionSlot();
       }
-      recordRun(record, rawValues, status, affectedCount, {
-        durationMs: Date.now() - runStartedAt,
-        ...(runCounts ? { counts: runCounts } : {}),
-      });
-      options.onComplete?.({
-        status,
-        affectedCount,
-        ...(runCounts ? { counts: runCounts } : {}),
-      });
-      return { ok: true };
     } catch (error) {
       if (error instanceof ScriptCancelledError) {
         // Unloading or disabling the package is not a script failure, so it
