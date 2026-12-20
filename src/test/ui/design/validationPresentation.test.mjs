@@ -23,10 +23,6 @@ const validationGatedSurfaces = [
     /data-validation-state=\{submitIncomplete \? "incomplete" : undefined\}/u,
   ],
   [
-    "frontend/screens/settings/extensions/ExtensionInstallDialog.tsx",
-    /data-validation-state=\{!consent\.ok \? "incomplete" : undefined\}/u,
-  ],
-  [
     "frontend/screens/settings/files/FilesDataBackup.tsx",
     /data-validation-state=\{parts\.length === 0 \? "incomplete" : undefined\}/u,
   ],

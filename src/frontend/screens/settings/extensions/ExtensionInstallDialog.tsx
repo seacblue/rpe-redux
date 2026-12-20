@@ -3,9 +3,8 @@
  *
  * Resolving a link only reads files. The dialog shows the package name, author,
  * description, version, engine range, capabilities, and file list. The review
- * also lists every declared capability with its own consent checkbox. Missing
- * confirmation is a submit-time validation problem, so the install action stays
- * clickable and reports the missing rows beside the button.
+ * also lists every declared capability in order. The single Add/Allow action
+ * installs, enables, and approves the package as one decision.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
@@ -13,10 +12,8 @@ import { Input } from "../../../../design/components/input/Input.tsx";
 import { Modal } from "../../../../design/components/modal/Modal.tsx";
 import { FieldRow } from "../../../../design/components/field/FieldRow.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
-import type { MessageKey } from "../../../../i18n/index.ts";
 import type { ExtensionCapability } from "../../../../core/extensions/capabilities.ts";
 import { consentRowsFor } from "../../../../core/extensions/capabilityCatalog.ts";
-import type { ExtensionMethodRisk } from "../../../../core/extensions/methodRegistry.ts";
 import {
   asExtensionInstallFailure,
   manifestEngineRequirement,
@@ -30,27 +27,9 @@ import {
   resolveLocalExtensionFile,
   type ResolvedExtensionPackage,
 } from "../../../platform/extensionInstaller.ts";
-import { requestConfirm } from "../../../overlays/modals/prompts.ts";
 import { ExtensionInstallError } from "./ExtensionInstallError.tsx";
-import {
-  consentDecision,
-  consentGroups,
-  defaultConsentSelection,
-  sensitiveCapabilities,
-  type ConsentDecision,
-} from "./capabilityConsent.ts";
 import { utf8ByteLength } from "../../../../core/utils/text.ts";
-import {
-  flashValidationControl,
-  reportValidationIssues,
-} from "../../../../design/patterns/validationFeedback.ts";
-
-/** Localized headings and badges for the three consent risk tiers. */
-const CONSENT_RISK_LABEL: Record<ExtensionMethodRisk, MessageKey> = {
-  read: "settings.extensions.consent.groups.read",
-  write: "settings.extensions.consent.groups.write",
-  sensitive: "settings.extensions.consent.groups.sensitive",
-};
+import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 
 /** Inputs for the GitHub install dialog, including marketplace fallbacks. */
 export interface ExtensionInstallDialogProps {
@@ -83,7 +62,7 @@ export function ExtensionInstallDialog({
   onClose,
   onInstalled,
 }: ExtensionInstallDialogProps) {
-  const { t, tRaw } = useTranslation();
+  const { t } = useTranslation();
   const inputId = useId();
   const [source, setSource] = useState(initialSource);
   const [resolved, setResolved] = useState<ResolvedExtensionPackage | null>(null);
@@ -96,16 +75,9 @@ export function ExtensionInstallDialog({
       Boolean(initialLocalPath?.trim()) ||
       initialLocalFile !== undefined,
   );
-  const [consentSelection, setConsentSelection] = useState<ReadonlySet<ExtensionCapability>>(
-    () => new Set(),
-  );
   const sourceRef = useRef<HTMLInputElement>(null);
   const inspectButtonRef = useRef<HTMLButtonElement>(null);
-  const installRef = useRef<HTMLButtonElement>(null);
   const resolving = busy === "resolve" || autoResolving;
-  const declaredCapabilities = resolved?.manifest.capabilities ?? [];
-  const consent = consentDecision(declaredCapabilities, consentSelection);
-  const sensitive = new Set(sensitiveCapabilities(declaredCapabilities));
 
   // Resolve a pre-filled source once when the dialog opens: a marketplace link
   // through the GitHub reader, or a dropped package through the local reader.
@@ -118,7 +90,6 @@ export function ExtensionInstallDialog({
           if (active) {
             setSource(initialLocalFile.name);
             setResolved(next);
-            setConsentSelection(defaultConsentSelection(next.manifest.capabilities ?? []));
             setAutoResolving(false);
           }
         },
@@ -147,7 +118,6 @@ export function ExtensionInstallDialog({
           if (active) {
             setSource(localPath);
             setResolved(next);
-            setConsentSelection(defaultConsentSelection(next.manifest.capabilities ?? []));
             setAutoResolving(false);
           }
         },
@@ -177,7 +147,6 @@ export function ExtensionInstallDialog({
       (next) => {
         if (active) {
           setResolved(next);
-          setConsentSelection(defaultConsentSelection(next.manifest.capabilities ?? []));
           setAutoResolving(false);
         }
       },
@@ -215,11 +184,9 @@ export function ExtensionInstallDialog({
     setBusy("resolve");
     setFailure(null);
     setResolved(null);
-    setConsentSelection(new Set());
     try {
       const next = await resolveGitHubExtension(source);
       setResolved(next);
-      setConsentSelection(defaultConsentSelection(next.manifest.capabilities ?? []));
     } catch (error) {
       setFailure(
         asExtensionInstallFailure(error, {
@@ -234,57 +201,9 @@ export function ExtensionInstallDialog({
     }
   };
 
-  /**
-   * Toggle one consent row. A sensitive capability asks for a second
-   * confirmation before it can be checked; declining leaves the row off.
-   */
-  const toggleConsent = async (capability: ExtensionCapability, checked: boolean) => {
-    if (checked && sensitive.has(capability)) {
-      const row = consentRowsFor([capability])[0];
-      const accepted = await requestConfirm({
-        title: t("settings.extensions.consent.sensitiveConfirm.title"),
-        description: t("settings.extensions.consent.sensitiveConfirm.description", {
-          capability: row ? tRaw(row.labelKey) : capability,
-        }),
-        detail: t("settings.extensions.consent.sensitiveConfirm.detail"),
-        label: t("settings.extensions.consent.sensitiveConfirm.confirm"),
-        cancelLabel: t("settings.extensions.consent.sensitiveConfirm.cancel"),
-      });
-      if (!accepted) {
-        return;
-      }
-    }
-    setConsentSelection((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(capability);
-      } else {
-        next.delete(capability);
-      }
-      return next;
-    });
-  };
-
   /** Install the reviewed package and report the installed id. */
-  const install = async (anchor: HTMLElement | null = null) => {
+  const install = async () => {
     if (!resolved) {
-      return;
-    }
-    if (!consent.ok) {
-      const container = anchor?.closest("dialog, [role='dialog']");
-      for (const capability of consent.missing) {
-        flashValidationControl(
-          container?.querySelector<HTMLElement>(
-            `input[type="checkbox"][data-capability="${capability}"]`,
-          ) ?? null,
-        );
-      }
-      reportValidationIssues(anchor, [
-        {
-          control: null,
-          message: t("settings.extensions.install.consentRequired"),
-        },
-      ]);
       return;
     }
     setBusy("install");
@@ -337,18 +256,11 @@ export function ExtensionInstallDialog({
         onClick={() => {
           setFailure(null);
           setResolved(null);
-          setConsentSelection(new Set());
         }}
       >
         {t("settings.extensions.install.back")}
       </Button>
-      <Button
-        ref={installRef}
-        variant="solid"
-        disabled={busy !== null}
-        data-validation-state={!consent.ok ? "incomplete" : undefined}
-        onClick={() => void install(installRef.current)}
-      >
+      <Button variant="solid" disabled={busy !== null} onClick={() => void install()}>
         {busy === "install"
           ? t("settings.extensions.install.installing")
           : t("settings.extensions.install.confirm")}
@@ -397,9 +309,6 @@ export function ExtensionInstallDialog({
           resolved={resolved}
           fallbackAuthor={source === initialSource ? fallbackAuthor : undefined}
           fallbackDescription={source === initialSource ? fallbackDescription : undefined}
-          consent={consent}
-          selection={consentSelection}
-          onConsentToggle={(capability, checked) => void toggleConsent(capability, checked)}
         />
       ) : (
         <div className="redux-extension-install-form">
@@ -439,18 +348,12 @@ function ExtensionReview({
   resolved,
   fallbackAuthor,
   fallbackDescription,
-  consent,
-  selection,
-  onConsentToggle,
 }: {
   resolved: ResolvedExtensionPackage;
   fallbackAuthor?: string;
   fallbackDescription?: string;
-  consent: ConsentDecision;
-  selection: ReadonlySet<ExtensionCapability>;
-  onConsentToggle(capability: ExtensionCapability, checked: boolean): void;
 }) {
-  const { t, tRaw } = useTranslation();
+  const { t } = useTranslation();
   const manifest = resolved.manifest;
   const description = manifestDescription(manifest) || fallbackDescription;
   return (
@@ -491,22 +394,7 @@ function ExtensionReview({
             : t("settings.extensions.install.codeContent")}
         </dd>
       </dl>
-      <div className="redux-extension-capabilities">
-        <span className="redux-extension-capability">
-          {t("settings.extensions.install.files", { count: resolved.files.length })}
-        </span>
-        {(manifest.capabilities ?? []).map((capability) => (
-          <span className="redux-extension-capability" key={capability}>
-            {capability}
-          </span>
-        ))}
-      </div>
-      <ExtensionConsent
-        capabilities={manifest.capabilities ?? []}
-        selection={selection}
-        missing={consent.missing}
-        onToggle={onConsentToggle}
-      />
+      <ExtensionConsent capabilities={manifest.capabilities ?? []} />
       <ul className="redux-extension-install-files">
         {resolved.files.map((file) => (
           <li key={file.path}>
@@ -519,77 +407,40 @@ function ExtensionReview({
           </li>
         ))}
       </ul>
-      <p className="redux-extension-install-risk">
-        {t("settings.extensions.install.risk", { notice: tRaw("settings.extensions.risk") })}
-      </p>
     </div>
   );
 }
 
 /**
- * The per-capability consent gate inside the install review.
+ * The package access summary inside the install review.
  *
- * Every declared capability gets one checkbox with its catalog label and
- * description. Read rows start checked; write and sensitive rows start
- * unchecked. The missing hint names whatever remains, and a sensitive row only
- * becomes checkable after the caller's confirmation prompt is accepted.
+ * Capabilities are information, not independent decisions. The ordered list
+ * explains the complete request; the modal action is the one approval boundary.
  */
-function ExtensionConsent({
-  capabilities,
-  selection,
-  missing,
-  onToggle,
-}: {
-  capabilities: readonly ExtensionCapability[];
-  selection: ReadonlySet<ExtensionCapability>;
-  missing: readonly ExtensionCapability[];
-  onToggle(capability: ExtensionCapability, checked: boolean): void;
-}) {
+function ExtensionConsent({ capabilities }: { capabilities: readonly ExtensionCapability[] }) {
   const { t, tRaw } = useTranslation();
   const headingId = useId();
-  const groups = consentGroups(capabilities);
-  const missingLabels = consentRowsFor(missing).map((row) => tRaw(row.labelKey));
+  const rows = consentRowsFor(capabilities);
   return (
     <section className="redux-extension-consent" aria-labelledby={headingId}>
       <h4 id={headingId} className="redux-extension-consent-title">
         {t("settings.extensions.consent.title")}
       </h4>
       <p className="redux-extension-consent-description">
-        {groups.length > 0
+        {rows.length > 0
           ? t("settings.extensions.consent.description")
           : t("settings.extensions.consent.empty")}
       </p>
-      {groups.map((group) => (
-        <div className="redux-extension-consent-group" key={group.risk}>
-          <h5>{t(CONSENT_RISK_LABEL[group.risk])}</h5>
-          <ul className="redux-extension-consent-rows">
-            {group.rows.map((row) => (
-              <li className="redux-extension-consent-row" data-risk={row.risk} key={row.capability}>
-                <label className="redux-extension-consent-check">
-                  <input
-                    type="checkbox"
-                    data-capability={row.capability}
-                    checked={selection.has(row.capability)}
-                    onChange={(event) => onToggle(row.capability, event.currentTarget.checked)}
-                  />
-                  <span className="redux-extension-consent-copy">
-                    <span className="redux-extension-consent-label">{tRaw(row.labelKey)}</span>
-                    <span className="redux-extension-consent-hint">{tRaw(row.descriptionKey)}</span>
-                  </span>
-                </label>
-                <span className="redux-extension-consent-badge" data-risk={row.risk}>
-                  {t(CONSENT_RISK_LABEL[row.risk])}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {missing.length > 0 && (
-        <p className="redux-extension-consent-required" role="status">
-          {t("settings.extensions.consent.required")} {missingLabels.join(", ")}
-        </p>
-      )}
+      <ol className="redux-extension-consent-rows">
+        {rows.map((row) => (
+          <li className="redux-extension-consent-row" key={row.capability}>
+            <span className="redux-extension-consent-copy">
+              <span className="redux-extension-consent-label">{tRaw(row.labelKey)}</span>
+              <span className="redux-extension-consent-hint">{tRaw(row.descriptionKey)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

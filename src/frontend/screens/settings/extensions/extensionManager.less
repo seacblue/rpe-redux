@@ -58,9 +58,10 @@
   height: 20px;
 }
 
-/* The install review reuses the runtime's capability chips and file rows. */
+/* The install review keeps package facts, requested access, and files readable. */
 .redux-extension-install-dialog {
   width: min(720px, calc(100vw - var(--space-7)));
+  font-family: var(--font-sans);
 }
 
 .redux-extension-install-dialog code {
@@ -174,53 +175,25 @@
   overflow-wrap: anywhere;
 }
 
-.redux-extension-consent-group {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.redux-extension-consent-group h5 {
-  margin: 0;
-  .meta-text();
-  font-weight: 600;
-}
-
 .redux-extension-consent-rows {
   display: grid;
   gap: var(--space-1);
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 0 0 0 var(--space-5);
 }
 
 .redux-extension-consent-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--edge-divider);
 }
 
-.redux-extension-consent-row[data-risk="write"] {
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--edge-divider));
+.redux-extension-consent-row:last-child {
+  border-bottom: 0;
 }
 
-.redux-extension-consent-row[data-risk="sensitive"] {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--edge-divider));
-}
-
-.redux-extension-consent-check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-  cursor: var(--app-cursor-pointer);
-}
-
-.redux-extension-consent-check input {
-  flex: none;
+.redux-extension-consent-row::marker {
+  color: var(--foreground-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .redux-extension-consent-copy {
@@ -235,28 +208,6 @@
 
 .redux-extension-consent-hint {
   font-size: var(--type-caption);
-}
-
-.redux-extension-consent-badge {
-  flex: none;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--edge-divider);
-  border-radius: 999px;
-  .meta-text();
-}
-
-.redux-extension-consent-badge[data-risk="write"] {
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--edge-divider));
-  color: var(--warning);
-}
-
-.redux-extension-consent-badge[data-risk="sensitive"] {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--edge-divider));
-  color: var(--danger);
-}
-
-.redux-extension-consent-required {
-  color: var(--warning);
 }
 
 .redux-extension-install-success {
