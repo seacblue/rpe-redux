@@ -54,10 +54,11 @@ method registry 同时记录每个方法的固定 layer。清单不由 manifest�
 - `redux.selection`、`redux.playback`、`redux.hitTest`：选区读取与编辑、播放状态/seek/rate、时间线与预览坐标命中测试。
 - `redux.project`、`redux.values`、`redux.settings`：显式 id 的 Project 文档列表/资源/修订、ValueHandle 读取与订阅、设置读取/更新/重置/订阅。
 - `redux.extensions`、`redux.help`、`redux.diagnostics`、`redux.theme`：Extension 状态与订阅、帮助/指南、诊断、主题状态与 `theme.layout.anchors()`。
+- `redux.layout`：只读 `anchors`，以及 `presets`、`register`、`apply`、`active` 驱动的布局预设（`ui.layout` 能力）。
 - `redux.extendFields`：`list`、`register`、`unregister`；Extension context 侧使用同一组 owner-scoped 方法。字段定义带 `objectKind: "note" | "event" | "judgeLine"`，并按对象类型隔离同名字段。插件拥有的字段在 note Inspector 和批量编辑标签上显示虚线下划线，悬停/聚焦 tooltip 显示 owner。
 - `redux.scripts`：`register`、`run`、`list`、`preview`、`unregister`、`subscribe`；Extension context 侧仍可使用 `scripts.register`。脚本语言与 compiler 位于 `src/core/scripts/`。
 
-顶层还包括 `settings`、`shortcuts`、`toolbar`、`sidebar`、`contextMenu`、`values`、`playback`、`project`、`selection`、`document`、`chart`、`transaction`、`diagnostics`、`extensions`、`hitTest`、`preview`、`theme`、`help`、`extendFields`、`scripts`；不存在 `redux.media`、`redux.layout`、`redux.workspace`、`redux.recipe`、`redux.persistence`、`redux.shader` 或 `redux.noteFields`。
+顶层还包括 `settings`、`shortcuts`、`toolbar`、`sidebar`、`contextMenu`、`values`、`playback`、`project`、`selection`、`document`、`chart`、`transaction`、`diagnostics`、`extensions`、`hitTest`、`preview`、`theme`、`layout`、`help`、`extendFields`、`scripts`；不存在 `redux.media`、`redux.workspace`、`redux.recipe`、`redux.persistence`、`redux.shader` 或 `redux.noteFields`。
 
 ## 冗余结论
 

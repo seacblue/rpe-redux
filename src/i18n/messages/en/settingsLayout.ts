@@ -17,4 +17,7 @@ export default {
   "settings.field.layout-progress-scale.label": "Progress card width",
   "settings.field.layout-progress-scale.description":
     "Scales the transport card beside the toolbar, and the scrubber drawn inside it.",
+  "settings.field.layout-sidebar-hidden.label": "Hide sidebar",
+  "settings.field.layout-sidebar-hidden.description":
+    "Hide the trailing icon rail and give its width to the workspace. Inspector pages stay available from the inspector.",
 };

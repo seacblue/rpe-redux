@@ -16,6 +16,8 @@ import {
 } from "../../../core/shell/registries/toolbar.ts";
 import { ariaShortcutText } from "../../../core/shortcuts/keys.ts";
 import { onboardingAnchorRef } from "../../onboarding/anchors.ts";
+import { useThemeUi } from "../../app/useThemeUi.ts";
+import { ThemeUiNodeView } from "../../platform/themeUi.tsx";
 
 /**
  * One command as the button that runs it.
@@ -44,6 +46,7 @@ interface MeasuredToolbarActionProps {
 
 /** Render one action and resolve its automatic cell span after first layout. */
 function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
+  const template = useThemeUi().components.toolbarAction;
   const isTextAction = entry.presentation === "text" || entry.presentation === "iconText";
   const automatic = entry.cells === undefined || entry.cells === "auto";
   const [measuredCells, setMeasuredCells] = useState<number | null>(null);
@@ -56,6 +59,17 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
     const frame = requestAnimationFrame(() => {
       const button = buttonRef.current;
       if (!button) {
+        return;
+      }
+      if (template) {
+        const cellSize = Number.parseFloat(
+          getComputedStyle(button).getPropertyValue("--tool-cell"),
+        );
+        setMeasuredCells(
+          Number.isFinite(cellSize) && cellSize > 0
+            ? Math.max(1, Math.ceil(button.scrollWidth / cellSize))
+            : 1,
+        );
         return;
       }
       if (!isTextAction) {
@@ -81,7 +95,7 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
       setMeasuredCells(next);
     });
     return () => cancelAnimationFrame(frame);
-  }, [automatic, isTextAction]);
+  }, [automatic, isTextAction, template]);
 
   const cells = automatic ? measuredCells : entry.cells;
   const style: CSSProperties & { "--toolbar-action-cells"?: number } =
@@ -98,6 +112,33 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
   // between, so a toolbar click is the same call as the feature's own API.
   const onClick = () => runAction(entry, "toolbar");
   const anchorRef = entry.domId ? onboardingAnchorRef(entry.domId) : undefined;
+  if (template) {
+    const label = tRaw(entry.label);
+    return (
+      <Button
+        ref={(node) => {
+          buttonRef.current = node;
+          if (typeof anchorRef === "function") {
+            anchorRef(node);
+          }
+        }}
+        id={entry.domId}
+        className={`theme-toolbar-action${entry.domId ? ` toolbar-action-${entry.domId}` : ""}`}
+        style={style}
+        data-toolbar-cells={cells ?? "auto"}
+        {...tips}
+        aria-label={label}
+        aria-pressed={entry.checked?.()}
+        disabled={entry.enabled?.() === false || entry.run === undefined}
+        onClick={onClick}
+      >
+        <ThemeUiNodeView
+          tree={template}
+          bindings={{ label, icon: entry.icon, active: entry.checked?.() === true }}
+        />
+      </Button>
+    );
+  }
   if (entry.presentation && entry.presentation !== "icon") {
     return (
       <Button

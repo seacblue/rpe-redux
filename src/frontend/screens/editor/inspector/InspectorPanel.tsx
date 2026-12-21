@@ -178,6 +178,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     getEditorVisibility,
   );
   const emptySlot = themeUi.slots["inspector.empty"];
+  const headerTemplate = themeUi.components.inspectorHeader;
   const readOnly = visibility.readOnly;
   const availableItems = navigation.entries.filter(
     (entry): entry is SidebarNavigationItem => entry.kind === "item",
@@ -603,8 +604,23 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     >
       {showHeader && (
         <div className="inspector-status">
-          <Icon className="inspector-status-icon" name={headerIcon} size={16} />
-          <span className="inspector-status-name">{tRaw(headerLabel)}</span>
+          {headerTemplate ? (
+            <div className="theme-inspector-heading">
+              <ThemeUiNodeView
+                tree={headerTemplate}
+                bindings={{
+                  label: tRaw(headerLabel),
+                  icon: headerIcon,
+                  expanded: modeSurface,
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              <Icon className="inspector-status-icon" name={headerIcon} size={16} />
+              <span className="inspector-status-name">{tRaw(headerLabel)}</span>
+            </>
+          )}
           <IconButton
             className="inspector-status-help"
             icon="help"

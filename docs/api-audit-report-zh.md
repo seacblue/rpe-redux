@@ -6,8 +6,8 @@
 
 当前 audit 工作区将接口分成四个明确平面：
 
-1. **Global facade**：完整的 `redux` host facade，共 23 个登记根入口。
-2. **Plugin facade**：`gateExtensionApi` 可暴露的固定子集，共 21 个根入口；不包含 `extensions` 和宿主脚本管理 `scripts`。
+1. **Global facade**：完整的 `redux` host facade，共 24 个登记根入口。
+2. **Plugin facade**：`gateExtensionApi` 可暴露的固定子集，共 22 个根入口；不包含 `extensions` 和宿主脚本管理 `scripts`。
 3. **Script facade**：独立脚本子集，共 6 个根入口；只包含谱面读取、选择、事务、beat/schema 和版本，另外脚本只获得 `ui.notice`，不能注册插件界面。
 4. **Transport APIs**：Tauri IPC 93 个 command、Go HTTP 49 个 route、MCP 4 个 tool。这些是独立 transport registry，不混入 Extension method registry，但都在本报告登记。
 
@@ -21,9 +21,9 @@
 | ------------------------------ | -------------------------------------------------------------- |
 | facade 根入口                  | 通过：Plugin 目录中的根入口都存在于 Global facade              |
 | Global facade 越过 Global 目录 | 通过                                                           |
-| Extension registry 普通方法    | 89 个 facade 方法 + 52 个 unqualified activation 方法          |
+| Extension registry 普通方法    | 97 个 facade 方法 + 53 个 unqualified activation 方法          |
 | MCP cell extra                 | 0 个，仅供 cell/MCP，不进入普通 Extension registry             |
-| Global facade 完整方法树       | 108 个 callable method；其中 18 个明确是 host-only             |
+| Global facade 完整方法树       | 116 个 callable method；其中 18 个明确是 host-only             |
 | Global-only 方法               | 18 个，均在下表明确列出并由 gate 排除在 Plugin registry 外     |
 | capability/risk/write 字段     | 每个登记方法均有 capability、risk、since、writesHostState      |
 | registry 完整性                | 由 `npm run check:extensions` 和 `assertRegistryComplete` 检查 |
@@ -180,9 +180,17 @@ API 作用：读取预览快照或订阅预览变化
 
 API 名字：`redux.theme`  
 API 所属类别：全局主机接口  
-API 接口类别：根接口；调用前需要 styles  
+API 接口类别：根接口；调用前需要 styles 或 ui.theme  
 API 参数调用：`redux.theme`  
 API 作用：读取主题 token 或布局锚点
+
+---
+
+API 名字：`redux.layout`  
+API 所属类别：全局主机接口  
+API 接口类别：根接口；调用前需要 ui.layout  
+API 参数调用：`redux.layout`  
+API 作用：调用已登记的宿主能力
 
 ---
 
@@ -364,9 +372,17 @@ API 作用：读取预览快照或订阅预览变化
 
 API 名字：`redux.theme`  
 API 所属类别：插件接口  
-API 接口类别：根接口；调用前需要 styles  
+API 接口类别：根接口；调用前需要 styles 或 ui.theme  
 API 参数调用：`redux.theme`  
 API 作用：读取主题 token 或布局锚点
+
+---
+
+API 名字：`redux.layout`  
+API 所属类别：插件接口  
+API 接口类别：根接口；调用前需要 ui.layout  
+API 参数调用：`redux.layout`  
+API 作用：调用已登记的宿主能力
 
 ---
 
@@ -439,6 +455,7 @@ API 作用：预览、提交或管理原子谱面事务
 | capability            | 登记方法数 | 写入方法数 | sensitive 方法数 |
 | --------------------- | ---------: | ---------: | ---------------: |
 | `assets.read`         |          4 |          0 |                0 |
+| `audio.play`          |          1 |          0 |                0 |
 | `chart.extend-fields` |          3 |          2 |                0 |
 | `chart.read`          |         18 |          0 |                0 |
 | `chart.write`         |          5 |          3 |                0 |
@@ -465,10 +482,12 @@ API 作用：预览、提交或管理原子谱面事务
 | `ui.contextMenu`      |          6 |          3 |                0 |
 | `ui.dialog`           |          8 |          1 |                8 |
 | `ui.guide`            |          1 |          1 |                0 |
+| `ui.layout`           |          5 |          2 |                0 |
 | `ui.notice`           |          2 |          0 |                0 |
 | `ui.overlay`          |          3 |          3 |                0 |
 | `ui.panel`            |          3 |          2 |                0 |
 | `ui.sidebar`          |          8 |          3 |                0 |
+| `ui.theme`            |          3 |          2 |                0 |
 | `ui.toolbar`          |          5 |          2 |                0 |
 | `values`              |          2 |          1 |                0 |
 
@@ -483,7 +502,7 @@ API 作用：预览、提交或管理原子谱面事务
 - `preview.read`：现在包含 `preview.snapshot`、`preview.frame`、`preview.frameData`、`preview.subscribe` 以及 `hitTest.geometry`，这些全部对插件可用。
 - `host.patch` 不在登记方法中，仍只是旧 manifest 的兼容拒绝名。
 
-## 4. Extension registry：全部 141 个登记方法
+## 4. Extension registry：全部 150 个登记方法
 
 下面是普通 Extension 能够通过 registry 到达的全部方法。每个方法严格使用五行格式。
 
@@ -1167,6 +1186,70 @@ API 作用：读取主题 token 或布局锚点
 
 ---
 
+API 名字：`theme.register`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 ui.theme  
+API 参数调用：`redux.theme.register(...)`  
+API 作用：读取主题 token 或布局锚点
+
+---
+
+API 名字：`theme.apply`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 ui.theme  
+API 参数调用：`redux.theme.apply(...)`  
+API 作用：读取主题 token 或布局锚点
+
+---
+
+API 名字：`theme.list`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 ui.theme  
+API 参数调用：`redux.theme.list(...)`  
+API 作用：读取主题 token 或布局锚点
+
+---
+
+API 名字：`layout.anchors`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 ui.layout  
+API 参数调用：`redux.layout.anchors(...)`  
+API 作用：调用已登记的宿主能力
+
+---
+
+API 名字：`layout.presets`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 ui.layout  
+API 参数调用：`redux.layout.presets(...)`  
+API 作用：调用已登记的宿主能力
+
+---
+
+API 名字：`layout.register`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 ui.layout  
+API 参数调用：`redux.layout.register(...)`  
+API 作用：调用已登记的宿主能力
+
+---
+
+API 名字：`layout.apply`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 ui.layout  
+API 参数调用：`redux.layout.apply(...)`  
+API 作用：调用已登记的宿主能力
+
+---
+
+API 名字：`layout.active`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 ui.layout  
+API 参数调用：`redux.layout.active(...)`  
+API 作用：调用已登记的宿主能力
+
+---
+
 API 名字：`help.registerTutorial`  
 API 所属类别：插件方法登记  
 API 接口类别：插件接口；写入接口；会写入宿主状态；需要 ui.guide  
@@ -1483,6 +1566,14 @@ API 名字：`ui.notice`
 API 所属类别：插件 flat activation 方法  
 API 接口类别：插件接口；写入接口；不会写入宿主状态；需要 ui.notice  
 API 参数调用：`api.ui.notice(...)`  
+API 作用：显示通知、对话框或注册扩展界面
+
+---
+
+API 名字：`ui.playSound`  
+API 所属类别：插件 flat activation 方法  
+API 接口类别：插件接口；写入接口；不会写入宿主状态；需要 audio.play  
+API 参数调用：`api.ui.playSound(...)`  
 API 作用：显示通知、对话框或注册扩展界面
 
 ---

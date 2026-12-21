@@ -9,6 +9,8 @@ export type ApiLayer = "global" | "plugin" | "script";
 export interface ApiCatalogueEntry {
   readonly path: string;
   readonly requires: readonly ExtensionCapability[];
+  /** When true, any listed capability opens the root rather than all of them. */
+  readonly anyOf?: boolean;
 }
 
 /** The complete host facade used by internal code and development automation. */
@@ -36,6 +38,7 @@ export type PluginApi = Pick<
   | "hitTest"
   | "preview"
   | "theme"
+  | "layout"
   | "help"
   | "extendFields"
 > & {
@@ -78,7 +81,8 @@ export const PLUGIN_API: readonly ApiCatalogueEntry[] = Object.freeze([
   { path: "diagnostics", requires: ["diagnostics"] },
   { path: "hitTest", requires: ["hitTest.read"] },
   { path: "preview", requires: ["preview.read"] },
-  { path: "theme", requires: ["styles"] },
+  { path: "theme", requires: ["styles", "ui.theme"], anyOf: true },
+  { path: "layout", requires: ["ui.layout"] },
   { path: "help", requires: ["ui.guide"] },
   { path: "extendFields", requires: ["chart.extend-fields"] },
 ]);

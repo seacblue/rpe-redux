@@ -2,10 +2,10 @@
  * Synchronises the bundled theme icon packages with the published catalog.
  *
  * Every glyph ships as a pre-rendered 192x192 PNG alpha mask, one per theme
- * package; the icon pipeline keeps no vector sources to rasterise here. The
- * script verifies that each catalog path has an artwork file in both packages,
- * rewrites the `icons` maps in their manifests from the catalog, and prunes
- * PNGs the catalog no longer names.
+ * reference package; the icon pipeline keeps no vector sources to rasterise here.
+ * The script verifies that each catalog path has an artwork file, rewrites the
+ * `icons` map in the reference manifest from the catalog, and prunes PNGs the
+ * catalog no longer names.
  *
  * `src/design/components/icon/iconAssets.ts` is the published name/path
  * catalog. This script is the only writer of the `icons` maps in the theme
@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const SOURCE = join(ROOT, "src", "design", "components", "icon", "iconAssets.ts");
-const THEME_IDS = ["dark", "light"];
+const THEME_IDS = ["dark"];
 
 /** Read the name/path pairs from the icon catalog literal. */
 function catalog() {

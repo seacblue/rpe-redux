@@ -25,6 +25,7 @@ interface OptionEntry {
   group: string;
   disabled: boolean;
   tone?: string;
+  preview: string;
 }
 
 /** Read the current options of a native select at open time. */
@@ -38,6 +39,7 @@ function optionsOf(select: HTMLSelectElement): OptionEntry[] {
       group: parent?.tagName === "OPTGROUP" ? (parent as HTMLOptGroupElement).label : "",
       disabled: option.disabled,
       tone: option.dataset.selectTone,
+      preview: option.dataset.preview ?? "",
     };
   });
 }
@@ -63,6 +65,7 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   const { t } = useTranslation();
   const { element, anchor } = state;
   const options = optionsOf(element);
+  const hasPreview = options.some((option) => option.preview.length > 0);
   const [active, setActive] = useState(() => Math.max(0, element.selectedIndex));
   const scale = popupScaleOf(element, anchor.width);
 
@@ -150,13 +153,17 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   const boundary = anchor.boundary;
   const modal = anchor.modal;
   const container = modal ?? boundary;
-  const width = Math.max(anchor.width, 1);
+  const width = Math.max(anchor.width, hasPreview ? 280 : 1);
   const logicalWidth = width / scale;
+  const align = hasPreview ? "end" : "start";
   const popupScale = container ? 1 : scale;
   const groupCount = options.filter(
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
-  const naturalHeight = Math.min(options.length * 36 + groupCount * 28 + 2, 320);
+  const naturalHeight = Math.min(
+    options.reduce((sum, option) => sum + (option.preview ? 76 : 36), 0) + groupCount * 28 + 6,
+    320,
+  );
   const { style: placementStyle } = placeControlPopup({
     anchor,
     panelWidth: width,
@@ -169,6 +176,7 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
     preferLargerSide: true,
     placement: "below",
     clampHorizontal: false,
+    align,
   });
   const localLeft = typeof placementStyle.left === "number" ? placementStyle.left : 0;
   const localTop = typeof placementStyle.top === "number" ? placementStyle.top : 0;
@@ -186,7 +194,7 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
         ? placementStyle.maxHeight / scale
         : placementStyle.maxHeight,
     "--redux-control-scale": popupScale,
-    transformOrigin: "top left",
+    transformOrigin: align === "end" ? "top right" : "top left",
   } as CSSProperties;
 
   return (
@@ -210,10 +218,20 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
             aria-disabled={option.disabled || undefined}
             data-active={option.index === active}
             data-tone={option.tone}
+            data-has-preview={option.preview ? "true" : undefined}
             onPointerEnter={() => setActive(option.index)}
             onClick={() => choose(option.index)}
           >
-            {option.label}
+            {option.preview && (
+              <img
+                className="redux-select-option-preview"
+                src={option.preview}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+              />
+            )}
+            <span className="redux-select-option-label">{option.label}</span>
           </div>
         </div>
       ))}

@@ -27,15 +27,16 @@ export interface ThemeUiBindings {
   expanded?: boolean;
   onActivate?: () => void;
   items?: readonly ThemeUiItem[];
+  statusItems?: readonly ThemeUiItem[];
 }
 
 /** One live item offered to a sidebar repeat. */
 export interface ThemeUiItem {
   id: string;
   label: string;
-  icon: string;
+  icon?: string;
   active?: boolean;
-  onActivate(): void;
+  onActivate?: () => void;
   visibility?: Pick<ValueCell<boolean>, "get" | "subscribe">;
   indicator?: Pick<ValueCell<boolean>, "get" | "subscribe">;
 }
@@ -58,6 +59,10 @@ function conditionMet(node: ThemeUiNode, bindings: ThemeUiBindings): boolean {
       return bindings.statusDot === true;
     case "noStatus":
       return bindings.statusDot !== true;
+    case "actionable":
+      return typeof bindings.onActivate === "function";
+    case "inert":
+      return typeof bindings.onActivate !== "function";
     default:
       return true;
   }
@@ -80,6 +85,42 @@ function layoutAttrs(node: ThemeUiNode, parentColumns?: number): Record<string, 
     ...(node.wrap ? { "data-wrap": "true" } : {}),
     ...(node.padding ? { "data-padding": node.padding } : {}),
   };
+}
+
+/** CSS placement derived only from validated numeric bounds and closed enums. */
+function placementStyle(node: ThemeUiNode): CSSProperties | undefined {
+  const style: CSSProperties = {};
+  if (node.position === "relative" || node.position === "absolute") {
+    style.position = node.position;
+  }
+  if (node.left !== undefined) {
+    style.left = `${node.left}%`;
+  }
+  if (node.top !== undefined) {
+    style.top = `${node.top}%`;
+  }
+  if (node.right !== undefined) {
+    style.right = `${node.right}%`;
+  }
+  if (node.bottom !== undefined) {
+    style.bottom = `${node.bottom}%`;
+  }
+  if (node.width !== undefined) {
+    style.width = `${node.width}%`;
+  }
+  if (node.height !== undefined) {
+    style.height = `${node.height}%`;
+  }
+  if (node.rotate !== undefined) {
+    style.transform = `rotate(${node.rotate}deg)`;
+  }
+  if (node.opacity !== undefined) {
+    style.opacity = node.opacity / 100;
+  }
+  if (node.layer !== undefined) {
+    style.zIndex = { base: 0, raised: 1, top: 2 }[node.layer];
+  }
+  return Object.keys(style).length ? style : undefined;
 }
 
 /** Resolve a node's text from its binding or its literal language map. */
@@ -154,6 +195,7 @@ export function ThemeUiNodeView({
     return null;
   }
   const attrs = layoutAttrs(tree, columns);
+  const placement = placementStyle(tree);
   switch (tree.kind) {
     case "stack":
     case "surface": {
@@ -167,6 +209,7 @@ export function ThemeUiNodeView({
             className="theme-ui-node theme-ui-surface"
             data-variant={tree.variant ?? "plain"}
             data-shape={tree.shape}
+            style={placement}
             {...attrs}
           >
             {children}
@@ -174,7 +217,7 @@ export function ThemeUiNodeView({
         );
       }
       return (
-        <div className="theme-ui-node theme-ui-stack" {...attrs}>
+        <div className="theme-ui-node theme-ui-stack" style={placement} {...attrs}>
           {children}
         </div>
       );
@@ -190,6 +233,26 @@ export function ThemeUiNodeView({
           data-size={tree.size ?? "label"}
           data-tone={tree.tone ?? "default"}
           data-weight={tree.weight ?? "normal"}
+          style={placement}
+          {...attrs}
+        >
+          {content}
+        </span>
+      );
+    }
+    case "badge": {
+      const content = textOf(tree, bindings, language);
+      if (!content) {
+        return null;
+      }
+      return (
+        <span
+          className="theme-ui-badge"
+          data-size={tree.size ?? "caption"}
+          data-tone={tree.tone ?? "default"}
+          data-variant={tree.variant ?? "plain"}
+          data-shape={tree.shape ?? "pill"}
+          style={placement}
           {...attrs}
         >
           {content}
@@ -202,27 +265,32 @@ export function ThemeUiNodeView({
         return null;
       }
       const size = tree.iconSize === "sm" ? 14 : tree.iconSize === "lg" ? 20 : 18;
-      return (
-        <Icon
-          className="theme-ui-icon"
-          name={iconName(name)}
-          size={size}
-          style={
-            tree.tone
-              ? ({
-                  "--icon-color": `var(--${tree.tone === "muted" ? "foreground-muted" : tree.tone === "accent" ? "accent" : tree.tone === "danger" ? "danger" : "foreground"})`,
-                } as CSSProperties)
-              : undefined
-          }
-        />
-      );
+      const iconStyle: CSSProperties | undefined =
+        placement || tree.tone
+          ? {
+              ...placement,
+              ...(tree.tone
+                ? {
+                    "--icon-color": `var(--${tree.tone === "muted" ? "foreground-muted" : tree.tone === "accent" ? "accent" : tree.tone === "danger" ? "danger" : "foreground"})`,
+                  }
+                : {}),
+            }
+          : undefined;
+      return <Icon className="theme-ui-icon" name={iconName(name)} size={size} style={iconStyle} />;
     }
     case "dot":
-      return <span className="theme-ui-dot" data-tone={tree.tone ?? "accent"} aria-hidden="true" />;
+      return (
+        <span
+          className="theme-ui-dot"
+          data-tone={tree.tone ?? "accent"}
+          aria-hidden="true"
+          style={placement}
+        />
+      );
     case "divider":
-      return <Divider axis={tree.direction === "column" ? "x" : "y"} />;
+      return <Divider axis={tree.direction === "column" ? "x" : "y"} style={placement} />;
     case "spacer":
-      return <span className="theme-ui-spacer" aria-hidden="true" />;
+      return <span className="theme-ui-spacer" aria-hidden="true" style={placement} />;
     case "action": {
       // An action with no explicit text/icon reads the item it repeats over.
       const label =
@@ -242,6 +310,7 @@ export function ThemeUiNodeView({
           variant={variant}
           className="theme-ui-action"
           data-shape={tree.shape ?? "soft"}
+          style={placement}
           disabled={!bindings.onActivate}
           onClick={bindings.onActivate}
         >
@@ -251,12 +320,13 @@ export function ThemeUiNodeView({
       );
     }
     case "repeat": {
-      const items = bindings.items ?? [];
+      const items =
+        tree.items === "statusItems" ? (bindings.statusItems ?? []) : (bindings.items ?? []);
       if (!tree.template || !items.length) {
         return null;
       }
       return (
-        <div className="theme-ui-node theme-ui-repeat" {...attrs}>
+        <div className="theme-ui-node theme-ui-repeat" style={placement} {...attrs}>
           {items.map((item) => (
             <RepeatItem
               key={item.id}

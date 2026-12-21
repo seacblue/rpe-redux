@@ -122,6 +122,38 @@
   height: 100%;
 }
 
+.redux-app-root .redux-toolbar .transport-host .redux-status-card[data-equal-track-heights="true"] {
+  grid-template-rows: var(--transport-track-height) auto auto;
+  align-content: center;
+}
+
+.redux-app-root
+  .redux-toolbar
+  .transport-host
+  .redux-status-card:has(.transport-stretch)[data-equal-track-heights="true"] {
+  grid-template-rows: var(--transport-track-height) auto auto;
+}
+
+.redux-app-root .redux-toolbar .redux-status-card[data-equal-track-heights="true"] .scrubber-wrap,
+.redux-app-root
+  .redux-toolbar
+  .redux-status-card[data-equal-track-heights="true"]
+  .scrubber-wrap
+  .redux-setting-range,
+.redux-app-root
+  .redux-toolbar
+  .redux-status-card[data-equal-track-heights="true"]
+  .scrubber-wrap
+  .redux-setting-range
+  > input[type="range"],
+.redux-app-root
+  .redux-toolbar
+  .redux-status-card[data-equal-track-heights="true"]
+  .scrubber-wrap
+  .redux-slider {
+  height: var(--transport-track-height);
+}
+
 .redux-app-root .redux-toolbar .redux-status-card .scrubber-wrap .redux-setting-range {
   align-items: stretch;
 }

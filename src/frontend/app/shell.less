@@ -129,6 +129,12 @@
   background: var(--surface);
 }
 
+// The hidden rail gives back its whole track, including the seam offsets the
+// toolbar splitter reads from the same token.
+.redux-app-root .shell-body:has(.workbench[data-sidebar-hidden="true"]) {
+  --chrome-sidebar-track: 0px;
+}
+
 .workbench-body {
   position: relative;
   flex: 1;
@@ -282,6 +288,7 @@
 
 .workbench-inspector {
   grid-area: inspector;
+  position: relative;
 }
 
 .workbench-workspace > .workspace {

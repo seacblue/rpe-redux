@@ -16,7 +16,7 @@
   height: 100%;
   border: 0;
   border-radius: 0;
-  color: var(--foreground);
+  color: var(--field-ink);
   font: inherit;
   font-size: var(--type-body);
 }
@@ -52,7 +52,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-control);
-  color: var(--foreground-muted);
+  color: var(--field-ink);
 }
 
 // The shared split-action hover is transparent by default here; the toolbar's
@@ -69,8 +69,8 @@
   .redux-toolbar-line
   .redux-extension-picker
   .redux-split-action-toggle[aria-expanded="true"] {
-  background: var(--surface-hover);
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--field-ink) 8%, var(--field-surface));
+  color: var(--field-ink);
 }
 
 .redux-extension-picker-popup {

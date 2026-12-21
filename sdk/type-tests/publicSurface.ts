@@ -20,6 +20,7 @@ import type {
   ExtensionDesignCatalog,
   ExtensionDesignNode,
   ExtensionDesignPanelDefinition,
+  ExtensionThemeSummary,
   DocumentHandle,
   DocumentRevisions,
   ExtensionEventPayloads,
@@ -48,6 +49,8 @@ import type {
   SandboxSidebarDefinition,
   SandboxStyle,
   SandboxSurfaceResult,
+  ThemeContribution,
+  ThemeFonts,
   TransactionConflict,
   TransactionDiffSummary,
   TransactionEventMove,
@@ -90,6 +93,9 @@ interface PublishedSurface {
   readonly apiError: ApiError;
   readonly apiErrorDetails: ApiErrorDetails;
   readonly apiErrorOptions: ApiErrorOptions;
+  readonly themeContribution: ThemeContribution;
+  readonly themeSummary: ExtensionThemeSummary;
+  readonly themeFonts: ThemeFonts;
 }
 
 /** Concrete assignments also pin field names and literal unions. */
@@ -260,7 +266,6 @@ type RemovedPackageMethod =
   | Extract<"byId", keyof ReduxApi["values"]>
   | Extract<"trace", keyof ReduxApi["diagnostics"]>
   | Extract<"frameForChart", keyof ReduxApi["preview"]>
-  | Extract<"layout", keyof ReduxApi>
   | Extract<"media" | "workspace", keyof ReduxApi>
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;

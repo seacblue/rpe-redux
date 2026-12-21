@@ -8,13 +8,23 @@
  */
 import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition } from "../types.ts";
-import { LAYOUT_REGIONS } from "../../shell/layoutProportions.ts";
+import { LAYOUT_REGIONS, LAYOUT_SIDEBAR_HIDDEN_KEY } from "../../shell/layoutProportions.ts";
 
 // A hundredth keeps every default and minimum on the slider grid while giving
 // the user fine control over the compact end of each range.
 const STEP = 0.01;
 
 const LayoutSettings: SettingDefinition[] = [
+  {
+    key: LAYOUT_SIDEBAR_HIDDEN_KEY,
+    navigation: "general.interface",
+    group: "settings.group.layout",
+    label: "settings.field.layout-sidebar-hidden.label",
+    description: "settings.field.layout-sidebar-hidden.description",
+    keywords: "settings.keywords.layout-sidebar-hidden",
+    control: "toggle",
+    default: false,
+  },
   {
     key: LAYOUT_REGIONS.toolbar.key,
     navigation: "general.interface",

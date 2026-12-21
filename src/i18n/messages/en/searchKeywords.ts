@@ -8,6 +8,8 @@ export default {
   // Search synonyms: these only feed the settings search and never render.
   "settings.keywords.timeline-stretch-bar-enabled":
     "timeline zoom timeline scale timeline stretch vertical zoom vertical scale stretch bar track height beat height magnify shrink",
+  "settings.keywords.timeline-scrubber-waveform-enabled":
+    "progress waveform scrubber waveform spectrum audio analysis progress bar equal track heights scrubber height stretch bar height",
   "settings.keywords.timeline-exclusive-width":
     "timeline width timeline size exclusive mode width track width timeline panel width",
   "settings.keywords.scroll-speed":
@@ -71,6 +73,8 @@ export default {
     "sidebar zoom sidebar scale navigation rail interface zoom",
   "settings.keywords.layout-progress-scale":
     "progress bar progress card progress width playback progress",
+  "settings.keywords.layout-sidebar-hidden":
+    "hide sidebar hide rail collapse sidebar navigation rail",
   "settings.keywords.timeline-density-bars-enabled":
     "overview bars density bars minimap overview strip",
   "settings.keywords.timeline-overview-strip-width":

@@ -53,9 +53,9 @@
   -webkit-appearance: none;
   font: inherit;
   font-size: var(--type-body);
-  color: var(--foreground);
-  background: var(--input-surface);
-  border: 1px solid var(--edge-control);
+  color: var(--field-ink);
+  background: var(--field-surface);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control, 6px);
   padding: 0 var(--space-2);
   // A field that draws something inside its right edge asks for the room by
@@ -125,7 +125,7 @@
   ):hover:not(:disabled),
 .redux-app-root select:hover:not(:disabled),
 .redux-app-root textarea:hover:not(:disabled) {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 // The focus answer is one ring plus one edge colour. The ring is shared with
@@ -148,12 +148,12 @@
   ):focus-visible,
 .redux-app-root select:focus-visible,
 .redux-app-root textarea:focus-visible {
-  border-color: var(--input-border-focus);
+  border-color: var(--field-border-focus);
 }
 
 .redux-app-root input::placeholder,
 .redux-app-root textarea::placeholder {
-  color: var(--placeholder-text);
+  color: var(--field-placeholder);
 }
 
 .redux-app-root :is(.redux-slider-value, .redux-slider-value-clip > span) {
@@ -177,9 +177,9 @@
   ):disabled,
 .redux-app-root select:disabled,
 .redux-app-root textarea:disabled {
-  background: var(--input-surface-disabled);
+  background: var(--field-surface-disabled);
   border-color: var(--edge-divider);
-  color: var(--foreground-muted);
+  color: var(--field-placeholder);
 }
 
 // A rejected value keeps its neutral resting surface. Submit-time validation
@@ -189,14 +189,14 @@
   0%,
   18% {
     border-color: var(--danger);
-    background-color: color-mix(in srgb, var(--danger) 20%, var(--input-surface));
+    background-color: var(--field-surface-invalid);
     box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
       color-mix(in srgb, var(--danger) 24%, transparent);
   }
 
   100% {
-    border-color: var(--edge-control);
-    background-color: var(--input-surface);
+    border-color: var(--field-border);
+    background-color: var(--field-surface);
     box-shadow: 0 0 0 0 transparent;
   }
 }
@@ -383,7 +383,7 @@
 .redux-app-root select {
   cursor: var(--app-cursor-pointer);
   padding-right: var(--space-6);
-  color: var(--foreground);
+  color: var(--field-ink);
 }
 
 .redux-app-root .redux-select-chevron {
@@ -392,21 +392,21 @@
   top: 50%;
   width: calc(14px * var(--ui-scale, 1));
   height: calc(14px * var(--ui-scale, 1));
-  color: var(--foreground-muted);
+  color: var(--field-ink);
   pointer-events: none;
   transform: translateY(-50%);
 }
 
 .redux-app-root .redux-select-chevron.redux-icon {
-  --icon-color: var(--foreground-muted);
+  --icon-color: var(--field-ink);
 }
 
 .redux-app-root select:disabled + .redux-select-chevron {
-  --icon-color: var(--foreground-muted);
+  --icon-color: var(--field-placeholder);
 }
 
 .redux-app-root select[aria-expanded="true"] {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 // --------------------------------------------------------------- checkbox
@@ -976,7 +976,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   .redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
     animation: none;
     border-color: var(--danger);
-    background-color: color-mix(in srgb, var(--danger) 20%, var(--input-surface));
+    background-color: var(--field-surface-invalid);
   }
 
   .redux-app-root button[data-validation-flash="true"] {
@@ -1009,6 +1009,28 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   transition:
     background-color var(--design-dur-tint) ease,
     color var(--design-dur-tint) ease;
+}
+
+.redux-select-option[data-has-preview="true"] {
+  gap: var(--space-3);
+  min-height: 76px;
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.redux-select-option-preview {
+  flex: none;
+  width: 104px;
+  height: 65px;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--design-radius-micro);
+  background: var(--surface-sunken);
+  object-fit: cover;
+}
+
+.redux-select-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .redux-select-group {

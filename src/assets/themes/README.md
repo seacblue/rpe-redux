@@ -1,6 +1,8 @@
 # Theme packages
 
-A theme package is data, not code. It supplies a palette of CSS custom properties, optional PNG glyph overrides, and an optional **chrome recipe** that selects surface and motion presets for the window frame. Window layout and measurements are host-owned; a theme cannot move or resize the inspector, rail, toolbar, transport, or status bar. `src/core/theme/packages.ts` owns the schema and validation, `src/core/theme/registry.ts` owns registration, `src/core/theme/applyTheme.ts` resolves the active package, and `src/frontend/app/themeChrome.less` renders the presets. The host only reads and writes documents; it never evaluates a package.
+A theme package is data, not code. It supplies a palette of CSS custom properties, optional PNG glyph overrides, optional interface fonts, and an optional **chrome recipe** that selects surface and motion presets for the window frame. Window layout and measurements stay host-owned inside a theme: a theme cannot move or resize the inspector, rail, toolbar, transport, or status bar. A theme may name a registered layout preset through `layoutPreset` or carry its own preset object; the layout API validates, registers, and applies it. `src/core/theme/packages.ts` owns the schema and validation, `src/core/theme/registry.ts` owns registration, `src/core/theme/applyTheme.ts` resolves the active package, and `src/frontend/app/themeChrome.less` renders the presets. The host only reads and writes documents; it never evaluates a package.
+
+An Extension with `ui.theme` can register the same document fields through `api.theme.register` and switch with `api.theme.apply`. The capability gate qualifies its local id to `extension.<owner>.<id>`; the theme appears in Appearance with the generated preview, and the activation's disposer removes it (an active removed theme falls back to `dark`). See [Extensions](../../../docs/extensions.md).
 
 The bundled packages are build-time source folders; a distributable or dropped-in package is one JSON document. The Chinese guide is [README-zh.md](README-zh.md).
 
@@ -11,7 +13,7 @@ dark/                  bundled reference package
     add.png
     folder_open.png
     settings.png
-light/                bundled light reference package
+rpe-classic/          bundled RPE Classic theme
   package.json
 ```
 
@@ -25,6 +27,9 @@ light/                bundled light reference package
   "name": { "en": "Example", "zh": "示例" },
   "version": "1.0.0",
   "appearance": "dark",
+  "layoutPreset": "rpe-classic",
+  "background": "background.png",
+  "fonts": { "sans": { "source": "fonts/ui.woff2" } },
   "colors": { "--accent": "#a8c7fa" },
   "icons": {},
   "chrome": {
@@ -53,14 +58,31 @@ light/                bundled light reference package
 | `name` | A string or a language-to-string map; the current language, then English, then the first entry. |
 | `version` | Optional version string; defaults to `1.0.0`. |
 | `author` | Optional author string. |
-| `appearance` | `dark` or `light`. A partial light package inherits the built-in light palette. |
+| `appearance` | `dark` or `light`. Unspecified colours inherit the dark reference palette; a light package must supply the palette its controls need. |
 | `actionForeground` | Optional map of `resting`, `hover`, `focus`, `pressed`, `disabled`, and `emphasized` to `normal` or `inverse`. |
 | `colors` | The published colour-token vocabulary (`src/core/theme/colorTokens.ts`); values are hex, `rgb`/`hsl` forms, or `transparent`. |
 | `icons` | Optional glyph-name-to-PNG map. Bundled source packages use relative `.png` paths; distributable documents use PNG data URLs. |
 | `chrome` | Optional surface and motion recipe plus title-bar framing. Every member is a closed preset; omitted members use the defaults below. Retired `layout`, `metrics`, and `titlebar.density` blocks are ignored. |
 | `ui` | Optional declarative slot/component trees. A tree uses host primitives and bound item fields; it carries no HTML, CSS, or code. |
+| `layoutPreset` | Optional id of a registered layout preset, or an inline preset object (`id`, `name`, optional `description`, `arrangement`, `scales`). An inline preset is owned by the theme and registered as `theme:<theme-id>:<preset-id>`; the layout API still owns ordering, hidden entries, scales, and bounds. |
+| `background` | Optional editor backdrop PNG. Bundled sources use a relative `.png` path; distributable documents use a PNG data URL. It is the default behind the editor when neither an open-chart cover nor a user custom background is shown. |
+| `fonts` | Optional `sans` and `mono` entries, each `{ source, weight?, style? }`. Bundled sources use relative `.woff2`, `.woff`, `.ttf`, or `.otf` paths under `fonts/`; distributable documents use matching `data:font/...;base64,...` URLs. |
 
-Unspecified colours inherit from the built-in palette for the declared appearance, so a package that changes only an accent keeps the rest of the interface readable. Action foreground selection uses the declared normal or inverse ink and falls back to the readable candidate when contrast is below 4.5:1.
+Unspecified colours inherit the dark reference palette, so a package that changes only an accent keeps the rest of the interface readable. Action foreground selection uses the declared normal or inverse ink and falls back to the readable candidate when contrast is below 4.5:1.
+
+The optional `background` rides the existing cover-background layer: the user's cover-background enable, blur, and brightness settings apply, an open chart's cover or a user-selected custom background takes precedence, and the theme image fills the remaining default case. The package owns only the PNG; it cannot supply a remote URL, SVG, or path outside the package.
+
+## Fonts
+
+A theme may supply one interface face for `sans` and one for `mono`. Each entry carries a `source`, an optional `weight` (`normal`, `bold`, `100`–`900`, or a bounded `100 900` range), and an optional `style` (`normal` or `italic`). The host loads it as a `FontFace` under a generated family name and puts that family at the front of the host's existing stack; Source Han Sans, Saira's CJK fallback, and the system sans/mono families remain after it, so missing glyphs keep falling back. The setting applies to the whole interface and swaps in place when the face loads; it does not change canvas-authored chart text or the Theme settings window's own preview frame.
+
+A bundled source is a package-relative `.woff2`, `.woff`, `.ttf`, or `.otf` file in `fonts/`. A distributable theme JSON must inline the same face as a base64 `data:font/...` URL. Remote URLs, CSS, SVG, path traversal, wrong MIME types, a source over 3 MiB, and more than 4 MiB across both roles reject the package.
+
+Text-entry fields read their own published tokens: `--field-surface` (plus disabled and invalid variants), `--field-border` (hover and focus variants), `--field-ink`, and `--field-placeholder`. They default to the existing input and foreground tokens, so older themes keep their current fields; a theme can pair light fields with dark chrome without repainting sliders, checkboxes, or progress tracks, which still read `--input-surface`.
+
+## Generated previews
+
+Every theme package gets a preview without shipping an extra image. `core/theme/previewSvg.ts` derives a small SVG from the resolved palette and the surface shape, material, and pattern presets; the theme picker attaches that generated image to each option. The sample is one card with an accent tile, field, button, colour swatches, corner radii, and the optional background pattern, so a new or user-installed package appears with a preview automatically.
 
 ## Chrome recipe
 
@@ -137,13 +159,38 @@ A package may replace a published slot or component anatomy with a tree built fr
 | Id | Kind | Contract |
 | --- | --- | --- |
 | `inspector.empty` | slot | The inspector body while no pane is active. It may repeat the registered sidebar items. |
+| `statusbar.info` | slot | The leading status-bar readouts. It repeats the host's chart-info `statusItems`; the footer frame stays host-owned. |
+| `statusbar.actions` | slot | The trailing status-bar content. It repeats the host-provided `statusItems`, including the version readout and the actionable feedback item. |
 | `railItem` | component | The content anatomy of a rail button. The host keeps the button, action, label, and ARIA. |
+| `toolbarAction` | component | The content anatomy of a toolbar button. The host keeps the measured cell, button, shortcut tips, action, and ARIA. |
+| `inspectorHeader` | component | The leading anatomy inside the inspector header. The host keeps help, expand/collapse, close controls, and the header frame. |
 | `menuTrigger` | component | The content anatomy of the application-menu trigger. The host keeps the menu, commands, and ARIA. |
 | `windowControl` | component | The content anatomy of each caption button. The host keeps minimize, maximize, close, and the window action. |
 
-`menuTrigger` and `windowControl` must keep an unconditional bound `label` or `icon`, so custom anatomy cannot leave critical chrome unreadable. A component tree cannot contain `action` or `repeat`; those belong to slot content only.
+`menuTrigger`, `windowControl`, `toolbarAction`, and `inspectorHeader` must keep an unconditional bound `label` or `icon`, so custom anatomy cannot leave critical chrome unreadable. A component tree cannot contain `action` or `repeat`; those belong to slot content only.
 
 These ids are a host contract. A theme can create new arrangements, but it cannot invent a slot or component id the host has not published. Adding an id is a host change in the component that owns that surface.
+
+### Region layers and placement
+
+`ui.regions` adds a decorative layer over a stable host surface without replacing the surface's functional content. The published ids are `titlebar`, `toolbar`, `transport`, `workspace`, `inspector`, `sidebar`, and `statusbar`. Each layer is positioned absolutely over its host region, ignores pointer input, and is hidden from assistive technology; the host keeps its own buttons, labels, inputs, and window controls underneath. Region trees cannot contain `action` or `repeat`.
+
+Every primitive accepts bounded placement props: `position` (`flow`, `relative`, `absolute`), `left`, `top`, `right`, and `bottom` (integer percent from −100 to 200), `width` and `height` (integer percent from 1 to 200), `rotate` (−180 to 180 degrees), `opacity` (0 to 100), and `layer` (`base`, `raised`, `top`). Percentage coordinates are relative to the nearest positioned ancestor — inside a region layer that is the host surface. Example:
+
+```json
+"ui": {
+  "regions": {
+    "titlebar": {
+      "kind": "badge", "text": "BETA", "tone": "accent", "variant": "solid",
+      "position": "absolute", "left": 46, "top": 22, "rotate": -4, "layer": "top"
+    },
+    "statusbar": {
+      "kind": "dot", "tone": "accent", "position": "absolute",
+      "left": 0, "top": 0, "width": 100, "height": 4, "layer": "base"
+    }
+  }
+}
+```
 
 ### Primitives
 
@@ -152,14 +199,15 @@ These ids are a host contract. A theme can create new arrangements, but it canno
 | `stack` | Row or column layout. `direction`, `gap`, `align`, `justify`, `columns`, `wrap`, `padding`. |
 | `surface` | A token-painted surface. Adds `variant` (`plain`, `outlined`, `solid`, `raised`, `glass`) and `shape`. |
 | `text` | A text role (`caption`, `label`, `body`, `heading`) with `tone` and `weight`. Literal text may be a language map. |
+| `badge` | A compact outlined or filled chip. Uses `text`/bound `label`, with `tone`, `variant`, `shape`, and `size`. |
 | `icon` | A design-system glyph, with `iconSize` (`sm`, `md`, `lg`). |
 | `dot` | A small accent, muted, or danger status dot. |
 | `divider` | A token hairline. |
 | `spacer` | Flexible space inside a row or column. |
 | `action` | A host button. In a repeat it reads the item's label, icon, and activation. |
-| `repeat` | Repeats a template over `sidebarItems`; layout props apply to the wrapper. |
+| `repeat` | Repeats a template over `sidebarItems` or `statusItems`; layout props apply to the wrapper. `statusItems` are only populated in the two status-bar slots. |
 
-A node may bind `label`, `icon`, `statusDot`, or `active`, and may declare `when`: `always`, `active`, `inactive`, `expanded`, `collapsed`, `hasStatus`, or `noStatus`. `span` makes a grid child span 1–4 columns.
+A node may bind `label`, `icon`, `statusDot`, or `active`, and may declare `when`: `always`, `active`, `inactive`, `expanded`, `collapsed`, `hasStatus`, `noStatus`, `actionable`, or `inert`. In a component tree, `text` and `badge` must bind the host `label` and `icon` must bind the host icon. `span` makes a grid child span 1–4 columns.
 
 The parser bounds a tree to 128 nodes, depth 8, 16 children per container, and 32 languages per text value. Unknown ids, kinds, props, or bindings reject the package. The renderer never accepts a class, style, HTML tag, URL, or event handler from a package.
 
@@ -167,12 +215,16 @@ The renderer receives only the bound item's label, icon, status, expanded flag, 
 
 ## Built-in packages
 
-| Package | Purpose                                                     |
-| ------- | ----------------------------------------------------------- |
-| `dark`  | Reference dark palette, complete glyph set, default chrome. |
-| `light` | Reference light palette and optically lighter glyph set.    |
+| Package       | Purpose                                                                         |
+| ------------- | ------------------------------------------------------------------------------- |
+| `dark`        | Reference dark palette, complete glyph set, default chrome.                     |
+| `rpe-classic` | Near-black RPE chrome, light fields, gold accent, and the paired layout preset. |
 
 Selecting `dark` is also the reset path for a package whose surface is awkward: the settings window stays reachable because the title bar, menu, toolbar, and layout are host-owned and cannot be hidden by a theme.
+
+## Layout presets
+
+Ordering and region scales belong to the layout API: an Extension with `ui.layout` registers a named preset through `redux.layout.register`, and any package can list or apply one through `redux.layout.presets` and `redux.layout.apply`. A theme's `layoutPreset` is either a reference to a registered id or an inline preset object. The package parser validates inline data with the same schema and registers it under `theme:<theme-id>:<preset-id>`; the registry disposes it when that theme is replaced or removed. `applyTheme` applies the named preset once when the theme becomes active and remembers the applied id, so later layout edits remain the user's. The shell resolves the preset against the entries that are actually registered, keeps its own region bounds, and writes the same preferences the interactive layout editor uses. A theme without `layoutPreset` leaves the saved layout untouched.
 
 ## Safety
 
@@ -189,26 +241,22 @@ A theme is deliberately less privileged than an Extension:
 Theme packages follow the same untrusted-input rules as other package surfaces:
 
 - **Data only, frontend only.** No JavaScript, CSS text, HTML, SVG, remote URLs, or file paths outside the package. There is no code entry point to sandbox, and a theme has no SDK, backend, database, network, filesystem, or host-DOM handle. It can only change frontend presentation.
-- **No invented actions.** A declarative action is valid only inside a repeat of registered sidebar items. It reads the item's label, icon, and activation; a theme cannot create a button with its own callback or invoke an API. Component templates cannot contain actions or repeats at all.
+- **No invented actions.** A declarative action is valid only inside a repeat of registered sidebar items or host-provided status items. It reads the item's label, icon, and activation; a theme cannot create a button with its own callback or invoke an API. Component templates cannot contain actions or repeats at all.
 - **Visible boundary.** Importing a package with a declarative UI lists the replaced surfaces and asks for confirmation. The picker marks it as `custom UI`.
 - **Closed vocabulary.** Every active chrome value is an enum or a bounded integer. Unknown keys and invalid values reject the whole package; they are never coerced into a default. The retired `layout`, `metrics`, and `titlebar.density` keys are accepted only so an installed package keeps its palette, and their values are discarded.
 - **Closed colour channel.** A palette may only set names in the published colour-token list. Layout, motion, radius, z-index, and component-local variables stay host-owned, so a colour value cannot be smuggled into a grid or a transition. `--on-accent-*` names are checked inputs to the action-ink resolver; the generated `--action-foreground-*` names are not accepted.
-- **Bounded collections.** At most 512 colour tokens and 512 icon overrides; token names are at most 64 characters, values at most 240 characters, version and author strings at most 200 characters, each glyph source at most 512 KiB, and all glyph data at most 4 MiB. The desktop host also caps a package document at 4 MiB.
-- **No arbitrary paint.** Palette values accept only hex, numeric `rgb`/`hsl` forms, or `transparent`. Glyphs accept only PNG data URLs or safe package-relative `.png` paths; remote URLs, SVG data, absolute paths, and traversal are rejected. Typography, icon geometry, and the semantic token vocabulary stay host-owned; a theme cannot load a font or add a CSS rule.
-- **Critical chrome stays.** A theme cannot hide the title bar, application menu, toolbar, or inspector, move a panel, or change the meaning of an action.
+- **Bounded collections.** At most 512 colour tokens and 512 icon overrides; token names are at most 64 characters, values at most 240 characters, version and author strings at most 200 characters, each glyph source at most 512 KiB, all glyph data at most 4 MiB, each font source at most 3 MiB, and both fonts together at most 4 MiB. The desktop host also caps a package document at 4 MiB.
+- **No arbitrary paint.** Palette values accept only hex, numeric `rgb`/`hsl` forms, or `transparent`. Glyphs accept only PNG data URLs or safe package-relative `.png` paths; fonts accept only base64 font data URLs or safe relative `.woff2`/`.woff`/`.ttf`/`.otf` paths. Remote URLs, SVG data, CSS, absolute paths, and traversal are rejected. Typography roles, font sizes, icon geometry, and the semantic token vocabulary stay host-owned; a theme can supply a face but cannot load a stylesheet or choose arbitrary family lists.
+- **Critical chrome stays.** A theme cannot hide the title bar, application menu, toolbar, or inspector, move a panel, or change the meaning of an action. A layout preset can only name registered toolbar and rail entries and bounded region scales; it cannot hide the title bar or application menu, invent actions, or leave the shell bounds.
 - **Destinations do not move.** The inspector empty-state grid reuses the registered sidebar items and their labels; a theme cannot invent a button or relocate the rail, toolbar, or transport.
-- **No free measurements.** Panel sizes, gaps, and title-row heights are host-owned; a theme cannot supply a selector, unit, or arbitrary length.
+- **No free measurements.** Panel sizes, gaps, title-row heights, and host controls stay host-owned; a theme cannot supply a selector, unit, or arbitrary CSS length. Placement props are bounded percentages inside a positioned surface. Region layers are decorative and never replace the host's interactive controls.
 - **Accessibility wins.** The action-ink resolver enforces the 4.5:1 floor, and reduced-motion preferences override every theme animation.
-
-## Light palette
-
-Large surfaces stay in the mid-grey range rather than pure white. The raised surface is one step lighter than the page, the canvas and timeline keep a slightly cooler step, and active controls use the accent blue rather than a separate warm hue. Text and icon pairs are checked against WCAG contrast before the palette ships.
 
 ## Icons
 
 Bundled theme icons are flat `icons/<snake_case>.png` files rendered at 192×192; nested folders, kebab-case names, SVG files, and unreferenced files are rejected by `npm run icons:check`. The checker decodes every PNG and verifies its signature, dimensions, alpha channel, and referenced-file coverage. The renderer uses each PNG alpha as a mask and paints it with the active theme ink. A distributable theme JSON carries the same glyphs as inline PNG data URLs. Remote URLs, SVG data, absolute paths, and path traversal are rejected. A data URL must be base64 with the PNG signature, so its payload cannot carry quotes or CSS text into the icon URL.
 
-Absent glyph names keep the reference artwork for the theme's appearance, so a light package inherits the lighter optical weight. Add the PNG to both packages and its path to `src/design/components/icon/iconAssets.ts`; `npm run build:icons` syncs both manifests and prunes stale files, and `npm run icons:export` writes a self-contained theme JSON with every glyph inlined.
+Absent glyph names keep the reference dark artwork. Add the PNG to `src/assets/themes/dark/icons` and its path to `src/design/components/icon/iconAssets.ts`; `npm run build:icons` syncs the reference manifest and prunes stale files, and `npm run icons:export` writes a self-contained theme JSON with every glyph inlined.
 
 ## Discovery
 

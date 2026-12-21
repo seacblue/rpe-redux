@@ -48,6 +48,7 @@ import { createMetadataMedia } from "../../document/open/metadataMedia.ts";
 import { createLocalChartingStatsTracker } from "../../../../../platform/localChartingStats.ts";
 import { createCandidateLoader } from "../../document/open/candidateLoader.ts";
 import { openNativeChartPath } from "../../document/open/nativeOpenFallback.ts";
+import { values } from "../../../../../../core/state/values.ts";
 import {
   createDocumentLeaseManager,
   documentKeyForCandidateName,
@@ -585,6 +586,11 @@ export function createDocumentRuntime(options: {
     });
   };
 
+  let lastSpectrumSource: Uint8Array | string | null = null;
+  const scrubberWaveformEnabled = (): boolean =>
+    values.byId.has("timeline-scrubber-waveform-enabled") &&
+    values.byId.get<boolean>("timeline-scrubber-waveform-enabled") === true;
+
   const loadMusic = createMusicLoader({
     loadAudio: (bytes, name, onDecoded) => preview.audio.load(bytes, name, { onDecoded }),
     pause: () => playback.playback.pause(),
@@ -598,8 +604,14 @@ export function createDocumentRuntime(options: {
     setAsset: (name, bytes) => getAssets().set(name, bytes),
     setProgressDuration: (duration) => setProgressDuration(options.ui.progress, duration),
     duration: () => preview.audio.duration,
-    queueSpectrum: (source, immediate) =>
-      timeline.scrubberSpectrumLoader.queue(source, { immediate }),
+    queueSpectrum: (source, immediate) => {
+      lastSpectrumSource = source;
+      if (scrubberWaveformEnabled()) {
+        timeline.scrubberSpectrumLoader.queue(source, { immediate });
+      } else {
+        timeline.scrubberSpectrumLoader.clear();
+      }
+    },
     renderTimelineMarkers: options.renderTimelineMarkers,
     commitLabel: () => t("editor.app.commit.selectMusic"),
     onLoaded: () => {
@@ -619,6 +631,7 @@ export function createDocumentRuntime(options: {
     images: preview.images,
     loadMusic,
     clearMusic: () => {
+      lastSpectrumSource = null;
       preview.audio.clear();
       timeline.audioAnalysis.setBuffer(null);
       timeline.scrubberSpectrumLoader.clear();
@@ -628,6 +641,20 @@ export function createDocumentRuntime(options: {
   });
   mediaState.current = media;
   options.scope.add(media.dispose);
+  const syncSpectrumSetting = () => {
+    if (!scrubberWaveformEnabled()) {
+      timeline.scrubberSpectrumLoader.clear();
+      return;
+    }
+    if (lastSpectrumSource !== null) {
+      timeline.scrubberSpectrumLoader.queue(lastSpectrumSource);
+    }
+  };
+  if (values.byId.has("timeline-scrubber-waveform-enabled")) {
+    options.scope.add(
+      values.byId.subscribe("timeline-scrubber-waveform-enabled", syncSpectrumSetting),
+    );
+  }
   const loadCandidateResources = createCandidateLoader({
     images: preview.images,
     hitSounds: preview.hitSounds,

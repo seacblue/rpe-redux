@@ -1,8 +1,8 @@
 /**
  * Verifies the shipped theme icon sets without rasterising them.
  *
- * The catalog in `iconAssets.ts`, the two package manifests, and the PNG files
- * on disk have to describe the same names and paths. Every shipped glyph must be
+ * The catalog in `iconAssets.ts`, the reference package manifest, and the PNG
+ * files on disk have to describe the same names and paths. Every shipped glyph must be
  * a 192×192 PNG, and no vector artwork ships in a theme package.
  *
  * Usage:
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const CATALOG = join(ROOT, "src", "design", "components", "icon", "iconAssets.ts");
-const THEMES = ["dark", "light"];
+const THEMES = ["dark"];
 const ICON_SIZE = 192;
 
 /** Read the name/path pairs from the icon catalog literal. */
@@ -94,16 +94,6 @@ for (const theme of THEMES) {
   const extra = files.filter((file) => !expectedPaths.has(file) || !file.endsWith(".png"));
   if (extra.length) {
     throw new Error(`Theme ${theme} contains unreferenced or non-PNG icons: ${extra.join(", ")}`);
-  }
-}
-
-// The two packages are an optical pair, not two names for one byte-identical
-// mask. A copied set would silently lose the light/dark stroke adjustment.
-for (const path of expectedPaths) {
-  const dark = readFileSync(join(ROOT, "src", "assets", "themes", "dark", "icons", path));
-  const light = readFileSync(join(ROOT, "src", "assets", "themes", "light", "icons", path));
-  if (dark.equals(light)) {
-    throw new Error(`Theme icon is identical in both appearances: ${path}`);
   }
 }
 

@@ -33,6 +33,80 @@ test("a package without chrome keeps the documented defaults", () => {
   assert.deepEqual(parsed.chrome, DEFAULT_THEME_CHROME);
 });
 
+test("a theme names a layout preset without carrying layout data", () => {
+  const parsed = parseThemePackage(basePackage({ layoutPreset: "extension.acme.compact" }), "user");
+  assert.equal(parsed?.layoutPreset, "extension.acme.compact");
+  assert.equal(parseThemePackage(basePackage({ layoutPreset: "not allowed!" }), "user"), null);
+  assert.equal(parseThemePackage(basePackage({ layoutPreset: 42 }), "user"), null);
+});
+
+test("a theme may carry its own layout preset data", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      layoutPreset: {
+        id: "compact",
+        name: "Compact",
+        arrangement: {
+          toolbar: { slots: [{ slot: 1, items: [{ id: "file.new" }] }], hidden: ["file.export"] },
+        },
+        scales: { toolbar: 0.7, inspector: 0.9 },
+      },
+    }),
+    "user",
+  );
+  assert.equal(parsed?.layoutPreset, "theme:test.theme:compact");
+  assert.equal(parsed?.layout?.id, "theme:test.theme:compact");
+  assert.equal(parsed?.layout?.arrangement?.toolbar?.slots[0]?.items[0]?.id, "file.new");
+  assert.equal(parsed?.layout?.scales?.toolbar, 0.7);
+  assert.equal(
+    parseThemePackage(
+      basePackage({ layoutPreset: { id: "compact", name: "Bad", scales: { toolbar: 99 } } }),
+      "user",
+    ),
+    null,
+  );
+});
+
+test("theme fonts accept bundled formats and bounded data URLs", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      fonts: {
+        sans: { source: "fonts/ui.woff2", weight: "100 900" },
+        mono: { source: "data:font/woff2;base64,AAAA", style: "italic" },
+      },
+    }),
+    "builtin",
+  );
+  assert.ok(parsed);
+  assert.deepEqual(parsed.fonts, {
+    sans: { source: "fonts/ui.woff2", weight: "100 900" },
+    mono: { source: "data:font/woff2;base64,AAAA", style: "italic" },
+  });
+  for (const fonts of [
+    { sans: { source: "https://example.com/ui.woff2" } },
+    { sans: { source: "../ui.woff2" } },
+    { sans: { source: "fonts/ui.css" } },
+    { sans: { source: "data:image/png;base64,AAAA" } },
+    { sans: { source: "fonts/ui.woff2", weight: "950" } },
+    { sans: { source: "fonts/ui.woff2", weight: "800 100" } },
+    { fantasy: { source: "fonts/ui.woff2" } },
+    { sans: { source: "fonts/ui.woff2", extra: true } },
+  ]) {
+    assert.equal(parseThemePackage(basePackage({ fonts }), "user"), null);
+  }
+});
+
+test("a theme may carry one safe PNG background image", () => {
+  const parsed = parseThemePackage(basePackage({ background: "background.png" }), "builtin");
+  assert.equal(parsed?.background, "background.png");
+  assert.equal(
+    parseThemePackage(basePackage({ background: "https://example.com/bg.png" }), "user"),
+    null,
+  );
+  assert.equal(parseThemePackage(basePackage({ background: "../bg.png" }), "user"), null);
+  assert.equal(parseThemePackage(basePackage({ background: 42 }), "user"), null);
+});
+
 test("chrome accepts every documented preset group", () => {
   const parsed = parseThemePackage(
     basePackage({
@@ -472,6 +546,131 @@ test("theme UI cannot invent an action outside a registered-item repeat", () => 
   );
 });
 
+test("expanded theme UI supports status slots, toolbar anatomy, header anatomy, and badges", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      ui: {
+        slots: {
+          "statusbar.info": {
+            kind: "repeat",
+            items: "statusItems",
+            gap: "sm",
+            template: { kind: "badge", bind: "label", tone: "accent", variant: "solid" },
+          },
+          "statusbar.actions": {
+            kind: "stack",
+            direction: "row",
+            gap: "sm",
+            children: [
+              {
+                kind: "repeat",
+                items: "statusItems",
+                template: { kind: "text", bind: "label", when: "inert" },
+              },
+              {
+                kind: "repeat",
+                items: "statusItems",
+                template: { kind: "action", when: "actionable" },
+              },
+            ],
+          },
+        },
+        components: {
+          toolbarAction: {
+            kind: "stack",
+            direction: "row",
+            gap: "xs",
+            align: "center",
+            children: [
+              { kind: "icon", bind: "icon", iconSize: "sm" },
+              { kind: "text", bind: "label", size: "caption" },
+            ],
+          },
+          inspectorHeader: {
+            kind: "stack",
+            direction: "row",
+            gap: "sm",
+            align: "center",
+            children: [
+              { kind: "icon", bind: "icon", iconSize: "md" },
+              { kind: "badge", bind: "label", tone: "accent", shape: "soft" },
+            ],
+          },
+        },
+      },
+    }),
+    "user",
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.ui.slots["statusbar.info"]?.items, "statusItems");
+  assert.equal(parsed.ui.slots["statusbar.info"]?.template?.kind, "badge");
+  assert.equal(parsed.ui.components.toolbarAction?.kind, "stack");
+  assert.equal(parsed.ui.components.inspectorHeader?.children?.[1]?.kind, "badge");
+});
+
+test("theme region layers support bounded placement and reject interactive controls", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      ui: {
+        regions: {
+          titlebar: {
+            kind: "surface",
+            variant: "plain",
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 100,
+            height: 100,
+            opacity: 50,
+            layer: "base",
+          },
+          toolbar: {
+            kind: "stack",
+            direction: "row",
+            gap: "sm",
+            children: [
+              {
+                kind: "badge",
+                text: "Decor",
+                position: "absolute",
+                left: 10,
+                top: 20,
+                width: 30,
+                height: 50,
+                rotate: -5,
+                layer: "top",
+              },
+            ],
+          },
+        },
+      },
+    }),
+    "user",
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.ui.regions.titlebar?.position, "absolute");
+  assert.equal(parsed.ui.regions.titlebar?.width, 100);
+  assert.equal(parsed.ui.regions.toolbar?.children?.[0]?.kind, "badge");
+  assert.equal(parsed.ui.regions.toolbar?.children?.[0]?.rotate, -5);
+  assert.deepEqual(parsed.ui.regions.toolbar?.children?.[0]?.layer, "top");
+
+  const badRegions = [
+    { hud: { kind: "dot" } },
+    { titlebar: { kind: "action", variant: "solid" } },
+    { titlebar: { kind: "repeat", items: "sidebarItems", template: { kind: "dot" } } },
+    { titlebar: { kind: "dot", position: "fixed" } },
+    { titlebar: { kind: "dot", left: 500 } },
+    { titlebar: { kind: "dot", width: 0 } },
+    { titlebar: { kind: "dot", opacity: 101 } },
+    { titlebar: { kind: "dot", rotate: 200 } },
+    { titlebar: { kind: "dot", layer: "above" } },
+    { titlebar: { kind: "dot", zIndex: 10 } },
+  ];
+  for (const regions of badRegions) {
+    assert.equal(parseThemePackage(basePackage({ ui: { regions } }), "user"), null);
+  }
+});
+
 test("theme packages cannot carry Extension code or capability fields", () => {
   for (const extra of [
     { entry: "index.js" },
@@ -556,5 +755,22 @@ test("every built-in theme package parses", () => {
     assert.ok(parsed, `${entry.name} must parse`);
     ids.push(parsed.id);
   }
-  assert.deepEqual(ids.sort(), ["dark", "light"]);
+  assert.deepEqual(ids.sort(), ["dark", "rpe-classic"]);
+});
+
+test("RPE Classic pairs its dark palette with the RPE layout preset", () => {
+  const document = JSON.parse(
+    readFileSync(join(THEME_ROOT, "rpe-classic", "package.json"), "utf8"),
+  );
+  const parsed = parseThemePackage(document, "builtin");
+  assert.equal(parsed?.appearance, "dark");
+  assert.equal(parsed?.layoutPreset, "theme:rpe-classic:rpe-classic");
+  assert.equal(parsed?.layout?.id, "theme:rpe-classic:rpe-classic");
+  assert.equal(parsed?.layout?.arrangement?.toolbar?.slots.length, 2);
+  assert.equal(parsed?.layout?.scales?.inspector, 0.88);
+  assert.equal(parsed?.chrome.surface.shape, "square");
+  assert.equal(parsed?.colors["--field-surface"], "#e9e9e9");
+  assert.equal(parsed?.colors["--field-ink"], "#181617");
+  assert.equal(parsed?.colors["--canvas-note-tap"], "#0ac3ff");
+  assert.equal(parsed?.background, "background.png");
 });

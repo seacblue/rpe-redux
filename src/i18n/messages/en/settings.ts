@@ -491,6 +491,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "Show vertical stretch bar",
   "settings.field.timeline-stretch-bar-enabled.description":
     "Shows a vertical stretch bar below the progress bar; drag it to change how much vertical space each beat takes.",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "Show progress-bar waveform",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "Draws the analysed audio waveform behind the top-right progress scrubber. Off by default; while it is off, the scrubber and vertical stretch track share one height.",
   "settings.field.multi-edit-history-limit.label": "Batch edit history entries",
   "settings.field.multi-edit-history-limit.description":
     "Applied parameter sets kept for reuse; newest last.",
@@ -686,6 +689,12 @@ export default {
   "settings.theme.trait.customRail": "Custom rail anatomy",
   "settings.theme.trait.customMenu": "Custom menu trigger",
   "settings.theme.trait.customWindow": "Custom window controls",
+  "settings.theme.trait.customStatusInfo": "Custom status info",
+  "settings.theme.trait.customStatusActions": "Custom status actions",
+  "settings.theme.trait.customToolbar": "Custom toolbar buttons",
+  "settings.theme.trait.customHeader": "Custom inspector header",
+  "settings.theme.trait.customFonts": "Custom interface fonts",
+  "settings.theme.trait.customRegions": "Custom shell region layers",
   "settings.theme.customUi.badge": "custom UI",
   "settings.theme.customUi.title": "Install this theme's custom UI?",
   "settings.theme.customUi.description":

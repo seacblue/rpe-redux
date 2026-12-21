@@ -1,6 +1,8 @@
 # 主题包
 
-主题包是数据，不是代码。它提供一组 CSS 自定义属性、可选的 PNG 图标覆盖，以及可选的 **外观配方（chrome recipe）**，用来选择窗口框架的表面和动效预设。窗口布局与尺寸由宿主持有；主题不能移动或调整检查器、侧栏、工具栏、进度条和状态栏。 `src/core/theme/packages.ts` 负责模式与校验，`src/core/theme/registry.ts` 负责注册， `src/core/theme/applyTheme.ts` 解析当前主题，`src/frontend/app/themeChrome.less` 把预设渲染为样式。宿主只读写文档，从不执行主题包。
+主题包是数据，不是代码。它提供一组 CSS 自定义属性、可选的 PNG 图标覆盖、可选的界面字体，以及可选的 **外观配方（chrome recipe）**，用来选择窗口框架的表面和动效预设。窗口布局与尺寸由宿主持有，主题本身不能移动或调整检查器、侧栏、工具栏、进度条和状态栏。主题可以通过 `layoutPreset` 引用已注册的布局预设，也可以直接携带自己的预设对象；布局 API 负责校验、注册并应用它。 `src/core/theme/packages.ts` 负责模式与校验，`src/core/theme/registry.ts` 负责注册， `src/core/theme/applyTheme.ts` 解析当前主题，`src/frontend/app/themeChrome.less` 把预设渲染为样式。宿主只读写文档，从不执行主题包。
+
+拥有 `ui.theme` 的 Extension 可以通过 `api.theme.register` 注册同样的主题字段，并用 `api.theme.apply` 切换。能力门控会把本地 id 规范成 `extension.<owner>.<id>`；主题会带着自动预览出现在外观设置中，激活结束时返回的清理函数会移除它（正在使用的主题被移除时回退到 `dark`）。详见 [Extensions](../../../docs/extensions.md)。
 
 随应用发布的主题是构建期源目录；可分发的主题或拖入的主题是单个 JSON 文档。英文指南见 [README.md](README.md)。
 
@@ -11,7 +13,7 @@ dark/                  随应用发布的参考主题
     add.png
     folder_open.png
     settings.png
-light/                随应用发布的亮色参考主题
+rpe-classic/          随应用发布的 RPE Classic 主题
   package.json
 ```
 
@@ -25,6 +27,9 @@ light/                随应用发布的亮色参考主题
   "name": { "en": "Example", "zh": "示例" },
   "version": "1.0.0",
   "appearance": "dark",
+  "layoutPreset": "rpe-classic",
+  "background": "background.png",
+  "fonts": { "sans": { "source": "fonts/ui.woff2" } },
   "colors": { "--accent": "#a8c7fa" },
   "icons": {},
   "chrome": {
@@ -53,14 +58,31 @@ light/                随应用发布的亮色参考主题
 | `name` | 字符串或语言到字符串的映射；取当前语言、英语，最后取第一项。 |
 | `version` | 可选版本字符串，默认 `1.0.0`。 |
 | `author` | 可选作者字符串。 |
-| `appearance` | `dark` 或 `light`。部分覆盖的亮色主题会继承内置亮色调色板。 |
+| `appearance` | `dark` 或 `light`。未指定的颜色继承暗色参考调色板；亮色主题必须自行提供控件需要的完整调色板。 |
 | `actionForeground` | 可选，把 `resting`、`hover`、`focus`、`pressed`、`disabled`、`emphasized` 映射到 `normal` 或 `inverse`。 |
 | `colors` | 已发布的颜色 token 词汇表（`src/core/theme/colorTokens.ts`）；值只能是十六进制、`rgb`/`hsl` 形式或 `transparent`。 |
 | `icons` | 可选的图标名到 PNG 映射。随应用发布的源主题使用相对 `.png` 路径；分发文档使用 PNG data URL。 |
 | `chrome` | 可选的表面、动效配方与标题栏框架。每个成员都是封闭预设；省略的成员使用下方默认值。已退役的 `layout`、`metrics` 和 `titlebar.density` 会被忽略。 |
 | `ui` | 可选的声明式槽位/组件树。树使用宿主原语和绑定字段，不包含 HTML、CSS 或代码。 |
+| `layoutPreset` | 可选，已注册布局预设的 id，或内联预设对象（`id`、`name`、可选的 `description`、`arrangement`、`scales`）。内联预设归主题所有，注册为 `theme:<theme-id>:<preset-id>`；排序、隐藏条目、缩放和边界仍由布局 API 负责。 |
+| `background` | 可选的编辑器背景 PNG。内置源主题使用相对 `.png` 路径；分发文档使用 PNG data URL。没有打开谱面的曲绘或用户自定义背景时，它作为编辑器的默认背景。 |
+| `fonts` | 可选，包含 `sans` 和 `mono` 两项，每项为 `{ source, weight?, style? }`。内置源主题使用 `fonts/` 下相对 `.woff2`、`.woff`、`.ttf` 或 `.otf` 路径；分发文档使用对应的 `data:font/...;base64,...` 地址。 |
 
-未指定的颜色继承声明外观对应的内置调色板，因此只改强调色的主题不会破坏其余界面的可读性。动作前景按声明的 normal 或 inverse 选择；对比度低于 4.5:1 时回退到更可读的候选颜色。
+未指定的颜色继承暗色参考调色板，因此只改强调色的主题不会破坏其余界面的可读性。动作前景按声明的 normal 或 inverse 选择；对比度低于 4.5:1 时回退到更可读的候选颜色。
+
+可选的 `background` 复用现有的封面背景层：用户自己的封面背景启用、模糊和亮度设置仍然生效；打开谱面的曲绘或用户选择的背景优先，主题图片负责两者都没有时的默认情况。主题包只提供 PNG，不能给远程 URL、SVG 或包外路径。
+
+## 字体
+
+主题可以为 `sans` 和 `mono` 各提供一个界面字体。每项包含 `source`、可选的 `weight`（`normal`、`bold`、`100`–`900`，或 `100 900` 这样的有界范围）和可选的 `style`（`normal` 或 `italic`）。宿主用生成的字体族名把它加载为 `FontFace`，插到宿主现有字体栈的最前面；Source Han Sans、Saira 的 CJK 回退和系统 sans/mono 字体仍排在后面，缺失字形会继续回退。字体应用于整个界面，加载完成后原位替换；不改变画布上的谱面文本，也不改变设置窗口中主题预览框自己的字体。
+
+内置源主题的字体是 `fonts/` 下包内相对的 `.woff2`、`.woff`、`.ttf` 或 `.otf` 文件；可分发的主题 JSON 必须把同一个字体内联成 base64 `data:font/...` 地址。远程 URL、CSS、SVG、路径穿越、错误 MIME、单个字体源超过 3 MiB，或两项合计超过 4 MiB，都会拒绝整个主题包。
+
+文本输入框读取自己的一组已发布 token：`--field-surface`（含禁用与无效变体）、`--field-border`（含悬停与聚焦变体）、`--field-ink` 和 `--field-placeholder`。它们默认沿用现有的输入与前景 token，所以旧主题的输入框外观不变；主题也可以把浅色输入框配在深色外壳上，而不必重绘仍然读取 `--input-surface` 的滑块、复选框或进度条。
+
+## 自动生成预览图
+
+每个主题包都会自动获得预览图，无需额外附带图片。`core/theme/previewSvg.ts` 根据解析后的调色板以及表面形状、材质和底纹预设生成一张小 SVG，主题选择器把生成的图片挂到每个选项上。示例只有一张卡片，包含强调色图标、输入框、按钮、色点、圆角和可选的背景底纹，所以新安装的用户主题包也会自动出现预览。
 
 ## 外观配方
 
@@ -134,16 +156,41 @@ light/                随应用发布的亮色参考主题
 
 ### 可替换 ID
 
-| ID                | 类型 | 约定                                                             |
-| ----------------- | ---- | ---------------------------------------------------------------- |
-| `inspector.empty` | 槽位 | 没有活动面板时的检查器主体。它可以重复注册的侧栏项。             |
-| `railItem`        | 组件 | 侧栏按钮的内容结构。宿主保留按钮、动作、标签和无障碍语义。       |
-| `menuTrigger`     | 组件 | 应用菜单触发器的内容结构。宿主保留菜单、命令和无障碍语义。       |
-| `windowControl`   | 组件 | 每个窗口按钮的内容结构。宿主保留最小化、最大化、关闭和窗口动作。 |
+| ID | 类型 | 约定 |
+| --- | --- | --- |
+| `inspector.empty` | 槽位 | 没有活动面板时的检查器主体。它可以重复注册的侧栏项。 |
+| `statusbar.info` | 槽位 | 状态栏左侧的信息读出。它重复宿主提供的谱面信息 `statusItems`；页脚框架仍由宿主保留。 |
+| `statusbar.actions` | 槽位 | 状态栏右侧内容。它重复宿主提供的 `statusItems`，其中包含版本信息和可操作的反馈项。 |
+| `railItem` | 组件 | 侧栏按钮的内容结构。宿主保留按钮、动作、标签和无障碍语义。 |
+| `toolbarAction` | 组件 | 工具栏按钮的内容结构。宿主保留测量后的单元格、按钮、快捷键提示、动作和无障碍语义。 |
+| `inspectorHeader` | 组件 | 检查器标题栏开头的内容结构。宿主保留帮助、展开/收起、关闭按钮和标题栏框架。 |
+| `menuTrigger` | 组件 | 应用菜单触发器的内容结构。宿主保留菜单、命令和无障碍语义。 |
+| `windowControl` | 组件 | 每个窗口按钮的内容结构。宿主保留最小化、最大化、关闭和窗口动作。 |
 
-`menuTrigger` 和 `windowControl` 必须保留一个无条件的 `label` 或 `icon` 绑定，避免自定义结构让关键框架变得不可读。组件树不能包含 `action` 或 `repeat`；它们只属于槽位内容。
+`menuTrigger`、`windowControl`、`toolbarAction` 和 `inspectorHeader` 必须保留一个无条件的 `label` 或 `icon` 绑定，避免自定义结构让关键框架变得不可读。组件树不能包含 `action` 或 `repeat`；它们只属于槽位内容。
 
 这些 ID 是宿主契约。主题可以创造新的排列，但不能凭空发明宿主尚未发布的槽位或组件 ID；新增 ID 是宿主在拥有该表面的组件里做的改动。
+
+### 区域图层与定位
+
+`ui.regions` 在稳定的宿主表面之上叠加装饰层，不替换该表面的功能内容。已发布的 id 有 `titlebar`、`toolbar`、`transport`、`workspace`、`inspector`、`sidebar` 和 `statusbar`。每个图层绝对定位在其宿主区域上，不接收指针输入，也从无障碍树中隐藏；宿主自己的按钮、标签、输入框和窗口控件仍保留在下方。区域树不能包含 `action` 或 `repeat`。
+
+每个原语都接受有界定位属性：`position`（`flow`、`relative`、`absolute`）、`left`、`top`、`right`、`bottom`（整数百分比，−100 到 200）、`width` 和 `height`（整数百分比，1 到 200）、`rotate`（−180 到 180 度）、`opacity`（0 到 100）以及 `layer`（`base`、`raised`、`top`）。百分比坐标相对于最近的有定位祖先——在区域图层里就是宿主表面。例如：
+
+```json
+"ui": {
+  "regions": {
+    "titlebar": {
+      "kind": "badge", "text": "BETA", "tone": "accent", "variant": "solid",
+      "position": "absolute", "left": 46, "top": 22, "rotate": -4, "layer": "top"
+    },
+    "statusbar": {
+      "kind": "dot", "tone": "accent", "position": "absolute",
+      "left": 0, "top": 0, "width": 100, "height": 4, "layer": "base"
+    }
+  }
+}
+```
 
 ### 原语
 
@@ -152,14 +199,15 @@ light/                随应用发布的亮色参考主题
 | `stack` | 行或列布局。支持 `direction`、`gap`、`align`、`justify`、`columns`、`wrap`、`padding`。 |
 | `surface` | 使用 token 绘制的表面。额外支持 `variant`（`plain`、`outlined`、`solid`、`raised`、`glass`）和 `shape`。 |
 | `text` | 文本角色（`caption`、`label`、`body`、`heading`），支持 `tone` 和 `weight`。文本可以是语言映射。 |
+| `badge` | 紧凑的描边或实心标签。使用 `text`/绑定的 `label`，支持 `tone`、`variant`、`shape` 和 `size`。 |
 | `icon` | 设计系统图标，支持 `iconSize`（`sm`、`md`、`lg`）。 |
 | `dot` | 强调色、弱化色或危险色的状态点。 |
 | `divider` | 使用 token 的细分隔线。 |
 | `spacer` | 行/列中的弹性留白。 |
 | `action` | 宿主按钮。在 repeat 中读取条目的标签、图标和激活动作。 |
-| `repeat` | 对 `sidebarItems` 重复模板；布局属性作用于外层容器。 |
+| `repeat` | 对 `sidebarItems` 或 `statusItems` 重复模板；布局属性作用于外层容器。`statusItems` 只在两个状态栏槽位中有内容。 |
 
-节点可以绑定 `label`、`icon`、`statusDot` 或 `active`，并声明 `when`： `always`、`active`、`inactive`、`expanded`、`collapsed`、`hasStatus`、`noStatus`。 `span` 让网格子项跨 1–4 列。
+节点可以绑定 `label`、`icon`、`statusDot` 或 `active`，并声明 `when`： `always`、`active`、`inactive`、`expanded`、`collapsed`、`hasStatus`、`noStatus`、`actionable`、`inert`。在组件树中，`text` 和 `badge` 必须绑定宿主的 `label`，`icon` 必须绑定宿主的图标。 `span` 让网格子项跨 1–4 列。
 
 解析器把树限制在 128 个节点、深度 8、每个容器 16 个子项、每个文本值 32 种语言。未知 ID、类型、属性或绑定都会拒绝整个主题包。渲染器从不接受主题包提供的类名、样式、HTML 标签、URL 或事件处理器。
 
@@ -167,12 +215,16 @@ light/                随应用发布的亮色参考主题
 
 ## 内置主题
 
-| 主题    | 用途                                       |
-| ------- | ------------------------------------------ |
-| `dark`  | 参考暗色调色板、完整图标集、默认外观配方。 |
-| `light` | 参考亮色调色板与视觉更轻的图标集。         |
+| 主题          | 用途                                                |
+| ------------- | --------------------------------------------------- |
+| `dark`        | 参考暗色调色板、完整图标集、默认外观配方。          |
+| `rpe-classic` | 近黑 RPE 外壳、浅色输入框、金色强调与配套布局预设。 |
 
 选择 `dark` 也是表面不顺手时的重置路径：标题栏、菜单、工具栏和布局都由宿主持有，不能被主题隐藏，所以设置窗口始终可达。
+
+## 布局预设
+
+排序与区域缩放属于布局 API：拥有 `ui.layout` 的 Extension 通过 `redux.layout.register` 注册命名预设，任何包都可以通过 `redux.layout.presets` 和 `redux.layout.apply` 读取或应用预设。主题的 `layoutPreset` 可以引用已注册的 id，也可以提供内联预设对象。主题解析器使用同一套模式校验内联数据，并以 `theme:<theme-id>:<preset-id>` 自动注册；主题被替换或移除时，注册表会释放它。`applyTheme` 在主题生效时应用一次并记住已应用的 id，用户之后的布局修改会保留。外壳会按实际注册的条目解析预设，遵守自身的区域边界，并写入与交互式布局编辑器相同的那份偏好。没有 `layoutPreset` 的主题不会改动已保存的布局。
 
 ## 安全性
 
@@ -189,26 +241,22 @@ light/                随应用发布的亮色参考主题
 主题包遵循与其他包表面相同的不可信输入规则：
 
 - **纯数据，且只作用于前端。** 没有 JavaScript、CSS 文本、HTML、SVG、远程 URL 或包外文件路径。没有可被沙箱执行的代码入口，主题也没有 SDK、后端、数据库、网络、文件系统或宿主 DOM 句柄。它只能改变前端表现。
-- **不能发明动作。** 声明式 `action` 只能出现在注册侧栏项的 repeat 模板里；它读取条目的标签、图标和激活动作，主题不能创建自己的回调或调用 API。组件模板完全不能包含 action 或 repeat。
+- **不能发明动作。** 声明式 `action` 只能出现在注册侧栏项或宿主状态栏项的 repeat 模板里；它读取条目的标签、图标和激活动作，主题不能创建自己的回调或调用 API。组件模板完全不能包含 action 或 repeat。
 - **边界可见。** 导入带声明式 UI 的主题包时，会列出被替换的表面并要求确认；选择器会标记 `自定义 UI`。
 - **封闭词汇表。** 每个生效的外观值都是枚举或有界整数。未知键和非法值会让整个主题包被拒绝，不会被强制转换为默认值；拼写错误不会悄悄应用半个配方。已退役的 `layout`、`metrics` 和 `titlebar.density` 只为兼容已安装主题而接受，取值会被丢弃。
 - **封闭颜色通道。** 调色板只能设置已发布颜色 token 列表中的名字。布局、动效、圆角、z-index 和组件局部变量由宿主拥有，因此颜色值不能被塞进网格或过渡。`--on-accent-*` 是动作墨色解析器的受检输入；生成的 `--action-foreground-*` 名字不会被接受。
-- **有界集合。** 最多 512 个颜色 token 和 512 个图标覆盖；token 名最多 64 字符，值最多 240 字符，版本和作者字符串最多 200 字符，单个图标源最多 512 KiB，全部图标数据最多 4 MiB。桌面宿主还会把主题文档限制在 4 MiB。
-- **不提供任意绘制。** 调色板只接受十六进制、数字 `rgb`/`hsl` 或 `transparent`。图标只接受 PNG data URL 或安全的包内相对 `.png` 路径；远程 URL、SVG 数据、绝对路径和路径穿越都会被拒绝。字体、图标几何和语义 token 词汇表由宿主拥有；主题不能加载字体或添加 CSS 规则。
-- **关键框架保持可见。** 主题不能隐藏标题栏、应用菜单、工具栏或检查器，不能移动面板，也不能改变动作含义。
+- **有界集合。** 最多 512 个颜色 token 和 512 个图标覆盖；token 名最多 64 字符，值最多 240 字符，版本和作者字符串最多 200 字符，单个图标源最多 512 KiB，全部图标数据最多 4 MiB，单个字体源最多 3 MiB，两项字体合计最多 4 MiB。桌面宿主还会把主题文档限制在 4 MiB。
+- **不提供任意绘制。** 调色板只接受十六进制、数字 `rgb`/`hsl` 或 `transparent`。图标只接受 PNG data URL 或安全的包内相对 `.png` 路径；字体只接受 base64 字体 data URL 或安全的相对 `.woff2`/`.woff`/`.ttf`/`.otf` 路径。远程 URL、SVG 数据、CSS、绝对路径和路径穿越都会被拒绝。排版角色、字号、图标几何和语义 token 词汇表由宿主拥有；主题可以提供字体文件，但不能加载样式表或自选任意字体列表。
+- **关键框架保持可见。** 主题不能隐藏标题栏、应用菜单、工具栏或检查器，不能移动面板，也不能改变动作含义。布局预设只能指定已注册的工具栏与侧栏条目以及有界的区域缩放；它不能隐藏标题栏或应用菜单、凭空创建动作，也不能越过外壳边界。
 - **目的地不移动。** 检查器空态网格复用注册的侧栏项及其标签；主题不能凭空创建按钮，也不能移动侧栏、工具栏或进度条。
-- **没有自由尺寸。** 面板宽高、间距和标题行高度由宿主持有；主题包不能提供选择器、单位或任意长度。
+- **没有自由尺寸。** 面板宽高、间距、标题行高度和宿主控件由宿主持有；主题包不能提供选择器、单位或任意 CSS 长度。定位属性只是有界的百分比，作用在已有定位的表面上。区域图层是装饰层，从不替换宿主的交互控件。
 - **无障碍优先。** 动作前景解析强制执行 4.5:1 下限，减少动态效果偏好会覆盖所有主题动画。
-
-## 亮色调色板
-
-大面积表面保持中灰范围而不是纯白。抬升表面比页面亮一级，画布和时间轴保持略冷的层级，激活控件使用强调蓝而不是单独设置暖色。文本与图标的组合在发布前检查 WCAG 对比度。
 
 ## 图标
 
 随应用发布的主题图标是扁平的 `icons/<snake_case>.png` 文件，渲染为 192×192；嵌套目录、kebab-case 名称、SVG 文件和未被引用的文件会被 `npm run icons:check` 拒绝。检查器还会解码每个 PNG，验证签名、尺寸、alpha 通道和引用覆盖。渲染器把每个 PNG 的 alpha 当作遮罩，用当前主题墨色绘制。可分发的主题 JSON 以 PNG data URL 内联同一组图标。远程 URL、SVG 数据、绝对路径和路径穿越都会被拒绝。data URL 必须是带 PNG 签名的 base64，因此载荷无法把引号或 CSS 文本带进图标 URL。
 
-缺失的图标名沿用主题外观对应的参考图形，因此亮色主题会继承更轻的视觉粗细。给两个包添加 PNG、并在 `src/design/components/icon/iconAssets.ts` 登记路径后，`npm run build:icons` 会同步两套清单并清理多余文件，`npm run icons:export` 会写出内联全部图标的独立主题 JSON。
+缺失的图标名沿用暗色参考图形。在 `src/assets/themes/dark/icons` 添加 PNG、并在 `src/design/components/icon/iconAssets.ts` 登记路径后，`npm run build:icons` 会同步参考清单并清理多余文件，`npm run icons:export` 会写出内联全部图标的独立主题 JSON。
 
 ## 发现
 

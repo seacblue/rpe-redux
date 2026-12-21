@@ -17,10 +17,10 @@
   min-height: var(--control-height);
   min-width: 0;
   padding: 0 var(--space-1) 0 var(--space-2);
-  border: 1px solid var(--edge-control);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
-  background: var(--input-surface);
-  color: var(--foreground);
+  background: var(--field-surface);
+  color: var(--field-ink);
   font: inherit;
   font-size: var(--type-body);
   font-weight: 400;
@@ -34,18 +34,18 @@
 
 .redux-app-root .redux-multi-select-trigger:hover:not(:disabled),
 .redux-app-root .redux-multi-select-trigger[aria-expanded="true"] {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 .redux-app-root .redux-multi-select-trigger:focus-visible {
-  border-color: var(--input-border-focus);
+  border-color: var(--field-border-focus);
   .focus-ring(1px);
 }
 
 .redux-app-root .redux-multi-select-trigger:disabled {
-  background: var(--input-surface-disabled);
+  background: var(--field-surface-disabled);
   border-color: var(--edge-divider);
-  color: var(--foreground-muted);
+  color: var(--field-placeholder);
   cursor: var(--app-cursor-default);
 }
 
@@ -57,7 +57,7 @@
 }
 
 .redux-app-root .redux-multi-select-summary[data-empty="true"] {
-  color: var(--foreground-muted);
+  color: var(--field-placeholder);
 }
 
 .redux-app-root .redux-multi-select-chevron {
@@ -69,15 +69,15 @@
     linear-gradient(
       45deg,
       transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
+      var(--field-ink) 46%,
+      var(--field-ink) 60%,
       transparent 60%
     ),
     linear-gradient(
       135deg,
       transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
+      var(--field-ink) 46%,
+      var(--field-ink) 60%,
       transparent 60%
     );
   background-position:

@@ -104,7 +104,7 @@ function TraitGroup({ label, values }: { label: string; values: readonly string[
 /** A non-interactive sample of a theme package's colours and icons. */
 export function ThemePreview({ theme }: { theme: ThemePackage }) {
   const { t, language } = useTranslation();
-  const base = getThemePackage(theme.appearance === "light" ? "light" : "dark")?.colors ?? {};
+  const base = getThemePackage("dark")?.colors ?? {};
   const colors = resolveThemeColors(base, theme.colors, theme.actionForeground);
   const { surface, motion, titlebar } = theme.chrome;
   const style = {
@@ -115,9 +115,15 @@ export function ThemePreview({ theme }: { theme: ThemePackage }) {
   const settingsSource = previewIconSource(theme, "settings");
   const customTraits = [
     ...(theme.ui.slots["inspector.empty"] ? [t("settings.theme.trait.customEmpty")] : []),
+    ...(theme.ui.slots["statusbar.info"] ? [t("settings.theme.trait.customStatusInfo")] : []),
+    ...(theme.ui.slots["statusbar.actions"] ? [t("settings.theme.trait.customStatusActions")] : []),
     ...(theme.ui.components.railItem ? [t("settings.theme.trait.customRail")] : []),
+    ...(theme.ui.components.toolbarAction ? [t("settings.theme.trait.customToolbar")] : []),
+    ...(theme.ui.components.inspectorHeader ? [t("settings.theme.trait.customHeader")] : []),
     ...(theme.ui.components.menuTrigger ? [t("settings.theme.trait.customMenu")] : []),
     ...(theme.ui.components.windowControl ? [t("settings.theme.trait.customWindow")] : []),
+    ...(Object.keys(theme.ui.regions).length > 0 ? [t("settings.theme.trait.customRegions")] : []),
+    ...(theme.fonts ? [t("settings.theme.trait.customFonts")] : []),
   ];
   const windowTraits = [
     t(TRAIT_KEYS.windowControls[titlebar.windowControls]),

@@ -11,18 +11,37 @@ import { isSafeIdentifier } from "../utils/safeIdentifier.ts";
 import { record } from "../utils/guards.ts";
 
 /** Slots a theme may replace wholesale. */
-export const THEME_UI_SLOTS = ["inspector.empty"] as const;
+export const THEME_UI_SLOTS = ["inspector.empty", "statusbar.info", "statusbar.actions"] as const;
 export type ThemeUiSlotId = (typeof THEME_UI_SLOTS)[number];
 
 /** Design components whose content anatomy a theme may replace. */
-export const THEME_UI_COMPONENTS = ["railItem", "menuTrigger", "windowControl"] as const;
+export const THEME_UI_COMPONENTS = [
+  "railItem",
+  "menuTrigger",
+  "windowControl",
+  "toolbarAction",
+  "inspectorHeader",
+] as const;
 export type ThemeUiComponentId = (typeof THEME_UI_COMPONENTS)[number];
+
+/** Stable shell regions that may receive a non-interactive theme layer. */
+export const THEME_UI_REGIONS = [
+  "titlebar",
+  "toolbar",
+  "transport",
+  "workspace",
+  "inspector",
+  "sidebar",
+  "statusbar",
+] as const;
+export type ThemeUiRegionId = (typeof THEME_UI_REGIONS)[number];
 
 /** Node kinds the host renderer understands. */
 export const THEME_UI_NODE_KINDS = [
   "stack",
   "surface",
   "text",
+  "badge",
   "icon",
   "dot",
   "divider",
@@ -62,10 +81,16 @@ export const THEME_UI_CONDITIONS = [
   "collapsed",
   "hasStatus",
   "noStatus",
+  "actionable",
+  "inert",
 ] as const;
 export type ThemeUiCondition = (typeof THEME_UI_CONDITIONS)[number];
 export const THEME_UI_BINDINGS = ["label", "icon", "statusDot", "active"] as const;
 export type ThemeUiBinding = (typeof THEME_UI_BINDINGS)[number];
+export const THEME_UI_POSITIONS = ["flow", "relative", "absolute"] as const;
+export type ThemeUiPosition = (typeof THEME_UI_POSITIONS)[number];
+export const THEME_UI_LAYERS = ["base", "raised", "top"] as const;
+export type ThemeUiLayer = (typeof THEME_UI_LAYERS)[number];
 
 /** One host-rendered node in a theme UI tree. */
 export interface ThemeUiNode {
@@ -92,19 +117,33 @@ export interface ThemeUiNode {
   variant?: ThemeUiVariant;
   shape?: ThemeUiShape;
   when?: ThemeUiCondition;
-  items?: "sidebarItems";
+  items?: "sidebarItems" | "statusItems";
+  /** Placement inside the binding surface; coordinates and sizes are bounded percentages. */
+  position?: ThemeUiPosition;
+  left?: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
+  width?: number;
+  height?: number;
+  rotate?: number;
+  opacity?: number;
+  layer?: ThemeUiLayer;
 }
 
 /** The declarative UI a package contributes. */
 export interface ThemeUi {
   slots: Readonly<Partial<Record<ThemeUiSlotId, ThemeUiNode>>>;
   components: Readonly<Partial<Record<ThemeUiComponentId, ThemeUiNode>>>;
+  /** Decorative layers positioned over stable host surfaces; host controls stay present. */
+  regions: Readonly<Partial<Record<ThemeUiRegionId, ThemeUiNode>>>;
 }
 
 /** The empty contribution used by packages without a UI tree. */
 export const EMPTY_THEME_UI: ThemeUi = Object.freeze({
   slots: Object.freeze({}),
   components: Object.freeze({}),
+  regions: Object.freeze({}),
 });
 
 const MAX_UI_NODES = 128;
@@ -134,6 +173,16 @@ const NODE_KEYS: ReadonlySet<string> = new Set([
   "shape",
   "when",
   "items",
+  "position",
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "width",
+  "height",
+  "rotate",
+  "opacity",
+  "layer",
 ]);
 const CONTAINER_KINDS: ReadonlySet<ThemeUiNodeKind> = new Set(["stack", "surface"]);
 
@@ -180,7 +229,7 @@ function isThemedText(value: unknown): value is PackageName {
 /** Parse one node against the depth, child, and total-node budgets. */
 function parseNode(
   value: unknown,
-  context: "slot" | "component",
+  context: "slot" | "component" | "region",
   depth: number,
   budget: { count: number },
   inRepeat = false,
@@ -199,9 +248,14 @@ function parseNode(
   if (context === "component" && (kind === "action" || kind === "repeat")) {
     return null;
   }
+  // Region layers decorate stable host surfaces; host controls remain the only
+  // interactive content there, so actions and item repeats are rejected.
+  if (context === "region" && (kind === "action" || kind === "repeat")) {
+    return null;
+  }
   // A component anatomy must keep representing the registered item: text and
   // icons are bound to its real label and glyph, never theme-authored copies.
-  if (context === "component" && kind === "text" && input.bind !== "label") {
+  if (context === "component" && (kind === "text" || kind === "badge") && input.bind !== "label") {
     return null;
   }
   if (context === "component" && kind === "icon" && input.bind !== "icon") {
@@ -230,7 +284,7 @@ function parseNode(
   if (bind === null) {
     return null;
   }
-  if (kind === "text" && !bind && !text) {
+  if ((kind === "text" || kind === "badge") && !bind && !text) {
     return null;
   }
   if (kind === "icon" && !bind && !icon) {
@@ -250,7 +304,11 @@ function parseNode(
   const shape = uiEnum(input, "shape", THEME_UI_SHAPES, undefined);
   const when = uiEnum(input, "when", THEME_UI_CONDITIONS, undefined);
   const items =
-    input.items === undefined ? undefined : input.items === "sidebarItems" ? "sidebarItems" : null;
+    input.items === undefined
+      ? undefined
+      : input.items === "sidebarItems" || input.items === "statusItems"
+        ? input.items
+        : null;
   if (
     [
       direction,
@@ -279,6 +337,30 @@ function parseNode(
   if (wrap !== undefined && typeof wrap !== "boolean") {
     return null;
   }
+  const position = uiEnum(input, "position", THEME_UI_POSITIONS, undefined);
+  const layer = uiEnum(input, "layer", THEME_UI_LAYERS, undefined);
+  const left = uiInteger(input, "left", -100, 200);
+  const top = uiInteger(input, "top", -100, 200);
+  const right = uiInteger(input, "right", -100, 200);
+  const bottom = uiInteger(input, "bottom", -100, 200);
+  const width = uiInteger(input, "width", 1, 200);
+  const height = uiInteger(input, "height", 1, 200);
+  const rotate = uiInteger(input, "rotate", -180, 180);
+  const opacity = uiInteger(input, "opacity", 0, 100);
+  if (
+    position === null ||
+    layer === null ||
+    left === null ||
+    top === null ||
+    right === null ||
+    bottom === null ||
+    width === null ||
+    height === null ||
+    rotate === null ||
+    opacity === null
+  ) {
+    return null;
+  }
 
   const rawChildren = input.children;
   if (rawChildren !== undefined && !Array.isArray(rawChildren)) {
@@ -298,9 +380,21 @@ function parseNode(
     }
     children.push(parsed);
   }
+  const placement = {
+    ...(position ? { position } : {}),
+    ...(layer ? { layer } : {}),
+    ...(left !== undefined ? { left } : {}),
+    ...(top !== undefined ? { top } : {}),
+    ...(right !== undefined ? { right } : {}),
+    ...(bottom !== undefined ? { bottom } : {}),
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(rotate !== undefined ? { rotate } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+  };
 
   if (kind === "repeat") {
-    if (items !== "sidebarItems" || input.template === undefined) {
+    if (items === undefined || input.template === undefined) {
       return null;
     }
     const template = parseNode(input.template, context, depth + 1, budget, true);
@@ -310,6 +404,7 @@ function parseNode(
     return {
       kind,
       template,
+      ...(items ? { items } : {}),
       ...(direction ? { direction } : {}),
       ...(gap ? { gap } : {}),
       ...(align ? { align } : {}),
@@ -319,6 +414,7 @@ function parseNode(
       ...(wrap !== undefined ? { wrap } : {}),
       ...(padding ? { padding } : {}),
       ...(when ? { when } : {}),
+      ...placement,
     };
   }
   if (input.template !== undefined || input.items !== undefined) {
@@ -346,22 +442,23 @@ function parseNode(
     ...(variant ? { variant } : {}),
     ...(shape ? { shape } : {}),
     ...(when ? { when } : {}),
+    ...placement,
   };
 }
 
 /**
  * True when an anatomy always renders the host-bound label or icon.
  *
- * `menuTrigger` and `windowControl` are the two critical-chrome anatomies. A
- * tree made only of dots or spacers would leave the host button unreadable, so
- * those templates need an unconditional bound primitive.
+ * Critical-chrome anatomies need one. A tree made only of dots or spacers
+ * would leave the host button or inspector title unreadable, so those templates
+ * need an unconditional bound primitive.
  */
 function hasPermanentAnchor(node: ThemeUiNode): boolean {
   if (node.when !== undefined && node.when !== "always") {
     return false;
   }
   if (
-    (node.kind === "text" && node.bind === "label") ||
+    ((node.kind === "text" || node.kind === "badge") && node.bind === "label") ||
     (node.kind === "icon" && node.bind === "icon")
   ) {
     return true;
@@ -380,12 +477,16 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     return EMPTY_THEME_UI;
   }
   const input = record(value);
-  if (!input || Object.keys(input).some((key) => key !== "slots" && key !== "components")) {
+  if (
+    !input ||
+    Object.keys(input).some((key) => key !== "slots" && key !== "components" && key !== "regions")
+  ) {
     return null;
   }
   const slotsInput = input.slots === undefined ? {} : record(input.slots);
   const componentsInput = input.components === undefined ? {} : record(input.components);
-  if (slotsInput === null || componentsInput === null) {
+  const regionsInput = input.regions === undefined ? {} : record(input.regions);
+  if (slotsInput === null || componentsInput === null || regionsInput === null) {
     return null;
   }
   if (Object.keys(slotsInput).some((key) => !THEME_UI_SLOTS.includes(key as ThemeUiSlotId))) {
@@ -396,6 +497,9 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
       (key) => !THEME_UI_COMPONENTS.includes(key as ThemeUiComponentId),
     )
   ) {
+    return null;
+  }
+  if (Object.keys(regionsInput).some((key) => !THEME_UI_REGIONS.includes(key as ThemeUiRegionId))) {
     return null;
   }
   const budget = { count: 0 };
@@ -413,10 +517,24 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     if (!parsed) {
       return null;
     }
-    if ((id === "menuTrigger" || id === "windowControl") && !hasPermanentAnchor(parsed)) {
+    if (
+      (id === "menuTrigger" ||
+        id === "windowControl" ||
+        id === "toolbarAction" ||
+        id === "inspectorHeader") &&
+      !hasPermanentAnchor(parsed)
+    ) {
       return null;
     }
     components[id as ThemeUiComponentId] = parsed;
   }
-  return { slots, components };
+  const regions: Partial<Record<ThemeUiRegionId, ThemeUiNode>> = {};
+  for (const [id, node] of Object.entries(regionsInput)) {
+    const parsed = parseNode(node, "region", 0, budget);
+    if (!parsed) {
+      return null;
+    }
+    regions[id as ThemeUiRegionId] = parsed;
+  }
+  return { slots, components, regions };
 }

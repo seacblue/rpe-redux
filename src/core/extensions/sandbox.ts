@@ -10,7 +10,8 @@ import type { ReduxApi } from "../api/index.ts";
 import type { ApiResult } from "../api/contract.ts";
 import type { ProjectDocumentHandle } from "../api/project.ts";
 import type { SettingsApi } from "../api/settings.ts";
-import type { ExtensionThemeTokens } from "../api/theme.ts";
+import type { ExtensionThemeSummary, ExtensionThemeTokens } from "../api/theme.ts";
+import type { ThemeContribution } from "../theme/packages.ts";
 import type { LayoutAnchor } from "../edit/layout/api.ts";
 import type { ChartReadOptions } from "../api/chart.ts";
 import type { ChartReadCollection, ChartReadItem } from "../edit/chart/api.ts";
@@ -84,6 +85,12 @@ type FullSandboxHostApi = Omit<ReduxApi, HostOnlyHandle | "theme" | "preview"> &
   readonly theme: {
     tokens(): ExtensionThemeTokens;
     subscribe(listener: () => void): void;
+    /** Register a theme contribution owned by this Extension. */
+    register(definition: ThemeContribution): () => void;
+    /** Apply a registered theme and make it the persisted choice. */
+    apply(id: string): void;
+    /** List the selectable themes, including Extension contributions. */
+    list(): readonly ExtensionThemeSummary[];
     readonly layout: {
       anchors(): ApiResult<readonly LayoutAnchor[]>;
     };
@@ -115,15 +122,7 @@ type PackageHelpApi = Omit<ReduxApi["help"], "openChangelog" | "openGuide">;
 /** The narrow package facade; `methodRegistry.ts` lists exactly these paths. */
 type SandboxHostApi = Omit<
   FullSandboxHostApi,
-  | "chart"
-  | "playback"
-  | "toolbar"
-  | "values"
-  | "diagnostics"
-  | "hitTest"
-  | "preview"
-  | "layout"
-  | "help"
+  "chart" | "playback" | "toolbar" | "values" | "diagnostics" | "hitTest" | "preview" | "help"
 > & {
   readonly chart: PackageChartApi;
   readonly playback: PackagePlaybackApi;

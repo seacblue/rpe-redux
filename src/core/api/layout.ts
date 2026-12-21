@@ -1,6 +1,20 @@
-/** Owns the frozen facade for read-only host layout anchors. */
+/**
+ * Owns the frozen facade for host layout anchors and package layout presets.
+ *
+ * Anchors stay read-only geometry. Presets are data-only descriptions of the
+ * shell arrangement and region scales; the shell resolves them against the
+ * entries that are actually registered and keeps its own bounds.
+ */
 import { getLayoutApi } from "../edit/layout/api.ts";
 import type { LayoutAnchor } from "../edit/layout/api.ts";
+import {
+  activeLayoutPreset,
+  applyLayoutPreset,
+  layoutPresetInfos,
+  registerLayoutPreset,
+  type LayoutPresetDefinition,
+  type LayoutPresetInfo,
+} from "../shell/layoutPresets.ts";
 import type { ApiResult } from "./contract.ts";
 import { errorResult, frozenRect, unavailableResult } from "./support.ts";
 
@@ -33,6 +47,25 @@ export const layout = Object.freeze({
       return errorResult(error);
     }
   },
+  /** Every registered layout preset, built-ins first. */
+  presets(): readonly LayoutPresetInfo[] {
+    return layoutPresetInfos();
+  },
+  /**
+   * Add one host-owned preset; a package receives its owner-qualified view
+   * through the capability gate. The returned disposer removes that registration.
+   */
+  register(definition: LayoutPresetDefinition): () => void {
+    return registerLayoutPreset(definition);
+  },
+  /** Apply a registered preset to the saved arrangement and region scales. */
+  apply(id: string): void {
+    applyLayoutPreset(id);
+  },
+  /** The preset id last applied, or null when no preset has been applied. */
+  active(): string | null {
+    return activeLayoutPreset();
+  },
 });
 
 export type {
@@ -41,3 +74,4 @@ export type {
   LayoutRect,
   LayoutSnapshot,
 } from "../edit/layout/api.ts";
+export type { LayoutPresetDefinition, LayoutPresetInfo } from "../shell/layoutPresets.ts";

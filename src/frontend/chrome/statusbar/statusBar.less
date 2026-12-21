@@ -23,6 +23,7 @@
 
 .shell-body > footer {
   display: flex;
+  position: relative;
   align-items: center;
   flex: none;
   gap: var(--space-3);
@@ -43,8 +44,22 @@
   font-size: var(--type-label);
 }
 
+.shell-body > footer .chart-info > .theme-ui-node {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .shell-body > footer .chart-info-item {
   color: var(--foreground);
+}
+
+.shell-body > footer .status-bar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-inline-start: auto;
 }
 
 .shell-body > footer button {
@@ -63,4 +78,8 @@
   flex: none;
   margin-inline-start: auto;
   white-space: nowrap;
+}
+
+.shell-body > footer .status-bar-actions .status-bar-bug-report {
+  margin-inline-start: 0;
 }

@@ -137,9 +137,16 @@ export type {
 export type {
   ExtensionThemeColorRole,
   ExtensionThemeIdentity,
+  ExtensionThemeSummary,
   ExtensionThemeTokens,
   ThemeHandle,
 } from "./theme.ts";
+export type {
+  ThemeContribution,
+  ThemeFontRole,
+  ThemeFontSource,
+  ThemeFonts,
+} from "../theme/packages.ts";
 export type {
   ActionContext,
   ContextMenuTarget,
@@ -255,6 +262,16 @@ export type {
   LayoutRect,
   LayoutSnapshot,
 } from "../edit/layout/api.ts";
+export type {
+  LayoutArrangement,
+  LayoutPlacement,
+  LayoutSlot,
+  LayoutSlotId,
+  LayoutSurfaceId,
+  SurfaceLayout,
+} from "../shell/layoutArrangement.ts";
+export type { LayoutRegionId } from "../shell/layoutProportions.ts";
+export type { LayoutPresetDefinition, LayoutPresetInfo } from "../shell/layoutPresets.ts";
 
 /* Extension capabilities, UI definitions, and runtime contracts. */
 export type { ExtensionAssetsApi } from "../extensions/extensionContract.ts";

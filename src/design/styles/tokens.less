@@ -20,7 +20,8 @@
   // The UI face arrives after the editor shell mounts. Until then the system
   // stack paints; the generated @font-face rules declare the UI subset and the
   // on-demand CJK slices.
-  --font-sans: Saira, "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-sans:
+    var(--theme-font-sans, Saira), "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif;
   font-family: var(--font-sans);
   font-size: var(--type-body);
   color: var(--foreground);
@@ -100,7 +101,7 @@
   --type-display: 34px; // startup splash
   // One monospace stack for code, equations, and shortcut glyphs. Feature
   // sheets name the role; they must not repeat a family list.
-  --font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  --font-mono: var(--theme-font-mono, Consolas), "Cascadia Mono", "Courier New", monospace;
   // Text glyphs are icons, not typography: they scale with the surface that
   // draws them, not with the reading hierarchy.
   --glyph-size-sm: 20px;
@@ -204,6 +205,17 @@
   // holds. The danger colour is mixed into the same surface both themes already
   // use, so the box reads as wrong without turning into a raw alert swatch.
   --input-surface-invalid: color-mix(in srgb, var(--danger) 25%, var(--input-surface));
+  // Text-entry fields carry their own surface, ink, and edge tokens so a theme
+  // can pair light fields with dark chrome without repainting the tracks and
+  // segmented controls that also read `--input-surface`.
+  --field-surface: var(--input-surface);
+  --field-surface-disabled: var(--input-surface-disabled);
+  --field-surface-invalid: color-mix(in srgb, var(--danger) 25%, var(--field-surface));
+  --field-border: var(--input-border);
+  --field-border-hover: var(--input-border-hover);
+  --field-border-focus: var(--input-border-focus);
+  --field-ink: var(--foreground);
+  --field-placeholder: var(--placeholder-text);
   // Alpha-capable colour swatches reveal transparency over this theme-aware
   // checkerboard instead of relying on a hard-coded light/dark pair.
   --color-checker-light: color-mix(in srgb, var(--input-surface) 88%, var(--foreground));
@@ -221,7 +233,8 @@
 // through to the system face keeps user-authored chart text readable.
 :root[data-ui-font="ready"] {
   --font-sans:
-    Saira, "Source Han Sans CN", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    var(--theme-font-sans, Saira), "Source Han Sans CN", "Noto Sans CJK SC", "Microsoft YaHei",
+    "PingFang SC", sans-serif;
 }
 
 @media (prefers-contrast: more) {

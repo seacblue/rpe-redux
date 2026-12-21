@@ -17,4 +17,7 @@ export default {
   "settings.field.layout-progress-scale.label": "进度卡宽度",
   "settings.field.layout-progress-scale.description":
     "缩放工具栏旁的播放进度卡，以及绘制在其中的进度条。",
+  "settings.field.layout-sidebar-hidden.label": "隐藏侧边栏",
+  "settings.field.layout-sidebar-hidden.description":
+    "隐藏窗口最右侧的图标栏，把宽度让给工作区。检查器页面仍可从检查器内打开。",
 };

@@ -373,8 +373,8 @@ test("the asset page swaps between one list face and one detail face", () => {
 test("the icon controls keep their own grow and collapse glyphs", () => {
   assert.match(catalogSource, /inspectorExpand: "icons\/inspector_expand\.png",/u);
   assert.match(catalogSource, /inspectorCollapse: "icons\/inspector_collapse\.png",/u);
-  // Every glyph is shipped as PNG artwork in both theme packages.
-  for (const theme of ["dark", "light"]) {
+  // Every glyph is shipped as PNG artwork in the reference theme package.
+  for (const theme of ["dark"]) {
     for (const file of ["inspector_expand.png", "inspector_collapse.png"]) {
       assert.ok(
         existsSync(new URL(`assets/themes/${theme}/icons/${file}`, root)),

@@ -82,6 +82,7 @@ type FacadeHandle =
   | "hitTest"
   | "preview"
   | "theme"
+  | "layout"
   | "help"
   | "beats"
   | "schema"
@@ -246,6 +247,16 @@ const HANDLE_METHODS = {
     ["tokens", "styles", "read", false],
     ["subscribe", "styles", "read", false],
     ["layout.anchors", "styles", "read", false],
+    ["register", "ui.theme", "write", true],
+    ["apply", "ui.theme", "write", true],
+    ["list", "ui.theme", "read", false],
+  ],
+  layout: [
+    ["anchors", "ui.layout", "read", false],
+    ["presets", "ui.layout", "read", false],
+    ["register", "ui.layout", "write", true],
+    ["apply", "ui.layout", "write", true],
+    ["active", "ui.layout", "read", false],
   ],
   help: [["registerTutorial", "ui.guide", "write", true]],
   extendFields: [

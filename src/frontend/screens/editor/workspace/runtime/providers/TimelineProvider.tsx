@@ -231,6 +231,7 @@ export function createTimelineRuntime(options: {
     "audio-analysis-alpha",
     "audio-analysis-width",
     "audio-analysis-curve",
+    "timeline-scrubber-waveform-enabled",
   ] as const;
   /** Copies analysis settings into the strip and repaints it. */
   const syncAnalysis = () => {
@@ -239,8 +240,15 @@ export function createTimelineRuntime(options: {
       audioAnalysis.alpha = Number(values.byId.get<string>("audio-analysis-alpha") ?? 0.5);
       audioAnalysis.width = Number(values.byId.get<string>("audio-analysis-width") ?? 0.62);
       audioAnalysis.curve = Number(values.byId.get<string>("audio-analysis-curve") ?? 1);
-      scrubberSpectrum.curve = audioAnalysis.curve;
+    }
+    scrubberSpectrum.curve = audioAnalysis.curve;
+    const waveformEnabled =
+      values.byId.has("timeline-scrubber-waveform-enabled") &&
+      values.byId.get<boolean>("timeline-scrubber-waveform-enabled") === true;
+    if (waveformEnabled) {
       scrubberSpectrum.draw();
+    } else {
+      scrubberSpectrum.clear();
     }
     audioAnalysis.draw({
       audioOffsetSeconds: options.waveformOffsetSeconds?.() ?? options.offsetSeconds(),

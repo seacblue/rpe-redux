@@ -105,13 +105,13 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 | Document | `document.read`, `document.write` |
 | Project | `project.read`, `project.write`, `assets.write` |
 | Playback | `playback.read`, `playback.control` |
-| UI | `ui.notice`, `audio.play`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.contextMenu` |
+| UI | `ui.notice`, `audio.play`, `ui.dialog`, `ui.panel`, `ui.sidebar`, `ui.overlay`, `ui.toolbar`, `ui.layout`, `ui.theme`, `ui.contextMenu` |
 | Host services | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
 | Temporal hit-testing | `hitTest.read` |
 | Preview geometry and layout | `preview.read` |
 | Host-only gate | `host.patch` (deprecated; grants nothing) |
 
-The vocabulary has 37 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 38, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `audio.play` exposes only short named host cues and follows the custom effects volume; it does not accept package URLs or arbitrary Web Audio. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
+The vocabulary has 38 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 39, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `audio.play` exposes only short named host cues and follows the custom effects volume; it does not accept package URLs or arbitrary Web Audio. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
 
 Runtime-backed handles expose their operations directly; every fallible call returns an `ApiResult`, with `unavailable` for an unmounted runtime and `capabilityDenied` for missing consent. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
 
@@ -320,9 +320,42 @@ The snapshot contains `theme` (`id`, `name`, `appearance`), semantic `colors` (`
 
 **Permission and limits:** `styles`, shared with `redux.styles`. Theme listeners share the 128 event-subscription budget and are released with the activation; `subscribe` has no cancellation hook. A listener that throws is charged to the package failure budget and does not interrupt other listeners.
 
-**Failures:** accessing `api.theme` without `styles` throws `capabilityDenied`. `tokens()` rejects when the host token surface is unavailable. There is no separate theme error code.
+**Failures:** calling `tokens()`, `subscribe()`, or `layout.anchors()` without `styles` throws `capabilityDenied`. `tokens()` rejects when the host token surface is unavailable. There is no separate theme error code.
 
 **Related:** `redux.styles.add`, declarative panel and overlay trees, `ui.registerPanel` / `ui.registerOverlay`.
+
+### Contributing and applying themes
+
+`api.theme.register`, `api.theme.apply`, and `api.theme.list` require `ui.theme`. A package registers a normal theme document under a local id; the gate qualifies it to `extension.<owner>.<local-id>` before the host validates and stores it.
+
+```ts
+const dispose = await api.theme.register({
+  id: "compact",
+  name: "Compact",
+  appearance: "dark",
+  colors: { "--accent": "#ff9900", "--surface": "#101318" },
+  fonts: { sans: { source: fontDataUrl, weight: "normal" } },
+  layoutPreset: { id: "compact", name: "Compact", scales: { toolbar: 0.72, inspector: 0.9 } },
+  ui: {
+    slots: {
+      "statusbar.info": {
+        kind: "repeat",
+        items: "statusItems",
+        template: { kind: "badge", bind: "label" },
+      },
+    },
+  },
+});
+await api.theme.apply("compact"); // maps the package-local id to its qualified theme
+const themes = await api.theme.list(); // includes Extension contributions with source: "extension"
+dispose(); // removes the contribution; an active removed theme falls back to dark
+```
+
+- The host parses the contribution with the same theme schema as bundled and dropped-in packages: token palette, fonts, icon/background data URLs, chrome, inline layout preset, and published declarative UI slots/components. Unknown fields or unsafe sources reject the contribution with `invalid_request`.
+- The same contribution can carry `ui.regions` layers over `titlebar`, `toolbar`, `transport`, `workspace`, `inspector`, `sidebar`, and `statusbar`, plus bounded placement props on every node (`left`/`top`/`right`/`bottom`, `width`/`height`, `rotate`, `opacity`, `layer`). Region layers are decorative, pointer-transparent, and leave host controls as the interactive fallback; `action` and `repeat` are rejected there.
+- The new theme appears in Appearance with the generated preview. Applying it persists the qualified id as the active theme; the panel also re-applies when a registered theme with that id is replaced or finishes loading after startup.
+- The returned disposer is owned by the activation and called on unload. Disposing an older registration does not remove a newer replacement with the same id; removing the last active copy restores `dark`.
+- Reads and writes are separate grants: reading tokens or subscribing still needs `styles`, while registration and application need `ui.theme`.
 
 ### `api.sidebar.open(id)` and `api.sidebar.close(id)`
 
@@ -406,7 +439,7 @@ dispose();
 
 A row's `contexts` names the menu surfaces that draw it. The timeline renders `notes` and `events`; the remaining names are reserved for the menu sites that own them. Every sandbox call is asynchronous, so the handle returns promises even when the host operation itself is synchronous.
 
-Extension UI owns its own panels, overlays, sidebar routes, and toolbar entries. It cannot replace the host title bar, application menu, toolbar frame, inspector frame, window controls, or window layout; those are host-owned presentation contracts. A package that needs a full window skin ships a data-only theme package, which the user installs separately through Appearance and confirms before its custom UI applies. The `styles` capability is scoped to the package's own panel and overlay mounts; selectors cannot reach host chrome. A style sheet is wrapped in an owner-scoped `@scope` against the mount attribute, so a rule such as `.redux-titlebar` matches nothing outside that package's surfaces. Document-global at-rules (`@keyframes`, `@font-face`, `@property`, `@counter-style`, and `@page`) are rejected because their names are not scoped to the mount; `@import`, `@namespace`, and nested `@scope` are rejected as well.
+Extension UI owns its own panels, overlays, sidebar routes, and toolbar entries. Host-wide appearance is contributed through `ui.theme`: an Extension can bundle its theme data and declarative UI slots with its layout presets and commands, then register and apply it through the theme handle above. It still cannot inject unscoped CSS or arbitrary host markup; the published theme schema and UI ids remain the host contract for replacing those regions. Layout changes use the named preset API below rather than host-chrome selectors. The `styles` capability is scoped to the package's own panel and overlay mounts; selectors cannot reach host chrome. A style sheet is wrapped in an owner-scoped `@scope` against the mount attribute, so a rule such as `.redux-titlebar` matches nothing outside that package's surfaces. Document-global at-rules (`@keyframes`, `@font-face`, `@property`, `@counter-style`, and `@page`) are rejected because their names are not scoped to the mount; `@import`, `@namespace`, and nested `@scope` are rejected as well.
 
 ## Versioned design components
 
@@ -565,6 +598,40 @@ if (layout.ok) {
   for (const anchor of layout.value) console.log(anchor.kind, anchor.label, anchor.client);
 }
 ```
+
+## Layout presets
+
+`redux.layout` exposes read-only anchors plus named layout presets. A preset is data: an optional arrangement for the toolbar or rail and bounded scale values for the shell regions. Registering requires `ui.layout`. A package's local preset ids are qualified as `extension.<owner>.<id>`; `apply` accepts the local id for the calling package and any package with the capability can apply a full registered id.
+
+```js
+const dispose = await redux.layout.register({
+  id: "dense",
+  name: "Dense editing",
+  arrangement: {
+    toolbar: {
+      slots: [
+        {
+          slot: 1,
+          items: [{ id: "toolbar.playback" }, { id: "toolbar.line" }, { id: "toolbar.division" }],
+        },
+      ],
+      hidden: ["editor.free-camera"],
+    },
+  },
+  scales: { toolbar: 0.68, inspector: 0.9 },
+});
+await redux.layout.apply("dense");
+console.log(await redux.layout.active()); // "extension.<owner>.dense"
+dispose();
+```
+
+- `arrangement.toolbar` and `arrangement.sidebar` accept `{ slots: [{ slot, items: [{ id }] }], hidden: [id] }`. The toolbar has slots `1` and `2`; the rail has slot `1`. An omitted surface keeps its saved layout.
+- Ids must name registered toolbar or rail entries. Unknown ids are ignored at apply time, and registered entries the preset does not name keep their authored row or column unless listed in `hidden`.
+- `scales` accepts `toolbar`, `statusbar`, `inspector`, `sidebar`, and `progress`, within the same bounds as General → Interface and the panel seams. Invalid keys, duplicate placements, unknown fields, and out-of-range scales reject the registration with `invalid_request`.
+- `redux.layout.presets()` lists `{ id, name, description?, owner? }`; `redux.layout.active()` returns the last applied preset id or `null`.
+- Applying writes the same saved arrangement and region scale values the interactive layout editor owns. It is not a live overlay: it stays applied after the package unloads, and applying another preset replaces only the surfaces and scales it defines.
+
+A theme package can name a registered preset in its `layoutPreset` field or carry an inline preset object validated by the same schema. The registry registers an inline preset as `theme:<theme-id>:<preset-id>`. When the theme becomes active, its preset is applied once and the id is recorded; later layout edits remain the user's. See [Theme packages](../src/assets/themes/README.md).
 
 ## SDK
 

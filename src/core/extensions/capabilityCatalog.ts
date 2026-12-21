@@ -62,6 +62,8 @@ const CAPABILITY_RISK = Object.freeze({
   "ui.sidebar": "write",
   "ui.overlay": "write",
   "ui.toolbar": "write",
+  "ui.layout": "write",
+  "ui.theme": "write",
   "ui.contextMenu": "write",
   shortcuts: "write",
   /** Additive read-only access to host shortcut bindings; it registers no method. */

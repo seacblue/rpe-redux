@@ -25,6 +25,8 @@ import {
   subscribeActiveMcpProposal,
 } from "../../../core/edit/mcp/proposal.ts";
 import { McpProposalNotifier } from "../../platform/McpProposalNotifier.tsx";
+import { useSetting } from "../../screens/settings/useSetting.ts";
+import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 
 const MemoizedTimelineMarkers = memo(TimelineMarkersView);
 
@@ -101,6 +103,7 @@ function scrubberProposalStyle(
 /** Shared transport card: scrubber, spectrum, markers, and time readouts. */
 export function ChartProgress() {
   const { t } = useTranslation();
+  const waveformEnabled = useSetting<boolean>("timeline-scrubber-waveform-enabled", false);
   const runtime = useEditorHostRuntime();
   const progressMenu = useProgressContextMenu();
   const { scrubberWrap, timelineMarkers, scrubber, scrubberSpectrum } =
@@ -141,7 +144,11 @@ export function ChartProgress() {
     proposalOffsetSeconds,
   );
   return (
-    <div className="redux-status-card" hidden={editorVisibility.atHome}>
+    <div
+      className="redux-status-card"
+      data-equal-track-heights={waveformEnabled ? undefined : "true"}
+      hidden={editorVisibility.atHome}
+    >
       <div className="scrubber-wrap" ref={scrubberWrap} onContextMenuCapture={progressMenu.open}>
         <div id="timeline-markers" className="timeline-markers" ref={timelineMarkers}>
           {markers && <MemoizedTimelineMarkers {...markers} />}
@@ -187,6 +194,7 @@ export function ChartProgress() {
         <span className="transport-clock">{progress.chartTime}</span>
       </div>
       <TimelineStretchBar />
+      <ThemeRegion region="transport" />
     </div>
   );
 }

@@ -3,8 +3,8 @@
  *
  * The frame renders one surface's slots and names no page. Document-wide pages
  * are an inspector content mode, so this frame never mounts a second surface
- * beside the stage. The rail always occupies the window's trailing column; its
- * placement is host-owned rather than a theme choice.
+ * beside the stage. The rail occupies the trailing column unless the user's
+ * hide-sidebar setting removes it; its placement is host-owned, not a theme choice.
  */
 import { Sidebar } from "../chrome/sidebar/Sidebar.tsx";
 import "../screens/global/pages.ts";
@@ -15,6 +15,9 @@ import { useTranslation } from "../../i18n/react.ts";
 import { useLayoutRegion, useViewportSize } from "./layout/useLayoutProportions.ts";
 import { useEffect, useRef } from "react";
 import { setEditorEntranceSettled } from "./editorEntrance.ts";
+import { LAYOUT_SIDEBAR_HIDDEN_KEY } from "../../core/shell/layoutProportions.ts";
+import { useSetting } from "../screens/settings/useSetting.ts";
+import { ThemeRegion } from "../platform/ThemeRegion.tsx";
 
 /**
  * Composes the middle window seam. The `atHome` input hides the assembled
@@ -27,6 +30,7 @@ export function Workbench({ atHome }: { atHome: boolean }) {
   const viewport = useViewportSize();
   const inspectorSeam = useLayoutRegion("inspector", viewport);
   const sidebarSeam = useLayoutRegion("sidebar", viewport);
+  const sidebarHidden = useSetting<boolean>(LAYOUT_SIDEBAR_HIDDEN_KEY, false);
   const WorkspaceSurface = surface.workspace;
   const InspectorSurface = surface.inspector;
   const workspace = useRef<HTMLDivElement>(null);
@@ -68,6 +72,7 @@ export function Workbench({ atHome }: { atHome: boolean }) {
       className="workbench"
       hidden={atHome}
       data-workspace-mode={workspaceMode ? "true" : undefined}
+      data-sidebar-hidden={sidebarHidden ? "true" : undefined}
     >
       <div className="workbench-body">
         <div
@@ -77,13 +82,15 @@ export function Workbench({ atHome }: { atHome: boolean }) {
           inert={workspaceMode ? true : undefined}
         >
           <WorkspaceSurface />
+          <ThemeRegion region="workspace" />
         </div>
         {InspectorSurface && (
           <div className="workbench-inspector" ref={inspector}>
             <InspectorSurface />
+            <ThemeRegion region="inspector" />
           </div>
         )}
-        <Sidebar sidebar={surface.sidebar} />
+        {!sidebarHidden && <Sidebar sidebar={surface.sidebar} />}
         <Splitter
           orientation="vertical"
           className="layout-splitter--inspector"
@@ -95,17 +102,19 @@ export function Workbench({ atHome }: { atHome: boolean }) {
           onChange={inspectorSeam.setPixels}
           invert
         />
-        <Splitter
-          orientation="vertical"
-          className="layout-splitter--sidebar"
-          label={t("chrome.splitter.sidebar")}
-          value={sidebarSeam.value}
-          min={sidebarSeam.min}
-          max={sidebarSeam.max}
-          defaultValue={sidebarSeam.defaultValue}
-          onChange={sidebarSeam.setPixels}
-          invert
-        />
+        {!sidebarHidden && (
+          <Splitter
+            orientation="vertical"
+            className="layout-splitter--sidebar"
+            label={t("chrome.splitter.sidebar")}
+            value={sidebarSeam.value}
+            min={sidebarSeam.min}
+            max={sidebarSeam.max}
+            defaultValue={sidebarSeam.defaultValue}
+            onChange={sidebarSeam.setPixels}
+            invert
+          />
+        )}
       </div>
     </div>
   );

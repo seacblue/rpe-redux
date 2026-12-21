@@ -145,7 +145,7 @@ function rootBlocks(entries, category) {
     name: `redux.${entry.path}`,
     category,
     type: entry.requires.length
-      ? `根接口；调用前需要 ${entry.requires.join("、")}`
+      ? `根接口；调用前需要 ${entry.requires.join(entry.anyOf ? " 或 " : "、")}`
       : "根接口；不需要额外 capability",
     call: `\`redux.${entry.path}\``,
     description: purpose({ handle: entry.path, method: "" }),

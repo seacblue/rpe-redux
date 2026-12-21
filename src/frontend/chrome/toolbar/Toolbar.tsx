@@ -16,6 +16,7 @@ import { TransportHost } from "../transport/TransportHost.tsx";
 import { DefaultToolbarRows } from "./DefaultToolbarRows.tsx";
 import { ToolbarScrollControls } from "./ToolbarScrollControls.tsx";
 import type { ToolbarOverflowState } from "./toolbarOverflow.ts";
+import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 
 /** The surface's own toolbar rows; omitted falls back to the shared action rows. */
 type ToolbarRows = ComponentType<{
@@ -109,6 +110,7 @@ export function Toolbar({
       />
       <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
       <TransportHost />
+      <ThemeRegion region="toolbar" />
     </div>
   );
 }

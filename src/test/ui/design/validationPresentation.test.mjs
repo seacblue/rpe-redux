@@ -36,7 +36,8 @@ test("validation flashes return to the resting field edge without a white stop",
   const start = controls.indexOf("@keyframes redux-validation-flash");
   const end = controls.indexOf(".redux-app-root :is(input", start);
   const flash = controls.slice(start, end);
-  assert.match(flash, /100%\s*\{[\s\S]*?border-color: var\(--edge-control\);/u);
+  assert.match(flash, /100%\s*\{[\s\S]*?border-color: var\(--field-border\);/u);
+  assert.match(flash, /100%\s*\{[\s\S]*?background-color: var\(--field-surface\);/u);
   assert.doesNotMatch(flash, /border-color: var\(--foreground\);/u);
 });
 

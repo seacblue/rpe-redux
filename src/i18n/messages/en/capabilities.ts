@@ -74,6 +74,12 @@ export default {
   "settings.extensions.capability.ui.toolbar.label": "Add toolbar entries",
   "settings.extensions.capability.ui.toolbar.description":
     "Register toolbar actions, fields, controls, dividers, and spacers.",
+  "settings.extensions.capability.ui.layout.label": "Register layout presets",
+  "settings.extensions.capability.ui.layout.description":
+    "Register and apply named arrangements of the toolbar, rail, and shell region scales.",
+  "settings.extensions.capability.ui.theme.label": "Contribute and apply themes",
+  "settings.extensions.capability.ui.theme.description":
+    "Register validated theme contributions and switch the active theme, including colors, fonts, icons, backgrounds, layout presets, and published UI trees.",
   "settings.extensions.capability.ui.contextMenu.label": "Add context-menu rows",
   "settings.extensions.capability.ui.contextMenu.description":
     "Register right-click menu rows for host surfaces.",

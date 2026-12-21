@@ -23,6 +23,7 @@ import type { MessageKey } from "../../../i18n/index.ts";
 import { useEditorHostValue } from "../../contracts/editorHostReact.tsx";
 import { onboardingAnchorRef } from "../../onboarding/anchors.ts";
 import { AudioVolumeConsole } from "./AudioVolumeConsole.tsx";
+import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 import { SidebarScrollArea } from "./SidebarScrollArea.tsx";
 import { layoutEditorOpen, layoutEditorSurface } from "../../../core/shell/layoutEditorState.ts";
 import { useLayoutEditSurface } from "../../app/layout/useLayoutEditSurface.ts";
@@ -213,6 +214,7 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
         </div>
       </SidebarScrollArea>
       <AudioVolumeConsole />
+      <ThemeRegion region="sidebar" />
     </aside>
   );
 }

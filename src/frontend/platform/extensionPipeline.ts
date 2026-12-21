@@ -24,6 +24,7 @@ async function install(): Promise<void> {
     extensionApi,
     styleHost,
     themeTokens,
+    themeControl,
     scriptUi,
     extensionUi,
     mcpBridge,
@@ -38,6 +39,7 @@ async function install(): Promise<void> {
     import("../../core/extensions/extensionApi.ts"),
     import("./extensionStyleHost.ts"),
     import("./extensionThemeTokens.ts"),
+    import("./extensionThemeControl.ts"),
     import("./ScriptUiHost.tsx"),
     import("./extensionUiHost.ts"),
     import("./mcpBridge.ts"),
@@ -53,6 +55,7 @@ async function install(): Promise<void> {
   extensionApi.connectExtensionApi(api.redux);
   styleHost.installExtensionStyleHost();
   themeTokens.installExtensionThemeTokens();
+  themeControl.installExtensionThemeControl();
   scriptUi.installScriptUiHost();
   extensionUi.installExtensionUiHost();
   mcpBridge.installMcpBridge();

@@ -25,6 +25,7 @@ import { formatDocumentWindowTitle } from "../../contracts/documentIdentity.ts";
 import { appTitle, setAppWindowTitle } from "./windowControls/windowTitle.ts";
 import { useSetting } from "../../screens/settings/useSetting.ts";
 import type { WindowDisplayMode } from "../../platform/desktop/windowDisplay.ts";
+import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 
 /** Custom title row: brand mark, menu, and background-task badges. */
 export function TitleBar() {
@@ -60,6 +61,7 @@ export function TitleBar() {
         <UpdateBadge />
         <LongTaskControl />
       </div>
+      <ThemeRegion region="titlebar" />
     </div>
   );
 }

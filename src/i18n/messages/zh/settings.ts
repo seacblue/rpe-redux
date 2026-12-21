@@ -423,6 +423,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "显示纵向拉伸条",
   "settings.field.timeline-stretch-bar-enabled.description":
     "在进度条下方显示纵向拉伸条，拖动可调整每拍占用的纵向长度。",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "显示进度条波形",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "在右上角进度条上绘制音频分析波形。默认关闭；关闭时进度条与纵向拉伸轨道使用同一高度。",
   "settings.field.multi-edit-history-limit.label": "批量编辑历史条数",
   "settings.field.multi-edit-history-limit.description": "保留的可复用参数组数量；最新的排在末尾。",
   "settings.field.multi-line-merge-notes.label": "合并音符",
@@ -599,6 +602,12 @@ export default {
   "settings.theme.trait.customRail": "自定义侧栏结构",
   "settings.theme.trait.customMenu": "自定义菜单触发器",
   "settings.theme.trait.customWindow": "自定义窗口按钮",
+  "settings.theme.trait.customStatusInfo": "自定义状态栏信息",
+  "settings.theme.trait.customStatusActions": "自定义状态栏操作",
+  "settings.theme.trait.customToolbar": "自定义工具栏按钮",
+  "settings.theme.trait.customHeader": "自定义检查器标题",
+  "settings.theme.trait.customFonts": "自定义界面字体",
+  "settings.theme.trait.customRegions": "自定义外壳区域图层",
   "settings.theme.customUi.badge": "自定义 UI",
   "settings.theme.customUi.title": "安装该主题的自定义 UI？",
   "settings.theme.customUi.description":

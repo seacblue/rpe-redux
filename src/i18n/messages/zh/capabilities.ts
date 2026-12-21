@@ -67,6 +67,12 @@ export default {
   "settings.extensions.capability.ui.toolbar.label": "添加工具栏条目",
   "settings.extensions.capability.ui.toolbar.description":
     "注册工具栏动作、字段、控件、分隔线和占位。",
+  "settings.extensions.capability.ui.layout.label": "注册布局预设",
+  "settings.extensions.capability.ui.layout.description":
+    "注册并应用工具栏、侧栏和外壳区域的命名布局预设与缩放。",
+  "settings.extensions.capability.ui.theme.label": "贡献并应用主题",
+  "settings.extensions.capability.ui.theme.description":
+    "注册经过校验的主题贡献并切换当前主题，包括颜色、字体、图标、背景、布局预设和已发布的 UI 树。",
   "settings.extensions.capability.ui.contextMenu.label": "添加右键菜单",
   "settings.extensions.capability.ui.contextMenu.description": "为宿主界面注册右键菜单行。",
   "settings.extensions.capability.shortcuts.label": "注册快捷键",

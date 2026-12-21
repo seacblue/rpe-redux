@@ -109,6 +109,16 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     default: true,
   },
   {
+    key: "timeline-scrubber-waveform-enabled",
+    navigation: "editor.timeline",
+    group: "settings.group.timelineLayout",
+    label: "settings.field.timeline-scrubber-waveform-enabled.label",
+    description: "settings.field.timeline-scrubber-waveform-enabled.description",
+    keywords: "settings.keywords.timeline-scrubber-waveform-enabled",
+    control: "toggle",
+    default: false,
+  },
+  {
     key: "multi-edit-history-limit",
     navigation: "editor.timeline",
     group: "settings.group.timelineLayout",

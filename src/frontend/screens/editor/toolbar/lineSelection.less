@@ -34,7 +34,7 @@
 // whole selector frame instead; the component selector outranks the control
 // sheet's guarded resting border.
 .redux-app-root .redux-toolbar .line-picker-control:hover .toolbar-field-line-input {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 // The glyph keeps its leading cell, and the input starts after it. The trailing
@@ -59,7 +59,8 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--foreground-muted);
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
   cursor: var(--app-cursor-pointer);
   transition:
     background-color var(--design-dur-tint) ease,
@@ -82,7 +83,7 @@
 
 .line-picker-toggle:hover,
 .line-picker-toggle[aria-expanded="true"] {
-  color: var(--foreground);
+  color: var(--field-ink);
 }
 
 .line-picker-toggle[aria-expanded="true"] .redux-icon {

@@ -130,6 +130,7 @@
 .redux-status-card {
   grid-column: 2;
   grid-row: 1;
+  position: relative;
   display: grid;
   // Both tracks follow the card, so the card never asks for more height than the
   // toolbar has. A floor on either track is what used to clip the card once the
@@ -148,6 +149,19 @@
   margin: 0;
   height: 100%;
   min-height: 0;
+}
+
+// With the progress-bar waveform off, the scrubber and vertical stretch rail
+// share one height token.
+.redux-status-card[data-equal-track-heights="true"] {
+  --transport-track-height: calc(20px * var(--ui-scale, 1));
+  grid-template-rows: var(--transport-track-height) auto auto;
+  align-content: center;
+}
+
+.redux-status-card[data-equal-track-heights="true"] .scrubber-wrap {
+  flex: none;
+  height: var(--transport-track-height);
 }
 
 .redux-status-line {
@@ -207,6 +221,14 @@
   height: calc(20px * var(--ui-scale));
 }
 
+.redux-status-card[data-equal-track-heights="true"] .transport-stretch {
+  grid-template-rows: var(--transport-track-height) auto;
+}
+
+.redux-status-card[data-equal-track-heights="true"] .transport-stretch-rail {
+  height: var(--transport-track-height);
+}
+
 .transport-stretch-track {
   position: absolute;
   left: 0;
@@ -222,6 +244,12 @@
   border-radius: var(--radius-control);
   background: var(--input-surface-disabled);
   pointer-events: none;
+}
+
+.redux-status-card[data-equal-track-heights="true"] .transport-stretch-track {
+  top: 0;
+  height: 100%;
+  transform: none;
 }
 
 .transport-stretch-thumb {
