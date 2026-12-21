@@ -706,6 +706,12 @@ test("RPE Classic pairs its dark palette with the RPE layout preset", () => {
   assert.equal(parsed?.layout?.arrangement?.toolbar?.slots.length, 2);
   assert.equal(parsed?.layout?.scales?.inspector, 0.88);
   assert.equal(parsed?.chrome.surface.shape, "square");
+  assert.deepEqual(parsed?.chrome.motion, {
+    level: "subtle",
+    speed: "normal",
+    hover: "none",
+    entrance: "fade",
+  });
   assert.equal(parsed?.colors["--field-surface"], "#cfd5d7");
   assert.equal(parsed?.colors["--field-surface-disabled"], "#4f5458");
   assert.equal(parsed?.colors["--field-ink"], "#000000");

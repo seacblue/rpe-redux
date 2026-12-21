@@ -195,10 +195,10 @@
       "ambient": "none"
     },
     "motion": {
-      "level": "none",
+      "level": "subtle",
       "speed": "normal",
       "hover": "none",
-      "entrance": "none"
+      "entrance": "fade"
     },
     "titlebar": {
       "windowControls": "system",
