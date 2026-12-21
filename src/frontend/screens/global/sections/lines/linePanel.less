@@ -9,8 +9,9 @@
   min-width: 0;
 }
 
-// The field mimics a native select: the resting fill stays transparent, and
-// hover only changes the border.
+// The field uses the same field surface, ink, and border tokens as native
+// selects and inputs, so a theme that repaints those controls repaints this
+// texture trigger too.
 .line-texture-trigger {
   position: relative;
   display: flex;
@@ -20,24 +21,29 @@
   min-height: var(--control-height);
   min-width: 0;
   padding: 0 26px 0 var(--space-2);
-  border: 1px solid var(--edge-control);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
-  background: var(--input-surface);
-  color: var(--foreground);
+  background: var(--field-surface);
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
   font-size: var(--type-body);
   text-align: left;
 }
 
-.line-texture-trigger:hover,
+.line-texture-trigger:hover {
+  border-color: var(--field-border-hover);
+}
+
+.line-texture-trigger:focus-visible,
 .line-texture-trigger[aria-expanded="true"] {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-focus);
 }
 
 // The field is a form control, not an action: pressing it must not borrow the
 // global button's accent fill while the browser is handling the click.
 .line-texture-trigger:active {
-  background: var(--input-surface);
-  color: var(--foreground);
+  background: var(--field-surface);
+  color: var(--field-ink);
 }
 
 .line-texture-thumb {
@@ -50,7 +56,8 @@
   height: 18px;
   overflow: hidden;
   border-radius: var(--design-radius-micro);
-  background: var(--surface-muted);
+  background: color-mix(in srgb, var(--field-ink) 10%, var(--field-surface));
+  color: var(--field-ink);
 }
 
 .line-texture-thumb img {
@@ -85,15 +92,15 @@
     linear-gradient(
       45deg,
       transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
+      var(--field-ink) 46%,
+      var(--field-ink) 60%,
       transparent 60%
     ),
     linear-gradient(
       135deg,
       transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
+      var(--field-ink) 46%,
+      var(--field-ink) 60%,
       transparent 60%
     );
   background-size:
