@@ -149,12 +149,6 @@ export interface ThemeUiNode {
 }
 
 /** The declarative UI a package contributes. */
-export interface ThemeUiPlacement {
-  readonly toolbar?: "top" | "left";
-  readonly sidebar?: "right" | "top";
-  readonly inspector?: "docked" | "floating";
-}
-
 export interface ThemeUi {
   slots: Readonly<Partial<Record<ThemeUiSlotId, ThemeUiNode>>>;
   components: Readonly<Partial<Record<ThemeUiComponentId, ThemeUiNode>>>;
@@ -162,8 +156,6 @@ export interface ThemeUi {
   regions: Readonly<Partial<Record<ThemeUiRegionId, ThemeUiNode>>>;
   /** Layout policies that arrange registered host parts inside a region. */
   policies: Readonly<Partial<Record<ThemeUiPolicyRegionId, ThemeUiNode>>>;
-  /** Shell-level dock choices; omitted fields keep the authored placement. */
-  placement?: ThemeUiPlacement;
 }
 
 /** The empty contribution used by packages without a UI tree. */
@@ -529,12 +521,7 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   if (
     !input ||
     Object.keys(input).some(
-      (key) =>
-        key !== "slots" &&
-        key !== "components" &&
-        key !== "regions" &&
-        key !== "policies" &&
-        key !== "placement",
+      (key) => key !== "slots" && key !== "components" && key !== "regions" && key !== "policies",
     )
   ) {
     return null;
@@ -543,27 +530,11 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   const componentsInput = input.components === undefined ? {} : record(input.components);
   const regionsInput = input.regions === undefined ? {} : record(input.regions);
   const policiesInput = input.policies === undefined ? {} : record(input.policies);
-  const placementInput = input.placement === undefined ? {} : record(input.placement);
   if (
     slotsInput === null ||
     componentsInput === null ||
     regionsInput === null ||
-    policiesInput === null ||
-    placementInput === null
-  ) {
-    return null;
-  }
-  if (
-    Object.keys(placementInput).some((key) => !["toolbar", "sidebar", "inspector"].includes(key)) ||
-    (placementInput.toolbar !== undefined &&
-      placementInput.toolbar !== "top" &&
-      placementInput.toolbar !== "left") ||
-    (placementInput.sidebar !== undefined &&
-      placementInput.sidebar !== "right" &&
-      placementInput.sidebar !== "top") ||
-    (placementInput.inspector !== undefined &&
-      placementInput.inspector !== "docked" &&
-      placementInput.inspector !== "floating")
+    policiesInput === null
   ) {
     return null;
   }
@@ -629,13 +600,5 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     }
     policies[id as ThemeUiPolicyRegionId] = parsed;
   }
-  return {
-    slots,
-    components,
-    regions,
-    policies,
-    ...(Object.keys(placementInput).length
-      ? { placement: placementInput as ThemeUiPlacement }
-      : {}),
-  };
+  return { slots, components, regions, policies };
 }

@@ -19,7 +19,6 @@
  */
 
 import type { ThemeChrome } from "../../theme/packages.ts";
-import type { ThemeUiPlacement } from "../../theme/ui.ts";
 
 /** Which of the two document-level looks the styles key off. */
 export type ThemeMode = "light" | "dark";
@@ -71,24 +70,4 @@ export function applyThemeToDocument(
   root.style.setProperty("--theme-backdrop-blur", `${chrome.surface.backdropBlur}px`);
 
   window.dispatchEvent(new Event("redux-theme"));
-}
-
-/** Publish the shell placement choices beside the palette and chrome recipe. */
-export function applyThemePlacement(placement?: ThemeUiPlacement): void {
-  const root = document.documentElement;
-  if (placement?.toolbar) {
-    root.dataset.shellToolbar = placement.toolbar;
-  } else {
-    delete root.dataset.shellToolbar;
-  }
-  if (placement?.sidebar) {
-    root.dataset.shellSidebar = placement.sidebar;
-  } else {
-    delete root.dataset.shellSidebar;
-  }
-  if (placement?.inspector) {
-    root.dataset.shellInspector = placement.inspector;
-  } else {
-    delete root.dataset.shellInspector;
-  }
 }

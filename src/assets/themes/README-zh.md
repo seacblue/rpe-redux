@@ -196,8 +196,6 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 ### 布局策略
 
-`ui.placement` 选择外壳级停靠：`toolbar` 可保持 `top` 或停靠到 `left` 变成竖向栏；`sidebar` 可保持 `right` 或停靠到 `top` 变成横向条；`inspector` 可保持 `docked` 或变成浮在工作区上方的面板。宿主负责预留空间和区域内部重排，控件保持工作，省略的字段保持原停靠位置。
-
 `ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。每个稳定区域都有策略契约：
 
 - `titlebar`：`brand`、`menu`、`drag`、`badges`（关键：`brand`、`menu`）。桌面窗口控制按钮条仍由宿主固定在窗口边缘。
