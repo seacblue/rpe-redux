@@ -5,6 +5,7 @@ import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { beatValue } from "../../../core/global/chart/timing/beat.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { moveTimelineNote } from "../../../core/edit/timeline/dragPreview.ts";
+import { prekeyHoldDrag } from "../../../core/edit/timeline/dragPrekey.ts";
 
 function drag(currentX, currentY = 100) {
   return {
@@ -171,4 +172,55 @@ test("a Z Hold edge drag also moves the Hold on the X axis", () => {
 
   assert.notEqual(moved.positionX, 0);
   assert.equal(beatValue(moved.startTime), 2);
+});
+
+test("a Z drag on the Hold body moves both Hold edges and its X position", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].notes = [createNote(2, 2, 0, 4)];
+  const session = new EditorSession(chart);
+  const choice = prekeyHoldDrag(true, "body", 0, true, false);
+  const moved = moveTimelineNote(
+    session.chart.judgeLineList[0].notes[0],
+    {
+      kind: choice.kind,
+      prekey: choice.prekey,
+      anchor: 0,
+      lineIndex: 0,
+      start: { x: 0, y: 100 },
+      current: { x: 100, y: 98.7 },
+      scrolled: false,
+    },
+    session,
+    context(),
+  );
+
+  assert.equal(beatValue(moved.startTime), 3.25);
+  assert.equal(beatValue(moved.endTime), 5.25);
+  assert.notEqual(moved.positionX, 0);
+});
+
+test("a Z drag on the Hold tail changes only its end beat", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].notes = [createNote(2, 2, 0, 4)];
+  const session = new EditorSession(chart);
+  const choice = prekeyHoldDrag(true, "tail", 0, true, false);
+  const moved = moveTimelineNote(
+    session.chart.judgeLineList[0].notes[0],
+    {
+      kind: choice.kind,
+      prekey: choice.prekey,
+      anchor: 0,
+      lineIndex: 0,
+      start: { x: 0, y: 100 },
+      current: { x: 0, y: 100 },
+      currentSeconds: 3.25,
+      startFactor: 1,
+      scrolled: false,
+    },
+    session,
+    context(),
+  );
+
+  assert.equal(beatValue(moved.startTime), 2);
+  assert.equal(beatValue(moved.endTime), 3.25);
 });

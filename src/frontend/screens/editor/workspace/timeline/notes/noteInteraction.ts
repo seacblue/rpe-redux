@@ -24,10 +24,11 @@ import {
 } from "../../../../../../core/edit/timeline/overlapPress.ts";
 import {
   dragPrekeyHeld,
+  prekeyHoldDrag,
   selectedHoldTarget,
 } from "../../../../../../core/edit/timeline/dragPrekey.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
-import { compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
+import { beatValue, compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { noteTypeLabel } from "../../noteTypeLabel.ts";
 import type {
@@ -342,25 +343,32 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     tool: Boolean(this.gestures.tool),
     pending: Boolean(this.gestures.pendingHold),
   });
-  // RPE's drag prekey trims the single selected Hold from anywhere in the
-  // field. A press on a Hold without that selection still selects and trims it
-  // below, and Ctrl keeps its edge-only gesture.
-  const prekeyHold =
+  const hitHold = hit?.item.type === 2;
+  const hitPart = hitHold && hit ? holdPart.call(this, hit, position) : null;
+  const singleHold =
     dragPrekey && !this.gestures.pendingHold && session.focus === "notes"
       ? selectedHoldTarget(session.selectedNoteEntries())
       : null;
-  if (prekeyHold && (event.button === 0 || event.button === 2)) {
-    const lineIndex = prekeyHold.lineIndex;
+  const holdStartY = singleHold
+    ? this.viewport.noteVerticalForLine(beatValue(singleHold.note.startTime), singleHold.lineIndex)
+    : NaN;
+  const prekeyHold = dragPrekey
+    ? prekeyHoldDrag(hitHold, hitPart, event.button, Boolean(singleHold), position.y > holdStartY)
+    : null;
+  // A Z press outside a Hold trims the selected Hold's tail, or moves its head
+  // when the press is before it; presses on a Hold use its painted region below.
+  if (prekeyHold?.fromAnywhere && singleHold) {
+    const lineIndex = singleHold.lineIndex;
     const factor = this.viewport.noteFactorForLine(lineIndex);
     const originSeconds = this.viewport.tempo.seconds(this.viewport.origin);
     session.focus = "notes";
     session.selectionMode = "single";
     this.gestures.drag = {
-      kind: event.button === 0 ? "startTime" : "endTime",
+      kind: prekeyHold.kind,
       prekey: true,
       start: position,
       current: position,
-      anchor: prekeyHold.index,
+      anchor: singleHold.index,
       lineIndex,
       geometry,
       startFactor: factor,
@@ -639,18 +647,12 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
       this.changed();
       return;
     }
-    const part = hit.item.type === 2 ? holdPart.call(this, hit, position) : null;
+    const part = hitPart;
     const kind =
-      dragPrekey && hit.item.type === 2
-        ? "startTime"
-        : part === "tail"
-          ? "endTime"
-          : part === "head"
-            ? "startTime"
-            : "move";
+      prekeyHold?.kind ?? (part === "tail" ? "endTime" : part === "head" ? "startTime" : "move");
     this.gestures.drag = {
       kind,
-      prekey: dragPrekey && kind !== "move",
+      prekey: prekeyHold?.prekey ?? (dragPrekey && kind !== "move"),
       clickSelection:
         !toggleSelection && wasSelected
           ? { lineIndex: hit.lineIndex ?? session.lineIndex, index: hit.index }
