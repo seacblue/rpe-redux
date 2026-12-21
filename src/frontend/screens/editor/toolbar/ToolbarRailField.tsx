@@ -5,7 +5,15 @@
  * pointer or keyboard mounts the field's existing editor in an anchored dialog,
  * so input parsing, commit rules, and focus behavior stay with that editor.
  */
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Icon, iconName } from "../../../../design/components/icon/Icon.tsx";
@@ -28,6 +36,7 @@ export function ToolbarRailField({
   tip,
   description,
   value,
+  cells,
   children,
 }: {
   entry: ToolbarField;
@@ -35,6 +44,8 @@ export function ToolbarRailField({
   tip?: string;
   description?: string;
   value: string;
+  /** Forced rail width in cells; one renders a single compact glyph trigger. */
+  cells?: number;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -70,6 +81,9 @@ export function ToolbarRailField({
   }, [open]);
   const icon = entry.icon;
   const tipTitle = tip ?? label;
+  const compact = cells === 1;
+  const triggerStyle =
+    cells === undefined ? undefined : ({ "--surface-rail-cells": cells } as CSSProperties);
   return (
     <>
       <Button
@@ -81,12 +95,15 @@ export function ToolbarRailField({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={popupId}
-        aria-label={label}
-        data-tip-title={tipTitle}
+        aria-label={compact ? `${label}: ${shown}` : label}
+        data-tip-title={compact ? `${label} · ${shown}` : tipTitle}
         data-tip-desc={description}
+        data-rail-field-compact={compact ? "true" : undefined}
+        data-rail-cells={cells}
+        style={triggerStyle}
         onClick={() => setOpen((current) => !current)}
       >
-        {icon ? <Icon name={iconName(icon)} size={16} /> : null}
+        {icon || compact ? <Icon name={iconName(icon ?? "sliders")} size={16} /> : null}
         <span className="surface-rail-field-label">{label}</span>
         <span className="surface-rail-field-value">{shown}</span>
         <Icon name="chevronDown" size={14} className="surface-rail-field-chevron" />

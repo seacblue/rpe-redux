@@ -14,7 +14,7 @@ test("the search field shell paints with the active theme field tokens", () => {
   );
   assert.match(
     searchField,
-    /&:focus-within \{\s*border-color: var\(--field-border-focus\);\s*background: var\(--field-surface\);\s*color: var\(--field-ink\);\s*\}/u,
+    /&:focus-within \{\s*border-color: var\(--field-border-focus\);\s*background: var\(--field-surface\);\s*color: var\(--field-ink\);\s*box-shadow: 0 0 0 2px var\(--focus-ring\);\s*\}/u,
   );
   assert.match(
     searchField,

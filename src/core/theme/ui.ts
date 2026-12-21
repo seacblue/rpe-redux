@@ -14,6 +14,7 @@ import { parseThemeUiSurfaces, type ThemeUiSurfaces } from "./uiSurfaces.ts";
 export {
   THEME_UI_FRAME_BOUNDS,
   THEME_UI_ITEM_DISPLAYS,
+  THEME_UI_SURFACE_CELLS,
   THEME_UI_SURFACE_DIVIDERS,
   THEME_UI_SURFACE_FIELDS,
   THEME_UI_SURFACE_LABELS,
@@ -27,6 +28,7 @@ export {
   type ThemeUiItemDisplay,
   type ThemeUiSidebarSurface,
   type ThemeUiSurfaceDisplay,
+  type ThemeUiSurfaceCells,
   type ThemeUiSurfaceDividers,
   type ThemeUiSurfaceFields,
   type ThemeUiSurfaceLabels,
@@ -35,6 +37,8 @@ export {
   type ThemeUiSurfaceTransport,
   type ThemeUiSurfaces,
   type ThemeUiToolbarSurface,
+  type ThemeUiToolbarItem,
+  type ThemeUiToolbarItemOverride,
 } from "./uiSurfaces.ts";
 
 /** Slots a theme may replace wholesale. */

@@ -78,7 +78,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 内置源主题的字体是 `fonts/` 下包内相对的 `.woff2`、`.woff`、`.ttf` 或 `.otf` 文件；可分发的主题 JSON 必须把同一个字体内联成 base64 `data:font/...` 地址。远程 URL、CSS、SVG、路径穿越、错误 MIME、单个字体源超过 3 MiB，或两项合计超过 4 MiB，都会拒绝整个主题包。
 
-文本输入框读取自己的一组已发布 token：`--field-surface`（含禁用与无效变体）、`--field-border`（含禁用、悬停与聚焦变体）、`--field-ink`（含禁用）和 `--field-placeholder`。它们默认沿用现有的输入与前景 token，所以旧主题的输入框外观不变；主题也可以把浅色输入框配在深色外壳上，而不必重绘仍然读取 `--input-surface` 的滑块、复选框或进度条。带图标的复合搜索框也读取同一组外壳 token，其图标、占位符、输入文字、边框与聚焦状态都会跟随当前主题。RPE Classic 按原生谱面信息对话框实测校准：启用输入框 `#cfd5d7`、禁用输入框 `#4f5458`、两者文字为黑色、静息无边框，红 `#c80000`、黄 `#ffd700`、绿 `#00c800`。
+文本输入框读取自己的一组已发布 token：`--field-surface`（含禁用与无效变体）、`--field-border`（含禁用、悬停与聚焦变体）、`--field-ink`（含禁用）和 `--field-placeholder`。它们默认沿用现有的输入与前景 token，所以旧主题的输入框外观不变；主题也可以把浅色输入框配在深色外壳上，而不必重绘仍然读取 `--input-surface` 的滑块、复选框或进度条。带图标的复合搜索框也读取同一组外壳 token，其图标、占位符、输入文字、边框与聚焦状态都会跟随当前主题。RPE Classic 按原生谱面信息对话框实测校准：启用输入框 `#cfd5d7`、禁用输入框 `#4f5458`、两者文字为黑色、静息无边框，红 `#c80000`、基色黄 `#ffd700`、绿 `#00c800`；强调色与聚焦黄色使用按要求调浅的 `#ffe066`。
 
 ## 自动生成预览图
 
@@ -199,17 +199,18 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 `ui.surfaces` 选择由宿主自己的 React 组件完整实现的界面表面，不是裸 CSS 改方向，也不允许主题提供标记、选择器或 CSS。未知区域、键、变体或选项值会拒绝整个主题包；省略的字段保持原表面。没有 `ui.surfaces` 或为空对象时，默认外壳的 JSX 与 CSS 完全不变。切换主题会重新解析宿主 DOM 表面，保证工作区画布、transport 与检查器继续绑定当前布局。
 
 - `toolbar.variant`：`top`（默认）或 `left-rail`。
-  - `top`：`display.labels`（`show`、`hidden`、`tooltip`；省略时保留每个动作注册时的 `presentation`）、`display.fields: "inline"`、`display.dividers: "vertical"`、`display.overflow: "scroll"`、`display.transport: "inline"`。
-  - `left-rail`：工具栏变成左侧竖栏，宽度随工具栏内容缩放。每个动作占满整行按钮，不会被挤成窄格；分隔线为横向；transport 卡片作为独立区域排版。支持的显示选项：`labels`（`show`、`hidden`，默认 `tooltip`）、`fields`（默认 `popover`，或 `inline`）、`dividers: "horizontal"`、`overflow: "scroll"`、`transport`（默认 `separate`，或 `inline`）。`popover` 模式下字段折叠成紧凑触发器，显示图标、名称与实时值；点击或用 Enter/Space 打开字段原有的编辑器并显示在锚定对话框中，Escape 关闭并把焦点还给触发器。`inline` 模式保留原编辑器并撑满左栏宽度。动作按钮始终保留无障碍名称；`hidden` 关闭悬停提示，`tooltip` 在悬停/聚焦时显示。
+  - `top`：`display.labels`（`show`、`hidden`、`tooltip`；省略时保留每个动作注册时的 `presentation`）、`display.fields: "inline"`、`display.dividers: "vertical"`、`display.overflow: "scroll"`、`display.transport`（默认 `inline`，或 `detached`）。
+  - `left-rail`：默认变成单格宽度的左侧竖向工具轨：每个动作和字段触发器都只占一个方形 `--tool-cell`，竖轨宽度为一格加内边距，分隔线为横向。支持的显示选项：`labels`（`show`、`hidden` 或默认 `tooltip`）、`fields`（默认 `popover`；`inline` 仅限 `cells: "auto"`）、`dividers: "horizontal"`、`overflow: "scroll"`、`cells`（默认 `single`，或 `auto`）、`transport`（默认 `detached`；`inline` 或 `separate` 仅限 `cells: "auto"`）。`popover` 模式下字段折叠成触发器；在单格竖轨中它是方形图标格，提示文字包含字段名和实时值。点击或用 Enter/Space 在正常宽度的锚定对话框中打开字段原有编辑器，Escape 关闭并把焦点还给触发器。`cells: "auto"` 恢复较宽竖轨，保留注册/测量的宽度和带图标、名称、值的触发器；`fields: "inline"` 保留原编辑器并撑满竖轨宽度。单格竖轨中的字段触发器和扩展格与动作按钮同样使用透明图标格（激活格使用强调色填充与聚焦光环）；浅色输入框底色只出现在编辑弹层内。动作按钮始终保留无障碍名称；`hidden` 关闭悬停提示，`tooltip` 在悬停/聚焦时显示。
 - `sidebar.variant`：`right-rail`（默认）或 `top-bar`。
   - `right-rail`：原有紧凑右侧图标栏。`display.labels` 支持 `tooltip`（默认）或 `hidden`，`display.dividers: "horizontal"`，`display.overflow: "scroll"`。该变体拒绝字段、transport 和 `items`。
   - `top-bar`：水平导航条，渲染每个已注册条目及其真实选中态、状态点、徽标、提示与激活路径；音量控制是独立按钮和锚定弹层。`display.labels` 支持 `show`（默认：图标加文字）、`hidden`（仅图标，无提示）或 `tooltip`（仅图标，带提示）；`display.dividers: "vertical"`；`display.overflow` 支持 `more-menu`（默认）或 `scroll`。`more-menu` 模式下放不下的条目进入尾部「更多」按钮打开的锚定菜单；`scroll` 模式下整条导航横向滚动，并带边缘箭头和滚轮支持。
-- `items`：可选映射，键是已注册的工具栏动作 id 或侧栏导航 id，值为 `icon`、`label`、`icon-label` 或 `auto`（跟随表面标签模式）；最多 64 项。工具栏动作（`top` 与 `left-rail`）和侧栏 `top-bar` 条目支持该映射。`icon` 保留无障碍名称与提示，`label` 只显示文字，`icon-label` 同时显示图标和文字。
+- 两种工具栏变体上的 `display.transport: "detached"` 都会把进度卡从工具栏中移出，将同一 transport 表面挂在工具栏下方、独占一行宽度的外壳条带中；工具栏不再绘制进度分隔条。`ui.policies.transport` 仍可排版这个独立卡片，而分离后的工具栏策略只需 `rows` 部件（策略中的 `transport` 部件不会渲染内容）。`left-rail` 的 `separate` 与 `inline` 仍只在 `cells: "auto"` 下允许。
+- `items`：可选映射，键是已注册的工具栏动作 id 或侧栏导航 id，值为 `icon`、`label`、`icon-label` 或 `auto`（跟随表面标签模式）；最多 64 项。工具栏条目（`top` 与 `left-rail`）和侧栏 `top-bar` 条目支持该映射。`icon` 保留无障碍名称与提示，`label` 只显示文字，`icon-label` 同时显示图标和文字。`left-rail` 的工具栏条目也可写成对象 `{ "display"?: "icon" | "label" | "icon-label" | "auto", "cells"?: 1–16 }`。在 `cells: "auto"` 的宽轨中，`cells` 以工具格为单位强制该项宽度并覆盖条目注册宽度（例如 `"toolbar.extensions": { "cells": 1 }` 把选择器压成一格图标，超过一格的字段会重新显示图标/名称/值）；`display.cells: "single"` 始终优先，把所有条目都保持为一格。侧栏条目仍只接受显示字符串。
 - `inspector.variant`：`docked`（默认）或 `floating`。
   - `docked` 不接受 frame 选项。`floating` 把同一检查器包在宿主管理的浮动框内，带动动手柄、缩放手柄和视口限幅；检查器自带的帮助、关闭、焦点和展开/收起语义保持不变。展开的工作区任务使用完整工作区几何，收起后回到保存的浮动矩形。
   - `frame.handle`（布尔，默认 `true`）显示拖动手柄；双击手柄或聚焦时按 Home 复位位置。`frame.resizable`（布尔，默认 `true`）显示左下角缩放手柄，最小 280×220 并限制在边界内。`frame.bounds` 为 `viewport`（默认：工作台视口，扣除顶栏或右侧栏）或 `workspace`（工作区舞台框）。
 
-每个选项都会按所选变体校验。例如 `top` 拒绝 `fields: "popover"`、`dividers: "horizontal"`、`overflow: "more-menu"` 和 `transport: "separate"`；`left-rail` 拒绝纵向分隔线和 `more-menu`；`top-bar` 拒绝字段与 transport 显示键；`right-rail` 拒绝 `labels: "show"`、字段、transport、items 和 `more-menu`；`docked` 拒绝 `frame`、`display` 和 `items`。校验失败时整份配方 fail closed：整个主题包被拒绝，而不是静默混用选项，默认外壳保持不变。空的 `display`、`items` 或 `frame` 对象是合法无操作。
+每个选项都会按所选变体校验。例如 `top` 拒绝 `fields: "popover"`、`dividers: "horizontal"`、`overflow: "more-menu"`、`transport: "separate"`、`display.cells` 和条目 `cells`；`left-rail` 拒绝纵向分隔线、`more-menu`、`cells: "single"` 搭配 `fields: "inline"` 或 `transport: "inline"`/`"separate"`、非整数或越界的条目 `cells`，以及未知的条目键；`top-bar` 拒绝字段与 transport 显示键；`right-rail` 拒绝 `labels: "show"`、字段、transport、items 和 `more-menu`；`docked` 拒绝 `frame`、`display` 和 `items`。校验失败时整份配方 fail closed：整个主题包被拒绝，而不是静默混用选项，默认外壳保持不变。空的 `display`、`items` 或 `frame` 对象是合法无操作。
 
 ```json
 "ui": {
@@ -219,10 +220,12 @@ rpe-classic/          随应用发布的 RPE Classic 主题
       "display": {
         "labels": "tooltip",
         "fields": "popover",
-        "dividers": "horizontal",
-        "transport": "separate"
+        "dividers": "horizontal"
       },
-      "items": { "stage.notes": "icon-label" }
+      "items": {
+        "stage.notes": "icon-label",
+        "toolbar.ratio": { "display": "icon-label", "cells": 3 }
+      }
     },
     "sidebar": {
       "variant": "top-bar",
@@ -242,7 +245,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 `ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。每个稳定区域都有策略契约：
 
 - `titlebar`：`brand`、`menu`、`drag`、`badges`（关键：`brand`、`menu`）。桌面窗口控制按钮条仍由宿主固定在窗口边缘。
-- `toolbar`：`rows`、`transport`（两者都是关键）。工具栏分隔条和溢出滚动按钮仍由宿主固定。
+- `toolbar`：`rows`、`transport`（两者都是关键）。当 `display.transport` 为 `detached` 时，只有 `rows` 是关键部件；`transport` 挂在工具栏下方，策略中的 `transport` 部件为空。工具栏分隔条和溢出滚动按钮仍由宿主固定。
 - `transport`：`scrubber`、`readouts`、`stretch`（全部关键）。
 - `workspace`：`stage`（关键）。
 - `inspector`：`inspector`（关键）。

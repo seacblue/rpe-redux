@@ -25,7 +25,7 @@ test("every built-in theme gets its own generated preview", () => {
   assert.match(darkSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/u);
   assert.match(darkSvg, /viewBox="0 0 160 100"/u);
   assert.match(darkSvg, /#a8c7fa/u);
-  assert.match(rpeSvg, /#ffd700/u);
+  assert.match(rpeSvg, /#ffe066/u);
   assert.notEqual(darkSvg, rpeSvg);
   assert.match(darkSvg, /rx="7"/u);
   assert.match(rpeSvg, /rx="0"/u);

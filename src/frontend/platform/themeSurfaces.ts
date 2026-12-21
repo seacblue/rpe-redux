@@ -7,6 +7,7 @@
  */
 import type {
   ThemeUiInspectorSurface,
+  ThemeUiSurfaceCells,
   ThemeUiItemDisplay,
   ThemeUiSidebarSurface,
   ThemeUiSurfaceLabels,
@@ -17,6 +18,12 @@ import { useThemeUi } from "../app/useThemeUi.ts";
 /** Label policy a toolbar uses; `authored` keeps the registered presentation. */
 export type ResolvedToolbarLabels = ThemeUiSurfaceLabels | "authored";
 
+/** One toolbar entry override after string and object spellings are normalized. */
+export interface ResolvedToolbarItemOverride {
+  readonly display?: ThemeUiItemDisplay;
+  readonly cells?: number;
+}
+
 /** Complete configuration of the host toolbar surface. */
 export interface ResolvedToolbarSurface {
   readonly variant: "top" | "left-rail";
@@ -24,8 +31,9 @@ export interface ResolvedToolbarSurface {
   readonly fields: "inline" | "popover";
   readonly dividers: "horizontal" | "vertical";
   readonly overflow: "scroll" | "more-menu";
-  readonly transport: "inline" | "separate";
-  readonly items: Readonly<Record<string, ThemeUiItemDisplay>>;
+  readonly transport: "inline" | "separate" | "detached";
+  readonly cells: ThemeUiSurfaceCells;
+  readonly items: Readonly<Record<string, ResolvedToolbarItemOverride>>;
 }
 
 /** Complete configuration of the host sidebar surface. */
@@ -50,21 +58,35 @@ export interface ResolvedInspectorSurface {
   readonly frame: ResolvedInspectorFrame;
 }
 
-const NO_ITEMS: Readonly<Record<string, ThemeUiItemDisplay>> = Object.freeze({});
+const NO_TOOLBAR_ITEMS: Readonly<Record<string, ResolvedToolbarItemOverride>> = Object.freeze({});
+const NO_SIDEBAR_ITEMS: Readonly<Record<string, ThemeUiItemDisplay>> = Object.freeze({});
 
 /** Resolve toolbar options with authored top-row and left-rail defaults. */
 export function resolveToolbarSurface(surface?: ThemeUiToolbarSurface): ResolvedToolbarSurface {
   const variant = surface?.variant ?? "top";
   const rail = variant === "left-rail";
+  const items: Record<string, ResolvedToolbarItemOverride> = {};
+  for (const [id, override] of Object.entries(surface?.items ?? {})) {
+    items[id] = typeof override === "string" ? { display: override } : override;
+  }
   return {
     variant,
     labels: surface?.display?.labels ?? (rail ? "tooltip" : "authored"),
     fields: surface?.display?.fields ?? (rail ? "popover" : "inline"),
     dividers: surface?.display?.dividers ?? (rail ? "horizontal" : "vertical"),
     overflow: surface?.display?.overflow ?? "scroll",
-    transport: surface?.display?.transport ?? (rail ? "separate" : "inline"),
-    items: surface?.items ?? NO_ITEMS,
+    transport: surface?.display?.transport ?? (rail ? "detached" : "inline"),
+    cells: surface?.display?.cells ?? (rail ? "single" : "auto"),
+    items: Object.keys(items).length ? items : NO_TOOLBAR_ITEMS,
   };
+}
+
+/** Effective width in toolbar cells for one rail entry, or undefined for authored sizing. */
+export function toolbarItemCells(surface: ResolvedToolbarSurface, id: string): number | undefined {
+  if (surface.variant === "left-rail" && surface.cells === "single") {
+    return 1;
+  }
+  return surface.items[id]?.cells;
 }
 
 /** Resolve sidebar options with compact rail and horizontal top bar defaults. */
@@ -76,7 +98,7 @@ export function resolveSidebarSurface(surface?: ThemeUiSidebarSurface): Resolved
     labels: surface?.display?.labels ?? (topBar ? "show" : "tooltip"),
     dividers: surface?.display?.dividers ?? (topBar ? "vertical" : "horizontal"),
     overflow: surface?.display?.overflow ?? (topBar ? "more-menu" : "scroll"),
-    items: surface?.items ?? NO_ITEMS,
+    items: surface?.items ?? NO_SIDEBAR_ITEMS,
   };
 }
 

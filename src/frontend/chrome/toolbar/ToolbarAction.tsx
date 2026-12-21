@@ -20,7 +20,7 @@ import { ariaShortcutText } from "../../../core/shortcuts/keys.ts";
 import { onboardingAnchorRef } from "../../onboarding/anchors.ts";
 import { useThemeUi } from "../../app/useThemeUi.ts";
 import { ThemeUiNodeView } from "../../platform/themeUi.tsx";
-import type { ResolvedToolbarSurface } from "../../platform/themeSurfaces.ts";
+import { toolbarItemCells, type ResolvedToolbarSurface } from "../../platform/themeSurfaces.ts";
 import { useToolbarSurfaceContext } from "./ToolbarSurfaceContext.ts";
 
 interface ActionDisplay {
@@ -33,7 +33,7 @@ interface ActionDisplay {
 /** Resolve one action's icon/label/tooltip presentation for the active surface. */
 function actionDisplay(entry: ToolbarAction, surface: ResolvedToolbarSurface): ActionDisplay {
   const hasIcon = entry.icon !== "";
-  const override = surface.items[entry.id];
+  const override = surface.items[entry.id]?.display;
   if (override && override !== "auto") {
     if (override === "icon") {
       return hasIcon
@@ -115,7 +115,12 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
   const template = useThemeUi().components.toolbarAction;
   const surface = useToolbarSurfaceContext();
   const rail = surface.variant === "left-rail";
-  const display = actionDisplay(entry, surface);
+  const forcedCells = toolbarItemCells(surface, entry.id);
+  const resolvedDisplay = actionDisplay(entry, surface);
+  const display =
+    rail && forcedCells === 1 && entry.icon !== ""
+      ? { icon: true, label: false, tooltip: true, explicit: true }
+      : resolvedDisplay;
   const isTextAction = entry.presentation === "text" || entry.presentation === "iconText";
   const automatic = entry.cells === undefined || entry.cells === "auto";
   const [measuredCells, setMeasuredCells] = useState<number | null>(null);
@@ -168,6 +173,9 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
   const cells = automatic ? measuredCells : entry.cells;
   const style: CSSProperties & { "--toolbar-action-cells"?: number } =
     cells === null || cells === "auto" ? {} : { "--toolbar-action-cells": cells };
+  const railStyle: CSSProperties & { "--surface-rail-cells"?: number } =
+    forcedCells === undefined ? {} : { "--surface-rail-cells": forcedCells };
+  const railCellAttribute = forcedCells === undefined ? undefined : forcedCells;
   const shortcuts = actionShortcuts(entry);
   const ariaShortcut = shortcuts[0] ? ariaShortcutText(shortcuts[0]) : "";
   const label = tRaw(entry.label);
@@ -203,8 +211,9 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
         ref={attachRef}
         id={entry.domId}
         className={`theme-toolbar-action${rail ? " surface-rail-action" : ""}${entry.domId ? ` toolbar-action-${entry.domId}` : ""}`}
-        style={rail ? undefined : style}
-        data-toolbar-cells={rail ? "1" : (cells ?? "auto")}
+        style={rail ? railStyle : style}
+        data-rail-cells={railCellAttribute}
+        data-toolbar-cells={rail ? (railCellAttribute ?? "1") : (cells ?? "auto")}
         data-surface-action-display={displayToken(display)}
         {...(display.explicit && !display.tooltip ? displayTips : tips)}
         aria-label={label}
@@ -225,7 +234,9 @@ function MeasuredToolbarAction({ entry, tRaw }: MeasuredToolbarActionProps) {
         ref={attachRef}
         id={entry.domId}
         className={`surface-rail-action${entry.domId ? ` toolbar-action-${entry.domId}` : ""}`}
-        data-toolbar-cells="1"
+        style={railStyle}
+        data-rail-cells={railCellAttribute}
+        data-toolbar-cells={railCellAttribute ?? "1"}
         data-surface-action-display={displayToken(display)}
         {...displayTips}
         aria-label={label}

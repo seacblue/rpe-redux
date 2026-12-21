@@ -90,6 +90,7 @@ export function Toolbar({
   const themeUi = useThemeUi();
   const surface = useToolbarSurface();
   const rail = surface.variant === "left-rail";
+  const detachedTransport = surface.transport === "detached";
   const rowsNode = (
     <div className="redux-toolrows" id="toolbar-rows">
       <ToolbarRows entries={entries} />
@@ -102,6 +103,12 @@ export function Toolbar({
       <TransportHost />
     </>
   );
+  const toolbarParts = {
+    rows: rowsNode,
+    transport: detachedTransport ? null : <TransportHost />,
+  };
+  const toolbarCritical = detachedTransport ? ["rows"] : ["rows", "transport"];
+  const toolbarFallback = detachedTransport ? rowsNode : fallback;
   if (rail) {
     const railTransport = (
       <div className="redux-rail-transport" data-rail-transport={surface.transport}>
@@ -123,23 +130,24 @@ export function Toolbar({
           data-surface-dividers={surface.dividers}
           data-surface-transport={surface.transport}
           data-surface-overflow={surface.overflow}
+          data-surface-cells={surface.cells}
         >
           <div className="redux-rail-scroll">
             {policy ? (
               <ThemeRegionComposer
                 region="toolbar"
-                parts={{ rows: rowsNode, transport: <TransportHost /> }}
-                critical={["rows", "transport"]}
-                fallback={fallback}
+                parts={toolbarParts}
+                critical={toolbarCritical}
+                fallback={toolbarFallback}
               />
             ) : (
               <>
                 {rowsNode}
-                {surface.transport === "inline" && railTransport}
+                {!detachedTransport && surface.transport === "inline" && railTransport}
               </>
             )}
           </div>
-          {!policy && surface.transport === "separate" && railTransport}
+          {!policy && !detachedTransport && surface.transport === "separate" && railTransport}
           <ThemeRegion region="toolbar" />
         </div>
       </ToolbarSurfaceProvider>
@@ -156,6 +164,8 @@ export function Toolbar({
         data-surface-variant="top"
         data-surface-labels={surface.labels}
         data-surface-dividers={surface.dividers}
+        data-surface-transport={surface.transport}
+        data-surface-cells={surface.cells}
         data-toolbar-narrow={toolbarOverflow.isNarrow ? "true" : "false"}
         data-toolbar-overflow={toolbarOverflow.isNarrow ? "true" : "false"}
         data-toolbar-scroll-start={toolbarOverflow.canScrollStart ? "true" : "false"}
@@ -164,24 +174,26 @@ export function Toolbar({
         {policy ? (
           <ThemeRegionComposer
             region="toolbar"
-            parts={{ rows: rowsNode, transport: <TransportHost /> }}
-            critical={["rows", "transport"]}
-            fallback={fallback}
+            parts={toolbarParts}
+            critical={toolbarCritical}
+            fallback={toolbarFallback}
           />
         ) : (
-          fallback
+          toolbarFallback
         )}
-        <Splitter
-          orientation="vertical"
-          className="layout-splitter--progress"
-          label={t("chrome.splitter.progress")}
-          value={progressSeam.value}
-          min={progressSeam.min}
-          max={progressSeam.max}
-          defaultValue={progressSeam.defaultValue}
-          onChange={progressSeam.setPixels}
-          invert
-        />
+        {!detachedTransport && (
+          <Splitter
+            orientation="vertical"
+            className="layout-splitter--progress"
+            label={t("chrome.splitter.progress")}
+            value={progressSeam.value}
+            min={progressSeam.min}
+            max={progressSeam.max}
+            defaultValue={progressSeam.defaultValue}
+            onChange={progressSeam.setPixels}
+            invert
+          />
+        )}
         <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
         <ThemeRegion region="toolbar" />
       </div>

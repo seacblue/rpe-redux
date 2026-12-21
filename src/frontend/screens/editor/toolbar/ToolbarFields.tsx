@@ -25,6 +25,7 @@ import type {
 import { LineSelectionPicker } from "./LineSelectionPicker.tsx";
 import { ToolbarRailField } from "./ToolbarRailField.tsx";
 import { useToolbarSurfaceContext } from "../../../chrome/toolbar/ToolbarSurfaceContext.ts";
+import { toolbarItemCells } from "../../../platform/themeSurfaces.ts";
 
 export interface ToolbarNumberFieldProps {
   id: string;
@@ -500,7 +501,14 @@ export function ToolbarFieldEntry({
   const description = entry.tipDesc ? tRaw(entry.tipDesc) : undefined;
   const value = values.byId.get<string>(entry.value) ?? "";
   return (
-    <ToolbarRailField entry={entry} label={label} tip={tip} description={description} value={value}>
+    <ToolbarRailField
+      entry={entry}
+      label={label}
+      tip={tip}
+      description={description}
+      value={value}
+      cells={toolbarItemCells(surface, entry.id)}
+    >
       {field}
     </ToolbarRailField>
   );

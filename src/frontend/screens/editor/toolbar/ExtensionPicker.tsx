@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { SplitAction } from "../../../../design/components/splitAction/SplitAction.tsx";
+import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { ListRow } from "../../../../design/components/list/ListRow.tsx";
 import { useListbox } from "../../../../design/patterns/list/useListbox.ts";
 import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
@@ -20,6 +21,8 @@ import {
   rememberedOrDefaultParameterValues,
   requestParameterValues,
 } from "../inspector/scripts/ParameterForm.tsx";
+import { useToolbarSurfaceContext } from "../../../chrome/toolbar/ToolbarSurfaceContext.ts";
+import { toolbarItemCells } from "../../../platform/themeSurfaces.ts";
 
 const TOOLBAR_EXTENSION_KEY = "toolbar.extension";
 
@@ -116,6 +119,10 @@ function execute(
 /** Toolbar entry for enabled Extension scripts. */
 export function ExtensionPicker() {
   const { t, tRaw } = useTranslation();
+  const surface = useToolbarSurfaceContext();
+  const railCells =
+    surface.variant === "left-rail" ? toolbarItemCells(surface, "toolbar.extensions") : undefined;
+  const compact = railCells === 1;
   const scripts = useSyncExternalStore(
     scriptRegistry.subscribe,
     scriptRegistry.list,
@@ -132,7 +139,7 @@ export function ExtensionPicker() {
     panel,
     onClose: () => setOpen(false),
     gap: 4,
-    matchAnchorWidth: true,
+    matchAnchorWidth: !compact,
     focusTarget: toggle,
     closeOnScroll: true,
   });
@@ -165,20 +172,31 @@ export function ExtensionPicker() {
     <>
       <SplitAction
         ref={anchor}
-        className="redux-extension-picker"
+        className={`redux-extension-picker${compact ? " is-compact" : ""}${open ? " is-open" : ""}`}
+        style={
+          railCells === undefined
+            ? undefined
+            : ({ "--surface-rail-cells": railCells } as CSSProperties)
+        }
         label={
-          <>
-            {selected?.script.parameters && (
-              <span className="redux-extension-picker-required" aria-hidden="true">
-                *
-              </span>
-            )}
-            {selected ? (
-              <MarqueeName text={selected.label} />
-            ) : (
-              <span className="redux-extension-picker-name">{t("chrome.toolbar.extensions")}</span>
-            )}
-          </>
+          compact ? (
+            <Icon name="extension" size={16} />
+          ) : (
+            <>
+              {selected?.script.parameters && (
+                <span className="redux-extension-picker-required" aria-hidden="true">
+                  *
+                </span>
+              )}
+              {selected ? (
+                <MarqueeName text={selected.label} />
+              ) : (
+                <span className="redux-extension-picker-name">
+                  {t("chrome.toolbar.extensions")}
+                </span>
+              )}
+            </>
+          )
         }
         ariaLabel={t("chrome.toolbar.extensions")}
         actionId="extension-picker-run"
@@ -186,9 +204,13 @@ export function ExtensionPicker() {
         popupId="extension-picker-list"
         actionData={{ "data-script": selected?.script.id }}
         toggleRef={toggle}
-        actionDisabled={!selected}
+        actionDisabled={compact ? actions.length === 0 : !selected}
         open={open}
         onAction={() => {
+          if (compact) {
+            setOpen((current) => !current);
+            return;
+          }
           if (!selected) {
             return;
           }

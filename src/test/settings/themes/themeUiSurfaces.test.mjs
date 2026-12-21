@@ -4,6 +4,7 @@ import test from "node:test";
 import { parseThemePackage } from "../../../core/theme/packages.ts";
 import {
   parseThemeUiSurfaces,
+  THEME_UI_SURFACE_CELLS,
   THEME_UI_FRAME_BOUNDS,
   THEME_UI_ITEM_DISPLAYS,
   THEME_UI_SURFACE_DIVIDERS,
@@ -17,6 +18,7 @@ import {
   resolveInspectorSurface,
   resolveSidebarSurface,
   resolveToolbarSurface,
+  toolbarItemCells,
 } from "../../../frontend/platform/themeSurfaces.ts";
 import { isShortcutBlockingSurface } from "../../../frontend/platform/shortcuts/focus.ts";
 
@@ -42,7 +44,8 @@ test("surface vocabularies are closed and expose the documented values", () => {
   assert.deepEqual([...THEME_UI_SURFACE_FIELDS], ["inline", "popover"]);
   assert.deepEqual([...THEME_UI_SURFACE_DIVIDERS], ["horizontal", "vertical"]);
   assert.deepEqual([...THEME_UI_SURFACE_OVERFLOW], ["scroll", "more-menu"]);
-  assert.deepEqual([...THEME_UI_SURFACE_TRANSPORT], ["inline", "separate"]);
+  assert.deepEqual([...THEME_UI_SURFACE_TRANSPORT], ["inline", "separate", "detached"]);
+  assert.deepEqual([...THEME_UI_SURFACE_CELLS], ["auto", "single"]);
   assert.deepEqual([...THEME_UI_ITEM_DISPLAYS], ["icon", "label", "icon-label", "auto"]);
   assert.deepEqual([...THEME_UI_FRAME_BOUNDS], ["viewport", "workspace"]);
 });
@@ -57,12 +60,15 @@ test("toolbar left-rail accepts its display and item overrides", () => {
         dividers: "horizontal",
         overflow: "scroll",
         transport: "separate",
+        cells: "auto",
       },
       items: {
         "stage.notes": "icon-label",
         "stage.events": "label",
         "stage.preview": "icon",
         "free-camera": "auto",
+        "toolbar.extensions": { display: "icon", cells: 1 },
+        "toolbar.line": { cells: 2 },
       },
     },
   });
@@ -73,18 +79,21 @@ test("toolbar left-rail accepts its display and item overrides", () => {
     dividers: "horizontal",
     overflow: "scroll",
     transport: "separate",
+    cells: "auto",
   });
   assert.deepEqual(theme?.ui.surfaces?.toolbar?.items, {
     "stage.notes": "icon-label",
     "stage.events": "label",
     "stage.preview": "icon",
     "free-camera": "auto",
+    "toolbar.extensions": { display: "icon", cells: 1 },
+    "toolbar.line": { cells: 2 },
   });
   assert.equal(
     parsed({
       toolbar: {
         variant: "left-rail",
-        display: { fields: "inline", transport: "inline", labels: "hidden" },
+        display: { fields: "inline", transport: "inline", labels: "hidden", cells: "auto" },
       },
     })?.ui.surfaces?.toolbar?.display?.fields,
     "inline",
@@ -113,6 +122,16 @@ test("toolbar top supports display overrides and item presentation only for its 
     { toolbar: { variant: "top", display: { dividers: "horizontal" } } },
     { toolbar: { variant: "top", display: { overflow: "more-menu" } } },
     { toolbar: { variant: "top", display: { transport: "separate" } } },
+    { toolbar: { variant: "top", display: { cells: "single" } } },
+    { toolbar: { variant: "top", items: { "stage.notes": { cells: 1 } } } },
+    { toolbar: { variant: "left-rail", display: { cells: "single", fields: "inline" } } },
+    { toolbar: { variant: "left-rail", display: { cells: "single", transport: "inline" } } },
+    { toolbar: { variant: "left-rail", display: { cells: "single", transport: "separate" } } },
+    { toolbar: { variant: "left-rail", items: { "stage.notes": { cells: 0 } } } },
+    { toolbar: { variant: "left-rail", items: { "stage.notes": { cells: 17 } } } },
+    { toolbar: { variant: "left-rail", items: { "stage.notes": { cells: 1.5 } } } },
+    { toolbar: { variant: "left-rail", items: { "stage.notes": { display: "icon", extra: 1 } } } },
+    { toolbar: { variant: "left-rail", items: { "stage.notes": {} } } },
     { toolbar: { variant: "left-rail", display: { dividers: "vertical" } } },
     { toolbar: { variant: "left-rail", display: { overflow: "more-menu" } } },
   ]) {
@@ -278,6 +297,7 @@ test("host resolvers apply authored defaults only to the selected variant", () =
     dividers: "vertical",
     overflow: "scroll",
     transport: "inline",
+    cells: "auto",
     items: {},
   });
   const rail = resolveToolbarSurface({ variant: "left-rail" });
@@ -285,8 +305,26 @@ test("host resolvers apply authored defaults only to the selected variant", () =
   assert.equal(rail.labels, "tooltip");
   assert.equal(rail.fields, "popover");
   assert.equal(rail.dividers, "horizontal");
-  assert.equal(rail.transport, "separate");
+  assert.equal(rail.transport, "detached");
+  assert.equal(rail.cells, "single");
   assert.equal(rail.overflow, "scroll");
+  assert.deepEqual(
+    resolveToolbarSurface({
+      variant: "left-rail",
+      display: { cells: "auto", transport: "separate" },
+      items: { "stage.notes": { display: "label", cells: 3 } },
+    }),
+    {
+      variant: "left-rail",
+      labels: "tooltip",
+      fields: "popover",
+      dividers: "horizontal",
+      overflow: "scroll",
+      transport: "separate",
+      cells: "auto",
+      items: { "stage.notes": { display: "label", cells: 3 } },
+    },
+  );
 
   const rightRail = resolveSidebarSurface(undefined);
   assert.deepEqual(rightRail, {
@@ -325,4 +363,29 @@ test("a focused compact field trigger owns its Enter and Space activation", () =
     true,
   );
   assert.equal(isShortcutBlockingSurface({ closest: () => null }), false);
+});
+
+test("rail cells default to one and per-entry cells override the surface width", () => {
+  const single = resolveToolbarSurface({ variant: "left-rail" });
+  assert.equal(toolbarItemCells(single, "toolbar.ratio"), 1);
+  assert.equal(toolbarItemCells(single, "not-registered"), 1);
+  assert.equal(
+    toolbarItemCells(
+      resolveToolbarSurface({
+        variant: "left-rail",
+        items: { "toolbar.ratio": { display: "icon-label", cells: 3 } },
+      }),
+      "toolbar.ratio",
+    ),
+    1,
+  );
+  const wide = resolveToolbarSurface({
+    variant: "left-rail",
+    display: { cells: "auto" },
+    items: { "toolbar.ratio": { display: "icon-label", cells: 3 } },
+  });
+  assert.equal(wide.cells, "auto");
+  assert.equal(toolbarItemCells(wide, "toolbar.ratio"), 3);
+  assert.equal(toolbarItemCells(wide, "toolbar.line"), undefined);
+  assert.equal(toolbarItemCells(resolveToolbarSurface(undefined), "toolbar.line"), undefined);
 });

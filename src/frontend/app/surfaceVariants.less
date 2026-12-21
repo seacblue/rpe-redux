@@ -8,6 +8,12 @@
   --surface-rail-toolbar-width: calc(256px * var(--layout-toolbar-content-scale, 1));
 }
 
+:root[data-surface-toolbar="left-rail"][data-surface-toolbar-cells="single"] {
+  --surface-rail-toolbar-width: calc(
+    (var(--theme-toolbar-cell, 36px) + 16px) * var(--layout-toolbar-content-scale, 1)
+  );
+}
+
 // ================================================================ Toolbar: left-rail
 :root[data-surface-toolbar="left-rail"] .redux-app-shell[data-at-home="false"] .shell-body {
   padding-left: var(--surface-rail-toolbar-width);
@@ -34,6 +40,13 @@
 }
 
 .redux-app-root .shell-body > .redux-toolbar[data-surface-variant="left-rail"][hidden] {
+  display: none;
+}
+
+.redux-app-root
+  .redux-app-shell[data-at-home="true"]
+  .shell-body
+  > .redux-toolbar[data-surface-variant="left-rail"] {
   display: none;
 }
 
@@ -208,6 +221,173 @@
   height: var(--space-1);
 }
 
+// Any rail entry can opt into a forced cell width; the default single-cell rail
+// writes the same variable for every action and field.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(
+    .surface-rail-action,
+    .theme-toolbar-action,
+    .redux-button,
+    .redux-icon-button
+  )[data-rail-cells] {
+  width: calc(var(--tool-cell) * var(--surface-rail-cells, 1));
+  min-width: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger[data-rail-cells] {
+  width: calc(var(--tool-cell) * var(--surface-rail-cells, 1));
+  min-width: 0;
+}
+
+// A single-cell rail is one tool cell wide: every action and field trigger is a
+// square glyph, fields open their editors in the anchored popover, and composite
+// controls keep one reachable square instead of stretching the rail.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-rail-scroll,
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolrows {
+  align-items: center;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line {
+  align-items: center;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > :is(.surface-rail-action, .theme-toolbar-action, .redux-button, .redux-icon-button) {
+  justify-content: center;
+  gap: 0;
+  width: var(--tool-cell);
+  min-width: var(--tool-cell);
+  height: var(--tool-cell);
+  min-height: var(--tool-cell);
+  padding: 0;
+  text-align: center;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > :is(
+    .surface-rail-action,
+    .theme-toolbar-action,
+    .redux-button,
+    .redux-icon-button
+  )[data-rail-cells] {
+  width: calc(var(--tool-cell) * var(--surface-rail-cells, 1));
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger {
+  justify-content: center;
+  gap: 0;
+  width: var(--tool-cell);
+  min-width: var(--tool-cell);
+  height: var(--tool-cell);
+  min-height: var(--tool-cell);
+  padding: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker.is-compact {
+  width: calc(var(--tool-cell) * var(--surface-rail-cells, 1));
+  min-width: 0;
+  height: var(--tool-cell);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker.is-compact
+  .redux-split-action-toggle {
+  display: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker.is-compact
+  .redux-split-action-main {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger[data-rail-cells] {
+  width: calc(var(--tool-cell) * var(--surface-rail-cells, 1));
+}
+
+.surface-rail-field-trigger[data-rail-field-compact="true"] {
+  justify-content: center;
+  gap: 0;
+}
+
+.surface-rail-field-trigger[data-rail-field-compact="true"]
+  :is(.surface-rail-field-label, .surface-rail-field-value, .surface-rail-field-chevron) {
+  display: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker {
+  width: var(--tool-cell);
+  min-width: var(--tool-cell);
+  height: var(--tool-cell);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-toggle {
+  display: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-main {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-toolbar-slot {
+  display: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-divider-x {
+  width: var(--tool-cell);
+}
+
 // Rail field popover trigger: one compact field-shaped row carrying the glyph,
 // localized name, live value, and chevron. The existing inline editor lives in
 // the anchored dialog mounted beside the app root.
@@ -241,14 +421,101 @@
 .redux-app-root
   .redux-toolbar[data-surface-variant="left-rail"]
   .redux-toolbar-line
-  > .surface-rail-field-trigger:hover:not(:disabled),
+  > .surface-rail-field-trigger:hover:not(:disabled) {
+  border-color: var(--field-border-hover);
+  background: var(--field-surface);
+  color: var(--field-ink);
+}
+
 .redux-app-root
   .redux-toolbar[data-surface-variant="left-rail"]
   .redux-toolbar-line
   > .surface-rail-field-trigger[aria-expanded="true"] {
-  border-color: var(--field-border-hover);
+  border-color: var(--field-border-focus);
   background: var(--field-surface);
   color: var(--field-ink);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+// In the single-cell rail the field triggers and the extension cell are plain
+// icon cells like every action; their light field surface only appears inside
+// the anchored editor, never as a bright tile in the dark rail.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--foreground);
+  --icon-color: currentColor;
+  box-shadow: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger:hover:not(:disabled):not([aria-expanded="true"]) {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--foreground);
+  --icon-color: currentColor;
+  box-shadow: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger[aria-expanded="true"] {
+  border-color: transparent;
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+  --icon-color: currentColor;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker {
+  border-color: transparent;
+  background: transparent;
+  color: var(--foreground);
+  --icon-color: currentColor;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-main {
+  color: inherit;
+  --icon-color: currentColor;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-main:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker.is-open
+  .redux-split-action-main {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-cells="single"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-icon {
+  --icon-color: currentColor;
 }
 
 .redux-app-root
@@ -1312,4 +1579,70 @@
   width: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+// ================================================================ Detached transport
+.redux-app-root .redux-toolbar[data-surface-transport="detached"] {
+  --chrome-progress-column: 0px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.redux-app-root .redux-toolbar[data-surface-transport="detached"] > .layout-splitter--progress {
+  display: none;
+}
+
+// The standalone progress strip owns its full-width row below the toolbar and
+// hosts the unchanged transport card; the toolbar keeps its rows only.
+.redux-app-root .shell-body > .redux-transport-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--edge-divider);
+  background: var(--panel-header);
+}
+
+.redux-app-root .redux-transport-dock .redux-status-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+}
+
+.redux-app-root .redux-transport-dock .scrubber-wrap {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  height: calc(32px * var(--ui-scale, 1));
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding-top: var(--space-4);
+}
+
+.redux-app-root .redux-transport-dock .redux-status-line {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--type-caption);
+}
+
+.redux-app-root .redux-transport-dock .transport-stretch {
+  grid-column: 3;
+  grid-row: 1;
+  width: calc(160px * var(--ui-scale, 1));
+  min-width: 0;
+  grid-template-rows: auto auto;
 }

@@ -6,6 +6,7 @@ import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { TitleBar } from "../chrome/topbar/TitleBar.tsx";
 import { WindowResizeHandles } from "../chrome/WindowResizeHandles.tsx";
 import { Toolbar } from "../chrome/toolbar/Toolbar.tsx";
+import { TransportDock } from "../chrome/transport/TransportDock.tsx";
 import { registerBuiltins } from "../chrome/topbar/registerBuiltins.ts";
 import { toolbar } from "../../core/shell/registries/toolbar.ts";
 import { TOOLBAR_REFRESH_EVENT } from "../../core/shell/shellEventNames.ts";
@@ -106,6 +107,7 @@ export const Shell = memo(function Shell() {
             onChange={toolbarSeam.setPixels}
           />
         )}
+        <TransportDock />
         <div className="shell-content">
           <div className="theme-ambient" aria-hidden="true" />
           <Workbench atHome={editorVisibility.atHome} />

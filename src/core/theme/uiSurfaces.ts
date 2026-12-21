@@ -29,12 +29,25 @@ export const THEME_UI_SURFACE_OVERFLOW = ["scroll", "more-menu"] as const;
 export type ThemeUiSurfaceOverflow = (typeof THEME_UI_SURFACE_OVERFLOW)[number];
 
 /** How the toolbar hosts the shared transport card. */
-export const THEME_UI_SURFACE_TRANSPORT = ["inline", "separate"] as const;
+export const THEME_UI_SURFACE_TRANSPORT = ["inline", "separate", "detached"] as const;
 export type ThemeUiSurfaceTransport = (typeof THEME_UI_SURFACE_TRANSPORT)[number];
+
+/** How the left rail sizes entries: authored widths or one square cell each. */
+export const THEME_UI_SURFACE_CELLS = ["auto", "single"] as const;
+export type ThemeUiSurfaceCells = (typeof THEME_UI_SURFACE_CELLS)[number];
 
 /** Per-entry presentation override, keyed by a registered toolbar or sidebar id. */
 export const THEME_UI_ITEM_DISPLAYS = ["icon", "label", "icon-label", "auto"] as const;
 export type ThemeUiItemDisplay = (typeof THEME_UI_ITEM_DISPLAYS)[number];
+
+/** Toolbar-only per-entry override with an optional forced cell count. */
+export interface ThemeUiToolbarItemOverride {
+  readonly display?: ThemeUiItemDisplay;
+  readonly cells?: number;
+}
+
+/** A toolbar entry override is either its display string or a detailed object. */
+export type ThemeUiToolbarItem = ThemeUiItemDisplay | ThemeUiToolbarItemOverride;
 
 /** Container the floating inspector frame is clamped against. */
 export const THEME_UI_FRAME_BOUNDS = ["viewport", "workspace"] as const;
@@ -47,13 +60,14 @@ export interface ThemeUiSurfaceDisplay {
   readonly dividers?: ThemeUiSurfaceDividers;
   readonly overflow?: ThemeUiSurfaceOverflow;
   readonly transport?: ThemeUiSurfaceTransport;
+  readonly cells?: ThemeUiSurfaceCells;
 }
 
 /** Toolbar recipe: top row shell or a vertical left tool rail. */
 export interface ThemeUiToolbarSurface {
   readonly variant?: "top" | "left-rail";
   readonly display?: ThemeUiSurfaceDisplay;
-  readonly items?: Readonly<Record<string, ThemeUiItemDisplay>>;
+  readonly items?: Readonly<Record<string, ThemeUiToolbarItem>>;
 }
 
 /** Sidebar recipe: compact right rail or a horizontal top navigation bar. */
@@ -89,7 +103,9 @@ interface SurfaceCapability {
   readonly dividers?: readonly ThemeUiSurfaceDividers[];
   readonly overflow?: readonly ThemeUiSurfaceOverflow[];
   readonly transport?: readonly ThemeUiSurfaceTransport[];
+  readonly cells?: readonly ThemeUiSurfaceCells[];
   readonly items?: boolean;
+  readonly itemCells?: boolean;
   readonly frame?: boolean;
 }
 
@@ -106,16 +122,19 @@ const SURFACE_CAPABILITIES = {
       fields: ["inline"],
       dividers: ["vertical"],
       overflow: ["scroll"],
-      transport: ["inline"],
+      transport: ["inline", "detached"],
       items: true,
+      itemCells: false,
     },
     "left-rail": {
       labels: ALL_LABELS,
       fields: ["inline", "popover"],
       dividers: ["horizontal"],
       overflow: ["scroll"],
-      transport: ["inline", "separate"],
+      transport: ["inline", "separate", "detached"],
+      cells: ["auto", "single"],
       items: true,
+      itemCells: true,
     },
   },
   sidebar: {
@@ -145,8 +164,10 @@ const SURFACE_VARIANTS = {
 } as const;
 
 const DISPLAY_KEYS = ["labels", "fields", "dividers", "overflow", "transport"] as const;
+const TOOLBAR_DISPLAY_KEYS = [...DISPLAY_KEYS, "cells"] as const;
 const FRAME_KEYS = ["handle", "resizable", "bounds"] as const;
 const MAX_ITEM_OVERRIDES = 64;
+const MAX_ITEM_CELLS = 16;
 
 /** Read one optional string enum member or reject an unknown value. */
 function readEnum<T extends string>(
@@ -186,7 +207,7 @@ function parseDisplay(
   const input = record(value);
   if (
     !input ||
-    Object.keys(input).some((key) => !(DISPLAY_KEYS as readonly string[]).includes(key))
+    Object.keys(input).some((key) => !(TOOLBAR_DISPLAY_KEYS as readonly string[]).includes(key))
   ) {
     return null;
   }
@@ -195,12 +216,14 @@ function parseDisplay(
   const dividers = readEnum(input, "dividers", capability.dividers);
   const overflow = readEnum(input, "overflow", capability.overflow);
   const transport = readEnum(input, "transport", capability.transport);
+  const cells = readEnum(input, "cells", capability.cells);
   if (
     labels === null ||
     fields === null ||
     dividers === null ||
     overflow === null ||
-    transport === null
+    transport === null ||
+    cells === null
   ) {
     return null;
   }
@@ -210,6 +233,7 @@ function parseDisplay(
     ...(dividers !== undefined ? { dividers } : {}),
     ...(overflow !== undefined ? { overflow } : {}),
     ...(transport !== undefined ? { transport } : {}),
+    ...(cells !== undefined ? { cells } : {}),
   };
   return Object.keys(display).length ? display : undefined;
 }
@@ -243,6 +267,69 @@ function parseItems(
       return null;
     }
     items[key] = mode as ThemeUiItemDisplay;
+  }
+  return items;
+}
+
+/** Parse toolbar item overrides, including the host-only width override. */
+function parseToolbarItems(
+  value: unknown,
+  capability: SurfaceCapability,
+): Readonly<Record<string, ThemeUiToolbarItem>> | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!capability.items) {
+    return null;
+  }
+  const input = record(value);
+  if (!input) {
+    return null;
+  }
+  const keys = Object.keys(input);
+  if (keys.length > MAX_ITEM_OVERRIDES) {
+    return null;
+  }
+  const items: Record<string, ThemeUiToolbarItem> = {};
+  for (const key of keys) {
+    if (!isSafeIdentifier(key)) {
+      return null;
+    }
+    const raw = input[key];
+    if (typeof raw === "string") {
+      if (!(THEME_UI_ITEM_DISPLAYS as readonly string[]).includes(raw)) {
+        return null;
+      }
+      items[key] = raw as ThemeUiItemDisplay;
+      continue;
+    }
+    const override = record(raw);
+    if (
+      !override ||
+      Object.keys(override).length === 0 ||
+      Object.keys(override).some((name) => name !== "display" && name !== "cells")
+    ) {
+      return null;
+    }
+    const display = readEnum(override, "display", THEME_UI_ITEM_DISPLAYS);
+    const cells = override.cells;
+    if (display === null) {
+      return null;
+    }
+    if (
+      cells !== undefined &&
+      (!capability.itemCells ||
+        typeof cells !== "number" ||
+        !Number.isInteger(cells) ||
+        cells < 1 ||
+        cells > MAX_ITEM_CELLS)
+    ) {
+      return null;
+    }
+    items[key] = {
+      ...(display !== undefined ? { display } : {}),
+      ...(cells !== undefined ? { cells: cells as number } : {}),
+    };
   }
   return items;
 }
@@ -294,9 +381,22 @@ function parseToolbarSurface(value: unknown): ThemeUiToolbarSurface | null {
   }
   const capability = SURFACE_CAPABILITIES.toolbar[variant ?? "top"];
   const display = parseDisplay(input.display, capability);
-  const items = parseItems(input.items, capability);
+  const items = parseToolbarItems(input.items, capability);
   if (display === null || items === null) {
     return null;
+  }
+  if (variant === "left-rail") {
+    const cells = display?.cells ?? "single";
+    if (cells === "single" && display?.fields === "inline") {
+      return null;
+    }
+    if (
+      cells === "single" &&
+      display?.transport !== undefined &&
+      display.transport !== "detached"
+    ) {
+      return null;
+    }
   }
   return {
     ...(variant !== undefined ? { variant } : {}),

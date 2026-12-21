@@ -3,7 +3,7 @@
  * one border, radius, and background. The button keeps its semantic variant and
  * size; the popup and chosen action belong to the caller.
  */
-import { forwardRef, type ReactNode, type Ref } from "react";
+import { forwardRef, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Icon } from "../icon/Icon.tsx";
 
 /** Props for the split action: one label, two handlers, and optional per-half overrides. */
@@ -25,6 +25,8 @@ export interface SplitActionProps {
   /** Height and label preset matching the shared button sizes. */
   size?: "sm" | "md";
   className?: string;
+  /** Caller-owned layout variable for a surface variant; styling stays in sheets. */
+  style?: CSSProperties;
   actionData?: Record<string, string | undefined>;
   actionRef?: Ref<HTMLButtonElement>;
   toggleRef?: Ref<HTMLButtonElement>;
@@ -47,6 +49,7 @@ export const SplitAction = forwardRef<HTMLDivElement, SplitActionProps>(function
     variant = "outlined",
     size = "md",
     className = "",
+    style,
     actionData,
     actionRef,
     toggleRef,
@@ -64,7 +67,7 @@ export const SplitAction = forwardRef<HTMLDivElement, SplitActionProps>(function
     .filter(Boolean)
     .join(" ");
   return (
-    <div ref={ref} className={classes}>
+    <div ref={ref} className={classes} style={style}>
       <button
         ref={actionRef}
         id={actionId}

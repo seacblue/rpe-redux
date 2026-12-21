@@ -128,3 +128,35 @@
 .redux-app-root :where(input, select, textarea):focus-visible {
   border-color: var(--edge-control);
 }
+
+// Text-entry fields keep their token ring when clicked, not only while Tab is
+// moving. The doubled root outranks the activation suppression above; the
+// document-scope copy reaches fields in portalled popovers.
+:root[data-input-mode="pointer"] .redux-app-root.redux-app-root :is(input, select, textarea):focus,
+:root[data-input-mode="keyboard"]
+  .redux-app-root.redux-app-root
+  :is(input, select, textarea):focus {
+  border-color: var(--field-border-focus);
+  outline: 2px solid var(--field-border-focus);
+  outline-offset: 1px;
+}
+
+:root[data-input-mode="pointer"] :is(input, select, textarea):focus,
+:root[data-input-mode="keyboard"] :is(input, select, textarea):focus {
+  border-color: var(--field-border-focus);
+  outline: 2px solid var(--field-border-focus);
+  outline-offset: 1px;
+}
+
+// A composite input shell draws the one ring around its outer box.
+:root[data-input-mode="pointer"]
+  .redux-app-root.redux-app-root
+  .redux-input-shell
+  :is(input, select, textarea):focus,
+:root[data-input-mode="keyboard"]
+  .redux-app-root.redux-app-root
+  .redux-input-shell
+  :is(input, select, textarea):focus {
+  outline: none;
+  box-shadow: none;
+}

@@ -713,7 +713,7 @@ test("RPE Classic pairs its dark palette with the RPE layout preset", () => {
   assert.equal(parsed?.colors["--field-border"], "transparent");
   assert.equal(parsed?.colors["--danger"], "#c80000");
   assert.equal(parsed?.colors["--playing-indicator"], "#00c800");
-  assert.equal(parsed?.colors["--accent"], "#ffd700");
+  assert.equal(parsed?.colors["--accent"], "#ffe066");
   assert.equal(parsed?.colors["--canvas-note-tap"], "#0ac3ff");
   assert.equal(parsed?.background, "background.png");
 });

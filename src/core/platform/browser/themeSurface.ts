@@ -84,6 +84,11 @@ export function applyThemeSurfaces(surfaces?: ThemeUiSurfaces): void {
     }
   };
   set("surfaceToolbar", surfaces?.toolbar?.variant);
+  set(
+    "surfaceToolbarCells",
+    surfaces?.toolbar?.display?.cells ??
+      (surfaces?.toolbar?.variant === "left-rail" ? "single" : undefined),
+  );
   set("surfaceSidebar", surfaces?.sidebar?.variant);
   set("surfaceInspector", surfaces?.inspector?.variant);
 }
