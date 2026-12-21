@@ -74,6 +74,23 @@ export function SelectPopup({
   const hasPreview = options.some((option) => option.preview.length > 0);
   const [active, setActive] = useState(() => Math.max(0, element.selectedIndex));
   const scale = popupScaleOf(element, anchor.width);
+  const [, refreshOptions] = useState(0);
+
+  // The native options remain the source of truth. Observe live option edits
+  // (for example adding a texture from a footer action) while the list is open.
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      refreshOptions((value) => value + 1);
+      setActive(Math.max(0, element.selectedIndex));
+    });
+    observer.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "data-preview", "data-select-tone"],
+    });
+    return () => observer.disconnect();
+  }, [element]);
 
   /** Commit one option index and close the popup with focus restored. */
   const choose = useCallback(
@@ -104,6 +121,9 @@ export function SelectPopup({
     };
     const keys = (event: KeyboardEvent) => {
       if (handleControlPopupEscape(event)) {
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest(".redux-select-popup-footer")) {
         return;
       }
       switch (event.key) {
@@ -166,10 +186,11 @@ export function SelectPopup({
   const groupCount = options.filter(
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
-  const naturalHeight = Math.min(
-    options.reduce((sum, option) => sum + (option.preview ? 76 : 36), 0) + groupCount * 28 + 6,
-    320,
-  );
+  const naturalHeight =
+    Math.min(
+      options.reduce((sum, option) => sum + (option.preview ? 76 : 36), 0) + groupCount * 28 + 6,
+      320,
+    ) + (state.footer === undefined ? 0 : 52);
   const { style: placementStyle } = placeControlPopup({
     anchor,
     panelWidth: width,
@@ -180,7 +201,7 @@ export function SelectPopup({
     clampHeight: true,
     flipThreshold: Math.min(naturalHeight, 120),
     preferLargerSide: true,
-    placement: "below",
+    placement: "auto",
     clampHorizontal: false,
     align,
   });
@@ -207,41 +228,51 @@ export function SelectPopup({
     <div
       className={`redux-control-popup redux-select-popup${anchor.stack === "below-sidebar" ? " is-below-sidebar" : ""}${modal ? " is-modal" : ""}`}
       data-state={motionState}
-      role="listbox"
       style={style}
     >
-      {options.length === 0 && <div className="redux-select-empty">{t("design.select.empty")}</div>}
-      {options.map((option, index) => (
-        <div key={`${option.index}:${option.value}`}>
-          {option.group && option.group !== options[index - 1]?.group && (
-            <div className="redux-select-group" role="presentation">
-              {option.group}
-            </div>
-          )}
-          <div
-            className="redux-select-option"
-            role="option"
-            aria-selected={option.index === element.selectedIndex}
-            aria-disabled={option.disabled || undefined}
-            data-active={option.index === active}
-            data-tone={option.tone}
-            data-has-preview={option.preview ? "true" : undefined}
-            onPointerEnter={() => setActive(option.index)}
-            onClick={() => choose(option.index)}
-          >
-            {option.preview && (
-              <img
-                className="redux-select-option-preview"
-                src={option.preview}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-              />
+      <div
+        className="redux-select-popup-list"
+        role="listbox"
+        aria-label={element.getAttribute("aria-label") ?? undefined}
+      >
+        {options.length === 0 && (
+          <div className="redux-select-empty">{t("design.select.empty")}</div>
+        )}
+        {options.map((option, index) => (
+          <div key={`${option.index}:${option.value}`}>
+            {option.group && option.group !== options[index - 1]?.group && (
+              <div className="redux-select-group" role="presentation">
+                {option.group}
+              </div>
             )}
-            <span className="redux-select-option-label">{option.label}</span>
+            <div
+              className="redux-select-option"
+              role="option"
+              aria-selected={option.index === element.selectedIndex}
+              aria-disabled={option.disabled || undefined}
+              data-active={option.index === active}
+              data-tone={option.tone}
+              data-has-preview={option.preview ? "true" : undefined}
+              onPointerEnter={() => setActive(option.index)}
+              onClick={() => choose(option.index)}
+            >
+              {option.preview && (
+                <img
+                  className="redux-select-option-preview"
+                  src={option.preview}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                />
+              )}
+              <span className="redux-select-option-label">{option.label}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
+      {state.footer !== undefined && (
+        <div className="redux-select-popup-footer">{state.footer}</div>
+      )}
     </div>
   );
 }

@@ -475,8 +475,6 @@ export default {
   "editorPanels.linePanel.moveLineToGroupLabel": "调整判定线分组",
   "editorPanels.linePanel.moveGroupLabel": "调整分组顺序",
   "editorPanels.linePanel.reorderGroup": "拖动调整「{name}」分组顺序",
-  "editorPanels.linePanel.texturePicker": "选择贴图",
-  "editorPanels.linePanel.textureEmpty": "当前项目还没有可用的贴图。",
   "editorPanels.assetLibrary.title": "素材库",
   "editorPanels.assetLibrary.details": "素材详情",
   "editorPanels.assetLibrary.backToList": "返回素材列表",

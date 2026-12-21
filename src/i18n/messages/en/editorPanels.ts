@@ -499,8 +499,6 @@ export default {
   "editorPanels.linePanel.moveLineToGroupLabel": "Change judgement line group",
   "editorPanels.linePanel.moveGroupLabel": "Reorder judgement line groups",
   "editorPanels.linePanel.reorderGroup": "Reorder the {name} group",
-  "editorPanels.linePanel.texturePicker": "Choose a texture",
-  "editorPanels.linePanel.textureEmpty": "No textures are available in this project yet.",
   "editorPanels.assetLibrary.title": "Asset project",
   "editorPanels.assetLibrary.details": "Asset details",
   "editorPanels.assetLibrary.backToList": "Back to assets",

@@ -621,6 +621,9 @@ const ATTR_DESCRIPTIONS = Object.freeze({
   type: "input 的控件类型",
   action: "按钮动作；目前支持 pick-image",
   maxBytes: "图片选择的最大字节数",
+  leadingIcon: "select 选中值前的官方图标名",
+  leadingImage: "select 选中值前的 data/blob 图片源",
+  "data-preview": "option 在下拉列表中的 data/blob 预览图源",
 });
 
 /** Curated design-token table groups validated against the source sheets. */

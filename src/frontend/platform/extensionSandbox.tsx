@@ -11,6 +11,8 @@ import { createElement, useEffect, useState, useSyncExternalStore, type ReactNod
 import { createRoot, type Root } from "react-dom/client";
 import { Button } from "../../design/components/button/Button.tsx";
 import { ColorField } from "../../design/components/input/ColorField.tsx";
+import { Icon } from "../../design/components/icon/Icon.tsx";
+import { ICON_NAMES, type IconName } from "../../design/components/icon/iconAssets.ts";
 import { Input } from "../../design/components/input/Input.tsx";
 import { Select } from "../../design/components/select/Select.tsx";
 import { Slider } from "../../design/components/slider/Slider.tsx";
@@ -163,6 +165,9 @@ const ALLOWED_ATTRS = new Set([
   "type",
   "action",
   "maxBytes",
+  "leadingIcon",
+  "leadingImage",
+  "data-preview",
 ]);
 const STYLE_KEY = /^(?:--[A-Za-z0-9-]+|[A-Za-z-]+)$/u;
 const IMAGE_SRC = /^(?:data:image\/|blob:)/iu;
@@ -926,6 +931,9 @@ function renderNode(
   for (const [name, value] of Object.entries(node.attrs ?? {})) {
     if (
       name === "src" ||
+      name === "data-preview" ||
+      name === "leadingIcon" ||
+      name === "leadingImage" ||
       name === "action" ||
       name === "maxBytes" ||
       name in props ||
@@ -939,6 +947,12 @@ function renderNode(
   }
   if (node.tag === "option" && node.attrs?.value !== undefined) {
     props.value = String(node.attrs.value);
+  }
+  if (node.tag === "option") {
+    const preview = safeImageSource(node.attrs?.["data-preview"]);
+    if (preview) {
+      props["data-preview"] = preview;
+    }
   }
   if (node.tag === "input") {
     const type =
@@ -978,6 +992,21 @@ function renderNode(
   }
   if (node.tag === "select") {
     props.defaultValue = node.attrs?.value === undefined ? undefined : String(node.attrs.value);
+    const leadingIcon =
+      typeof node.attrs?.leadingIcon === "string" &&
+      ICON_NAMES.includes(node.attrs.leadingIcon as IconName)
+        ? (node.attrs.leadingIcon as IconName)
+        : undefined;
+    const leadingImage = safeImageSource(node.attrs?.leadingImage);
+    if (leadingImage) {
+      props.leading = createElement("img", {
+        className: "redux-select-leading-image",
+        src: leadingImage,
+        alt: "",
+      });
+    } else if (leadingIcon) {
+      props.leading = createElement(Icon, { name: leadingIcon, size: 16 });
+    }
     props.onChange = (event: { currentTarget: HTMLSelectElement }) => {
       if (!node.id) {
         return;

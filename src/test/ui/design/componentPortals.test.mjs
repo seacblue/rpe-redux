@@ -11,7 +11,6 @@ const modal = read("design/components/modal/Modal.tsx");
 const controlHost = read("design/controls/ControlHost.tsx");
 const popconfirm = read("design/components/popconfirm/Popconfirm.tsx");
 const projectPanel = read("frontend/screens/welcome/projects/ProjectPanel.tsx");
-const texturePicker = read("frontend/screens/global/sections/lines/TexturePicker.tsx");
 const shaderFocus = read("frontend/screens/editor/inspector/events/shader/shaderFocus.tsx");
 const shaderView = read("frontend/screens/editor/inspector/events/shader/ShaderInspectorView.tsx");
 const shaderFields = read("frontend/screens/editor/inspector/events/shader/ShaderPanelFields.tsx");
@@ -31,7 +30,7 @@ test("the app root and nearest modal are provided through React context", () => 
 });
 
 test("portal owners read their host from context instead of searching ancestors", () => {
-  for (const source of [controlHost, projectPanel, texturePicker]) {
+  for (const source of [controlHost, projectPanel]) {
     assert.match(source, /useAppRootHost/u);
     assert.doesNotMatch(source, /\.closest\("\.redux-app-root"\)/u);
   }
