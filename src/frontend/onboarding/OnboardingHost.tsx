@@ -55,11 +55,15 @@ import {
   type HelpTutorialDefinition,
 } from "../../core/help/tutorialRegistry.ts";
 import { QuickPreferencesForm } from "./QuickPreferencesForm.tsx";
+import { QuickThemeForm } from "./QuickThemeForm.tsx";
 import {
   applyQuickPreferences,
   readQuickPreferences,
   type QuickPreferences,
 } from "./quickPreferences.ts";
+import { firstRunThemeFor, type FirstRunTheme } from "./quickTheme.ts";
+import { activeTheme, setActiveTheme } from "../../core/theme/activeTheme.ts";
+import { PREFERENCE_SECTIONS, writePreference } from "../../core/state/preferences.ts";
 
 const CARD_GAP = 16;
 const VIEWPORT_EDGE = 12;
@@ -200,7 +204,11 @@ function customTutorialStep(
 export function OnboardingHost() {
   const { t, tRaw, language } = useTranslation();
   const [preferenceOpen, setPreferenceOpen] = useState(firstRunChoice);
+  const [preferenceStep, setPreferenceStep] = useState<"preferences" | "theme">("preferences");
   const [quickPreferences, setQuickPreferences] = useState<QuickPreferences>(readQuickPreferences);
+  const [quickTheme, setQuickTheme] = useState<FirstRunTheme>(() =>
+    firstRunThemeFor(activeTheme()),
+  );
   const [choice, setChoice] = useState<OnboardingTourChoice | null>(null);
   const [tour, setTour] = useState<TourState | null>(null);
   const tutorials = useSyncExternalStore(
@@ -309,8 +317,11 @@ export function OnboardingHost() {
   const finishFirstRun = () => {
     resolved.current = true;
     applyQuickPreferences(quickPreferences);
+    writePreference(PREFERENCE_SECTIONS.icons, "");
+    setActiveTheme(quickTheme);
     writeOnboardingRecord({ completed: true, choice: null });
     setPreferenceOpen(false);
+    setPreferenceStep("preferences");
     setTour(null);
     setChoice(null);
   };
@@ -346,6 +357,8 @@ export function OnboardingHost() {
       setTour(null);
       setChoice(null);
       setQuickPreferences(readQuickPreferences());
+      setQuickTheme(firstRunThemeFor(activeTheme()));
+      setPreferenceStep("preferences");
       setPreferenceOpen(true);
     };
     window.addEventListener(RESTART_ONBOARDING_EVENT, restart);
@@ -376,12 +389,27 @@ export function OnboardingHost() {
         closeButton={false}
         className="redux-onboarding-preference-dialog"
         actions={
-          <Button variant="solid" onClick={finishFirstRun}>
-            {t("onboarding.preferences.complete")}
-          </Button>
+          preferenceStep === "preferences" ? (
+            <Button variant="solid" onClick={() => setPreferenceStep("theme")}>
+              {t("onboarding.preferences.next")}
+            </Button>
+          ) : (
+            <>
+              <Button variant="outlined" onClick={() => setPreferenceStep("preferences")}>
+                {t("onboarding.preferences.back")}
+              </Button>
+              <Button variant="solid" onClick={finishFirstRun}>
+                {t("onboarding.preferences.finish")}
+              </Button>
+            </>
+          )
         }
       >
-        <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
+        {preferenceStep === "preferences" ? (
+          <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
+        ) : (
+          <QuickThemeForm value={quickTheme} onChange={setQuickTheme} />
+        )}
       </Modal>
       {tour && activeStep && (
         <CoachCard

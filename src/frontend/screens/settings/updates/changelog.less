@@ -139,3 +139,90 @@ dialog.redux-changelog-dialog {
 .redux-release-note-color-gray {
   color: var(--foreground-muted);
 }
+
+/* Post-update surfaces: the optional curated introduction or the brief notice.
+   Both share the changelog modal's title treatment and link to the full notes. */
+dialog.redux-post-update-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.redux-post-update-title-meta {
+  margin-inline-start: var(--space-2);
+  .meta-text();
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-post-update {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.redux-post-update-items {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.redux-post-update-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+}
+
+.redux-post-update-icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--control-height) * var(--ui-scale, 1));
+  height: calc(var(--control-height) * var(--ui-scale, 1));
+  flex: none;
+  border-radius: var(--radius-control);
+  background: var(--active-accent-fill);
+  color: var(--accent);
+  --icon-color: currentColor;
+}
+
+.redux-post-update-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-post-update-copy h4 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+
+.redux-post-update-copy p {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+
+.redux-post-update-notice {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}
+
+.redux-post-update-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--edge-divider);
+}

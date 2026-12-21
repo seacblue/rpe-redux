@@ -48,7 +48,8 @@ import { values } from "../../../../core/state/values.ts";
 import { compareVersions, isVersion } from "../../../../core/utils/version.ts";
 import { t } from "../../../../i18n/index.ts";
 import { openSettings } from "../settingsWindowController.ts";
-import { requestChangelog, requestUpdateChangelog } from "./changelogLauncher.ts";
+import { requestUpdateChangelog } from "./changelogLauncher.ts";
+import { requestPostUpdateIntro } from "./postUpdateLauncher.ts";
 import { requestUpdatePrompt } from "./updatePromptLauncher.ts";
 import { classifyUpdateFailure } from "./updateFailure.ts";
 import { isReleaseDesktopBuild } from "./updateAvailability.ts";
@@ -348,10 +349,10 @@ export function initializeUpdates(): Promise<void> {
         void invoke("update_cached_remove", { version: cached.version }).catch(() => undefined);
       }
     }
-    if (state.updated) {
-      // Defer the changelog request so the shell can mount its modal host first.
-      // Opening the surface refreshes the external notes it shows.
-      window.setTimeout(requestChangelog, 900);
+    const applied = state.updated;
+    if (applied) {
+      // Defer the post-update surface so the shell can mount its modal host first.
+      window.setTimeout(() => requestPostUpdateIntro(applied), 900);
     }
     if (state.preparedVersion && state.latest) {
       // The verified package survived the last launch; ask without downloading it again.

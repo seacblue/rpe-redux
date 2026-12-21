@@ -36,7 +36,7 @@ The Project document list is empty on a fresh install, so start with one of:
 - Drag a chart file or folder onto the window.
 - **More → Import from RPE…** — migrate an existing RPE installation.
 
-On the first run the onboarding card asks whether you already know RPE, are new to charting, or want no guidance, then walks through the workspace. Reopen it from **Help → Open tutorial** or the tutorial row on **Settings → Help**.
+On the first run a two-step setup asks for your usual editor preferences, then lets you choose between the **Dark** and **RPE Classic** themes. After that the anchored walkthrough covers the workspace. Reopen it from **Help → Open tutorial** or the tutorial row on **Settings → Help**.
 
 ## Open, import, or migrate a chart
 
@@ -107,7 +107,7 @@ Crash recovery writes drafts to the Project document store database automaticall
 `Ctrl+K` opens settings. Categories are General, Appearance, Editor, Audio, Shortcuts, Extensions, Help, and About. The General page owns behaviour and data, Appearance owns visuals, and Editor owns editing interaction.
 
 - **Help → Open tutorial** starts the anchored walkthrough for the current workspace; the onboarding card explains each surface the first time.
-- **Help → Changelog** opens the published release notes in the interface language and the update status. The first launch after an update opens it automatically.
+- **Help → Changelog** opens the published release notes in the interface language and the update status. The first launch after an update shows the version's curated **What's new** introduction when one exists, or a brief **Update complete** notice naming the installed version; both end with **Open full changelog**, which opens this modal.
 - **Help → Developer docs** opens the Extension SDK site in the browser.
 - **Help → About** shows the version, acknowledgements, and licence.
 

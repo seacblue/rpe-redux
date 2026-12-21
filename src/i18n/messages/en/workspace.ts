@@ -777,6 +777,15 @@ export default {
   "onboarding.preferences.effectsVolume": "Effects volume",
   "onboarding.preferences.previewRatio": "Preview aspect ratio",
   "onboarding.preferences.complete": "Save preferences",
+  "onboarding.preferences.step": "Step {current} of {total}",
+  "onboarding.preferences.next": "Next",
+  "onboarding.preferences.back": "Back",
+  "onboarding.preferences.finish": "Get started",
+  "onboarding.theme.title": "Choose your usual theme",
+  "onboarding.theme.description": "You can change this later in Settings → Appearance.",
+  "onboarding.theme.classicDescription": "The default dark interface with blue accents.",
+  "onboarding.theme.rpeDescription":
+    "The RPE classic look with gold accents and the classic layout.",
   "onboarding.start.rpe.title": "Import your RPE chart",
   "onboarding.start.rpe.body":
     "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the project; open one and the guide continues automatically.",

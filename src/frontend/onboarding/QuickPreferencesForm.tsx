@@ -21,6 +21,9 @@ export function QuickPreferencesForm({
       aria-labelledby="onboarding-preferences-title"
     >
       <div className="redux-onboarding-preferences-heading">
+        <span className="redux-onboarding-kicker">
+          {t("onboarding.preferences.step", { current: 1, total: 2 })}
+        </span>
         <h2 id="onboarding-preferences-title">{t("onboarding.preferences.title")}</h2>
         <p>{t("onboarding.preferences.description")}</p>
       </div>

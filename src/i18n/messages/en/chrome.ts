@@ -176,6 +176,22 @@ export default {
   "chrome.changelog.skipVersion": "Skip this version",
   "chrome.changelog.later": "Later",
   "chrome.changelog.updateNow": "Update now",
+  "chrome.postUpdate.whatsNewTitle": "What's new",
+  "chrome.postUpdate.versionMeta": "({version})",
+  "chrome.postUpdate.openChangelog": "Open full changelog",
+  "chrome.postUpdate.start": "Get started",
+  "chrome.postUpdate.close": "Close",
+  "chrome.postUpdate.updatedTitle": "Update complete",
+  "chrome.postUpdate.updatedBody": "You're now on {version}.",
+  "chrome.postUpdate.highlight.rail.title": "Single-cell tool rail",
+  "chrome.postUpdate.highlight.rail.body":
+    "Left-rail fields and extension cells now use matching transparent icon cells that open their editors in a popover.",
+  "chrome.postUpdate.highlight.transport.title": "Detached progress card",
+  "chrome.postUpdate.highlight.transport.body":
+    "The progress card can move out of the toolbar into its own full-width row.",
+  "chrome.postUpdate.highlight.theme.title": "Two-step setup and softer focus yellow",
+  "chrome.postUpdate.highlight.theme.body":
+    "First-run setup now includes a theme choice, and clicked fields show a soft yellow focus ring.",
   "chrome.changelog.resumeDownload": "Resume update",
   "chrome.changelog.pauseDownload": "Pause update",
   "chrome.changelog.stopDownload": "Stop update",
