@@ -7,7 +7,7 @@
 **新增**
 
 - 新增内置 `rpe-classic` 暗色主题：近黑外壳、浅色输入框、金色强调与青 / 黄 / 粉 / 浅蓝音符色，并与配套的经典布局预设一起发布；移除内置亮色主题及其图标参考集。
-- 为文本输入框新增 `--field-*` 主题 token，默认沿用现有输入与前景 token，让主题可以独立控制字段外观。
+- 为文本输入框新增 `--field-*` 主题 token，默认沿用现有输入与前景 token，让主题可以独立控制字段外观；带搜索图标的复合搜索框外壳也读取这组 token，在 RPE Classic 中与其它浅色字段一致，默认暗色主题继续跟随输入框配色。
 - 修正 RPE Classic 的白色下拉箭头为黑色与 MirrorY 的白色字段背景；保持检查器导航项的灰色细边框，并适度加高默认网格项。
 - 新增 `background` 主题字段，RPE Classic 附带从本机 RPE 复制的背景图并复用封面背景层作为编辑器默认背景。
 - 新增程序化主题预览 SVG：按解析后的调色板与表面/材质/底纹预设生成缩略图，主题下拉框为每个主题选项显示该预览图。
@@ -29,7 +29,7 @@
 **Added**
 
 - Add the built-in `rpe-classic` dark theme: near-black chrome, light fields, gold accent, and cyan / yellow / pink / light-blue note colours, shipped with its paired classic layout preset. Remove the built-in light theme and its reference icon set.
-- Add `--field-*` theme tokens for text-entry fields, defaulting to the existing input and foreground tokens so a theme can control field appearance independently.
+- Add `--field-*` theme tokens for text-entry fields, defaulting to the existing input and foreground tokens so a theme can control field appearance independently; the composite search-field shell reads the same tokens, matching RPE Classic's light fields while the default dark theme keeps its input palette.
 - Use ink-coloured chevrons and a light MirrorY field in RPE Classic, keep the inspector navigation tiles' grey hairline border, and make the default tiles moderately taller.
 - Add a theme `background` field; RPE Classic carries the backdrop copied from the local RPE installation and reuses the cover-background layer as the editor default.
 - Add generated theme preview SVGs from the resolved palette and surface/material/pattern presets; the theme dropdown shows a thumbnail for every theme option.

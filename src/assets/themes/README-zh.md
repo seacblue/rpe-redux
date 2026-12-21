@@ -78,7 +78,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 内置源主题的字体是 `fonts/` 下包内相对的 `.woff2`、`.woff`、`.ttf` 或 `.otf` 文件；可分发的主题 JSON 必须把同一个字体内联成 base64 `data:font/...` 地址。远程 URL、CSS、SVG、路径穿越、错误 MIME、单个字体源超过 3 MiB，或两项合计超过 4 MiB，都会拒绝整个主题包。
 
-文本输入框读取自己的一组已发布 token：`--field-surface`（含禁用与无效变体）、`--field-border`（含悬停与聚焦变体）、`--field-ink` 和 `--field-placeholder`。它们默认沿用现有的输入与前景 token，所以旧主题的输入框外观不变；主题也可以把浅色输入框配在深色外壳上，而不必重绘仍然读取 `--input-surface` 的滑块、复选框或进度条。
+文本输入框读取自己的一组已发布 token：`--field-surface`（含禁用与无效变体）、`--field-border`（含悬停与聚焦变体）、`--field-ink` 和 `--field-placeholder`。它们默认沿用现有的输入与前景 token，所以旧主题的输入框外观不变；主题也可以把浅色输入框配在深色外壳上，而不必重绘仍然读取 `--input-surface` 的滑块、复选框或进度条。带图标的复合搜索框也读取同一组外壳 token，其图标、占位符、输入文字、边框与聚焦状态都会跟随当前主题。
 
 ## 自动生成预览图
 
