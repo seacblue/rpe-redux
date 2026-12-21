@@ -15,6 +15,8 @@ const rpe = JSON.parse(read("assets/themes/rpe-classic/package.json"));
 test("the MCP onboarding card keeps only the single config copy action", () => {
   assert.match(mcp, /data-action="mcp-config-copy"/u);
   assert.match(mcp, /t\("settings\.mcp\.copyMcpConfig"\)/u);
+  assert.ok(!mcp.includes("mcp-access-header"));
+  assert.ok(!mcp.includes("mcp-access-origin"));
   for (const removed of [
     "prompt-copy",
     "prompt-edit",

@@ -262,11 +262,6 @@ export function McpAccessControl() {
 
   return (
     <div className="mcp-access">
-      <div className="mcp-access-header">
-        <span className="mcp-access-title">{t("settings.field.mcp-access.label")}</span>
-        {mcpEnabled && <code className="mcp-access-origin">{endpoints.origin}</code>}
-      </div>
-
       <Card as="section" tone="muted" className="mcp-onboarding" data-mcp-onboarding="">
         <div className="mcp-onboarding-head">
           <span className="mcp-onboarding-title">
