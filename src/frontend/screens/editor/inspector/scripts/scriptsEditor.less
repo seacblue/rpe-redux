@@ -85,7 +85,7 @@
   flex-direction: column;
   width: min(30rem, calc(100% - var(--space-4)));
   min-width: min(20rem, calc(100% - var(--space-4)));
-  max-height: min(42rem, calc(100% - var(--space-4)));
+  max-height: 42rem;
   overflow: hidden;
   transform-origin: top left;
 }
@@ -158,17 +158,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.redux-script-inspection-badge {
-  flex: none;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--edge-control);
-  border-radius: var(--radius-control);
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
-  line-height: var(--line-label);
   white-space: nowrap;
 }
 
@@ -516,10 +505,21 @@
   border-top: 1px solid var(--edge-divider);
 }
 
-.redux-script-equation-palette-head {
+.redux-script-equation-palette-group {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.redux-script-equation-palette-group.is-reference-start {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-equation-palette-subhead {
   color: var(--foreground-muted);
-  font-size: var(--type-label);
+  font-size: var(--type-caption);
   font-weight: 600;
+  line-height: var(--line-body);
 }
 
 .redux-script-equation-palette-list {
@@ -565,9 +565,8 @@
   display: flex;
   flex-direction: column;
   transform-origin: top left;
-  width: min(30rem, calc(100vw - var(--space-6)));
-  min-width: min(18rem, calc(100vw - var(--space-6)));
-  max-height: min(42rem, calc(100vh - var(--space-6)));
+  width: min(48rem, calc(100vw - var(--space-6)));
+  max-height: 42rem;
   overflow: hidden;
   margin: 0;
 }
@@ -602,11 +601,13 @@
 
 .reduxScriptExpressionFxConnector path {
   fill: none;
-  stroke: var(--accent);
-  stroke-width: 4px;
-  stroke-linecap: round;
-  opacity: 0.9;
+  stroke: color-mix(in srgb, var(--accent) 72%, var(--foreground));
+  stroke-width: 1.5px;
+  stroke-linecap: butt;
+  opacity: 0.82;
   vector-effect: none;
+  stroke-dasharray: 7 7;
+  animation: redux-script-connector-flow 900ms linear infinite;
 }
 
 .reduxScriptExpressionFxHeader {
@@ -624,12 +625,47 @@
 }
 
 .reduxScriptExpressionFxBody > .redux-script-editor-card-content {
+  box-sizing: border-box;
+  width: 100%;
   min-height: 0;
-  max-height: 100%;
   flex: 1 1 auto;
-  overflow-y: auto;
+  overflow-y: scroll;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground-muted) 48%, transparent) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+  }
+
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar-thumb {
+    min-height: 28px;
+    border: 2px solid transparent;
+    border-radius: var(--radius-panel);
+    background: color-mix(in srgb, var(--foreground-muted) 42%, transparent);
+    background-clip: padding-box;
+  }
+
+  .reduxScriptExpressionFxBody > .redux-script-editor-card-content::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--foreground-muted) 68%, transparent);
+    background-clip: padding-box;
+  }
 }
 
 .reduxScriptExpressionReferences {
@@ -648,8 +684,61 @@
 }
 
 .reduxScriptExpressionReferenceGroup > span {
+  flex: 0 0 auto;
+  min-width: 7rem;
   color: var(--foreground-muted);
   font-size: var(--type-caption);
+  font-weight: 600;
+}
+
+.reduxScriptExpressionReferenceGroup > .reduxScriptExpressionReferenceButton {
+  border-color: color-mix(in srgb, var(--reference-group-color) 45%, var(--edge-control));
+  background: color-mix(in srgb, var(--reference-group-color) 8%, var(--surface-raised));
+  color: color-mix(in srgb, var(--reference-group-color) 78%, var(--foreground));
+}
+
+.reduxScriptExpressionReferenceGroup > .reduxScriptExpressionReferenceButton:hover:not(:disabled),
+.reduxScriptExpressionReferenceGroup > .reduxScriptExpressionReferenceButton:focus-visible {
+  border-color: var(--reference-group-color);
+  background: color-mix(in srgb, var(--reference-group-color) 17%, var(--surface-hover));
+  color: var(--reference-group-color);
+}
+
+.reduxScriptExpressionReferenceGroup.is-binding {
+  --reference-group-color: var(--foreground-muted);
+}
+
+.reduxScriptExpressionReferenceGroup.is-variable,
+.reduxScriptExpressionReferenceGroup.is-inline {
+  --reference-group-color: var(--accent);
+}
+
+.reduxScriptExpressionReferenceGroup.is-parameter,
+.reduxScriptExpressionReferenceGroup.is-chart {
+  --reference-group-color: var(--playing-indicator);
+}
+
+.reduxScriptExpressionReferenceGroup.is-selection,
+.reduxScriptExpressionReferenceGroup.is-rounding {
+  --reference-group-color: var(--warning);
+}
+
+.reduxScriptExpressionReferenceGroup.is-metadata,
+.reduxScriptExpressionReferenceGroup.is-numeric {
+  --reference-group-color: var(--canvas-event-shader-fill);
+}
+
+.reduxScriptExpressionReferenceGroup.is-trigger,
+.reduxScriptExpressionReferenceGroup.is-random {
+  --reference-group-color: var(--active-accent);
+}
+
+.reduxScriptExpressionReferenceGroup.is-trigonometry {
+  --reference-group-color: var(--accent-hover);
+}
+
+.reduxScriptExpressionReferenceGroup.is-beat {
+  --reference-group-color: var(--foreground);
 }
 
 .reduxScriptExpressionFxFooter {
@@ -930,6 +1019,49 @@
 .redux-script-expression-fill-group {
   display: grid;
   gap: var(--space-1);
+}
+
+.redux-script-expression-fill-group.is-reference-scope,
+.redux-script-expression-fill-group.is-reference-constants {
+  --reference-group-color: var(--accent);
+}
+
+.redux-script-expression-fill-group.is-reference-scope .is-binding {
+  --reference-group-color: var(--foreground-muted);
+}
+
+.redux-script-expression-fill-group.is-reference-scope .is-variable {
+  --reference-group-color: var(--accent);
+}
+
+.redux-script-expression-fill-group.is-reference-scope .is-parameter,
+.redux-script-expression-fill-group.is-reference-constants .is-chart {
+  --reference-group-color: var(--playing-indicator);
+}
+
+.redux-script-expression-fill-group.is-reference-constants .is-selection {
+  --reference-group-color: var(--warning);
+}
+
+.redux-script-expression-fill-group.is-reference-constants .is-metadata {
+  --reference-group-color: var(--canvas-event-shader-fill);
+}
+
+.redux-script-expression-fill-group.is-reference-constants .is-trigger {
+  --reference-group-color: var(--active-accent);
+}
+
+.redux-script-expression-fill-chip {
+  border-color: color-mix(in srgb, var(--reference-group-color) 45%, var(--edge-control));
+  background: color-mix(in srgb, var(--reference-group-color) 8%, var(--surface-raised));
+  color: color-mix(in srgb, var(--reference-group-color) 78%, var(--foreground));
+}
+
+.redux-script-expression-fill-chip:hover:not(:disabled),
+.redux-script-expression-fill-chip:focus-visible {
+  border-color: var(--reference-group-color);
+  background: color-mix(in srgb, var(--reference-group-color) 17%, var(--surface-hover));
+  color: var(--reference-group-color);
 }
 
 .redux-script-expression-sheet-footer {

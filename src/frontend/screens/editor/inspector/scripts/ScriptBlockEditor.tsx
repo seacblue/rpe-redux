@@ -34,16 +34,17 @@ import {
   compileEnvironmentForEditor,
 } from "../../../../../core/scripts/editorProgram.ts";
 import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import { canEditScriptSteps } from "../../../../../core/scripts/scriptBlocks.ts";
 import { analyzeStepScopes, type ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { startMacroRecording } from "../../../../../core/edit/session/macroRecorder.ts";
+import { macroStepsToDeclarativeScript } from "../../../../../core/edit/session/macroToScript.ts";
 
 import { publishFlowInteraction } from "./flowInteractionEvents.ts";
 import { nativeDropTargetAtPoint, stepRootElements } from "./scriptDragModel.ts";
 import {
   clampCanvasPan,
-  clampEditorViewportPosition,
-  connectorEndpoints,
   deduplicateStepBindings,
   editorConnectorPath,
   EMBEDDED_EDITOR_CONNECTOR_BEND,
@@ -53,12 +54,14 @@ import {
   interpolateCanvasTransform,
   isStepSurfacePointerTarget,
   normalizeCanvasWheelDelta,
-  positionEditorInViewport,
+  positionEditorBesideNode,
+  positionEditorOnCanvas,
   SCRIPT_FLOW_SCALE_MAX,
   SCRIPT_FLOW_SCALE_MIN,
   zoomCanvasTransformAtPoint,
   type CanvasTransform,
   type ClientRectLike,
+  type DropSlotGeometry,
   type EmbeddedEditorPosition,
   type InsertionTarget,
 } from "./scriptEditorModel.ts";
@@ -77,8 +80,8 @@ import type {
   ActiveExpressionEditor,
   BlockLayout,
   CurrentStepEditor,
-  DragGhostPosition,
   DropAnchor,
+  DropPreview,
   DropTarget,
   EntityTargetCandidatesByEntity,
   ExpressionPath,
@@ -86,9 +89,13 @@ import type {
   StepPath,
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
+import { childListsOf, onlyChildListId } from "./scriptChildLists.ts";
 import { connectorAnchor } from "./scriptFlowBlocks.tsx";
 import { forEachSourceIsInvalid } from "./scriptFlowNodes.tsx";
 import { ScriptWorkbenchCanvas } from "./ScriptWorkbenchCanvas.tsx";
+import { setMacroScriptInsertionContext } from "./macroScriptBridge.ts";
+import { collapseWorkspaceMode } from "../../workspace/container/workspaceModeActions.ts";
+import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 
 // Developer comparison switch: set false to compare the compact line-only preview.
 const ENABLE_SCRIPT_DRAG_GHOST = true;
@@ -123,8 +130,8 @@ function isInsideEditorDialog(target: EventTarget | null): boolean {
 }
 
 /** Return the session key used by one branch's independent fold state. */
-function branchCollapseKey(stepId: string, branch: "then" | "else"): string {
-  return `${stepId}:${branch}`;
+function branchCollapseKey(stepId: string, childListId: string): string {
+  return `${stepId}:${childListId}`;
 }
 
 /** Return true when a diagnostic statement key targets the step or any nested descendant. */
@@ -132,21 +139,13 @@ function diagnosticMatchesStepOrDescendant(diagStepId: string, targetStepKey: st
   return diagStepId === targetStepKey || diagStepId.startsWith(`${targetStepKey}/`);
 }
 
-/** Compare two drop targets by their stable semantic anchor when available. */
+/** Compare two drop targets by the exact insertion slot they represent. */
 function sameDropTarget(left: DropTarget | null, right: DropTarget | null): boolean {
   if (left === right) {
     return true;
   }
   if (!left || !right) {
     return false;
-  }
-  if (left.anchor && right.anchor) {
-    return (
-      left.anchor.listOwnerId === right.anchor.listOwnerId &&
-      left.anchor.branch === right.anchor.branch &&
-      left.anchor.anchorStepId === right.anchor.anchorStepId &&
-      left.anchor.position === right.anchor.position
-    );
   }
   return left.listKey === right.listKey && left.index === right.index;
 }
@@ -165,18 +164,8 @@ function collectDescendantStepIds(
       if (active) {
         excluded.add(id);
       }
-      if (step.op === "if") {
-        visit(step.then, active);
-        if (step.else) {
-          visit(step.else, active);
-        }
-      } else if (
-        step.op === "repeat" ||
-        step.op === "forEach" ||
-        step.op === "for" ||
-        step.op === "while"
-      ) {
-        visit(step.steps, active);
+      for (const childList of childListsOf(step)) {
+        visit(childList.steps, active);
       }
     }
   };
@@ -192,8 +181,8 @@ function resolveInsertionTargetFromAnchor(
 ): InsertionTarget {
   const ownerPath =
     anchor.listOwnerId !== null ? findPathByStepId(baseSteps, anchor.listOwnerId, idForStep) : [];
-  const branch = anchor.listOwnerId !== null ? anchor.branch : "root";
-  const list = listAtPath(baseSteps, ownerPath ?? [], branch);
+  const childListId = anchor.listOwnerId !== null ? anchor.childListId : "root";
+  const list = listAtPath(baseSteps, ownerPath ?? [], childListId);
   let insertAt = list.length;
   if (anchor.anchorStepId !== null) {
     const anchorIndex = list.findIndex((candidate) => idForStep(candidate) === anchor.anchorStepId);
@@ -213,7 +202,7 @@ function resolveInsertionTargetFromAnchor(
   }
   return {
     listOwner: ownerPath !== null ? anchor.listOwnerId : null,
-    branch: ownerPath !== null ? branch : "root",
+    childListId: ownerPath !== null ? childListId : "root",
     index: Math.max(0, Math.min(insertAt, list.length)),
   };
 }
@@ -225,7 +214,7 @@ function readEditorObstacleRects(
 ): ClientRectLike[] {
   const selectedAnchor = connectorAnchor(selectedNode);
   const anchors = new Set<HTMLElement>();
-  return [...stepRootElements(surface).values()]
+  const stepRects = [...stepRootElements(surface).values()]
     .map((element) => connectorAnchor(element))
     .filter((anchor) => anchor !== selectedAnchor && !anchors.has(anchor))
     .map((anchor) => {
@@ -237,8 +226,16 @@ function readEditorObstacleRects(
         width: rect.width,
         height: rect.height,
       };
-    })
-    .filter((rect) => rect.width > 0 && rect.height > 0);
+    });
+  const parameterRects = [...surface.querySelectorAll<HTMLElement>("[data-script-parameter-root]")]
+    .map((element) => element.getBoundingClientRect())
+    .map((rect) => ({
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    }));
+  return [...stepRects, ...parameterRects].filter((rect) => rect.width > 0 && rect.height > 0);
 }
 
 /** Measure the bounding rectangle of all rendered steps in canvas world coordinates. */
@@ -250,9 +247,12 @@ function measureContentWorldBounds(
   const renderedScale =
     surface.offsetWidth > 0 ? surfaceRect.width / surface.offsetWidth : currentScale;
   const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
-  const contentRects = [...stepRootElements(surface).values()]
-    .map((element) => element.getBoundingClientRect())
-    .filter((rect) => rect.width > 0 && rect.height > 0);
+  const contentRects = [
+    ...[...stepRootElements(surface).values()].map((element) => element.getBoundingClientRect()),
+    ...[...surface.querySelectorAll<HTMLElement>("[data-script-parameter-root]")].map((element) =>
+      element.getBoundingClientRect(),
+    ),
+  ].filter((rect) => rect.width > 0 && rect.height > 0);
   if (contentRects.length === 0) {
     return null;
   }
@@ -297,11 +297,19 @@ function pointerOffsetInLayout(
 
 /** Props for the interactive script block flow editor. */
 export interface ScriptBlockEditorProps {
+  readonly scriptId: string;
   readonly steps: readonly ExtensionScriptStep[];
   readonly language: string;
   readonly readOnly?: boolean;
   readonly validObjectIds?: ReadonlySet<ChartObjectId>;
   readonly parameters?: ExtensionParameterSchema;
+  readonly resolveParameterText?: (text: ExtensionText) => string;
+  readonly onChangeParameters?: (next: ExtensionParameterSchema | undefined) => void;
+  readonly onRenameParameter?: (
+    oldName: string,
+    newName: string,
+    nextSchema: ExtensionParameterSchema,
+  ) => void;
   readonly chartLines?: readonly { readonly index: number; readonly name?: string }[];
   readonly onChange?: (steps: readonly ExtensionScriptStep[]) => void;
   readonly onDirtyChange?: (dirty: boolean) => void;
@@ -315,11 +323,15 @@ export interface ScriptBlockEditorProps {
 
 /** Renders the product-owned flow graph and its screen-space node editor. */
 export function ScriptBlockEditor({
+  scriptId,
   steps,
   language: unusedLanguage,
   readOnly = false,
   validObjectIds,
   parameters,
+  resolveParameterText,
+  onChangeParameters,
+  onRenameParameter,
   chartLines,
   onChange,
   onDirtyChange,
@@ -331,6 +343,7 @@ export function ScriptBlockEditor({
   onRedo,
 }: ScriptBlockEditorProps) {
   void unusedLanguage;
+  const runtime = useEditorRuntime();
   const normalizedSteps = steps;
   const [currentStepEditor, setCurrentStepEditor] = useState<CurrentStepEditor | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -351,8 +364,8 @@ export function ScriptBlockEditor({
   const [dragGhostWidth, setDragGhostWidth] = useState<number | null>(null);
   const [dragGhostHeight, setDragGhostHeight] = useState<number | null>(null);
   const [dragGhostSource, setDragGhostSource] = useState<HTMLElement | null>(null);
-  const [dragGhostPosition, setDragGhostPosition] = useState<DragGhostPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [collapsedScopeIds, setCollapsedScopeIds] = useState<ReadonlySet<string>>(() => new Set());
   const [collapsedBranchIds, setCollapsedBranchIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -366,7 +379,7 @@ export function ScriptBlockEditor({
   const [connectorPath, setConnectorPath] = useState<string | null>(null);
   const [pickedTarget, setInsertionTarget] = useState<{
     path: StepPath;
-    branch: InsertionTarget["branch"];
+    childListId: InsertionTarget["childListId"];
     index: number;
     steps: typeof steps;
   } | null>(null);
@@ -412,8 +425,6 @@ export function ScriptBlockEditor({
   const dragPointerRef = useRef({ x: 0, y: 0 });
   const dragGhostFrameRef = useRef<number | null>(null);
   const dragMoveFrameRef = useRef<number | null>(null);
-  const dragLayoutSnapshotRef = useRef<Map<string, { left: number; top: number }> | null>(null);
-  const dragFlipElementsRef = useRef<HTMLElement[]>([]);
   const nativePointerMoveRef = useRef<(event: PointerEvent) => void>(() => undefined);
   const nativePointerUpRef = useRef<(event: PointerEvent) => void>(() => undefined);
   const nativePointerCancelRef = useRef<(event: PointerEvent) => void>(() => undefined);
@@ -425,7 +436,13 @@ export function ScriptBlockEditor({
   const hasFittedNonEmptyRef = useRef(false);
   const hasUserTransformedRef = useRef(false);
   const lastViewportSizeRef = useRef({ width: 0, height: 0 });
-
+  const macroInsertionRef = useRef<{
+    readonly steps: readonly ExtensionScriptStep[];
+    readonly target: InsertionTarget;
+  }>({
+    steps: normalizedSteps,
+    target: { listOwner: null, childListId: "root", index: normalizedSteps.length },
+  });
   const idForStep = useCallback(
     (step: ExtensionScriptStep): string => {
       const objectStep = step as object;
@@ -479,9 +496,14 @@ export function ScriptBlockEditor({
       if (viewportRect.width <= 0 || viewportRect.height <= 0) {
         return false;
       }
-      const contentRects = [...stepRootElements(surface).values()]
-        .map((element) => element.getBoundingClientRect())
-        .filter((rect) => rect.width > 0 && rect.height > 0);
+      const contentRects = [
+        ...[...stepRootElements(surface).values()].map((element) =>
+          element.getBoundingClientRect(),
+        ),
+        ...[...surface.querySelectorAll<HTMLElement>("[data-script-parameter-root]")].map(
+          (element) => element.getBoundingClientRect(),
+        ),
+      ].filter((rect) => rect.width > 0 && rect.height > 0);
       if (contentRects.length === 0) {
         return false;
       }
@@ -520,36 +542,6 @@ export function ScriptBlockEditor({
     },
     [commitCanvasTransform],
   );
-
-  const resetCanvasZoom = useCallback(() => {
-    hasUserTransformedRef.current = false;
-    const fitted = fitCanvasToViewport(1);
-    if (!fitted) {
-      commitCanvasTransform({ x: 0, y: 0, scale: 1 });
-      return;
-    }
-    const viewport = flowViewportRef.current;
-    const surface = flowSurfaceRef.current;
-    if (!viewport || !surface) {
-      return;
-    }
-    const viewportRect = viewport.getBoundingClientRect();
-    const contentWorld = measureContentWorldBounds(surface, canvasTransformRef.current.scale);
-    if (!contentWorld) {
-      commitCanvasTransform({ x: 0, y: 0, scale: 1 });
-      return;
-    }
-    const centered = clampCanvasPan(
-      {
-        scale: 1,
-        x: (viewportRect.width - contentWorld.width) / 2 - contentWorld.left,
-        y: 32 - contentWorld.top,
-      },
-      { width: viewportRect.width, height: viewportRect.height },
-      contentWorld,
-    );
-    commitCanvasTransform(centered);
-  }, [commitCanvasTransform, fitCanvasToViewport]);
 
   const handleFitView = useCallback(() => {
     hasUserTransformedRef.current = false;
@@ -633,15 +625,6 @@ export function ScriptBlockEditor({
     paintCanvasTransform(flowSurfaceRef.current, canvasTransformRef.current);
   }, [canvasTransform]);
 
-  const clearDragFlip = useCallback(() => {
-    for (const element of dragFlipElementsRef.current) {
-      element.classList.remove("is-drag-flip-initial", "is-drag-flip-settling");
-      element.style.removeProperty("--redux-script-drag-flip-x");
-      element.style.removeProperty("--redux-script-drag-flip-y");
-    }
-    dragFlipElementsRef.current = [];
-  }, []);
-
   const releasePointerCapture = (gesture: NonNullable<typeof blockGesture.current>) => {
     if (gesture.captureTarget.hasPointerCapture(gesture.pointerId)) {
       gesture.captureTarget.releasePointerCapture(gesture.pointerId);
@@ -695,19 +678,6 @@ export function ScriptBlockEditor({
         }
       } else if (!hasFittedNonEmptyRef.current && normalizedSteps.length > 0) {
         fitCanvasToViewport(1);
-      }
-      const card = viewport.querySelector<HTMLElement>("[data-editor-card='true']");
-      if (card) {
-        setEditorPosition((current) =>
-          current
-            ? clampEditorViewportPosition(
-                current,
-                { width, height },
-                card.offsetWidth || 360,
-                card.offsetHeight || 320,
-              )
-            : current,
-        );
       }
     };
     updateViewportMetrics();
@@ -819,58 +789,6 @@ export function ScriptBlockEditor({
     };
   }, []);
 
-  const captureDragLayout = useCallback(() => {
-    const surface = flowSurfaceRef.current;
-    if (!surface) {
-      return;
-    }
-    const positions = new Map<string, { left: number; top: number }>();
-    for (const [stepId, element] of stepRootElements(surface)) {
-      const rect = element.getBoundingClientRect();
-      positions.set(stepId, { left: rect.left, top: rect.top });
-    }
-    dragLayoutSnapshotRef.current = positions;
-  }, []);
-
-  useLayoutEffect(() => {
-    const snapshot = dragLayoutSnapshotRef.current;
-    dragLayoutSnapshotRef.current = null;
-    if (!snapshot || draggingId === null) {
-      return;
-    }
-    const surface = flowSurfaceRef.current;
-    if (!surface) {
-      return;
-    }
-    clearDragFlip();
-    const movedElements: HTMLElement[] = [];
-    for (const [stepId, element] of stepRootElements(surface)) {
-      const previous = snapshot.get(stepId);
-      if (!previous) {
-        continue;
-      }
-      const next = element.getBoundingClientRect();
-      const offsetX = previous.left - next.left;
-      const offsetY = previous.top - next.top;
-      if (Math.abs(offsetX) < 0.5 && Math.abs(offsetY) < 0.5) {
-        continue;
-      }
-      element.style.setProperty("--redux-script-drag-flip-x", `${offsetX}px`);
-      element.style.setProperty("--redux-script-drag-flip-y", `${offsetY}px`);
-      element.classList.add("is-drag-flip-initial");
-      movedElements.push(element);
-    }
-    if (movedElements.length === 0) {
-      return;
-    }
-    dragFlipElementsRef.current = movedElements;
-    void surface.offsetHeight;
-    for (const element of movedElements) {
-      element.classList.remove("is-drag-flip-initial");
-      element.classList.add("is-drag-flip-settling");
-    }
-  }, [clearDragFlip, draggingId, dropTarget]);
-
   const clearActiveDragState = useCallback(() => {
     if (blockGesture.current) {
       releasePointerCapture(blockGesture.current);
@@ -882,12 +800,10 @@ export function ScriptBlockEditor({
     setDragGhostWidth(null);
     setDragGhostHeight(null);
     setDragGhostSource(null);
-    setDragGhostPosition(null);
     setDropTarget(null);
+    setDropPreview(null);
     setDraggingId(null);
     setDraggingIds(new Set());
-    dragLayoutSnapshotRef.current = null;
-    clearDragFlip();
     if (dragGhostFrameRef.current !== null) {
       window.cancelAnimationFrame(dragGhostFrameRef.current);
       dragGhostFrameRef.current = null;
@@ -896,7 +812,7 @@ export function ScriptBlockEditor({
       window.cancelAnimationFrame(dragMoveFrameRef.current);
       dragMoveFrameRef.current = null;
     }
-  }, [clearDragFlip]);
+  }, []);
 
   useEffect(() => {
     const cancelPointerGestures = () => {
@@ -924,36 +840,37 @@ export function ScriptBlockEditor({
   const insertionTarget: InsertionTarget = picked
     ? {
         listOwner: picked.path.length ? idForStep(stepAtPath(steps, picked.path)!) : null,
-        branch: picked.branch,
+        childListId: picked.childListId,
         index: picked.index,
       }
-    : (activeTargets[0] ?? { listOwner: null, branch: "root", index: steps.length });
+    : (activeTargets[0] ?? { listOwner: null, childListId: "root", index: steps.length });
 
-  const dragPreviewSteps = (() => {
-    const gesture = blockGesture.current;
-    const target = dropTargetRef.current;
-    const dragBaseSteps = dragOriginStepsRef.current;
-    if (!draggingId || !gesture?.dragging || gesture.kind !== "move" || !target || !dragBaseSteps) {
-      return workingSteps;
+  macroInsertionRef.current = { steps: workingSteps, target: insertionTarget };
+
+  const beginMacroRecording = useCallback(() => {
+    if (readOnly || !runtime || !startMacroRecording()) {
+      return;
     }
-    if (target.anchor) {
-      return moveStepsByIds(dragBaseSteps, gesture.selectedIds, target.anchor, idForStep);
-    }
-    const sourcePath =
-      findPathByStepId(dragBaseSteps, gesture.nodeId, idForStep) ?? gesture.sourcePath;
-    const selectedPaths = [...gesture.selectedIds]
-      .map((id) => findPathByStepId(dragBaseSteps, id, idForStep))
-      .filter((path): path is StepPath => Boolean(path));
-    return moveStepsBetweenLists(
-      dragBaseSteps,
-      sourcePath,
-      target.pathPrefix,
-      target.branch,
-      target.index,
-      selectedPaths.length > 0 ? selectedPaths : [sourcePath],
-    );
-  })();
-  const renderedSteps = dragPreviewSteps;
+    const targetState = macroInsertionRef.current;
+    setMacroScriptInsertionContext({
+      scriptId,
+      insert(recorded) {
+        const converted = macroStepsToDeclarativeScript(recorded);
+        let nextSteps = targetState.steps;
+        let target = targetState.target;
+        for (const step of converted.steps) {
+          nextSteps = insertStepAtTarget(nextSteps, target, step, idForStep);
+          target = { ...target, index: target.index + 1 };
+        }
+        return { steps: nextSteps, skippedCount: converted.skipped.length };
+      },
+    });
+    collapseWorkspaceMode(runtime);
+  }, [idForStep, readOnly, runtime, scriptId]);
+
+  // Keep the committed tree stable during drag. The target slot is represented
+  // by a line; the actual tree mutation happens only on pointer-up.
+  const renderedSteps = workingSteps;
 
   const compileEnvironment = useMemo(() => compileEnvironmentForEditor(parameters), [parameters]);
   const parameterNames = useMemo(() => Object.keys(parameters?.parameters ?? {}), [parameters]);
@@ -1242,10 +1159,22 @@ export function ScriptBlockEditor({
         card && card.offsetHeight > 0
           ? card.offsetHeight
           : Math.min(440, Math.max(220, viewportRect.height - 16));
-      const nextPosition = positionEditorInViewport(
+      const surfaceRect = surface.getBoundingClientRect();
+      const renderedScale =
+        surface.offsetWidth > 0
+          ? surfaceRect.width / surface.offsetWidth
+          : canvasTransformRef.current.scale;
+      const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
+      const preferred =
+        editorPosition && !editorPosition.detached
+          ? editorPosition
+          : positionEditorBesideNode(nodeRect, surfaceRect, safeScale, undefined, obstacleRects);
+      const nextPosition = positionEditorOnCanvas(
+        preferred,
         nodeRect,
-        viewportRect,
+        surfaceRect,
         cardWidth,
+        safeScale,
         cardHeight,
         obstacleRects,
       );
@@ -1269,7 +1198,11 @@ export function ScriptBlockEditor({
     collapsedScopeIds,
     editorDetached,
     editorDragging,
+    editorPosition,
+    editorPosition?.detached,
+    editorPosition?.x,
     editorPositionReady,
+    editorPosition?.y,
     editorVisible,
     viewportBounds.height,
     viewportBounds.width,
@@ -1326,28 +1259,20 @@ export function ScriptBlockEditor({
         width: cardRect.width / safeScale,
         height: cardRect.height / safeScale,
       };
-      const endpoints = connectorEndpoints(nodeCanvasRect, cardCanvasRect);
-      const geometryKey = [
-        safeScale,
-        endpoints.startSide,
-        endpoints.endSide,
-        endpoints.start.x,
-        endpoints.start.y,
-        endpoints.end.x,
-        endpoints.end.y,
-      ]
+      const start = {
+        x: nodeCanvasRect.left + nodeCanvasRect.width / 2,
+        y: nodeCanvasRect.top + nodeCanvasRect.height / 2,
+      };
+      const end = {
+        x: cardCanvasRect.left + cardCanvasRect.width / 2,
+        y: cardCanvasRect.top + cardCanvasRect.height / 2,
+      };
+      const geometryKey = [safeScale, start.x, start.y, end.x, end.y]
         .map((value) => (typeof value === "number" ? Math.round(value * 2) / 2 : value))
         .join("|");
       if (geometryKey !== lastGeometryKey) {
         lastGeometryKey = geometryKey;
-        const nextPath = editorConnectorPath(
-          endpoints.start,
-          endpoints.end,
-          EMBEDDED_EDITOR_CONNECTOR_BEND,
-          [],
-          "direct",
-          endpoints,
-        );
+        const nextPath = editorConnectorPath(start, end, EMBEDDED_EDITOR_CONNECTOR_BEND);
         setConnectorPath((current) => (current === nextPath ? current : nextPath));
       }
       framesRemaining -= 1;
@@ -1376,32 +1301,6 @@ export function ScriptBlockEditor({
     };
     updateConnector();
     const observer = new ResizeObserver(() => {
-      const currentViewport = flowViewportRef.current;
-      const currentCard = currentViewport?.querySelector<HTMLElement>("[data-editor-card='true']");
-      if (
-        currentViewport &&
-        currentCard &&
-        currentCard.offsetWidth > 0 &&
-        currentCard.offsetHeight > 0
-      ) {
-        const rect = currentViewport.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          setEditorPosition((current) => {
-            if (!current) {
-              return current;
-            }
-            const clamped = clampEditorViewportPosition(
-              current,
-              { width: rect.width, height: rect.height },
-              currentCard.offsetWidth,
-              currentCard.offsetHeight,
-            );
-            return Math.abs(current.x - clamped.x) < 0.5 && Math.abs(current.y - clamped.y) < 0.5
-              ? current
-              : clamped;
-          });
-        }
-      }
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(updateConnector);
     });
@@ -1434,20 +1333,7 @@ export function ScriptBlockEditor({
   ]);
 
   const handleEditorPositionChange = useCallback((nextPosition: EmbeddedEditorPosition) => {
-    const viewport = flowViewportRef.current;
-    if (!viewport) {
-      setEditorPosition(nextPosition);
-      return;
-    }
-    const viewportRect = viewport.getBoundingClientRect();
-    const card = viewport.querySelector<HTMLElement>("[data-editor-card='true']");
-    const clamped = clampEditorViewportPosition(
-      nextPosition,
-      { width: viewportRect.width, height: viewportRect.height },
-      card?.offsetWidth || 360,
-      card?.offsetHeight || 320,
-    );
-    setEditorPosition(clamped);
+    setEditorPosition(nextPosition);
   }, []);
 
   const openStepForEdit = useCallback(
@@ -1524,7 +1410,7 @@ export function ScriptBlockEditor({
               const list = listAtPath(
                 workingSteps,
                 path.slice(0, -1),
-                path[path.length - 1]?.branch ?? "root",
+                path[path.length - 1]?.childListId ?? "root",
               );
               const low = Math.min(
                 activeRangePath[activeRangePath.length - 1]?.index ?? 0,
@@ -1575,7 +1461,7 @@ export function ScriptBlockEditor({
         const list = listAtPath(
           workingSteps,
           path.slice(0, -1),
-          path[path.length - 1]?.branch ?? "root",
+          path[path.length - 1]?.childListId ?? "root",
         );
         const start = activeRangePath[activeRangePath.length - 1]?.index ?? 0;
         const end = path[path.length - 1]?.index ?? 0;
@@ -1616,7 +1502,27 @@ export function ScriptBlockEditor({
     return true;
   };
 
-  const getNativeDropTarget = (
+  /** Convert one resolved slot into canvas-local geometry for the preview line. */
+  const buildDropPreview = (surface: HTMLElement, slot: DropSlotGeometry): DropPreview => {
+    const surfaceRect = surface.getBoundingClientRect();
+    const renderedScale =
+      surface.offsetWidth > 0
+        ? surfaceRect.width / surface.offsetWidth
+        : canvasTransformRef.current.scale;
+    const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
+    return {
+      left: (slot.rect.left - surfaceRect.left) / safeScale,
+      top: (slot.rect.top - surfaceRect.top) / safeScale,
+      width: Math.max(0, slot.laneRight - slot.rect.left) / safeScale,
+    };
+  };
+
+  /**
+   * Resolve the hovered slot from the pointer position alone. The result is
+   * stateless with respect to the previous target, so the same coordinates
+   * always yield the same slot for both the preview and pointer-up commit.
+   */
+  const resolveDropAt = (
     clientX: number,
     clientY: number,
     sourcePath: StepPath,
@@ -1633,9 +1539,31 @@ export function ScriptBlockEditor({
         : undefined;
     const currentSourcePath =
       draggingId && gesture?.kind === "move"
-        ? (findPathByStepId(renderedSteps, draggingId, idForStep) ?? sourcePath)
+        ? (findPathByStepId(dragBaseSteps, draggingId, idForStep) ?? sourcePath)
         : sourcePath;
-    return nativeDropTargetAtPoint(surface, clientX, clientY, currentSourcePath, excludedOwnerIds);
+    const resolution = nativeDropTargetAtPoint(
+      surface,
+      clientX,
+      clientY,
+      currentSourcePath,
+      excludedOwnerIds,
+    );
+    const target = resolution?.target ?? null;
+    if (!sameDropTarget(dropTargetRef.current, target)) {
+      dropTargetRef.current = target;
+      setDropTarget(target);
+      setDropPreview(resolution ? buildDropPreview(surface, resolution.slot) : null);
+      if (gesture) {
+        publishFlowInteraction({
+          kind: "drag-over",
+          surface: "step",
+          source: gesture.nodeId,
+          target: target ? `${pathKey(target.pathPrefix) || "root"}:${target.index}` : undefined,
+          pointerId: gesture.pointerId,
+        });
+      }
+    }
+    return target;
   };
 
   const updateDragGhostPosition = useCallback(() => {
@@ -1651,18 +1579,10 @@ export function ScriptBlockEditor({
         : canvasTransformRef.current.scale;
     const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
     const gesture = blockGesture.current;
-    const target = dropTargetRef.current;
-    const targetSlot = target
-      ? [...surface.querySelectorAll<HTMLElement>("[data-script-drop-slot]")].find((slot) =>
-          slot.classList.contains("is-drag-target"),
-        )
-      : null;
-    const x = targetSlot
-      ? (targetSlot.getBoundingClientRect().left - surfaceRect.left) / safeScale
-      : (dragPointerRef.current.x - surfaceRect.left) / safeScale - (gesture?.ghostOffsetX ?? 0);
-    const y = targetSlot
-      ? (targetSlot.getBoundingClientRect().top - surfaceRect.top) / safeScale
-      : (dragPointerRef.current.y - surfaceRect.top) / safeScale - (gesture?.ghostOffsetY ?? 0);
+    const x =
+      (dragPointerRef.current.x - surfaceRect.left) / safeScale - (gesture?.ghostOffsetX ?? 0);
+    const y =
+      (dragPointerRef.current.y - surfaceRect.top) / safeScale - (gesture?.ghostOffsetY ?? 0);
     ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   }, []);
 
@@ -1757,7 +1677,7 @@ export function ScriptBlockEditor({
       startX: event.clientX,
       startY: event.clientY,
       dragging: false,
-      sourcePath: [{ branch: "root", index: -1 }],
+      sourcePath: [{ childListId: "root", index: -1 }],
       selectedIds: new Set(),
       ghostWidth: rect.width,
       ghostHeight: rect.height,
@@ -1785,7 +1705,7 @@ export function ScriptBlockEditor({
               listOwner: target.pathPrefix.length
                 ? idForStep(stepAtPath(dragBaseSteps, target.pathPrefix) as ExtensionScriptStep)
                 : null,
-              branch: target.branch,
+              childListId: target.childListId ?? "root",
               index: target.index,
             };
         nextSteps = insertStepAtTarget(dragBaseSteps, insertion, gesture.step, idForStep);
@@ -1807,7 +1727,7 @@ export function ScriptBlockEditor({
             dragBaseSteps,
             gesture.sourcePath,
             target.pathPrefix,
-            target.branch,
+            target.childListId ?? "root",
             target.index,
             selectedPaths.length > 0 ? selectedPaths : [gesture.sourcePath],
           );
@@ -1919,24 +1839,7 @@ export function ScriptBlockEditor({
       }
     }
 
-    const target = getNativeDropTarget(
-      dragPointerRef.current.x,
-      dragPointerRef.current.y,
-      gesture.sourcePath,
-    );
-    const previousTarget = dropTargetRef.current;
-    if (!sameDropTarget(previousTarget, target)) {
-      dropTargetRef.current = target;
-      captureDragLayout();
-      setDropTarget(target);
-      publishFlowInteraction({
-        kind: "drag-over",
-        surface: "step",
-        source: gesture.nodeId,
-        target: target ? `${pathKey(target.pathPrefix) || "root"}:${target.index}` : undefined,
-        pointerId: gesture.pointerId,
-      });
-    }
+    resolveDropAt(dragPointerRef.current.x, dragPointerRef.current.y, gesture.sourcePath);
     updateDragGhostPosition();
     if (needsAnotherFrame && dragMoveFrameRef.current === null) {
       dragMoveFrameRef.current = window.requestAnimationFrame(processDragFrame);
@@ -1980,21 +1883,9 @@ export function ScriptBlockEditor({
       );
       setDragGhostWidth(gesture.ghostWidth);
       setDragGhostHeight(gesture.ghostHeight);
-      const surface = flowSurfaceRef.current;
-      if (surface) {
-        const surfaceRect = surface.getBoundingClientRect();
-        const renderedScale =
-          surface.offsetWidth > 0
-            ? surfaceRect.width / surface.offsetWidth
-            : canvasTransformRef.current.scale;
-        const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
-        setDragGhostPosition({
-          x: (event.clientX - surfaceRect.left) / safeScale - gesture.ghostOffsetX,
-          y: (event.clientY - surfaceRect.top) / safeScale - gesture.ghostOffsetY,
-        });
-      }
       dropTargetRef.current = null;
       setDropTarget(null);
+      setDropPreview(null);
       if (currentStepEditor !== null) {
         requestSoftCloseEditor();
       }
@@ -2005,6 +1896,9 @@ export function ScriptBlockEditor({
         pointerId: event.pointerId,
       });
     }
+    // Resolve the target on the pointer event itself so the preview never lags
+    // behind the coordinates that pointer-up will commit.
+    resolveDropAt(event.clientX, event.clientY, gesture.sourcePath);
     scheduleDragMoveFrame();
   };
 
@@ -2018,15 +1912,11 @@ export function ScriptBlockEditor({
       dragMoveFrameRef.current = null;
     }
     if (gesture.dragging) {
-      const finalTarget = getNativeDropTarget(event.clientX, event.clientY, gesture.sourcePath);
-      dropTargetRef.current = finalTarget;
-      setDropTarget(finalTarget);
+      dragPointerRef.current = { x: event.clientX, y: event.clientY };
+      resolveDropAt(event.clientX, event.clientY, gesture.sourcePath);
       finishNativeDrag();
     } else {
-      releasePointerCapture(gesture);
-      blockGesture.current = null;
-      dragOriginStepsRef.current = null;
-      setDragGhostSource(null);
+      clearActiveDragState();
     }
   };
 
@@ -2075,8 +1965,8 @@ export function ScriptBlockEditor({
         return next;
       });
     },
-    onToggleBranch: (stepId: string, branch: "then" | "else") => {
-      const key = branchCollapseKey(stepId, branch);
+    onToggleBranch: (stepId: string, childListId: string) => {
+      const key = branchCollapseKey(stepId, childListId);
       setCollapsedBranchIds((current) => {
         const next = new Set(current);
         if (next.has(key)) {
@@ -2090,8 +1980,7 @@ export function ScriptBlockEditor({
     draggingId,
     draggingIds,
     dropTarget,
-    dragPlaceholderHeight: draggingId && dragGhostHeight !== null ? dragGhostHeight : null,
-    dragPlaceholderWidth: draggingId && dragGhostWidth !== null ? dragGhostWidth : null,
+    dropPreview,
     idForStep,
     onBlockClick,
     onBlockPointerDown,
@@ -2204,7 +2093,7 @@ export function ScriptBlockEditor({
         (inlineEditorStep.op === "assign" ||
           inlineEditorStep.op === "create" ||
           inlineEditorStep.op === "update")
-          ? [...insertedPath, { branch: "steps", index: 0 }]
+          ? [...insertedPath, { childListId: onlyChildListId(normalizedStep) ?? "root", index: 0 }]
           : insertedPath;
       const editorStep = editorPath ? stepAtPath(nextSteps, editorPath) : undefined;
       const editorId = editorStep ? idForStep(editorStep) : stepId;
@@ -2342,7 +2231,7 @@ export function ScriptBlockEditor({
     if (commandKey && !event.altKey && !event.shiftKey && key === "0" && !inTextEntry) {
       event.preventDefault();
       event.stopPropagation();
-      resetCanvasZoom();
+      handleFitView();
       return;
     }
 
@@ -2417,7 +2306,6 @@ export function ScriptBlockEditor({
       canvasTransform={canvasTransform}
       draggingId={draggingId}
       draggingCount={Math.max(1, draggingIds.size)}
-      dropTarget={dropTarget}
       dragGhostHeight={dragGhostHeight}
       editorKey={currentStepEditor?.stepId ?? "script-editor"}
       currentStep={currentStep}
@@ -2425,9 +2313,13 @@ export function ScriptBlockEditor({
       targetCandidates={targetCandidates}
       targetCandidatesByEntity={targetCandidatesByEntity}
       parameterNames={parameterNames}
+      parameters={parameters}
       stepDiagnostics={currentStepDiagnostics}
       validateStepDetails={validateStepDetails}
       activeExpressionPart={activeExpressionEditor?.expressionPath}
+      resolveParameterText={resolveParameterText}
+      onChangeParameters={onChangeParameters}
+      onRenameParameter={onRenameParameter}
       onEditorDirtyChange={handleEditorDirtyChange}
       viewportBounds={viewportBounds}
       variableNames={variableNames}
@@ -2437,13 +2329,13 @@ export function ScriptBlockEditor({
       dragGhostStep={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostStep : null}
       dragGhostWidth={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostWidth : null}
       dragGhostSource={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostSource : null}
-      dragGhostPosition={dragGhostPosition}
       editorPosition={editorPosition}
       editorDragging={editorDragging}
       actionHost={actionHost}
       paletteOpen={paletteOpen}
       activeTargets={activeTargets}
       selectedTarget={insertionTarget}
+      macroRecording={false}
       editorContainerRef={editorContainerRef}
       flowViewportRef={flowViewportRef}
       flowSurfaceRef={flowSurfaceRef}
@@ -2453,7 +2345,6 @@ export function ScriptBlockEditor({
       onZoomIn={zoomInCanvas}
       onZoomOut={zoomOutCanvas}
       onZoomFit={handleFitView}
-      onZoomReset={resetCanvasZoom}
       onCanvasPointerDown={beginCanvasPan}
       onCanvasPointerMove={moveCanvasPan}
       onCanvasPointerUp={endCanvasPan}
@@ -2469,13 +2360,14 @@ export function ScriptBlockEditor({
       onInsertionTargetChange={(target) => {
         const path = target.listOwner ? findPathByStepId(steps, target.listOwner, idForStep) : [];
         if (path) {
-          setInsertionTarget({ path, branch: target.branch, index: target.index, steps });
+          setInsertionTarget({ path, childListId: target.childListId, index: target.index, steps });
         }
       }}
       onChooseNode={beginCreate}
       onStartPaletteDrag={onPalettePointerDown}
       onTogglePalette={() => setPaletteOpen((open) => !open)}
       onDeleteSelection={deleteSelection}
+      onStartMacroRecording={beginMacroRecording}
       onEditorKeyDown={onEditorKeyDown}
     />
   );

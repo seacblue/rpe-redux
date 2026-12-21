@@ -1,8 +1,17 @@
 /** Owns DOM-to-geometry translation for script block dragging. */
 
-import { chooseDropSlotGeometry, type DropSlotGeometry } from "./scriptEditorModel.ts";
+import {
+  chooseDropSlotGeometry,
+  DROP_LANE_RIGHT_REACH,
+  type DropSlotGeometry,
+} from "./scriptEditorModel.ts";
 import { pathFromKey } from "./scriptEditorOperations.tsx";
-import type { DropAnchor, NativeDropTarget, StepPath, StepPathPart } from "./scriptEditorTypes.ts";
+import type {
+  DropAnchor,
+  NativeDropTarget,
+  ScriptChildListId,
+  StepPath,
+} from "./scriptEditorTypes.ts";
 
 /** Parse a slot anchor position attribute into a valid DropAnchor position. */
 function parseAnchorPosition(
@@ -24,7 +33,7 @@ function isInsideCollapsedScope(element: HTMLElement): boolean {
   return element.closest(".is-collapsed, [inert]") !== null;
 }
 
-/** Capture the first DOM element for each step so FLIP moves the whole step as one unit. */
+/** Capture the first DOM element for each step so callers measure the whole step as one unit. */
 export function stepRootElements(surface: HTMLElement): Map<string, HTMLElement> {
   const elements = new Map<string, HTMLElement>();
   for (const element of surface.querySelectorAll<HTMLElement>("[data-script-step-id]")) {
@@ -38,18 +47,22 @@ export function stepRootElements(surface: HTMLElement): Map<string, HTMLElement>
 
 /** Read the visible drop-slot geometry that the flow graph keeps available during a drag. */
 export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
-  const slots: DropSlotGeometry[] = [];
+  const slots: Omit<DropSlotGeometry, "laneRight">[] = [];
   const lists = [
     ...surface.querySelectorAll<HTMLElement>(".redux-script-block-list[data-script-drop-list]"),
-  ].map((element) => {
-    const listKey = element.dataset.scriptDropList;
-    const pathPrefix = pathFromKey(element.dataset.scriptDropPath ?? "");
-    return { element, listKey, pathPrefix };
-  });
+  ]
+    // The drag ghost clones the dragged scope, including its nested slots.
+    // Those copies follow the pointer and must never participate in hit-testing.
+    .filter((element) => element.closest("[data-script-drag-ghost]") === null)
+    .map((element) => {
+      const listKey = element.dataset.scriptDropList;
+      const pathPrefix = pathFromKey(element.dataset.scriptDropPath ?? "");
+      return { element, listKey, pathPrefix };
+    });
 
   for (const { element, listKey, pathPrefix } of lists) {
-    const branch = element.dataset.scriptDropBranch as StepPathPart["branch"] | undefined;
-    if (!listKey || !branch || isInsideCollapsedScope(element)) {
+    const childListId = element.dataset.scriptDropChildListId as ScriptChildListId | undefined;
+    if (!listKey || !childListId || isInsideCollapsedScope(element)) {
       continue;
     }
     const listRect = element.getBoundingClientRect();
@@ -83,14 +96,24 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
           width: listRect.width,
           height: 0,
         };
+      } else if (rawRect.width < listRect.width) {
+        // Insertion slots intentionally have no content and therefore often
+        // report less width even though their preview line spans the list.
+        // Use the owning list as the hit lane so the visible nested line and
+        // the drop resolver cover the same horizontal region.
+        rect = {
+          left: listRect.left,
+          top: rawRect.top,
+          width: listRect.width,
+          height: rawRect.height,
+        };
       }
       const rawOwnerId = slot.dataset.scriptOwnerId ?? listOwnerAttr;
       const rawAnchorId = slot.dataset.scriptAnchorId ?? "";
-      const anchorBranch =
-        (slot.dataset.scriptBranch as StepPathPart["branch"] | undefined) ?? branch;
+      const anchorChildListId = slot.dataset.scriptChildListId ?? childListId;
       const anchor: DropAnchor = {
         listOwnerId: rawOwnerId.length > 0 ? rawOwnerId : null,
-        branch: anchorBranch,
+        childListId: anchorChildListId,
         anchorStepId: rawAnchorId.length > 0 ? rawAnchorId : null,
         position: parseAnchorPosition(slot.dataset.scriptAnchorPos, isEnd, index),
         fallbackIndex: index,
@@ -98,7 +121,7 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
       slots.push({
         listKey,
         pathPrefix,
-        branch,
+        childListId,
         index,
         rect,
         depth: pathPrefix.length,
@@ -108,7 +131,12 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
       });
     }
   }
-  return slots;
+  if (slots.length === 0) {
+    return [];
+  }
+  const laneRight =
+    Math.max(...slots.map((slot) => slot.rect.left + slot.rect.width)) + DROP_LANE_RIGHT_REACH;
+  return slots.map((slot) => ({ ...slot, laneRight }));
 }
 
 /** Resolve the native drop target at a pointer location without changing the graph. */
@@ -118,7 +146,7 @@ export function nativeDropTargetAtPoint(
   clientY: number,
   sourcePath: StepPath,
   excludedOwnerIds?: ReadonlySet<string>,
-): NativeDropTarget | null {
+): { readonly target: NativeDropTarget; readonly slot: DropSlotGeometry } | null {
   const candidate = chooseDropSlotGeometry(
     readDropSlotGeometry(surface),
     clientX,
@@ -128,11 +156,14 @@ export function nativeDropTargetAtPoint(
   );
   return candidate
     ? {
-        listKey: candidate.listKey,
-        index: candidate.index,
-        pathPrefix: candidate.pathPrefix,
-        branch: candidate.branch,
-        anchor: candidate.anchor,
+        slot: candidate,
+        target: {
+          listKey: candidate.listKey,
+          index: candidate.index,
+          pathPrefix: candidate.pathPrefix,
+          childListId: candidate.childListId,
+          anchor: candidate.anchor,
+        },
       }
     : null;
 }

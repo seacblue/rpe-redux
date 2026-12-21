@@ -3,18 +3,26 @@
  * time, mirrors disabled and selected rows, and writes the choice back to the
  * element, which remains the value holder.
  */
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "../../i18n/react.ts";
 import { closeControlPopup, handleControlPopupEscape } from "./controlActions.ts";
 import type { SelectPopupState } from "./controlActions.ts";
-import { placeControlPopup } from "./controlPopupPlacement.ts";
+import { CONTROL_POPUP_EDGE, placeControlPopup } from "./controlPopupPlacement.ts";
 
 /** Keep the portaled list's typography and rows in step with a transformed control. */
 function popupScaleOf(element: HTMLSelectElement, anchorWidth: number): number {
   if (element.offsetWidth <= 0) {
     return 1;
   }
-  return Math.min(1.8, Math.max(0.55, anchorWidth / element.offsetWidth));
+  const scale = anchorWidth / element.offsetWidth;
+  return Number.isFinite(scale) && scale > 0 ? Math.min(3, Math.max(0.2, scale)) : 1;
 }
 
 /** One option as the popup renders it. */
@@ -63,8 +71,28 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   const { t } = useTranslation();
   const { element, anchor } = state;
   const options = optionsOf(element);
+  const measureKey = options
+    .map((option) => [option.index, option.value, option.label, option.group].join("\u0000"))
+    .join("\u0001");
   const [active, setActive] = useState(() => Math.max(0, element.selectedIndex));
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [naturalWidth, setNaturalWidth] = useState<number | null>(null);
   const scale = popupScaleOf(element, anchor.width);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const boundary = anchor.boundary;
+  const modal = anchor.modal;
+  const container = modal ?? boundary;
+  const popupScale = container ? 1 : scale;
+
+  useLayoutEffect(() => {
+    const measure = measureRef.current;
+    if (!measure) {
+      return;
+    }
+    // Two horizontal border pixels are included in the popup's border-box width.
+    const next = Math.ceil(measure.offsetWidth) + 2;
+    setNaturalWidth((current) => (current === next ? current : next));
+  }, [measureKey]);
 
   /** Commit one option index and close the popup with focus restored. */
   const choose = useCallback(
@@ -146,29 +174,34 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
     return () => document.removeEventListener("keydown", keys, true);
   }, [active, choose, options]);
 
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  const boundary = anchor.boundary;
-  const modal = anchor.modal;
-  const container = modal ?? boundary;
-  const width = Math.max(anchor.width, 1);
-  const logicalWidth = width / scale;
-  const popupScale = container ? 1 : scale;
+  const minimumLogicalWidth = Math.max(1, anchor.width / popupScale);
+  const availableWidth = Math.max(1, (container?.width ?? viewport.width) - CONTROL_POPUP_EDGE * 2);
+  const measuredLogicalWidth = naturalWidth ?? 0;
+  const logicalWidth =
+    naturalWidth === null
+      ? minimumLogicalWidth
+      : Math.min(
+          Math.max(minimumLogicalWidth, measuredLogicalWidth),
+          Math.max(1, availableWidth / popupScale),
+        );
+  const visualWidth = logicalWidth * popupScale;
   const groupCount = options.filter(
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
   const naturalHeight = Math.min(options.length * 36 + groupCount * 28 + 2, 320);
   const { style: placementStyle } = placeControlPopup({
     anchor,
-    panelWidth: width,
-    panelHeight: naturalHeight * scale,
+    panelWidth: visualWidth,
+    panelHeight: naturalHeight * popupScale,
     viewport,
     dialog: modal,
     boundary: modal ? null : boundary,
     clampHeight: true,
-    flipThreshold: Math.min(naturalHeight, 120),
+    flipThreshold: Math.min(naturalHeight * popupScale, 120),
     preferLargerSide: true,
     placement: "below",
-    clampHorizontal: false,
+    clampHorizontal: true,
+    align: "end",
   });
   const localLeft = typeof placementStyle.left === "number" ? placementStyle.left : 0;
   const localTop = typeof placementStyle.top === "number" ? placementStyle.top : 0;
@@ -183,10 +216,11 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
     width: logicalWidth,
     maxHeight:
       typeof placementStyle.maxHeight === "number"
-        ? placementStyle.maxHeight / scale
+        ? placementStyle.maxHeight / popupScale
         : placementStyle.maxHeight,
     "--redux-control-scale": popupScale,
     transformOrigin: "top left",
+    ...(naturalWidth === null ? { visibility: "hidden" as const } : {}),
   } as CSSProperties;
 
   return (
@@ -195,6 +229,28 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
       role="listbox"
       style={style}
     >
+      <div ref={measureRef} className="redux-select-measure" aria-hidden="true">
+        {options.length === 0
+          ? t("design.select.empty")
+          : options.map((option, index) => (
+              <span
+                key={`measure:${option.index}:${option.value}`}
+                className="redux-select-measure-item"
+              >
+                {option.label}
+              </span>
+            ))}
+        {options.map((option, index) =>
+          option.group && option.group !== options[index - 1]?.group ? (
+            <span
+              key={`measure-group:${index}:${option.group}`}
+              className="redux-select-measure-item is-group"
+            >
+              {option.group}
+            </span>
+          ) : null,
+        )}
+      </div>
       {options.length === 0 && <div className="redux-select-empty">{t("design.select.empty")}</div>}
       {options.map((option, index) => (
         <div key={`${option.index}:${option.value}`}>

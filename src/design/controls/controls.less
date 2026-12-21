@@ -996,6 +996,32 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   overflow-y: auto;
 }
 
+.redux-select-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: max-content;
+  height: 0;
+  flex-direction: column;
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.redux-select-measure-item {
+  display: block;
+  width: max-content;
+  padding-inline: var(--space-3);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+  white-space: nowrap;
+}
+
+.redux-select-measure-item.is-group {
+  font-weight: 500;
+}
+
 .redux-select-option {
   display: flex;
   align-items: center;

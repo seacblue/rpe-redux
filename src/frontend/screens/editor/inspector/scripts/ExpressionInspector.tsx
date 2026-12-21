@@ -39,6 +39,10 @@ import { IconButton } from "../../../../../design/components/button/IconButton.t
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import {
+  EXPRESSION_NUMERIC_METHOD_GROUPS,
+  EXPRESSION_NUMERIC_METHOD_NAMES,
+} from "./expressionMethodCatalog.ts";
 import { NumberListEditor } from "./NumberListEditor.tsx";
 import { eventFields, lineFields, metadataFields, noteFields } from "./scriptEditorOperations.tsx";
 import {
@@ -58,23 +62,7 @@ import {
 type Variable = "line" | "note" | "event";
 type BindingInfo = StepScopeBinding;
 
-const NUMERIC_METHODS = [
-  "min",
-  "max",
-  "clamp",
-  "lerp",
-  "sin",
-  "cos",
-  "tan",
-  "abs",
-  "floor",
-  "ceil",
-  "round",
-  "sqrt",
-  "pow",
-  "mod",
-  "random",
-] as const;
+const NUMERIC_METHODS = EXPRESSION_NUMERIC_METHOD_NAMES;
 
 const STRING_METHODS = [
   "concat",
@@ -740,13 +728,14 @@ export function ExpressionInspector({
               </Button>
             </div>
           </div>
-          <div className="redux-script-expression-fill-group">
+          <div className="redux-script-expression-fill-group is-reference-scope">
             <span className="redux-script-expression-prop-label">
               {t("workspace.scripts.studio.expression.fillScope" as never)}
             </span>
             <div className="redux-script-expression-chip-row">
               {firstBinding && (
                 <Button
+                  className="redux-script-expression-fill-chip is-binding"
                   size="sm"
                   density="compact"
                   variant="outlined"
@@ -758,6 +747,7 @@ export function ExpressionInspector({
               )}
               {firstVariable && (
                 <Button
+                  className="redux-script-expression-fill-chip is-variable"
                   size="sm"
                   density="compact"
                   variant="outlined"
@@ -769,6 +759,7 @@ export function ExpressionInspector({
               )}
               {firstParam && (
                 <Button
+                  className="redux-script-expression-fill-chip is-parameter"
                   size="sm"
                   density="compact"
                   variant="outlined"
@@ -778,7 +769,15 @@ export function ExpressionInspector({
                   {`params.${firstParam}`}
                 </Button>
               )}
+            </div>
+          </div>
+          <div className="redux-script-expression-fill-group is-reference-constants">
+            <span className="redux-script-expression-prop-label">
+              {t("workspace.scripts.studio.expression.constants" as never)}
+            </span>
+            <div className="redux-script-expression-chip-row">
               <Button
+                className="redux-script-expression-fill-chip is-selection"
                 size="sm"
                 density="compact"
                 variant="outlined"
@@ -788,6 +787,7 @@ export function ExpressionInspector({
                 selection
               </Button>
               <Button
+                className="redux-script-expression-fill-chip is-chart"
                 size="sm"
                 density="compact"
                 variant="outlined"
@@ -797,6 +797,17 @@ export function ExpressionInspector({
                 chart
               </Button>
               <Button
+                className="redux-script-expression-fill-chip is-metadata"
+                size="sm"
+                density="compact"
+                variant="outlined"
+                disabled={readOnly}
+                onClick={() => onChange({ kind: "metadata" })}
+              >
+                metadata
+              </Button>
+              <Button
+                className="redux-script-expression-fill-chip is-trigger"
                 size="sm"
                 density="compact"
                 variant="outlined"
@@ -806,6 +817,7 @@ export function ExpressionInspector({
                 trigger
               </Button>
               <Button
+                className="redux-script-expression-fill-chip is-trigger"
                 size="sm"
                 density="compact"
                 variant="outlined"
@@ -817,6 +829,7 @@ export function ExpressionInspector({
                 trigger.number
               </Button>
               <Button
+                className="redux-script-expression-fill-chip is-trigger"
                 size="sm"
                 density="compact"
                 variant="outlined"
@@ -1742,11 +1755,21 @@ export function ExpressionInspector({
                 {currentMethodName}
               </option>
             )}
-            {builtInMethodNames.map((name) => (
-              <option key={`builtin:${name}`} value={`builtin:${name}`}>
-                {methodOptionLabel(name)}
-              </option>
-            ))}
+            {isNumericReceiver
+              ? EXPRESSION_NUMERIC_METHOD_GROUPS.map((group) => (
+                  <optgroup key={group.id} label={t(group.labelKey as never)}>
+                    {group.names.map((name) => (
+                      <option key={`builtin:${name}`} value={`builtin:${name}`}>
+                        {methodOptionLabel(name)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : builtInMethodNames.map((name) => (
+                  <option key={`builtin:${name}`} value={`builtin:${name}`}>
+                    {methodOptionLabel(name)}
+                  </option>
+                ))}
             {compatibleExtensionMethods.map((candidate) => (
               <option
                 key={`extension:${candidate.ref.owner}:${candidate.ref.id}`}

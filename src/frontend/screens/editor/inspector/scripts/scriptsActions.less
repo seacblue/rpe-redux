@@ -12,7 +12,7 @@
   inset-inline-end: var(--space-3);
   z-index: var(--z-content-overlay);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: var(--space-1);
   pointer-events: none;
@@ -27,22 +27,40 @@
   flex: none;
 }
 
-/* Keep the destructive action pinned to the rail's right edge even when the
- * palette/add anchor is mounted or portaled separately. */
-.redux-script-flow-actions .redux-script-flow-delete {
-  margin-inline-start: auto;
-  align-self: flex-end;
+/* Keep the floating palette out of the action row's layout so the three
+ * bottom-right buttons stay aligned while the palette is open. */
+.redux-script-add-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.redux-script-add-anchor > .redux-script-node-palette {
+  position: absolute;
+  z-index: var(--z-popover);
+  inset-block-end: calc(100% + var(--space-2));
+  inset-inline-end: 0;
 }
 
 .redux-script-flow-actions .redux-icon-button {
-  width: var(--control-height-compact);
-  height: var(--control-height-compact);
-  min-width: var(--control-height-compact);
-  min-height: var(--control-height-compact);
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  min-width: var(--control-height-lg);
+  min-height: var(--control-height-lg);
   border-radius: var(--radius-control);
 }
 
 .redux-app-root .redux-script-flow-actions .redux-script-flow-delete.redux-icon-button-small {
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  min-width: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  padding: 0;
+}
+
+.redux-app-root .redux-script-flow-actions .redux-script-flow-add.redux-icon-button-small,
+.redux-app-root .redux-script-flow-actions .redux-script-flow-record.redux-icon-button-small {
   width: var(--control-height-lg);
   height: var(--control-height-lg);
   min-width: var(--control-height-lg);
@@ -113,27 +131,47 @@
   box-shadow: var(--shadow-panel);
 }
 
-.redux-script-node-palette-title,
-.redux-script-node-palette-group h3 {
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--type-label);
-  font-weight: 650;
-}
-
 .redux-script-node-palette-group,
 .redux-script-node-list {
   display: grid;
   gap: var(--space-1);
 }
 
+.redux-script-node-palette-group {
+  align-content: start;
+  padding-block-start: var(--space-3);
+}
+
+.redux-script-node-palette-group:first-child {
+  padding-block-start: 0;
+}
+
+.redux-script-node-palette-group h3 {
+  .redux-compact-section-heading();
+  font-size: var(--type-heading);
+}
+
+.redux-script-node-palette-group h3::after {
+  .redux-compact-section-heading-rule();
+  left: var(--space-3);
+}
+
 .redux-script-node-palette-item {
+  display: flex;
+  width: 100%;
+  min-height: var(--control-height);
+  align-items: center;
   justify-content: flex-start;
   min-width: 0;
+  padding: var(--space-1) var(--space-2-5);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
   text-align: start;
 }
 
-.redux-script-node-palette-item:hover,
+.redux-script-node-palette-item:hover:not(:disabled),
 .redux-script-node-palette-item:focus-visible {
   background: var(--surface-hover);
 }

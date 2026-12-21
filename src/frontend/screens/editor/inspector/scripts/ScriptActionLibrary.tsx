@@ -56,7 +56,7 @@ function actionGroup(id: string): (typeof ACTION_GROUPS)[number] {
 
 /** Build a stable select-option key for one insertion target. */
 function insertionTargetKey(target: InsertionTarget): string {
-  return `${target.listOwner ?? "root"}:${target.branch}:${target.index}`;
+  return `${target.listOwner ?? "root"}:${target.childListId}:${target.index}`;
 }
 
 /** Resolve the localized label for one insertion target branch. */
@@ -64,13 +64,13 @@ function insertionTargetLabel(
   target: InsertionTarget,
   t: ReturnType<typeof useTranslation>["t"],
 ): string {
-  if (target.branch === "then") {
+  if (target.childListId === "then") {
     return t("workspace.scripts.studio.thenBranch");
   }
-  if (target.branch === "else") {
+  if (target.childListId === "else") {
     return t("workspace.scripts.studio.elseBranch");
   }
-  if (target.branch === "steps") {
+  if (target.childListId === "steps") {
     return t("workspace.scripts.studio.body");
   }
   return t("workspace.scripts.studio.insert.after");
@@ -84,6 +84,7 @@ export function ScriptActionLibrary({
   onTargetChange,
   choose,
   startDrag,
+  onCreateParameter,
 }: {
   busy: boolean;
   targets?: readonly InsertionTarget[];
@@ -91,10 +92,16 @@ export function ScriptActionLibrary({
   onTargetChange?: (target: InsertionTarget) => void;
   choose(step: ExtensionScriptStep): void;
   startDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
+  onCreateParameter?: () => void;
 }) {
   const { t, tRaw } = useTranslation();
   const [query, setQuery] = useState("");
-  const entries = [
+  const entries: {
+    readonly id: string;
+    readonly group: (typeof ACTION_GROUPS)[number];
+    readonly labelKey: string;
+    readonly create?: () => ExtensionScriptStep;
+  }[] = [
     {
       id: "define-list",
       group: "data",
@@ -127,6 +134,15 @@ export function ScriptActionLibrary({
         return step;
       },
     })),
+    ...(onCreateParameter
+      ? [
+          {
+            id: "define-parameter",
+            group: "data" as const,
+            labelKey: "workspace.scripts.studio.node.defineParameter",
+          },
+        ]
+      : []),
   ];
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visibleEntries = normalizedQuery
@@ -207,8 +223,21 @@ export function ScriptActionLibrary({
                     data-action-group={group}
                     data-script-action={item.id}
                     disabled={busy}
-                    onPointerDown={(event) => startDrag(item.create(), event)}
-                    onClick={() => choose(item.create())}
+                    data-script-parameter-step-type={
+                      item.id === "define-parameter" ? "true" : undefined
+                    }
+                    onPointerDown={(event) => {
+                      if (item.create) {
+                        startDrag(item.create(), event);
+                      }
+                    }}
+                    onClick={() => {
+                      if (item.create) {
+                        choose(item.create());
+                      } else {
+                        onCreateParameter?.();
+                      }
+                    }}
                   >
                     {tRaw(item.labelKey)}
                   </Button>

@@ -3,9 +3,18 @@
  * shape shared by the tree, compact selection, and detail page.
  */
 import type { ExtensionScriptSnapshot } from "../../../../../core/extensions/scripts.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
+import { resolveExtensionText } from "../../../../../core/scripts/i18n.ts";
 import type { ScriptLibraryScript, ScriptLibraryTree } from "./scriptLibraryTree.ts";
 
 const LOCAL_SCRIPT_ID_PREFIX = "local:";
+
+/** Return the stored library id for a workbench item, or null for an Extension script. */
+export function localScriptRecordId(workbenchId: string): string | null {
+  return workbenchId.startsWith(LOCAL_SCRIPT_ID_PREFIX)
+    ? workbenchId.slice(LOCAL_SCRIPT_ID_PREFIX.length)
+    : null;
+}
 
 /** One script visible in the Scripts tree and workbench. */
 export interface ScriptWorkbenchItem {
@@ -18,6 +27,8 @@ export interface ScriptWorkbenchItem {
   readonly steps: NonNullable<ExtensionScriptSnapshot["steps"]>;
   readonly parameters?: NonNullable<ExtensionScriptSnapshot["parameters"]>;
   readonly source?: string;
+  /** Localized package text resolver for read-only Extension parameter summaries. */
+  readonly resolveParameterText?: (text: ExtensionText) => string;
 }
 
 /** Build the stable workbench id for one user-created local script. */
@@ -39,6 +50,8 @@ export function extensionScriptItem(
     steps: script.steps ?? [],
     ...(script.parameters ? { parameters: script.parameters } : {}),
     ...(script.source ? { source: script.source } : {}),
+    resolveParameterText: (text) =>
+      resolveExtensionText(script.owner, script.manifest.translations, text),
   };
 }
 
@@ -53,7 +66,8 @@ export function localScriptItem(
     ownerLabel,
     local: true,
     folderId: script.folderId,
-    steps: [],
+    steps: script.steps ?? [],
+    ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
   };
 }
 

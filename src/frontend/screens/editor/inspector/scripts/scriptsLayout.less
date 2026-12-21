@@ -159,6 +159,13 @@
   inset: 0;
 }
 
+// The script inspector keeps its title bar as an opaque layer above the canvas.
+.inspector:has(.redux-script-workbench) > .inspector-status {
+  position: relative;
+  z-index: var(--z-content-overlay);
+  background: var(--surface-raised);
+}
+
 .redux-script-native-editor {
   position: relative;
   display: flex;
@@ -188,39 +195,12 @@
   cursor: grabbing;
 }
 
-.redux-script-flow-scroll.is-drag-over-outside {
-  background: color-mix(in srgb, var(--warning) 6%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warning) 65%, transparent);
-}
-
 .redux-script-flow-editor-layer {
   position: absolute;
   inset: 0;
   z-index: var(--z-floating);
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
-}
-
-.redux-script-flow-editor-layer > .redux-script-editor-card {
-  max-width: calc(100% - var(--space-4));
-  max-height: calc(100% - var(--space-4));
-}
-
-.redux-script-drag-outside-hint {
-  position: absolute;
-  inset-block-start: var(--space-3);
-  inset-inline-start: 50%;
-  z-index: var(--z-content-overlay);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--warning);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  color: var(--warning);
-  font-size: var(--type-caption);
-  line-height: var(--line-label);
-  pointer-events: none;
-  transform: translateX(-50%);
-  white-space: nowrap;
 }
 
 .redux-script-readonly-banner {
@@ -263,9 +243,13 @@
 }
 
 .redux-script-canvas-zoom-readout {
+  display: inline-flex;
   min-width: 3.5rem;
   height: var(--control-height-compact);
+  align-items: center;
+  justify-content: center;
   padding-inline: var(--space-1-5);
+  color: var(--foreground);
   font-size: var(--type-caption);
   font-variant-numeric: tabular-nums;
 }
@@ -294,19 +278,18 @@
 
 .redux-script-connector-layer path {
   fill: none;
-  stroke: var(--accent);
-  stroke-width: 4px;
-  stroke-linecap: round;
-  opacity: 0.9;
+  stroke: color-mix(in srgb, var(--accent) 72%, var(--foreground));
+  stroke-width: 1.5px;
+  stroke-linecap: butt;
+  opacity: 0.82;
   vector-effect: none;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: redux-script-connector-draw var(--design-dur-enter) var(--design-ease-enter) both;
+  stroke-dasharray: 7 7;
+  animation: redux-script-connector-flow 900ms linear infinite;
 }
 
-@keyframes redux-script-connector-draw {
+@keyframes redux-script-connector-flow {
   from {
-    stroke-dashoffset: 1;
+    stroke-dashoffset: 14;
   }
 
   to {

@@ -8,6 +8,7 @@
  */
 
 import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -17,6 +18,12 @@ import type {
 
 import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
 import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
+import {
+  parameterKeys,
+  type ExtensionParameter,
+  type ExtensionParameterSchema,
+} from "../../../../../core/scripts/parameters.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import type {
   ExtensionScriptStep,
   StepScopeBinding,
@@ -31,17 +38,24 @@ import { useTranslation } from "../../../../../i18n/react.ts";
 import type { EmbeddedEditorPosition, InsertionTarget } from "./scriptEditorModel.ts";
 import type {
   BlockLayout,
-  DragGhostPosition,
-  DropTarget,
   EntityTargetCandidatesByEntity,
   ExpressionPath,
   StepPath,
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
 import { NodePalette, StepList } from "./scriptFlowBlocks.tsx";
-import { ScriptDragGhost } from "./scriptFlowNodes.tsx";
+import { ScriptDragGhost, SummaryGroup } from "./scriptFlowNodes.tsx";
 import { StepEditorSurface } from "./scriptNodeEditors.tsx";
 import { ScriptActionLibrary } from "./ScriptActionLibrary.tsx";
+import { ScriptParameterPopover } from "./ScriptParameterPopover.tsx";
+import {
+  addScriptParameter,
+  countScriptParameterReferences,
+  createScriptParameter,
+  nextScriptParameterName,
+  removeScriptParameter,
+  updateScriptParameter,
+} from "./scriptParameterModel.ts";
 
 type CanvasTransform = { readonly x: number; readonly y: number; readonly scale: number };
 
@@ -54,7 +68,6 @@ export type ScriptWorkbenchCanvasProps = {
   readonly canvasTransform: CanvasTransform;
   readonly draggingId: string | null;
   readonly draggingCount?: number;
-  readonly dropTarget: DropTarget | null;
   readonly dragGhostHeight: number | null;
   readonly editorKey: string;
   readonly currentStep?: ExtensionScriptStep;
@@ -64,6 +77,14 @@ export type ScriptWorkbenchCanvasProps = {
   readonly targetCandidates: readonly EntityTargetCandidate[];
   readonly targetCandidatesByEntity?: EntityTargetCandidatesByEntity;
   readonly parameterNames?: readonly string[];
+  readonly parameters?: ExtensionParameterSchema;
+  readonly resolveParameterText?: (text: ExtensionText) => string;
+  readonly onChangeParameters?: (next: ExtensionParameterSchema | undefined) => void;
+  readonly onRenameParameter?: (
+    oldName: string,
+    newName: string,
+    nextSchema: ExtensionParameterSchema,
+  ) => void;
   readonly stepDiagnostics?: readonly FormattedScriptDiagnostic[];
   readonly validateStepDetails?: (step: ExtensionScriptStep) => StepValidationFeedback;
   readonly activeExpressionPart?: ExpressionPath;
@@ -74,7 +95,6 @@ export type ScriptWorkbenchCanvasProps = {
   readonly dragGhostStep: ExtensionScriptStep | null;
   readonly dragGhostWidth: number | null;
   readonly dragGhostSource: HTMLElement | null;
-  readonly dragGhostPosition: DragGhostPosition | null;
   readonly editorPosition: EmbeddedEditorPosition | null;
   readonly editorDragging: boolean;
   readonly editorClosing: boolean;
@@ -82,6 +102,7 @@ export type ScriptWorkbenchCanvasProps = {
   readonly paletteOpen: boolean;
   readonly activeTargets: readonly InsertionTarget[];
   readonly selectedTarget: InsertionTarget;
+  readonly macroRecording?: boolean;
   readonly editorContainerRef?: RefObject<HTMLDivElement | null>;
   readonly flowViewportRef: RefObject<HTMLDivElement | null>;
   readonly flowSurfaceRef: RefObject<HTMLDivElement | null>;
@@ -91,7 +112,6 @@ export type ScriptWorkbenchCanvasProps = {
   onZoomIn?(): void;
   onZoomOut?(): void;
   onZoomFit?(): void;
-  onZoomReset?(): void;
   onCanvasPointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
   onCanvasPointerMove(event: ReactPointerEvent<HTMLDivElement>): void;
   onCanvasPointerUp(event: ReactPointerEvent<HTMLDivElement>): void;
@@ -109,6 +129,7 @@ export type ScriptWorkbenchCanvasProps = {
   onStartPaletteDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
   onTogglePalette(): void;
   onDeleteSelection(): void;
+  onStartMacroRecording?(): void;
   onEditorKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void;
 };
 
@@ -121,7 +142,6 @@ export function ScriptWorkbenchCanvas({
   canvasTransform,
   draggingId,
   draggingCount = 1,
-  dropTarget,
   dragGhostHeight,
   editorKey,
   currentStep,
@@ -131,6 +151,10 @@ export function ScriptWorkbenchCanvas({
   targetCandidates,
   targetCandidatesByEntity,
   parameterNames,
+  parameters,
+  resolveParameterText,
+  onChangeParameters,
+  onRenameParameter,
   stepDiagnostics,
   validateStepDetails,
   activeExpressionPart,
@@ -141,7 +165,6 @@ export function ScriptWorkbenchCanvas({
   dragGhostStep,
   dragGhostWidth,
   dragGhostSource,
-  dragGhostPosition,
   editorPosition,
   editorDragging,
   editorClosing,
@@ -149,6 +172,7 @@ export function ScriptWorkbenchCanvas({
   paletteOpen,
   activeTargets,
   selectedTarget,
+  macroRecording = false,
   editorContainerRef,
   flowViewportRef,
   flowSurfaceRef,
@@ -158,7 +182,6 @@ export function ScriptWorkbenchCanvas({
   onZoomIn,
   onZoomOut,
   onZoomFit,
-  onZoomReset,
   onCanvasPointerDown,
   onCanvasPointerMove,
   onCanvasPointerUp,
@@ -175,11 +198,96 @@ export function ScriptWorkbenchCanvas({
   onStartPaletteDrag,
   onTogglePalette,
   onDeleteSelection,
+  onStartMacroRecording,
   onEditorKeyDown,
 }: ScriptWorkbenchCanvasProps) {
-  const { t } = useTranslation();
+  const { t, tRaw } = useTranslation();
+  const [activeParameter, setActiveParameter] = useState<{
+    readonly index: number;
+    readonly name: string;
+    readonly anchor: HTMLElement;
+    readonly autoFocus: boolean;
+  } | null>(null);
+  const [pendingParameterFocus, setPendingParameterFocus] = useState<{
+    readonly name: string;
+    readonly autoFocus: boolean;
+  } | null>(null);
+  const parameterEntries = useMemo(
+    () =>
+      parameters
+        ? parameterKeys(parameters).map((name) => [name, parameters.parameters[name]] as const)
+        : [],
+    [parameters],
+  );
+  const editableParameters = !readOnly && onChangeParameters !== undefined;
+  const referenceCounts = useMemo(() => countScriptParameterReferences(steps), [steps]);
   const zoomPercent = Math.round(canvasTransform.scale * 100);
 
+  useEffect(() => {
+    if (!pendingParameterFocus) {
+      return;
+    }
+    const node = flowSurfaceRef.current?.querySelector<HTMLElement>(
+      `[data-script-parameter-node="${pendingParameterFocus.name}"]`,
+    );
+    if (!node) {
+      return;
+    }
+    setActiveParameter({
+      index: parameterEntries.findIndex(([name]) => name === pendingParameterFocus.name),
+      name: pendingParameterFocus.name,
+      anchor: node,
+      autoFocus: pendingParameterFocus.autoFocus,
+    });
+    setPendingParameterFocus(null);
+  }, [flowSurfaceRef, parameterEntries, pendingParameterFocus]);
+
+  const createParameter = (): void => {
+    if (!editableParameters || !onChangeParameters) {
+      return;
+    }
+    const name = nextScriptParameterName(parameters);
+    setActiveParameter(null);
+    onChangeParameters(addScriptParameter(parameters, name, createScriptParameter("number")));
+    setPendingParameterFocus({ name, autoFocus: true });
+  };
+
+  const editParameter = (name: string, next: ExtensionParameter): void => {
+    if (!editableParameters || !onChangeParameters || !parameters) {
+      return;
+    }
+    onChangeParameters(updateScriptParameter(parameters, name, next));
+  };
+
+  const renameParameter = (
+    oldName: string,
+    newName: string,
+    nextSchema: ExtensionParameterSchema,
+  ): void => {
+    if (!editableParameters) {
+      return;
+    }
+    if (onRenameParameter) {
+      onRenameParameter(oldName, newName, nextSchema);
+    } else {
+      onChangeParameters?.(nextSchema);
+    }
+    setActiveParameter((current) =>
+      current && current.name === oldName ? { ...current, name: newName } : current,
+    );
+  };
+
+  const removeParameter = (name: string): void => {
+    if (!editableParameters || !onChangeParameters || !parameters) {
+      return;
+    }
+    setActiveParameter(null);
+    onChangeParameters(removeScriptParameter(parameters, name));
+  };
+
+  const activeEntry = activeParameter
+    ? parameterEntries.find(([name]) => name === activeParameter.name)
+    : undefined;
   return (
     <div
       ref={editorContainerRef}
@@ -190,7 +298,7 @@ export function ScriptWorkbenchCanvas({
       onKeyDown={onEditorKeyDown}
     >
       <div
-        className={`redux-script-flow-scroll${draggingId && !dropTarget ? " is-drag-over-outside" : ""}`}
+        className="redux-script-flow-scroll"
         ref={flowViewportRef}
         onPointerDown={onCanvasPointerDown}
         onPointerMove={onCanvasPointerMove}
@@ -204,6 +312,52 @@ export function ScriptWorkbenchCanvas({
             transform: `translate(${canvasTransform.x}px, ${canvasTransform.y}px) scale(${canvasTransform.scale})`,
           }}
         >
+          {parameterEntries.length > 0 && (
+            <div
+              className="redux-script-parameter-flow"
+              role="group"
+              aria-label={t("workspace.scripts.studio.parameters.title" as never)}
+            >
+              {parameterEntries.map(([name, parameter], index) => (
+                <div
+                  key={index}
+                  className="redux-script-parameter-flow-row"
+                  data-script-parameter-root={name}
+                >
+                  <Button
+                    type="button"
+                    variant="plain"
+                    className={`redux-script-flow-node redux-script-parameter-node${activeParameter?.name === name ? " is-selected" : ""}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={activeParameter?.name === name}
+                    data-script-parameter-node={name}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (activeParameter?.name === name) {
+                        setActiveParameter(null);
+                        return;
+                      }
+                      setActiveParameter({
+                        index,
+                        name,
+                        anchor: event.currentTarget,
+                        autoFocus: false,
+                      });
+                    }}
+                  >
+                    <SummaryGroup>
+                      <span>{tRaw("workspace.scripts.studio.node.defineParameter")}</span>{" "}
+                      <code className="redux-script-code-label" translate="no">
+                        {name} ·{" "}
+                        {tRaw(`workspace.scripts.studio.parameters.kind.${parameter.kind}`)}
+                      </code>
+                    </SummaryGroup>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           <StepList
             steps={steps}
             readOnly={readOnly}
@@ -213,7 +367,7 @@ export function ScriptWorkbenchCanvas({
           />
           {connectorPath && (
             <svg className="redux-script-connector-layer" aria-hidden="true" focusable="false">
-              <path d={connectorPath} pathLength={1} />
+              <path d={connectorPath} />
             </svg>
           )}
           {dragGhostStep && draggingId && dragGhostWidth !== null && (
@@ -222,66 +376,56 @@ export function ScriptWorkbenchCanvas({
               width={dragGhostWidth}
               height={dragGhostHeight ?? 0}
               sourceElement={dragGhostSource}
-              position={dragGhostPosition}
               dragCount={draggingCount}
             />
           )}
-          {draggingId && dropTarget && dragGhostPosition && (
+          {layout.dropPreview && (
             <div
-              className={`redux-script-drag-intent ${(dropTarget.pathPrefix?.length ?? 0) > 0 ? "is-nested" : "is-same-level"}`}
-              data-script-drag-intent={
-                (dropTarget.pathPrefix?.length ?? 0) > 0 ? "nested" : "same-level"
-              }
+              className="redux-script-drop-line"
+              data-script-drop-line="true"
+              aria-hidden="true"
               style={{
-                left: dragGhostPosition.x,
-                top: dragGhostPosition.y,
+                transform: `translate3d(${layout.dropPreview.left}px, ${layout.dropPreview.top}px, 0)`,
+                width: `${layout.dropPreview.width}px`,
               }}
-              role="status"
-            >
-              <span className="redux-script-drag-intent-line" aria-hidden="true" />
-            </div>
-          )}
-        </div>
-        <div className="redux-script-flow-editor-layer">
-          {currentStep && editorPosition && (
-            <StepEditorSurface
-              key={editorKey}
-              step={currentStep}
-              isNew={false}
-              readOnly={readOnly}
-              bindings={activeBindings}
-              variables={variableNames}
-              variableTypes={variableTypes}
-              targetCandidates={targetCandidates}
-              targetCandidatesByEntity={targetCandidatesByEntity}
-              parameterNames={parameterNames}
-              stepDiagnostics={stepDiagnostics}
-              validateStepDetails={validateStepDetails}
-              activeExpressionPart={activeExpressionPart}
-              onDirtyChange={onEditorDirtyChange}
-              viewportBounds={viewportBounds}
-              validObjectIds={validObjectIds}
-              position={editorPosition}
-              positionReady={editorPosition !== null}
-              isDragging={editorDragging}
-              isClosing={editorClosing}
-              canvasScale={1}
-              onPositionChange={onPositionChange}
-              onDraggingChange={onDraggingChange}
-              onExpressionFocus={onExpressionFocus}
-              onClose={onCloseEditor}
-              onCloseAnimationEnd={onEditorCloseAnimationEnd}
-              onApply={onApplyEditor}
-              validateStep={validateEditorStep}
-              connected={true}
             />
           )}
-        </div>
-        {draggingId && !dropTarget && (
-          <div className="redux-script-drag-outside-hint" role="status">
-            {t("workspace.scripts.studio.drag.outsideHint" as never)}
+          <div className="redux-script-flow-editor-layer">
+            {currentStep && editorPosition && (
+              <StepEditorSurface
+                key={editorKey}
+                step={currentStep}
+                isNew={false}
+                readOnly={readOnly}
+                bindings={activeBindings}
+                variables={variableNames}
+                variableTypes={variableTypes}
+                targetCandidates={targetCandidates}
+                targetCandidatesByEntity={targetCandidatesByEntity}
+                parameterNames={parameterNames}
+                stepDiagnostics={stepDiagnostics}
+                validateStepDetails={validateStepDetails}
+                activeExpressionPart={activeExpressionPart}
+                onDirtyChange={onEditorDirtyChange}
+                viewportBounds={viewportBounds}
+                validObjectIds={validObjectIds}
+                position={editorPosition}
+                positionReady={editorPosition !== null}
+                isDragging={editorDragging}
+                isClosing={editorClosing}
+                canvasScale={canvasTransform.scale}
+                onPositionChange={onPositionChange}
+                onDraggingChange={onDraggingChange}
+                onExpressionFocus={onExpressionFocus}
+                onClose={onCloseEditor}
+                onCloseAnimationEnd={onEditorCloseAnimationEnd}
+                onApply={onApplyEditor}
+                validateStep={validateEditorStep}
+                connected={true}
+              />
+            )}
           </div>
-        )}
+        </div>
       </div>
       <div
         className="redux-script-canvas-controls"
@@ -296,17 +440,14 @@ export function ScriptWorkbenchCanvas({
           label={t("workspace.scripts.studio.zoom.out" as never)}
           onClick={onZoomOut}
         />
-        <Button
-          type="button"
-          size="sm"
-          variant="plain"
+        <span
           className="redux-script-canvas-zoom-readout"
-          aria-label={t("workspace.scripts.studio.zoom.reset" as never)}
-          data-tip-title={t("workspace.scripts.studio.zoom.reset" as never)}
-          onClick={onZoomReset}
+          aria-label={t("workspace.scripts.studio.zoom.percent" as never, {
+            percent: zoomPercent,
+          })}
         >
-          {t("workspace.scripts.studio.zoom.percent" as never, { percent: zoomPercent })}
-        </Button>
+          {zoomPercent}%
+        </span>
         <IconButton
           icon="plus"
           size="small"
@@ -322,53 +463,89 @@ export function ScriptWorkbenchCanvas({
           onClick={onZoomFit}
         />
       </div>
-      {!readOnly && (
-        <div className="redux-script-flow-actions">
-          {actionHost &&
-            createPortal(
-              <ScriptActionLibrary
-                busy={false}
-                choose={onChooseNode}
-                startDrag={onStartPaletteDrag}
+      <div className="redux-script-flow-actions">
+        {!readOnly && (
+          <IconButton
+            icon="clapperboard"
+            size="small"
+            variant={macroRecording ? "danger" : "solid"}
+            label={t("editorPanels.macroRecorder.record" as never)}
+            className={`redux-script-flow-record${macroRecording ? " is-recording" : ""}`}
+            onClick={onStartMacroRecording}
+          />
+        )}
+        {!readOnly &&
+          actionHost &&
+          createPortal(
+            <ScriptActionLibrary
+              busy={false}
+              choose={onChooseNode}
+              startDrag={onStartPaletteDrag}
+              onCreateParameter={editableParameters ? createParameter : undefined}
+              targets={activeTargets}
+              selectedTarget={selectedTarget}
+              onTargetChange={onInsertionTargetChange}
+            />,
+            actionHost,
+          )}
+        {(!actionHost || readOnly || paletteOpen) && (
+          <div className="redux-script-add-anchor">
+            {!readOnly && paletteOpen ? (
+              <NodePalette
                 targets={activeTargets}
                 selectedTarget={selectedTarget}
                 onTargetChange={onInsertionTargetChange}
-              />,
-              actionHost,
+                onChoose={onChooseNode}
+                onStartDrag={onStartPaletteDrag}
+                onCreateParameter={
+                  editableParameters
+                    ? () => {
+                        createParameter();
+                        onTogglePalette();
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+            {(!actionHost || readOnly) && (
+              <IconButton
+                icon="plus"
+                size="small"
+                variant="solid"
+                label={t("workspace.scripts.studio.addNode" as never)}
+                disabled={readOnly}
+                className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${currentStep ? " is-editor-open" : ""}`}
+                onClick={onTogglePalette}
+              />
             )}
-          {(!actionHost || paletteOpen) && (
-            <div className="redux-script-add-anchor">
-              {paletteOpen ? (
-                <NodePalette
-                  targets={activeTargets}
-                  selectedTarget={selectedTarget}
-                  onTargetChange={onInsertionTargetChange}
-                  onChoose={onChooseNode}
-                  onStartDrag={onStartPaletteDrag}
-                />
-              ) : null}
-              {!actionHost && (
-                <IconButton
-                  icon="plus"
-                  size="small"
-                  variant="solid"
-                  label={t("workspace.scripts.studio.addNode" as never)}
-                  className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${currentStep ? " is-editor-open" : ""}`}
-                  onClick={onTogglePalette}
-                />
-              )}
-            </div>
-          )}
-          <IconButton
-            icon="trash"
-            size="small"
-            variant="danger"
-            label={t("workspace.scripts.studio.deleteNode" as never)}
-            className="redux-script-flow-delete"
-            disabled={!existingPath && layout.selectedIds.size === 0}
-            onClick={onDeleteSelection}
-          />
-        </div>
+          </div>
+        )}
+        <IconButton
+          icon="trash"
+          size="small"
+          variant="danger"
+          label={t("workspace.scripts.studio.deleteNode" as never)}
+          className="redux-script-flow-delete"
+          disabled={readOnly || (!existingPath && layout.selectedIds.size === 0)}
+          onClick={onDeleteSelection}
+        />
+      </div>
+      {activeParameter && activeEntry && parameters && (
+        <ScriptParameterPopover
+          key={activeParameter.index}
+          name={activeParameter.name}
+          parameter={activeEntry[1]}
+          schema={parameters}
+          readOnly={!editableParameters}
+          usageCount={referenceCounts.get(activeParameter.name) ?? 0}
+          resolveParameterText={resolveParameterText}
+          anchor={activeParameter.anchor}
+          autoFocusName={activeParameter.autoFocus}
+          onChangeParameter={(next) => editParameter(activeParameter.name, next)}
+          onRenameParameter={renameParameter}
+          onRemoveParameter={() => removeParameter(activeParameter.name)}
+          onClose={() => setActiveParameter(null)}
+        />
       )}
       <Modal
         open={unsavedPromptOpen}
