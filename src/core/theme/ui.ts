@@ -40,6 +40,8 @@ export type ThemeUiRegionId = (typeof THEME_UI_REGIONS)[number];
 export const THEME_UI_NODE_KINDS = [
   "stack",
   "surface",
+  "floating",
+  "handle",
   "text",
   "badge",
   "icon",
@@ -184,7 +186,7 @@ const NODE_KEYS: ReadonlySet<string> = new Set([
   "opacity",
   "layer",
 ]);
-const CONTAINER_KINDS: ReadonlySet<ThemeUiNodeKind> = new Set(["stack", "surface"]);
+const CONTAINER_KINDS: ReadonlySet<ThemeUiNodeKind> = new Set(["stack", "surface", "floating"]);
 
 /** Read one member of a closed enum, applying the default when absent. */
 function uiEnum<T extends string>(

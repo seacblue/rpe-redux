@@ -175,6 +175,8 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 `ui.regions` 在稳定的宿主表面之上叠加装饰层，不替换该表面的功能内容。已发布的 id 有 `titlebar`、`toolbar`、`transport`、`workspace`、`inspector`、`sidebar` 和 `statusbar`。每个图层绝对定位在其宿主区域上，不接收指针输入，也从无障碍树中隐藏；宿主自己的按钮、标签、输入框和窗口控件仍保留在下方。区域树不能包含 `action` 或 `repeat`。
 
+在区域内，`floating` 是一个类似 stack 的容器，它重新接收指针输入，默认绝对定位。把 `handle` 子节点放在内容旁边，用户就能拖动这个浮动表面；它的子项仍使用与其他 stack 相同的 `direction`、`gap`、`align`、`justify`、`wrap`、`columns`、`padding` 来排列，每个子项也可单独设置颜色、形状、透明度和定位。拖动只改变浮动表面的视觉偏移，并被限制在父区域内；宿主自己的控件、命中区域和布局都不会移动。偏移只在当前会话内保存，主题或图层替换后消失。
+
 每个原语都接受有界定位属性：`position`（`flow`、`relative`、`absolute`）、`left`、`top`、`right`、`bottom`（整数百分比，−100 到 200）、`width` 和 `height`（整数百分比，1 到 200）、`rotate`（−180 到 180 度）、`opacity`（0 到 100）以及 `layer`（`base`、`raised`、`top`）。百分比坐标相对于最近的有定位祖先——在区域图层里就是宿主表面。例如：
 
 ```json
@@ -198,6 +200,8 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 | --- | --- |
 | `stack` | 行或列布局。支持 `direction`、`gap`、`align`、`justify`、`columns`、`wrap`、`padding`。 |
 | `surface` | 使用 token 绘制的表面。额外支持 `variant`（`plain`、`outlined`、`solid`、`raised`、`glass`）和 `shape`。 |
+| `floating` | 类似 stack 的绝对定位浮动表面，会接收指针输入。通过子节点 `handle` 拖动，偏移始终限制在父区域内。 |
+| `handle` | 绑定到外层 `floating` 的拖动手柄；不在浮动表面内时只渲染为装饰性握持点。 |
 | `text` | 文本角色（`caption`、`label`、`body`、`heading`），支持 `tone` 和 `weight`。文本可以是语言映射。 |
 | `badge` | 紧凑的描边或实心标签。使用 `text`/绑定的 `label`，支持 `tone`、`variant`、`shape` 和 `size`。 |
 | `icon` | 设计系统图标，支持 `iconSize`（`sm`、`md`、`lg`）。 |

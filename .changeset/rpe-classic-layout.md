@@ -19,6 +19,7 @@
 - 声明式 UI 扩展：新增 `statusbar.info`、`statusbar.actions` 槽位，`toolbarAction`、`inspectorHeader` 组件，`badge` 原语，`statusItems` 重复源，以及 `actionable`/`inert` 条件。
 - 新增受 `ui.theme` 能力门控的 Extension 主题贡献：`api.theme.register/apply/list` 可注册、切换、列出主题（含颜色、字体、图标、背景、布局预设和声明式 UI）；主题 id 按 `extension.<owner>.<id>` 隔离，应用后出现在主题选择器并持久化，移除活动主题时回退到 `dark`。
 - 新增主题区域图层与定位原语：`ui.regions` 可在 `titlebar`、`toolbar`、`transport`、`workspace`、`inspector`、`sidebar`、`statusbar` 上叠加不拦截指针的装饰层；节点支持有界的 `position`、四向百分比偏移、宽高、旋转、透明度和层级。宿主关键控件保持兜底，区域树不允许 `action`/`repeat`。
+- 主题 UI 新增 `floating` 浮动容器与 `handle` 拖动手柄：主题可自行横排、网格或定位子项并拖动自己的浮动表面，拖动范围限制在父区域、只改变视觉偏移，宿主控件和布局保持不动。
 
 ### English
 
@@ -37,3 +38,4 @@
 - Expand the declarative UI with `statusbar.info` and `statusbar.actions` slots, `toolbarAction` and `inspectorHeader` components, a `badge` primitive, `statusItems` repeats, and `actionable`/`inert` conditions.
 - Add Extension theme contributions behind the `ui.theme` capability: `api.theme.register/apply/list` register, switch, and list full theme data (colors, fonts, icons, background, layout preset, and declarative UI) under `extension.<owner>.<id>`; applied themes appear in the picker and persist, and removing the active contribution falls back to `dark`.
 - Add theme region layers and placement primitives: `ui.regions` layers `titlebar`, `toolbar`, `transport`, `workspace`, `inspector`, `sidebar`, and `statusbar` with pointer-transparent decoration; nodes support bounded `position`, four percentage offsets, size, rotation, opacity, and layer. Host controls remain the interactive fallback, and region trees reject `action`/`repeat`.
+- Add a theme `floating` container and `handle` drag grip: themes arrange children as rows, grids, or positioned items, then drag the floating surface within its parent region. Only the visual offset moves; host controls and layout remain unchanged.

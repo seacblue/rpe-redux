@@ -175,6 +175,8 @@ These ids are a host contract. A theme can create new arrangements, but it canno
 
 `ui.regions` adds a decorative layer over a stable host surface without replacing the surface's functional content. The published ids are `titlebar`, `toolbar`, `transport`, `workspace`, `inspector`, `sidebar`, and `statusbar`. Each layer is positioned absolutely over its host region, ignores pointer input, and is hidden from assistive technology; the host keeps its own buttons, labels, inputs, and window controls underneath. Region trees cannot contain `action` or `repeat`.
 
+Inside a region, `floating` is a stack-like container that opts back into pointer input and is positioned absolutely by default. Put a `handle` child beside the content to let the user drag that surface; arrange its children with the same `direction`, `gap`, `align`, `justify`, `wrap`, `columns`, and `padding` props as any stack. Dragging changes only the floating surface's visual offset and clamps it to the parent region; the host's own controls, hit areas, and layout never move. The offset is session-local and disappears when the theme or layer is replaced.
+
 Every primitive accepts bounded placement props: `position` (`flow`, `relative`, `absolute`), `left`, `top`, `right`, and `bottom` (integer percent from −100 to 200), `width` and `height` (integer percent from 1 to 200), `rotate` (−180 to 180 degrees), `opacity` (0 to 100), and `layer` (`base`, `raised`, `top`). Percentage coordinates are relative to the nearest positioned ancestor — inside a region layer that is the host surface. Example:
 
 ```json
@@ -198,6 +200,8 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 | --- | --- |
 | `stack` | Row or column layout. `direction`, `gap`, `align`, `justify`, `columns`, `wrap`, `padding`. |
 | `surface` | A token-painted surface. Adds `variant` (`plain`, `outlined`, `solid`, `raised`, `glass`) and `shape`. |
+| `floating` | A stack-like absolute floating surface that accepts pointer input. Drag it through a child `handle`; its offset stays inside the parent region. |
+| `handle` | A drag grip bound to its enclosing `floating` node. Rendered as a decorative grip outside a floating surface. |
 | `text` | A text role (`caption`, `label`, `body`, `heading`) with `tone` and `weight`. Literal text may be a language map. |
 | `badge` | A compact outlined or filled chip. Uses `text`/bound `label`, with `tone`, `variant`, `shape`, and `size`. |
 | `icon` | A design-system glyph, with `iconSize` (`sm`, `md`, `lg`). |

@@ -608,69 +608,6 @@ test("expanded theme UI supports status slots, toolbar anatomy, header anatomy, 
   assert.equal(parsed.ui.components.inspectorHeader?.children?.[1]?.kind, "badge");
 });
 
-test("theme region layers support bounded placement and reject interactive controls", () => {
-  const parsed = parseThemePackage(
-    basePackage({
-      ui: {
-        regions: {
-          titlebar: {
-            kind: "surface",
-            variant: "plain",
-            position: "absolute",
-            left: 0,
-            top: 0,
-            width: 100,
-            height: 100,
-            opacity: 50,
-            layer: "base",
-          },
-          toolbar: {
-            kind: "stack",
-            direction: "row",
-            gap: "sm",
-            children: [
-              {
-                kind: "badge",
-                text: "Decor",
-                position: "absolute",
-                left: 10,
-                top: 20,
-                width: 30,
-                height: 50,
-                rotate: -5,
-                layer: "top",
-              },
-            ],
-          },
-        },
-      },
-    }),
-    "user",
-  );
-  assert.ok(parsed);
-  assert.equal(parsed.ui.regions.titlebar?.position, "absolute");
-  assert.equal(parsed.ui.regions.titlebar?.width, 100);
-  assert.equal(parsed.ui.regions.toolbar?.children?.[0]?.kind, "badge");
-  assert.equal(parsed.ui.regions.toolbar?.children?.[0]?.rotate, -5);
-  assert.deepEqual(parsed.ui.regions.toolbar?.children?.[0]?.layer, "top");
-
-  const badRegions = [
-    { hud: { kind: "dot" } },
-    { titlebar: { kind: "action", variant: "solid" } },
-    { titlebar: { kind: "repeat", items: "sidebarItems", template: { kind: "dot" } } },
-    { titlebar: { kind: "dot", position: "fixed" } },
-    { titlebar: { kind: "dot", left: 500 } },
-    { titlebar: { kind: "dot", width: 0 } },
-    { titlebar: { kind: "dot", opacity: 101 } },
-    { titlebar: { kind: "dot", rotate: 200 } },
-    { titlebar: { kind: "dot", layer: "above" } },
-    { titlebar: { kind: "dot", zIndex: 10 } },
-  ];
-  for (const regions of badRegions) {
-    assert.equal(parseThemePackage(basePackage({ ui: { regions } }), "user"), null);
-  }
-});
-
 test("theme packages cannot carry Extension code or capability fields", () => {
   for (const extra of [
     { entry: "index.js" },

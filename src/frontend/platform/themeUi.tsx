@@ -5,7 +5,15 @@
  * node into React, and it never creates DOM from a package-supplied tag, class,
  * style, URL, or handler. Values that are not host primitives are ignored.
  */
-import { useSyncExternalStore, type CSSProperties } from "react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { Button } from "../../design/components/button/Button.tsx";
 import { Divider } from "../../design/components/divider/Divider.tsx";
 import { Icon, iconName } from "../../design/components/icon/Icon.tsx";
@@ -180,6 +188,89 @@ function RepeatItem({
   );
 }
 
+type ThemeDragHandler = (event: ReactPointerEvent<HTMLElement>) => void;
+const ThemeDragContext = createContext<ThemeDragHandler | null>(null);
+
+/**
+ * A theme-authored floating surface whose handle drags it inside the host
+ * region. The offset is visual only and clamped to the region box, so host
+ * layout, hit areas, and fallback controls never move or resize.
+ */
+function ThemeFloating({
+  tree,
+  bindings,
+  columns,
+}: {
+  tree: ThemeUiNode;
+  bindings: ThemeUiBindings;
+  columns?: number;
+}) {
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const elementRef = useRef<HTMLDivElement>(null);
+  const onHandlePointerDown: ThemeDragHandler = (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const element = elementRef.current;
+    const parent = element?.parentElement;
+    if (!element || !parent) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startOffset = offset;
+    const parentBox = parent.getBoundingClientRect();
+    const startBox = element.getBoundingClientRect();
+    const baseLeft = startBox.left - startOffset.x;
+    const baseTop = startBox.top - startOffset.y;
+    const minX = parentBox.left - baseLeft;
+    const maxX = parentBox.right - startBox.width - baseLeft;
+    const minY = parentBox.top - baseTop;
+    const maxY = parentBox.bottom - startBox.height - baseTop;
+    const clamp = (value: number, min: number, max: number) =>
+      max < min ? min : Math.min(Math.max(value, min), max);
+    const move = (moveEvent: PointerEvent) => {
+      setOffset({
+        x: clamp(startOffset.x + moveEvent.clientX - startX, minX, maxX),
+        y: clamp(startOffset.y + moveEvent.clientY - startY, minY, maxY),
+      });
+    };
+    const release = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  };
+  const base = placementStyle(tree) ?? {};
+  const transform = `translate(${offset.x}px, ${offset.y}px)${
+    tree.rotate !== undefined ? ` rotate(${tree.rotate}deg)` : ""
+  }`;
+  const attrs = layoutAttrs(tree, columns);
+  return (
+    <ThemeDragContext.Provider value={onHandlePointerDown}>
+      <div
+        ref={elementRef}
+        className="theme-ui-node theme-ui-stack theme-ui-floating"
+        style={{
+          ...base,
+          position: base.position ?? "absolute",
+          transform,
+        }}
+        {...attrs}
+      >
+        {tree.children?.map((child, index) => (
+          <ThemeUiNodeView key={index} tree={child} bindings={bindings} columns={columns} />
+        ))}
+      </div>
+    </ThemeDragContext.Provider>
+  );
+}
+
 /** Render one validated theme UI node. */
 export function ThemeUiNodeView({
   tree,
@@ -191,6 +282,7 @@ export function ThemeUiNodeView({
   columns?: number;
 }) {
   const { language } = useTranslation();
+  const dragHandle = useContext(ThemeDragContext);
   if (!conditionMet(tree, bindings)) {
     return null;
   }
@@ -222,6 +314,17 @@ export function ThemeUiNodeView({
         </div>
       );
     }
+    case "floating":
+      return <ThemeFloating tree={tree} bindings={bindings} columns={columns} />;
+    case "handle":
+      return (
+        <span
+          className="theme-ui-handle"
+          aria-hidden="true"
+          onPointerDown={dragHandle ?? undefined}
+          style={placement}
+        />
+      );
     case "text": {
       const content = textOf(tree, bindings, language);
       if (!content) {
