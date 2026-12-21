@@ -37,7 +37,15 @@ export const THEME_UI_REGIONS = [
 export type ThemeUiRegionId = (typeof THEME_UI_REGIONS)[number];
 
 /** Regions whose original host parts can be arranged by a layout policy today. */
-export const THEME_UI_POLICY_REGIONS = ["titlebar", "statusbar"] as const;
+export const THEME_UI_POLICY_REGIONS = [
+  "titlebar",
+  "toolbar",
+  "transport",
+  "workspace",
+  "inspector",
+  "sidebar",
+  "statusbar",
+] as const;
 export type ThemeUiPolicyRegionId = (typeof THEME_UI_POLICY_REGIONS)[number];
 
 /** Node kinds the host renderer understands. */

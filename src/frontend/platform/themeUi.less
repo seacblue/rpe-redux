@@ -23,6 +23,38 @@
   pointer-events: auto;
 }
 
+// Host region parts keep their internal fill behaviour when a policy wraps them.
+.theme-ui-part {
+  min-width: 0;
+  min-height: 0;
+}
+
+.theme-ui-part[data-part="stage"],
+.theme-ui-part[data-part="inspector"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-ui-part[data-part="stage"] > .workspace,
+.theme-ui-part[data-part="inspector"] > .inspector {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.theme-ui-part[data-part="rail"] {
+  display: flex;
+  flex: 1 1 auto;
+}
+
+.theme-ui-part[data-part="rail"] > .sidebar-scroll-area,
+.theme-ui-part[data-part="rows"] > .redux-toolrows {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
 .theme-ui-handle {
   display: inline-flex;
   flex: none;

@@ -17,6 +17,8 @@ import { DefaultToolbarRows } from "./DefaultToolbarRows.tsx";
 import { ToolbarScrollControls } from "./ToolbarScrollControls.tsx";
 import type { ToolbarOverflowState } from "./toolbarOverflow.ts";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
+import { useThemeUi } from "../../app/useThemeUi.ts";
 
 /** The surface's own toolbar rows; omitted falls back to the shared action rows. */
 type ToolbarRows = ComponentType<{
@@ -82,6 +84,13 @@ export function Toolbar({
   const toolbarSeam = useLayoutRegion("toolbar", viewport);
   const progressSeam = useLayoutRegion("progress", viewport, toolbarSeam.contentScale);
   const { t } = useTranslation();
+  const themeUi = useThemeUi();
+  const rowsNode = (
+    <div className="redux-toolrows" id="toolbar-rows">
+      <ToolbarRows entries={entries} />
+    </div>
+  );
+  const policy = themeUi.policies.toolbar;
   return (
     <div
       ref={toolbarRef}
@@ -94,9 +103,16 @@ export function Toolbar({
       data-toolbar-scroll-start={toolbarOverflow.canScrollStart ? "true" : "false"}
       data-toolbar-scroll-end={toolbarOverflow.canScrollEnd ? "true" : "false"}
     >
-      <div className="redux-toolrows" id="toolbar-rows">
-        <ToolbarRows entries={entries} />
-      </div>
+      {policy ? (
+        <ThemeRegionComposer
+          region="toolbar"
+          parts={{ rows: rowsNode, transport: <TransportHost /> }}
+          critical={["rows", "transport"]}
+          fallback={null}
+        />
+      ) : (
+        rowsNode
+      )}
       <Splitter
         orientation="vertical"
         className="layout-splitter--progress"
@@ -109,7 +125,7 @@ export function Toolbar({
         invert
       />
       <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
-      <TransportHost />
+      {!policy && <TransportHost />}
       <ThemeRegion region="toolbar" />
     </div>
   );

@@ -196,12 +196,17 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 
 ### Layout policies
 
-`ui.policies` arranges the host's original region parts instead of adding a decorative layer. The policy-capable regions today are `titlebar` and `statusbar`:
+`ui.policies` arranges the host's original region parts instead of adding a decorative layer. Every stable region has a policy contract:
 
-- `titlebar` parts: `brand`, `menu`, `drag`, `badges`. Critical parts: `brand` and `menu`. The desktop window-control strip stays host-fixed at the frame edge.
-- `statusbar` parts: `info`, `actions`. Both are critical.
+- `titlebar`: `brand`, `menu`, `drag`, `badges` (critical: `brand`, `menu`). The desktop window-control strip stays host-fixed at the frame edge.
+- `toolbar`: `rows`, `transport` (both critical). The toolbar splitter and overflow chevrons stay host-fixed.
+- `transport`: `scrubber`, `readouts`, `stretch` (all critical).
+- `workspace`: `stage` (critical).
+- `inspector`: `inspector` (critical).
+- `sidebar`: `rail`, `audio` (both critical).
+- `statusbar`: `info`, `actions` (both critical).
 
-Use `{ "kind": "part", "part": "<name>" }` inside a policy tree and combine it with stacks, surfaces, badges, `floating`, `handle`, and placement props. Each part can appear at most once, every critical part must appear exactly once, and unknown parts reject the policy. Any violation makes the host ignore the whole policy and render its original region content, so a broken theme never removes the menu, brand, status readouts, or feedback action. Without `ui.policies` the original JSX and CSS path is used unchanged.
+A `part` is a normal layout node: put it in a `stack` to reorder rows or columns without any floating wrapper, or give the `part` itself `position`/`left`/`top`/`width`/`height` to move it in the region. `floating` is optional and only needed when the user should drag that content by a `handle`. Parts can be wrapped in surfaces, badges, and other primitives, and each part can carry its own style and placement props. Each part can appear at most once, every critical part must appear exactly once, and unknown parts reject the policy. Any violation makes the host ignore the whole policy and render its original region content, so a broken theme never removes a functional control. Without `ui.policies` the original JSX and CSS path is used unchanged.
 
 ```json
 "ui": {

@@ -196,12 +196,17 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 ### 布局策略
 
-`ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。目前支持策略的区域是 `titlebar` 和 `statusbar`：
+`ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。每个稳定区域都有策略契约：
 
-- `titlebar` 部件：`brand`、`menu`、`drag`、`badges`；关键部件是 `brand` 和 `menu`。桌面窗口控制按钮条仍由宿主固定在窗口边缘。
-- `statusbar` 部件：`info`、`actions`；两者都是关键部件。
+- `titlebar`：`brand`、`menu`、`drag`、`badges`（关键：`brand`、`menu`）。桌面窗口控制按钮条仍由宿主固定在窗口边缘。
+- `toolbar`：`rows`、`transport`（两者都是关键）。工具栏分隔条和溢出滚动按钮仍由宿主固定。
+- `transport`：`scrubber`、`readouts`、`stretch`（全部关键）。
+- `workspace`：`stage`（关键）。
+- `inspector`：`inspector`（关键）。
+- `sidebar`：`rail`、`audio`（两者都是关键）。
+- `statusbar`：`info`、`actions`（两者都是关键）。
 
-在策略树里使用 `{ "kind": "part", "part": "<name>" }` 引用部件，并可和 stack、surface、badge、`floating`、`handle` 以及定位属性组合。每个部件最多出现一次，每个关键部件必须恰好出现一次，未知部件会让整份策略被拒绝。出现任何违规时，宿主都忽略整份策略并渲染原来的区域内容，所以损坏的主题不会移除菜单、品牌、状态读数或反馈按钮。没有 `ui.policies` 时继续走原来的 JSX/CSS 路径，行为完全不变。
+`part` 是正常的布局节点：把它放进 `stack` 就能只靠行列重排换位置，不需要任何浮动包裹；也可以直接给 `part` 设置 `position`、`left`、`top`、`width`、`height` 等属性来移动。`floating` 是可选项，只在需要用户抓住 `handle` 拖动时才使用。部件可以包在 surface、badge 等原语里，每个部件都可单独设置样式和定位。每个部件最多出现一次，每个关键部件必须恰好出现一次，未知部件会让整份策略被拒绝。出现任何违规时，宿主都忽略整份策略并渲染原来的区域内容，所以损坏的主题不会移除任何功能控件。没有 `ui.policies` 时继续走原来的 JSX/CSS 路径，行为完全不变。
 
 ```json
 "ui": {

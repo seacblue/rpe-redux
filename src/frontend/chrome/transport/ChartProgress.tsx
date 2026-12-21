@@ -27,6 +27,8 @@ import {
 import { McpProposalNotifier } from "../../platform/McpProposalNotifier.tsx";
 import { useSetting } from "../../screens/settings/useSetting.ts";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
+import { useThemeUi } from "../../app/useThemeUi.ts";
 
 const MemoizedTimelineMarkers = memo(TimelineMarkersView);
 
@@ -143,57 +145,77 @@ export function ChartProgress() {
     runtime?.timeline.viewport.tempo,
     proposalOffsetSeconds,
   );
+  const policy = useThemeUi().policies.transport;
+  const scrubberNode = (
+    <div className="scrubber-wrap" ref={scrubberWrap} onContextMenuCapture={progressMenu.open}>
+      <div id="timeline-markers" className="timeline-markers" ref={timelineMarkers}>
+        {markers && <MemoizedTimelineMarkers {...markers} />}
+      </div>
+      {/* The scrubber is the playhead: the level bar's fill and printed value
+          are removed by `chartProgress.less`, which draws the position as a rule
+          from the ratio `Input` measures. The level mode is what gives the bar
+          its full-height hit area without a native thumb. */}
+      <SliderField
+        id="scrubber"
+        className="transport-scrubber"
+        inputRef={scrubber}
+        min={0}
+        max={progress.duration}
+        step={0.001}
+        value={progressTime}
+        aria-label={t("chrome.transport.scrubber")}
+        onChange={(event) =>
+          runtime && seekProgress(runtime.ui.progress, Number(event.currentTarget.value))
+        }
+      />
+      {/* The spectrum is a sibling after the input because the range paints an
+          opaque track of its own. The A-B range is a separate decoration, so
+          the scrubber itself always keeps the full-track seek domain. */}
+      <span className="scrubber-spectrum-window" aria-hidden="true">
+        <canvas className="transport-scrubber-spectrum" ref={scrubberSpectrum} aria-hidden="true" />
+      </span>
+      {loopStyle && <span className="scrubber-ab-range" style={loopStyle} aria-hidden="true" />}
+      {proposalStyle && (
+        <span className="scrubber-proposal-range" style={proposalStyle} aria-hidden="true" />
+      )}
+      <McpProposalNotifier />
+    </div>
+  );
+  const readoutsNode = (
+    <div className="redux-status-line">
+      <span>{progress.beat}</span>
+      <span className="transport-bpm">{progress.bpm}</span>
+      <span className="transport-clock">{progress.chartTime}</span>
+    </div>
+  );
   return (
     <div
       className="redux-status-card"
       data-equal-track-heights={waveformEnabled ? undefined : "true"}
       hidden={editorVisibility.atHome}
     >
-      <div className="scrubber-wrap" ref={scrubberWrap} onContextMenuCapture={progressMenu.open}>
-        <div id="timeline-markers" className="timeline-markers" ref={timelineMarkers}>
-          {markers && <MemoizedTimelineMarkers {...markers} />}
-        </div>
-        {/* The scrubber is the playhead: the level bar's fill and printed value
-            are removed by `chartProgress.less`, which draws the position as a rule
-            from the ratio `Input` measures. The level mode is what gives the bar
-            its full-height hit area without a native thumb. */}
-        <SliderField
-          id="scrubber"
-          className="transport-scrubber"
-          inputRef={scrubber}
-          min={0}
-          max={progress.duration}
-          step={0.001}
-          value={progressTime}
-          aria-label={t("chrome.transport.scrubber")}
-          onChange={(event) =>
-            runtime && seekProgress(runtime.ui.progress, Number(event.currentTarget.value))
-          }
+      {policy ? (
+        <ThemeRegionComposer
+          region="transport"
+          parts={{
+            scrubber: scrubberNode,
+            readouts: readoutsNode,
+            stretch: <TimelineStretchBar />,
+          }}
+          critical={["scrubber", "readouts", "stretch"]}
+          fallback={null}
         />
-        {/* The spectrum is a sibling after the input because the range paints an
-            opaque track of its own. The A-B range is a separate decoration, so
-            the scrubber itself always keeps the full-track seek domain. */}
-        <span className="scrubber-spectrum-window" aria-hidden="true">
-          <canvas
-            className="transport-scrubber-spectrum"
-            ref={scrubberSpectrum}
-            aria-hidden="true"
-          />
-        </span>
-        {loopStyle && <span className="scrubber-ab-range" style={loopStyle} aria-hidden="true" />}
-        {proposalStyle && (
-          <span className="scrubber-proposal-range" style={proposalStyle} aria-hidden="true" />
-        )}
-        <McpProposalNotifier />
-      </div>
-      <ProgressContextMenu store={progressMenu.store} />
-      <JumpToTimeDialog />
-      <div className="redux-status-line">
-        <span>{progress.beat}</span>
-        <span className="transport-bpm">{progress.bpm}</span>
-        <span className="transport-clock">{progress.chartTime}</span>
-      </div>
-      <TimelineStretchBar />
+      ) : (
+        <>
+          {scrubberNode}
+          <ProgressContextMenu store={progressMenu.store} />
+          <JumpToTimeDialog />
+          {readoutsNode}
+          <TimelineStretchBar />
+        </>
+      )}
+      {policy && <ProgressContextMenu store={progressMenu.store} />}
+      {policy && <JumpToTimeDialog />}
       <ThemeRegion region="transport" />
     </div>
   );

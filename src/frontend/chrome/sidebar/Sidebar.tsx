@@ -24,6 +24,8 @@ import { useEditorHostValue } from "../../contracts/editorHostReact.tsx";
 import { onboardingAnchorRef } from "../../onboarding/anchors.ts";
 import { AudioVolumeConsole } from "./AudioVolumeConsole.tsx";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
+import { useThemeUi } from "../../app/useThemeUi.ts";
 import { SidebarScrollArea } from "./SidebarScrollArea.tsx";
 import { layoutEditorOpen, layoutEditorSurface } from "../../../core/shell/layoutEditorState.ts";
 import { useLayoutEditSurface } from "../../app/layout/useLayoutEditSurface.ts";
@@ -161,6 +163,7 @@ function SidebarRule({ item }: { item: SidebarNavigationDivider }) {
  */
 export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
   const { t } = useTranslation();
+  const themeUi = useThemeUi();
   const { entries, drawer } = useSidebarNavigation();
   const anchor = onboardingAnchorRef("sidebar");
   const contentRef = useRef<HTMLDivElement>(null);
@@ -188,6 +191,24 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
     active: isEdited,
     container: contentRef,
   });
+  const rail = (
+    <SidebarScrollArea contentRef={contentRef}>
+      <div
+        className="sidebar-content"
+        ref={contentRef}
+        data-layout-surface={isEdited ? "sidebar" : undefined}
+      >
+        {entries.map((entry) =>
+          entry.kind === "divider" ? (
+            <SidebarRule item={entry} key={entry.id} />
+          ) : (
+            <SidebarEntry item={entry} expanded={false} drawer={drawer} key={entry.id} />
+          ),
+        )}
+      </div>
+    </SidebarScrollArea>
+  );
+  const audio = <AudioVolumeConsole />;
 
   return (
     <aside
@@ -198,22 +219,19 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
       role={sidebar.role}
       aria-orientation={sidebar.role === "toolbar" ? "vertical" : undefined}
     >
-      <SidebarScrollArea contentRef={contentRef}>
-        <div
-          className="sidebar-content"
-          ref={contentRef}
-          data-layout-surface={isEdited ? "sidebar" : undefined}
-        >
-          {entries.map((entry) =>
-            entry.kind === "divider" ? (
-              <SidebarRule item={entry} key={entry.id} />
-            ) : (
-              <SidebarEntry item={entry} expanded={false} drawer={drawer} key={entry.id} />
-            ),
-          )}
-        </div>
-      </SidebarScrollArea>
-      <AudioVolumeConsole />
+      {themeUi.policies.sidebar ? (
+        <ThemeRegionComposer
+          region="sidebar"
+          parts={{ rail, audio }}
+          critical={["rail", "audio"]}
+          fallback={null}
+        />
+      ) : (
+        <>
+          {rail}
+          {audio}
+        </>
+      )}
       <ThemeRegion region="sidebar" />
     </aside>
   );

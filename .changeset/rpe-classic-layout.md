@@ -21,6 +21,7 @@
 - 新增主题区域图层与定位原语：`ui.regions` 可在 `titlebar`、`toolbar`、`transport`、`workspace`、`inspector`、`sidebar`、`statusbar` 上叠加不拦截指针的装饰层；节点支持有界的 `position`、四向百分比偏移、宽高、旋转、透明度和层级。宿主关键控件保持兜底，区域树不允许 `action`/`repeat`。
 - 主题 UI 新增 `floating` 浮动容器与 `handle` 拖动手柄：主题可自行横排、网格或定位子项并拖动自己的浮动表面，拖动范围限制在父区域、只改变视觉偏移，宿主控件和布局保持不动。
 - 新增 `ui.policies` 布局策略与 `part` 原语，先接入 `titlebar`（brand/menu/drag/badges）和 `statusbar`（info/actions）：主题可重排、浮动并拖动原有宿主部件；关键部件缺失/重复或未知部件会让整份策略回退到原始布局，默认路径不变。
+- `ui.policies` 已接入全部七个区域：titlebar、toolbar、transport、workspace、inspector、sidebar、statusbar；`part` 可直接参与普通行列布局或使用定位属性换位置，不必包成 `floating`，只有需要拖动时才加 `floating`+`handle`。
 
 ### English
 
@@ -41,3 +42,4 @@
 - Add theme region layers and placement primitives: `ui.regions` layers `titlebar`, `toolbar`, `transport`, `workspace`, `inspector`, `sidebar`, and `statusbar` with pointer-transparent decoration; nodes support bounded `position`, four percentage offsets, size, rotation, opacity, and layer. Host controls remain the interactive fallback, and region trees reject `action`/`repeat`.
 - Add a theme `floating` container and `handle` drag grip: themes arrange children as rows, grids, or positioned items, then drag the floating surface within its parent region. Only the visual offset moves; host controls and layout remain unchanged.
 - Add `ui.policies` layout policies and a `part` primitive for `titlebar` (`brand`/`menu`/`drag`/`badges`) and `statusbar` (`info`/`actions`): themes can rearrange and float original host parts. Missing/duplicate critical parts or unknown parts fall back to the untouched original layout; the default path is unchanged.
+- `ui.policies` now covers all seven regions: titlebar, toolbar, transport, workspace, inspector, sidebar, and statusbar. A `part` can be reordered in normal row/column layout or positioned directly without a floating wrapper; `floating` + `handle` is optional for draggable surfaces.

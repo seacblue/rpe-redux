@@ -18,6 +18,8 @@ import { setEditorEntranceSettled } from "./editorEntrance.ts";
 import { LAYOUT_SIDEBAR_HIDDEN_KEY } from "../../core/shell/layoutProportions.ts";
 import { useSetting } from "../screens/settings/useSetting.ts";
 import { ThemeRegion } from "../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../platform/ThemeRegionComposer.tsx";
+import { useThemeUi } from "./useThemeUi.ts";
 
 /**
  * Composes the middle window seam. The `atHome` input hides the assembled
@@ -31,6 +33,7 @@ export function Workbench({ atHome }: { atHome: boolean }) {
   const inspectorSeam = useLayoutRegion("inspector", viewport);
   const sidebarSeam = useLayoutRegion("sidebar", viewport);
   const sidebarHidden = useSetting<boolean>(LAYOUT_SIDEBAR_HIDDEN_KEY, false);
+  const themeUi = useThemeUi();
   const WorkspaceSurface = surface.workspace;
   const InspectorSurface = surface.inspector;
   const workspace = useRef<HTMLDivElement>(null);
@@ -81,12 +84,30 @@ export function Workbench({ atHome }: { atHome: boolean }) {
           aria-hidden={workspaceMode ? true : undefined}
           inert={workspaceMode ? true : undefined}
         >
-          <WorkspaceSurface />
+          {themeUi.policies.workspace ? (
+            <ThemeRegionComposer
+              region="workspace"
+              parts={{ stage: <WorkspaceSurface /> }}
+              critical={["stage"]}
+              fallback={null}
+            />
+          ) : (
+            <WorkspaceSurface />
+          )}
           <ThemeRegion region="workspace" />
         </div>
         {InspectorSurface && (
           <div className="workbench-inspector" ref={inspector}>
-            <InspectorSurface />
+            {themeUi.policies.inspector ? (
+              <ThemeRegionComposer
+                region="inspector"
+                parts={{ inspector: <InspectorSurface /> }}
+                critical={["inspector"]}
+                fallback={null}
+              />
+            ) : (
+              <InspectorSurface />
+            )}
             <ThemeRegion region="inspector" />
           </div>
         )}
