@@ -214,7 +214,6 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     navigation: "editor.pointer",
     group: "settings.group.pointer",
     label: "settings.field.nearby-guides-only-enabled.label",
-    description: "settings.field.nearby-guides-only-enabled.description",
     keywords: "settings.keywords.nearby-guides-only-enabled",
     control: "toggle",
     default: false,

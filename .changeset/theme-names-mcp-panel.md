@@ -10,6 +10,7 @@
 - 精简「AI 接入信息」面板：移除「允许 AI 删除判定线」和「允许 AI 修改项目素材」设置项；接入说明改为面向外部 AI Agent（如 Claude Code、Codex 等）的本地接口说明；仅保留「复制 MCP 配置」按钮，去掉 JSON 预览、完整提示词与自定义提示词、高级手动地址和高级编辑 AI 权限入口。
 - 去掉「AI 接入信息」标题行及其右侧的本机地址显示，面板直接从接入卡片开始。
 - 移除「通用 → 界面」中隐藏侧边栏、工具栏尺寸、状态栏尺寸、检查器尺寸、侧栏尺寸和进度卡宽度的说明文字，只保留标签与控件。
+- 去掉「仅显示鼠标附近辅助线」的说明文字，只保留标签与开关。
 
 ### English
 
@@ -19,3 +20,4 @@
 - Simplify the AI access details panel: remove the Allow AI to delete judge lines and Allow AI to modify project assets settings; describe the local bridge as an external AI Agent endpoint (Claude Code, Codex, etc.); keep only the Copy MCP config button and remove the JSON preview, full/custom prompt actions, advanced manual endpoints, and advanced editing AI permissions entry.
 - Remove the AI access details heading row and its trailing local-address readout so the panel starts directly with the onboarding card.
 - Remove the explanatory descriptions under Hide sidebar, toolbar size, status bar size, inspector size, sidebar size, and progress card width in General → Interface, keeping only labels and controls.
+- Remove the explanatory description under Only show guides near the cursor, keeping only its label and toggle.
