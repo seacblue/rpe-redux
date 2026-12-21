@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { Button } from "../../design/components/button/Button.tsx";
 import { Divider } from "../../design/components/divider/Divider.tsx";
@@ -36,6 +37,8 @@ export interface ThemeUiBindings {
   onActivate?: () => void;
   items?: readonly ThemeUiItem[];
   statusItems?: readonly ThemeUiItem[];
+  /** Host-rendered region parts available to a layout policy. */
+  parts?: Readonly<Record<string, ReactNode>>;
 }
 
 /** One live item offered to a sidebar repeat. */
@@ -325,6 +328,22 @@ export function ThemeUiNodeView({
           style={placement}
         />
       );
+    case "part": {
+      const content = tree.part ? bindings.parts?.[tree.part] : undefined;
+      if (content === undefined) {
+        return null;
+      }
+      return (
+        <div
+          className="theme-ui-node theme-ui-part"
+          data-part={tree.part}
+          style={placement}
+          {...attrs}
+        >
+          {content}
+        </div>
+      );
+    }
     case "text": {
       const content = textOf(tree, bindings, language);
       if (!content) {

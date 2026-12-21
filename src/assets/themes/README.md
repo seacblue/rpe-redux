@@ -194,6 +194,36 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 }
 ```
 
+### Layout policies
+
+`ui.policies` arranges the host's original region parts instead of adding a decorative layer. The policy-capable regions today are `titlebar` and `statusbar`:
+
+- `titlebar` parts: `brand`, `menu`, `drag`, `badges`. Critical parts: `brand` and `menu`. The desktop window-control strip stays host-fixed at the frame edge.
+- `statusbar` parts: `info`, `actions`. Both are critical.
+
+Use `{ "kind": "part", "part": "<name>" }` inside a policy tree and combine it with stacks, surfaces, badges, `floating`, `handle`, and placement props. Each part can appear at most once, every critical part must appear exactly once, and unknown parts reject the policy. Any violation makes the host ignore the whole policy and render its original region content, so a broken theme never removes the menu, brand, status readouts, or feedback action. Without `ui.policies` the original JSX and CSS path is used unchanged.
+
+```json
+"ui": {
+  "policies": {
+    "titlebar": {
+      "kind": "stack", "direction": "row", "align": "center", "gap": "sm",
+      "position": "absolute", "left": 0, "top": 0, "width": 100, "height": 100,
+      "children": [
+        { "kind": "part", "part": "menu" },
+        { "kind": "floating", "left": 24, "top": 18, "direction": "row", "gap": "sm", "align": "center", "children": [
+          { "kind": "handle" },
+          { "kind": "part", "part": "brand" },
+          { "kind": "badge", "text": "BETA", "tone": "accent", "variant": "solid" }
+        ]},
+        { "kind": "spacer" },
+        { "kind": "part", "part": "badges" }
+      ]
+    }
+  }
+}
+```
+
 ### Primitives
 
 | Kind | Purpose |
@@ -202,6 +232,7 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 | `surface` | A token-painted surface. Adds `variant` (`plain`, `outlined`, `solid`, `raised`, `glass`) and `shape`. |
 | `floating` | A stack-like absolute floating surface that accepts pointer input. Drag it through a child `handle`; its offset stays inside the parent region. |
 | `handle` | A drag grip bound to its enclosing `floating` node. Rendered as a decorative grip outside a floating surface. |
+| `part` | Renders one host-supplied region part by name. Valid only inside `ui.policies`. |
 | `text` | A text role (`caption`, `label`, `body`, `heading`) with `tone` and `weight`. Literal text may be a language map. |
 | `badge` | A compact outlined or filled chip. Uses `text`/bound `label`, with `tone`, `variant`, `shape`, and `size`. |
 | `icon` | A design-system glyph, with `iconSize` (`sm`, `md`, `lg`). |

@@ -36,12 +36,17 @@ export const THEME_UI_REGIONS = [
 ] as const;
 export type ThemeUiRegionId = (typeof THEME_UI_REGIONS)[number];
 
+/** Regions whose original host parts can be arranged by a layout policy today. */
+export const THEME_UI_POLICY_REGIONS = ["titlebar", "statusbar"] as const;
+export type ThemeUiPolicyRegionId = (typeof THEME_UI_POLICY_REGIONS)[number];
+
 /** Node kinds the host renderer understands. */
 export const THEME_UI_NODE_KINDS = [
   "stack",
   "surface",
   "floating",
   "handle",
+  "part",
   "text",
   "badge",
   "icon",
@@ -131,6 +136,8 @@ export interface ThemeUiNode {
   rotate?: number;
   opacity?: number;
   layer?: ThemeUiLayer;
+  /** Host region part rendered at this position by a layout policy. */
+  part?: string;
 }
 
 /** The declarative UI a package contributes. */
@@ -139,6 +146,8 @@ export interface ThemeUi {
   components: Readonly<Partial<Record<ThemeUiComponentId, ThemeUiNode>>>;
   /** Decorative layers positioned over stable host surfaces; host controls stay present. */
   regions: Readonly<Partial<Record<ThemeUiRegionId, ThemeUiNode>>>;
+  /** Layout policies that arrange registered host parts inside a region. */
+  policies: Readonly<Partial<Record<ThemeUiPolicyRegionId, ThemeUiNode>>>;
 }
 
 /** The empty contribution used by packages without a UI tree. */
@@ -146,6 +155,7 @@ export const EMPTY_THEME_UI: ThemeUi = Object.freeze({
   slots: Object.freeze({}),
   components: Object.freeze({}),
   regions: Object.freeze({}),
+  policies: Object.freeze({}),
 });
 
 const MAX_UI_NODES = 128;
@@ -185,6 +195,7 @@ const NODE_KEYS: ReadonlySet<string> = new Set([
   "rotate",
   "opacity",
   "layer",
+  "part",
 ]);
 const CONTAINER_KINDS: ReadonlySet<ThemeUiNodeKind> = new Set(["stack", "surface", "floating"]);
 
@@ -231,7 +242,7 @@ function isThemedText(value: unknown): value is PackageName {
 /** Parse one node against the depth, child, and total-node budgets. */
 function parseNode(
   value: unknown,
-  context: "slot" | "component" | "region",
+  context: "slot" | "component" | "region" | "policy",
   depth: number,
   budget: { count: number },
   inRepeat = false,
@@ -253,6 +264,12 @@ function parseNode(
   // Region layers decorate stable host surfaces; host controls remain the only
   // interactive content there, so actions and item repeats are rejected.
   if (context === "region" && (kind === "action" || kind === "repeat")) {
+    return null;
+  }
+  if (context === "policy" && (kind === "action" || kind === "repeat")) {
+    return null;
+  }
+  if (context === "component" && kind === "part") {
     return null;
   }
   // A component anatomy must keep representing the registered item: text and
@@ -311,6 +328,12 @@ function parseNode(
       : input.items === "sidebarItems" || input.items === "statusItems"
         ? input.items
         : null;
+  const part =
+    input.part === undefined
+      ? undefined
+      : typeof input.part === "string" && isSafeIdentifier(input.part)
+        ? input.part
+        : null;
   if (
     [
       direction,
@@ -326,8 +349,15 @@ function parseNode(
       shape,
       when,
       items,
+      part,
     ].includes(null)
   ) {
+    return null;
+  }
+  if (part === null) {
+    return null;
+  }
+  if (kind === "part" ? context !== "policy" || part === undefined : part !== undefined) {
     return null;
   }
   const columns = uiInteger(input, "columns", 1, 4);
@@ -428,6 +458,7 @@ function parseNode(
     ...(children.length ? { children } : {}),
     ...(text !== undefined ? { text } : {}),
     ...(icon !== undefined ? { icon } : {}),
+    ...(part !== undefined ? { part } : {}),
     ...(bind ? { bind } : {}),
     ...(direction ? { direction } : {}),
     ...(gap ? { gap } : {}),
@@ -481,14 +512,22 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   const input = record(value);
   if (
     !input ||
-    Object.keys(input).some((key) => key !== "slots" && key !== "components" && key !== "regions")
+    Object.keys(input).some(
+      (key) => key !== "slots" && key !== "components" && key !== "regions" && key !== "policies",
+    )
   ) {
     return null;
   }
   const slotsInput = input.slots === undefined ? {} : record(input.slots);
   const componentsInput = input.components === undefined ? {} : record(input.components);
   const regionsInput = input.regions === undefined ? {} : record(input.regions);
-  if (slotsInput === null || componentsInput === null || regionsInput === null) {
+  const policiesInput = input.policies === undefined ? {} : record(input.policies);
+  if (
+    slotsInput === null ||
+    componentsInput === null ||
+    regionsInput === null ||
+    policiesInput === null
+  ) {
     return null;
   }
   if (Object.keys(slotsInput).some((key) => !THEME_UI_SLOTS.includes(key as ThemeUiSlotId))) {
@@ -502,6 +541,13 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     return null;
   }
   if (Object.keys(regionsInput).some((key) => !THEME_UI_REGIONS.includes(key as ThemeUiRegionId))) {
+    return null;
+  }
+  if (
+    Object.keys(policiesInput).some(
+      (key) => !THEME_UI_POLICY_REGIONS.includes(key as ThemeUiPolicyRegionId),
+    )
+  ) {
     return null;
   }
   const budget = { count: 0 };
@@ -538,5 +584,13 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     }
     regions[id as ThemeUiRegionId] = parsed;
   }
-  return { slots, components, regions };
+  const policies: Partial<Record<ThemeUiPolicyRegionId, ThemeUiNode>> = {};
+  for (const [id, node] of Object.entries(policiesInput)) {
+    const parsed = parseNode(node, "policy", 0, budget);
+    if (!parsed) {
+      return null;
+    }
+    policies[id as ThemeUiPolicyRegionId] = parsed;
+  }
+  return { slots, components, regions, policies };
 }

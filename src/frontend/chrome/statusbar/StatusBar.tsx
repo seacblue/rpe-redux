@@ -23,6 +23,7 @@ import { errorMessage } from "../../../core/utils/errors.ts";
 import { useThemeUi } from "../../app/useThemeUi.ts";
 import { ThemeUiNodeView, type ThemeUiItem } from "../../platform/themeUi.tsx";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
 
 /** Bottom status bar showing chart-info rows and the feedback link; modes may hide it. */
 export function StatusBar({ hidden = false }: { hidden?: boolean }) {
@@ -59,34 +60,49 @@ export function StatusBar({ hidden = false }: { hidden?: boolean }) {
     { id: "status:version", label: versionLabel },
     { id: "status:feedback", label: feedbackLabel, onActivate: openFeedback },
   ];
+  const infoNode = (
+    <div id="chart-info" className="chart-info">
+      {infoTemplate ? (
+        <ThemeUiNodeView
+          tree={infoTemplate}
+          bindings={{ statusItems: chartItems, expanded: true }}
+        />
+      ) : (
+        <ChartInfoView rows={chartInfoRows} />
+      )}
+    </div>
+  );
+  const actionsNode = (
+    <div className="status-bar-actions">
+      {actionsTemplate ? (
+        <ThemeUiNodeView
+          tree={actionsTemplate}
+          bindings={{ statusItems: footerItems, expanded: true }}
+        />
+      ) : (
+        <>
+          <span className="status-bar-version">{versionLabel}</span>
+          <Button className="status-bar-bug-report" variant="ghost" onClick={openFeedback}>
+            {feedbackLabel}
+          </Button>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <footer hidden={hidden}>
-      <div id="chart-info" className="chart-info">
-        {infoTemplate ? (
-          <ThemeUiNodeView
-            tree={infoTemplate}
-            bindings={{ statusItems: chartItems, expanded: true }}
-          />
-        ) : (
-          <ChartInfoView rows={chartInfoRows} />
-        )}
-      </div>
-      <div className="status-bar-actions">
-        {actionsTemplate ? (
-          <ThemeUiNodeView
-            tree={actionsTemplate}
-            bindings={{ statusItems: footerItems, expanded: true }}
-          />
-        ) : (
+      <ThemeRegionComposer
+        region="statusbar"
+        parts={{ info: infoNode, actions: actionsNode }}
+        critical={["info", "actions"]}
+        fallback={
           <>
-            <span className="status-bar-version">{versionLabel}</span>
-            <Button className="status-bar-bug-report" variant="ghost" onClick={openFeedback}>
-              {feedbackLabel}
-            </Button>
+            {infoNode}
+            {actionsNode}
           </>
-        )}
-      </div>
+        }
+      />
       <ThemeRegion region="statusbar" />
     </footer>
   );

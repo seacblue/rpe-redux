@@ -115,3 +115,44 @@ test("a region layer may arrange floating surfaces with drag handles", () => {
     "floating",
   );
 });
+
+test("a layout policy references host parts with validation", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      ui: {
+        policies: {
+          titlebar: {
+            kind: "stack",
+            direction: "row",
+            gap: "sm",
+            align: "center",
+            children: [
+              { kind: "part", part: "menu" },
+              { kind: "part", part: "brand" },
+              { kind: "spacer" },
+              {
+                kind: "floating",
+                left: 40,
+                top: 20,
+                children: [{ kind: "handle" }, { kind: "part", part: "badges" }],
+              },
+            ],
+          },
+        },
+      },
+    }),
+    "user",
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.ui.policies.titlebar?.children?.[0]?.part, "menu");
+  assert.equal(parsed.ui.policies.titlebar?.children?.[3]?.children?.[1]?.part, "badges");
+  for (const ui of [
+    { regions: { titlebar: { kind: "part", part: "brand" } } },
+    { policies: { titlebar: { kind: "action", variant: "solid" } } },
+    { policies: { titlebar: { kind: "part" } } },
+    { policies: { hud: { kind: "part", part: "brand" } } },
+    { policies: { titlebar: { kind: "text", part: "brand", text: "x" } } },
+  ]) {
+    assert.equal(parseThemePackage(basePackage({ ui }), "user"), null);
+  }
+});

@@ -26,6 +26,7 @@ import { appTitle, setAppWindowTitle } from "./windowControls/windowTitle.ts";
 import { useSetting } from "../../screens/settings/useSetting.ts";
 import type { WindowDisplayMode } from "../../platform/desktop/windowDisplay.ts";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
+import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
 
 /** Custom title row: brand mark, menu, and background-task badges. */
 export function TitleBar() {
@@ -48,19 +49,34 @@ export function TitleBar() {
     setAppWindowTitle(next);
   }, [displayName, identity.dirty, identity.open, language, visibility.atHome]);
   useTitleBarWindowDrag(titleBar);
+  const brand = <BrandLogo />;
+  const menu = <MenuBar />;
+  const drag = <div className="redux-titlebar-drag" />;
+  const badges = (
+    <div className="redux-titlebar-right">
+      <ImportBadge />
+      <UpdateBadge />
+      <LongTaskControl />
+    </div>
+  );
 
   return (
     <div className="redux-titlebar" ref={titleBar} data-window-display-mode={displayMode}>
-      <div className="redux-titlebar-left">
-        <BrandLogo />
-        <MenuBar />
-      </div>
-      <div className="redux-titlebar-drag" />
-      <div className="redux-titlebar-right">
-        <ImportBadge />
-        <UpdateBadge />
-        <LongTaskControl />
-      </div>
+      <ThemeRegionComposer
+        region="titlebar"
+        parts={{ brand, menu, drag, badges }}
+        critical={["brand", "menu"]}
+        fallback={
+          <>
+            <div className="redux-titlebar-left">
+              {brand}
+              {menu}
+            </div>
+            {drag}
+            {badges}
+          </>
+        }
+      />
       <ThemeRegion region="titlebar" />
     </div>
   );

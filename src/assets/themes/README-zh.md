@@ -194,6 +194,36 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 }
 ```
 
+### 布局策略
+
+`ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。目前支持策略的区域是 `titlebar` 和 `statusbar`：
+
+- `titlebar` 部件：`brand`、`menu`、`drag`、`badges`；关键部件是 `brand` 和 `menu`。桌面窗口控制按钮条仍由宿主固定在窗口边缘。
+- `statusbar` 部件：`info`、`actions`；两者都是关键部件。
+
+在策略树里使用 `{ "kind": "part", "part": "<name>" }` 引用部件，并可和 stack、surface、badge、`floating`、`handle` 以及定位属性组合。每个部件最多出现一次，每个关键部件必须恰好出现一次，未知部件会让整份策略被拒绝。出现任何违规时，宿主都忽略整份策略并渲染原来的区域内容，所以损坏的主题不会移除菜单、品牌、状态读数或反馈按钮。没有 `ui.policies` 时继续走原来的 JSX/CSS 路径，行为完全不变。
+
+```json
+"ui": {
+  "policies": {
+    "titlebar": {
+      "kind": "stack", "direction": "row", "align": "center", "gap": "sm",
+      "position": "absolute", "left": 0, "top": 0, "width": 100, "height": 100,
+      "children": [
+        { "kind": "part", "part": "menu" },
+        { "kind": "floating", "left": 24, "top": 18, "direction": "row", "gap": "sm", "align": "center", "children": [
+          { "kind": "handle" },
+          { "kind": "part", "part": "brand" },
+          { "kind": "badge", "text": "BETA", "tone": "accent", "variant": "solid" }
+        ]},
+        { "kind": "spacer" },
+        { "kind": "part", "part": "badges" }
+      ]
+    }
+  }
+}
+```
+
 ### 原语
 
 | 类型 | 用途 |
@@ -202,6 +232,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 | `surface` | 使用 token 绘制的表面。额外支持 `variant`（`plain`、`outlined`、`solid`、`raised`、`glass`）和 `shape`。 |
 | `floating` | 类似 stack 的绝对定位浮动表面，会接收指针输入。通过子节点 `handle` 拖动，偏移始终限制在父区域内。 |
 | `handle` | 绑定到外层 `floating` 的拖动手柄；不在浮动表面内时只渲染为装饰性握持点。 |
+| `part` | 按名字渲染一个宿主提供的区域部件；只能用于 `ui.policies`。 |
 | `text` | 文本角色（`caption`、`label`、`body`、`heading`），支持 `tone` 和 `weight`。文本可以是语言映射。 |
 | `badge` | 紧凑的描边或实心标签。使用 `text`/绑定的 `label`，支持 `tone`、`variant`、`shape` 和 `size`。 |
 | `icon` | 设计系统图标，支持 `iconSize`（`sm`、`md`、`lg`）。 |
