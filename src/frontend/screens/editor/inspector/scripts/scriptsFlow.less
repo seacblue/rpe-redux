@@ -12,12 +12,6 @@
   pointer-events: none;
 }
 
-.redux-script-insertion-slot.is-drag-target {
-  transition:
-    width var(--design-dur-overlay) var(--design-ease-move),
-    height var(--design-dur-overlay) var(--design-ease-move);
-}
-
 .redux-script-block-list,
 .redux-script-step-list {
   display: grid;
@@ -79,19 +73,24 @@
 .redux-script-scope-disclosure {
   position: absolute;
   z-index: 1;
-  inset-inline-start: calc(var(--control-height-compact) * -1);
+  inset-inline-start: calc(var(--space-6) * -1 - var(--space-2));
   inset-block-start: 50%;
-  width: var(--control-height-compact);
-  min-width: var(--control-height-compact);
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
   padding: 0;
   opacity: 0;
   pointer-events: none;
   transform: translateY(-50%) translateX(var(--space-1));
   transition:
     opacity var(--design-dur-tint) var(--design-ease-move),
-    transform var(--design-dur-tint) var(--design-ease-move);
+    transform var(--design-dur-tint) var(--design-ease-move),
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    color var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-app-root .redux-script-scope-disclosure.redux-icon-button.redux-icon-button-md {
+  width: var(--space-6);
+  min-width: var(--space-6);
+  height: var(--space-6);
+  min-height: var(--space-6);
 }
 
 .redux-script-scope-disclosure.is-collapsed,
@@ -165,12 +164,13 @@
 // of disappearing on the same render as the disclosure state changes.
 .redux-script-collapsible-body {
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  // Expanded bodies use their intrinsic row height. Keeping an `fr` track here
+  // makes every selection repaint re-resolve the nested row and can briefly
+  // expose a zero-height frame before the child is measured again.
+  grid-template-rows: auto;
   overflow: visible;
   opacity: 1;
-  transition:
-    grid-template-rows var(--design-dur-tint) var(--design-ease-move),
-    opacity var(--design-dur-tint) var(--design-ease-move);
+  transition: opacity var(--design-dur-tint) var(--design-ease-move);
 }
 
 .redux-script-collapsible-body.is-collapsed {
@@ -207,6 +207,41 @@
   box-sizing: border-box;
   border-inline-start: 1px solid var(--edge-divider);
   pointer-events: none;
+}
+
+.redux-script-tree-connector > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.redux-script-tree-connector > svg > path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition: opacity var(--design-dur-overlay) var(--design-ease-move);
+}
+
+// The selected scope highlights its whole connector level together. Descendant
+// scopes keep their own rails quiet instead of flashing as separate lines.
+.redux-script-step-container:has(
+    > .redux-script-scope-header-row .redux-script-step-surface.is-selected
+  )
+  > :is(.redux-script-step-children, .redux-script-branch-content)
+  > .redux-script-step-list
+  > :is(.redux-script-block-row, .redux-script-step-container)
+  > .redux-script-tree-connector
+  > svg
+  > path {
+  opacity: 1;
 }
 
 .redux-script-tree-connector-top {
@@ -314,21 +349,16 @@
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
-  transition:
-    border-color var(--design-dur-tint) ease,
-    background-color var(--design-dur-tint) ease,
-    color var(--design-dur-tint) ease;
+  transition: none;
 }
 
-.redux-script-step-surface:hover:not(:disabled),
 .redux-script-step-surface:focus-visible,
 .redux-script-step-surface.is-selected,
-.redux-script-flow-node:hover:not(:disabled),
 .redux-script-flow-node:focus-visible,
 .redux-script-flow-node.is-selected {
-  border-color: var(--accent);
-  border-inline-start-color: var(--redux-script-step-border-color, var(--accent));
-  background: var(--surface-hover);
+  border-color: var(--edge-control);
+  border-inline-start-color: var(--redux-script-step-border-color, var(--edge-control));
+  background: var(--surface-raised);
 }
 
 .redux-script-step-surface:focus-visible,
@@ -377,6 +407,15 @@
 
 .redux-script-summary-muted {
   color: var(--foreground-muted);
+}
+
+.redux-script-summary-group .is-scope-invalid {
+  color: var(--danger);
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: var(--space-1);
 }
 
 .redux-script-summary-group {
@@ -486,9 +525,7 @@
   position: relative;
   min-height: 0;
   border-radius: var(--radius-control);
-  transition:
-    min-height var(--design-dur-tint) ease,
-    background-color var(--design-dur-tint) ease;
+  transition: none;
 }
 
 .redux-script-insertion-slot.is-drag-target,
@@ -502,33 +539,33 @@
   background: transparent;
 }
 
-.redux-script-insertion-slot.is-drag-target::before {
+// The single preview line is positioned from the same slot geometry used for
+// hit-testing, so its start, height, and right reach match the active lane.
+.redux-script-drop-line {
   position: absolute;
-  inset-inline: 0;
   inset-block-start: 0;
-  display: block;
-  border-block-start: 2px solid var(--accent);
-  content: "";
+  inset-inline-start: 0;
+  z-index: var(--z-floating);
+  height: var(--space-1);
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--accent) 16%, transparent);
+  pointer-events: none;
 }
 
 .redux-script-insertion-slot[data-script-drop-end="true"] {
   display: block;
 }
 
-.redux-script-insertion-slot.is-dragging[data-script-drop-empty="true"],
-.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"] {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-height-compact);
-  padding-inline: var(--space-2);
-  border: 1px dashed color-mix(in srgb, var(--edge-control) 80%, transparent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
-}
-
-.redux-script-insertion-slot.is-dragging[data-script-drop-empty="true"].is-drag-target,
-.redux-script-insertion-slot.is-dragging[data-script-drop-end="true"].is-drag-target {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+// The target slot also carries the hierarchy rail while a dragged step is being
+// positioned. It follows the target list instead of reserving a fake source row.
+.redux-script-step-list.is-nested > .redux-script-insertion-slot.is-drag-target::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-4) / -2);
+  border-inline-start: 1px solid var(--accent);
+  content: "";
+  pointer-events: none;
 }
 
 .redux-script-empty-body-hint,
@@ -544,12 +581,15 @@
   line-height: var(--line-body);
 }
 
-// Remove the source row while the moving preview follows the pointer. Drop
-// intent is carried by the pointer target and accent line, so no empty row is
-// reserved between the real Steps for the ghost.
-.redux-script-block-row.is-dragging,
-.redux-script-step-container.is-dragging {
-  display: none;
+// Keep the dragged Step's row space so every layout box stays fixed for the
+// whole gesture. Visibility removes the original while the overlay ghost is the
+// only visible copy.
+.redux-script-step-list > .redux-script-block-row.is-dragging,
+.redux-script-step-list > .redux-script-step-container.is-dragging,
+.redux-script-step-children > .redux-script-step-list > .redux-script-block-row.is-dragging,
+.redux-script-step-children > .redux-script-step-list > .redux-script-step-container.is-dragging {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .redux-script-drag-overlay {
@@ -572,6 +612,10 @@
   overflow-wrap: anywhere;
 }
 
+.redux-script-drag-ghost :is(.redux-script-step-surface, .redux-script-flow-node) {
+  border-inline-start: 2px solid var(--redux-script-step-border-color, var(--edge-control));
+}
+
 .redux-script-drag-multi-badge {
   position: absolute;
   inset-block-start: calc(var(--space-2) * -1);
@@ -589,36 +633,4 @@
   white-space: nowrap;
 }
 
-.redux-script-block-row.is-drag-flip-initial,
-.redux-script-step-container.is-drag-flip-initial {
-  transform: translate3d(var(--redux-script-drag-flip-x), var(--redux-script-drag-flip-y), 0);
-}
-
-.redux-script-block-row.is-drag-flip-settling,
-.redux-script-step-container.is-drag-flip-settling {
-  transform: translate3d(0, 0, 0);
-  transition: transform var(--design-dur-overlay) var(--design-ease-move);
-}
-
 // This intent layer floats over the compact tree; it never reserves layout space.
-.redux-script-drag-intent {
-  position: absolute;
-  z-index: var(--z-floating);
-  display: flex;
-  align-items: center;
-  pointer-events: none;
-  transform: translateY(calc(var(--control-height) * -0.5));
-}
-
-.redux-script-drag-intent-line {
-  display: block;
-  width: var(--space-1);
-  height: var(--control-height);
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  box-shadow: 0 0 0 var(--space-1) var(--design-fill-hover);
-}
-
-.redux-script-drag-intent.is-nested .redux-script-drag-intent-line {
-  background: var(--warning);
-}

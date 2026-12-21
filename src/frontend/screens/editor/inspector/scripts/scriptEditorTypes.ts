@@ -26,12 +26,15 @@ export type BindingInfo = StepScopeBinding;
 
 /** One hop from a statement list to a nested list. */
 export type StepPathPart = {
-  readonly branch: "root" | "then" | "else" | "steps";
+  readonly childListId: ScriptChildListId;
   readonly index: number;
 };
 
 /** The address of one statement inside the edited program. */
 export type StepPath = readonly StepPathPart[];
+
+/** Opaque identifier for one ordered child list exposed by a Step. */
+export type ScriptChildListId = string;
 
 /** The address of one expression inside a step. */
 export type ExpressionPath = ExpressionPathModel;
@@ -74,7 +77,7 @@ export type StepValidationFeedback = {
 /** Stable step-ID anchor for resolving drops against the pre-drag tree without index drift. */
 export type DropAnchor = {
   readonly listOwnerId: string | null;
-  readonly branch: StepPathPart["branch"];
+  readonly childListId: ScriptChildListId;
   readonly anchorStepId: string | null;
   readonly position: "before" | "after" | "start" | "end";
   readonly fallbackIndex?: number;
@@ -85,14 +88,21 @@ export type DropTarget = {
   readonly listKey: string;
   readonly index: number;
   readonly pathPrefix?: StepPath;
-  readonly branch?: StepPathPart["branch"];
+  readonly childListId?: ScriptChildListId;
   readonly anchor?: DropAnchor;
 };
 
 /** A drop target with the list it resolves to. */
 export type NativeDropTarget = DropTarget & {
   readonly pathPrefix: StepPath;
-  readonly branch: StepPathPart["branch"];
+  readonly childListId: ScriptChildListId;
+};
+
+/** Screen-space-independent geometry of the single visible insertion line. */
+export type DropPreview = {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
 };
 
 /** Everything one render decided about the graph. */
@@ -109,18 +119,12 @@ export type BlockLayout = {
   readonly draggingId: string | null;
   readonly draggingIds?: ReadonlySet<string>;
   readonly dropTarget: DropTarget | null;
-  /** Dimensions reserved at the active slot while the drag preview occupies it. */
-  readonly dragPlaceholderHeight: number | null;
-  /** Width reserved at the active slot while the drag preview occupies it. */
-  readonly dragPlaceholderWidth?: number | null;
+  readonly dropPreview?: DropPreview | null;
   readonly insertionTarget?: InsertionTarget;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;
   onBlockClick(path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>): boolean;
   onBlockPointerDown(stepId: string, event: ReactPointerEvent<HTMLElement>): void;
   onToggleScope(stepId: string): void;
-  onToggleBranch(stepId: string, branch: "then" | "else"): void;
+  onToggleBranch(stepId: string, childListId: ScriptChildListId): void;
 };
-
-/** Where the drag ghost currently sits. */
-export type DragGhostPosition = { readonly x: number; readonly y: number };

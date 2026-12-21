@@ -146,9 +146,12 @@
 // breaking it with an opaque strip.
 .redux-app-root
   .redux-app-shell:has(> .cover-backdrop-editor)
-  .inspector:not(.is-drawer)
+  .inspector:not(.is-drawer):not(:has(.redux-script-workbench))
   .inspector-status,
-.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .inspector:not(.is-drawer) summary {
+.redux-app-root
+  .redux-app-shell:has(> .cover-backdrop-editor)
+  .inspector:not(.is-drawer):not(:has(.redux-script-workbench))
+  summary {
   background: color-mix(in srgb, var(--panel-header) 55%, transparent);
 }
 

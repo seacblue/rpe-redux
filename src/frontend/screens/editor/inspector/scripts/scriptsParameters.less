@@ -1,0 +1,186 @@
+/*
+ * Pinned script parameter definitions and their first-level floating editor.
+ *
+ * Definitions sit at the head of the flow canvas, before every executable
+ * step. The popover is the only authoring surface for a parameter's name,
+ * kind, and kind-specific fields.
+ */
+
+.redux-script-parameter-flow {
+  display: grid;
+  width: max-content;
+  max-width: min(100%, 48rem);
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.redux-script-parameter-flow-row {
+  position: relative;
+  z-index: 1;
+  width: max-content;
+  max-width: min(100%, 48rem);
+}
+
+.redux-script-parameter-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - var(--space-6)));
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  overflow-y: auto;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-overlay-popover);
+}
+
+.redux-script-parameter-popover:focus {
+  outline: none;
+}
+
+.redux-script-parameter-popover-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-script-parameter-popover-heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  color: var(--accent);
+}
+
+.redux-script-parameter-popover-heading h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 650;
+  line-height: var(--line-label);
+}
+
+.redux-script-parameter-popover-heading code {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-parameter-popover-hint {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-parameter-popover-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  --field-row-margin-block: 0;
+}
+
+.redux-script-parameter-popover-fields > .redux-checkbox-chip {
+  align-self: flex-start;
+  margin-inline: var(--space-3);
+}
+
+.redux-script-parameter-options-field,
+.redux-script-parameter-checks-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+}
+
+.redux-script-parameter-field-label {
+  color: var(--foreground);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+}
+
+.redux-script-parameter-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-script-parameter-option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-script-parameter-options-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.redux-script-parameter-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.redux-script-parameter-field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+
+.redux-script-parameter-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.redux-script-parameter-delete-title,
+.redux-script-parameter-delete-description {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.redux-script-parameter-delete-title {
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
+.redux-script-parameter-delete-description {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-parameter-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}

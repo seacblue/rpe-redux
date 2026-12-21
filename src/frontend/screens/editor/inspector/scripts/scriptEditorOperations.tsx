@@ -43,6 +43,12 @@ import {
   type ExpressionOperation as ExpressionOperationModel,
 } from "./scriptExpressionEditorModel.ts";
 import { type InsertionTarget } from "./scriptEditorModel.ts";
+import {
+  childListOf,
+  childListsOf,
+  isLoopBodyChildList,
+  replaceChildList,
+} from "./scriptChildLists.ts";
 
 import type {
   BindingInfo,
@@ -786,18 +792,9 @@ export function AssignmentFieldPicker({
 
 export function stepCollection(
   step: ExtensionScriptStep,
-  branch: StepPathPart["branch"],
+  childListId: string,
 ): readonly ExtensionScriptStep[] | undefined {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? step.then : (step.else ?? []);
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return step.steps;
-  }
-  return undefined;
+  return childListOf(step, childListId);
 }
 
 export function stepAtPath(
@@ -805,18 +802,18 @@ export function stepAtPath(
   path: StepPath,
 ): ExtensionScriptStep | undefined {
   const [head, ...tail] = path;
-  if (!head || head.branch !== "root") {
+  if (!head || head.childListId !== "root") {
     return undefined;
   }
   const step = steps[head.index];
   if (!step || tail.length === 0) {
     return step;
   }
-  const children = stepCollection(step, tail[0].branch);
+  const children = stepCollection(step, tail[0].childListId);
   return children
     ? stepAtPath(
         children,
-        tail.map((part, index) => (index === 0 ? { ...part, branch: "root" } : part)),
+        tail.map((part, index) => (index === 0 ? { ...part, childListId: "root" } : part)),
       )
     : undefined;
 }
@@ -827,7 +824,7 @@ export function replaceStepAtPath(
   replacement: ExtensionScriptStep,
 ): readonly ExtensionScriptStep[] {
   const [head, ...tail] = path;
-  if (!head || head.branch !== "root") {
+  if (!head || head.childListId !== "root") {
     return steps;
   }
   const next = [...steps];
@@ -836,26 +833,16 @@ export function replaceStepAtPath(
     return next;
   }
   const current = next[head.index];
-  const branch = tail[0].branch;
-  const children = stepCollection(current, branch);
+  const childListId = tail[0].childListId;
+  const children = stepCollection(current, childListId);
   if (!children) {
     return steps;
   }
   const childPath = tail.map((part, index) =>
-    index === 0 ? { ...part, branch: "root" as const } : part,
+    index === 0 ? { ...part, childListId: "root" } : part,
   );
   const replaced = replaceStepAtPath(children, childPath, replacement);
-  if (current.op === "if" && (branch === "then" || branch === "else")) {
-    next[head.index] =
-      branch === "then" ? { ...current, then: replaced } : { ...current, else: replaced };
-  } else if (
-    current.op === "repeat" ||
-    current.op === "forEach" ||
-    current.op === "for" ||
-    current.op === "while"
-  ) {
-    next[head.index] = { ...current, steps: replaced };
-  }
+  next[head.index] = replaceChildList(current, childListId, replaced);
   return next;
 }
 
@@ -864,48 +851,38 @@ export function removeStepAtPath(
   path: StepPath,
 ): readonly ExtensionScriptStep[] {
   const [head, ...tail] = path;
-  if (!head || head.branch !== "root") {
+  if (!head || head.childListId !== "root") {
     return steps;
   }
   if (tail.length === 0) {
     return steps.filter((unused, index) => index !== head.index);
   }
   const current = steps[head.index];
-  const branch = tail[0].branch;
-  const children = stepCollection(current, branch);
+  const childListId = tail[0].childListId;
+  const children = stepCollection(current, childListId);
   if (!children) {
     return steps;
   }
   const childPath = tail.map((part, index) =>
-    index === 0 ? { ...part, branch: "root" as const } : part,
+    index === 0 ? { ...part, childListId: "root" } : part,
   );
   const next = [...steps];
   const removed = removeStepAtPath(children, childPath);
-  if (current.op === "if" && (branch === "then" || branch === "else")) {
-    next[head.index] =
-      branch === "then" ? { ...current, then: removed } : { ...current, else: removed };
-  } else if (
-    current.op === "repeat" ||
-    current.op === "forEach" ||
-    current.op === "for" ||
-    current.op === "while"
-  ) {
-    next[head.index] = { ...current, steps: removed };
-  }
+  next[head.index] = replaceChildList(current, childListId, removed);
   return next;
 }
 
 export function pathKey(path: StepPath | null): string {
-  return path?.map((part) => `${part.branch}:${part.index}`).join("/") ?? "";
+  return path?.map((part) => `${part.childListId}:${part.index}`).join("/") ?? "";
 }
 
-export function listKey(pathPrefix: StepPath, branch: StepPathPart["branch"]): string {
-  return `${pathKey(pathPrefix)}|${branch}`;
+export function listKey(pathPrefix: StepPath, childListId: string): string {
+  return `${pathKey(pathPrefix)}|${childListId}`;
 }
 
 export function listKeyForStep(path: StepPath): string {
   const last = path[path.length - 1];
-  return last ? listKey(path.slice(0, -1), last.branch) : listKey([], "root");
+  return last ? listKey(path.slice(0, -1), last.childListId) : listKey([], "root");
 }
 
 export function pathFromKey(value: string): StepPath {
@@ -914,39 +891,30 @@ export function pathFromKey(value: string): StepPath {
   }
   return value.split("/").flatMap((part) => {
     const separator = part.lastIndexOf(":");
-    const branch = part.slice(0, separator) as StepPathPart["branch"];
+    const childListId = part.slice(0, separator);
     const index = Number(part.slice(separator + 1));
     return separator > 0 && Number.isInteger(index)
-      ? [{ branch, index } satisfies StepPathPart]
+      ? [{ childListId, index } satisfies StepPathPart]
       : [];
   });
 }
 
 export function replaceChildren(
   step: ExtensionScriptStep,
-  branch: StepPathPart["branch"],
+  childListId: string,
   children: readonly ExtensionScriptStep[],
 ): ExtensionScriptStep {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? { ...step, then: children } : { ...step, else: children };
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return { ...step, steps: children };
-  }
-  return step;
+  return replaceChildList(step, childListId, children);
 }
 
 export function updateListAtPath(
   steps: readonly ExtensionScriptStep[],
   pathPrefix: StepPath,
-  branch: StepPathPart["branch"],
+  childListId: string,
   update: (list: readonly ExtensionScriptStep[]) => readonly ExtensionScriptStep[],
 ): readonly ExtensionScriptStep[] {
   if (pathPrefix.length === 0) {
-    return branch === "root" ? update(steps) : steps;
+    return childListId === "root" ? update(steps) : steps;
   }
   const [head, ...tail] = pathPrefix;
   if (!head || head.index < 0 || head.index >= steps.length) {
@@ -954,27 +922,27 @@ export function updateListAtPath(
   }
   const current = steps[head.index];
   if (tail.length === 0) {
-    const children = stepCollection(current, branch);
+    const children = stepCollection(current, childListId);
     if (!children) {
       return steps;
     }
     const next = [...steps];
-    next[head.index] = replaceChildren(current, branch, update(children));
+    next[head.index] = replaceChildren(current, childListId, update(children));
     return next;
   }
-  const childBranch = tail[0]?.branch;
-  if (!childBranch) {
+  const nestedChildListId = tail[0]?.childListId;
+  if (!nestedChildListId) {
     return steps;
   }
-  const children = stepCollection(current, childBranch);
+  const children = stepCollection(current, nestedChildListId);
   if (!children) {
     return steps;
   }
   const next = [...steps];
   next[head.index] = replaceChildren(
     current,
-    childBranch,
-    updateListAtPath(children, tail, branch, update),
+    nestedChildListId,
+    updateListAtPath(children, tail, childListId, update),
   );
   return next;
 }
@@ -982,10 +950,10 @@ export function updateListAtPath(
 export function listAtPath(
   steps: readonly ExtensionScriptStep[],
   pathPrefix: StepPath,
-  branch: StepPathPart["branch"],
+  childListId: string,
 ): readonly ExtensionScriptStep[] {
   if (pathPrefix.length === 0) {
-    return branch === "root" ? steps : [];
+    return childListId === "root" ? steps : [];
   }
   const [head, ...tail] = pathPrefix;
   const current = steps[head?.index ?? -1];
@@ -993,10 +961,12 @@ export function listAtPath(
     return [];
   }
   if (tail.length === 0) {
-    return stepCollection(current, branch) ?? [];
+    return stepCollection(current, childListId) ?? [];
   }
-  const childBranch = tail[0]?.branch;
-  return childBranch ? listAtPath(stepCollection(current, childBranch) ?? [], tail, branch) : [];
+  const nestedChildListId = tail[0]?.childListId;
+  return nestedChildListId
+    ? listAtPath(stepCollection(current, nestedChildListId) ?? [], tail, childListId)
+    : [];
 }
 
 /** Return true when `candidate` is `prefix` or a strict descendant path inside `prefix`. */
@@ -1006,7 +976,7 @@ function isSameOrDescendantPath(candidate: StepPath, prefix: StepPath): boolean 
   }
   return prefix.every(
     (part, index) =>
-      candidate[index]?.branch === part.branch && candidate[index]?.index === part.index,
+      candidate[index]?.childListId === part.childListId && candidate[index]?.index === part.index,
   );
 }
 
@@ -1019,9 +989,8 @@ function containsStepId(
   if (idForStep(step) === targetStepId) {
     return true;
   }
-  for (const childBranch of ["then", "else", "steps"] as const) {
-    const children = stepCollection(step, childBranch);
-    if (children?.some((child) => containsStepId(child, targetStepId, idForStep))) {
+  for (const childList of childListsOf(step)) {
+    if (childList.steps.some((child) => containsStepId(child, targetStepId, idForStep))) {
       return true;
     }
   }
@@ -1056,30 +1025,15 @@ export function moveStepsByIds(
         continue;
       }
       let nextStep = step;
-      if (step.op === "if") {
-        const nextThen = stripDragged(step.then);
-        const nextElse = step.else ? stripDragged(step.else) : undefined;
-        if (nextThen !== step.then || nextElse !== step.else) {
-          nextStep = {
-            ...step,
-            then: nextThen,
-            ...(nextElse !== undefined ? { else: nextElse } : {}),
-          };
-          clonedIds.set(nextStep, id);
+      for (const childList of childListsOf(step)) {
+        const nextChildren = stripDragged(childList.steps);
+        if (nextChildren !== childList.steps) {
+          nextStep = replaceChildList(nextStep, childList.id, nextChildren);
           changed = true;
         }
-      } else if (
-        step.op === "repeat" ||
-        step.op === "forEach" ||
-        step.op === "for" ||
-        step.op === "while"
-      ) {
-        const nextBody = stripDragged(step.steps);
-        if (nextBody !== step.steps) {
-          nextStep = { ...step, steps: nextBody };
-          clonedIds.set(nextStep, id);
-          changed = true;
-        }
+      }
+      if (changed) {
+        clonedIds.set(nextStep, id);
       }
       kept.push(nextStep);
     }
@@ -1103,9 +1057,9 @@ export function moveStepsByIds(
     return baseSteps;
   }
   const resolvedPrefix = targetOwnerPath ?? [];
-  const targetBranch = anchor.listOwnerId === null ? "root" : anchor.branch;
+  const targetChildListId = anchor.listOwnerId === null ? "root" : anchor.childListId;
 
-  return updateListAtPath(remaining, resolvedPrefix, targetBranch, (list) => {
+  return updateListAtPath(remaining, resolvedPrefix, targetChildListId, (list) => {
     let insertAt = list.length;
     if (anchor.anchorStepId !== null) {
       const anchorIndex = list.findIndex(
@@ -1136,7 +1090,7 @@ export function moveStepsBetweenLists(
   steps: readonly ExtensionScriptStep[],
   sourcePath: StepPath,
   targetPathPrefix: StepPath,
-  targetBranch: StepPathPart["branch"],
+  targetChildListId: string,
   targetIndex: number,
   selectedPaths: readonly StepPath[] = [sourcePath],
 ): readonly ExtensionScriptStep[] {
@@ -1157,11 +1111,11 @@ export function moveStepsBetweenLists(
     targetPathPrefix.length > 0 ? stepAtPath(steps, targetPathPrefix) : undefined;
   if (
     targetPathPrefix.length > 0 &&
-    (!targetOwnerStep || !stepCollection(targetOwnerStep, targetBranch))
+    (!targetOwnerStep || !stepCollection(targetOwnerStep, targetChildListId))
   ) {
     return steps;
   }
-  const targetListBefore = listAtPath(steps, targetPathPrefix, targetBranch);
+  const targetListBefore = listAtPath(steps, targetPathPrefix, targetChildListId);
   const idMap = new WeakMap<ExtensionScriptStep, string>();
   let counter = 0;
   const idFor = (step: ExtensionScriptStep): string => {
@@ -1196,7 +1150,7 @@ export function moveStepsBetweenLists(
   }
   const anchor: DropAnchor = {
     listOwnerId: targetOwnerStep ? idFor(targetOwnerStep) : null,
-    branch: targetBranch,
+    childListId: targetChildListId,
     anchorStepId,
     position,
     fallbackIndex: targetIndex,
@@ -1209,20 +1163,17 @@ export function findPathByStepId(
   stepId: string,
   idForStep: (step: ExtensionScriptStep) => string,
   pathPrefix: StepPath = [],
-  branch: StepPathPart["branch"] = "root",
+  childListId = "root",
 ): StepPath | null {
   for (const [index, step] of steps.entries()) {
-    const path = [...pathPrefix, { branch, index }] as const;
+    const path = [...pathPrefix, { childListId, index }] as const;
     if (idForStep(step) === stepId) {
       return path;
     }
-    for (const childBranch of ["then", "else", "steps"] as const) {
-      const children = stepCollection(step, childBranch);
-      if (children) {
-        const found = findPathByStepId(children, stepId, idForStep, path, childBranch);
-        if (found) {
-          return found;
-        }
+    for (const childList of childListsOf(step)) {
+      const found = findPathByStepId(childList.steps, stepId, idForStep, path, childList.id);
+      if (found) {
+        return found;
       }
     }
   }
@@ -1261,8 +1212,12 @@ export function scopeAtInsertionTarget(
       }
     }
   }
-  const list = owner ? stepCollection(owner, target.branch) : target.branch === "root" ? steps : [];
-  if (owner && target.branch === "steps") {
+  const list = owner
+    ? stepCollection(owner, target.childListId)
+    : target.childListId === "root"
+      ? steps
+      : [];
+  if (owner && isLoopBodyChildList(owner, target.childListId)) {
     if (owner.op === "forEach") {
       const sourceType = inferStepValueType(
         owner.source,

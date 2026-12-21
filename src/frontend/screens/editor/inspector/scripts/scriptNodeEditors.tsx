@@ -922,10 +922,8 @@ export function StepEditorSurface({
   connected?: boolean;
 }) {
   void unusedActiveExpressionPart;
-  // A read-only card is an inspection surface: its controls stay clickable and
-  // change only the local draft. The locked flag hides Apply, and the parent
-  // still rejects every write, so inspecting never alters the script.
-  const readOnly = false;
+  // A read-only card exposes the current values without allowing local edits.
+  const readOnly = locked;
   const { t, tRaw } = useTranslation();
   const [draft, setDraft] = useState<ExtensionScriptStep>(step);
   const [activeSurface, setActiveSurface] = useState<"primary" | "secondary">("primary");
@@ -1039,20 +1037,6 @@ export function StepEditorSurface({
       close();
     }
   }, [isClosing]);
-  const clampDraggedPosition = (
-    x: number,
-    y: number,
-  ): { readonly x: number; readonly y: number } => {
-    if (!viewportBounds) {
-      return { x, y };
-    }
-    const maxX = Math.max(8, viewportBounds.width - 120);
-    const maxY = Math.max(8, viewportBounds.height - 64);
-    return {
-      x: Math.max(8, Math.min(maxX, x)),
-      y: Math.max(8, Math.min(maxY, y)),
-    };
-  };
   const beginPanelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.button !== 0 || target.closest("button, input, select, textarea, a")) {
@@ -1103,9 +1087,6 @@ export function StepEditorSurface({
     }
     gesture.currentX = gesture.originX + dx / gesture.scale;
     gesture.currentY = gesture.originY + dy / gesture.scale;
-    const clamped = clampDraggedPosition(gesture.currentX, gesture.currentY);
-    gesture.currentX = clamped.x;
-    gesture.currentY = clamped.y;
     if (gesture.frame === null) {
       gesture.frame = window.requestAnimationFrame(() => {
         const current = panelGesture.current;
@@ -1131,10 +1112,9 @@ export function StepEditorSurface({
       gesture.frame = null;
     }
     if (gesture.dragging) {
-      const clamped = clampDraggedPosition(gesture.currentX, gesture.currentY);
       onPositionChange({
-        x: clamped.x,
-        y: clamped.y,
+        x: gesture.currentX,
+        y: gesture.currentY,
         detached: true,
       });
     }
@@ -1283,11 +1263,6 @@ export function StepEditorSurface({
           onPointerCancel={endPanelDrag}
         >
           <strong>{headerTitle}</strong>
-          {locked && (
-            <span className="redux-script-inspection-badge">
-              {t("workspace.scripts.studio.canvas.readOnlyBanner" as never)}
-            </span>
-          )}
           <IconButton
             icon="close"
             size="small"
