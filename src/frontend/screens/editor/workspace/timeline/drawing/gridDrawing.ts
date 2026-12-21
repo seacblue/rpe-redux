@@ -187,7 +187,7 @@ export function gridStrokeColor(
     ((Math.trunc(tick) % colorKeys.length) + colorKeys.length) % colorKeys.length;
   const key = colorKeys[indexInPattern] ?? beatLineColorKeyAt(tick, division);
   const index = GRID_COLOR_INDEX[key];
-  return subdivisionColors[index] ?? fallbackColors[index] ?? palette.gridMinor;
+  return subdivisionColors[index] || fallbackColors[index] || palette.gridMinor;
 }
 
 interface GridScratch {

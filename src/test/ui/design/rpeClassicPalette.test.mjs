@@ -31,6 +31,19 @@ test("RPE Classic keeps the measured field greys and signal colours", () => {
   assert.equal(colors["--loading"], "#00c800");
 });
 
+test("RPE Classic paints full-beat lines red and every other grid line green", () => {
+  const colors = theme.colors;
+  assert.equal(colors["--grid-major"], "#c80000");
+  assert.equal(colors["--grid-minor"], "#00c800");
+  for (const denominator of [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]) {
+    assert.equal(
+      colors[`--grid-subdivision-${denominator}`],
+      "#00c800",
+      `subdivision ${denominator} uses the subdivision green`,
+    );
+  }
+});
+
 test("disabled field border and ink are published theme tokens with legacy defaults", () => {
   assert.match(colorTokens, /"--field-border-disabled"/u);
   assert.match(colorTokens, /"--field-ink-disabled"/u);
