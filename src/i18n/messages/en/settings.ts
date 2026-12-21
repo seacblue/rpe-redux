@@ -467,7 +467,7 @@ export default {
   "settings.field.highlight-notes.description": "Highlights notes that share the same hit time.",
   "settings.field.event-cut-density.label": "Event cut density",
   "settings.field.event-cut-density.description":
-    "Multiplies the current beat-line count when cutting events; higher values cut more finely.",
+    "Multiplies the current beat-line count when cutting events.",
   "settings.field.xy-binding.label": "Global X/Y binding",
   "settings.field.xy-binding.description":
     "Creating, deleting, or pasting an X/Y event also syncs the matching time span on the other axis.",

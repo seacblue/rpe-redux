@@ -304,7 +304,6 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     navigation: "editor.events",
     group: "settings.group.timelineEvents",
     label: "settings.field.multi-line-window-width.label",
-    description: "settings.field.multi-line-window-width.description",
     keywords: "settings.keywords.multi-line-window-width",
     control: "range",
     default: MULTI_LINE_WINDOW_WIDTH_DEFAULT,

@@ -11,6 +11,7 @@
 - 去掉「AI 接入信息」标题行及其右侧的本机地址显示，面板直接从接入卡片开始。
 - 移除「通用 → 界面」中隐藏侧边栏、工具栏尺寸、状态栏尺寸、检查器尺寸、侧栏尺寸和进度卡宽度的说明文字，只保留标签与控件。
 - 去掉「仅显示鼠标附近辅助线」的说明文字，只保留标签与开关。
+- 事件切割密度说明只保留分号前的句子（以句号结尾）；去掉事件数值最小宽度、事件曲线最小宽度、显示事件曲线、多线窗口宽度、颜色和打击音效的说明文字。
 
 ### English
 
@@ -21,3 +22,4 @@
 - Remove the AI access details heading row and its trailing local-address readout so the panel starts directly with the onboarding card.
 - Remove the explanatory descriptions under Hide sidebar, toolbar size, status bar size, inspector size, sidebar size, and progress card width in General → Interface, keeping only labels and controls.
 - Remove the explanatory description under Only show guides near the cursor, keeping only its label and toggle.
+- Keep only the first sentence of Event cut density; remove the descriptions under Minimum width for event values, Minimum width for event curves, Show event curves, Multi-line window width, Colour, and Hit sound.

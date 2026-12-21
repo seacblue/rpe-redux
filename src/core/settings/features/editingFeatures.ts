@@ -93,13 +93,11 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     "noteColor",
     "settings.group.editingNoteFeatures",
     "settings.field.editing-note-color-enabled.label",
-    "settings.field.editing-note-color-enabled.description",
   ),
   editingFeatureToggle(
     "noteHitSound",
     "settings.group.editingNoteFeatures",
     "settings.field.editing-note-hitsound-enabled.label",
-    "settings.field.editing-note-hitsound-enabled.description",
   ),
   editingFeatureToggle(
     "eventLayers",

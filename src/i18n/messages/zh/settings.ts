@@ -403,8 +403,7 @@ export default {
   "settings.field.highlight-notes.label": "同时音符高亮",
   "settings.field.highlight-notes.description": "高亮击打时刻相同的音符。",
   "settings.field.event-cut-density.label": "事件切割密度",
-  "settings.field.event-cut-density.description":
-    "切割事件时按当前横线数乘以该倍数；数值越大切得越细。",
+  "settings.field.event-cut-density.description": "切割事件时按当前横线数乘以该倍数。",
   "settings.field.xy-binding.label": "全局 X/Y 绑定",
   "settings.field.xy-binding.description":
     "创建、删除或粘贴 X/Y 事件时，自动同步另一轴上时间区间相同的事件。",
