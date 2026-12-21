@@ -85,7 +85,7 @@ export default {
   "chrome.devDetector.title": "Developer findings",
   "chrome.devDetector.capturing": "Capturing",
   "chrome.devDetector.paused": "Paused",
-  "chrome.devDetector.disabledHint": "Enable capture in Settings → Developer.",
+  "chrome.devDetector.disabledHint": "Enable capture in Settings > Developer.",
   "chrome.devDetector.empty": "No findings yet.",
   "chrome.devDetector.clear": "Clear",
   "chrome.devDetector.copy": "Copy JSON",

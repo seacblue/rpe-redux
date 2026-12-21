@@ -783,7 +783,7 @@ export default {
   "onboarding.preferences.back": "Back",
   "onboarding.preferences.finish": "Get started",
   "onboarding.theme.title": "Usual theme",
-  "onboarding.theme.description": "You can change this later in Settings → Appearance.",
+  "onboarding.theme.description": "You can change this later in Settings > Appearance.",
   "onboarding.theme.classicDescription": "The default dark interface with blue accents.",
   "onboarding.theme.rpeDescription":
     "The RPE classic look with gold accents and the classic layout.",

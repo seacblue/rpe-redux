@@ -627,7 +627,7 @@ export function SettingsWindow({
                               className="redux-settings-breadcrumb-separator"
                               aria-hidden="true"
                             >
-                              ›
+                              &gt;
                             </span>
                           )}
                           {t(entry.label)}
@@ -685,7 +685,7 @@ export function SettingsWindow({
                         <div className="redux-settings-search-path" data-settings-path>
                           {navigationPathFrom(categories, entry.key).map((pathEntry, index) => (
                             <span key={pathEntry.key} data-settings-path-entry={pathEntry.key}>
-                              {index > 0 && <span aria-hidden="true"> › </span>}
+                              {index > 0 && <span aria-hidden="true"> &gt; </span>}
                               {t(pathEntry.label)}
                             </span>
                           ))}

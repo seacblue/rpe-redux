@@ -32,7 +32,7 @@ export default {
   "editorPanels.scripts.title": "Scripts",
   "editorPanels.scripts.emptyTitle": "No scripts yet",
   "editorPanels.scripts.empty":
-    "No scripts are registered yet. Enable a script extension in Settings › Extensions.",
+    "No scripts are registered yet. Enable a script extension in Settings > Extensions.",
   "editorPanels.scripts.openSettings": "Open settings",
   "editorPanels.scripts.workbench.selectTitle": "Select a script",
   "editorPanels.scripts.workbench.select":

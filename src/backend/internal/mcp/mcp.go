@@ -1758,7 +1758,7 @@ func RunMCPStdio(ctx context.Context, cfg MCPStdioConfig, stdin io.Reader, stdou
 		if resp.StatusCode == http.StatusUnauthorized {
 			emitStdioError(
 				line,
-				"MCP client authentication failed; copy the current MCP config from RPE Redux Settings → General → AI-assisted development",
+				"MCP client authentication failed; copy the current MCP config from RPE Redux Settings > General > AI-assisted development",
 				writeLine,
 			)
 			return

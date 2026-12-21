@@ -287,7 +287,7 @@ export default {
   "workspace.scripts.studio.trigger.invalidKey":
     "请输入键盘按键或组合键（例如 K、F8 或 Alt+K），不支持鼠标按键。",
   "workspace.scripts.studio.template.group": "参考模板",
-  "workspace.scripts.studio.trigger.summary.holdSequence": "按住 {modifiers} → {sequence}",
+  "workspace.scripts.studio.trigger.summary.holdSequence": "按住 {modifiers} > {sequence}",
   "workspace.scripts.studio.trigger.summary.keydown": "按下：{key}",
   "workspace.scripts.studio.trigger.summary.keyup": "抬起：{key}",
   "workspace.scripts.studio.sourceToggle": "源码",

@@ -713,7 +713,7 @@ export default {
   "onboarding.preferences.back": "上一步",
   "onboarding.preferences.finish": "开始使用",
   "onboarding.theme.title": "常用主题",
-  "onboarding.theme.description": "以后可以在设置 → 外观中随时更换。",
+  "onboarding.theme.description": "以后可以在设置 > 外观中随时更换。",
   "onboarding.theme.classicDescription": "默认的暗色界面与蓝色强调色。",
   "onboarding.theme.rpeDescription": "RPE 经典外观：金色强调与经典布局。",
   "onboarding.start.rpe.title": "导入你的 RPE 谱面",
