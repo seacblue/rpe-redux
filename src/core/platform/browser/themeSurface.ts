@@ -19,6 +19,7 @@
  */
 
 import type { ThemeChrome } from "../../theme/packages.ts";
+import type { ThemeUiSurfaces } from "../../theme/ui.ts";
 
 /** Which of the two document-level looks the styles key off. */
 export type ThemeMode = "light" | "dark";
@@ -70,4 +71,19 @@ export function applyThemeToDocument(
   root.style.setProperty("--theme-backdrop-blur", `${chrome.surface.backdropBlur}px`);
 
   window.dispatchEvent(new Event("redux-theme"));
+}
+
+/** Publish host-owned surface variants selected by the active theme. */
+export function applyThemeSurfaces(surfaces?: ThemeUiSurfaces): void {
+  const root = document.documentElement;
+  const set = (key: string, value: string | undefined) => {
+    if (value) {
+      root.dataset[key] = value;
+    } else {
+      delete root.dataset[key];
+    }
+  };
+  set("surfaceToolbar", surfaces?.toolbar?.variant);
+  set("surfaceSidebar", surfaces?.sidebar?.variant);
+  set("surfaceInspector", surfaces?.inspector?.variant);
 }

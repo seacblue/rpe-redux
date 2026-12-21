@@ -194,6 +194,10 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 }
 ```
 
+### Surface variants
+
+`ui.surfaces` selects host-implemented complete variants; it is not a raw CSS direction switch. Currently supported: `toolbar.variant` (`top`, `left-rail`), `sidebar.variant` (`right-rail`, `top-bar`), and `inspector.variant` (`docked`, `floating`). Unknown regions, keys, or variants reject the package, and omitted fields keep the authored surface. `left-rail` turns the toolbar into a vertical left column with stacked items, full-width fields, and its own transport block; `top-bar` turns the sidebar into a horizontal strip with icon-only entries; `floating` makes the inspector an inset, shadowed panel over the workspace. Default shell CSS and JSX remain untouched when these fields are absent.
+
 ### Layout policies
 
 `ui.policies` arranges the host's original region parts instead of adding a decorative layer. Every stable region has a policy contract:

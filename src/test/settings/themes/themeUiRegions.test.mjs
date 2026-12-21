@@ -156,3 +156,30 @@ test("a layout policy references host parts with validation", () => {
     assert.equal(parseThemePackage(basePackage({ ui }), "user"), null);
   }
 });
+
+test("ui.surfaces accepts only published host surface variants", () => {
+  const parsed = parseThemePackage(
+    basePackage({
+      ui: {
+        surfaces: {
+          toolbar: { variant: "left-rail" },
+          sidebar: { variant: "top-bar" },
+          inspector: { variant: "floating" },
+        },
+      },
+    }),
+    "user",
+  );
+  assert.equal(parsed?.ui.surfaces?.toolbar?.variant, "left-rail");
+  assert.equal(parsed?.ui.surfaces?.sidebar?.variant, "top-bar");
+  assert.equal(parsed?.ui.surfaces?.inspector?.variant, "floating");
+  for (const surfaces of [
+    { toolbar: { variant: "right-rail" } },
+    { sidebar: { variant: "bottom-bar" } },
+    { inspector: { variant: "always-on-top" } },
+    { toolbar: { variant: "left-rail", width: 300 } },
+    { hud: { variant: "floating" } },
+  ]) {
+    assert.equal(parseThemePackage(basePackage({ ui: { surfaces } }), "user"), null);
+  }
+});

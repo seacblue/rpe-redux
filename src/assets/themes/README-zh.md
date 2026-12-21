@@ -194,6 +194,10 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 }
 ```
 
+### 表面变体
+
+`ui.surfaces` 选择宿主完整实现的变体，不是裸 CSS 改方向。目前支持：`toolbar.variant`（`top`、`left-rail`）、`sidebar.variant`（`right-rail`、`top-bar`）和 `inspector.variant`（`docked`、`floating`）。未知区域、字段或变体会拒绝整个主题包；省略的字段保持原表面。`left-rail` 把工具栏变成左侧竖栏，条目纵向堆叠、字段撑满宽度并带自己的 transport 块；`top-bar` 把侧栏变成水平图标条；`floating` 让检查器变成带阴影和边距的浮动面板。没有这些字段时，默认外壳的 CSS/JSX 完全不变。
+
 ### 布局策略
 
 `ui.policies` 用来重新安排宿主原有的区域部件，而不是叠加装饰层。每个稳定区域都有策略契约：

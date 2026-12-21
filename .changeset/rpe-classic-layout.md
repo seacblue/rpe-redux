@@ -22,6 +22,7 @@
 - 主题 UI 新增 `floating` 浮动容器与 `handle` 拖动手柄：主题可自行横排、网格或定位子项并拖动自己的浮动表面，拖动范围限制在父区域、只改变视觉偏移，宿主控件和布局保持不动。
 - 新增 `ui.policies` 布局策略与 `part` 原语，先接入 `titlebar`（brand/menu/drag/badges）和 `statusbar`（info/actions）：主题可重排、浮动并拖动原有宿主部件；关键部件缺失/重复或未知部件会让整份策略回退到原始布局，默认路径不变。
 - `ui.policies` 已接入全部七个区域：titlebar、toolbar、transport、workspace、inspector、sidebar、statusbar；`part` 可直接参与普通行列布局或使用定位属性换位置，不必包成 `floating`，只有需要拖动时才加 `floating`+`handle`。
+- 新增 `ui.surfaces` 表面变体 API：`toolbar` 支持 `top` / `left-rail`，`sidebar` 支持 `right-rail` / `top-bar`，`inspector` 支持 `docked` / `floating`；未知变体拒绝主题包，省略时默认外壳完全不变。
 
 ### English
 
@@ -43,3 +44,4 @@
 - Add a theme `floating` container and `handle` drag grip: themes arrange children as rows, grids, or positioned items, then drag the floating surface within its parent region. Only the visual offset moves; host controls and layout remain unchanged.
 - Add `ui.policies` layout policies and a `part` primitive for `titlebar` (`brand`/`menu`/`drag`/`badges`) and `statusbar` (`info`/`actions`): themes can rearrange and float original host parts. Missing/duplicate critical parts or unknown parts fall back to the untouched original layout; the default path is unchanged.
 - `ui.policies` now covers all seven regions: titlebar, toolbar, transport, workspace, inspector, sidebar, and statusbar. A `part` can be reordered in normal row/column layout or positioned directly without a floating wrapper; `floating` + `handle` is optional for draggable surfaces.
+- Add the `ui.surfaces` surface-variant API: `toolbar` supports `top` / `left-rail`, `sidebar` supports `right-rail` / `top-bar`, and `inspector` supports `docked` / `floating`; unknown variants reject the package and omitted fields keep the default shell.

@@ -156,6 +156,15 @@ export interface ThemeUi {
   regions: Readonly<Partial<Record<ThemeUiRegionId, ThemeUiNode>>>;
   /** Layout policies that arrange registered host parts inside a region. */
   policies: Readonly<Partial<Record<ThemeUiPolicyRegionId, ThemeUiNode>>>;
+  /** Host-implemented surface variants chosen by the theme. */
+  surfaces?: ThemeUiSurfaces;
+}
+
+/** Host-published shell surface variants; omitted fields keep the authored surface. */
+export interface ThemeUiSurfaces {
+  readonly toolbar?: { readonly variant?: "top" | "left-rail" };
+  readonly sidebar?: { readonly variant?: "right-rail" | "top-bar" };
+  readonly inspector?: { readonly variant?: "docked" | "floating" };
 }
 
 /** The empty contribution used by packages without a UI tree. */
@@ -521,7 +530,12 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   if (
     !input ||
     Object.keys(input).some(
-      (key) => key !== "slots" && key !== "components" && key !== "regions" && key !== "policies",
+      (key) =>
+        key !== "slots" &&
+        key !== "components" &&
+        key !== "regions" &&
+        key !== "policies" &&
+        key !== "surfaces",
     )
   ) {
     return null;
@@ -530,11 +544,41 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   const componentsInput = input.components === undefined ? {} : record(input.components);
   const regionsInput = input.regions === undefined ? {} : record(input.regions);
   const policiesInput = input.policies === undefined ? {} : record(input.policies);
+  const surfacesInput = input.surfaces === undefined ? {} : record(input.surfaces);
   if (
     slotsInput === null ||
     componentsInput === null ||
     regionsInput === null ||
-    policiesInput === null
+    policiesInput === null ||
+    surfacesInput === null
+  ) {
+    return null;
+  }
+  if (
+    Object.keys(surfacesInput).some((key) => !["toolbar", "sidebar", "inspector"].includes(key))
+  ) {
+    return null;
+  }
+  const toolbarSurface = surfacesInput.toolbar === undefined ? {} : record(surfacesInput.toolbar);
+  const sidebarSurface = surfacesInput.sidebar === undefined ? {} : record(surfacesInput.sidebar);
+  const inspectorSurface =
+    surfacesInput.inspector === undefined ? {} : record(surfacesInput.inspector);
+  if (toolbarSurface === null || sidebarSurface === null || inspectorSurface === null) {
+    return null;
+  }
+  if (
+    Object.keys(toolbarSurface).some((key) => key !== "variant") ||
+    Object.keys(sidebarSurface).some((key) => key !== "variant") ||
+    Object.keys(inspectorSurface).some((key) => key !== "variant") ||
+    (toolbarSurface.variant !== undefined &&
+      toolbarSurface.variant !== "top" &&
+      toolbarSurface.variant !== "left-rail") ||
+    (sidebarSurface.variant !== undefined &&
+      sidebarSurface.variant !== "right-rail" &&
+      sidebarSurface.variant !== "top-bar") ||
+    (inspectorSurface.variant !== undefined &&
+      inspectorSurface.variant !== "docked" &&
+      inspectorSurface.variant !== "floating")
   ) {
     return null;
   }
@@ -600,5 +644,25 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     }
     policies[id as ThemeUiPolicyRegionId] = parsed;
   }
-  return { slots, components, regions, policies };
+  return {
+    slots,
+    components,
+    regions,
+    policies,
+    ...(Object.keys(surfacesInput).length
+      ? {
+          surfaces: {
+            ...(Object.keys(toolbarSurface).length
+              ? { toolbar: { variant: toolbarSurface.variant as "top" | "left-rail" } }
+              : {}),
+            ...(Object.keys(sidebarSurface).length
+              ? { sidebar: { variant: sidebarSurface.variant as "right-rail" | "top-bar" } }
+              : {}),
+            ...(Object.keys(inspectorSurface).length
+              ? { inspector: { variant: inspectorSurface.variant as "docked" | "floating" } }
+              : {}),
+          },
+        }
+      : {}),
+  };
 }
