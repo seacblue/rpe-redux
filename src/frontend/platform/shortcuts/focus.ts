@@ -55,11 +55,16 @@ export function isDialogSurface(target: ShortcutTarget | null | undefined): bool
  * Listboxes do the same while they are pickers: an open list owns arrow and
  * Space selection. A listbox that marks itself as inline is part of its page
  * instead, so a focused row cannot swallow transport keys such as Space.
+ * Controls that declare `data-owns-shortcut-keys` (a compact field trigger that
+ * opens a dialog) also keep their native Enter/Space activation while focused.
  * Inside an Extension surface, interactive form controls also block global
  * shortcuts without bypassing the picker listbox and combobox guards.
  */
 export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefined): boolean {
   if (target?.closest?.('dialog[open],[role="dialog"]')) {
+    return true;
+  }
+  if (target?.closest?.("[data-owns-shortcut-keys]")) {
     return true;
   }
   if (target?.closest?.('[role="listbox"]:not([data-inline-shortcut-surface])')) {

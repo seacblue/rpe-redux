@@ -20,6 +20,8 @@ import { useSetting } from "../screens/settings/useSetting.ts";
 import { ThemeRegion } from "../platform/ThemeRegion.tsx";
 import { ThemeRegionComposer } from "../platform/ThemeRegionComposer.tsx";
 import { useThemeUi } from "./useThemeUi.ts";
+import { useInspectorSurfaceRecipe, useSidebarSurface } from "../platform/themeSurfaces.ts";
+import { InspectorFloatFrame } from "../screens/editor/inspector/InspectorFloatFrame.tsx";
 
 /**
  * Composes the middle window seam. The `atHome` input hides the assembled
@@ -34,6 +36,8 @@ export function Workbench({ atHome }: { atHome: boolean }) {
   const sidebarSeam = useLayoutRegion("sidebar", viewport);
   const sidebarHidden = useSetting<boolean>(LAYOUT_SIDEBAR_HIDDEN_KEY, false);
   const themeUi = useThemeUi();
+  const sidebarSurface = useSidebarSurface();
+  const inspectorSurface = useInspectorSurfaceRecipe();
   const WorkspaceSurface = surface.workspace;
   const InspectorSurface = surface.inspector;
   const workspace = useRef<HTMLDivElement>(null);
@@ -69,6 +73,19 @@ export function Workbench({ atHome }: { atHome: boolean }) {
       window.clearTimeout(timer);
     };
   }, [atHome]);
+  const workspaceNode = <WorkspaceSurface />;
+  const inspectorBody = InspectorSurface ? (
+    themeUi.policies.inspector ? (
+      <ThemeRegionComposer
+        region="inspector"
+        parts={{ inspector: <InspectorSurface /> }}
+        critical={["inspector"]}
+        fallback={<InspectorSurface />}
+      />
+    ) : (
+      <InspectorSurface />
+    )
+  ) : null;
 
   return (
     <div
@@ -77,7 +94,11 @@ export function Workbench({ atHome }: { atHome: boolean }) {
       data-workspace-mode={workspaceMode ? "true" : undefined}
       data-sidebar-hidden={sidebarHidden ? "true" : undefined}
     >
-      <div className="workbench-body">
+      <div
+        className="workbench-body"
+        data-surface-sidebar={sidebarSurface.variant}
+        data-surface-inspector={inspectorSurface.variant}
+      >
         <div
           className="workbench-workspace"
           ref={workspace}
@@ -87,30 +108,27 @@ export function Workbench({ atHome }: { atHome: boolean }) {
           {themeUi.policies.workspace ? (
             <ThemeRegionComposer
               region="workspace"
-              parts={{ stage: <WorkspaceSurface /> }}
+              parts={{ stage: workspaceNode }}
               critical={["stage"]}
-              fallback={null}
+              fallback={workspaceNode}
             />
           ) : (
-            <WorkspaceSurface />
+            workspaceNode
           )}
           <ThemeRegion region="workspace" />
         </div>
-        {InspectorSurface && (
-          <div className="workbench-inspector" ref={inspector}>
-            {themeUi.policies.inspector ? (
-              <ThemeRegionComposer
-                region="inspector"
-                parts={{ inspector: <InspectorSurface /> }}
-                critical={["inspector"]}
-                fallback={null}
-              />
-            ) : (
-              <InspectorSurface />
-            )}
-            <ThemeRegion region="inspector" />
-          </div>
-        )}
+        {InspectorSurface &&
+          (inspectorSurface.variant === "floating" ? (
+            <InspectorFloatFrame ref={inspector} frame={inspectorSurface.frame}>
+              {inspectorBody}
+              <ThemeRegion region="inspector" />
+            </InspectorFloatFrame>
+          ) : (
+            <div className="workbench-inspector" ref={inspector}>
+              {inspectorBody}
+              <ThemeRegion region="inspector" />
+            </div>
+          ))}
         {!sidebarHidden && <Sidebar sidebar={surface.sidebar} />}
         <Splitter
           orientation="vertical"

@@ -2,9 +2,10 @@
  * The toolbar frame.
  *
  * The shared host filters registered entries by the authoring surface and hands
- * them to its `toolbarRows` renderer. Entries keep registry order and the
- * transport host stays in its stable trailing position; window placement is
- * host-owned rather than a theme choice.
+ * them to its `toolbarRows` renderer. The default top surface keeps the two
+ * registered rows beside the transport card. The `left-rail` surface renders the
+ * same entries as a vertical tool rail inside its own column, with the transport
+ * card as a separately laid-out part and popover field triggers when requested.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Splitter } from "../../../design/components/splitter/Splitter.tsx";
@@ -19,6 +20,8 @@ import type { ToolbarOverflowState } from "./toolbarOverflow.ts";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
 import { useThemeUi } from "../../app/useThemeUi.ts";
+import { useToolbarSurface } from "../../platform/themeSurfaces.ts";
+import { ToolbarSurfaceProvider } from "./ToolbarSurfaceContext.ts";
 
 /** The surface's own toolbar rows; omitted falls back to the shared action rows. */
 type ToolbarRows = ComponentType<{
@@ -31,8 +34,8 @@ type ToolbarRows = ComponentType<{
  *
  * Rows come from the registry, so a feature or plugin adds to them by
  * registering rather than by editing this file. Commands that live in a menu
- * draw no toolbar node. A toolbar that overflows scrolls as one surface through
- * the left/right chevrons at its edges.
+ * draw no toolbar node. A top toolbar that overflows scrolls as one surface
+ * through the left/right chevrons at its edges; the left rail scrolls vertically.
  */
 export function Toolbar({
   hidden = false,
@@ -85,48 +88,103 @@ export function Toolbar({
   const progressSeam = useLayoutRegion("progress", viewport, toolbarSeam.contentScale);
   const { t } = useTranslation();
   const themeUi = useThemeUi();
+  const surface = useToolbarSurface();
+  const rail = surface.variant === "left-rail";
   const rowsNode = (
     <div className="redux-toolrows" id="toolbar-rows">
       <ToolbarRows entries={entries} />
     </div>
   );
   const policy = themeUi.policies.toolbar;
+  const fallback = (
+    <>
+      {rowsNode}
+      <TransportHost />
+    </>
+  );
+  if (rail) {
+    const railTransport = (
+      <div className="redux-rail-transport" data-rail-transport={surface.transport}>
+        <TransportHost />
+      </div>
+    );
+    return (
+      <ToolbarSurfaceProvider value={surface}>
+        <div
+          ref={toolbarRef}
+          className="redux-toolbar"
+          role="toolbar"
+          aria-orientation="vertical"
+          hidden={hidden || rows === 0}
+          data-rows={rows}
+          data-surface-variant="left-rail"
+          data-surface-labels={surface.labels}
+          data-surface-fields={surface.fields}
+          data-surface-dividers={surface.dividers}
+          data-surface-transport={surface.transport}
+          data-surface-overflow={surface.overflow}
+        >
+          <div className="redux-rail-scroll">
+            {policy ? (
+              <ThemeRegionComposer
+                region="toolbar"
+                parts={{ rows: rowsNode, transport: <TransportHost /> }}
+                critical={["rows", "transport"]}
+                fallback={fallback}
+              />
+            ) : (
+              <>
+                {rowsNode}
+                {surface.transport === "inline" && railTransport}
+              </>
+            )}
+          </div>
+          {!policy && surface.transport === "separate" && railTransport}
+          <ThemeRegion region="toolbar" />
+        </div>
+      </ToolbarSurfaceProvider>
+    );
+  }
   return (
-    <div
-      ref={toolbarRef}
-      className="redux-toolbar"
-      role="toolbar"
-      hidden={hidden || rows === 0}
-      data-rows={rows}
-      data-toolbar-narrow={toolbarOverflow.isNarrow ? "true" : "false"}
-      data-toolbar-overflow={toolbarOverflow.isNarrow ? "true" : "false"}
-      data-toolbar-scroll-start={toolbarOverflow.canScrollStart ? "true" : "false"}
-      data-toolbar-scroll-end={toolbarOverflow.canScrollEnd ? "true" : "false"}
-    >
-      {policy ? (
-        <ThemeRegionComposer
-          region="toolbar"
-          parts={{ rows: rowsNode, transport: <TransportHost /> }}
-          critical={["rows", "transport"]}
-          fallback={null}
+    <ToolbarSurfaceProvider value={surface}>
+      <div
+        ref={toolbarRef}
+        className="redux-toolbar"
+        role="toolbar"
+        hidden={hidden || rows === 0}
+        data-rows={rows}
+        data-surface-variant="top"
+        data-surface-labels={surface.labels}
+        data-surface-dividers={surface.dividers}
+        data-toolbar-narrow={toolbarOverflow.isNarrow ? "true" : "false"}
+        data-toolbar-overflow={toolbarOverflow.isNarrow ? "true" : "false"}
+        data-toolbar-scroll-start={toolbarOverflow.canScrollStart ? "true" : "false"}
+        data-toolbar-scroll-end={toolbarOverflow.canScrollEnd ? "true" : "false"}
+      >
+        {policy ? (
+          <ThemeRegionComposer
+            region="toolbar"
+            parts={{ rows: rowsNode, transport: <TransportHost /> }}
+            critical={["rows", "transport"]}
+            fallback={fallback}
+          />
+        ) : (
+          fallback
+        )}
+        <Splitter
+          orientation="vertical"
+          className="layout-splitter--progress"
+          label={t("chrome.splitter.progress")}
+          value={progressSeam.value}
+          min={progressSeam.min}
+          max={progressSeam.max}
+          defaultValue={progressSeam.defaultValue}
+          onChange={progressSeam.setPixels}
+          invert
         />
-      ) : (
-        rowsNode
-      )}
-      <Splitter
-        orientation="vertical"
-        className="layout-splitter--progress"
-        label={t("chrome.splitter.progress")}
-        value={progressSeam.value}
-        min={progressSeam.min}
-        max={progressSeam.max}
-        defaultValue={progressSeam.defaultValue}
-        onChange={progressSeam.setPixels}
-        invert
-      />
-      <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
-      {!policy && <TransportHost />}
-      <ThemeRegion region="toolbar" />
-    </div>
+        <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
+        <ThemeRegion region="toolbar" />
+      </div>
+    </ToolbarSurfaceProvider>
   );
 }

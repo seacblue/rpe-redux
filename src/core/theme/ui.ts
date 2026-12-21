@@ -9,6 +9,33 @@
 import { isPackageName, type PackageName } from "../utils/packageName.ts";
 import { isSafeIdentifier } from "../utils/safeIdentifier.ts";
 import { record } from "../utils/guards.ts";
+import { parseThemeUiSurfaces, type ThemeUiSurfaces } from "./uiSurfaces.ts";
+
+export {
+  THEME_UI_FRAME_BOUNDS,
+  THEME_UI_ITEM_DISPLAYS,
+  THEME_UI_SURFACE_DIVIDERS,
+  THEME_UI_SURFACE_FIELDS,
+  THEME_UI_SURFACE_LABELS,
+  THEME_UI_SURFACE_OVERFLOW,
+  THEME_UI_SURFACE_REGIONS,
+  THEME_UI_SURFACE_TRANSPORT,
+  parseThemeUiSurfaces,
+  type ThemeUiFrameBounds,
+  type ThemeUiInspectorFrame,
+  type ThemeUiInspectorSurface,
+  type ThemeUiItemDisplay,
+  type ThemeUiSidebarSurface,
+  type ThemeUiSurfaceDisplay,
+  type ThemeUiSurfaceDividers,
+  type ThemeUiSurfaceFields,
+  type ThemeUiSurfaceLabels,
+  type ThemeUiSurfaceOverflow,
+  type ThemeUiSurfaceRegion,
+  type ThemeUiSurfaceTransport,
+  type ThemeUiSurfaces,
+  type ThemeUiToolbarSurface,
+} from "./uiSurfaces.ts";
 
 /** Slots a theme may replace wholesale. */
 export const THEME_UI_SLOTS = ["inspector.empty", "statusbar.info", "statusbar.actions"] as const;
@@ -158,13 +185,6 @@ export interface ThemeUi {
   policies: Readonly<Partial<Record<ThemeUiPolicyRegionId, ThemeUiNode>>>;
   /** Host-implemented surface variants chosen by the theme. */
   surfaces?: ThemeUiSurfaces;
-}
-
-/** Host-published shell surface variants; omitted fields keep the authored surface. */
-export interface ThemeUiSurfaces {
-  readonly toolbar?: { readonly variant?: "top" | "left-rail" };
-  readonly sidebar?: { readonly variant?: "right-rail" | "top-bar" };
-  readonly inspector?: { readonly variant?: "docked" | "floating" };
 }
 
 /** The empty contribution used by packages without a UI tree. */
@@ -544,42 +564,16 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
   const componentsInput = input.components === undefined ? {} : record(input.components);
   const regionsInput = input.regions === undefined ? {} : record(input.regions);
   const policiesInput = input.policies === undefined ? {} : record(input.policies);
-  const surfacesInput = input.surfaces === undefined ? {} : record(input.surfaces);
   if (
     slotsInput === null ||
     componentsInput === null ||
     regionsInput === null ||
-    policiesInput === null ||
-    surfacesInput === null
+    policiesInput === null
   ) {
     return null;
   }
-  if (
-    Object.keys(surfacesInput).some((key) => !["toolbar", "sidebar", "inspector"].includes(key))
-  ) {
-    return null;
-  }
-  const toolbarSurface = surfacesInput.toolbar === undefined ? {} : record(surfacesInput.toolbar);
-  const sidebarSurface = surfacesInput.sidebar === undefined ? {} : record(surfacesInput.sidebar);
-  const inspectorSurface =
-    surfacesInput.inspector === undefined ? {} : record(surfacesInput.inspector);
-  if (toolbarSurface === null || sidebarSurface === null || inspectorSurface === null) {
-    return null;
-  }
-  if (
-    Object.keys(toolbarSurface).some((key) => key !== "variant") ||
-    Object.keys(sidebarSurface).some((key) => key !== "variant") ||
-    Object.keys(inspectorSurface).some((key) => key !== "variant") ||
-    (toolbarSurface.variant !== undefined &&
-      toolbarSurface.variant !== "top" &&
-      toolbarSurface.variant !== "left-rail") ||
-    (sidebarSurface.variant !== undefined &&
-      sidebarSurface.variant !== "right-rail" &&
-      sidebarSurface.variant !== "top-bar") ||
-    (inspectorSurface.variant !== undefined &&
-      inspectorSurface.variant !== "docked" &&
-      inspectorSurface.variant !== "floating")
-  ) {
+  const surfaces = parseThemeUiSurfaces(input.surfaces);
+  if (!surfaces) {
     return null;
   }
   if (Object.keys(slotsInput).some((key) => !THEME_UI_SLOTS.includes(key as ThemeUiSlotId))) {
@@ -649,20 +643,6 @@ export function parseThemeUi(value: unknown): ThemeUi | null {
     components,
     regions,
     policies,
-    ...(Object.keys(surfacesInput).length
-      ? {
-          surfaces: {
-            ...(Object.keys(toolbarSurface).length
-              ? { toolbar: { variant: toolbarSurface.variant as "top" | "left-rail" } }
-              : {}),
-            ...(Object.keys(sidebarSurface).length
-              ? { sidebar: { variant: sidebarSurface.variant as "right-rail" | "top-bar" } }
-              : {}),
-            ...(Object.keys(inspectorSurface).length
-              ? { inspector: { variant: inspectorSurface.variant as "docked" | "floating" } }
-              : {}),
-          },
-        }
-      : {}),
+    ...(Object.keys(surfaces).length ? { surfaces } : {}),
   };
 }

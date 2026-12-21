@@ -7,11 +7,11 @@
  * draw.
  */
 import type { CSSProperties, ReactNode } from "react";
-import { Divider } from "../../../../design/components/divider/Divider.tsx";
 import type { ToolbarEntry, ToolbarRowName } from "../../../../core/shell/registries/toolbar.ts";
 import { toolbarActionNode } from "../../../chrome/toolbar/ToolbarAction.tsx";
+import { ToolbarDividerEntry } from "../../../chrome/toolbar/ToolbarDividerEntry.tsx";
 import { ToolbarRow, type ToolbarRowFlow } from "../../../chrome/toolbar/ToolbarRow.tsx";
-import { toolbarFieldNode } from "./ToolbarFields.tsx";
+import { ToolbarFieldEntry } from "./ToolbarFields.tsx";
 import { toolbarControlNode } from "./ToolbarControls.tsx";
 
 /** Render one registered entry as the node its kind names. */
@@ -20,9 +20,9 @@ function editorItemNode(entry: ToolbarEntry, tRaw: (key: string) => string): Rea
     case "control":
       return toolbarControlNode(entry);
     case "divider":
-      return <Divider />;
+      return <ToolbarDividerEntry />;
     case "field":
-      return toolbarFieldNode(entry, tRaw);
+      return <ToolbarFieldEntry entry={entry} tRaw={tRaw} />;
     case "spacer": {
       const style =
         entry.cells === undefined ? undefined : ({ "--slot-cells": entry.cells } as CSSProperties);

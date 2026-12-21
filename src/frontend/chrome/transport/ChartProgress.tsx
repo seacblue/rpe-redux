@@ -203,7 +203,13 @@ export function ChartProgress() {
             stretch: <TimelineStretchBar />,
           }}
           critical={["scrubber", "readouts", "stretch"]}
-          fallback={null}
+          fallback={
+            <>
+              {scrubberNode}
+              {readoutsNode}
+              <TimelineStretchBar />
+            </>
+          }
         />
       ) : (
         <>

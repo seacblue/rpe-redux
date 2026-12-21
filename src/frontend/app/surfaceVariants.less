@@ -1,0 +1,1315 @@
+/* Host-implemented shell surface variants selected by ui.surfaces.
+   Default shell sheets stay untouched; every rule below is scoped to a variant
+   root rendered by the owning React component. */
+
+// Root-size token for the vertical tool rail. It shares the toolbar content
+// scale so the rail and its contents grow or shrink as one region.
+:root[data-surface-toolbar="left-rail"] {
+  --surface-rail-toolbar-width: calc(256px * var(--layout-toolbar-content-scale, 1));
+}
+
+// ================================================================ Toolbar: left-rail
+:root[data-surface-toolbar="left-rail"] .redux-app-shell[data-at-home="false"] .shell-body {
+  padding-left: var(--surface-rail-toolbar-width);
+}
+
+:root .redux-app-root .shell-body > .redux-toolbar[data-surface-variant="left-rail"] {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: var(--z-content-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: var(--surface-rail-toolbar-width);
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-right: 1px solid var(--edge-divider);
+  border-radius: 0;
+  background: var(--panel-header);
+  box-shadow: none;
+}
+
+.redux-app-root .shell-body > .redux-toolbar[data-surface-variant="left-rail"][hidden] {
+  display: none;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-rail-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge-emphasis) transparent;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-toolrows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  row-gap: var(--space-2);
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-toolbar-line {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+  white-space: normal;
+  contain: none;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-toolbar-line::after {
+  display: none;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-toolbar-line > * {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+}
+
+// Rail actions fill the rail cells: full-width rows with a usable control
+// height, start-aligned glyph and label, and clear hover/pressed/disabled ink.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(.surface-rail-action, .theme-toolbar-action, .redux-button, .redux-icon-button) {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  text-align: left;
+  white-space: nowrap;
+  --icon-color: currentColor;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(.surface-rail-action, .theme-toolbar-action, .redux-button, .redux-icon-button):hover:not(
+    :disabled
+  ) {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(.surface-rail-action, .theme-toolbar-action, .redux-button, .redux-icon-button):is(
+    .active,
+    .is-selected,
+    [aria-pressed="true"],
+    [aria-checked="true"]
+  ) {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+  --icon-color: var(--active-accent);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(
+    .surface-rail-action,
+    .theme-toolbar-action,
+    .redux-button,
+    .redux-icon-button
+  ):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > :is(.surface-rail-action, .theme-toolbar-action)
+  .redux-icon {
+  flex: none;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .surface-rail-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Extension and other composite controls keep their authored internals but
+// take the full rail row width and the rail control height.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-lg);
+  border-radius: var(--radius-control);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-main,
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-extension-picker
+  .redux-split-action-toggle {
+  height: 100%;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-toolbar-slot {
+  height: var(--space-1);
+}
+
+// Rail field popover trigger: one compact field-shaped row carrying the glyph,
+// localized name, live value, and chevron. The existing inline editor lives in
+// the anchored dialog mounted beside the app root.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--field-surface);
+  color: var(--field-ink);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  text-align: left;
+  white-space: nowrap;
+  --icon-color: var(--field-ink);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger:hover:not(:disabled),
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger[aria-expanded="true"] {
+  border-color: var(--field-border-hover);
+  background: var(--field-surface);
+  color: var(--field-ink);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .surface-rail-field-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.surface-rail-field-trigger .redux-icon {
+  flex: none;
+}
+
+.surface-rail-field-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--field-ink);
+  white-space: nowrap;
+}
+
+.surface-rail-field-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--field-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.surface-rail-field-chevron {
+  flex: none;
+  margin-left: var(--space-1);
+  opacity: 0.72;
+}
+
+// Inline rail field mode: the authored editor remains visible and stretches to
+// the full rail width instead of keeping its top-toolbar cell width.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"][data-surface-fields="inline"]
+  .redux-toolbar-line
+  > .redux-group.editor-grid {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-lg);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-group.editor-grid
+  > .toolbar-field-icon-button {
+  flex: none;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-group.editor-grid
+  > label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  width: auto;
+  min-width: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .line-picker-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-lg);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  :is(label, .redux-field, input:not([type="checkbox"]):not([type="radio"]), select) {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  height: var(--control-height);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  .line-picker-control
+  .toolbar-field-line-input {
+  width: 100%;
+  padding-right: calc(var(--tool-cell, calc(36px * var(--ui-scale, 1))));
+}
+
+// Horizontal rules between vertical rail groups.
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-toolbar-line
+  > .redux-divider-x {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: 1px;
+  margin: 0;
+  background: var(--edge-divider);
+}
+
+// The rail's transport card is a real block owned by the rail frame. It fills
+// the rail width and lays scrubber, readouts, and stretch rail vertically.
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .redux-rail-transport {
+  flex: none;
+  min-width: 0;
+  padding: var(--space-2);
+  border-top: 1px solid var(--edge-divider);
+  background: var(--panel-header);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport[data-rail-transport="inline"] {
+  padding: 0;
+  border-top: 0;
+  background: transparent;
+}
+
+.redux-app-root .redux-toolbar[data-surface-variant="left-rail"] .transport-host {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .redux-status-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: none;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .scrubber-wrap {
+  flex: none;
+  width: 100%;
+  height: calc(32px * var(--ui-scale, 1));
+  min-height: 0;
+  padding-top: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .redux-status-card[data-equal-track-heights="true"]
+  .scrubber-wrap {
+  height: var(--transport-track-height);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .redux-status-card:not([data-equal-track-heights="true"])
+  .scrubber-wrap {
+  height: calc(56px * var(--ui-scale, 1));
+  padding-top: var(--space-4);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .redux-status-line {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  gap: var(--space-1);
+  font-size: var(--type-caption);
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .transport-stretch {
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-transport
+  .transport-stretch-rail {
+  width: 100%;
+}
+
+// Anchored field editor dialog rendered beside the app root in the floating
+// host. It carries the existing input or select component for the clicked field.
+.surface-rail-field-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: calc(220px * var(--ui-scale, 1));
+  max-width: min(360px, calc(100vw - var(--space-4)));
+  padding: var(--space-2);
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay-popover);
+  color: var(--foreground);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(0.98);
+  transform-origin: var(--popover-origin-x) var(--popover-origin-y);
+  transition:
+    opacity var(--design-dur-overlay) ease,
+    transform var(--design-dur-overlay) ease,
+    visibility 0s linear var(--design-dur-overlay);
+}
+
+.surface-rail-field-popover.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: scale(1);
+  transition-delay: 0s;
+}
+
+.surface-rail-field-popover-title {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: var(--line-label);
+}
+
+.surface-rail-field-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.surface-rail-field-popover-body .editor-grid,
+.surface-rail-field-popover-body .line-picker-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+}
+
+.surface-rail-field-popover-body .editor-grid > label,
+.surface-rail-field-popover-body .line-picker-control > label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.surface-rail-field-popover-body .editor-grid > .toolbar-field-icon-button {
+  flex: none;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+}
+
+.surface-rail-field-popover-body :is(input:not([type="checkbox"]):not([type="radio"]), select),
+.surface-rail-field-popover-body .redux-field {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.surface-rail-field-popover-body .line-picker-control {
+  position: relative;
+}
+
+.surface-rail-field-popover-body .line-picker-control .toolbar-field-line-input {
+  width: 100%;
+  padding-right: calc(var(--control-height) + var(--space-2));
+}
+
+.surface-rail-field-popover-body .line-picker-control .line-picker-toggle {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  bottom: 3px;
+  width: var(--control-height-compact);
+  min-width: var(--control-height-compact);
+  height: auto;
+  margin: 0;
+  padding: 0;
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
+}
+
+// ================================================================ Sidebar: top-bar
+.workbench-body[data-surface-sidebar="top-bar"] {
+  --chrome-sidebar-track: 0px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "sidebar sidebar"
+    "workspace inspector";
+}
+
+:root[data-surface-sidebar="top-bar"] .shell-body {
+  --chrome-sidebar-track: 0px;
+}
+
+.workbench-body[data-surface-sidebar="top-bar"][data-surface-inspector="floating"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "sidebar"
+    "workspace";
+}
+
+.workbench-body[data-surface-sidebar="top-bar"] > .layout-splitter--sidebar {
+  display: none;
+}
+
+.redux-app-root .workbench-body > .sidebar[data-surface-variant="top-bar"] {
+  position: relative;
+  z-index: var(--z-sidebar);
+  box-sizing: border-box;
+  grid-area: sidebar;
+  align-self: stretch;
+  justify-self: stretch;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: calc(56px * var(--ui-scale, 1));
+  min-height: calc(56px * var(--ui-scale, 1));
+  padding: var(--space-1-5) var(--space-3);
+  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--edge-divider);
+  border-radius: 0;
+  background: var(--panel-header);
+  box-shadow: none;
+}
+
+.redux-app-root .workbench-body > .sidebar[data-surface-variant="top-bar"]::before {
+  display: none;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] > .sidebar-topbar {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] > .sidebar-topbar > .theme-ui-node {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-nav {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-list {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  overscroll-behavior-x: contain;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-list
+  > .surface-topbar-item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-list
+  > .surface-topbar-item[data-overflowed="true"],
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-list
+  > .surface-topbar-divider[data-overflowed="true"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  height: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-button {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  width: auto;
+  min-width: var(--control-height);
+  max-width: none;
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  overflow: visible;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground-muted);
+  font-size: var(--type-label);
+  line-height: 1;
+  white-space: nowrap;
+  --icon-color: currentColor;
+  cursor: var(--app-cursor-pointer);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-button::before {
+  display: none;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-button:is(.is-selected, [aria-pressed="true"]) {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+  --icon-color: var(--active-accent);
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-button
+  .redux-rail-item-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  grid-column: auto;
+  width: auto;
+  height: auto;
+  min-width: 0;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-button
+  .redux-rail-item-label {
+  display: inline-block;
+  grid-column: auto;
+  min-width: 0;
+  max-width: calc(160px * var(--ui-scale, 1));
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-item
+  > .redux-sidebar-badge {
+  position: absolute;
+  top: calc(2px * var(--ui-scale, 1));
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-list
+  > .surface-topbar-divider {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 1px;
+  min-width: 1px;
+  height: calc(24px * var(--ui-scale, 1));
+  margin: 0;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-divider .redux-divider-y {
+  width: 1px;
+  height: 100%;
+  margin: 0;
+  background: var(--edge-divider);
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-more {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 100%;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-more-trigger {
+  flex: none;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-more-trigger[aria-expanded="true"] {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+  --icon-color: var(--active-accent);
+}
+
+// Scroll overflow mode: one horizontal scroll track with edge chevrons and
+// wheel mapping, never wrapping onto another row.
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-nav[data-surface-overflow="scroll"]
+  .surface-topbar-list {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-nav[data-surface-overflow="scroll"]
+  .surface-topbar-list::-webkit-scrollbar {
+  display: none;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-start {
+  left: 0;
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-end {
+  right: 0;
+}
+
+.redux-app-root .surface-topbar-menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  box-sizing: border-box;
+  min-width: calc(188px * var(--ui-scale, 1));
+  max-width: min(280px, calc(100vw - var(--space-4)));
+  max-height: min(420px, calc(100vh - var(--space-7)));
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+  transform-origin: var(--popover-origin-x) var(--popover-origin-y);
+  animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  text-align: left;
+  white-space: nowrap;
+  --icon-color: currentColor;
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item.is-selected {
+  background: var(--active-accent-fill);
+  color: var(--active-accent);
+  --icon-color: var(--active-accent);
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item .redux-rail-item-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+}
+
+.surface-topbar-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-app-root .surface-topbar-menu .surface-topbar-menu-item .redux-sidebar-badge {
+  position: static;
+  flex: none;
+  min-width: 0;
+  height: auto;
+  padding: 0 var(--space-1);
+  border: 0;
+  font-size: var(--type-micro);
+  line-height: var(--line-label);
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .sidebar-audio-volume {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0 0 0 var(--space-2);
+  border-top: 0;
+  border-left: 1px solid var(--edge-divider);
+}
+
+.redux-app-root .sidebar[data-surface-variant="top-bar"] .sidebar-audio-volume-trigger {
+  flex: none;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border-radius: var(--radius-control);
+}
+
+// ================================================================ Inspector: floating
+.workbench-body[data-surface-inspector="floating"]:not([data-surface-sidebar="top-bar"]) {
+  grid-template-columns: minmax(0, 1fr) var(--chrome-sidebar-track);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "workspace sidebar";
+}
+
+.workbench-body[data-surface-inspector="floating"] > .layout-splitter--inspector {
+  display: none;
+}
+
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  > .workbench-inspector.surface-inspector-float {
+  position: absolute;
+  top: var(--inspector-float-y, var(--space-4));
+  right: var(--inspector-float-x, var(--space-4));
+  bottom: auto;
+  left: var(--inspector-float-x, auto);
+  z-index: var(--z-floating);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: var(--inspector-float-width, min(440px, calc(100% - 2 * var(--space-4))));
+  height: var(--inspector-float-height, calc(100% - 2 * var(--space-4)));
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  isolation: isolate;
+}
+
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  > .surface-inspector-float[data-dragging="true"],
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  > .surface-inspector-float[data-resizing="true"] {
+  user-select: none;
+}
+
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  > .surface-inspector-float
+  > .inspector {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  .surface-inspector-float
+  .inspector:not([data-mode-surface="true"]) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.redux-app-root
+  .workbench-body[data-surface-inspector="floating"]
+  .surface-inspector-float
+  > .theme-ui-node:not(.theme-region) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root
+  .surface-inspector-float[data-surface-frame-handle="true"]
+  .inspector
+  .inspector-status {
+  padding-left: calc(var(--space-7) + var(--space-1));
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-handle {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  z-index: 5;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  min-width: var(--space-6);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground-muted);
+  cursor: grab;
+  touch-action: none;
+  --icon-color: currentColor;
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-handle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-handle:active {
+  cursor: grabbing;
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.surface-inspector-handle-glyph {
+  transform: rotate(90deg);
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-resize {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-5);
+  min-width: var(--space-5);
+  height: var(--space-5);
+  min-height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 0 var(--radius-panel);
+  background: transparent;
+  color: var(--foreground-muted);
+  cursor: nesw-resize;
+  touch-action: none;
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-resize:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.redux-app-root .surface-inspector-float > .surface-inspector-resize:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.surface-inspector-resize-grip {
+  width: var(--space-2-5);
+  height: var(--space-2-5);
+  background: linear-gradient(
+    135deg,
+    transparent 0 44%,
+    currentColor 44% 56%,
+    transparent 56% 100%
+  );
+  opacity: 0.72;
+}
+
+// While the Inspector morphs into an expanded workspace task, the frame joins
+// the workspace grid cell so the existing expansion geometry has its full area.
+.workbench-body[data-surface-inspector="floating"]
+  > .surface-inspector-float:has(.inspector[data-mode-surface="true"]) {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  grid-area: workspace;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.workbench-body[data-surface-inspector="floating"]
+  > .surface-inspector-float:has(.inspector[data-mode-surface="true"])
+  > :is(.surface-inspector-handle, .surface-inspector-resize) {
+  display: none;
+}
+
+// ================================================================ Policy fill fixes
+// A layout policy wraps host parts in theme nodes. These rules keep the wrapped
+// host surface filling its region grid cell and never collapsing to zero height.
+.workbench-workspace > .theme-ui-node:not(.theme-region) {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench-workspace .theme-ui-part[data-part="stage"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench-workspace .theme-ui-part[data-part="stage"] > .workspace {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench-workspace > .workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.redux-app-root .workbench-inspector > .theme-ui-node:not(.theme-region) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root .redux-toolbar > .theme-ui-node:not(.theme-region) {
+  align-self: stretch;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root .redux-toolbar > .theme-ui-node > .theme-ui-part[data-part="rows"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-app-root
+  .redux-toolbar[data-surface-variant="left-rail"]
+  .redux-rail-scroll
+  > .theme-ui-node:not(.theme-region) {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root .redux-status-card > .theme-ui-node:not(.theme-region) {
+  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root .redux-titlebar > .theme-ui-node:not(.theme-region),
+.redux-app-root .shell-body > footer > .theme-ui-node:not(.theme-region) {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.redux-app-root
+  .workbench-body
+  > .sidebar[data-surface-variant="right-rail"]
+  > .theme-ui-node:not(.theme-region) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
