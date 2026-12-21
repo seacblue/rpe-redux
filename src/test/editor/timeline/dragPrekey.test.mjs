@@ -43,7 +43,7 @@ test("a Z drag uses the painted Hold region instead of always trimming its head"
   ];
 
   assert.deepEqual(
-    parts.map((part) => prekeyHoldDrag(true, part, 0, true, false)),
+    parts.map((part) => prekeyHoldDrag(true, part, 0, true)),
     [
       { kind: "startTime", prekey: true, fromAnywhere: false },
       { kind: "move", prekey: false, fromAnywhere: false },
@@ -54,7 +54,7 @@ test("a Z drag uses the painted Hold region instead of always trimming its head"
 
 test("the secondary button trims a Hold tail from every region", () => {
   for (const part of ["head", "body", "tail", null]) {
-    assert.deepEqual(prekeyHoldDrag(true, part, 2, false, false), {
+    assert.deepEqual(prekeyHoldDrag(true, part, 2, false), {
       kind: "endTime",
       prekey: true,
       fromAnywhere: false,
@@ -63,36 +63,34 @@ test("the secondary button trims a Hold tail from every region", () => {
 });
 
 test("a secondary Z press outside every Hold trims the single selected Hold's tail", () => {
-  assert.deepEqual(prekeyHoldDrag(false, null, 2, true, false), {
+  assert.deepEqual(prekeyHoldDrag(false, null, 2, true), {
     kind: "endTime",
     prekey: true,
     fromAnywhere: true,
   });
-  assert.equal(prekeyHoldDrag(false, null, 2, false, false), null);
-  assert.equal(prekeyHoldDrag(false, null, 1, true, false), null);
+  assert.equal(prekeyHoldDrag(false, null, 2, false), null);
+  assert.equal(prekeyHoldDrag(false, null, 1, true), null);
 });
 
-test("a primary Z press before the single selected Hold moves its head to the pointer row", () => {
-  assert.deepEqual(prekeyHoldDrag(false, null, 0, true, true), {
+test("a primary Z press outside every Hold moves the single selected Hold's head to the pointer row", () => {
+  assert.deepEqual(prekeyHoldDrag(false, null, 0, true), {
     kind: "startTime",
     prekey: true,
     fromAnywhere: true,
   });
-  assert.deepEqual(prekeyHoldDrag(true, null, 0, true, true), {
+  assert.deepEqual(prekeyHoldDrag(true, null, 0, true), {
     kind: "startTime",
     prekey: true,
-    fromAnywhere: true,
+    fromAnywhere: false,
   });
-  assert.equal(prekeyHoldDrag(false, null, 0, false, true), null);
-  assert.equal(prekeyHoldDrag(true, "body", 0, true, true).kind, "move");
-});
-
-test("the primary Z button does not trim a Hold from later or unrelated space", () => {
-  assert.equal(prekeyHoldDrag(false, null, 0, true, false), null);
-  assert.equal(prekeyHoldDrag(false, null, 0, false, false), null);
-  assert.equal(prekeyHoldDrag(false, null, 0, false, true), null);
-  assert.equal(prekeyHoldDrag(true, null, 0, true, false), null);
-  assert.equal(prekeyHoldDrag(true, null, 0, false, false), null);
+  assert.equal(prekeyHoldDrag(true, "body", 0, true).kind, "move");
+  assert.equal(prekeyHoldDrag(true, "tail", 0, true).kind, "endTime");
+  assert.equal(prekeyHoldDrag(false, null, 0, false), null);
+  assert.deepEqual(prekeyHoldDrag(true, null, 0, false), {
+    kind: "startTime",
+    prekey: true,
+    fromAnywhere: false,
+  });
 });
 
 test("plain Z movement waits for key-up, while chords stay immediate", () => {

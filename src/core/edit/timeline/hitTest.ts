@@ -9,13 +9,20 @@ import type { TimelineNote, TimelineNoteEntry, TimelinePoint } from "./types.ts"
 /** The independently draggable regions of a Hold in the note timeline. */
 export type HoldPart = "head" | "body" | "tail";
 
+/** Padding included around a note's painted bounds in a non-precise hit test. */
+export const NOTE_HIT_PADDING = 9;
+
+/** Minimum inward drag length of a Hold head or tail cap, in CSS pixels. */
+export const HOLD_EDGE_MIN_GRIP = 16;
+
 /**
  * Resolve the painted Hold region beneath a vertical pointer position.
  *
- * Hold caps extend inward from their anchors along the head-to-tail span, so
- * their actual texture lengths—not a fixed tolerance—define the edge zones.
- * A point outside the span returns null even when a caller used a padded hit
- * rectangle to find the note.
+ * Hold caps extend inward from their anchors along the head-to-tail span.
+ * Their texture lengths define those zones; `minimumGrip` widens thin caps so
+ * they stay draggable, capped at one third of the span so short Holds keep a
+ * body. `edgePadding` accepts points just outside the painted span, matching
+ * the padded note hit rectangle; points beyond it return null.
  */
 export function holdPartAt(
   note: Pick<TimelineNote, "type">,
@@ -24,6 +31,8 @@ export function holdPartAt(
   pointY: number,
   headLength: number,
   tailLength: number,
+  minimumGrip = 0,
+  edgePadding = 0,
 ): HoldPart | null {
   if (note.type !== 2) {
     return null;
@@ -32,11 +41,13 @@ export function holdPartAt(
   const direction = Math.sign(endY - startY) || 1;
   const fromHead = (pointY - startY) * direction;
   const fromTail = (endY - pointY) * direction;
-  if (fromHead < 0 || fromHead > span) {
+  const padding = Math.max(0, edgePadding);
+  if (fromHead < -padding || fromHead > span + padding) {
     return null;
   }
-  const headHit = fromHead <= Math.max(0, headLength);
-  const tailHit = fromTail <= Math.max(0, tailLength);
+  const grip = Math.min(Math.max(0, minimumGrip), span / 3);
+  const headHit = fromHead <= Math.max(Math.max(0, headLength), grip);
+  const tailHit = fromTail <= Math.max(Math.max(0, tailLength), grip);
   if (headHit && tailHit) {
     return fromHead <= fromTail ? "head" : "tail";
   }
@@ -72,7 +83,9 @@ export function timelineNoteCandidates(
     const width = geometry.width(entry.item);
     const startY = geometry.vertical(entry.start, entry.lineIndex);
     const endY = geometry.vertical(entry.end, entry.lineIndex);
-    const padding = precise ? Math.max(0, geometry.halfHeight?.(entry.item, width) ?? 4) : 9;
+    const padding = precise
+      ? Math.max(0, geometry.halfHeight?.(entry.item, width) ?? 4)
+      : NOTE_HIT_PADDING;
     if (!geometry.visible(x, width, entry.lineIndex)) {
       return false;
     }

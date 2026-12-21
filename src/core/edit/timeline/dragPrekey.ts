@@ -3,11 +3,10 @@
  * selected event or Hold edge instead of starting a plain move or selection.
  *
  * A primary press on a Hold follows the region under the pointer: head and
- * tail trim their edges, while body moves the whole Hold. The secondary
- * button trims a Hold tail from any region or, with one Hold selected, from
- * anywhere in the field. With one Hold selected, a primary press before it
- * still moves its head to the pointer row; a primary press on the Hold needs
- * its painted region. A single selected event can still be trimmed from
+ * tail trim their edges, while body moves the whole Hold. With one Hold
+ * selected, a primary press outside every Hold moves its head to the pointer
+ * row, and the secondary button trims a Hold tail from any region or from
+ * anywhere in the field. A single selected event can still be trimmed from
  * anywhere in its field. The keyboard dispatcher owns the held-key set, and
  * timeline interaction reads it at pointer-down so the modifier is sampled
  * once per gesture.
@@ -64,19 +63,17 @@ export interface PrekeyHoldDrag {
 /**
  * Resolve the Hold drag a Z press starts.
  *
- * With the primary button, a press on a painted Hold region trims its head or
- * tail, or moves the whole Hold from the body; a press before the single
- * selected Hold moves its head to the pointer row even outside the Hold. The
- * secondary button trims the tail from any Hold region, and a press outside
- * every Hold still trims the single selected Hold's tail. Other presses yield
- * null.
+ * With the primary button, a press on a Hold region trims its head or tail,
+ * or moves the whole Hold from the body; a press outside every Hold with one
+ * Hold selected moves its head to the pointer row. The secondary button
+ * trims the tail from any Hold region, and a press outside every Hold still
+ * trims the single selected Hold's tail. Other presses yield null.
  */
 export function prekeyHoldDrag(
   onHold: boolean,
   part: HoldPart | null,
   button: number,
   singleSelectedHold: boolean,
-  beforeSelectedHold: boolean,
 ): PrekeyHoldDrag | null {
   if (button !== 0 && button !== 2) {
     return null;
@@ -87,17 +84,16 @@ export function prekeyHoldDrag(
     }
     return { kind: "endTime", prekey: true, fromAnywhere: !onHold };
   }
-  if (onHold && part) {
+  if (onHold) {
     if (part === "body") {
       return { kind: "move", prekey: false, fromAnywhere: false };
     }
-    return {
-      kind: part === "tail" ? "endTime" : "startTime",
-      prekey: true,
-      fromAnywhere: false,
-    };
+    if (part === "tail") {
+      return { kind: "endTime", prekey: true, fromAnywhere: false };
+    }
+    return { kind: "startTime", prekey: true, fromAnywhere: false };
   }
-  if (!singleSelectedHold || !beforeSelectedHold) {
+  if (!singleSelectedHold) {
     return null;
   }
   return {

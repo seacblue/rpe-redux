@@ -178,7 +178,7 @@ test("a Z drag on the Hold body moves both Hold edges and its X position", () =>
   const chart = createChart();
   chart.judgeLineList[0].notes = [createNote(2, 2, 0, 4)];
   const session = new EditorSession(chart);
-  const choice = prekeyHoldDrag(true, "body", 0, true, false);
+  const choice = prekeyHoldDrag(true, "body", 0, true);
   const moved = moveTimelineNote(
     session.chart.judgeLineList[0].notes[0],
     {
@@ -203,7 +203,7 @@ test("a Z drag on the Hold tail changes only its end beat", () => {
   const chart = createChart();
   chart.judgeLineList[0].notes = [createNote(2, 2, 0, 4)];
   const session = new EditorSession(chart);
-  const choice = prekeyHoldDrag(true, "tail", 0, true, false);
+  const choice = prekeyHoldDrag(true, "tail", 0, true);
   const moved = moveTimelineNote(
     session.chart.judgeLineList[0].notes[0],
     {

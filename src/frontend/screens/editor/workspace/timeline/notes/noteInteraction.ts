@@ -28,7 +28,7 @@ import {
   selectedHoldTarget,
 } from "../../../../../../core/edit/timeline/dragPrekey.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
-import { beatValue, compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
+import { compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { noteTypeLabel } from "../../noteTypeLabel.ts";
 import type {
@@ -349,14 +349,11 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     dragPrekey && !this.gestures.pendingHold && session.focus === "notes"
       ? selectedHoldTarget(session.selectedNoteEntries())
       : null;
-  const holdStartY = singleHold
-    ? this.viewport.noteVerticalForLine(beatValue(singleHold.note.startTime), singleHold.lineIndex)
-    : NaN;
   const prekeyHold = dragPrekey
-    ? prekeyHoldDrag(hitHold, hitPart, event.button, Boolean(singleHold), position.y > holdStartY)
+    ? prekeyHoldDrag(hitHold, hitPart, event.button, Boolean(singleHold))
     : null;
-  // A Z press outside a Hold trims the selected Hold's tail, or moves its head
-  // when the press is before it; presses on a Hold use its painted region below.
+  // A Z press outside every Hold moves the single selected Hold's head (primary)
+  // or tail (secondary) to the pointer row; a press on a Hold uses its region below.
   if (prekeyHold?.fromAnywhere && singleHold) {
     const lineIndex = singleHold.lineIndex;
     const factor = this.viewport.noteFactorForLine(lineIndex);
