@@ -55,19 +55,19 @@ export default {
     "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
   "settings.mcp.enableWarning.confirm": "Allow MCP access",
   "settings.field.mcp-access.label": "AI access details",
-  "settings.mcp.onboarding.title": "Connect an external AI Agent",
+  "settings.mcp.onboarding.title": "Connect an external AI Agent (2 steps)",
   "settings.mcp.onboarding.description":
-    "This local bridge is meant for external AI Agents (Claude Code, Codex, Cursor, Antigravity, etc.), not web pages to open in a browser. Configure it in your Agent so it can inspect and edit the currently open chart under your permission limits.",
+    "This local bridge is for external AI Agents such as Claude Code and Codex. Once connected, an Agent can read and collaboratively edit the currently open chart under the permissions you grant.",
   "settings.mcp.onboarding.step1.title": "Keep RPE Redux running and open a chart",
   "settings.mcp.onboarding.step1.detail":
     "Enable “Allow MCP access” above, choose your access mode, and open the chart you want the Agent to edit.",
   "settings.mcp.onboarding.step2.title": "Paste the MCP config into your AI Agent",
   "settings.mcp.onboarding.step2.detail":
-    "Click “Copy MCP config (JSON)” below and paste it into your Agent’s MCP configuration file.",
+    "Click “Copy MCP config” below and paste it into your Agent’s MCP configuration file.",
   "settings.mcp.onboarding.step3.title": "Send the full prompt to your Agent",
   "settings.mcp.onboarding.step3.detail":
     "Click “Copy full prompt for Agent” and paste it into the conversation so the Agent knows the tools, limits, and safe edit workflow.",
-  "settings.mcp.copyMcpConfig": "Copy MCP config (JSON)",
+  "settings.mcp.copyMcpConfig": "Copy MCP config",
   "settings.mcp.copyMcpConfigSuccess": "MCP config copied",
   "settings.mcp.copyMcpConfigFailed": "Could not copy the MCP config",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",

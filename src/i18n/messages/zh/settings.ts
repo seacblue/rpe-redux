@@ -36,19 +36,19 @@ export default {
     "已连接的 MCP 客户端可按你选择的访问模式读取或编辑当前谱面，并可查看预览与谱面检查结果。请仅对你信任的客户端启用。",
   "settings.mcp.enableWarning.confirm": "允许 MCP 接入",
   "settings.field.mcp-access.label": "AI 接入信息",
-  "settings.mcp.onboarding.title": "接入外部 AI Agent（3 步上手）",
+  "settings.mcp.onboarding.title": "接入外部 AI Agent（2 步上手）",
   "settings.mcp.onboarding.description":
-    "这里的本地接口是给外部 AI Agent（如 Claude Code、Codex、Cursor、Antigravity 等）调用的，不是在浏览器中打开的网页。接入后，Agent 即可按你授予的权限读取并协作编辑当前打开的谱面。",
+    "这里的本地接口是给外部 AI Agent（如 Claude Code、Codex 等）调用的，接入后 Agent 即可按你授予的权限读取并协作编辑当前打开的谱面。",
   "settings.mcp.onboarding.step1.title": "保持应用运行并打开目标谱面",
   "settings.mcp.onboarding.step1.detail":
     "在上方开启「允许 MCP 接入」并选择权限档位，然后在编辑器中打开要协作的谱面。",
   "settings.mcp.onboarding.step2.title": "将 MCP 配置粘贴到你的 AI Agent",
   "settings.mcp.onboarding.step2.detail":
-    "点击下方「复制 MCP 配置（JSON）」，粘贴到对应 Agent 的 MCP 配置文件中。",
+    "点击下方「复制 MCP 配置」，粘贴到对应 Agent 的 MCP 配置文件中。",
   "settings.mcp.onboarding.step3.title": "把完整提示词发给 Agent 开始协作",
   "settings.mcp.onboarding.step3.detail":
     "点击「复制给 Agent 的完整提示词」发给对方，帮助它了解工具用法、权限边界与安全写谱流程。",
-  "settings.mcp.copyMcpConfig": "复制 MCP 配置（JSON）",
+  "settings.mcp.copyMcpConfig": "复制 MCP 配置",
   "settings.mcp.copyMcpConfigSuccess": "MCP 配置已复制",
   "settings.mcp.copyMcpConfigFailed": "无法复制 MCP 配置",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON 配置（Streamable HTTP）",
