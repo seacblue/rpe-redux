@@ -304,3 +304,153 @@
 .workbench-body > .sidebar {
   grid-area: sidebar;
 }
+
+// --------------------------------------------------- shell placement policy
+// The default shell above is untouched. These opt-in rules use the placement
+// data published on <html> by an Extension theme.
+:root[data-shell-toolbar="left"] .redux-app-shell[data-at-home="false"] .shell-body {
+  padding-left: calc(260px * var(--layout-toolbar-content-scale, 1));
+}
+
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: var(--z-content-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  width: calc(260px * var(--layout-toolbar-content-scale, 1));
+  height: auto;
+  min-height: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  border-right: 1px solid var(--edge-divider);
+  border-bottom: 0;
+}
+
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar .redux-toolrows {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  width: 100%;
+  height: auto;
+  padding: 0;
+}
+
+:root[data-shell-toolbar="left"] .redux-toolbar .redux-toolbar-line {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+:root[data-shell-toolbar="left"]
+  .redux-toolbar
+  .redux-toolbar-line
+  > :is(.redux-button, .redux-icon-button, .redux-group, .redux-field, .redux-toolbar-rule) {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: var(--control-height);
+}
+
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar .transport-host {
+  display: block;
+  flex: none;
+  width: 100%;
+}
+
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar .transport-host .redux-status-card {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar .layout-splitter--progress,
+:root[data-shell-toolbar="left"] .shell-body > .redux-toolbar .redux-toolbar-scroll-controls,
+:root[data-shell-toolbar="left"] .shell-body > .layout-splitter--toolbar {
+  display: none;
+}
+
+:root[data-shell-sidebar="top"] .workbench-body {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "sidebar sidebar"
+    "workspace inspector";
+}
+
+:root[data-shell-sidebar="top"] .workbench-body > .sidebar {
+  flex-direction: row;
+  justify-self: stretch;
+  width: auto;
+  min-width: 0;
+  height: calc(56px * var(--layout-sidebar-content-scale, 1));
+  min-height: calc(56px * var(--layout-sidebar-content-scale, 1));
+  border-right: 0;
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+:root[data-shell-sidebar="top"] .sidebar > .sidebar-scroll-area {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+:root[data-shell-sidebar="top"] .sidebar-content {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-2);
+  overflow-x: auto;
+}
+
+:root[data-shell-sidebar="top"] .sidebar-content > .sidebar-item {
+  flex: none;
+  width: auto;
+  padding: 0 var(--space-2);
+}
+
+:root[data-shell-sidebar="top"] .workbench-body > .layout-splitter--sidebar {
+  display: none;
+}
+
+:root[data-shell-inspector="floating"] .workbench-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "workspace";
+}
+
+:root[data-shell-sidebar="top"][data-shell-inspector="floating"] .workbench-body {
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "sidebar"
+    "workspace";
+}
+
+:root[data-shell-inspector="floating"] .workbench-body > .workbench-inspector {
+  position: absolute;
+  inset: var(--space-4) var(--space-4) var(--space-4) auto;
+  z-index: var(--z-floating);
+  width: min(440px, calc(100% - var(--space-7) * 2));
+  overflow: hidden;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-shell-inspector="floating"] .workbench-body > .layout-splitter--inspector {
+  display: none;
+}

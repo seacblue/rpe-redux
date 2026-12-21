@@ -196,6 +196,8 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 
 ### Layout policies
 
+`ui.placement` chooses shell-level docks: `toolbar` may stay `top` or dock `left` as a vertical column; `sidebar` may stay `right` or dock `top` as a horizontal strip; `inspector` may stay `docked` or become a floating panel over the workspace. The host reserves space and rearranges the region internals; controls keep working and omitted fields keep the authored placement.
+
 `ui.policies` arranges the host's original region parts instead of adding a decorative layer. Every stable region has a policy contract:
 
 - `titlebar`: `brand`, `menu`, `drag`, `badges` (critical: `brand`, `menu`). The desktop window-control strip stays host-fixed at the frame edge.

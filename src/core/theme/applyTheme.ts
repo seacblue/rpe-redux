@@ -6,7 +6,7 @@
  * light/dark family for `color-scheme`, the chrome recipe, the layout preset the
  * theme names, and the glyph overrides that came with it.
  */
-import { applyThemeToDocument } from "../platform/browser/themeSurface.ts";
+import { applyThemePlacement, applyThemeToDocument } from "../platform/browser/themeSurface.ts";
 import { setIconOverrides } from "../platform/browser/iconOverrides.ts";
 import { applyThemeFonts } from "../platform/browser/themeFonts.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../state/preferences.ts";
@@ -56,6 +56,7 @@ export function applyTheme(theme: Theme): void {
     active.appearance,
     active.chrome,
   );
+  applyThemePlacement(active.ui.placement);
   setThemeChrome(active.chrome);
   setThemeUi(active.ui);
   // Fill missing names from the reference set for this appearance, then merge
