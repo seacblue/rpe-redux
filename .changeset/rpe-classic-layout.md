@@ -8,7 +8,7 @@
 
 - 新增内置 `rpe-classic` 暗色主题：近黑外壳、浅色输入框、金色强调与青 / 黄 / 粉 / 浅蓝音符色，并与配套的经典布局预设一起发布；移除内置亮色主题及其图标参考集。
 - 为文本输入框新增 `--field-*` 主题 token，默认沿用现有输入与前景 token，让主题可以独立控制字段外观；带搜索图标的复合搜索框外壳也读取这组 token，在 RPE Classic 中与其它浅色字段一致，默认暗色主题继续跟随输入框配色。
-- 修正 RPE Classic 的白色下拉箭头为黑色与 MirrorY 的白色字段背景；保持检查器导航项的灰色细边框，并适度加高默认网格项。
+- 按 RPE 原生谱面信息对话框实测校准 RPE Classic：启用输入框 `#cfd5d7`、禁用输入框 `#4f5458`、黑色输入文字、静息透明边框，红 `#c80000`、黄 `#ffd700`、绿 `#00c800`；修正白色下拉箭头为黑色与 MirrorY 的白色字段背景；保持检查器导航项的灰色细边框，并适度加高默认网格项。
 - 新增 `background` 主题字段，RPE Classic 附带从本机 RPE 复制的背景图并复用封面背景层作为编辑器默认背景。
 - 新增程序化主题预览 SVG：按解析后的调色板与表面/材质/底纹预设生成缩略图，主题下拉框为每个主题选项显示该预览图。
 - 在 编辑器 → 时间轴与输入 → 布局与批量编辑 增加“显示进度条波形”设置项，默认关闭；关闭时进度条与纵向拉伸轨道自动使用同一高度。宿主默认网格项适度加高。
@@ -30,7 +30,7 @@
 
 - Add the built-in `rpe-classic` dark theme: near-black chrome, light fields, gold accent, and cyan / yellow / pink / light-blue note colours, shipped with its paired classic layout preset. Remove the built-in light theme and its reference icon set.
 - Add `--field-*` theme tokens for text-entry fields, defaulting to the existing input and foreground tokens so a theme can control field appearance independently; the composite search-field shell reads the same tokens, matching RPE Classic's light fields while the default dark theme keeps its input palette.
-- Use ink-coloured chevrons and a light MirrorY field in RPE Classic, keep the inspector navigation tiles' grey hairline border, and make the default tiles moderately taller.
+- Calibrate RPE Classic against the native RPE chart-metadata dialog: enabled fields `#cfd5d7`, disabled fields `#4f5458`, black field ink, transparent resting border, red `#c80000`, yellow `#ffd700`, and green `#00c800`; use ink-coloured chevrons and a light MirrorY field, keep the inspector navigation tiles' grey hairline border, and make the default tiles moderately taller.
 - Add a theme `background` field; RPE Classic carries the backdrop copied from the local RPE installation and reuses the cover-background layer as the editor default.
 - Add generated theme preview SVGs from the resolved palette and surface/material/pattern presets; the theme dropdown shows a thumbnail for every theme option.
 - Add a Show progress-bar waveform setting under Editor → Timeline & input → Layout & batch editing, off by default; while off, the scrubber and vertical stretch track share one height. Make the default inspector grid tiles moderately taller in the host.
