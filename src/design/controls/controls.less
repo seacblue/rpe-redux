@@ -939,6 +939,12 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   animation: redux-control-in var(--design-dur-overlay) var(--design-ease-enter);
 }
 
+.redux-control-popup:not(.redux-multi-select-options)[data-state="closing"],
+.redux-floating-panel[data-state="closing"] {
+  pointer-events: none;
+  animation: redux-control-out var(--design-dur-overlay) var(--design-ease-exit) both;
+}
+
 .redux-control-popup-host {
   position: fixed;
   z-index: var(--z-control-popup);
@@ -968,8 +974,21 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   }
 }
 
+@keyframes redux-control-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(var(--redux-control-scale, 1));
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(calc(var(--redux-control-scale, 1) * 0.97));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .redux-control-popup {
+  .redux-control-popup,
+  .redux-control-popup:not(.redux-multi-select-options)[data-state="closing"],
+  .redux-floating-panel[data-state="closing"] {
     animation: none;
   }
 

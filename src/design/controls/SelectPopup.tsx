@@ -61,7 +61,13 @@ function commitSelection(element: HTMLSelectElement, index: number) {
  * `<option>` children at open time, so options added after mount are visible.
  * Choosing writes the element's selection and closes the popup.
  */
-export function SelectPopup({ state }: { state: SelectPopupState }) {
+export function SelectPopup({
+  state,
+  motionState = "open",
+}: {
+  state: SelectPopupState;
+  motionState?: "open" | "closing";
+}) {
   const { t } = useTranslation();
   const { element, anchor } = state;
   const options = optionsOf(element);
@@ -200,6 +206,7 @@ export function SelectPopup({ state }: { state: SelectPopupState }) {
   return (
     <div
       className={`redux-control-popup redux-select-popup${anchor.stack === "below-sidebar" ? " is-below-sidebar" : ""}${modal ? " is-modal" : ""}`}
+      data-state={motionState}
       role="listbox"
       style={style}
     >

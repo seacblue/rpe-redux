@@ -94,7 +94,13 @@ function commitColor(element: HTMLInputElement, value: string, alpha: number, al
  * and dispatches `input`/`change`, exactly as the OS dialog does, so existing
  * listeners need no knowledge of this panel.
  */
-export function ColorPopup({ state }: { state: ColorPopupState }) {
+export function ColorPopup({
+  state,
+  motionState = "open",
+}: {
+  state: ColorPopupState;
+  motionState?: "open" | "closing";
+}) {
   const { t } = useTranslation();
   const { element, anchor } = state;
   const allowAlpha = element.dataset.colorAlphaEnabled === "true";
@@ -204,7 +210,7 @@ export function ColorPopup({ state }: { state: ColorPopupState }) {
   const squareBackground = toHex(hsvToRgb({ h: hsv.h, s: 1, v: 1 }));
 
   return (
-    <div className="redux-control-popup redux-color-popup" style={style}>
+    <div className="redux-control-popup redux-color-popup" data-state={motionState} style={style}>
       <div className="redux-color-head">
         <span>{t("design.colorPicker.title")}</span>
         <span className="redux-color-current-hex">
