@@ -196,7 +196,46 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 ### 表面变体
 
-`ui.surfaces` 选择宿主完整实现的变体，不是裸 CSS 改方向。目前支持：`toolbar.variant`（`top`、`left-rail`）、`sidebar.variant`（`right-rail`、`top-bar`）和 `inspector.variant`（`docked`、`floating`）。未知区域、字段或变体会拒绝整个主题包；省略的字段保持原表面。`left-rail` 把工具栏变成左侧竖栏，条目纵向堆叠、字段撑满宽度并带自己的 transport 块；`top-bar` 把侧栏变成水平图标条；`floating` 让检查器变成带阴影和边距的浮动面板。没有这些字段时，默认外壳的 CSS/JSX 完全不变。
+`ui.surfaces` 选择由宿主自己的 React 组件完整实现的界面表面，不是裸 CSS 改方向，也不允许主题提供标记、选择器或 CSS。未知区域、键、变体或选项值会拒绝整个主题包；省略的字段保持原表面。没有 `ui.surfaces` 或为空对象时，默认外壳的 JSX 与 CSS 完全不变。切换主题会重新解析宿主 DOM 表面，保证工作区画布、transport 与检查器继续绑定当前布局。
+
+- `toolbar.variant`：`top`（默认）或 `left-rail`。
+  - `top`：`display.labels`（`show`、`hidden`、`tooltip`；省略时保留每个动作注册时的 `presentation`）、`display.fields: "inline"`、`display.dividers: "vertical"`、`display.overflow: "scroll"`、`display.transport: "inline"`。
+  - `left-rail`：工具栏变成左侧竖栏，宽度随工具栏内容缩放。每个动作占满整行按钮，不会被挤成窄格；分隔线为横向；transport 卡片作为独立区域排版。支持的显示选项：`labels`（`show`、`hidden`，默认 `tooltip`）、`fields`（默认 `popover`，或 `inline`）、`dividers: "horizontal"`、`overflow: "scroll"`、`transport`（默认 `separate`，或 `inline`）。`popover` 模式下字段折叠成紧凑触发器，显示图标、名称与实时值；点击或用 Enter/Space 打开字段原有的编辑器并显示在锚定对话框中，Escape 关闭并把焦点还给触发器。`inline` 模式保留原编辑器并撑满左栏宽度。动作按钮始终保留无障碍名称；`hidden` 关闭悬停提示，`tooltip` 在悬停/聚焦时显示。
+- `sidebar.variant`：`right-rail`（默认）或 `top-bar`。
+  - `right-rail`：原有紧凑右侧图标栏。`display.labels` 支持 `tooltip`（默认）或 `hidden`，`display.dividers: "horizontal"`，`display.overflow: "scroll"`。该变体拒绝字段、transport 和 `items`。
+  - `top-bar`：水平导航条，渲染每个已注册条目及其真实选中态、状态点、徽标、提示与激活路径；音量控制是独立按钮和锚定弹层。`display.labels` 支持 `show`（默认：图标加文字）、`hidden`（仅图标，无提示）或 `tooltip`（仅图标，带提示）；`display.dividers: "vertical"`；`display.overflow` 支持 `more-menu`（默认）或 `scroll`。`more-menu` 模式下放不下的条目进入尾部「更多」按钮打开的锚定菜单；`scroll` 模式下整条导航横向滚动，并带边缘箭头和滚轮支持。
+- `items`：可选映射，键是已注册的工具栏动作 id 或侧栏导航 id，值为 `icon`、`label`、`icon-label` 或 `auto`（跟随表面标签模式）；最多 64 项。工具栏动作（`top` 与 `left-rail`）和侧栏 `top-bar` 条目支持该映射。`icon` 保留无障碍名称与提示，`label` 只显示文字，`icon-label` 同时显示图标和文字。
+- `inspector.variant`：`docked`（默认）或 `floating`。
+  - `docked` 不接受 frame 选项。`floating` 把同一检查器包在宿主管理的浮动框内，带动动手柄、缩放手柄和视口限幅；检查器自带的帮助、关闭、焦点和展开/收起语义保持不变。展开的工作区任务使用完整工作区几何，收起后回到保存的浮动矩形。
+  - `frame.handle`（布尔，默认 `true`）显示拖动手柄；双击手柄或聚焦时按 Home 复位位置。`frame.resizable`（布尔，默认 `true`）显示左下角缩放手柄，最小 280×220 并限制在边界内。`frame.bounds` 为 `viewport`（默认：工作台视口，扣除顶栏或右侧栏）或 `workspace`（工作区舞台框）。
+
+每个选项都会按所选变体校验。例如 `top` 拒绝 `fields: "popover"`、`dividers: "horizontal"`、`overflow: "more-menu"` 和 `transport: "separate"`；`left-rail` 拒绝纵向分隔线和 `more-menu`；`top-bar` 拒绝字段与 transport 显示键；`right-rail` 拒绝 `labels: "show"`、字段、transport、items 和 `more-menu`；`docked` 拒绝 `frame`、`display` 和 `items`。校验失败时整份配方 fail closed：整个主题包被拒绝，而不是静默混用选项，默认外壳保持不变。空的 `display`、`items` 或 `frame` 对象是合法无操作。
+
+```json
+"ui": {
+  "surfaces": {
+    "toolbar": {
+      "variant": "left-rail",
+      "display": {
+        "labels": "tooltip",
+        "fields": "popover",
+        "dividers": "horizontal",
+        "transport": "separate"
+      },
+      "items": { "stage.notes": "icon-label" }
+    },
+    "sidebar": {
+      "variant": "top-bar",
+      "display": { "labels": "show", "overflow": "more-menu" },
+      "items": { "metadata": "icon" }
+    },
+    "inspector": {
+      "variant": "floating",
+      "frame": { "handle": true, "resizable": true, "bounds": "viewport" }
+    }
+  }
+}
+```
 
 ### 布局策略
 
@@ -291,9 +330,9 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 - **封闭颜色通道。** 调色板只能设置已发布颜色 token 列表中的名字。布局、动效、圆角、z-index 和组件局部变量由宿主拥有，因此颜色值不能被塞进网格或过渡。`--on-accent-*` 是动作墨色解析器的受检输入；生成的 `--action-foreground-*` 名字不会被接受。
 - **有界集合。** 最多 512 个颜色 token 和 512 个图标覆盖；token 名最多 64 字符，值最多 240 字符，版本和作者字符串最多 200 字符，单个图标源最多 512 KiB，全部图标数据最多 4 MiB，单个字体源最多 3 MiB，两项字体合计最多 4 MiB。桌面宿主还会把主题文档限制在 4 MiB。
 - **不提供任意绘制。** 调色板只接受十六进制、数字 `rgb`/`hsl` 或 `transparent`。图标只接受 PNG data URL 或安全的包内相对 `.png` 路径；字体只接受 base64 字体 data URL 或安全的相对 `.woff2`/`.woff`/`.ttf`/`.otf` 路径。远程 URL、SVG 数据、CSS、绝对路径和路径穿越都会被拒绝。排版角色、字号、图标几何和语义 token 词汇表由宿主拥有；主题可以提供字体文件，但不能加载样式表或自选任意字体列表。
-- **关键框架保持可见。** 主题不能隐藏标题栏、应用菜单、工具栏或检查器，不能移动面板，也不能改变动作含义。布局预设只能指定已注册的工具栏与侧栏条目以及有界的区域缩放；它不能隐藏标题栏或应用菜单、凭空创建动作，也不能越过外壳边界。
-- **目的地不移动。** 检查器空态网格复用注册的侧栏项及其标签；主题不能凭空创建按钮，也不能移动侧栏、工具栏或进度条。
-- **没有自由尺寸。** 面板宽高、间距、标题行高度和宿主控件由宿主持有；主题包不能提供选择器、单位或任意 CSS 长度。定位属性只是有界的百分比，作用在已有定位的表面上。区域图层是装饰层，从不替换宿主的交互控件。
+- **关键框架保持可见。** 主题不能隐藏标题栏、应用菜单、工具栏或检查器，不能移除宿主控件，也不能改变动作含义。宿主表面变体可以把工具栏呈现为左侧栏、把侧栏呈现为顶部栏，或把检查器放进有界的浮动框；布局策略可以重排宿主部件，但每个控件都必须保留且可用键盘操作。布局预设只能指定已注册的工具栏与侧栏条目以及有界的区域缩放；它不能隐藏标题栏或应用菜单、凭空创建动作，也不能越过外壳边界。
+- **目的地不移动。** 检查器空态网格复用注册的侧栏项及其标签；主题不能凭空创建按钮，也不能改变条目激活的行为。宿主表面变体只呈现原有的侧栏、工具栏与进度条条目。定位属性只是有界的百分比，作用在已有定位的表面上。区域图层是装饰层，从不替换宿主的交互控件。
+- **没有自由尺寸。** 面板宽高、间距、标题行高度和宿主控件由宿主持有；主题包不能提供选择器、单位或任意 CSS 长度。表面配方只能选择已发布的选项名，浮动框始终被宿主限制在边界内。定位属性只是有界的百分比，作用在已有定位的表面上。
 - **无障碍优先。** 动作前景解析强制执行 4.5:1 下限，减少动态效果偏好会覆盖所有主题动画。
 
 ## 图标

@@ -196,7 +196,46 @@ Every primitive accepts bounded placement props: `position` (`flow`, `relative`,
 
 ### Surface variants
 
-`ui.surfaces` selects host-implemented complete variants; it is not a raw CSS direction switch. Currently supported: `toolbar.variant` (`top`, `left-rail`), `sidebar.variant` (`right-rail`, `top-bar`), and `inspector.variant` (`docked`, `floating`). Unknown regions, keys, or variants reject the package, and omitted fields keep the authored surface. `left-rail` turns the toolbar into a vertical left column with stacked items, full-width fields, and its own transport block; `top-bar` turns the sidebar into a horizontal strip with icon-only entries; `floating` makes the inspector an inset, shadowed panel over the workspace. Default shell CSS and JSX remain untouched when these fields are absent.
+`ui.surfaces` selects host-implemented shell surfaces rendered by the host's own React components; it is not a raw CSS direction switch and never lets a theme supply markup, selectors, or CSS. Unknown regions, keys, variants, or option values reject the whole theme package, and omitted fields keep the authored surface. Default shell JSX and CSS remain untouched when `ui.surfaces` is absent or empty. Switching themes re-resolves the host DOM surfaces so the workspace canvas, transport, and Inspector stay bound to the active layout.
+
+- `toolbar.variant`: `top` (default) or `left-rail`.
+  - `top`: `display.labels` (`show`, `hidden`, `tooltip`; omitted preserves each action's authored `presentation`), `display.fields: "inline"`, `display.dividers: "vertical"`, `display.overflow: "scroll"`, and `display.transport: "inline"`.
+  - `left-rail`: the toolbar becomes a vertical left column sized from the toolbar content scale. Every action fills its own full-width row (never squeezed into a narrow cell), dividers are horizontal rules, and the transport card is laid out as its own part. Supported display values: `labels` (`show`, `hidden`, or the default `tooltip`), `fields` (`popover` default or `inline`), `dividers: "horizontal"`, `overflow: "scroll"`, and `transport` (`separate` default or `inline`). In `popover` mode a field collapses to a compact trigger showing its glyph, name, and live value; clicking or pressing Enter/Space opens the field's existing editor in an anchored dialog, and Escape closes it and returns focus to the trigger. Inline mode keeps the original editor stretched to the rail width. Action buttons keep their accessible names; `hidden` suppresses the tooltip while `tooltip` shows it on hover/focus.
+- `sidebar.variant`: `right-rail` (default) or `top-bar`.
+  - `right-rail`: the compact trailing icon rail. `display.labels` may be `tooltip` (default) or `hidden`, `display.dividers: "horizontal"`, and `display.overflow: "scroll"`. Fields, transport, and `items` are rejected on this variant.
+  - `top-bar`: a horizontal navigation strip rendering every registered entry with its real active state, status dot, badge, tooltip, and activation path, plus the audio volume control as its own button and anchored popover. `display.labels` accepts `show` (default: icon and label), `hidden` (icon only, no tooltip), or `tooltip` (icon only with tooltip), `display.dividers: "vertical"`, and `display.overflow` accepts `more-menu` (default) or `scroll`. In `more-menu` mode entries that do not fit move into an anchored menu opened from the trailing more button; in `scroll` mode the strip scrolls on one horizontal axis with edge chevrons and wheel support.
+- `items`: an optional map from a registered toolbar action id or sidebar navigation id to `icon`, `label`, `icon-label`, or `auto` (follow the surface label mode); at most 64 entries. It is supported on toolbar actions (`top` and `left-rail`) and sidebar `top-bar` entries. `icon` keeps the accessible label and tooltip, `label` shows text only, and `icon-label` shows both.
+- `inspector.variant`: `docked` (default) or `floating`.
+  - `docked` accepts no frame options. `floating` wraps the same Inspector in a host-owned frame with a drag grip, a resize corner, and viewport-clamped bounds while the Inspector's own help, close, focus, and expand/collapse behavior stays intact. The expanded workspace task uses the full workspace geometry and collapses back to the saved floating rectangle.
+  - `frame.handle` (boolean, default `true`) shows the drag grip; double-clicking it or pressing Home while it is focused resets the position. `frame.resizable` (boolean, default `true`) shows the bottom-left resize corner, with a 280×220 minimum clamped inside the bounds. `frame.bounds` is `viewport` (default: the workbench viewport excluding a top-bar or trailing sidebar) or `workspace` (the workspace stage box).
+
+Every option is validated against the selected variant. For example, `top` rejects `fields: "popover"`, `dividers: "horizontal"`, `overflow: "more-menu"`, and `transport: "separate"`; `left-rail` rejects vertical dividers and `more-menu`; `top-bar` rejects fields and transport display keys; `right-rail` rejects `labels: "show"`, fields, transport, items, and `more-menu`; and `docked` rejects `frame`, `display`, and `items`. A rejected recipe fails closed: the package is rejected rather than silently mixing options, and the default shell stays in place. Empty `display`, `items`, or `frame` objects are valid no-ops.
+
+```json
+"ui": {
+  "surfaces": {
+    "toolbar": {
+      "variant": "left-rail",
+      "display": {
+        "labels": "tooltip",
+        "fields": "popover",
+        "dividers": "horizontal",
+        "transport": "separate"
+      },
+      "items": { "stage.notes": "icon-label" }
+    },
+    "sidebar": {
+      "variant": "top-bar",
+      "display": { "labels": "show", "overflow": "more-menu" },
+      "items": { "metadata": "icon" }
+    },
+    "inspector": {
+      "variant": "floating",
+      "frame": { "handle": true, "resizable": true, "bounds": "viewport" }
+    }
+  }
+}
+```
 
 ### Layout policies
 
@@ -291,9 +330,9 @@ Theme packages follow the same untrusted-input rules as other package surfaces:
 - **Closed colour channel.** A palette may only set names in the published colour-token list. Layout, motion, radius, z-index, and component-local variables stay host-owned, so a colour value cannot be smuggled into a grid or a transition. `--on-accent-*` names are checked inputs to the action-ink resolver; the generated `--action-foreground-*` names are not accepted.
 - **Bounded collections.** At most 512 colour tokens and 512 icon overrides; token names are at most 64 characters, values at most 240 characters, version and author strings at most 200 characters, each glyph source at most 512 KiB, all glyph data at most 4 MiB, each font source at most 3 MiB, and both fonts together at most 4 MiB. The desktop host also caps a package document at 4 MiB.
 - **No arbitrary paint.** Palette values accept only hex, numeric `rgb`/`hsl` forms, or `transparent`. Glyphs accept only PNG data URLs or safe package-relative `.png` paths; fonts accept only base64 font data URLs or safe relative `.woff2`/`.woff`/`.ttf`/`.otf` paths. Remote URLs, SVG data, CSS, absolute paths, and traversal are rejected. Typography roles, font sizes, icon geometry, and the semantic token vocabulary stay host-owned; a theme can supply a face but cannot load a stylesheet or choose arbitrary family lists.
-- **Critical chrome stays.** A theme cannot hide the title bar, application menu, toolbar, or inspector, move a panel, or change the meaning of an action. A layout preset can only name registered toolbar and rail entries and bounded region scales; it cannot hide the title bar or application menu, invent actions, or leave the shell bounds.
-- **Destinations do not move.** The inspector empty-state grid reuses the registered sidebar items and their labels; a theme cannot invent a button or relocate the rail, toolbar, or transport.
-- **No free measurements.** Panel sizes, gaps, title-row heights, and host controls stay host-owned; a theme cannot supply a selector, unit, or arbitrary CSS length. Placement props are bounded percentages inside a positioned surface. Region layers are decorative and never replace the host's interactive controls.
+- **Critical chrome stays.** A theme cannot hide the title bar, application menu, toolbar, or inspector, remove a host control, or change the meaning of an action. Host surface variants may present the toolbar as a left rail, the sidebar as a top bar, or the inspector in a bounded floating frame, and layout policies may reorder host parts, but every control remains present and keyboard-accessible. A layout preset can only name registered toolbar and rail entries and bounded region scales; it cannot hide the title bar or application menu, invent actions, or leave the shell bounds.
+- **Destinations do not move.** The inspector empty-state grid reuses the registered sidebar items and their labels; a theme cannot invent a button or change what an entry activates. Host surface variants only present the existing rail, toolbar, and transport entries. Placement props are bounded percentages inside a positioned surface. Region layers are decorative and never replace the host's interactive controls.
+- **No free measurements.** Panel sizes, gaps, title-row heights, and host controls stay host-owned; a theme cannot supply a selector, unit, or arbitrary CSS length. Surface recipes only choose published option names, and floating frames stay clamped inside host bounds. Placement props are bounded percentages inside a positioned surface.
 - **Accessibility wins.** The action-ink resolver enforces the 4.5:1 floor, and reduced-motion preferences override every theme animation.
 
 ## Icons
