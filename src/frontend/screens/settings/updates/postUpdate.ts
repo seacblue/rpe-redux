@@ -8,6 +8,7 @@ import { t } from "../../../../i18n/index.ts";
 import { dismissModal, presentModal } from "../../../overlays/modals/modalQueue.ts";
 import {
   PostUpdateActions,
+  PostUpdateChangelogButton,
   PostUpdateIntroContent,
   PostUpdateTitleMeta,
 } from "./PostUpdateIntroContent.tsx";
@@ -29,15 +30,15 @@ export function openPostUpdateIntro(updated: UpdateApplied, openChangelog: () =>
     ...(release
       ? { titleMeta: createElement(PostUpdateTitleMeta, { version: updated.to_version }) }
       : {}),
+    headerActions: createElement(PostUpdateChangelogButton, { onClick: showChangelog }),
     className: "redux-post-update-dialog",
     onClose: close,
     children: createElement(PostUpdateIntroContent, {
       version: updated.to_version,
       release,
-      onOpenChangelog: showChangelog,
     }),
     actions: createElement(PostUpdateActions, {
-      fullIntro: release !== null,
+      release,
       onClose: close,
     }),
   });

@@ -107,7 +107,7 @@ Crash recovery writes drafts to the Project document store database automaticall
 `Ctrl+K` opens settings. Categories are General, Appearance, Editor, Audio, Shortcuts, Extensions, Help, and About. The General page owns behaviour and data, Appearance owns visuals, and Editor owns editing interaction.
 
 - **Help → Open tutorial** starts the anchored walkthrough for the current workspace; the onboarding card explains each surface the first time.
-- **Help → Changelog** opens the published release notes in the interface language and the update status. The first launch after an update shows the version's curated **What's new** introduction when one exists, or a brief **Update complete** notice naming the installed version; both end with **Open full changelog**, which opens this modal.
+- **Help → Changelog** opens the published release notes in the interface language and the update status. The first launch after an update shows the curated **What's in this version** content when one exists, or a brief **Update complete** notice naming the installed version; both have a **Full changelog** button beside the close button that opens this modal.
 - **Help → Developer docs** opens the Extension SDK site in the browser.
 - **Help → About** shows the version, acknowledgements, and licence.
 

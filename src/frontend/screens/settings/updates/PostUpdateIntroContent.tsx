@@ -1,6 +1,15 @@
-/** The post-update surface: a curated introduction or the brief updated notice. */
+/** The post-update surface: a version feature or the brief updated notice. */
+import { useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
-import { Icon, iconName } from "../../../../design/components/icon/Icon.tsx";
+import { Icon } from "../../../../design/components/icon/Icon.tsx";
+import {
+  activeTheme,
+  setActiveTheme,
+  subscribeActiveTheme,
+} from "../../../../core/theme/activeTheme.ts";
+import { getThemePackage, registerBuiltinThemes } from "../../../../core/theme/registry.ts";
+import { themePreviewDataUrl } from "../../../../core/theme/previewSvg.ts";
+import { packageName } from "../../../../core/utils/packageName.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import type { WhatsNewRelease } from "./whatsNew.ts";
 
@@ -14,65 +23,109 @@ export function PostUpdateTitleMeta({ version }: { version: string }): React.JSX
   );
 }
 
-/** Body shared by the full introduction and the no-intro brief notice. */
+/** Header jump button that opens the full changelog from the intro or notice. */
+export function PostUpdateChangelogButton({ onClick }: { onClick(): void }): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <Button
+      variant="outlined"
+      size="sm"
+      iconText
+      data-action="post-update-open-changelog"
+      onClick={onClick}
+    >
+      <Icon name="external" size={14} aria-hidden="true" />
+      {t("chrome.postUpdate.openChangelog")}
+    </Button>
+  );
+}
+
+/** The curated feature body: a theme preview/copy or a generic headline/body. */
 export function PostUpdateIntroContent({
   version,
   release,
-  onOpenChangelog,
 }: {
   version: string;
   release: WhatsNewRelease | null;
-  onOpenChangelog(): void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
-  return (
-    <div className={`redux-post-update${release ? " redux-post-update-whats-new" : ""}`}>
-      {release ? (
-        <ul className="redux-post-update-items">
-          {release.items.map((item) => (
-            <li className="redux-post-update-item" key={item.titleKey}>
-              <span className="redux-post-update-icon" aria-hidden="true">
-                <Icon name={iconName(item.icon)} size={18} />
-              </span>
-              <div className="redux-post-update-copy">
-                <h4>{t(item.titleKey)}</h4>
-                <p>{t(item.bodyKey)}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
+  const { t, language } = useTranslation();
+  const currentTheme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
+  registerBuiltinThemes();
+  if (!release) {
+    return (
+      <div className="redux-post-update">
         <p className="redux-post-update-notice">
           {t("chrome.postUpdate.updatedBody", { version })}
         </p>
-      )}
-      <div className="redux-post-update-footer">
-        <Button
-          variant="link"
-          iconText
-          data-action="post-update-open-changelog"
-          onClick={onOpenChangelog}
-        >
-          <Icon name="external" size={14} aria-hidden="true" />
-          {t("chrome.postUpdate.openChangelog")}
-        </Button>
       </div>
+    );
+  }
+  const theme = release.theme ? getThemePackage(release.theme) : undefined;
+  const themeName = theme ? packageName(theme.name, language) : "";
+  return (
+    <div className={`redux-post-update${theme ? " redux-post-update-feature" : ""}`}>
+      {theme ? (
+        <img
+          className="redux-post-update-theme-preview"
+          src={themePreviewDataUrl(theme, getThemePackage("dark")?.colors ?? {})}
+          alt=""
+          draggable={false}
+        />
+      ) : null}
+      <div className="redux-post-update-copy">
+        <h3>{t(release.headlineKey)}</h3>
+        <p>{t(release.bodyKey)}</p>
+      </div>
+      {theme && currentTheme === release.theme ? (
+        <p className="redux-post-update-current">
+          {t("chrome.postUpdate.currentTheme", { theme: themeName })}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-/** Footer action: start after an introduction, close after the brief notice. */
+/** Footer decision row: choose the featured theme or dismiss the update surface. */
 export function PostUpdateActions({
-  fullIntro,
+  release,
   onClose,
 }: {
-  fullIntro: boolean;
+  release: WhatsNewRelease | null;
   onClose(): void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  registerBuiltinThemes();
+  if (!release) {
+    return (
+      <Button variant="outlined" onClick={onClose}>
+        {t("chrome.postUpdate.close")}
+      </Button>
+    );
+  }
+  const theme = release.theme ? getThemePackage(release.theme) : undefined;
+  if (!theme) {
+    return (
+      <Button variant="solid" onClick={onClose}>
+        {t("chrome.postUpdate.start")}
+      </Button>
+    );
+  }
+  const themeName = packageName(theme.name, language);
   return (
-    <Button variant={fullIntro ? "solid" : "outlined"} onClick={onClose}>
-      {t(fullIntro ? "chrome.postUpdate.start" : "chrome.postUpdate.close")}
-    </Button>
+    <>
+      <Button variant="outlined" onClick={onClose}>
+        {t("chrome.postUpdate.keepTheme")}
+      </Button>
+      <Button
+        variant="solid"
+        data-action="post-update-use-theme"
+        onClick={() => {
+          setActiveTheme(theme.id);
+          onClose();
+        }}
+      >
+        {t("chrome.postUpdate.useTheme", { theme: themeName })}
+      </Button>
+    </>
   );
 }

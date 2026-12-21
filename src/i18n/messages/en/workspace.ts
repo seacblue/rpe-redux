@@ -770,6 +770,7 @@ export default {
   "onboarding.progress": "{current} / {total}",
   "onboarding.firstRun.title": "Set up your usual preferences",
   "onboarding.preferences.title": "Quick setup",
+  "onboarding.preferences.basicTitle": "Basic parameters",
   "onboarding.preferences.description":
     "Choose the defaults you use most often. You can change them later in Settings.",
   "onboarding.preferences.noteSize": "Note size",
@@ -781,7 +782,7 @@ export default {
   "onboarding.preferences.next": "Next",
   "onboarding.preferences.back": "Back",
   "onboarding.preferences.finish": "Get started",
-  "onboarding.theme.title": "Choose your usual theme",
+  "onboarding.theme.title": "Usual theme",
   "onboarding.theme.description": "You can change this later in Settings → Appearance.",
   "onboarding.theme.classicDescription": "The default dark interface with blue accents.",
   "onboarding.theme.rpeDescription":

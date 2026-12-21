@@ -19,6 +19,7 @@ import {
 } from "react";
 import { Button } from "../../design/components/button/Button.tsx";
 import { IconButton } from "../../design/components/button/IconButton.tsx";
+import { Icon } from "../../design/components/icon/Icon.tsx";
 import {
   getModalScrimSnapshot,
   Modal,
@@ -385,24 +386,39 @@ export function OnboardingHost() {
             finishFirstRun();
           }
         }}
-        label={t("onboarding.firstRun.title")}
+        label={t("onboarding.preferences.title")}
         closeButton={false}
         className="redux-onboarding-preference-dialog"
         actions={
-          preferenceStep === "preferences" ? (
-            <Button variant="solid" onClick={() => setPreferenceStep("theme")}>
-              {t("onboarding.preferences.next")}
+          <div className="redux-onboarding-nav">
+            <Button
+              variant="outlined"
+              size="lg"
+              iconText
+              className="redux-onboarding-nav-button"
+              disabled={preferenceStep === "preferences"}
+              onClick={() => setPreferenceStep("preferences")}
+            >
+              <Icon name="chevronLeft" size={18} aria-hidden="true" />
+              {t("onboarding.preferences.back")}
             </Button>
-          ) : (
-            <>
-              <Button variant="outlined" onClick={() => setPreferenceStep("preferences")}>
-                {t("onboarding.preferences.back")}
-              </Button>
-              <Button variant="solid" onClick={finishFirstRun}>
-                {t("onboarding.preferences.finish")}
-              </Button>
-            </>
-          )
+            <Button
+              variant="solid"
+              size="lg"
+              iconText
+              className="redux-onboarding-nav-button"
+              onClick={
+                preferenceStep === "preferences" ? () => setPreferenceStep("theme") : finishFirstRun
+              }
+            >
+              {t(
+                preferenceStep === "preferences"
+                  ? "onboarding.preferences.next"
+                  : "onboarding.preferences.finish",
+              )}
+              <Icon name="chevronRight" size={18} aria-hidden="true" />
+            </Button>
+          </div>
         }
       >
         {preferenceStep === "preferences" ? (

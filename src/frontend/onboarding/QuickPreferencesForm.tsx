@@ -24,7 +24,7 @@ export function QuickPreferencesForm({
         <span className="redux-onboarding-kicker">
           {t("onboarding.preferences.step", { current: 1, total: 2 })}
         </span>
-        <h2 id="onboarding-preferences-title">{t("onboarding.preferences.title")}</h2>
+        <h2 id="onboarding-preferences-title">{t("onboarding.preferences.basicTitle")}</h2>
         <p>{t("onboarding.preferences.description")}</p>
       </div>
       <div className="redux-onboarding-preference-sliders">
@@ -78,30 +78,29 @@ export function QuickPreferencesForm({
             />
           }
         />
+        <FieldRow
+          htmlFor="onboarding-preview-ratio"
+          label={t("onboarding.preferences.previewRatio")}
+          control={
+            <Select
+              id="onboarding-preview-ratio"
+              value={value.previewRatio}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  previewRatio: event.target.value as QuickPreferences["previewRatio"],
+                })
+              }
+            >
+              {FIRST_RUN_RATIO_OPTIONS.map((ratio) => (
+                <option key={ratio} value={ratio}>
+                  {ratio}
+                </option>
+              ))}
+            </Select>
+          }
+        />
       </div>
-      <FieldRow
-        className="redux-onboarding-preference-ratio"
-        htmlFor="onboarding-preview-ratio"
-        label={t("onboarding.preferences.previewRatio")}
-        control={
-          <Select
-            id="onboarding-preview-ratio"
-            value={value.previewRatio}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                previewRatio: event.target.value as QuickPreferences["previewRatio"],
-              })
-            }
-          >
-            {FIRST_RUN_RATIO_OPTIONS.map((ratio) => (
-              <option key={ratio} value={ratio}>
-                {ratio}
-              </option>
-            ))}
-          </Select>
-        }
-      />
     </section>
   );
 }

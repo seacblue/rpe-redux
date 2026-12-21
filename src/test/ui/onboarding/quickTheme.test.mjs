@@ -21,6 +21,10 @@ test("first-run setup advances from preferences to theme and back", () => {
   assert.match(host, /onboarding\.preferences\.next/u);
   assert.match(host, /onboarding\.preferences\.back/u);
   assert.match(host, /onboarding\.preferences\.finish/u);
+  assert.match(host, /className="redux-onboarding-nav"/u);
+  assert.match(host, /name="chevronLeft"/u);
+  assert.match(host, /name="chevronRight"/u);
+  assert.match(host, /label=\{t\("onboarding\.preferences\.title"\)\}/u);
   assert.match(host, /<QuickThemeForm value=\{quickTheme\} onChange=\{setQuickTheme\} \/>/u);
   assert.match(host, /setActiveTheme\(quickTheme\)/u);
   const form = read("frontend/onboarding/QuickThemeForm.tsx");
@@ -28,4 +32,13 @@ test("first-run setup advances from preferences to theme and back", () => {
   assert.match(form, /aria-checked=\{value === id\}/u);
   assert.match(form, /data-theme-option=\{id\}/u);
   assert.match(form, /themePreviewDataUrl/u);
+  const basic = read("frontend/onboarding/QuickPreferencesForm.tsx");
+  const onboardingStyles = read("frontend/onboarding/onboarding.less");
+  assert.match(basic, /t\("onboarding\.preferences\.basicTitle"\)/u);
+  assert.ok(!basic.includes("redux-onboarding-preference-ratio"));
+  assert.ok(!onboardingStyles.includes("redux-onboarding-preference-ratio"));
+  assert.match(
+    basic,
+    /<div className="redux-onboarding-preference-sliders">[\s\S]*?htmlFor="onboarding-preview-ratio"[\s\S]*?<\/div>\s*<\/section>/u,
+  );
 });

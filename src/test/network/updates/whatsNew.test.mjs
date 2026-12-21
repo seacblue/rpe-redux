@@ -15,7 +15,9 @@ test("a curated version shows highlights while other versions use the brief noti
   const release = whatsNewForVersion("1.0.23");
   assert.ok(release);
   assert.equal(release.version, "1.0.23");
-  assert.equal(release.items.length, 3);
+  assert.equal(release.theme, "rpe-classic");
+  assert.equal(release.headlineKey, "chrome.postUpdate.1_0_23.headline");
+  assert.equal(release.bodyKey, "chrome.postUpdate.1_0_23.body");
   assert.equal(whatsNewForVersion("v1.0.23")?.version, "1.0.23");
   assert.equal(whatsNewForVersion("1.0.22"), null);
   assert.equal(whatsNewForVersion("not-a-version"), null);
@@ -38,7 +40,15 @@ test("first launch after an update no longer opens the full changelog directly",
   const post = read("frontend/screens/settings/updates/postUpdate.ts");
   assert.match(post, /whatsNewForVersion\(updated\.to_version\)/u);
   assert.match(post, /openChangelog: \(\) => boolean/u);
+  assert.match(post, /headerActions: createElement\(PostUpdateChangelogButton/u);
   const body = read("frontend/screens/settings/updates/PostUpdateIntroContent.tsx");
   assert.match(body, /data-action="post-update-open-changelog"/u);
   assert.match(body, /chrome\.postUpdate\.updatedBody/u);
+  assert.match(body, /data-action="post-update-use-theme"/u);
+  assert.match(body, /setActiveTheme\(theme\.id\)/u);
+  assert.match(body, /chrome\.postUpdate\.keepTheme/u);
+  assert.doesNotMatch(body, /redux-post-update-footer/u);
+  const modal = read("design/components/modal/Modal.tsx");
+  assert.match(modal, /headerActions\?: ReactNode/u);
+  assert.match(modal, /<div className="modal-heading-actions">/u);
 });
