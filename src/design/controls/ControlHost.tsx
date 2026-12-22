@@ -81,12 +81,16 @@ export function ControlHost() {
     ) : (
       <StepperPopup key={displayed.seq} state={displayed} motionState={motionState} />
     );
-  // Keep ordinary popups in the app root. Surfaces such as the embedded script
-  // editor can opt into a clipping boundary so a zoomed control cannot paint
-  // over its surrounding rail.
+  // Keep ordinary popups in the app root. A modal is its own top layer, so
+  // viewport-fixed panels portaled outside it paint underneath the dialog; the
+  // select and colour panels therefore enter the dialog that owns their anchor
+  // and place themselves against its client box. Surfaces such as the embedded
+  // script editor can still opt a select into a clipping boundary so a zoomed
+  // control cannot paint over its surrounding rail.
   const host =
-    (displayed.kind === "select"
-      ? (displayed.anchor.modal?.element ?? displayed.anchor.boundary?.element)
+    (displayed.kind === "select" || displayed.kind === "color"
+      ? (displayed.anchor.modal?.element ??
+        (displayed.kind === "select" ? displayed.anchor.boundary?.element : null))
       : null) ??
     floatingHost ??
     appRoot ??
