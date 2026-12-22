@@ -9,14 +9,9 @@ import { FIRST_RUN_GRID_COLOR_PRESETS, type FirstRunGridColorPreset } from "./qu
 
 const PREVIEW_LINES: readonly { y: number; denominator: TimelineGridDenominator }[] = [
   { y: 10, denominator: "1" },
-  { y: 19, denominator: "8" },
-  { y: 28, denominator: "4" },
-  { y: 37, denominator: "2" },
-  { y: 46, denominator: "4" },
-  { y: 55, denominator: "8" },
-  { y: 64, denominator: "4" },
-  { y: 73, denominator: "2" },
-  { y: 82, denominator: "4" },
+  { y: 30, denominator: "4" },
+  { y: 50, denominator: "2" },
+  { y: 70, denominator: "4" },
   { y: 90, denominator: "1" },
 ];
 

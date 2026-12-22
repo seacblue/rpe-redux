@@ -793,8 +793,7 @@ export default {
   "onboarding.gridColors.classicName": "Classic",
   "onboarding.gridColors.classicDescription": "Each subdivision uses a different color.",
   "onboarding.gridColors.rpeName": "RPE Classic",
-  "onboarding.gridColors.rpeDescription":
-    "Red whole-beat lines, with every other grid line in the same green.",
+  "onboarding.gridColors.rpeDescription": "Create with the approach you know best.",
   "onboarding.start.rpe.title": "Import your RPE chart",
   "onboarding.start.rpe.body":
     "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the project; open one and the guide continues automatically.",

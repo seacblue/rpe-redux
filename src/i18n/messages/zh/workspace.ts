@@ -721,7 +721,7 @@ export default {
   "onboarding.gridColors.classicName": "经典",
   "onboarding.gridColors.classicDescription": "各细分使用不同颜色。",
   "onboarding.gridColors.rpeName": "RPE 经典",
-  "onboarding.gridColors.rpeDescription": "整拍线为红色，其余网格线全部为同一种绿色。",
+  "onboarding.gridColors.rpeDescription": "用你最熟悉的方案创作",
   "onboarding.start.rpe.title": "导入你的 RPE 谱面",
   "onboarding.start.rpe.body":
     "随时点击高亮的更多菜单并选择导入。对话框支持 RPE 文件夹或其他受支持的谱面文件，主界面也接受直接拖入文件夹或文件。导入的谱面会出现在谱面库；打开任意一张，指引会自动继续。",

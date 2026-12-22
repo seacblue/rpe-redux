@@ -32,6 +32,33 @@ test("the grid color step offers Classic and RPE Classic independently of the th
   assert.match(css, /\.redux-onboarding-grid-preview \{[\s\S]*?aspect-ratio: 16 \/ 9;/u);
 });
 
+test("the RPE Classic preview draws one four-subdivision beat with five lines", () => {
+  const form = read("frontend/onboarding/QuickGridColorForm.tsx");
+  const preview = form.match(/const PREVIEW_LINES[\s\S]*?\];/u)?.[0] ?? "";
+  assert.equal((preview.match(/\{ y: \d+/gu) ?? []).length, 5);
+  assert.deepEqual(
+    [...preview.matchAll(/y: (\d+), denominator: "(\d+)"/gu)].map((match) => [
+      Number(match[1]),
+      match[2],
+    ]),
+    [
+      [10, "1"],
+      [30, "4"],
+      [50, "2"],
+      [70, "4"],
+      [90, "1"],
+    ],
+  );
+  assert.match(
+    read("i18n/messages/zh/workspace.ts"),
+    /"onboarding\.gridColors\.rpeDescription": "用你最熟悉的方案创作"/u,
+  );
+  assert.match(
+    read("i18n/messages/en/workspace.ts"),
+    /"onboarding\.gridColors\.rpeDescription":\s*"Create with the approach you know best\."/u,
+  );
+});
+
 test("onboarding and update slides share the large WizardNav footer", () => {
   const nav = read("design/components/wizardNav/WizardNav.tsx");
   assert.match(nav, /className="redux-wizard-nav"/u);
