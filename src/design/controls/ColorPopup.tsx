@@ -11,7 +11,7 @@ import { closeControlPopup, handleControlPopupEscape } from "./controlActions.ts
 import { writeInputValue } from "./nativeValue.ts";
 import type { ColorPopupState } from "./controlActions.ts";
 import { clamp01 } from "../../core/utils/numbers.ts";
-import { placeControlPopup } from "./controlPopupPlacement.ts";
+import { CONTROL_POPUP_EDGE, placeControlPopup } from "./controlPopupPlacement.ts";
 import {
   cssColor,
   displayHexColor,
@@ -196,13 +196,18 @@ export function ColorPopup({
     );
   };
 
-  const width = 392;
-  const height = allowAlpha ? 370 : 312;
   const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const dialog = anchor.modal ?? null;
+  // A dialog clips its descendants; keep the picker inside the dialog's client
+  // width while retaining the authored size on wider sheets and in the viewport.
+  const availableWidth = Math.min(viewport.width, dialog?.width ?? viewport.width);
+  const width = Math.max(280, Math.min(392, availableWidth - CONTROL_POPUP_EDGE * 2));
+  const height = allowAlpha ? 370 : 312;
   const { style } = placeControlPopup({
     anchor,
     panelWidth: width,
     panelHeight: height,
+    dialog,
     viewport,
     flipAboveInset: 0,
   });
