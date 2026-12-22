@@ -37,6 +37,7 @@ export type PluginApi = Pick<
   | "diagnostics"
   | "hitTest"
   | "preview"
+  | "shader"
   | "theme"
   | "layout"
   | "help"
@@ -81,6 +82,7 @@ export const PLUGIN_API: readonly ApiCatalogueEntry[] = Object.freeze([
   { path: "diagnostics", requires: ["diagnostics"] },
   { path: "hitTest", requires: ["hitTest.read"] },
   { path: "preview", requires: ["preview.read"] },
+  { path: "shader", requires: ["preview.shader"] },
   { path: "theme", requires: ["styles", "ui.theme"], anyOf: true },
   { path: "layout", requires: ["ui.layout"] },
   { path: "help", requires: ["ui.guide"] },

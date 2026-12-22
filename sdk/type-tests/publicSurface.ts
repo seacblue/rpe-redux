@@ -35,6 +35,19 @@ import type {
   PreviewFrameImage,
   PreviewFrameRequest,
   ReduxApi,
+  RuntimeNoteFieldValue,
+  RuntimeShaderLayerMaskDefinition,
+  RuntimeShaderMaskBinding,
+  RuntimeShaderMaskDefinition,
+  RuntimeShaderNoteFieldMaskDefinition,
+  RuntimeShaderPassDefinition,
+  RuntimeShaderPassPatch,
+  RuntimeShaderPassStatus,
+  RuntimeShaderPosition,
+  RuntimeShaderRenderPass,
+  RuntimeShaderUniforms,
+  RuntimeShaderUniformValue,
+  ShaderHandle,
   ScriptUiContext,
   SelectedEventRef,
   SelectedNoteRef,
@@ -77,6 +90,19 @@ interface PublishedSurface {
   readonly previewStatus: TransactionPreviewStatus;
   readonly frameRequest: PreviewFrameRequest;
   readonly frameImage: PreviewFrameImage;
+  readonly runtimeNoteFieldValue: RuntimeNoteFieldValue;
+  readonly shaderLayerMask: RuntimeShaderLayerMaskDefinition;
+  readonly shaderFieldMask: RuntimeShaderNoteFieldMaskDefinition;
+  readonly shaderMask: RuntimeShaderMaskDefinition;
+  readonly shaderMaskBinding: RuntimeShaderMaskBinding;
+  readonly runtimeShaderDefinition: RuntimeShaderPassDefinition;
+  readonly runtimeShaderPatch: RuntimeShaderPassPatch;
+  readonly runtimeShaderStatus: RuntimeShaderPassStatus;
+  readonly runtimeShaderPosition: RuntimeShaderPosition;
+  readonly runtimeShaderRenderPass: RuntimeShaderRenderPass;
+  readonly runtimeShaderUniforms: RuntimeShaderUniforms;
+  readonly runtimeShaderUniformValue: RuntimeShaderUniformValue;
+  readonly shaderHandle: ShaderHandle;
   readonly frameDataRequest: PreviewFrameDataRequest;
   readonly frameDataResult: PreviewFrameDataResult;
   readonly frameDataFrame: PreviewFrameDataFrame;
@@ -162,6 +188,63 @@ const designCatalog: ExtensionDesignCatalog = {
   sdkVersion: "1.0.0",
   slots: [],
   components: [],
+};
+const runtimeNoteFieldValue: RuntimeNoteFieldValue = true;
+const shaderLayerMask: RuntimeShaderLayerMaskDefinition = {
+  kind: "layers",
+  layers: ["chart.note.tap", "chart.note.flick"],
+};
+const shaderFieldMask: RuntimeShaderNoteFieldMaskDefinition = {
+  kind: "note-field",
+  field: "next",
+  value: true,
+};
+const shaderMask: RuntimeShaderMaskDefinition = shaderFieldMask;
+const shaderMaskBinding: RuntimeShaderMaskBinding = {
+  key: "note-field:next",
+  atlas: "note-fields",
+  selection: [1, 0, 0, 0],
+  field: "next",
+  value: true,
+  owner: "example.owner",
+};
+const shaderDefinition: RuntimeShaderPassDefinition = {
+  id: "next-note-tint",
+  label: "Next note tint",
+  source: "void main() { gl_FragColor = vec4(1.0); }",
+  mask: shaderFieldMask,
+  values: { tintColor: [1, 0.8, 0.4] },
+};
+const shaderPatch: RuntimeShaderPassPatch = { values: { tintColor: [1, 0, 0] } };
+const shaderUniforms: RuntimeShaderUniforms = { tintColor: [1, 0.8, 0.4] };
+const shaderUniformValue: RuntimeShaderUniformValue = [1, 0.8, 0.4];
+const shaderPassStatus: RuntimeShaderPassStatus = {
+  ...shaderDefinition,
+  values: shaderUniforms,
+  position: "after-chart",
+  order: 0,
+  enabled: true,
+  global: true,
+  mask: shaderFieldMask,
+};
+const shaderRenderPass: RuntimeShaderRenderPass = {
+  shader: "runtime:next-note-tint",
+  runtimePassId: "next-note-tint",
+  values: shaderUniforms,
+  global: true,
+  mask: shaderMaskBinding,
+};
+
+export {
+  runtimeNoteFieldValue,
+  shaderFieldMask,
+  shaderLayerMask,
+  shaderMask,
+  shaderMaskBinding,
+  shaderPatch,
+  shaderPassStatus,
+  shaderRenderPass,
+  shaderUniformValue,
 };
 
 /**

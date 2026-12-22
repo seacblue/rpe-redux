@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- preview planning, validation, ownership, and lifecycle share one kernel. */
 /** Plans, caches, and consumes script transaction previews without touching history. */
 import { assertChart, normalizeChartObjectIds, type Chart } from "../../global/chart/chart.ts";
 import {
@@ -23,11 +22,9 @@ import type {
   TransactionCommitOptions,
   TransactionDiffSummary,
   TransactionIssue,
-  TransactionWorkspaceShaderOperations,
 } from "./contract.ts";
 import { isChartTransactionRequest } from "./contract.ts";
 import { computeTransactionDiff } from "./diff.ts";
-import { hasWorkspaceShaderOperations } from "./advancedOps.ts";
 import {
   NOISE_LINE_FIELD,
   noiseLineSettings,
@@ -62,7 +59,6 @@ interface PlannedTransaction {
   readonly affectedObjectIds: readonly ChartObjectId[];
   readonly changedLineIndexes: readonly number[];
   readonly noteChangeHints: readonly NoteChangeHint[];
-  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
   readonly diff: TransactionDiffSummary;
   readonly estimatedBytes: number;
   readonly status: "previewed" | "unchanged";
@@ -419,16 +415,6 @@ function planChartTransaction(
   const applyStarted = performance.now();
   applyRequest(state, request);
   reportTransactionTiming({ stage: "plan.apply", durationMs: performance.now() - applyStarted });
-  if (session.collaborationActive && hasWorkspaceShaderOperations(state.workspaceShaders)) {
-    state.issues.push(
-      issue(
-        "workspaceShaders.collaboration.unsupported",
-        "workspaceShaders",
-        undefined,
-        "Workspace shader passes cannot be mutated during an active collaboration session",
-      ),
-    );
-  }
   const noiseStarted = performance.now();
   validateTransactionNoise(session, state);
   reportTransactionTiming({ stage: "plan.noise", durationMs: performance.now() - noiseStarted });
@@ -470,9 +456,7 @@ function planChartTransaction(
       stage: "plan.afterFingerprint",
       durationMs: performance.now() - afterFingerprintStarted,
     });
-    const changed =
-      beforeFingerprint !== afterFingerprint ||
-      hasWorkspaceShaderOperations(state.workspaceShaders);
+    const changed = beforeFingerprint !== afterFingerprint;
     const affectedIds = freezeIds(changed ? state.affected : []);
     if (changed) {
       const lockConflicts = checkSessionCollaborationLocks(
@@ -536,7 +520,6 @@ function planChartTransaction(
         affectedObjectIds: affectedIds,
         changedLineIndexes: Object.freeze([...state.clonedLines]),
         noteChangeHints: freezeNoteChangeHints(state.noteChangeHints),
-        ...(state.workspaceShaders ? { workspaceShaders: state.workspaceShaders } : {}),
         diff,
         estimatedBytes: state.retainedBytes ?? 64,
         status: changed ? "previewed" : "unchanged",
@@ -728,8 +711,6 @@ function applyPreviewTransaction(
       estimatedBytes: plan.estimatedBytes,
       changedLineIndexes: plan.changedLineIndexes,
       noteChangeHints: plan.noteChangeHints,
-      ...(plan.workspaceShaders ? { workspaceShaders: plan.workspaceShaders } : {}),
-      ...(plan.owner !== undefined ? { workspaceShaderOwner: plan.owner } : {}),
       diff: plan.diff,
     },
   );
@@ -805,8 +786,6 @@ export function applyChartTransaction(
       estimatedBytes: outcome.plan.estimatedBytes,
       changedLineIndexes: outcome.plan.changedLineIndexes,
       noteChangeHints: outcome.plan.noteChangeHints,
-      ...(outcome.plan.workspaceShaders ? { workspaceShaders: outcome.plan.workspaceShaders } : {}),
-      ...(outcome.plan.owner !== undefined ? { workspaceShaderOwner: outcome.plan.owner } : {}),
       diff: outcome.plan.diff,
     },
   );

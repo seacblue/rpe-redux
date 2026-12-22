@@ -43,6 +43,7 @@ function purpose(entry) {
     diagnostics: "读取脱敏诊断快照",
     hitTest: "执行时间线/预览命中测试",
     preview: "读取预览快照或订阅预览变化",
+    shader: "注册、更新或读取运行时着色器 pass 与运行时音符字段",
     theme: "读取主题 token 或布局锚点",
     help: "注册帮助教程",
     extendFields: "读取、注册或移除扩展字段",

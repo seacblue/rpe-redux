@@ -109,9 +109,10 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 | Host services | `shortcuts`, `shortcuts.read`, `settings`, `hooks`, `values`, `storage`, `events`, `services`, `styles`, `timers`, `diagnostics` |
 | Temporal hit-testing | `hitTest.read` |
 | Preview geometry and layout | `preview.read` |
+| Runtime preview shaders | `preview.shader` |
 | Host-only gate | `host.patch` (deprecated; grants nothing) |
 
-The vocabulary has 38 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 39, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `audio.play` exposes only short named host cues and follows the custom effects volume; it does not accept package URLs or arbitrary Web Audio. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
+The vocabulary has 39 grantable names plus the deprecated `host.patch` compatibility name. The consent catalog in `src/core/extensions/capabilityCatalog.ts` covers all 40, while `CAPABILITY_CONSENT_ROWS` omits `host.patch` because it never reaches an install dialog. `audio.play` exposes only short named host cues and follows the custom effects volume; it does not accept package URLs or arbitrary Web Audio. `hitTest.read` grants temporal `queryAt`; geometric picking, preview geometry, and layout remain under `preview.read`.
 
 Runtime-backed handles expose their operations directly; every fallible call returns an `ApiResult`, with `unavailable` for an unmounted runtime and `capabilityDenied` for missing consent. The sandbox has an opaque origin and cannot reach the host DOM, Tauri IPC, `window.redux`, network, workers, or child frames. Its only channel is a transferred `MessagePort`, and every result is plain cloned data.
 
@@ -569,6 +570,70 @@ const stop = await api.preview.subscribe((snapshot) => {
 ```
 
 Each object carries a stable chart id (or an index fallback) and two coordinate spaces: `client` is relative to the application viewport and `surface` is relative to the preview canvas's top-left corner. `bounds` is the canvas in client space, `viewport` is the painted frame inside it, and `rotation` is clockwise degrees. Use `api.hitTest.geometry()` for the collision geometry used by picking. A consumer that animates runs its own clock through `timers` and reuses the latest snapshot between paints.
+
+## Runtime shaders and note fields
+
+`redux.shader` registers transient runtime shader passes and transient note fields for the live preview and requires `preview.shader`. It is a generic rendering seam: the host exposes layered masks, frame state, and package-owned note fields, but no domain rules such as “next note”, playhead scheduling, or chart-derived selection. A package that wants a next-note highlight computes that rule itself from `chart.read("notes")`, `chart.read("timing")`, and `playback.subscribe(tick)` (or the package's own clock), then marks the note through its runtime field.
+
+Passes are full-screen GLSL fragment passes, ordered by `position` (`before-chart` or `after-chart`, default `after-chart`) then `order`, then registration sequence. `register(definition)` returns the stored status and replaces a pass with the same owner-scoped id; `update(id, patch)` changes `label`, `source`, `values`, `position`, `order`, `enabled`, `global`, or `mask` (`null` removes the selector); `enable(id)`, `disable(id)`, `unregister(id)`, and `list()` manage the rest. A package receives local ids; the host qualifies them as `extension.<owner>.<local>`. At most 8 passes exist per owner and 32 overall; source is at most 32 KiB and values hold at most 16 custom uniforms of a finite scalar or 1–4 component vector. Passes and runtime fields persist only for the activation that registered them and are removed when the package is disabled or unloaded. They never modify chart data, undo history, save output, or export metadata.
+
+### Mask selectors
+
+A pass may declare one `mask` selector. The renderer paints matching visible notes into a shared mask atlas and the shader samples the selected channels with the helper for that atlas:
+
+- **Semantic note layers** — `{ layers: ["chart.note.tap", "chart.note.flick"] }` (or `kind: "layers"`). The semantic render-layer ids currently painted by the preview are `chart.note.hold`, `chart.note.drag`, `chart.note.tap`, and `chart.note.flick`; each occupies one channel of the RGBA layer atlas. Use `rpeLayerMask(uv)` to read the union selected by this pass. Other layer ids in the semantic hierarchy (`chart.judge-line`, HUD bands) are reserved until their renderer mask adapters exist; declaring one now is rejected instead of silently returning an empty mask.
+- **Runtime note fields** — `{ kind: "note-field", field: "next", value: true }`. A runtime note field is a transient, owner-scoped value attached by stable note id. Only the owning package can set, clear, or read its own fields through `setNoteField(noteId, field, value)`, `clearNoteField(noteId, field)`, and `getNoteField(noteId, field)`; values are a string (at most 128 characters), finite number, or boolean. Fields are not chart properties: chart transactions, inspectors, undo, save, export, other packages, and users cannot see or modify them, and disabling or unloading the package clears them. The field atlas yields the union of notes whose value strictly equals the pass's selector value; use `rpeNoteFieldMask(uv)` to read it. Up to 16 field names and 4,096 note entries exist per owner, and at most four distinct note-field selectors share the global RGBA field atlas; extra selectors are rejected rather than silently sharing a channel. Fields are matched by note id, so a note without an id never matches and deleted notes simply stop painting.
+
+```js
+await redux.shader.register({
+  id: "next-note-tint",
+  label: "Next note multiply tint",
+  mask: { kind: "note-field", field: "next", value: true },
+  source: `uniform sampler2D screenTexture;
+uniform vec3 tintColor;
+void main() {
+  vec4 base = texture2D(screenTexture, uv);
+  float mask = rpeNoteFieldMask(uv);
+  gl_FragColor = vec4(mix(base.rgb, base.rgb * tintColor, mask), base.a);
+}`,
+  values: { tintColor: [1.0, 0.8, 0.4] },
+  order: 10,
+});
+
+// Mark the note chosen by the package's own rule; clear the previous one.
+await redux.shader.setNoteField(nextNoteId, "next", true);
+await redux.shader.clearNoteField(previousNoteId, "next");
+
+// Change a uniform in place; the live preview repaints.
+await redux.shader.update("next-note-tint", { values: { tintColor: [0.4, 0.9, 1.0] } });
+```
+
+Layer masks use the same register shape with `mask: { layers: ["chart.note.hold"] }` and `rpeLayerMask(uv)` in place of `rpeNoteFieldMask(uv)`. The two helpers return a coverage float from `0` to `1`; sample a helper only when the pass declares the matching mask, because both atlases share the pass's selection vector.
+
+```js
+await redux.shader.register({
+  id: "hold-outline",
+  label: "Hold layer tint",
+  mask: { layers: ["chart.note.hold"] },
+  source: `uniform sampler2D screenTexture;
+void main() {
+  vec4 base = texture2D(screenTexture, uv);
+  float mask = rpeLayerMask(uv);
+  gl_FragColor = vec4(mix(base.rgb, base.rgb * vec3(1.0, 0.55, 0.35), mask), base.a);
+}`,
+});
+```
+
+The source accepts the existing RPE/portable preview dialect: `uniform sampler2D screenTexture;`, `texture2D(screenTexture, uv)`, `uv` and `gl_FragColor` are adapted for both WebGL dialects. Set `global: true` (the default) to composite the game HUD before the pass; set `false` to affect only the playfield. The host supplies these generic uniforms when the shader declares them:
+
+| Uniform | Meaning |
+| --- | --- |
+| `u_time` / `time`, `u_chartSeconds` | Rendered frame time in chart seconds. |
+| `u_beat` | Current beat at the rendered frame time. |
+| `u_playing`, `u_playbackRate` | `1` while transport plays (otherwise `0`) and the active playback rate. |
+| `u_layerMask`, `u_noteFieldMask` | Built-in sampler units; prefer the mask helpers above. |
+
+The host-owned names listed above cannot be overridden through `values`. A package computes and maintains its own runtime fields; field mutations invalidate the mounted preview so a paused editor repaints on the next frame. Runtime passes also run in offscreen preview-frame capture, whose cached renderer synchronously links changed pass sources before painting. A pass whose GLSL fails to compile is skipped in the live preview like any other shader compile failure; registration validation checks shape, limits, field selectors, and mask layers.
 
 ## Time-aware hit testing
 

@@ -17,6 +17,7 @@ import type { PublicValueDefinition } from "../api/values.ts";
 import { createSettingsApi } from "../api/settings.ts";
 import { createHelpApi } from "../api/help.ts";
 import { createExtendFieldsApi } from "../api/extendFields.ts";
+import { createShaderApi } from "../api/shader.ts";
 import { withPreviewRequestOwner } from "../edit/preview/api.ts";
 import { withTransactionOwner } from "../edit/transaction/apply.ts";
 import { editorDocumentId } from "../edit/state/publishedValues.ts";
@@ -1218,6 +1219,7 @@ export function gateExtensionApi(
   allow("diagnostics", "diagnostics", api.diagnostics);
   allow("hitTest", ["hitTest.read", "preview.read"], hitTestView(api, granted, owner));
   allow("preview", "preview.read", previewView(api, granted, owner));
+  allow("shader", "preview.shader", owner ? createShaderApi(owner) : api.shader);
   allow("theme", ["styles", "ui.theme"], themeView(api, granted, owner, options));
   allow("layout", "ui.layout", layoutView(api, granted, owner));
   allow("help", "ui.guide", owner ? createHelpApi(owner) : api.help);

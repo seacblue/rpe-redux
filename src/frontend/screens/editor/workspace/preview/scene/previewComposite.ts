@@ -4,7 +4,7 @@
  * region visibility belong here; individual passes own their drawing.
  */
 import { ShaderRuntime } from "../../../../../../core/global/chart/shader/shader.ts";
-import { workspaceShaderPasses } from "../../../../../../core/global/chart/shader/workspacePasses.ts";
+import { runtimeShaders } from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import { clamp01 } from "../../../../../../core/utils/numbers.ts";
 import type { PreviewGuideSurface } from "../drawing/previewGuides.ts";
 import type { PreviewDisplayAdapter } from "../surface/previewDisplay.ts";
@@ -77,9 +77,9 @@ export function drawComposite(
   // a slightly slower frame is invisible. Background blur follows the same rule.
   const shaderEffects = surface.applyShaders
     ? [
-        ...workspaceShaderPasses.active("before-chart"),
+        ...runtimeShaders.active("before-chart"),
         ...frame.shaderEffects,
-        ...workspaceShaderPasses.active("after-chart"),
+        ...runtimeShaders.active("after-chart"),
       ]
     : [];
   const globalShader = shaderEffects.some((effect) => effect.global);
@@ -109,7 +109,7 @@ export function drawComposite(
       passes: shaderEffects,
       seconds,
       sourceFor: (effect: PreviewShaderEffect) =>
-        (effect.workspacePassId ? workspaceShaderPasses.source(effect.shader) : null) ??
+        (effect.runtimePassId ? runtimeShaders.source(effect.runtimePassId) : null) ??
         surface.shaderRuntime.source(effect.shader, effect.sourceName),
       viewport,
       sourceRevision: frame.shaderSourceRevision,
@@ -120,6 +120,7 @@ export function drawComposite(
       maskCanvas: surface.shaderMaskCanvas,
       noteFieldMaskCanvas: surface.shaderNoteFieldMaskCanvas,
       globalOverlayCanvas,
+      ...(frame.runtimeShaderFrame ? { runtime: frame.runtimeShaderFrame } : {}),
     });
     globalGameUiComposited =
       shaderRendered &&

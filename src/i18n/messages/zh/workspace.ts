@@ -806,7 +806,6 @@ export default {
   "workspace.ai.section.blockAreas": "遮罩区域",
   "workspace.ai.section.markers": "时间标记",
   "workspace.ai.section.curveNotes": "曲线音符",
-  "workspace.ai.section.workspaceShaders": "工作区着色器",
   "workspace.ai.diff.notes": "音符",
   "workspace.ai.diff.events": "事件",
   "workspace.ai.diff.lines": "判定线",

@@ -38,7 +38,10 @@ import type { NoteBatch } from "../../../canvas/noteBatch.ts";
 import type { NoteTextureTable } from "../../../canvas/noteBatch.ts";
 import type { NoteColor } from "../../../canvas/noteSpriteGroups.ts";
 import { noteRenderLayer } from "../../../../../../core/global/chart/shader/renderLayers.ts";
-import { workspaceShaderPasses } from "../../../../../../core/global/chart/shader/workspacePasses.ts";
+import {
+  runtimeShaders,
+  type RuntimeShaderMaskBinding,
+} from "../../../../../../core/edit/preview/runtimeShaders.ts";
 
 /** Screen-space quad of a judge line, including its texture size and rotated corners. */
 function lineGeometry(
@@ -159,6 +162,8 @@ export interface PreviewLineSurface extends PreviewTextureSurface {
   shaderMaskContext: CanvasRenderingContext2D | null;
   /** Temporary note-field atlas populated alongside visible notes. */
   shaderNoteFieldMaskContext: CanvasRenderingContext2D | null;
+  /** Runtime note-field selectors resolved for the current paint. */
+  runtimeNoteFieldBindings?: readonly RuntimeShaderMaskBinding[];
   /**
    * Note heads by `type * 2 + highlight`, refreshed by the owner when the paint begins.
    *
@@ -364,28 +369,28 @@ export function previewNoteFieldMaskColor(channels: readonly number[]): string {
   return `rgba(${channels[0] ?? 0}, ${channels[1] ?? 0}, ${channels[2] ?? 0}, 1)`;
 }
 
-/** Paint the currently requested note-field selector into the field atlas. */
+/** Paint runtime note fields matching the enabled pass selectors into the field atlas. */
 function paintPreviewNoteFieldMask(
   context: CanvasRenderingContext2D,
   surface: PreviewLineSurface,
   entry: NoteEntry,
   paint: PreviewNoteMaskPaint,
 ): void {
-  const note = entry.note as Record<string, unknown>;
-  const bindings = workspaceShaderPasses
-    .active()
-    .map((pass) => pass.mask)
-    .filter(
-      (mask) =>
-        mask?.atlas === "note-fields" &&
-        mask.field !== undefined &&
-        String(note[mask.field]) === String(mask.value),
-    );
-  if (!bindings.length) {
+  const noteId = typeof entry.note.id === "string" ? entry.note.id : "";
+  const runtimeBindings = noteId
+    ? (surface.runtimeNoteFieldBindings ?? []).filter(
+        (binding) =>
+          binding.atlas === "note-fields" &&
+          binding.field !== undefined &&
+          binding.value !== undefined &&
+          runtimeShaders.noteFieldValue(binding.owner, noteId, binding.field) === binding.value,
+      )
+    : [];
+  if (!runtimeBindings.length) {
     return;
   }
   const channels = [0, 0, 0, 0];
-  for (const binding of bindings) {
+  for (const binding of runtimeBindings) {
     for (let channel = 0; channel < channels.length; channel += 1) {
       if ((binding?.selection[channel] ?? 0) > 0.001) {
         channels[channel] = 255;

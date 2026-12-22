@@ -89,6 +89,7 @@ import type { ExtensionSandboxFactory, ExtensionSandboxHost } from "./sandbox.ts
 import { createSettingsApi, type SettingsApi } from "../api/settings.ts";
 import { clearPlaybackSubscriptions } from "../api/playback.ts";
 import { extendFields } from "../global/chart/extendFields.ts";
+import { runtimeShaders } from "../edit/preview/runtimeShaders.ts";
 import {
   clearPersistedExtensionState,
   errorMessage,
@@ -519,6 +520,7 @@ export class ExtensionRuntime {
       } finally {
         extensionRegistry.removeOwner(record.manifest.id);
         extendFields.removeOwner(record.manifest.id);
+        runtimeShaders.removeOwner(record.manifest.id);
         if (purge) {
           settingsRegistry.purgeOwner(record.manifest.id);
         } else {
@@ -1438,6 +1440,7 @@ export class ExtensionRuntime {
     add(() => expressionRegistry.removeOwner(manifest.id));
     add(() => removeExtensionServices(manifest.id));
     add(() => clearPlaybackSubscriptions(manifest.id));
+    add(() => runtimeShaders.removeOwner(manifest.id));
     let activeSubscriptions = 0;
     let activeScripts = 0;
     let activeStyles = 0;
@@ -1733,6 +1736,7 @@ export class ExtensionRuntime {
               "theme",
               "help",
               "extendFields",
+              "shader",
             ]);
             if (handleNames.has(property)) {
               return (getExtensionApi() as Record<string, unknown>)[property];
@@ -1955,6 +1959,7 @@ export class ExtensionRuntime {
       } finally {
         extensionRegistry.removeOwner(record.manifest.id);
         extendFields.removeOwner(record.manifest.id);
+        runtimeShaders.removeOwner(record.manifest.id);
         if (purge) {
           settingsRegistry.purgeOwner(record.manifest.id);
         } else {

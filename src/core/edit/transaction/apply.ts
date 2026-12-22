@@ -96,10 +96,6 @@ import {
   applyEffects,
   applyMarkers,
   applyShaderEvents,
-  commitWorkspaceShaderOperations,
-  hasWorkspaceShaderOperations,
-  validateWorkspaceShaderCommit,
-  type WorkspaceShaderCommitResult,
 } from "./advancedOps.ts";
 import { errorMessage } from "../../utils/errors.ts";
 
@@ -373,7 +369,7 @@ export function withTransactionOrigin<T>(request: T, origin: HistoryEntryOrigin)
   return tagged as T;
 }
 
-/** Tag a detached request with the owning Extension id for workspace-shader and preview isolation. */
+/** Tag a detached request with the owning Extension id for preview and authorization isolation. */
 export function withTransactionOwner<T>(request: T, owner: string | undefined): T {
   if (!isRecord(request) || owner === undefined) {
     return request;
@@ -1944,43 +1940,6 @@ export function commitTransaction(
     };
     return result("conflict", currentFingerprint, currentFingerprint, [], [], null, conflict);
   }
-  const hasWorkspaceShaders = hasWorkspaceShaderOperations(options.workspaceShaders);
-  if (hasWorkspaceShaders) {
-    if (!session.editable) {
-      return result(
-        "rejected",
-        beforeFingerprint,
-        beforeFingerprint,
-        [],
-        [issue("editor.readOnly")],
-        null,
-      );
-    }
-    if (session.collaborationActive) {
-      return result(
-        "rejected",
-        beforeFingerprint,
-        beforeFingerprint,
-        [],
-        [
-          issue(
-            "workspaceShaders.collaboration.unsupported",
-            "workspaceShaders",
-            undefined,
-            "Workspace shader passes cannot be mutated during an active collaboration session",
-          ),
-        ],
-        null,
-      );
-    }
-    const shaderIssues = validateWorkspaceShaderCommit(
-      options.workspaceShaders,
-      options.workspaceShaderOwner,
-    );
-    if (shaderIssues.length > 0) {
-      return result("rejected", beforeFingerprint, beforeFingerprint, [], shaderIssues, null);
-    }
-  }
   const origin = options.origin ?? chartOrigins.get(chart);
   const macro = chartMacroPayloads.get(chart);
   const metadata: HistoryEntryMetadata = {
@@ -1991,70 +1950,6 @@ export function commitTransaction(
   };
   const afterFingerprint = options.afterFingerprint ?? fingerprint(chart);
   if (beforeFingerprint === afterFingerprint) {
-    if (hasWorkspaceShaders) {
-      const shaderCommit = commitWorkspaceShaderOperations(
-        options.workspaceShaders,
-        options.workspaceShaderOwner,
-      );
-      if (shaderCommit.changed && shaderCommit.sideEffect) {
-        const committed = session.commitChart(
-          label,
-          session.chart,
-          session.selectionState(),
-          metadata,
-          {
-            validatedNoise: true,
-            beforeFingerprint,
-            afterFingerprint,
-            normalized: true,
-            sideEffect: shaderCommit.sideEffect,
-            allowUnchangedChart: true,
-          },
-        );
-        if (!committed) {
-          shaderCommit.sideEffect.undo();
-          return result(
-            "rejected",
-            beforeFingerprint,
-            fingerprint(session.chart),
-            [],
-            [issue("commit.rejected")],
-            null,
-          );
-        }
-        const entry = session.history.undoStack.at(-1);
-        if (!entry) {
-          shaderCommit.sideEffect.undo();
-          return result(
-            "rejected",
-            beforeFingerprint,
-            beforeFingerprint,
-            [],
-            [issue("history.record.missing")],
-            null,
-          );
-        }
-        const history = {
-          entryId: entry.id,
-          label: entry.label,
-          beforeFingerprint: entry.beforeFingerprint,
-          afterFingerprint: entry.afterFingerprint,
-          affectedObjectIds: entry.affectedObjectIds,
-          issues: entry.issues,
-          origin: entry.origin ? Object.freeze({ ...entry.origin }) : null,
-        } satisfies TransactionHistorySummary;
-        return result(
-          "committed",
-          entry.beforeFingerprint,
-          entry.afterFingerprint,
-          entry.affectedObjectIds,
-          [],
-          history,
-          null,
-          options.diff,
-        );
-      }
-    }
     return result(
       "unchanged",
       beforeFingerprint,
@@ -2064,13 +1959,6 @@ export function commitTransaction(
       null,
       null,
       options.diff,
-    );
-  }
-  let shaderCommit: WorkspaceShaderCommitResult | null = null;
-  if (hasWorkspaceShaders) {
-    shaderCommit = commitWorkspaceShaderOperations(
-      options.workspaceShaders,
-      options.workspaceShaderOwner,
     );
   }
   // The commit boundary invalidates the committed chart's cache so old history
@@ -2085,7 +1973,6 @@ export function commitTransaction(
     normalized: true,
     changedLineIndexes: options.changedLineIndexes,
     noteChangeHints: options.noteChangeHints,
-    ...(shaderCommit?.sideEffect ? { sideEffect: shaderCommit.sideEffect } : {}),
   };
   const commitStarted = performance.now();
   const committed = session.commitChart(
@@ -2100,7 +1987,6 @@ export function commitTransaction(
     durationMs: performance.now() - commitStarted,
   });
   if (!committed) {
-    shaderCommit?.sideEffect?.undo();
     adoptChartLocations(chart, locations);
     return result(
       "rejected",

@@ -79,6 +79,7 @@ const CAPABILITY_RISK = Object.freeze({
   diagnostics: "write",
   "hitTest.read": "read",
   "preview.read": "read",
+  "preview.shader": "write",
   "host.patch": "sensitive",
 } satisfies Record<ExtensionCapability, ExtensionMethodRisk>);
 

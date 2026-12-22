@@ -98,6 +98,21 @@ export type {
   PlaybackState,
   PlaybackTick,
 } from "./playback.ts";
+export type {
+  RuntimeNoteFieldValue,
+  RuntimeShaderLayerMaskDefinition,
+  RuntimeShaderMaskBinding,
+  RuntimeShaderMaskDefinition,
+  RuntimeShaderNoteFieldMaskDefinition,
+  RuntimeShaderPassDefinition,
+  RuntimeShaderPassPatch,
+  RuntimeShaderPassStatus,
+  RuntimeShaderPosition,
+  RuntimeShaderRenderPass,
+  RuntimeShaderUniforms,
+  RuntimeShaderUniformValue,
+  ShaderHandle,
+} from "./shader.ts";
 export type { EntityDeltaStats } from "../scripts/compiler/planPreview.ts";
 export type {
   EventLayerRef,

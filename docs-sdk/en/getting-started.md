@@ -84,7 +84,7 @@ export default {
 | `values`, `settings`, `storage` | Owner-scoped values, settings, and persistence. |
 | `ui`, `toolbar`, `sidebar`, `contextMenu`, `shortcuts` | Declarative UI and contribution registration. |
 | `scripts`, `events`, `hooks`, `services` | Scripts and package-to-package cooperation. |
-| `timers`, `styles`, `assets`, `i18n`, `preview` | Safe runtime, package resources, text, and media. |
+| `timers`, `styles`, `assets`, `i18n`, `preview`, `shader` | Safe runtime, package resources, text, media, and runtime preview shaders. |
 
 All namespaces are direct members of `redux`; there is no `redux.api` or second context object.
 
@@ -109,6 +109,7 @@ Use `redux.ui.notice(JSON.stringify(value))` for small debugging values, and `re
 ## Continue
 
 - Add a native chart-object field: use the generated `extendFields` API page, set `objectKind` to `note`, `event`, or `judgeLine`, then read the combined host contract in `docs/extensions.md` inside the repository.
+- Add a live preview effect: request `preview.shader`, register a pass through `redux.shader` with a semantic layer mask or a runtime note-field mask, and sample it with `rpeLayerMask(uv)` or `rpeNoteFieldMask(uv)`. Packages compute their own rules from `chart.read`, `playback.subscribe`, and their own clock, then mark notes with `redux.shader.setNoteField(noteId, field, value)`; those transient fields are owner-scoped and are never user-editable chart data.
 - Change the chart: read [Chart operations](place-note.md) for the read → transaction → result loop, with a complete note-insert example.
 - Learn the runtime object: read [Redux facade](context.md).
 - Check what you can request: read [Capabilities](capabilities.md).

@@ -6,8 +6,8 @@
 
 当前 audit 工作区将接口分成四个明确平面：
 
-1. **Global facade**：完整的 `redux` host facade，共 24 个登记根入口。
-2. **Plugin facade**：`gateExtensionApi` 可暴露的固定子集，共 22 个根入口；不包含 `extensions` 和宿主脚本管理 `scripts`。
+1. **Global facade**：完整的 `redux` host facade，共 25 个登记根入口。
+2. **Plugin facade**：`gateExtensionApi` 可暴露的固定子集，共 23 个根入口；不包含 `extensions` 和宿主脚本管理 `scripts`。
 3. **Script facade**：独立脚本子集，共 6 个根入口；只包含谱面读取、选择、事务、beat/schema 和版本，另外脚本只获得 `ui.notice`，不能注册插件界面。
 4. **Transport APIs**：Tauri IPC 93 个 command、Go HTTP 49 个 route、MCP 4 个 tool。这些是独立 transport registry，不混入 Extension method registry，但都在本报告登记。
 
@@ -21,9 +21,9 @@
 | ------------------------------ | -------------------------------------------------------------- |
 | facade 根入口                  | 通过：Plugin 目录中的根入口都存在于 Global facade              |
 | Global facade 越过 Global 目录 | 通过                                                           |
-| Extension registry 普通方法    | 97 个 facade 方法 + 53 个 unqualified activation 方法          |
+| Extension registry 普通方法    | 106 个 facade 方法 + 53 个 unqualified activation 方法         |
 | MCP cell extra                 | 0 个，仅供 cell/MCP，不进入普通 Extension registry             |
-| Global facade 完整方法树       | 116 个 callable method；其中 18 个明确是 host-only             |
+| Global facade 完整方法树       | 125 个 callable method；其中 18 个明确是 host-only             |
 | Global-only 方法               | 18 个，均在下表明确列出并由 gate 排除在 Plugin registry 外     |
 | capability/risk/write 字段     | 每个登记方法均有 capability、risk、since、writesHostState      |
 | registry 完整性                | 由 `npm run check:extensions` 和 `assertRegistryComplete` 检查 |
@@ -175,6 +175,14 @@ API 所属类别：全局主机接口
 API 接口类别：根接口；调用前需要 preview.read  
 API 参数调用：`redux.preview`  
 API 作用：读取预览快照或订阅预览变化
+
+---
+
+API 名字：`redux.shader`  
+API 所属类别：全局主机接口  
+API 接口类别：根接口；调用前需要 preview.shader  
+API 参数调用：`redux.shader`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
 
 ---
 
@@ -370,6 +378,14 @@ API 作用：读取预览快照或订阅预览变化
 
 ---
 
+API 名字：`redux.shader`  
+API 所属类别：插件接口  
+API 接口类别：根接口；调用前需要 preview.shader  
+API 参数调用：`redux.shader`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
 API 名字：`redux.theme`  
 API 所属类别：插件接口  
 API 接口类别：根接口；调用前需要 styles 或 ui.theme  
@@ -468,6 +484,7 @@ API 作用：预览、提交或管理原子谱面事务
 | `playback.control`    |          3 |          0 |                0 |
 | `playback.read`       |          2 |          0 |                0 |
 | `preview.read`        |          6 |          0 |                0 |
+| `preview.shader`      |          9 |          7 |                0 |
 | `project.read`        |          2 |          0 |                0 |
 | `project.write`       |          2 |          2 |                2 |
 | `scripts`             |          2 |          2 |                0 |
@@ -502,7 +519,7 @@ API 作用：预览、提交或管理原子谱面事务
 - `preview.read`：现在包含 `preview.snapshot`、`preview.frame`、`preview.frameData`、`preview.subscribe` 以及 `hitTest.geometry`，这些全部对插件可用。
 - `host.patch` 不在登记方法中，仍只是旧 manifest 的兼容拒绝名。
 
-## 4. Extension registry：全部 150 个登记方法
+## 4. Extension registry：全部 159 个登记方法
 
 下面是普通 Extension 能够通过 registry 到达的全部方法。每个方法严格使用五行格式。
 
@@ -1159,6 +1176,78 @@ API 所属类别：插件方法登记
 API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 preview.read  
 API 参数调用：`redux.preview.subscribe(...)`  
 API 作用：读取预览快照或订阅预览变化
+
+---
+
+API 名字：`shader.list`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.list(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.register`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.register(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.update`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.update(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.unregister`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.unregister(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.enable`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.enable(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.disable`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.disable(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.setNoteField`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.setNoteField(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.clearNoteField`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；写入接口；会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.clearNoteField(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
+
+---
+
+API 名字：`shader.getNoteField`  
+API 所属类别：插件方法登记  
+API 接口类别：插件接口；只读接口；不会写入宿主状态；需要 preview.shader  
+API 参数调用：`redux.shader.getNoteField(...)`  
+API 作用：注册、更新或读取运行时着色器 pass 与运行时音符字段
 
 ---
 

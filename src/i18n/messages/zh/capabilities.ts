@@ -105,6 +105,9 @@ export default {
   "settings.extensions.capability.preview.read.label": "读取预览几何",
   "settings.extensions.capability.preview.read.description":
     "读取已绘制的预览对象、拾取几何和布局锚点。",
+  "settings.extensions.capability.preview.shader.label": "注册运行时着色器",
+  "settings.extensions.capability.preview.shader.description":
+    "在实时预览中注册临时全屏 GLSL pass 并更新 uniform。",
   "settings.extensions.capability.host.patch.label": "旧版宿主补丁（已弃用）",
   "settings.extensions.capability.host.patch.description":
     "为兼容旧 manifest 保留的宿主专用名称；不授予任何 handle，新安装不会再展示。",

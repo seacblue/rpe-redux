@@ -1484,7 +1484,7 @@ export class EditorSession extends EventTarget {
     return true;
   }
 
-  /** Revert active transaction side effects (such as workspace shaders) before closing this document. */
+  /** Revert active transaction side effects before closing this document. */
   revertSideEffects(): void {
     this.history.revertSideEffects();
   }

@@ -3,7 +3,7 @@
  * adapters. Layer ids are semantic; numeric bands only define their ordering.
  */
 
-/** Stable semantic layers exposed to workspace shader passes. */
+/** Stable semantic layers exposed to runtime shader passes. */
 export const CHART_RENDER_LAYER_IDS = [
   "chart.curve",
   "chart.background-video",
@@ -23,7 +23,7 @@ export const CHART_RENDER_LAYER_IDS = [
   "hud.difficulty",
 ] as const;
 
-/** A semantic layer that can be selected by a workspace shader. */
+/** A semantic layer that can be selected by a runtime shader. */
 export type ChartRenderLayerId = (typeof CHART_RENDER_LAYER_IDS)[number];
 
 /** A layer's default ordering band and optional mask atlas channel. */

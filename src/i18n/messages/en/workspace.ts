@@ -881,7 +881,6 @@ export default {
   "workspace.ai.section.blockAreas": "Block areas",
   "workspace.ai.section.markers": "Markers",
   "workspace.ai.section.curveNotes": "Curve notes",
-  "workspace.ai.section.workspaceShaders": "Workspace shaders",
   "workspace.ai.diff.notes": "Notes",
   "workspace.ai.diff.events": "Events",
   "workspace.ai.diff.lines": "Lines",

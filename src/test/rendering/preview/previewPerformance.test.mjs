@@ -183,7 +183,7 @@ test("portable shader coordinates keep standard screen uniforms in the preview d
   assert.match(adapted, /u_time/);
 });
 
-test("workspace shaders receive a semantic layer-mask sampling helper", () => {
+test("preview shaders receive a semantic layer-mask sampling helper", () => {
   const adapted = fragmentSource(
     `uniform sampler2D screenTexture;\nvoid main() { gl_FragColor = vec4(rpeLayerMask(uv)); }`,
   );
@@ -193,7 +193,7 @@ test("workspace shaders receive a semantic layer-mask sampling helper", () => {
   assert.match(adapted, /dot\(texture2D\(u_layerMask/);
 });
 
-test("workspace shaders receive a contributed note-field sampling helper", () => {
+test("preview shaders receive a runtime note-field sampling helper", () => {
   const adapted = fragmentSource(
     `uniform sampler2D screenTexture;\nvoid main() { gl_FragColor = vec4(rpeNoteFieldMask(uv)); }`,
   );
@@ -208,7 +208,7 @@ test("note-field masks stay opaque when selecting an RGB channel", () => {
   assert.equal(previewNoteFieldMaskColor([0, 255, 0, 0]), "rgba(0, 255, 0, 1)");
 });
 
-test("WebGL2 workspace shaders declare semantic mask samplers only once", () => {
+test("WebGL2 preview shaders declare semantic mask samplers only once", () => {
   const adapted = fragmentSource(
     `uniform sampler2D screenTexture;\nvoid main() { gl_FragColor = vec4(rpeNoteFieldMask(uv)); }`,
     true,

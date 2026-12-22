@@ -41,6 +41,7 @@ import { layout as layoutApi } from "./layout.ts";
 import { scripts as scriptsApi } from "./scripts.ts";
 import { connectScriptsApi } from "./scripts.ts";
 import { schema as schemaApi } from "./schema.ts";
+import { shader as shaderApi } from "./shader.ts";
 import { BUILD_APP_VERSION } from "../platform/buildInfo.ts";
 import { guardDevFacade } from "../dev/apiGuard.ts";
 
@@ -81,6 +82,7 @@ export const extendFields = extendFieldsApi;
 export const layout = layoutApi;
 export const scripts = scriptsApi;
 export const schema = schemaApi;
+export const shader = shaderApi;
 
 /** The complete host facade shared by every public handle. */
 export const redux = Object.freeze({
@@ -111,6 +113,7 @@ export const redux = Object.freeze({
   layout,
   scripts,
   schema,
+  shader,
 });
 
 /** The complete public facade type; feature contracts stay with their handles. */

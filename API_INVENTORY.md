@@ -4,7 +4,7 @@
 
 ## 数量
 
-- Host facade：23 个根 handle，见 src/core/api/index.ts:48-107。
+- Host facade：24 个根 handle，见 src/core/api/index.ts。
 - Tauri IPC：93 个已注册 command，见 src-tauri/src/main.rs:123-216。
 - Go 主 HTTP：43 个 method+path，见 src/backend/internal/httpapi/api.go:147-189。
 - project backup：6 个路径，见 src/backend/internal/httpapi/backup_api.go:14-118。
@@ -28,7 +28,7 @@ settings、shortcuts、toolbar、sidebar、contextMenu、values、playback、pro
 
 完整逐接口报告（含 capability、风险、写入性、调用示例、Tauri IPC、Go HTTP 和 MCP 清单）见 [`docs/api-audit-report-zh.md`](docs/api-audit-report-zh.md)，可用 `npm run audit:api` 重新生成。
 
-插件可直接使用完整的 `preview` 读取面：`preview.snapshot`、`preview.frame`、`preview.frameData`、`preview.subscribe`，以及 `hitTest.geometry`；它们统一受 `preview.read` 控制，不再是 MCP/cell 专用接口。
+插件可直接使用完整的 `preview` 读取面：`preview.snapshot`、`preview.frame`、`preview.frameData`、`preview.subscribe`，以及 `hitTest.geometry`；它们统一受 `preview.read` 控制，不再是 MCP/cell 专用接口。运行时着色器与临时音符字段通过顶层 `shader` handle 提供，受 `preview.shader` 控制。
 
 `extension.services` 用于插件之间提供、发现、调用和监听服务/数据服务；`extension.assets` 用于读取当前插件 manifest 声明的包内资源（名称、信息、字节和数据 URL）。它们统一属于插件命名空间，不允许绕过 capability 访问任意宿主资源。
 
@@ -58,7 +58,7 @@ method registry 同时记录每个方法的固定 layer。清单不由 manifest�
 - `redux.extendFields`：`list`、`register`、`unregister`；Extension context 侧使用同一组 owner-scoped 方法。字段定义带 `objectKind: "note" | "event" | "judgeLine"`，并按对象类型隔离同名字段。插件拥有的字段在 note Inspector 和批量编辑标签上显示虚线下划线，悬停/聚焦 tooltip 显示 owner。
 - `redux.scripts`：`register`、`run`、`list`、`preview`、`unregister`、`subscribe`；Extension context 侧仍可使用 `scripts.register`。脚本语言与 compiler 位于 `src/core/scripts/`。
 
-顶层还包括 `settings`、`shortcuts`、`toolbar`、`sidebar`、`contextMenu`、`values`、`playback`、`project`、`selection`、`document`、`chart`、`transaction`、`diagnostics`、`extensions`、`hitTest`、`preview`、`theme`、`layout`、`help`、`extendFields`、`scripts`；不存在 `redux.media`、`redux.workspace`、`redux.recipe`、`redux.persistence`、`redux.shader` 或 `redux.noteFields`。
+顶层还包括 `settings`、`shortcuts`、`toolbar`、`sidebar`、`contextMenu`、`values`、`playback`、`project`、`selection`、`document`、`chart`、`beats`、`transaction`、`diagnostics`、`extensions`、`hitTest`、`preview`、`shader`、`theme`、`layout`、`help`、`extendFields`、`scripts`、`schema`；不存在 `redux.media`、`redux.workspace`、`redux.recipe`、`redux.persistence` 或 `redux.noteFields`。
 
 ## 冗余结论
 
@@ -69,4 +69,4 @@ method registry 同时记录每个方法的固定 layer。清单不由 manifest�
 
 ## 建议顺序
 
-instances/prune 与 recipe 已移除；shader 与 persistence 公共链已移除；noteFields 已泛化为 extendFields；脚本语言与 compiler 已迁入 core/scripts，Extension 只保留适配器与生命周期。字段来源标记由前端共享标签 seam 统一处理。
+instances/prune 与 recipe 已移除；旧 workspace shader 与 persistence 公共链及其遗留实现已移除，运行时预览着色器由新的 `redux.shader` / `preview.shader` 提供；noteFields 已泛化为 extendFields；脚本语言与 compiler 已迁入 core/scripts，Extension 只保留适配器与生命周期。字段来源标记由前端共享标签 seam 统一处理。

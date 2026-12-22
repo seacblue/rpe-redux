@@ -122,6 +122,9 @@ export default {
   "settings.extensions.capability.preview.read.label": "Read preview geometry",
   "settings.extensions.capability.preview.read.description":
     "Read painted preview objects, hit-test geometry, and layout anchors.",
+  "settings.extensions.capability.preview.shader.label": "Register runtime shaders",
+  "settings.extensions.capability.preview.shader.description":
+    "Register transient full-screen GLSL passes and update their uniforms in the live preview.",
   "settings.extensions.capability.host.patch.label": "Legacy host patch (deprecated)",
   "settings.extensions.capability.host.patch.description":
     "A retired host-only name kept so older manifests load; it grants no handle and is never offered for new installs.",

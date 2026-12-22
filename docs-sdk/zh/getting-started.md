@@ -90,14 +90,14 @@ export default {
 
 `activate(redux)` 收到的是一个完整的 owner 作用域 Redux facade：
 
-| 成员                                                       | 用途                             |
-| ---------------------------------------------------------- | -------------------------------- |
-| `manifest`、`signal`                                       | 当前包的身份和生命周期信号。     |
-| `chart`、`selection`、`document`、`project`、`transaction` | 读取和校验谱面或文档操作。       |
-| `values`、`settings`、`storage`                            | owner 作用域的值、设置和持久化。 |
-| `ui`、`toolbar`、`sidebar`、`contextMenu`、`shortcuts`     | 声明式 UI 和贡献注册。           |
-| `scripts`、`events`、`hooks`、`services`                   | 脚本以及扩展间协作。             |
-| `timers`、`styles`、`assets`、`i18n`、`preview`            | 安全运行时、资源、文本和媒体。   |
+| 成员 | 用途 |
+| --- | --- |
+| `manifest`、`signal` | 当前包的身份和生命周期信号。 |
+| `chart`、`selection`、`document`、`project`、`transaction` | 读取和校验谱面或文档操作。 |
+| `values`、`settings`、`storage` | owner 作用域的值、设置和持久化。 |
+| `ui`、`toolbar`、`sidebar`、`contextMenu`、`shortcuts` | 声明式 UI 和贡献注册。 |
+| `scripts`、`events`、`hooks`、`services` | 脚本以及扩展间协作。 |
+| `timers`、`styles`、`assets`、`i18n`、`preview`、`shader` | 安全运行时、资源、文本、媒体和运行时预览着色器。 |
 
 所有命名空间都直接挂在 `redux` 上，没有 `redux.api` 或第二个 context 对象。
 
@@ -124,6 +124,7 @@ export default {
 下一步：
 
 - 想添加原生谱面对象字段：打开生成的 `extendFields` API 页面，为定义设置 `objectKind`（`note`、`event` 或 `judgeLine`），再查看生成的 `place-note` 指南与 `types` 参考。
+- 想做实时预览效果：申请 `preview.shader`，通过 `redux.shader` 注册带语义层遮罩或运行时音符字段遮罩的全屏 pass，并用 `rpeLayerMask(uv)` 或 `rpeNoteFieldMask(uv)` 采样。需要自行从 `chart.read`、`playback.subscribe` 和插件自己的时钟计算规则，再用 `redux.shader.setNoteField(noteId, field, value)` 标记音符；这些临时字段按所有者隔离，不会成为用户可编辑的谱面数据。
 - 想改谱面：读[谱面操作](place-note.md)，里面有完整的“读取 → 事务 → 结果”流程和插音符示例。
 - 做界面前读[设计系统](design-system.md)，按组件和 token 选择写法。
 - 需要面板、侧栏、工具栏和右键菜单时读[面板与菜单](panels-and-menus.md)。

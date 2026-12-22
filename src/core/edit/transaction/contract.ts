@@ -7,7 +7,6 @@ import type {
   JudgeLineNote,
 } from "../../global/chart/chart.ts";
 import type { BlockArea, BlockAreaPoint } from "../../global/chart/noise/blockArea.ts";
-import type { WorkspaceShaderPassDefinition } from "../../global/chart/shader/workspacePasses.ts";
 import type { TimelineMarker, TimelineMarkerPatch } from "../../global/chart/timelineMarkers.ts";
 import type { Beat } from "../../global/chart/timing/beat.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
@@ -245,14 +244,6 @@ export interface TransactionCurveNotesInsert extends TransactionLineTarget {
   readonly includeAnchors?: boolean;
 }
 
-/** Internal legacy workspace shader mutations retained only for migration data. */
-export interface TransactionWorkspaceShaderOperations {
-  readonly register?: readonly WorkspaceShaderPassDefinition[];
-  readonly enable?: readonly string[];
-  readonly disable?: readonly string[];
-  readonly unregister?: readonly string[];
-}
-
 export interface ChartTransactionRequest {
   /** Reject the write with `stale_read` when the chart generation has changed. */
   readonly expectedGeneration?: number;
@@ -356,9 +347,6 @@ export interface TransactionCommitOptions {
   readonly changedLineIndexes?: readonly number[];
   /** Internal line-local note deltas used to preserve render-side derived caches. */
   readonly noteChangeHints?: readonly NoteChangeHint[];
-  /** Internal legacy workspace shader mutations used only by detached migration code. */
-  readonly workspaceShaders?: TransactionWorkspaceShaderOperations;
-  readonly workspaceShaderOwner?: string;
   /** Internal precomputed structured diff carried from planning to commit result. */
   readonly diff?: TransactionDiffSummary;
 }
