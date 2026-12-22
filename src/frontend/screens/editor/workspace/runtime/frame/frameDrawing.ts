@@ -84,7 +84,7 @@ type FrameTimeline = Pick<
 
 /** Services one editor frame paints through. */
 export interface FrameDrawingOptions {
-  audio: Pick<AudioTransport, "playing" | "duration">;
+  audio: Pick<AudioTransport, "playing" | "duration" | "rate">;
   /** True while a play request is still settling before audio reports playing. */
   playbackPending(): boolean;
   timeline: FrameTimeline;
@@ -315,6 +315,8 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
                   documentRevision:
                     viewChart === viewSession.chart ? viewSession.contentRevision : undefined,
                   effectTime: request.now / 1000,
+                  playing: runtime.audio.playing,
+                  playbackRate: runtime.audio.rate,
                 },
               );
               runtime.realtimePreview.visible = visible;

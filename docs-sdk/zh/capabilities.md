@@ -105,6 +105,9 @@ redux.ui.playSound({ cue: "boop", volume: 0.8 });
 | 计时器               | `timers`                                 |
 | 诊断                 | `diagnostics`                            |
 | 预览快照 / 命中测试  | `preview.read`                           |
+| 运行时着色器         | `preview.shader`                         |
+
+运行时预览着色器需要 `preview.shader`。pass 注册、uniform 更新和按所有者隔离的运行时音符字段都是临时状态：不会修改谱面、进入撤销历史或随谱面导出。“下一个可游玩音符”等选择规则由插件自己读取 `chart.read` 与 `playback.read` 后计算，渲染器不内置此类语义。
 
 ### 读取能力使用情况
 
@@ -118,7 +121,7 @@ redux.ui.playSound({ cue: "boop", volume: 0.8 });
 
 ### 能力总表
 
-下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 38 项：37 项可授予，`host.patch` 已退役、不可授予。
+下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 40 项：39 项可授予，`host.patch` 已退役、不可授予。
 
 {{CAPABILITY_TABLE}}
 

@@ -50,6 +50,7 @@ export const EXTENSION_CAPABILITIES = Object.freeze([
   "diagnostics",
   "hitTest.read",
   "preview.read",
+  "preview.shader",
   /**
    * @deprecated Host-only gate name kept for installed manifests. It grants no
    * handle and produces no positive check; the next major may remove it.

@@ -81,7 +81,7 @@ export interface HistoryEntryOrigin {
   readonly remote?: boolean;
 }
 
-/** Reversible non-chart side effect coupled to one history command (e.g. workspace shaders). */
+/** Reversible non-chart side effect coupled to one history command. */
 export interface HistorySideEffect {
   /** Revert the side effect when this command is undone or the session closes. */
   undo(): void;

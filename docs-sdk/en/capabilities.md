@@ -27,6 +27,8 @@ Separate read and write features in the package. Explain sensitive permissions i
 
 Package media requires `assets.read`; `assets.write` is separate and only applies to Project assets. Interactive overlays require `ui.overlay`, and modal surfaces require `ui.dialog`.
 
+Runtime preview shaders require `preview.shader`. Pass registration, uniform updates, and owner-scoped runtime note fields are transient: they never edit the chart, enter undo history, or export with it. Custom selection rules such as "the next playable note" belong in the package, which reads `chart.read` and `playback.read` itself.
+
 Short interface feedback can request host-owned named cues with `audio.play`:
 
 ```js

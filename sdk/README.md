@@ -29,7 +29,7 @@ import type { TrustedExtensionApi, TrustedExtensionDefinition } from "@rpe-redux
 
 ## First complete package
 
-For a package that adds a native extend field or uses a shader, start with the [getting started guide](../docs-sdk/en/getting-started.md) and then open the generated `extendFields`, `shader`, and `persistence` API pages. The host-level reference in [`docs/extensions.md`](../docs/extensions.md) covers their combined rendering and export contract. The shorter notice-only path is still the right first package to build.
+For a package that adds a native extend field or runtime shader, start with the [getting started guide](../docs-sdk/en/getting-started.md) and then open the generated `extendFields` and `shader` API pages. The host-level reference in [`docs/extensions.md`](../docs/extensions.md#runtime-shaders-and-note-fields) covers registration, masks, runtime note fields, and lifecycle. The shorter notice-only path is still the right first package to build.
 
 The authoring path is intentionally linear:
 

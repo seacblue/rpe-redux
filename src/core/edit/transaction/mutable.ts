@@ -21,7 +21,7 @@ import {
   MAX_BASE_EVENT_LAYERS,
 } from "../../global/chart/chartVocabulary.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
-import type { TransactionIssue, TransactionWorkspaceShaderOperations } from "./contract.ts";
+import type { TransactionIssue } from "./contract.ts";
 import type { NoteChangeKind } from "../../global/chart/runtime/noteChangeHints.ts";
 import { setLineNotesRef, type LocatedEvent, type LocatedLine } from "./locations.ts";
 import {
@@ -71,8 +71,6 @@ export interface MutableTransactionState {
   fullLineValidation?: Set<number>;
   /** Conservative retained-byte estimate collected while containers are copied. */
   retainedBytes?: number;
-  /** Internal legacy workspace shader mutations retained outside the public request. */
-  workspaceShaders?: TransactionWorkspaceShaderOperations;
 }
 
 /** Add a conservative history-retention estimate without traversing shared data. */

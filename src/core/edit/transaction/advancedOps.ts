@@ -1,13 +1,9 @@
 /**
  * Applies advanced chart transaction operations: root shader events, effects,
- * noise block areas, timeline markers, curve-note generation, and validated
- * workspace shader pass mutations.
+ * noise block areas, timeline markers, and curve-note generation.
  *
  * Separating these collections from `apply.ts` keeps the core note/event/line
- * kernel concise while preserving copy-on-write isolation and preview safety:
- * chart mutations write only to the detached working chart, and workspace
- * shader registry changes are validated during planning and applied only on
- * commit.
+ * kernel concise while preserving copy-on-write isolation and preview safety.
  */
 import { markChartObjectIdNormalized, type Chart } from "../../global/chart/chart.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
@@ -24,17 +20,7 @@ import type {
 import type { LocatedLine } from "./locations.ts";
 import { issue, type MutableTransactionState } from "./mutable.ts";
 
-export {
-  applyCurveNotes,
-  applyMarkers,
-  commitWorkspaceShaderOperations,
-  createWorkspaceShaderSideEffect,
-  hasWorkspaceShaderOperations,
-  stageWorkspaceShaders,
-  validateWorkspaceShaderCommit,
-  type WorkspaceShaderCommitResult,
-  type WorkspaceShaderPassDelta,
-} from "./workspaceOps.ts";
+export { applyCurveNotes, applyMarkers } from "./markerCurveOps.ts";
 
 /** Callbacks shared from `apply.ts` so advanced operations obey identical rules. */
 export interface AdvancedTransactionHelpers {

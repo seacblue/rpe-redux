@@ -12,7 +12,7 @@ import type {
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
 import type { PreviewViewport } from "./viewport.ts";
 import type { TextureImage } from "../render/background.ts";
-import type { ShaderPass } from "../render/shaderPipeline.ts";
+import type { ShaderPass, ShaderRuntimeFrame } from "../render/shaderPipeline.ts";
 import type { NoteBatchSkin } from "../../../canvas/noteBatch.ts";
 import type { NoteColor } from "../../../canvas/noteSpriteGroups.ts";
 import type { PreviewDisplayAdapter } from "../surface/previewDisplay.ts";
@@ -209,6 +209,8 @@ export interface PreviewFrame {
   shaderEffects: readonly PreviewShaderEffect[];
   /** Changes only when the primary canvas pixels can change. */
   shaderSourceRevision: number;
+  /** Per-frame chart state consumed by runtime shader uniforms. */
+  runtimeShaderFrame: ShaderRuntimeFrame | null;
 }
 
 /** Texture and skin surface read by draw steps. */

@@ -6,7 +6,10 @@
 import { SceneRuntime } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { NoteChangeHint } from "../../../../../../core/global/chart/runtime/noteChangeHints.ts";
 import { ShaderRuntime } from "../../../../../../core/global/chart/shader/shader.ts";
-import { workspaceShaderPasses } from "../../../../../../core/global/chart/shader/workspacePasses.ts";
+import {
+  runtimeShaders,
+  type RuntimeShaderMaskBinding,
+} from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import {
   DEFAULT_PREVIEW_ASPECT_RATIO,
   previewViewport,
@@ -30,7 +33,11 @@ import { drawHitEffects } from "../drawing/previewHitEffects.ts";
 
 import { drawLinePasses } from "../drawing/previewLines.ts";
 import { readCanvasPalette } from "../../../canvas/palette.ts";
-import { ShaderPipeline, type ShaderProgramSource } from "../render/shaderPipeline.ts";
+import {
+  ShaderPipeline,
+  type ShaderProgramSource,
+  type ShaderRuntimeFrame,
+} from "../render/shaderPipeline.ts";
 import { ShaderCompositeRenderDevice } from "../render/shaderCompositeRenderDevice.ts";
 import { PreviewGuideBatch } from "../render/previewGuideBatch.ts";
 import { NoteBatch } from "../../../canvas/noteBatch.ts";
@@ -167,6 +174,9 @@ export interface PreviewDrawOptions {
   readonly documentRevision?: number;
   /** Wall-clock seconds used by hit effects; chart time remains pauseable. */
   readonly effectTime?: number;
+  /** Whether playback is advancing while this frame is painted. */
+  readonly playing?: boolean;
+  readonly playbackRate?: number;
 }
 
 /**
@@ -244,6 +254,8 @@ export class Preview {
   declare shaderNoteFieldMaskCanvas: HTMLCanvasElement | null;
   shaderMaskContext: CanvasRenderingContext2D | null = null;
   shaderNoteFieldMaskContext: CanvasRenderingContext2D | null = null;
+  /** Runtime note-field mask selectors for the current paint. */
+  runtimeNoteFieldBindings: readonly RuntimeShaderMaskBinding[] = [];
   declare noteOpacity: number;
   declare visible: boolean;
   declare noteSize: number;
@@ -355,7 +367,8 @@ export class Preview {
   private shaderPrewarmChart: Chart | null = null;
   private shaderPrewarmRevision = -1;
   private shaderPrewarmContentRevision: number | undefined;
-  private shaderPrewarmWorkspaceRevision = -1;
+  private shaderPrewarmRuntimeRevision = -1;
+  private readonly unsubscribeRuntimeShaders: () => void;
   private readonly guideBuffer: NonNullable<Preview["guides"]> = [];
   /**
    * Monotonic identity for guide geometry changes consumed by the overlay cache.
@@ -401,7 +414,7 @@ export class Preview {
     this.lineBatchSkin = undefined;
     this.lineBatchRevision = undefined;
     this.lineBatchContentRevision = null;
-    this.shaderPrewarmWorkspaceRevision = -1;
+    this.shaderPrewarmRuntimeRevision = -1;
     this.noteHitAreas.length = 0;
     this.selectedNotes = new Map();
     this.overlapHighlight = null;
@@ -541,13 +554,14 @@ export class Preview {
   private prewarmShaderPrograms(): void {
     const chart = this.chart;
     const revision = this.shaderRuntime.sourceRevision;
-    const workspaceRevision = workspaceShaderPasses.getRevision();
+    const runtimeRevision = runtimeShaders.getRevision();
     if (!this.applyShaders || !chart || !this.shaderCanvas) {
       if (this.shaderPipeline.programs.size || this.shaderPrewarmChart !== null) {
         this.shaderPipeline.retainSources([]);
         this.shaderPrewarmChart = null;
         this.shaderPrewarmRevision = -1;
         this.shaderPrewarmContentRevision = undefined;
+        this.shaderPrewarmRuntimeRevision = -1;
       }
       return;
     }
@@ -555,14 +569,14 @@ export class Preview {
       this.shaderPrewarmChart === chart &&
       this.shaderPrewarmRevision === revision &&
       this.shaderPrewarmContentRevision === (this.lastDocumentRevision ?? undefined) &&
-      this.shaderPrewarmWorkspaceRevision === workspaceRevision
+      this.shaderPrewarmRuntimeRevision === runtimeRevision
     ) {
       return;
     }
     this.shaderPrewarmChart = chart;
     this.shaderPrewarmRevision = revision;
     this.shaderPrewarmContentRevision = this.lastDocumentRevision ?? undefined;
-    this.shaderPrewarmWorkspaceRevision = workspaceRevision;
+    this.shaderPrewarmRuntimeRevision = runtimeRevision;
     const entries: ShaderProgramSource[] = [];
     const seen = new Set<string>();
     for (const effect of this.shaderRuntime.effects) {
@@ -573,8 +587,8 @@ export class Preview {
       seen.add(source);
       entries.push({ name: effect.shader, source });
     }
-    for (const pass of workspaceShaderPasses.active()) {
-      const source = workspaceShaderPasses.source(pass.shader);
+    for (const pass of runtimeShaders.active()) {
+      const source = runtimeShaders.source(pass.runtimePassId);
       if (!source || seen.has(source)) {
         continue;
       }
@@ -764,6 +778,7 @@ export class Preview {
   /** Releases GPU, canvas, and noise resources owned by the preview. */
   dispose(): void {
     this.disposed = true;
+    this.unsubscribeRuntimeShaders();
     this.cancelPrewarm();
     this.clearDocument();
     this.geometryObservers.clear();
@@ -865,6 +880,13 @@ export class Preview {
     this.samplingFocus = null;
     this.samplingAlpha = null;
     this.overlayCanvas = layers?.overlay ?? null;
+    this.unsubscribeRuntimeShaders = runtimeShaders.subscribe(() => {
+      if (this.disposed) {
+        return;
+      }
+      this.invalidateFrame();
+      this.invalidate?.();
+    });
   }
 
   /** Drops any queued deferred paint and cancels its scheduled task timer. */
@@ -1232,7 +1254,7 @@ export class Preview {
     this.noteHitAreas.length = 0;
     this.lineFrames.length = 0;
     const notesStarted = performance.now();
-    const hasShaderEffects = frame.shaderEffects.length > 0 || workspaceShaderPasses.hasEnabled();
+    const hasShaderEffects = frame.shaderEffects.length > 0 || runtimeShaders.hasEnabled();
     if (this.sharedNoteBatch && this.applyShaders && hasShaderEffects) {
       this.shaderPipeline.prepareTarget(
         this.shaderCanvas,
@@ -1259,11 +1281,13 @@ export class Preview {
     // instead of calling the skin. `null` means the batch is inactive, so no note is
     // submitted and an empty table is never read.
     this.noteTextures = this.noteBatch.prepareNoteTextures(this.skin ?? null) ?? EMPTY_TEXTURES;
+    this.runtimeNoteFieldBindings = runtimeShaders.activeNoteFieldMaskBindings();
     this.shaderMaskContext = this.prepareShaderMask(frame);
     this.shaderNoteFieldMaskContext = this.prepareShaderNoteFieldMask(frame);
     const drawStats = drawLinePasses(this, frame);
     this.shaderMaskContext = null;
     this.shaderNoteFieldMaskContext = null;
+    this.runtimeNoteFieldBindings = [];
     if (nextRetainedLineKey !== null && !retainedLines && this.noteBatch.isActive()) {
       this.noteBatch.retainLineBatch();
       this.retainedLineBatchKey = this.noteBatch.isActive() ? nextRetainedLineKey : null;
@@ -1335,13 +1359,19 @@ export class Preview {
 
   /** Clear and prepare the semantic RGBA mask atlas for one frame. */
   private prepareShaderMask(frame: PreviewFrame): CanvasRenderingContext2D | null {
-    const canvas = this.shaderMaskCanvas;
-    if (!canvas || !this.applyShaders || !workspaceShaderPasses.hasMask()) {
+    if (!this.applyShaders || !runtimeShaders.hasLayerMask()) {
       return null;
     }
-    if (canvas.width !== frame.width || canvas.height !== frame.height) {
-      canvas.width = Math.max(1, Math.round(frame.width));
-      canvas.height = Math.max(1, Math.round(frame.height));
+    let canvas = this.shaderMaskCanvas;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      this.shaderMaskCanvas = canvas;
+    }
+    const width = Math.max(1, Math.round(frame.width));
+    const height = Math.max(1, Math.round(frame.height));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
     const context = canvas.getContext("2d");
     if (!context) {
@@ -1354,13 +1384,19 @@ export class Preview {
 
   /** Clear and prepare the note-field mask atlas for one frame. */
   private prepareShaderNoteFieldMask(frame: PreviewFrame): CanvasRenderingContext2D | null {
-    const canvas = this.shaderNoteFieldMaskCanvas;
-    if (!canvas || !this.applyShaders || !workspaceShaderPasses.hasMask()) {
+    if (!this.applyShaders || !runtimeShaders.hasNoteFieldMask()) {
       return null;
     }
-    if (canvas.width !== frame.width || canvas.height !== frame.height) {
-      canvas.width = Math.max(1, Math.round(frame.width));
-      canvas.height = Math.max(1, Math.round(frame.height));
+    let canvas = this.shaderNoteFieldMaskCanvas;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      this.shaderNoteFieldMaskCanvas = canvas;
+    }
+    const width = Math.max(1, Math.round(frame.width));
+    const height = Math.max(1, Math.round(frame.height));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
     const context = canvas.getContext("2d");
     if (!context) {
@@ -1698,6 +1734,15 @@ export class Preview {
     const lines = this.scene.lines;
     const visibleNotes = this.visibleNoteBuckets;
     const visibleHolds = this.visibleHoldBuckets;
+    let runtimeShaderFrame: ShaderRuntimeFrame | null = null;
+    if (this.applyShaders && runtimeShaders.hasEnabled()) {
+      const beat = typeof tempo.beat === "function" ? tempo.beat(seconds) : 0;
+      runtimeShaderFrame = {
+        beat,
+        playing: options.playing === true,
+        rate: options.playbackRate ?? 1,
+      };
+    }
     const frame: PreviewFrame = {
       context,
       chart,
@@ -1720,6 +1765,7 @@ export class Preview {
       viewport,
       shaderEffects,
       shaderSourceRevision: this.shaderSourceRevision,
+      runtimeShaderFrame,
     };
     const {
       drawStats,

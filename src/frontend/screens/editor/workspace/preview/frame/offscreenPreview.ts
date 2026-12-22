@@ -13,6 +13,7 @@ import { createPreviewDisplay } from "../surface/previewDisplay.ts";
 import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
 import { PreviewCompositeRenderDevice } from "./previewCompositeRenderDevice.ts";
+import { runtimeShaders } from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import {
   previewFrameMimeType,
   type PreviewFrameFormat,
@@ -155,23 +156,32 @@ export class OffscreenPreviewRenderer {
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    const shaderSources = preview.shaderRuntime.effects.map((effect) => {
+    const chartShaderSources = preview.shaderRuntime.effects.map((effect) => {
       const source = preview.shaderRuntime.source(effect.shader, effect.sourceName);
       if (!source) {
         throw new Error(`preview_frame_shader_unavailable:${effect.shader}`);
       }
       return { name: effect.shader, source };
     });
+    const runtimeShaderSources = runtimeShaders.active().flatMap((pass) => {
+      const source = runtimeShaders.source(pass.runtimePassId);
+      return source ? [{ name: pass.shader, source }] : [];
+    });
+    const shaderSources = [...chartShaderSources, ...runtimeShaderSources];
     if (shaderSources.length) {
       if (!preview.shaderPipeline.ensure(this.surface.shader)) {
         throw new Error("preview_frame_shader_failed");
       }
       preview.shaderPipeline.retainSources(shaderSources.map((entry) => entry.source));
       await preview.shaderPipeline.precompile(shaderSources);
-      for (const entry of shaderSources) {
+      for (const entry of chartShaderSources) {
         if (!preview.shaderPipeline.compile(entry.name, entry.source)) {
           throw new Error(`preview_frame_shader_failed:${entry.name}`);
         }
+      }
+      for (const entry of runtimeShaderSources) {
+        // A package shader that fails to link is skipped like one in the live preview.
+        preview.shaderPipeline.compile(entry.name, entry.source);
       }
     }
     if (!(await noise) || this.noiseFailed) {
@@ -185,6 +195,17 @@ export class OffscreenPreviewRenderer {
   /** Render and copy every visible layer synchronously before the WebGL buffer can clear. */
   render(seconds: number): HTMLCanvasElement {
     const { primary, notes, shader, overlay, output } = this.surface;
+    // A cached capture renderer outlives runtime pass changes; link any active
+    // package sources before the paint so a frame never races the idle prewarm.
+    const runtimeSources = runtimeShaders.active().flatMap((pass) => {
+      const source = runtimeShaders.source(pass.runtimePassId);
+      return source ? [{ name: pass.shader, source }] : [];
+    });
+    if (runtimeSources.length && this.preview.shaderPipeline.ensure(shader)) {
+      for (const entry of runtimeSources) {
+        this.preview.shaderPipeline.compile(entry.name, entry.source);
+      }
+    }
     this.preview.draw(this.chart, this.tempo, seconds, -1, new Map(), { effectTime: seconds });
     if (this.noiseFailed) {
       throw new Error("preview_frame_noise_unavailable");

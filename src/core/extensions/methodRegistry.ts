@@ -81,6 +81,7 @@ type FacadeHandle =
   | "diagnostics"
   | "hitTest"
   | "preview"
+  | "shader"
   | "theme"
   | "layout"
   | "help"
@@ -242,6 +243,17 @@ const HANDLE_METHODS = {
     ["frame", "preview.read", "read", false],
     ["frameData", "preview.read", "read", false],
     ["subscribe", "preview.read", "read", false],
+  ],
+  shader: [
+    ["list", "preview.shader", "read", false],
+    ["register", "preview.shader", "write", true],
+    ["update", "preview.shader", "write", true],
+    ["unregister", "preview.shader", "write", true],
+    ["enable", "preview.shader", "write", true],
+    ["disable", "preview.shader", "write", true],
+    ["setNoteField", "preview.shader", "write", true],
+    ["clearNoteField", "preview.shader", "write", true],
+    ["getNoteField", "preview.shader", "read", false],
   ],
   theme: [
     ["tokens", "styles", "read", false],

@@ -88,13 +88,21 @@ export interface ShaderPass {
   values?: unknown;
   sourceName?: string;
   global?: boolean;
-  workspacePassId?: string;
+  runtimePassId?: string;
   /** Optional semantic layer selector backed by the preview mask atlas. */
   mask?: {
     readonly key: string;
     readonly atlas: "layers" | "note-fields";
     readonly selection: readonly [number, number, number, number];
   };
+}
+
+/** Per-frame chart transport data supplied to runtime shader uniforms. */
+export interface ShaderRuntimeFrame {
+  /** Current chart beat at the rendered frame time. */
+  readonly beat: number;
+  readonly playing: boolean;
+  readonly rate: number;
 }
 
 /** One shader source to compile ahead of a render pass. */
@@ -142,6 +150,10 @@ const BUILTIN_UNIFORM_NAMES = new Set([
   "u_texture",
   "u_time",
   "time",
+  "u_chartSeconds",
+  "u_beat",
+  "u_playing",
+  "u_playbackRate",
   "screenSize",
   "rpenSurfaceSize",
   "resolution",
@@ -151,6 +163,14 @@ const BUILTIN_UNIFORM_NAMES = new Set([
   "u_layerMaskSelection",
   "u_noteFieldMask",
   "u_noteFieldMaskSelection",
+]);
+const DYNAMIC_UNIFORM_NAMES = new Set([
+  "u_time",
+  "time",
+  "u_chartSeconds",
+  "u_beat",
+  "u_playing",
+  "u_playbackRate",
 ]);
 
 /** The optional completion-status query from KHR_parallel_shader_compile. */
@@ -885,6 +905,7 @@ export class ShaderPipeline {
     rect: ShaderRect | null,
     resolution?: number[],
     maskSelection?: readonly number[],
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): void {
     const gl = this.context();
     const provided: Record<string, unknown> = isUniformValues(values)
@@ -901,7 +922,7 @@ export class ShaderPipeline {
         normalized = normalized[0];
       }
       const type = result.types.get(name);
-      const cacheable = name !== "u_time" && name !== "time";
+      const cacheable = !DYNAMIC_UNIFORM_NAMES.has(name);
       if (cacheable && (typeof normalized === "number" || Array.isArray(normalized))) {
         const previous = result.uniformCache.get(name);
         const equal =
@@ -941,6 +962,10 @@ export class ShaderPipeline {
     set("u_noteFieldMaskSelection", maskSelection ?? [0, 0, 0, 0]);
     set("u_time", provided.u_time ?? provided.time ?? seconds);
     set("time", provided.time ?? provided.u_time ?? seconds);
+    set("u_chartSeconds", seconds);
+    set("u_beat", runtimeFrame?.beat ?? 0);
+    set("u_playing", runtimeFrame?.playing === true ? 1 : 0);
+    set("u_playbackRate", runtimeFrame?.rate ?? 1);
     const screenSize = result.builtin
       ? (resolution ?? [PREVIEW_LOGICAL_SIZE.width, PREVIEW_LOGICAL_SIZE.height])
       : rect
@@ -1042,6 +1067,7 @@ export class ShaderPipeline {
     maskTexture: WebGLTexture | null,
     noteFieldMaskTexture: WebGLTexture | null,
     maskSelection?: readonly number[],
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): void {
     const gl = this.context();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -1068,7 +1094,17 @@ export class ShaderPipeline {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, noteFieldMaskTexture);
     gl.activeTexture(gl.TEXTURE0);
-    this.setUniforms(result, values, seconds, width, height, rect, resolution, maskSelection);
+    this.setUniforms(
+      result,
+      values,
+      seconds,
+      width,
+      height,
+      rect,
+      resolution,
+      maskSelection,
+      runtimeFrame,
+    );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -1153,6 +1189,7 @@ export class ShaderPipeline {
     maskCanvas?: HTMLCanvasElement | null,
     noteFieldMaskCanvas?: HTMLCanvasElement | null,
     globalOverlayCanvas?: HTMLCanvasElement | null,
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): boolean {
     renderProfileMark("preview.shader.render.start");
     this.lastFrameMetrics.sourceUploadMs = 0;
@@ -1364,6 +1401,7 @@ export class ShaderPipeline {
         this.maskTexture,
         this.noteFieldMaskTexture,
         pass.mask?.selection,
+        runtimeFrame,
       );
       rendered++;
       if (!final) {
