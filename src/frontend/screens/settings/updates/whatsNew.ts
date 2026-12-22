@@ -33,18 +33,18 @@ export interface WhatsNewRelease {
 /** Curated introductions; only versions listed here show the full intro. */
 export const WHATS_NEW_RELEASES: readonly WhatsNewRelease[] = [
   {
-    version: "1.0.23",
+    version: "1.0.24",
     items: [
       {
         kind: "theme",
         theme: "rpe-classic",
-        titleKey: "chrome.postUpdate.1_0_23.headline",
-        bodyKey: "chrome.postUpdate.1_0_23.body",
+        titleKey: "chrome.postUpdate.1_0_24.headline",
+        bodyKey: "chrome.postUpdate.1_0_24.body",
       },
       {
         kind: "grid-colors",
-        titleKey: "chrome.postUpdate.1_0_23.gridHeadline",
-        bodyKey: "chrome.postUpdate.1_0_23.gridBody",
+        titleKey: "chrome.postUpdate.1_0_24.gridHeadline",
+        bodyKey: "chrome.postUpdate.1_0_24.gridBody",
       },
     ],
   },

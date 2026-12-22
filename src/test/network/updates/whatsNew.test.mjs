@@ -12,18 +12,19 @@ const root = new URL("../../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
 test("a curated version shows highlights while other versions use the brief notice", () => {
-  const release = whatsNewForVersion("1.0.23");
+  const release = whatsNewForVersion("1.0.24");
   assert.ok(release);
-  assert.equal(release.version, "1.0.23");
+  assert.equal(release.version, "1.0.24");
   assert.equal(release.items.length, 2);
   assert.equal(release.items[0].kind, "theme");
   assert.equal(release.items[0].theme, "rpe-classic");
-  assert.equal(release.items[0].titleKey, "chrome.postUpdate.1_0_23.headline");
-  assert.equal(release.items[0].bodyKey, "chrome.postUpdate.1_0_23.body");
+  assert.equal(release.items[0].titleKey, "chrome.postUpdate.1_0_24.headline");
+  assert.equal(release.items[0].bodyKey, "chrome.postUpdate.1_0_24.body");
   assert.equal(release.items[1].kind, "grid-colors");
-  assert.equal(release.items[1].titleKey, "chrome.postUpdate.1_0_23.gridHeadline");
-  assert.equal(release.items[1].bodyKey, "chrome.postUpdate.1_0_23.gridBody");
-  assert.equal(whatsNewForVersion("v1.0.23")?.version, "1.0.23");
+  assert.equal(release.items[1].titleKey, "chrome.postUpdate.1_0_24.gridHeadline");
+  assert.equal(release.items[1].bodyKey, "chrome.postUpdate.1_0_24.gridBody");
+  assert.equal(whatsNewForVersion("v1.0.24")?.version, "1.0.24");
+  assert.equal(whatsNewForVersion("1.0.23"), null);
   assert.equal(whatsNewForVersion("1.0.22"), null);
   assert.equal(whatsNewForVersion("not-a-version"), null);
 });
@@ -33,9 +34,9 @@ test("a post-update request waits for the shell opener", () => {
   const dispose = bindPostUpdateLauncher((updated) => {
     seen.push(updated.to_version);
   });
-  requestPostUpdateIntro({ from_version: "1.0.22", to_version: "1.0.23", backup: "" });
+  requestPostUpdateIntro({ from_version: "1.0.23", to_version: "1.0.24", backup: "" });
   dispose();
-  assert.deepEqual(seen, ["1.0.23"]);
+  assert.deepEqual(seen, ["1.0.24"]);
 });
 
 test("first launch after an update no longer opens the full changelog directly", () => {
