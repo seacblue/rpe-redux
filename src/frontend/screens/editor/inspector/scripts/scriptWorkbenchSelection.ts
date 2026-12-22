@@ -14,6 +14,9 @@ import { openInspector } from "../controller.ts";
 const listeners = new Set<() => void>();
 let selectedId: string | null = null;
 
+/** Stable workbench id for the restored macro recorder entry. */
+export const MACRO_RECORDER_WORKBENCH_ID = "__macro-recorder__";
+
 /** Publish the script shown in the workbench, or clear the selection. */
 export function selectWorkbenchScript(id: string | null): void {
   if (selectedId === id) {
@@ -42,6 +45,19 @@ export function openScriptWorkbench(
   runtime: EditorRuntime | null,
 ): void {
   selectWorkbenchScript(script.id);
+  if (!runtime) {
+    openInspector("scripts");
+    return;
+  }
+  if (runtime.ui.activeInspector.get() !== "scripts") {
+    openInspector("scripts", runtime.ui.activeInspector);
+  }
+  expandWorkspaceMode("scripts", runtime);
+}
+
+/** Open the restored macro recorder inside the Scripts workbench. */
+export function openMacroRecorderWorkbench(runtime: EditorRuntime | null): void {
+  selectWorkbenchScript(MACRO_RECORDER_WORKBENCH_ID);
   if (!runtime) {
     openInspector("scripts");
     return;

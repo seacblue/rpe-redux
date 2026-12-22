@@ -19,13 +19,13 @@ import {
   type Ref,
 } from "react";
 import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
-import { formulaMathArity } from "../../../../../core/scripts/formulaMath.ts";
 import type { StepScopeBinding } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { mergeRefs } from "../../../../platform/mergeRefs.ts";
 import { EquationEditor } from "../../curveEvents/EquationEditor.tsx";
+import { EXPRESSION_METHOD_GROUPS } from "./expressionMethodCatalog.ts";
 import { tokenizeScriptFormula } from "./scriptFormula.ts";
 
 const METHOD_LIKE_FUNCTIONS: ReadonlySet<string> = new Set(["count", "min", "max", "sum"]);
@@ -153,24 +153,45 @@ export function ScriptEquationEditorPopup({
     () => expressionRegistry.snapshot().inlineVariables,
   );
 
-  const functions = useMemo(
-    () => [...Object.keys(formulaMathArity), "random", "addBeat", "beat"],
-    [],
-  );
-  const references = useMemo(
-    () => [
-      ...new Set([
-        "chart",
-        "selection",
-        "metadata",
-        ...variables,
-        ...bindings.map(({ name }) => name),
-        ...parameterNames.map((name) => `params.${name}`),
-        ...inlineVariables.map((item) => item.name),
-      ]),
-    ],
-    [bindings, inlineVariables, parameterNames, variables],
-  );
+  const variableItems = useMemo(() => {
+    const items = [
+      ...bindings.map(({ name }) => ({
+        name,
+        helpKey: "workspace.scripts.studio.expression.help.binding",
+      })),
+      ...variables.map((name) => ({
+        name,
+        helpKey: "workspace.scripts.studio.expression.help.variable",
+      })),
+      ...parameterNames.map((name) => ({
+        name: `params.${name}`,
+        helpKey: "workspace.scripts.studio.expression.help.parameter",
+      })),
+      ...inlineVariables.map((item) => ({
+        name: item.name,
+        helpKey: "workspace.scripts.studio.expression.help.inline",
+      })),
+    ];
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      if (seen.has(item.name)) {
+        return false;
+      }
+      seen.add(item.name);
+      return true;
+    });
+  }, [bindings, inlineVariables, parameterNames, variables]);
+  const constants = [
+    { name: "chart", titleKey: "workspace.scripts.studio.expression.chartConstant" },
+    { name: "selection", titleKey: "workspace.scripts.studio.expression.selectionConstant" },
+    { name: "metadata", titleKey: "workspace.scripts.studio.expression.metadata" },
+  ] as const;
+
+  const methodTitle = (name: string): string => {
+    const key = `workspace.scripts.studio.expression.method.${name}`;
+    const title = t(key as never);
+    return title === key ? name : title;
+  };
 
   useEffect(() => {
     const node = field.current;
@@ -325,40 +346,94 @@ export function ScriptEquationEditorPopup({
             tokenize={tokenizeScriptFormula}
           />
           <section className="redux-script-equation-palette" aria-label="Formula palette">
-            <div className="redux-script-equation-palette-head">
-              {t("workspace.scripts.studio.expression.methods" as never)}
+            {EXPRESSION_METHOD_GROUPS.map((group) => (
+              <div
+                key={group.id}
+                className="redux-script-equation-palette-group"
+                data-expression-method-group={group.id}
+              >
+                <div className="redux-script-equation-palette-subhead">
+                  {t(group.labelKey as never)}
+                </div>
+                <div className="redux-script-equation-palette-list">
+                  {group.names.map((name) => (
+                    <Button
+                      key={name}
+                      type="button"
+                      variant="outlined"
+                      className="redux-script-equation-chip"
+                      data-tip-title={methodTitle(name)}
+                      data-tip-desc={t(`workspace.scripts.studio.expression.help.${name}` as never)}
+                      disabled={readOnly}
+                      onClick={() => insert(name, true)}
+                    >
+                      {name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="redux-script-equation-palette-group is-reference-start">
+              <div className="redux-script-equation-palette-subhead">
+                {t("workspace.scripts.studio.expression.constants" as never)}
+              </div>
+              <div className="redux-script-equation-palette-list">
+                {constants.map((constant) => (
+                  <Button
+                    key={constant.name}
+                    type="button"
+                    variant="outlined"
+                    className="redux-script-equation-chip"
+                    data-tip-title={t(constant.titleKey as never)}
+                    data-tip-desc={t(
+                      `workspace.scripts.studio.expression.help.${constant.name}` as never,
+                    )}
+                    disabled={readOnly}
+                    onClick={() => insert(constant.name, false)}
+                  >
+                    {constant.name}
+                  </Button>
+                ))}
+              </div>
             </div>
-            <div className="redux-script-equation-palette-list">
-              {functions.map((name) => (
-                <Button
-                  key={name}
-                  type="button"
-                  variant="outlined"
-                  className="redux-script-equation-chip"
-                  disabled={readOnly}
-                  onClick={() => insert(name, true)}
+            {variableItems.length > 0 && (
+              <div
+                className="redux-script-equation-palette-group"
+                data-expression-variable-group="true"
+              >
+                <div className="redux-script-equation-palette-subhead">
+                  {t("workspace.scripts.studio.expression.variables" as never)}
+                </div>
+                <div
+                  className="redux-script-equation-palette-list"
+                  onClick={(event) => {
+                    const chip =
+                      event.target instanceof Element
+                        ? event.target.closest<HTMLButtonElement>("[data-expression-token]")
+                        : null;
+                    const token = chip?.dataset.expressionToken;
+                    if (chip && !chip.disabled && token) {
+                      insert(token, false);
+                    }
+                  }}
                 >
-                  {name}
-                </Button>
-              ))}
-            </div>
-            <div className="redux-script-equation-palette-head">
-              {t("workspace.scripts.studio.expression.references" as never)}
-            </div>
-            <div className="redux-script-equation-palette-list">
-              {references.map((name) => (
-                <Button
-                  key={name}
-                  type="button"
-                  variant="outlined"
-                  className="redux-script-equation-chip"
-                  disabled={readOnly}
-                  onClick={() => insert(name, false)}
-                >
-                  {name}
-                </Button>
-              ))}
-            </div>
+                  {variableItems.map((variable) => (
+                    <Button
+                      key={variable.name}
+                      type="button"
+                      variant="outlined"
+                      className="redux-script-equation-chip"
+                      data-tip-title={variable.name}
+                      data-tip-desc={t(variable.helpKey as never)}
+                      data-expression-token={variable.name}
+                      disabled={readOnly}
+                    >
+                      {variable.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       </div>

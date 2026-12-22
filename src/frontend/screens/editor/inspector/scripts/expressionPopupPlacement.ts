@@ -1,6 +1,7 @@
 /**
- * Places the secondary expression popup beside its owning node editor in unscaled
- * viewport coordinates and computes clamped drag positions and smooth cubic connectors.
+ * Places the secondary expression popup beside its owning node editor in the
+ * owning layer's local coordinates and computes stable drag positions and
+ * direct connectors.
  */
 
 import { SCRIPT_FLOATING_WINDOW_GAP } from "./scriptEditorModel.ts";
@@ -22,7 +23,7 @@ type ConnectorGeometry = {
   readonly end: Point;
 };
 
-/** Resolve the cubic's control points without changing its topology while it moves. */
+/** Resolve the direct segment geometry while the popup moves. */
 function expressionConnectorGeometry(
   placement: Pick<ExpressionPopupPlacement, "from" | "to" | "side">,
   left: number,
@@ -33,29 +34,11 @@ function expressionConnectorGeometry(
     return null;
   }
   const end = { x: left + placement.to.x, y: top + placement.to.y };
-  const distance = Math.max(
-    unit * 3,
-    Math.min(
-      unit * 12,
-      Math.max(Math.abs(end.x - placement.from.x), Math.abs(end.y - placement.from.y)) * 0.55,
-    ),
-  );
-  if (placement.side === "below" || placement.side === "above") {
-    const direction = placement.side === "below" ? 1 : -1;
-    const controlY = placement.from.y + direction * distance;
-    return {
-      start: placement.from,
-      controlStart: { x: placement.from.x, y: controlY },
-      controlEnd: { x: end.x, y: end.y - direction * distance },
-      end,
-    };
-  }
-  const direction = placement.side === "right" ? 1 : -1;
-  const controlX = placement.from.x + direction * distance;
+  void unit;
   return {
     start: placement.from,
-    controlStart: { x: controlX, y: placement.from.y },
-    controlEnd: { x: end.x - direction * distance, y: end.y },
+    controlStart: placement.from,
+    controlEnd: end,
     end,
   };
 }
@@ -102,22 +85,14 @@ function connectorCollisionCount(
   }, 0);
 }
 
-/** Clamp a dragged popup position inside the visible viewport bounds so it cannot be lost. */
-export function clampPopupPosition(
+/** Keep dragged popup coordinates finite without constraining their canvas position. */
+export function normalizePopupPosition(
   left: number,
   top: number,
-  width: number,
-  height: number,
-  viewport: Bounds,
-  margin = 8,
 ): { readonly left: number; readonly top: number } {
-  const minLeft = viewport.x + margin;
-  const minTop = viewport.y + margin;
-  const maxLeft = Math.max(minLeft, viewport.x + viewport.width - width - margin);
-  const maxTop = Math.max(minTop, viewport.y + viewport.height - height - margin);
   return {
-    left: Math.max(minLeft, Math.min(left, maxLeft)),
-    top: Math.max(minTop, Math.min(top, maxTop)),
+    left: Number.isFinite(left) ? left : 0,
+    top: Number.isFinite(top) ? top : 0,
   };
 }
 
@@ -134,11 +109,10 @@ export function placeExpressionPopup(
   const cardBottom = card.y + card.height;
   const viewLeft = viewport.x + inset;
   const viewTop = viewport.y + inset;
+  const preferredWidth = 48 * unit;
+  const preferredHeight = 25 * unit;
   const viewRight = viewport.x + viewport.width - inset;
   const viewBottom = viewport.y + viewport.height - inset;
-  const preferredWidth = Math.min(26 * unit, Math.max(unit, viewRight - viewLeft));
-  const preferredHeight = Math.min(25 * unit, Math.max(unit, viewBottom - viewTop));
-  const headerAnchorY = unit * 1.5;
   const right = viewRight - cardRight - gap;
   const left = card.x - gap - viewLeft;
   const below = viewBottom - cardBottom - gap;
@@ -147,11 +121,20 @@ export function placeExpressionPopup(
     Math.max(min, Math.min(point, Math.max(min, max)));
 
   const candidates: ExpressionPopupPlacement[] = [];
-  for (const useRight of [true, false]) {
-    const available = useRight ? right : left;
-    if (available < Math.min(preferredWidth, 16 * unit)) {
-      continue;
-    }
+  const sideOptions = [
+    { useRight: true, available: right },
+    { useRight: false, available: left },
+  ];
+  // Prefer sides that keep the normal panel width. Only fall back to the
+  // smaller usable lane when neither side can hold the preferred width.
+  const comfortable = sideOptions.filter(
+    ({ available }) => available >= Math.min(preferredWidth, 28 * unit),
+  );
+  const fitting =
+    comfortable.length > 0
+      ? comfortable
+      : sideOptions.filter(({ available }) => available >= Math.min(preferredWidth, 16 * unit));
+  for (const { useRight, available } of fitting) {
     const width = Math.min(preferredWidth, available);
     const x = useRight ? cardRight + gap : card.x - gap - width;
     const y = align(card.y, viewTop, viewBottom - preferredHeight);
@@ -161,15 +144,15 @@ export function placeExpressionPopup(
       width,
       maxHeight: preferredHeight,
       side: useRight ? "right" : "left",
-      from: { x: useRight ? cardRight : card.x, y: card.y + card.height / 2 },
-      to: { x: useRight ? 0 : width, y: headerAnchorY },
+      from: { x: card.x + card.width / 2, y: card.y + card.height / 2 },
+      to: { x: width / 2, y: preferredHeight / 2 },
     });
   }
 
   const x = align(card.x, viewLeft, viewRight - preferredWidth);
   if (below >= Math.min(preferredHeight, 12 * unit)) {
-    const height = Math.min(preferredHeight, below);
-    const from = { x: card.x + card.width / 2, y: cardBottom };
+    const height = preferredHeight;
+    const from = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
     candidates.push({
       x,
       y: Math.max(viewTop, cardBottom + gap),
@@ -177,11 +160,11 @@ export function placeExpressionPopup(
       maxHeight: height,
       side: "below",
       from,
-      to: { x: align(from.x - x, inset, preferredWidth - inset), y: 0 },
+      to: { x: preferredWidth / 2, y: preferredHeight / 2 },
     });
   }
   if (above >= Math.min(preferredHeight, 12 * unit)) {
-    const height = Math.min(preferredHeight, above);
+    const height = preferredHeight;
     const y = Math.max(viewTop, card.y - gap - height);
     candidates.push({
       x,
@@ -189,11 +172,8 @@ export function placeExpressionPopup(
       width: preferredWidth,
       maxHeight: height,
       side: "above",
-      from: { x: card.x + card.width / 2, y: card.y },
-      to: {
-        x: align(card.x + card.width / 2 - x, inset, preferredWidth - inset),
-        y: height,
-      },
+      from: { x: card.x + card.width / 2, y: card.y + card.height / 2 },
+      to: { x: preferredWidth / 2, y: preferredHeight / 2 },
     });
   }
   if (candidates.length > 0) {
@@ -230,7 +210,7 @@ export function placeExpressionPopup(
   };
 }
 
-/** Build a stable connector that keeps its topology while the popup or card moves. */
+/** Build a stable direct connector between the two measured centers. */
 export function expressionConnectorPath(
   placement: Pick<ExpressionPopupPlacement, "from" | "to" | "side">,
   left: number,
@@ -241,5 +221,5 @@ export function expressionConnectorPath(
   if (!geometry) {
     return null;
   }
-  return `M ${geometry.start.x} ${geometry.start.y} C ${geometry.controlStart.x} ${geometry.controlStart.y}, ${geometry.controlEnd.x} ${geometry.controlEnd.y}, ${geometry.end.x} ${geometry.end.y}`;
+  return `M ${geometry.start.x} ${geometry.start.y} L ${geometry.end.x} ${geometry.end.y}`;
 }

@@ -70,6 +70,13 @@
   background: var(--surface-hover);
 }
 
+/* Folder name, blank header space, and the folder glyph all share one
+ * expand/collapse target; only the disclosure button owns its own toggle. */
+.redux-script-folder .redux-tree-folder-icon,
+.redux-script-folder .redux-tree-folder-icon * {
+  pointer-events: none;
+}
+
 .redux-script-folder.is-selected > .redux-tree-folder-header {
   background: var(--active-accent-fill);
 }

@@ -1,69 +1,37 @@
 /** Pure script-tree path and insertion operations shared by the workbench. */
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
-import type { InsertionTarget, ScriptStepPath, ScriptStepPathPart } from "./scriptEditorModel.ts";
-
-function childrenOf(
-  step: ExtensionScriptStep,
-  branch: ScriptStepPathPart["branch"],
-): readonly ExtensionScriptStep[] | undefined {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? step.then : (step.else ?? []);
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return step.steps;
-  }
-  return undefined;
-}
+import type { InsertionTarget, ScriptStepPath } from "./scriptEditorModel.ts";
+import { childListOf, childListsOf, replaceChildList } from "./scriptChildLists.ts";
 
 function stepAtPath(
   steps: readonly ExtensionScriptStep[],
   path: ScriptStepPath,
 ): ExtensionScriptStep | undefined {
   const [head, ...tail] = path;
-  if (!head || head.branch !== "root") {
+  if (!head || head.childListId !== "root") {
     return undefined;
   }
   const step = steps[head.index];
   if (!step || tail.length === 0) {
     return step;
   }
-  const children = childrenOf(step, tail[0].branch);
+  const children = childListOf(step, tail[0].childListId);
   return children
     ? stepAtPath(
         children,
-        tail.map((part, index) => (index === 0 ? { ...part, branch: "root" } : part)),
+        tail.map((part, index) => (index === 0 ? { ...part, childListId: "root" } : part)),
       )
     : undefined;
-}
-
-function replaceChildren(
-  step: ExtensionScriptStep,
-  branch: ScriptStepPathPart["branch"],
-  children: readonly ExtensionScriptStep[],
-): ExtensionScriptStep {
-  if (step.op === "if" && (branch === "then" || branch === "else")) {
-    return branch === "then" ? { ...step, then: children } : { ...step, else: children };
-  }
-  if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    branch === "steps"
-  ) {
-    return { ...step, steps: children };
-  }
-  return step;
 }
 
 function updateListAtPath(
   steps: readonly ExtensionScriptStep[],
   pathPrefix: ScriptStepPath,
-  branch: ScriptStepPathPart["branch"],
+  childListId: string,
   update: (list: readonly ExtensionScriptStep[]) => readonly ExtensionScriptStep[],
 ): readonly ExtensionScriptStep[] {
   if (pathPrefix.length === 0) {
-    return branch === "root" ? update(steps) : steps;
+    return childListId === "root" ? update(steps) : steps;
   }
   const [head, ...tail] = pathPrefix;
   if (!head || head.index < 0 || head.index >= steps.length) {
@@ -71,27 +39,27 @@ function updateListAtPath(
   }
   const current = steps[head.index];
   if (tail.length === 0) {
-    const children = childrenOf(current, branch);
+    const children = childListOf(current, childListId);
     if (!children) {
       return steps;
     }
     const next = [...steps];
-    next[head.index] = replaceChildren(current, branch, update(children));
+    next[head.index] = replaceChildList(current, childListId, update(children));
     return next;
   }
-  const childBranch = tail[0]?.branch;
-  if (!childBranch) {
+  const nestedChildListId = tail[0]?.childListId;
+  if (!nestedChildListId) {
     return steps;
   }
-  const children = childrenOf(current, childBranch);
+  const children = childListOf(current, nestedChildListId);
   if (!children) {
     return steps;
   }
   const next = [...steps];
-  next[head.index] = replaceChildren(
+  next[head.index] = replaceChildList(
     current,
-    childBranch,
-    updateListAtPath(children, tail, branch, update),
+    nestedChildListId,
+    updateListAtPath(children, tail, childListId, update),
   );
   return next;
 }
@@ -101,20 +69,17 @@ function findPathByStepId(
   stepId: string,
   idForStep: (step: ExtensionScriptStep) => string,
   pathPrefix: ScriptStepPath = [],
-  branch: ScriptStepPathPart["branch"] = "root",
+  childListId = "root",
 ): ScriptStepPath | null {
   for (const [index, step] of steps.entries()) {
-    const path = [...pathPrefix, { branch, index }] as const;
+    const path = [...pathPrefix, { childListId, index }] as const;
     if (idForStep(step) === stepId) {
       return path;
     }
-    for (const childBranch of ["then", "else", "steps"] as const) {
-      const children = childrenOf(step, childBranch);
-      if (children) {
-        const found = findPathByStepId(children, stepId, idForStep, path, childBranch);
-        if (found) {
-          return found;
-        }
+    for (const childList of childListsOf(step)) {
+      const found = findPathByStepId(childList.steps, stepId, idForStep, path, childList.id);
+      if (found) {
+        return found;
       }
     }
   }
@@ -132,7 +97,7 @@ export function insertionTargetAfter(
   const parent = parentPath.length > 0 ? stepAtPath(steps, parentPath) : undefined;
   return {
     listOwner: parent ? idForStep(parent) : null,
-    branch: last?.branch ?? "root",
+    childListId: last?.childListId ?? "root",
     index: (last?.index ?? -1) + 1,
   };
 }
@@ -150,16 +115,8 @@ export function insertionTargetsForStep(
   const after = insertionTargetAfter(steps, path, idForStep);
   const owner = idForStep(step);
   const targets: InsertionTarget[] = [after];
-  if (step.op === "if") {
-    targets.push({ listOwner: owner, branch: "then", index: step.then.length });
-    targets.push({ listOwner: owner, branch: "else", index: step.else?.length ?? 0 });
-  } else if (
-    step.op === "repeat" ||
-    step.op === "forEach" ||
-    step.op === "for" ||
-    step.op === "while"
-  ) {
-    targets.push({ listOwner: owner, branch: "steps", index: step.steps.length });
+  for (const childList of childListsOf(step)) {
+    targets.push({ listOwner: owner, childListId: childList.id, index: childList.steps.length });
   }
   return targets;
 }
@@ -286,7 +243,7 @@ export function insertStepAtTarget(
     return steps;
   }
   const normalizedStep = deduplicateStepBindings(steps, step);
-  return updateListAtPath(steps, ownerPath ?? [], target.branch, (list) => {
+  return updateListAtPath(steps, ownerPath ?? [], target.childListId, (list) => {
     const next = [...list];
     next.splice(Math.max(0, Math.min(target.index, next.length)), 0, normalizedStep);
     return next;

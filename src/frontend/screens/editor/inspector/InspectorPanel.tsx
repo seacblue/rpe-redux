@@ -83,6 +83,7 @@ import {
   useWorkspaceModeState,
 } from "../workspace/container/workspaceModes.ts";
 import { guideSectionForContext } from "../../../overlays/help/onboardingGuideContent.ts";
+import { MacroRecordingOverlay } from "../../global/sections/macroRecorder/MacroRecordingOverlay.tsx";
 import { registerEscapeHandler } from "../../../platform/shortcuts/escapeHandlers.ts";
 import {
   openOnboardingGuide,
@@ -726,6 +727,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
           <DrawerPaneView key={activeDrawerPane.id} pane={activeDrawerPane} />
         )}
       </div>
+      <MacroRecordingOverlay />
     </aside>
   );
 }

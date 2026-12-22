@@ -45,7 +45,7 @@ export interface ControlPopupPlacementOptions {
   placement?: "auto" | "below";
   /** Keep the popup aligned to the anchor even when its width crosses a boundary. */
   clampHorizontal?: boolean;
-  /** Share the anchor's leading or trailing edge before clamping. */
+  /** Align the popup's left edge with the anchor, or its right edge with the anchor's right edge. */
   align?: "start" | "end";
   /** Top inset used when measuring the space above for the flip decision. */
   flipAboveInset?: number;
@@ -58,7 +58,8 @@ export interface ControlPopupPlacement {
 }
 
 /** Minimum distance from a dialog or viewport edge. */
-const EDGE = 6;
+export const CONTROL_POPUP_EDGE = 6;
+const EDGE = CONTROL_POPUP_EDGE;
 /** Distance between the anchor and the panel on its chosen side. */
 const GAP = 3;
 /** Space kept free below the anchor before a panel flips above it. */
@@ -102,13 +103,13 @@ export function placeControlPopup({
   const height = clampHeight
     ? Math.max(1, Math.min(panelHeight, flipUp ? above : below))
     : panelHeight;
-  const desiredLeft =
+  const idealLeft =
     align === "end"
       ? anchor.left + anchor.width - panelWidth - containerLeft
       : anchor.left - containerLeft;
   const localLeft = clampHorizontal
-    ? Math.max(EDGE, Math.min(desiredLeft, containerWidth - panelWidth - EDGE))
-    : Math.max(EDGE, desiredLeft);
+    ? Math.max(EDGE, Math.min(idealLeft, containerWidth - panelWidth - EDGE))
+    : Math.max(EDGE, idealLeft);
   const localTop =
     placement === "below"
       ? anchor.bottom - containerTop + GAP

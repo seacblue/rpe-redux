@@ -1,7 +1,9 @@
 /** Answers which notes the field shows and which one the pointer is over. */
 import {
+  HOLD_EDGE_MIN_GRIP,
   hitTimelineNote,
   holdPartAt,
+  NOTE_HIT_PADDING,
   timelineNoteCandidates,
 } from "../../../../../../core/edit/timeline/hitTest.ts";
 import type { HoldPart } from "../../../../../../core/edit/timeline/hitTest.ts";
@@ -169,6 +171,8 @@ export function holdPart(
     position.y,
     headLength,
     tailLength,
+    HOLD_EDGE_MIN_GRIP,
+    NOTE_HIT_PADDING,
   );
 }
 

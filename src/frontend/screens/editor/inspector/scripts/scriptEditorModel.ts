@@ -6,11 +6,11 @@ export {
   insertionTargetAfter,
   insertionTargetsForStep,
 } from "./scriptStepTreeModel.ts";
-import type { DropAnchor } from "./scriptEditorTypes.ts";
+import type { DropAnchor, ScriptChildListId } from "./scriptEditorTypes.ts";
 
 /** A location inside one of the public control-flow child lists. */
 export type ScriptStepPathPart = {
-  readonly branch: "root" | "then" | "else" | "steps";
+  readonly childListId: string;
   readonly index: number;
 };
 
@@ -20,7 +20,7 @@ export type ScriptStepPath = readonly ScriptStepPathPart[];
 /** A session-only insertion position; it is never serialized into a script. */
 export type InsertionTarget = {
   readonly listOwner: string | null;
-  readonly branch: ScriptStepPathPart["branch"];
+  readonly childListId: string;
   readonly index: number;
 };
 
@@ -739,7 +739,7 @@ export function connectorObstacleCount(
 export type DropSlotGeometry = {
   readonly listKey: string;
   readonly pathPrefix: ScriptStepPath;
-  readonly branch: ScriptStepPathPart["branch"];
+  readonly childListId: ScriptChildListId;
   readonly index: number;
   readonly rect: ClientRectLike;
   readonly depth: number;
@@ -748,13 +748,21 @@ export type DropSlotGeometry = {
   readonly end?: boolean;
   /** Stable step-ID anchor used to resolve drops without preview index drift. */
   readonly anchor?: DropAnchor;
+  /** Shared right edge of every drop lane in the current flow, in viewport pixels. */
+  readonly laneRight: number;
 };
+
+/** Horizontal slack past the widest visible list that still accepts a drop. */
+export const DROP_LANE_RIGHT_REACH = 48;
+/** Vertical reach around an insertion boundary, independent of the Step height. */
+export const DROP_SLOT_VERTICAL_REACH = 18;
 
 function pathContains(outer: ScriptStepPath, inner: ScriptStepPath): boolean {
   return (
     outer.length <= inner.length &&
     outer.every(
-      (part, index) => part.branch === inner[index]?.branch && part.index === inner[index]?.index,
+      (part, index) =>
+        part.childListId === inner[index]?.childListId && part.index === inner[index]?.index,
     )
   );
 }
@@ -767,77 +775,52 @@ export function chooseDropSlotGeometry(
   sourcePath: ScriptStepPath,
   excludedOwnerIds?: ReadonlySet<string>,
 ): DropSlotGeometry | null {
-  const sourceListDepth = Math.max(0, sourcePath.length - 1);
-  const horizontalLeftTolerance = 12;
-  const horizontalRightTolerance = 48;
-  const candidates = slots
-    .filter((slot) => {
-      if (pathContains(sourcePath, slot.pathPrefix)) {
-        return false;
-      }
-      if (
-        excludedOwnerIds &&
-        slot.anchor?.listOwnerId !== undefined &&
-        slot.anchor.listOwnerId !== null &&
-        excludedOwnerIds.has(slot.anchor.listOwnerId)
-      ) {
-        return false;
-      }
-      const horizontal =
-        clientX >= slot.rect.left - horizontalLeftTolerance &&
-        clientX <= slot.rect.left + slot.rect.width + horizontalRightTolerance;
-      const verticalPadding =
-        slot.empty || slot.rect.height === 0
-          ? 18
-          : slot.end
-            ? Math.max(4, Math.min(8, slot.rect.height / 4))
-            : Math.max(8, Math.min(20, slot.rect.height / 2));
-      const vertical =
-        clientY >= slot.rect.top - verticalPadding &&
-        clientY <= slot.rect.top + slot.rect.height + verticalPadding;
-      return horizontal && vertical;
-    })
-    .map((slot) => {
-      const center = slot.rect.top + slot.rect.height / 2;
-      return {
-        slot,
-        // At the boundary between a nested list and its parent list, their
-        // vertical hit areas overlap. The slot whose left edge is closest to
-        // the pointer is the one in the indentation column the user is using.
-        horizontalDistance: Math.abs(clientX - slot.rect.left),
-        distance: Math.abs(clientY - center),
-      };
-    });
-  candidates.sort((left, right) => {
-    const sameBoundary =
-      Math.abs(left.slot.rect.top - right.slot.rect.top) <= 1 &&
-      Boolean(left.slot.end) !== Boolean(right.slot.end);
-    if (sameBoundary) {
-      // A nested end and the parent list's next slot can occupy the exact
-      // same Y boundary. Keep the current list by default; moving into the
-      // other indentation column is an explicit request to cross levels.
-      const indentation = Math.max(
-        8,
-        Math.min(24, Math.abs(left.slot.rect.left - right.slot.rect.left)),
-      );
-      const leftAligned = left.horizontalDistance <= indentation;
-      const rightAligned = right.horizontalDistance <= indentation;
-      if (leftAligned !== rightAligned) {
-        return leftAligned ? -1 : 1;
-      }
-      const leftAtSourceDepth = left.slot.depth === sourceListDepth;
-      const rightAtSourceDepth = right.slot.depth === sourceListDepth;
-      if (leftAtSourceDepth !== rightAtSourceDepth) {
-        return leftAtSourceDepth ? -1 : 1;
-      }
+  const candidates = slots.flatMap((slot) => {
+    if (pathContains(sourcePath, slot.pathPrefix)) {
+      return [];
     }
-    return (
-      left.horizontalDistance - right.horizontalDistance ||
-      left.distance - right.distance ||
-      Number(Boolean(right.slot.end)) - Number(Boolean(left.slot.end)) ||
-      right.slot.depth - left.slot.depth ||
-      left.slot.rect.width * left.slot.rect.height - right.slot.rect.width * right.slot.rect.height
-    );
+    if (
+      excludedOwnerIds &&
+      slot.anchor?.listOwnerId !== undefined &&
+      slot.anchor.listOwnerId !== null &&
+      excludedOwnerIds.has(slot.anchor.listOwnerId)
+    ) {
+      return [];
+    }
+    // X selects the nesting level: the indentation edge of a list is the
+    // left boundary of its lane, and the lane extends across the flow.
+    if (clientX < slot.rect.left || clientX > slot.laneRight) {
+      return [];
+    }
+    const top = slot.rect.top;
+    const bottom = top + slot.rect.height;
+    const vertical = clientY < top ? top - clientY : clientY > bottom ? clientY - bottom : 0;
+    if (vertical > DROP_SLOT_VERTICAL_REACH) {
+      return [];
+    }
+    return [{ slot, vertical }];
+  });
+  candidates.sort((left, right) => {
+    const verticalDelta = left.vertical - right.vertical;
+    // Slots sharing one visual boundary can differ by a subpixel. Treat that
+    // as the same boundary so the deeper list is chosen by X instead of by
+    // rounding noise. Boundaries in different rows are tens of pixels apart.
+    if (Math.abs(verticalDelta) > 1) {
+      return verticalDelta;
+    }
+    if (left.slot.depth !== right.slot.depth) {
+      return right.slot.depth - left.slot.depth;
+    }
+    if (verticalDelta !== 0) {
+      return verticalDelta;
+    }
+    if (left.slot.rect.left !== right.slot.rect.left) {
+      return right.slot.rect.left - left.slot.rect.left;
+    }
+    if (left.slot.listKey !== right.slot.listKey) {
+      return left.slot.listKey < right.slot.listKey ? -1 : 1;
+    }
+    return left.slot.index - right.slot.index;
   });
   return candidates[0]?.slot ?? null;
 }
@@ -953,7 +936,7 @@ export function interpolateCanvasTransform(
   };
 }
 
-/** Center the visible flow content horizontally and place it below the top edge. */
+/** Center the visible flow content inside the viewport using its complete bounding box. */
 export function fitFlowContentToViewport(
   viewport: ClientRectLike,
   surface: ClientRectLike,
@@ -991,7 +974,11 @@ export function fitFlowContentToViewport(
       (viewport.width - contentWorld.width * nextScale) / 2 -
       surfaceOriginLeft -
       contentWorld.left * nextScale,
-    y: viewport.top + padding - surfaceOriginTop - contentWorld.top * nextScale,
+    y:
+      viewport.top +
+      (viewport.height - contentWorld.height * nextScale) / 2 -
+      surfaceOriginTop -
+      contentWorld.top * nextScale,
   };
 }
 
@@ -1537,7 +1524,7 @@ export function editorConnectorPathWithRoute(
   };
 }
 
-/** Build a compact rounded connector honoring chosen endpoint sides and optional obstacles. */
+/** Build the direct center-to-center connector used by the script editor overlay. */
 export function editorConnectorPath(
   start: CanvasPoint,
   end: CanvasPoint,
@@ -1546,9 +1533,9 @@ export function editorConnectorPath(
   mode: ConnectorPathMode = "direct",
   endpointSides?: Pick<ConnectorEndpointSelection, "startSide" | "endSide">,
 ): string {
-  if (endpointSides || (mode === "avoid-obstacles" && obstacles.length > 0)) {
-    return editorConnectorPathWithRoute(start, end, bend, obstacles, mode, endpointSides).path;
-  }
-  const controlOffset = Math.max(24, Math.min(Math.abs(end.x - start.x) * 0.5, bend));
-  return `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`;
+  void bend;
+  void obstacles;
+  void mode;
+  void endpointSides;
+  return `M ${start.x} ${start.y} L ${end.x} ${end.y}`;
 }

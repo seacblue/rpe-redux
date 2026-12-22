@@ -24,10 +24,11 @@ import type {
   DropAnchor,
   ExpressionPath,
   PaletteCategory,
+  ScriptChildListId,
   StepPath,
-  StepPathPart,
 } from "./scriptEditorTypes.ts";
 import { stepSummary } from "./scriptFlowNodes.tsx";
+import { childListsOf } from "./scriptChildLists.ts";
 
 /** Return whether a Step has user-editable computed inputs worth opening. */
 export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
@@ -36,6 +37,11 @@ export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
 }
 
 type ScriptVisualCategory = "flow" | "objects" | "data" | "advanced";
+
+/** Return the session key used by one child list's independent fold state. */
+function branchCollapseKey(stepId: string, childListId: ScriptChildListId): string {
+  return `${stepId}:${childListId}`;
+}
 
 /** Map a script operation to the category used by the flow connector palette. */
 function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory {
@@ -82,7 +88,14 @@ function StepConnector({ position }: { position: StepConnectorPosition }) {
     <span
       className={`redux-script-tree-connector redux-script-tree-connector-${position}`}
       aria-hidden="true"
-    />
+    >
+      <svg viewBox="0 0 8 100" preserveAspectRatio="none" focusable="false">
+        <path
+          d={position === "top" ? "M 1 0 V 92 Q 1 100 5 100 H 8" : "M 8 0 H 5 Q 1 0 1 8 V 100"}
+          pathLength={1}
+        />
+      </svg>
+    </span>
   );
 }
 
@@ -129,8 +142,7 @@ function ScopeDisclosure({ collapsed, onToggle }: { collapsed: boolean; onToggle
   return (
     <IconButton
       icon={collapsed ? "chevronRight" : "chevronDown"}
-      size={12}
-      compact
+      size={16}
       variant="plain"
       className={`redux-script-scope-disclosure${collapsed ? " is-collapsed" : ""}`}
       aria-expanded={!collapsed}
@@ -165,7 +177,7 @@ export function connectorAnchor(node: HTMLElement): HTMLElement {
 
 export function InsertionSlot({
   pathPrefix,
-  branch,
+  childListId,
   index,
   ownerStepId = null,
   anchorStepId = null,
@@ -175,7 +187,7 @@ export function InsertionSlot({
   layout,
 }: {
   pathPrefix: StepPath;
-  branch: StepPathPart["branch"];
+  childListId: ScriptChildListId;
   index: number;
   ownerStepId?: string | null;
   anchorStepId?: string | null;
@@ -184,54 +196,28 @@ export function InsertionSlot({
   end?: boolean;
   layout: BlockLayout;
 }) {
-  const { t } = useTranslation();
-  const targetKey = listKey(pathPrefix, branch);
+  const targetKey = listKey(pathPrefix, childListId);
   const resolvedPosition: DropAnchor["position"] =
     anchorPosition ?? (end ? "end" : index === 0 ? "start" : "before");
   const isDragging = layout.draggingId !== null;
-  const targetAnchor = layout.dropTarget?.anchor;
   const isDragTarget =
-    isDragging &&
-    (targetAnchor
-      ? targetAnchor.listOwnerId === ownerStepId &&
-        targetAnchor.branch === branch &&
-        targetAnchor.anchorStepId === anchorStepId &&
-        targetAnchor.position === resolvedPosition
-      : layout.dropTarget?.listKey === targetKey && layout.dropTarget.index === index);
-  const placeholderHeight = isDragTarget ? layout.dragPlaceholderHeight : null;
-  const placeholderWidth = isDragTarget ? layout.dragPlaceholderWidth : null;
+    isDragging && layout.dropTarget?.listKey === targetKey && layout.dropTarget.index === index;
   return (
     <div
       className={`redux-script-insertion-slot${isDragging ? " is-dragging" : ""}${isDragTarget ? " is-drag-target" : ""}`}
       data-script-drop-slot="true"
       data-script-drop-list={targetKey}
       data-script-drop-path={pathKey(pathPrefix)}
-      data-script-drop-branch={branch}
+      data-script-drop-child-list-id={childListId}
       data-script-drop-index={index}
       data-script-owner-id={ownerStepId ?? ""}
-      data-script-branch={branch}
+      data-script-child-list-id={childListId}
       data-script-anchor-id={anchorStepId ?? ""}
       data-script-anchor-pos={resolvedPosition}
       data-script-drop-empty={empty ? "true" : undefined}
       data-script-drop-end={end ? "true" : undefined}
       aria-hidden={!isDragging ? "true" : undefined}
-      style={
-        placeholderHeight !== null || placeholderWidth !== null
-          ? {
-              height: placeholderHeight !== null ? `${placeholderHeight}px` : undefined,
-              width: placeholderWidth !== null ? `${placeholderWidth}px` : undefined,
-              minHeight: placeholderHeight !== null ? `${placeholderHeight}px` : undefined,
-              minWidth: placeholderWidth !== null ? `${placeholderWidth}px` : undefined,
-            }
-          : undefined
-      }
-    >
-      {end && isDragging && (
-        <span className="redux-script-scope-end-marker">
-          {t("workspace.scripts.studio.traversalEnd" as never)}
-        </span>
-      )}
-    </div>
+    ></div>
   );
 }
 
@@ -239,7 +225,7 @@ export function StepList({
   steps,
   readOnly,
   pathPrefix = [],
-  branch = "root",
+  childListId = "root",
   ownerStepId,
   selectedPath,
   onEdit,
@@ -251,7 +237,7 @@ export function StepList({
   steps: readonly ExtensionScriptStep[];
   readOnly: boolean;
   pathPrefix?: StepPath;
-  branch?: StepPathPart["branch"];
+  childListId?: ScriptChildListId;
   ownerStepId?: string | null;
   selectedPath: StepPath | null;
   onEdit(path: StepPath, expressionPath?: ExpressionPath): void;
@@ -262,7 +248,8 @@ export function StepList({
 }) {
   const { tRaw } = useTranslation();
   const isDragging = layout.draggingId !== null;
-  const isNested = branch !== "root" || pathPrefix.length > 0;
+  const isNested = childListId !== "root" || pathPrefix.length > 0;
+  const currentListKey = listKey(pathPrefix, childListId);
   const resolvedOwnerId =
     ownerStepId !== undefined
       ? ownerStepId
@@ -273,42 +260,48 @@ export function StepList({
     .map((step, index) => ({ step, index, stepId: layout.idForStep(step) }))
     .filter(({ stepId }) => !isStepBeingDragged(stepId, layout));
   const firstVisible = visibleEntries[0];
-  const lastVisibleIndex = visibleEntries.at(-1)?.index ?? -1;
-  const visibleNextByIndex = new Map<number, string>();
-  for (let i = 0; i < visibleEntries.length - 1; i += 1) {
-    visibleNextByIndex.set(visibleEntries[i].index, visibleEntries[i + 1].stepId);
+  const lastVisible = visibleEntries.at(-1);
+  const isEmptyList = steps.length === 0;
+  const nextVisibleIdByIndex: Array<string | null> = new Array(steps.length).fill(null);
+  let visibleCursor = 0;
+  for (let index = 0; index < steps.length; index += 1) {
+    while (visibleCursor < visibleEntries.length && visibleEntries[visibleCursor].index <= index) {
+      visibleCursor += 1;
+    }
+    nextVisibleIdByIndex[index] = visibleEntries[visibleCursor]?.stepId ?? null;
   }
   return (
     <div
       className={`redux-script-step-list redux-script-block-list${isNested ? " is-nested" : ""}${isDragging ? " is-dragging" : ""}`}
-      data-script-drop-list={listKey(pathPrefix, branch)}
+      data-script-drop-list={currentListKey}
       data-script-drop-path={pathKey(pathPrefix)}
-      data-script-drop-branch={branch}
+      data-script-drop-child-list-id={childListId}
       data-script-owner-id={resolvedOwnerId ?? ""}
     >
       <InsertionSlot
         pathPrefix={pathPrefix}
-        branch={branch}
+        childListId={childListId}
         index={0}
         ownerStepId={resolvedOwnerId}
         anchorStepId={firstVisible ? firstVisible.stepId : null}
         anchorPosition={firstVisible ? "before" : "start"}
-        empty={visibleEntries.length === 0}
-        end={showEndMarker && visibleEntries.length === 0}
+        empty={isEmptyList}
+        end={showEndMarker && isEmptyList}
         layout={layout}
       />
-      {visibleEntries.length === 0 && isNested && (
+      {isEmptyList && isNested && (
         <EmptyBodyRow
           message={tRaw("workspace.scripts.studio.emptyBranch")}
           showBottom={continueLastConnector}
         />
       )}
       {steps.map((step, index) => {
-        const path = [...pathPrefix, { branch, index }] as const;
+        const path = [...pathPrefix, { childListId, index }] as const;
         const stepId = layout.idForStep(step);
-        const stepDragged = isStepBeingDragged(stepId, layout);
-        const nextVisibleId = visibleNextByIndex.get(index) ?? null;
-        const isLastVisible = !stepDragged && index === lastVisibleIndex;
+        const nextVisibleId = nextVisibleIdByIndex[index] ?? null;
+        const anchorStepId = nextVisibleId ?? lastVisible?.stepId ?? null;
+        const anchorPosition = nextVisibleId ? "before" : lastVisible ? "after" : "start";
+        const isLastStep = index === steps.length - 1;
         return (
           <Fragment key={stepId}>
             <StepBlock
@@ -321,21 +314,19 @@ export function StepList({
               layout={layout}
               scopePath={scopePath}
               nested={isNested}
-              hasFollowingSibling={!isLastVisible && index < lastVisibleIndex}
-              hasConnectorContinuation={continueLastConnector && isLastVisible}
+              hasFollowingSibling={nextVisibleId !== null}
+              hasConnectorContinuation={continueLastConnector && isLastStep}
             />
-            {!stepDragged && (
-              <InsertionSlot
-                pathPrefix={pathPrefix}
-                branch={branch}
-                index={index + 1}
-                ownerStepId={resolvedOwnerId}
-                anchorStepId={nextVisibleId ?? stepId}
-                anchorPosition={nextVisibleId ? "before" : "after"}
-                end={showEndMarker && isLastVisible}
-                layout={layout}
-              />
-            )}
+            <InsertionSlot
+              pathPrefix={pathPrefix}
+              childListId={childListId}
+              index={index + 1}
+              ownerStepId={resolvedOwnerId}
+              anchorStepId={anchorStepId}
+              anchorPosition={anchorPosition}
+              end={showEndMarker && isLastStep}
+              layout={layout}
+            />
           </Fragment>
         );
       })}
@@ -344,14 +335,14 @@ export function StepList({
 }
 
 type ScriptBranch = {
-  readonly branch: "then" | "else";
+  readonly childListId: ScriptChildListId;
   readonly steps: readonly ExtensionScriptStep[];
   readonly label: string | null;
 };
 
 /** Render one branch with header outside the collapsible container so folding stays reversible. */
 function ScriptBranchView({
-  branch,
+  childListId,
   steps,
   path,
   ownerStepId,
@@ -383,7 +374,7 @@ function ScriptBranchView({
   const { t } = useTranslation();
   const hiddenCount = collapsed ? countStepsInList(steps) : 0;
   return (
-    <section className="redux-script-branch" data-script-branch={branch}>
+    <section className="redux-script-branch" data-script-branch={childListId}>
       <div className="redux-script-branch-body">
         {label !== null && (
           <div className="redux-script-block-row redux-script-scope-header-row">
@@ -414,7 +405,7 @@ function ScriptBranchView({
           <StepList
             steps={steps}
             readOnly={readOnly}
-            branch={branch}
+            childListId={childListId}
             pathPrefix={path}
             ownerStepId={ownerStepId}
             selectedPath={selectedPath}
@@ -492,21 +483,20 @@ export function StepBlock({
     }
   };
   if (step.op === "if") {
-    const thenCollapsed = layout.collapsedBranchIds.has(`${stepId}:then`);
-    const elseCollapsed = layout.collapsedBranchIds.has(`${stepId}:else`);
-    const thenHiddenCount = thenCollapsed ? countStepsInList(step.then) : 0;
-    const branches: readonly ScriptBranch[] = [
-      {
-        branch: "then",
-        steps: step.then,
-        label: null,
-      },
-      {
-        branch: "else",
-        steps: step.else ?? [],
-        label: tRaw("workspace.scripts.studio.elseBranch"),
-      },
-    ];
+    const childLists = childListsOf(step);
+    const primaryChildList = childLists[0];
+    const primaryChildListId = primaryChildList?.id;
+    const primaryCollapsed = primaryChildListId
+      ? layout.collapsedBranchIds.has(branchCollapseKey(stepId, primaryChildListId))
+      : false;
+    const primaryHiddenCount = primaryCollapsed
+      ? countStepsInList(primaryChildList?.steps ?? [])
+      : 0;
+    const branches: readonly ScriptBranch[] = childLists.map((childList, index) => ({
+      childListId: childList.id,
+      steps: childList.steps,
+      label: index === 0 ? null : tRaw("workspace.scripts.studio.elseBranch"),
+    }));
     return (
       <div
         className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${blockClass}`}
@@ -518,8 +508,12 @@ export function StepBlock({
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
           <ScopeDisclosure
-            collapsed={thenCollapsed}
-            onToggle={() => layout.onToggleBranch(stepId, "then")}
+            collapsed={primaryCollapsed}
+            onToggle={() => {
+              if (primaryChildListId) {
+                layout.onToggleBranch(stepId, primaryChildListId);
+              }
+            }}
           />
           <Button
             variant="plain"
@@ -534,10 +528,10 @@ export function StepBlock({
               scopeInvalid: invalid,
               expressionTypeInvalid,
             })}
-            {thenCollapsed && thenHiddenCount > 0 && (
+            {primaryCollapsed && primaryHiddenCount > 0 && (
               <span className="redux-script-collapse-badge">
                 {t("workspace.scripts.studio.collapse.summary" as never, {
-                  count: thenHiddenCount,
+                  count: primaryHiddenCount,
                 })}
               </span>
             )}
@@ -545,7 +539,7 @@ export function StepBlock({
         </div>
         {branches.map((branch, index) => (
           <ScriptBranchView
-            key={branch.branch}
+            key={branch.childListId}
             {...branch}
             path={path}
             ownerStepId={stepId}
@@ -555,8 +549,8 @@ export function StepBlock({
             layout={layout}
             scopePath={scopePath}
             hasFollowingSibling={hasFollowingSibling || index < branches.length - 1}
-            collapsed={branch.branch === "then" ? thenCollapsed : elseCollapsed}
-            onToggle={() => layout.onToggleBranch(stepId, branch.branch)}
+            collapsed={layout.collapsedBranchIds.has(branchCollapseKey(stepId, branch.childListId))}
+            onToggle={() => layout.onToggleBranch(stepId, branch.childListId)}
             selected={selected}
             onParentClick={edit}
           />
@@ -566,7 +560,10 @@ export function StepBlock({
   }
   if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
     const bodyScopePath = step.op === "forEach" ? path : scopePath;
-    const hiddenCount = collapsed ? countStepsInList(step.steps) : 0;
+    const bodyChildList = childListsOf(step)[0];
+    const bodyChildListId = bodyChildList?.id ?? "root";
+    const bodySteps = bodyChildList?.steps ?? [];
+    const hiddenCount = collapsed ? countStepsInList(bodySteps) : 0;
     return (
       <div
         className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${blockClass}`}
@@ -604,9 +601,9 @@ export function StepBlock({
           inert={collapsed || undefined}
         >
           <StepList
-            steps={step.steps}
+            steps={bodySteps}
             readOnly={readOnly}
-            branch="steps"
+            childListId={bodyChildListId}
             pathPrefix={path}
             ownerStepId={stepId}
             selectedPath={selectedPath}
@@ -662,12 +659,14 @@ export function NodePalette({
   onTargetChange,
   onChoose,
   onStartDrag,
+  onCreateParameter,
 }: {
   targets: readonly InsertionTarget[];
   selectedTarget: InsertionTarget;
   onTargetChange(target: InsertionTarget): void;
   onChoose(step: ExtensionScriptStep): void;
   onStartDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
+  onCreateParameter?: () => void;
 }) {
   const { t, tRaw } = useTranslation();
   const categories: readonly PaletteCategory[] = ["selection", "notes", "events", "control"];
@@ -685,21 +684,22 @@ export function NodePalette({
         >
           {targets.map((target, index) => (
             <Button
-              key={`${target.branch}:${target.index}:${index}`}
+              key={`${target.childListId}:${target.index}:${index}`}
               variant={
-                target.branch === selectedTarget.branch && target.index === selectedTarget.index
+                target.childListId === selectedTarget.childListId &&
+                target.index === selectedTarget.index
                   ? "solid"
                   : "outlined"
               }
               size="sm"
               onClick={() => onTargetChange(target)}
             >
-              {target.branch === "root"
+              {target.childListId === "root"
                 ? t("workspace.scripts.studio.insert.after" as never)
                 : tRaw(
-                    target.branch === "then"
+                    target.childListId === "then"
                       ? "workspace.scripts.studio.thenBranch"
-                      : target.branch === "else"
+                      : target.childListId === "else"
                         ? "workspace.scripts.studio.elseBranch"
                         : "workspace.scripts.studio.body",
                   )}
@@ -711,17 +711,30 @@ export function NodePalette({
         <section key={category} className="redux-script-node-palette-group">
           <h3>{tRaw(`workspace.scripts.studio.nodeCategory.${category}`)}</h3>
           {SCRIPT_NODE_REGISTRY.filter((item) => item.category === category).map((item) => (
-            <Button
-              variant="plain"
-              block
-              className="redux-script-node-palette-item"
-              role="menuitem"
-              key={item.id}
-              onPointerDown={(event) => onStartDrag(item.create(), event)}
-              onClick={() => onChoose(item.create())}
-            >
-              {tRaw(item.labelKey)}
-            </Button>
+            <Fragment key={item.id}>
+              <Button
+                variant="plain"
+                block
+                className="redux-script-node-palette-item"
+                role="menuitem"
+                onPointerDown={(event) => onStartDrag(item.create(), event)}
+                onClick={() => onChoose(item.create())}
+              >
+                {tRaw(item.labelKey)}
+              </Button>
+              {item.id === "define-variable" && onCreateParameter && (
+                <Button
+                  variant="plain"
+                  block
+                  className="redux-script-node-palette-item"
+                  role="menuitem"
+                  data-script-parameter-step-type="true"
+                  onClick={onCreateParameter}
+                >
+                  {tRaw("workspace.scripts.studio.node.defineParameter")}
+                </Button>
+              )}
+            </Fragment>
           ))}
         </section>
       ))}

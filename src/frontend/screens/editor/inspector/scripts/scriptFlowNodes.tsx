@@ -24,7 +24,6 @@ import { Button } from "../../../../../design/components/button/Button.tsx";
 
 import { useTranslation } from "../../../../../i18n/react.ts";
 
-import type { DragGhostPosition } from "./scriptEditorTypes.ts";
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
 import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
 
@@ -531,14 +530,12 @@ export function ScriptDragGhost({
   step,
   width,
   height,
-  position,
   sourceElement,
   dragCount = 1,
 }: {
   step: ExtensionScriptStep;
   width: number;
   height: number;
-  position: DragGhostPosition | null;
   sourceElement: HTMLElement | null;
   dragCount?: number;
 }) {
@@ -592,7 +589,6 @@ export function ScriptDragGhost({
       style={{
         width: `${width}px`,
         minHeight: `${height}px`,
-        transform: position ? `translate3d(${position.x}px, ${position.y}px, 0)` : undefined,
       }}
     >
       <div className="redux-script-drag-ghost-content" ref={cloneHost}>

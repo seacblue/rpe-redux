@@ -105,18 +105,16 @@ export function FieldRow({
       aria-disabled={disabled || undefined}
       hidden={hidden}
     >
-      {layout !== "block" && (
-        <div className="redux-field-label-column">
-          <label htmlFor={controlId} className="redux-field-label">
-            {label}
-          </label>
-          {description && (
-            <span id={descriptionId} className="redux-field-description">
-              {description}
-            </span>
-          )}
-        </div>
-      )}
+      <div className="redux-field-label-column">
+        <label htmlFor={controlId} className="redux-field-label">
+          {label}
+        </label>
+        {description && (
+          <span id={descriptionId} className="redux-field-description">
+            {description}
+          </span>
+        )}
+      </div>
       <div className="redux-field-control">
         {reset !== undefined && <span className="redux-field-reset-slot">{reset}</span>}
         {typeof control === "function" ? control(controlId, descriptionId) : control}

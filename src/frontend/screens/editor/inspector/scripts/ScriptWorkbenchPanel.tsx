@@ -6,7 +6,9 @@
  * editing stay outside this view; ScriptBlockEditor renders each script's
  * structured steps in read-only mode.
  */
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
+import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -15,18 +17,50 @@ import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { useActiveWorkspaceModeId } from "../../workspace/container/workspaceModes.ts";
 import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
+import { MacroRecorderPanel } from "../../../global/sections/macroRecorder/MacroRecorderPanel.tsx";
 import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
-import { getScriptLibraryTree, subscribeScriptLibraryTree } from "./scriptLibraryTree.ts";
+import {
+  getScriptLibraryTree,
+  subscribeScriptLibraryTree,
+  updateScriptLibraryScriptProgram,
+} from "./scriptLibraryTree.ts";
 import {
   closeScriptWorkbench,
+  MACRO_RECORDER_WORKBENCH_ID,
   openScriptWorkbench,
   subscribeWorkbenchScript,
   workbenchScriptId,
 } from "./scriptWorkbenchSelection.ts";
-import { listScriptWorkbenchItems, type ScriptWorkbenchItem } from "./scriptWorkbenchItems.ts";
+import {
+  listScriptWorkbenchItems,
+  localScriptRecordId,
+  type ScriptWorkbenchItem,
+} from "./scriptWorkbenchItems.ts";
+import { renameScriptParameterReferences } from "./scriptParameterModel.ts";
+import {
+  clearMacroScriptInsertionContext,
+  getMacroScriptInsertionContext,
+  registerMacroScriptInsertionHandler,
+} from "./macroScriptBridge.ts";
 
 /** Expanded read-only detail page matching the historical workbench shell. */
-function ScriptSecondaryPage({ script }: { script: ScriptWorkbenchItem }) {
+function ScriptSecondaryPage({
+  script,
+  steps,
+  onChange,
+  onChangeParameters,
+  onRenameParameter,
+}: {
+  script: ScriptWorkbenchItem;
+  steps: readonly ExtensionScriptStep[];
+  onChange(steps: readonly ExtensionScriptStep[]): void;
+  onChangeParameters?: (schema: ExtensionParameterSchema | undefined) => void;
+  onRenameParameter?: (
+    oldName: string,
+    newName: string,
+    nextSchema: ExtensionParameterSchema,
+  ) => void;
+}) {
   const { t, language } = useTranslation();
   const runtime = useEditorRuntime();
   return (
@@ -62,16 +96,55 @@ function ScriptSecondaryPage({ script }: { script: ScriptWorkbenchItem }) {
                 <section className="redux-script-workbench-canvas-area">
                   <div className="redux-script-workbench-canvas">
                     <ScriptBlockEditor
-                      steps={script.steps}
+                      key={script.id}
+                      scriptId={script.id}
+                      steps={steps}
                       language={language}
-                      readOnly
                       parameters={script.parameters}
+                      resolveParameterText={script.resolveParameterText}
+                      onChangeParameters={onChangeParameters}
+                      onRenameParameter={onRenameParameter}
+                      onChange={onChange}
                     />
                   </div>
                 </section>
               </div>
             </section>
           </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Render the restored recorder inside the same secondary page as scripts. */
+function MacroRecorderSecondaryPage() {
+  const { t } = useTranslation();
+  const runtime = useEditorRuntime();
+  return (
+    <div className="redux-script-secondary-page" data-redux-local-shortcuts="true" tabIndex={-1}>
+      <header className="redux-script-secondary-header redux-script-library-detail-heading">
+        <div className="redux-script-secondary-header-main">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="redux-script-library-back"
+            onClick={() => closeScriptWorkbench(runtime)}
+          >
+            <Icon name="chevronLeft" size={14} />
+            <span>{t("workspace.scripts.studio.library.back")}</span>
+          </Button>
+          <span className="redux-script-library-name-group">
+            <strong className="redux-script-library-name">
+              {t("editorPanels.macroRecorder.title")}
+            </strong>
+          </span>
+        </div>
+      </header>
+      <div className="redux-script-secondary-body">
+        <div className="redux-script-secondary-stage">
+          <MacroRecorderPanel />
         </div>
       </div>
     </div>
@@ -98,6 +171,45 @@ export function ScriptWorkbenchPanel() {
     workbenchScriptId,
     workbenchScriptId,
   );
+  const [draftSteps, setDraftSteps] = useState<ReadonlyMap<string, readonly ExtensionScriptStep[]>>(
+    () => new Map(),
+  );
+  const macroRecorderSelected = selectedId === MACRO_RECORDER_WORKBENCH_ID;
+  useEffect(() => {
+    return registerMacroScriptInsertionHandler(({ steps: recorded }) => {
+      const context = getMacroScriptInsertionContext();
+      if (!context) {
+        return { ok: false, insertedCount: 0, reason: "No script insertion cursor is active" };
+      }
+      const inserted = context.insert(recorded);
+      clearMacroScriptInsertionContext();
+      if (inserted.steps.length === 0) {
+        openScriptWorkbench({ id: context.scriptId }, runtime);
+        return {
+          ok: false,
+          insertedCount: 0,
+          skippedCount: inserted.skippedCount,
+          reason: "The recording has no declarative script nodes",
+        };
+      }
+      const localId = localScriptRecordId(context.scriptId);
+      if (localId) {
+        updateScriptLibraryScriptProgram(localId, { steps: inserted.steps });
+      } else {
+        setDraftSteps((current) => {
+          const next = new Map(current);
+          next.set(context.scriptId, inserted.steps);
+          return next;
+        });
+      }
+      openScriptWorkbench({ id: context.scriptId }, runtime);
+      return {
+        ok: true,
+        insertedCount: inserted.steps.length,
+        skippedCount: inserted.skippedCount,
+      };
+    });
+  }, [runtime]);
   const items = useMemo(() => {
     void language;
     return listScriptWorkbenchItems(
@@ -108,10 +220,57 @@ export function ScriptWorkbenchPanel() {
     );
   }, [language, localTree, scripts, t, tRaw]);
   const selected = items.find((script) => script.id === selectedId) ?? null;
+  if (expanded && macroRecorderSelected) {
+    return (
+      <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="macro">
+        <MacroRecorderSecondaryPage />
+      </div>
+    );
+  }
   if (expanded && selected) {
+    const localId = localScriptRecordId(selected.id);
+    const steps = localId ? selected.steps : (draftSteps.get(selected.id) ?? selected.steps);
     return (
       <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="editor">
-        <ScriptSecondaryPage script={selected} />
+        <ScriptSecondaryPage
+          script={selected}
+          steps={steps}
+          onChange={(nextSteps) => {
+            if (localId) {
+              updateScriptLibraryScriptProgram(localId, { steps: nextSteps });
+            } else {
+              setDraftSteps((current) => {
+                const next = new Map(current);
+                next.set(selected.id, nextSteps);
+                return next;
+              });
+            }
+          }}
+          onChangeParameters={
+            localId
+              ? (nextSchema) => {
+                  updateScriptLibraryScriptProgram(localId, {
+                    parameters: nextSchema ?? null,
+                  });
+                }
+              : undefined
+          }
+          onRenameParameter={
+            localId
+              ? (oldName, newName, nextSchema) => {
+                  const renamedSteps = renameScriptParameterReferences(
+                    selected.steps,
+                    oldName,
+                    newName,
+                  );
+                  updateScriptLibraryScriptProgram(localId, {
+                    parameters: nextSchema,
+                    steps: renamedSteps,
+                  });
+                }
+              : undefined
+          }
+        />
       </div>
     );
   }

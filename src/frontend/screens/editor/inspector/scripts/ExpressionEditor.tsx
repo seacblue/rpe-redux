@@ -2,9 +2,9 @@
  * Progressive Plan A expression editor: starts as an optional schema control with a
  * one-click `fx` toggle, and expands into a shared-AST bidirectional formula bar,
  * reference drawer, navigable AST preview tree, four-layer property sheet inspector,
- * local undo/redo stack, live syntax validity gate, and unscaled viewport FX popup.
+ * local undo/redo stack, live syntax validity gate, and canvas-embedded FX popup.
  */
-/* eslint-disable max-lines -- coordinates progressive dual-view editing, local undo history, and viewport popup placement for one expression slot. */
+/* eslint-disable max-lines -- coordinates progressive dual-view editing, local undo history, and canvas popup placement for one expression slot. */
 
 import { createPortal } from "react-dom";
 import {
@@ -35,7 +35,7 @@ import { ExpressionInspector } from "./ExpressionInspector.tsx";
 import { ExpressionReferences } from "./ExpressionReferences.tsx";
 import { ExpressionTree } from "./ExpressionTree.tsx";
 import {
-  clampPopupPosition,
+  normalizePopupPosition,
   expressionConnectorPath,
   placeExpressionPopup,
   type ExpressionPopupPlacement,
@@ -68,6 +68,8 @@ export type ExpectedExpressionType = ExpectedFormulaType;
 type FxLayout = {
   readonly portalHost: HTMLElement;
   readonly unit: number;
+  /** Viewport pixels per unscaled host CSS pixel. */
+  readonly scale: number;
   readonly viewport: {
     readonly x: number;
     readonly y: number;
@@ -76,6 +78,20 @@ type FxLayout = {
   };
   readonly placement: ExpressionPopupPlacement;
 };
+
+/** Map a portal host's local CSS pixels to viewport coordinates. */
+function hostGeometryOf(host: HTMLElement): {
+  readonly left: number;
+  readonly top: number;
+  readonly scale: number;
+} {
+  if (host === document.body) {
+    return { left: 0, top: 0, scale: 1 };
+  }
+  const rect = host.getBoundingClientRect();
+  const scale = host.offsetWidth > 0 && rect.width > 0 ? rect.width / host.offsetWidth : 1;
+  return { left: rect.left, top: rect.top, scale };
+}
 
 const MAX_LOCAL_HISTORY = 50;
 
@@ -261,10 +277,13 @@ export function ExpressionEditor({
     readonly startY: number;
     readonly originLeft: number;
     readonly originTop: number;
+    readonly scale: number;
   } | null>(null);
   const fxDragFrameRef = useRef<number | null>(null);
   const fxDragPendingPositionRef = useRef<{ left: number; top: number } | null>(null);
   const fxConnectorPathRef = useRef<SVGPathElement>(null);
+  const fxPositionLockRef = useRef<{ readonly left: number; readonly top: number } | null>(null);
+  const fxWidthLockRef = useRef<number | null>(null);
   const [fxLayout, setFxLayout] = useState<FxLayout | null>(null);
   const [fxDraggedPosition, setFxDraggedPosition] = useState<{
     readonly left: number;
@@ -511,7 +530,7 @@ export function ExpressionEditor({
     setInspectorError(valid ? null : (error ?? null));
   }, []);
 
-  /** Mount FX popup in unscaled viewport space so canvas zoom never distorts or clips it. */
+  /** Mount the FX popup inside the editor layer so it pans and zooms with the canvas. */
   useLayoutEffect(() => {
     if (!fxOpen) {
       return;
@@ -524,29 +543,33 @@ export function ExpressionEditor({
       card?.closest<HTMLElement>(".redux-script-flow-canvas-surface") ??
       flowScroll?.querySelector<HTMLElement>(".redux-script-flow-canvas-surface") ??
       null;
-    const portalHost = editorLayer ?? surface?.parentElement ?? flowScroll ?? document.body;
+    // Measure and place everything in the editor layer's local coordinate
+    // system. The canvas transform then moves and scales the popup with the
+    // graph, while drag deltas are converted back from viewport pixels.
+    const portalHost = editorLayer ?? flowScroll ?? surface?.parentElement ?? document.body;
     if (!card || !portalHost) {
       return;
     }
 
     const measure = () => {
       const isDocumentBody = portalHost === document.body;
-      const hostRect = isDocumentBody
-        ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
-        : portalHost.getBoundingClientRect();
+      const host = hostGeometryOf(portalHost);
       const unit = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const toHostBounds = (rect: DOMRect) => ({
-        x: rect.left - hostRect.left,
-        y: rect.top - hostRect.top,
-        width: rect.width,
-        height: rect.height,
+      const toHostBounds = (rect: {
+        readonly left: number;
+        readonly top: number;
+        readonly width: number;
+        readonly height: number;
+      }) => ({
+        x: (rect.left - host.left) / host.scale,
+        y: (rect.top - host.top) / host.scale,
+        width: rect.width / host.scale,
+        height: rect.height / host.scale,
       });
-      const viewportBounds = {
-        x: 0,
-        y: 0,
-        width: hostRect.width,
-        height: hostRect.height,
-      };
+      const viewportRect = isDocumentBody
+        ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+        : (flowScroll?.getBoundingClientRect() ?? portalHost.getBoundingClientRect());
+      const viewportBounds = toHostBounds(viewportRect);
       const cardBounds = toHostBounds(card.getBoundingClientRect());
       const stepBounds = surface
         ? Array.from(surface.querySelectorAll<HTMLElement>(".redux-script-step-surface"), (step) =>
@@ -554,11 +577,42 @@ export function ExpressionEditor({
           )
         : [];
       const placement = placeExpressionPopup(cardBounds, viewportBounds, unit, stepBounds);
+      // A live drag owns the popup position. Canvas/style measurements may
+      // continue while the primary editor animates, but must not re-place the
+      // secondary window underneath the pointer.
+      if (fxDragRef.current) {
+        return;
+      }
+      // Keep the floating expression window's size and position stable for
+      // its lifetime; moving the primary editor may only move the connector.
+      const lockedWidth = fxWidthLockRef.current ?? placement.width;
+      fxWidthLockRef.current = lockedWidth;
+      if (!fxPositionLockRef.current) {
+        const initialPosition = { left: placement.x, top: placement.y };
+        fxPositionLockRef.current = initialPosition;
+        setFxDraggedPosition(initialPosition);
+      }
+      const source = placement.from ?? {
+        x: cardBounds.x + cardBounds.width / 2,
+        y: cardBounds.y + cardBounds.height / 2,
+      };
+      const target = placement.to ?? {
+        x: lockedWidth / 2,
+        y: placement.maxHeight / 2,
+      };
+      const stablePlacement: ExpressionPopupPlacement = {
+        ...placement,
+        ...(placement.side ? {} : { side: "right" as const }),
+        from: source,
+        to: { x: lockedWidth / 2, y: target.y },
+        width: lockedWidth,
+      };
       setFxLayout({
         portalHost,
         unit,
+        scale: host.scale,
         viewport: viewportBounds,
-        placement,
+        placement: stablePlacement,
       });
     };
 
@@ -574,6 +628,9 @@ export function ExpressionEditor({
     if (portalHost !== document.body) {
       resizeObserver?.observe(portalHost);
     }
+    if (flowScroll && flowScroll !== portalHost) {
+      resizeObserver?.observe(flowScroll);
+    }
     window.addEventListener("resize", measure);
     return () => {
       mutationObserver.disconnect();
@@ -584,20 +641,17 @@ export function ExpressionEditor({
 
   const placement = fxLayout?.placement;
   const fxVisible = fxOpen && fxLayout !== null;
-  const clampedInitial = useMemo(() => {
+  const initialPosition = useMemo(() => {
     if (!fxLayout || !placement) {
       return { left: 0, top: 0 };
     }
-    return clampPopupPosition(
+    return normalizePopupPosition(
       fxDraggedPosition?.left ?? placement.x,
       fxDraggedPosition?.top ?? placement.y,
-      placement.width,
-      placement.maxHeight,
-      fxLayout.viewport,
     );
   }, [fxDraggedPosition, fxLayout, placement]);
-  const fxLeft = clampedInitial.left;
-  const fxTop = clampedInitial.top;
+  const fxLeft = initialPosition.left;
+  const fxTop = initialPosition.top;
 
   const applyFxVisualPosition = (next: { left: number; top: number }) => {
     if (fxWindowRef.current) {
@@ -622,20 +676,20 @@ export function ExpressionEditor({
     if (event.button !== 0 || target.closest("button, input, select, textarea, a") || !fxLayout) {
       return;
     }
-    const hostRect =
-      fxLayout.portalHost === document.body
-        ? { left: 0, top: 0 }
-        : fxLayout.portalHost.getBoundingClientRect();
-    const popupRect = fxWindowRef.current?.getBoundingClientRect();
-    const originLeft = popupRect ? popupRect.left - hostRect.left : fxLeft;
-    const originTop = popupRect ? popupRect.top - hostRect.top : fxTop;
+    // Materialize the current position before the first pointer move so a
+    // measurement-triggered render cannot fall back to the auto-placement.
+    const locked = fxPositionLockRef.current;
+    const origin = locked ? { left: locked.left, top: locked.top } : { left: fxLeft, top: fxTop };
+    fxPositionLockRef.current = origin;
+    setFxDraggedPosition(origin);
     event.currentTarget.setPointerCapture(event.pointerId);
     fxDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      originLeft,
-      originTop,
+      originLeft: origin.left,
+      originTop: origin.top,
+      scale: fxLayout.scale > 0 ? fxLayout.scale : 1,
     };
   };
 
@@ -644,6 +698,7 @@ export function ExpressionEditor({
     const next = fxDragPendingPositionRef.current;
     fxDragPendingPositionRef.current = null;
     if (next) {
+      fxPositionLockRef.current = next;
       applyFxVisualPosition(next);
     }
   };
@@ -653,17 +708,12 @@ export function ExpressionEditor({
     if (!drag || drag.pointerId !== event.pointerId || !fxLayout || !placement) {
       return;
     }
-    const popupRect = fxWindowRef.current?.getBoundingClientRect();
-    const popupWidth = popupRect?.width || placement.width;
-    const popupHeight = popupRect?.height || placement.maxHeight;
-    const clamped = clampPopupPosition(
-      drag.originLeft + (event.clientX - drag.startX),
-      drag.originTop + (event.clientY - drag.startY),
-      popupWidth,
-      popupHeight,
-      fxLayout.viewport,
+    const scale = drag.scale > 0 ? drag.scale : 1;
+    const next = normalizePopupPosition(
+      drag.originLeft + (event.clientX - drag.startX) / scale,
+      drag.originTop + (event.clientY - drag.startY) / scale,
     );
-    fxDragPendingPositionRef.current = { left: clamped.left, top: clamped.top };
+    fxDragPendingPositionRef.current = { left: next.left, top: next.top };
     if (fxDragFrameRef.current === null) {
       fxDragFrameRef.current = window.requestAnimationFrame(flushFxDrag);
     }
@@ -678,8 +728,12 @@ export function ExpressionEditor({
       const pending = fxDragPendingPositionRef.current;
       fxDragPendingPositionRef.current = null;
       if (pending) {
+        fxPositionLockRef.current = pending;
         applyFxVisualPosition(pending);
-        setFxDraggedPosition(pending);
+      }
+      const finalPosition = fxPositionLockRef.current;
+      if (finalPosition) {
+        setFxDraggedPosition(finalPosition);
       }
       fxDragRef.current = null;
     }
@@ -694,6 +748,8 @@ export function ExpressionEditor({
     setFxOpen(false);
     setFxLayout(null);
     setFxDraggedPosition(null);
+    fxPositionLockRef.current = null;
+    fxWidthLockRef.current = null;
     fxDragRef.current = null;
     owner?.setActiveSurface("primary");
     triggerRef.current?.focus({ preventScroll: true });
@@ -711,40 +767,20 @@ export function ExpressionEditor({
       const card =
         composerRef.current?.closest<HTMLElement>("[data-editor-card='true']") ??
         composerRef.current;
-      const header = popup?.querySelector<HTMLElement>(".reduxScriptExpressionFxHeader");
-      if (!popup || !path || !card || !header) {
+      if (!popup || !path || !card) {
         return;
       }
-      const hostRect =
-        fxLayout.portalHost === document.body
-          ? { left: 0, top: 0 }
-          : fxLayout.portalHost.getBoundingClientRect();
+      const host = hostGeometryOf(fxLayout.portalHost);
+      const scale = host.scale > 0 ? host.scale : 1;
       const cardRect = card.getBoundingClientRect();
       const popupRect = popup.getBoundingClientRect();
-      const headerRect = header.getBoundingClientRect();
-      const source =
-        placement.side === "left"
-          ? { x: cardRect.left, y: cardRect.top + cardRect.height / 2 }
-          : placement.side === "below"
-            ? { x: cardRect.left + cardRect.width / 2, y: cardRect.bottom }
-            : placement.side === "above"
-              ? { x: cardRect.left + cardRect.width / 2, y: cardRect.top }
-              : { x: cardRect.right, y: cardRect.top + cardRect.height / 2 };
-      const target =
-        placement.side === "left"
-          ? { x: popupRect.right, y: headerRect.top + headerRect.height / 2 }
-          : placement.side === "below"
-            ? { x: popupRect.left + popupRect.width / 2, y: popupRect.top }
-            : placement.side === "above"
-              ? { x: popupRect.left + popupRect.width / 2, y: popupRect.bottom }
-              : { x: popupRect.left, y: headerRect.top + headerRect.height / 2 };
       const from = {
-        x: source.x - hostRect.left,
-        y: source.y - hostRect.top,
+        x: (cardRect.left + cardRect.width / 2 - host.left) / scale,
+        y: (cardRect.top + cardRect.height / 2 - host.top) / scale,
       };
       const end = {
-        x: target.x - hostRect.left,
-        y: target.y - hostRect.top,
+        x: (popupRect.left + popupRect.width / 2 - host.left) / scale,
+        y: (popupRect.top + popupRect.height / 2 - host.top) / scale,
       };
       const nextPath = expressionConnectorPath(
         {
