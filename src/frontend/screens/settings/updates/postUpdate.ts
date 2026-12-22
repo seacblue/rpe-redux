@@ -11,6 +11,7 @@ import {
   PostUpdateChangelogButton,
   PostUpdateIntroContent,
   PostUpdateTitleMeta,
+  resetPostUpdateStep,
 } from "./PostUpdateIntroContent.tsx";
 import { whatsNewForVersion } from "./whatsNew.ts";
 import type { UpdateApplied } from "./updateStore.ts";
@@ -20,6 +21,7 @@ const POST_UPDATE_ID = "help.postUpdate";
 /** Present the first-launch post-update surface for one recorded update. */
 export function openPostUpdateIntro(updated: UpdateApplied, openChangelog: () => boolean): boolean {
   const release = whatsNewForVersion(updated.to_version);
+  resetPostUpdateStep();
   const close = () => dismissModal(POST_UPDATE_ID);
   const showChangelog = () => {
     dismissModal(POST_UPDATE_ID);

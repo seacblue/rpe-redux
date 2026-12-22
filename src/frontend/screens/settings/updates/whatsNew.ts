@@ -2,31 +2,51 @@
  * Optional curated introductions shown on the first launch after an update.
  *
  * A version with no entry falls back to the brief updated notice; most releases
- * intentionally have no introduction. Entries are bundled data, so adding a
- * future introduction is a source change with a localized message pair. An
- * entry may feature a built-in theme with a preview and an apply action.
+ * intentionally have no introduction. Each release lists its highlights as
+ * ordered slides; the update intro navigates them with the same footer as the
+ * first-run setup.
  */
 import type { MessageKey } from "../../../../i18n/index.ts";
 import type { Theme } from "../../../../core/theme/themes.ts";
 import { compareVersions, isVersion } from "../../../../core/utils/version.ts";
 
+/** One highlight slide; selectable kinds render their shared option cards. */
+export type WhatsNewItem =
+  | {
+      readonly kind: "theme";
+      readonly theme: Theme;
+      readonly titleKey: MessageKey;
+      readonly bodyKey: MessageKey;
+    }
+  | {
+      readonly kind: "grid-colors";
+      readonly titleKey: MessageKey;
+      readonly bodyKey: MessageKey;
+    };
+
 /** A curated release introduction keyed by the installed version. */
 export interface WhatsNewRelease {
   readonly version: string;
-  /** Headline shown above the release body. */
-  readonly headlineKey: MessageKey;
-  readonly bodyKey: MessageKey;
-  /** Optional theme to preview and offer directly from the introduction. */
-  readonly theme?: Theme;
+  readonly items: readonly WhatsNewItem[];
 }
 
 /** Curated introductions; only versions listed here show the full intro. */
 export const WHATS_NEW_RELEASES: readonly WhatsNewRelease[] = [
   {
     version: "1.0.23",
-    theme: "rpe-classic",
-    headlineKey: "chrome.postUpdate.1_0_23.headline",
-    bodyKey: "chrome.postUpdate.1_0_23.body",
+    items: [
+      {
+        kind: "theme",
+        theme: "rpe-classic",
+        titleKey: "chrome.postUpdate.1_0_23.headline",
+        bodyKey: "chrome.postUpdate.1_0_23.body",
+      },
+      {
+        kind: "grid-colors",
+        titleKey: "chrome.postUpdate.1_0_23.gridHeadline",
+        bodyKey: "chrome.postUpdate.1_0_23.gridBody",
+      },
+    ],
   },
 ];
 
@@ -40,7 +60,7 @@ export function whatsNewForVersion(version: string): WhatsNewRelease | null {
       (release) =>
         isVersion(release.version) &&
         compareVersions(release.version, version) === 0 &&
-        release.headlineKey.length > 0,
+        release.items.length > 0,
     ) ?? null
   );
 }

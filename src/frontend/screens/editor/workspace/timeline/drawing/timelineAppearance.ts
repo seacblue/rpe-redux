@@ -31,6 +31,7 @@ type AppearanceSettings = Pick<
   | "eventCurveThreshold"
   | "eventCurvesEnabled"
   | "subdivisionColors"
+  | "uniformSubdivisionAlpha"
   | "verticalGridColor"
   | "verticalGridCenterColor"
   | "gridHighlightColor"
@@ -59,6 +60,7 @@ export class TimelineAppearance {
   eventCurveThreshold?: number;
   eventCurvesEnabled?: boolean;
   subdivisionColors: readonly string[] = [];
+  uniformSubdivisionAlpha = false;
   verticalGridColor = "#61640E";
   verticalGridCenterColor = "#9DA00B";
   gridHighlightColor = "#FFFFFF80";
@@ -93,6 +95,7 @@ export class TimelineAppearance {
     this.eventCurveThreshold = config.eventCurveThreshold;
     this.eventCurvesEnabled = config.eventCurvesEnabled;
     this.subdivisionColors = config.subdivisionColors;
+    this.uniformSubdivisionAlpha = config.uniformSubdivisionAlpha;
     this.verticalGridColor = config.verticalGridColor;
     this.verticalGridCenterColor = config.verticalGridCenterColor;
     this.gridHighlightColor = config.gridHighlightColor;

@@ -49,6 +49,9 @@ export function Segmented<T extends string>({
   containerRef,
 }: SegmentedProps<T>) {
   const optionsRef = useRef<HTMLDivElement>(null);
+  // The first fill is measured before paint so remounting a pane never shows a
+  // frame where the selected option has no thumb.
+  const firstMeasure = useRef(true);
   // A stable identity for this control in the shared measurement queue; the
   // value itself is never read.
   const [measureOwner] = useState(() => ({}));
@@ -82,30 +85,33 @@ export function Segmented<T extends string>({
      * permanently too small. The option's offset parent is the positioned
      * options box, so these values are already in the control's own pixels.
      */
+    const readSelected = () => {
+      const selected = container.querySelector<HTMLElement>(".redux-segmented-option.is-selected");
+      if (!selected) {
+        return null;
+      }
+      const width = selected.offsetWidth;
+      // A pane that is still hidden measures zero: publishing that would
+      // place the fill at nothing and animate it open when the pane shows.
+      return width > 0 ? { x: selected.offsetLeft, width } : null;
+    };
+    if (firstMeasure.current) {
+      const initial = readSelected();
+      if (initial) {
+        firstMeasure.current = false;
+        setThumb(initial);
+      }
+    }
     const measure = () => {
-      scheduleMeasure(
-        measureOwner,
-        () => {
-          const selected = container.querySelector<HTMLElement>(
-            ".redux-segmented-option.is-selected",
-          );
-          if (!selected) {
-            return null;
-          }
-          const width = selected.offsetWidth;
-          // A pane that is still hidden measures zero: publishing that would
-          // place the fill at nothing and animate it open when the pane shows.
-          return width > 0 ? { x: selected.offsetLeft, width } : null;
-        },
-        (next) => {
-          if (!next) {
-            return;
-          }
-          setThumb((previous) =>
-            previous && previous.x === next.x && previous.width === next.width ? previous : next,
-          );
-        },
-      );
+      scheduleMeasure(measureOwner, readSelected, (next) => {
+        if (!next) {
+          return;
+        }
+        firstMeasure.current = false;
+        setThumb((previous) =>
+          previous && previous.x === next.x && previous.width === next.width ? previous : next,
+        );
+      });
     };
     measure();
     if (typeof ResizeObserver === "undefined") {

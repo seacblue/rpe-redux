@@ -448,6 +448,10 @@ export default {
   "settings.field.note-merge-distance.label": "音符合并距离",
   "settings.field.note-merge-distance.description":
     "将同一拍内相距小于该值的音符合并为一个视觉重叠组。",
+  "settings.field.timeline-grid-color-preset.label": "网格颜色预设",
+  "settings.keywords.timeline-grid-color-preset": "网格颜色 配色 预设 经典 RPE 经典",
+  "settings.option.timeline-grid-color-preset.classic": "经典",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE 经典",
   "settings.field.timeline-grid-color-1.label": "1/1 节拍线颜色",
   "settings.field.timeline-grid-color-2.label": "1/2 节拍线颜色",
   "settings.field.timeline-grid-color-3.label": "1/3 节拍线颜色",

@@ -522,6 +522,10 @@ export default {
   "settings.field.note-merge-distance.label": "Note merge distance",
   "settings.field.note-merge-distance.description":
     "Merge same-beat notes closer than this many units into one visual overlap stack.",
+  "settings.field.timeline-grid-color-preset.label": "Grid color preset",
+  "settings.keywords.timeline-grid-color-preset": "grid colors palette preset classic RPE Classic",
+  "settings.option.timeline-grid-color-preset.classic": "Classic",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE Classic",
   "settings.field.timeline-grid-color-1.label": "1/1 beat-line color",
   "settings.field.timeline-grid-color-2.label": "1/2 beat-line color",
   "settings.field.timeline-grid-color-3.label": "1/3 beat-line color",

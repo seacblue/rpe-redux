@@ -100,6 +100,7 @@ export function gridBatchKey(
     receiver.appearance.gridHighlightColor,
     receiver.appearance.alignHighlight,
     receiver.appearance.subdivisionColors.join(","),
+    receiver.appearance.uniformSubdivisionAlpha,
     palette.gridMajor,
     palette.gridMinor,
     palette.gridSubdivisions.join(","),
@@ -406,7 +407,8 @@ export function grid(
     );
     const baseAlpha = Math.min(
       1,
-      (this.appearance.barAlpha ?? 1) * (major ? 0.9 : tick % 2 === 0 ? 0.6 : 0.4),
+      (this.appearance.barAlpha ?? 1) *
+        (major ? 0.9 : this.appearance.uniformSubdivisionAlpha ? 0.6 : tick % 2 === 0 ? 0.6 : 0.4),
     );
     const nearestHover = highlightedTick !== null && tick === highlightedTick && beat >= 0;
     const hoverOpacity =
@@ -508,7 +510,8 @@ export function gridForLine(
     );
     const baseAlpha = Math.min(
       1,
-      (this.appearance.barAlpha ?? 1) * (major ? 0.9 : tick % 2 === 0 ? 0.6 : 0.4),
+      (this.appearance.barAlpha ?? 1) *
+        (major ? 0.9 : this.appearance.uniformSubdivisionAlpha ? 0.6 : tick % 2 === 0 ? 0.6 : 0.4),
     );
     const nearestHover = highlightedTick !== null && tick === highlightedTick && beat >= 0;
     const hoverOpacity =

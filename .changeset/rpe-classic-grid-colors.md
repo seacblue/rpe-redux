@@ -4,12 +4,12 @@
 
 ### 中文
 
-**修复**
+**新增**
 
-- 校正 RPE 经典皮肤的网格横线配色：整拍线（`--grid-major`）改为红色 `#c80000`，其余所有细分、默认及备用网格线（`--grid-minor`、`--grid-subdivision-*`）统一为绿色 `#00c800`，不再沿用默认暗色主题的蓝、紫、橙、粉等逐细分颜色。时间轴在 RPE 经典下默认读取这组主题色，设置 → 编辑器 → 节拍线里的颜色字段也同步显示它们；用户手动改过的颜色仍作为覆盖保留。
+- 在设置 → 编辑器 → 节拍线的颜色项上方新增「网格颜色预设」，独立提供「经典」与「RPE 经典」两种配色，不再由皮肤或主题决定网格颜色；切换皮肤不会改变已选预设。RPE 经典预设的整拍线为红色 `#c80000`，其余所有细分、默认及备用网格线都是完全相同的绿色 `#00c800`，并使用统一的非整拍透明度，不再出现深浅交替。设置里的颜色字段与时间轴同步显示预设值，单独改过的颜色仍可覆盖预设；切换或重置预设会清除这些单行覆盖。`RPE 经典` 主题调色板中的网格 token 也保留对应的红/绿值。
 
 ### English
 
-**Fixes**
+**Added**
 
-- Correct RPE Classic grid-line colors: full-beat lines (`--grid-major`) are red `#c80000`, while every subdivision, default, and fallback grid line (`--grid-minor`, `--grid-subdivision-*`) uses green `#00c800` instead of inheriting the default dark theme's per-subdivision blue, purple, orange, and pink palette. The timeline uses these themed defaults under RPE Classic, the Editor → Beat lines settings show the same colors, and explicit user color overrides remain authoritative.
+- Add a Grid color preset selector above the color rows under Settings → Editor → Beat lines. Classic and RPE Classic are independent of the skin/theme; switching skin never changes the chosen preset. RPE Classic uses red `#c80000` for whole-beat lines and one identical green `#00c800` with uniform non-beat opacity for every other subdivision, default, and fallback line. Color fields and the timeline show the preset values, individual colors may still override them, and changing or resetting the preset clears those per-row overrides. The RPE Classic theme palette keeps matching red/green grid tokens.

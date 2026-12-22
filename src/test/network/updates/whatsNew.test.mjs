@@ -15,9 +15,14 @@ test("a curated version shows highlights while other versions use the brief noti
   const release = whatsNewForVersion("1.0.23");
   assert.ok(release);
   assert.equal(release.version, "1.0.23");
-  assert.equal(release.theme, "rpe-classic");
-  assert.equal(release.headlineKey, "chrome.postUpdate.1_0_23.headline");
-  assert.equal(release.bodyKey, "chrome.postUpdate.1_0_23.body");
+  assert.equal(release.items.length, 2);
+  assert.equal(release.items[0].kind, "theme");
+  assert.equal(release.items[0].theme, "rpe-classic");
+  assert.equal(release.items[0].titleKey, "chrome.postUpdate.1_0_23.headline");
+  assert.equal(release.items[0].bodyKey, "chrome.postUpdate.1_0_23.body");
+  assert.equal(release.items[1].kind, "grid-colors");
+  assert.equal(release.items[1].titleKey, "chrome.postUpdate.1_0_23.gridHeadline");
+  assert.equal(release.items[1].bodyKey, "chrome.postUpdate.1_0_23.gridBody");
   assert.equal(whatsNewForVersion("v1.0.23")?.version, "1.0.23");
   assert.equal(whatsNewForVersion("1.0.22"), null);
   assert.equal(whatsNewForVersion("not-a-version"), null);
@@ -39,15 +44,21 @@ test("first launch after an update no longer opens the full changelog directly",
   assert.doesNotMatch(store, /setTimeout\(requestChangelog/u);
   const post = read("frontend/screens/settings/updates/postUpdate.ts");
   assert.match(post, /whatsNewForVersion\(updated\.to_version\)/u);
+  assert.match(post, /resetPostUpdateStep\(\)/u);
   assert.match(post, /openChangelog: \(\) => boolean/u);
   assert.match(post, /headerActions: createElement\(PostUpdateChangelogButton/u);
   const body = read("frontend/screens/settings/updates/PostUpdateIntroContent.tsx");
   assert.match(body, /data-action="post-update-open-changelog"/u);
   assert.match(body, /chrome\.postUpdate\.updatedBody/u);
-  assert.match(body, /data-action="post-update-use-theme"/u);
-  assert.match(body, /setActiveTheme\(theme\.id\)/u);
-  assert.match(body, /chrome\.postUpdate\.keepTheme/u);
+  assert.match(body, /<ThemeChoiceCards value=\{themeChoice\} onChange=\{setActiveTheme\} \/>/u);
+  assert.match(
+    body,
+    /<GridColorChoiceCards\s+value=\{gridChoice\}\s+onChange=\{applyTimelineGridColorPreset\}\s+\/>/u,
+  );
+  assert.match(body, /<WizardNav/u);
+  assert.match(body, /if \(last\) \{\s*onClose\(\);/u);
   assert.doesNotMatch(body, /redux-post-update-footer/u);
+  assert.doesNotMatch(body, /chrome\.postUpdate\.(keepTheme|useTheme|currentTheme)/u);
   const modal = read("design/components/modal/Modal.tsx");
   assert.match(modal, /headerActions\?: ReactNode/u);
   assert.match(modal, /<div className="modal-heading-actions">/u);

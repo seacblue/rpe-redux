@@ -27,13 +27,18 @@ import {
   timelineGridHighlightColorKey,
   TIMELINE_VERTICAL_GRID_COLORS,
   timelineGridColorKey,
+  timelineGridPresetUsesUniformSubdivisionAlpha,
   timelineVerticalGridColorKey,
+  type TimelineGridColorPreset,
 } from "../../../core/settings/timelineGridColors.ts";
 import { PREFERENCE_SECTIONS } from "../../../core/state/preferences.ts";
 import { COVER_BACKGROUND_KEYS } from "../../../core/settings/features/coverBackground.ts";
 import { clampMultiLineWindowWidth } from "../../../core/edit/timeline/timelineCoordinates.ts";
 import { cssColor, parseHexColor } from "../../../core/utils/colors.ts";
-import { usesThemeTimelineGridColors } from "./timelineGridColorDefaults.ts";
+import {
+  storedTimelineGridColorPreset,
+  timelineGridPresetDefault,
+} from "./timelineGridColorPreset.ts";
 // A contributed setting declares its own value when its feature registers it, and the
 // reads below go straight to those values; importing the built-in catalog is what puts
 // them there before the first read.
@@ -211,18 +216,13 @@ const contributedHex = (key: string): string => {
   const value = stored(key) ?? schemaDefault(key) ?? "";
   return cssColor(value);
 };
-/** Read a timeline grid colour; unmodified rows in palette-backed themes defer to the theme. */
-const contributedTimelineGridColor = (key: string): string => {
+/** Read a timeline grid colour; unmodified rows follow the independent presets. */
+const contributedTimelineGridColor = (key: string, preset: TimelineGridColorPreset): string => {
   const raw = stored(key);
-  if (values.byId.isModified(key)) {
-    return raw === undefined || raw.trim() === "" ? "" : cssColor(raw);
+  if (values.byId.isModified(key) && raw !== undefined && raw.trim() !== "") {
+    return cssColor(raw);
   }
-  if (usesThemeTimelineGridColors(key)) {
-    return "";
-  }
-  return raw === undefined || raw.trim() === ""
-    ? cssColor(schemaDefault(key) ?? "")
-    : cssColor(raw);
+  return cssColor(timelineGridPresetDefault(key, preset) ?? schemaDefault(key) ?? "");
 };
 
 /** Decode the camera, zoom, GameUI, and aspect-ratio values shared by preview and timeline. */
@@ -243,6 +243,7 @@ export function readEditorDisplaySettings() {
     numberOf(displayValues.multiLineWindowWidth),
   );
   const highlight = contributedFlag("highlight-notes");
+  const gridColorPreset = storedTimelineGridColorPreset();
   const view = readEditorViewSettings();
   const sounds = Object.fromEntries(
     HIT_SOUND_KINDS.map((kind) => [kind, contributedNumber(`hitsound-${kind}`)]),
@@ -327,8 +328,9 @@ export function readEditorDisplaySettings() {
       eventOpacity: contributedNumber("event-opacity"),
       eventBarWidth: contributedNumber("event-bar-width"),
       subdivisionColors: TIMELINE_GRID_COLORS.map(([denominator]) =>
-        contributedTimelineGridColor(timelineGridColorKey(denominator)),
+        contributedTimelineGridColor(timelineGridColorKey(denominator), gridColorPreset),
       ),
+      uniformSubdivisionAlpha: timelineGridPresetUsesUniformSubdivisionAlpha(gridColorPreset),
       verticalGridColor: contributedHex(
         timelineVerticalGridColorKey(TIMELINE_VERTICAL_GRID_COLORS[0][0]),
       ),

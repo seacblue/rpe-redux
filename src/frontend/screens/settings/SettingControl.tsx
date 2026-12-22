@@ -5,7 +5,7 @@
  * boundary ask for explicit consent before the value changes. Everything else
  * delegates to the shared design controls.
  */
-import { useEffect, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../design/components/button/IconButton.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
@@ -23,8 +23,12 @@ import { settingText } from "./settingsCatalog.ts";
 import type { SettingDefinition, SettingValue } from "../../../core/settings/types.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { useSetting, useSettingModified } from "./useSetting.ts";
-import { timelineGridThemeDefault } from "./timelineGridColorDefaults.ts";
-import { activeTheme, subscribeActiveTheme } from "../../../core/theme/activeTheme.ts";
+import { normalizeTimelineGridColorPreset } from "../../../core/settings/timelineGridColors.ts";
+import {
+  TIMELINE_GRID_COLOR_PRESET_KEY,
+  resetTimelineGridColorOverrides,
+  timelineGridPresetDefault,
+} from "./timelineGridColorPreset.ts";
 import { requestConfirm } from "../../overlays/modals/prompts.ts";
 import { MODAL_PRIORITY } from "../../overlays/modals/modalQueue.ts";
 import { pickFiles } from "../../platform/filePicker.ts";
@@ -181,15 +185,17 @@ export function SettingControl({
   controlRef?: Ref<HTMLInputElement>;
 }) {
   const { t } = useTranslation();
-  const theme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
+  const gridPreset = normalizeTimelineGridColorPreset(
+    useSetting<string>(TIMELINE_GRID_COLOR_PRESET_KEY, "classic"),
+  );
   const modified = useSettingModified(field.key);
-  const themeDefault = timelineGridThemeDefault(field.key, theme);
-  const fallback = themeDefault ?? field.default ?? "";
+  const presetDefault = timelineGridPresetDefault(field.key, gridPreset);
+  const fallback = presetDefault ?? field.default ?? "";
   const value = useSetting<SettingValue>(field.key, fallback);
   const [confirming, setConfirming] = useState(false);
   const textValue =
-    themeDefault !== undefined && !modified
-      ? themeDefault
+    presetDefault !== undefined && !modified
+      ? presetDefault
       : typeof value === "string"
         ? value
         : String(value ?? "");
@@ -217,6 +223,9 @@ export function SettingControl({
         })
         .finally(() => setConfirming(false));
       return;
+    }
+    if (field.key === TIMELINE_GRID_COLOR_PRESET_KEY && typeof nextValue === "string") {
+      resetTimelineGridColorOverrides();
     }
     onCommitValue(field, nextValue);
   };

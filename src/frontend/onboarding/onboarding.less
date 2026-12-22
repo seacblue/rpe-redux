@@ -5,29 +5,6 @@
   width: min(760px, calc(100vw - var(--space-7)));
 }
 
-.redux-onboarding-nav {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  width: 100%;
-}
-
-.redux-onboarding-preference-dialog .redux-onboarding-nav-button {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--control-height-lg);
-  padding-inline: var(--space-4);
-  font-size: var(--type-body);
-}
-
-.redux-onboarding-preference-dialog .redux-onboarding-nav-button:first-child {
-  justify-content: flex-start;
-}
-
-.redux-onboarding-preference-dialog .redux-onboarding-nav-button:last-child {
-  justify-content: flex-end;
-}
-
 .redux-onboarding-preferences {
   display: grid;
   gap: var(--space-3);
@@ -65,6 +42,13 @@
 }
 
 .redux-onboarding-theme {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.redux-onboarding-grid {
   display: grid;
   gap: var(--space-3);
   padding-bottom: var(--space-3);
@@ -120,6 +104,16 @@
   object-fit: cover;
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.redux-onboarding-grid-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
   pointer-events: none;
 }
 

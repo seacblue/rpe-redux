@@ -1,4 +1,4 @@
-/** First-run wizard: two steps, theme choice preview, and persisted selection. */
+/** First-run wizard: three steps, theme and grid choices, and persisted selection. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -16,18 +16,30 @@ test("the theme step offers the normal and RPE classic themes", () => {
 
 test("first-run setup advances from preferences to theme and back", () => {
   const host = read("frontend/onboarding/OnboardingHost.tsx");
-  assert.match(host, /setPreferenceStep\("theme"\)/u);
-  assert.match(host, /setPreferenceStep\("preferences"\)/u);
+  assert.match(
+    host,
+    /preferenceStep === "preferences" \? "theme" : preferenceStep === "theme" \? "grid" : null/u,
+  );
+  assert.match(host, /preferenceStep === "grid" \? "theme" : "preferences"/u);
   assert.match(host, /onboarding\.preferences\.next/u);
   assert.match(host, /onboarding\.preferences\.back/u);
   assert.match(host, /onboarding\.preferences\.finish/u);
-  assert.match(host, /className="redux-onboarding-nav"/u);
-  assert.match(host, /name="chevronLeft"/u);
-  assert.match(host, /name="chevronRight"/u);
+  assert.match(host, /<WizardNav/u);
+  assert.match(host, /backDisabled=\{wizardStepIndex === 0\}/u);
   assert.match(host, /label=\{t\("onboarding\.preferences\.title"\)\}/u);
   assert.match(host, /<QuickThemeForm value=\{quickTheme\} onChange=\{setQuickTheme\} \/>/u);
   assert.match(host, /setActiveTheme\(quickTheme\)/u);
+  assert.match(
+    host,
+    /<QuickGridColorForm value=\{quickGridPreset\} onChange=\{setQuickGridPreset\} \/>/u,
+  );
+  assert.match(host, /applyTimelineGridColorPreset\(quickGridPreset\)/u);
+  assert.match(host, /preferenceStep === "grid" \? "theme" : "preferences"/u);
+  assert.match(host, /preferenceStep === "theme" \? "grid" : null/u);
+  const prefs = read("frontend/onboarding/QuickPreferencesForm.tsx");
+  assert.match(prefs, /current: 1, total: 3/u);
   const form = read("frontend/onboarding/QuickThemeForm.tsx");
+  assert.match(form, /current: 2, total: 3/u);
   assert.match(form, /role="radiogroup"/u);
   assert.match(form, /aria-checked=\{value === id\}/u);
   assert.match(form, /data-theme-option=\{id\}/u);

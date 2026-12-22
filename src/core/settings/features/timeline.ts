@@ -73,6 +73,27 @@ const TIMELINE_SUBDIVISION_COLORS: SettingDefinition[] = TIMELINE_GRID_COLORS.ma
   }),
 );
 
+/** Selects the timeline grid palette independently of the interface theme. */
+const TIMELINE_GRID_COLOR_PRESET: SettingDefinition = {
+  key: "timeline-grid-color-preset",
+  navigation: "editor.beat-lines",
+  group: "settings.group.beatLines",
+  label: "settings.field.timeline-grid-color-preset.label",
+  keywords: "settings.keywords.timeline-grid-color-preset",
+  control: "select",
+  default: "classic",
+  options: [
+    {
+      value: "classic",
+      label: "settings.option.timeline-grid-color-preset.classic",
+    },
+    {
+      value: "rpe-classic",
+      label: "settings.option.timeline-grid-color-preset.rpeClassic",
+    },
+  ],
+};
+
 const TIMELINE_VERTICAL_COLORS: SettingDefinition[] = TIMELINE_VERTICAL_GRID_COLORS.map(
   ([role, defaultColor, label, description]) => ({
     key: timelineVerticalGridColorKey(role),
@@ -311,6 +332,7 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     max: MULTI_LINE_WINDOW_WIDTH_MAX,
     step: 0.01,
   },
+  TIMELINE_GRID_COLOR_PRESET,
   ...TIMELINE_SUBDIVISION_COLORS,
   ...TIMELINE_VERTICAL_COLORS,
   {

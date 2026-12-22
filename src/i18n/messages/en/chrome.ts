@@ -188,7 +188,10 @@ export default {
   "chrome.postUpdate.updatedBody": "You're now on {version}.",
   "chrome.postUpdate.1_0_23.headline": "Meet the new RPE Classic theme",
   "chrome.postUpdate.1_0_23.body":
-    "Near-black chrome, light fields, gold accents, and the classic layout. Choose now whether to use it.",
+    "Near-black chrome, light fields, gold accents, and the classic layout. Choose the interface theme you want to use.",
+  "chrome.postUpdate.1_0_23.gridHeadline": "New grid color presets",
+  "chrome.postUpdate.1_0_23.gridBody":
+    "Grid colors now work independently of the interface theme. Classic keeps a different color for each subdivision; RPE Classic uses red only on whole-beat lines and one identical green everywhere else. Choose the grid palette you like.",
   "chrome.changelog.resumeDownload": "Resume update",
   "chrome.changelog.pauseDownload": "Pause update",
   "chrome.changelog.stopDownload": "Stop update",
@@ -277,8 +280,8 @@ export default {
   "chrome.toolbar.divisionHint": "Grid lines per beat",
   "chrome.toolbar.gridCount": "X-axis grid",
   "chrome.toolbar.gridCountHint": "Number of note X grid lines. Decimals allowed.",
-  "chrome.toolbar.gridCountSnap": "Toggle horizontal grid",
-  "chrome.toolbar.divisionSnap": "Toggle vertical grid",
+  "chrome.toolbar.gridCountSnap": "Toggle vertical grid",
+  "chrome.toolbar.divisionSnap": "Toggle horizontal grid",
 
   "chrome.toolbar.ratio": "Preview ratio",
   "chrome.toolbar.scrollbar": "Toolbar scroll position",
