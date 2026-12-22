@@ -4,6 +4,7 @@
  * elements stay the value holders.
  */
 import { createValue } from "../../core/state/values.ts";
+import type { ReactNode } from "react";
 
 export interface PopupAnchor {
   left: number;
@@ -34,6 +35,8 @@ interface PopupBase {
 export interface SelectPopupState extends PopupBase {
   kind: "select";
   element: HTMLSelectElement;
+  /** Optional action area owned by the select and rendered below its options. */
+  footer?: ReactNode;
 }
 export interface ColorPopupState extends PopupBase {
   kind: "color";
@@ -54,10 +57,16 @@ export interface StepperPopupState extends PopupBase {
 export type ControlPopupState = SelectPopupState | ColorPopupState | StepperPopupState;
 /** The one popup currently attached to a control, if any. */
 const popup = createValue<ControlPopupState | null>({ initial: null });
+/** Last opened popup, retained after `popup` clears so the host can play its exit motion. */
+const retainedPopup = createValue<ControlPopupState | null>({ initial: null });
 /** Subscribe to popup changes. */
 export const subscribePopup = popup.subscribe;
 /** The active control popup, or `null`. */
 export const getPopup = popup.get;
+/** Subscribe to the last opened popup, including while it is closing. */
+export const subscribeRetainedPopup = retainedPopup.subscribe;
+/** The active or most recently opened control popup. */
+export const getRetainedPopup = retainedPopup.get;
 /** Client box of the open dialog that contains `element`, or `null` for the viewport. */
 export function popupDialogBoxOf(element: Element): {
   left: number;
@@ -127,8 +136,11 @@ export function popupAnchorOf(element: Element): PopupAnchor {
       : {}),
   };
 }
-/** Publish the active control popup. */
-export const openPopup = popup.set;
+/** Publish the active control popup and retain it for the host's exit pass. */
+export function openPopup(next: ControlPopupState): void {
+  retainedPopup.set(next);
+  popup.set(next);
+}
 /** Clear the active popup without moving focus. */
 export function closePopup(): void {
   if (popup.get()) {
@@ -142,7 +154,7 @@ export function editableSelect(select: HTMLSelectElement): boolean {
 }
 
 /** Opens the React popup while retaining the native select as its value owner. */
-export function openControlSelect(select: HTMLSelectElement): void {
+export function openControlSelect(select: HTMLSelectElement, footer?: ReactNode): void {
   const current = getPopup();
   if (current?.kind === "select" && current.element === select) {
     closeControlPopup();
@@ -154,6 +166,7 @@ export function openControlSelect(select: HTMLSelectElement): void {
     seq: openPopupSequence++,
     element: select,
     anchor: popupAnchorOf(select),
+    ...(footer === undefined ? {} : { footer }),
   });
 }
 

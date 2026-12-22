@@ -6,6 +6,81 @@
   min-width: 0;
 }
 
+// One absolute decorative layer over a stable host region. The layer never
+// intercepts pointer input; host controls underneath remain the interactive
+// and accessible surface.
+.theme-region {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+// A theme-authored floating surface opts back into pointer input inside a
+// pointer-transparent region layer. Its handle drags only this surface's visual
+// offset; host layout and controls underneath never move.
+.theme-ui-floating {
+  pointer-events: auto;
+}
+
+// Host region parts keep their internal fill behaviour when a policy wraps them.
+.theme-ui-part {
+  min-width: 0;
+  min-height: 0;
+}
+
+.theme-ui-part[data-part="stage"],
+.theme-ui-part[data-part="inspector"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-ui-part[data-part="stage"] > .workspace,
+.theme-ui-part[data-part="inspector"] > .inspector {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.theme-ui-part[data-part="rail"] {
+  display: flex;
+  flex: 1 1 auto;
+}
+
+.theme-ui-part[data-part="rail"] > .sidebar-scroll-area,
+.theme-ui-part[data-part="rows"] > .redux-toolrows {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.theme-ui-handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-4);
+  color: var(--foreground-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.theme-ui-handle:active {
+  cursor: grabbing;
+}
+
+.theme-ui-handle::before {
+  content: "";
+  width: var(--space-3);
+  height: var(--space-2);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 / var(--space-1)
+    var(--space-1);
+  opacity: 0.8;
+}
+
 .theme-ui-stack,
 .theme-ui-surface,
 .theme-ui-repeat {
@@ -224,6 +299,71 @@
   font-weight: 600;
 }
 
+.theme-ui-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: 999px;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+  white-space: nowrap;
+}
+
+.theme-ui-badge[data-size="label"],
+.theme-ui-badge[data-size="body"] {
+  font-size: var(--type-label);
+}
+
+.theme-ui-badge[data-size="heading"] {
+  font-size: var(--type-heading);
+}
+
+.theme-ui-badge[data-shape="square"] {
+  border-radius: 0;
+}
+
+.theme-ui-badge[data-shape="soft"] {
+  border-radius: var(--radius-control);
+}
+
+.theme-ui-badge[data-shape="round"] {
+  border-radius: var(--radius-panel);
+}
+
+.theme-ui-badge[data-tone="accent"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+
+.theme-ui-badge[data-tone="danger"] {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+.theme-ui-badge[data-tone="muted"] {
+  color: var(--foreground-muted);
+}
+
+.theme-ui-badge[data-variant="solid"] {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.theme-ui-badge[data-variant="solid"][data-tone="accent"] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.theme-ui-badge[data-variant="solid"][data-tone="danger"] {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
 .theme-ui-icon {
   flex: none;
 }
@@ -277,6 +417,20 @@
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+.redux-app-root .theme-toolbar-action {
+  justify-content: center;
+  gap: var(--space-1);
+  --icon-color: currentColor;
+}
+
+.theme-toolbar-action .theme-ui-node {
+  flex: 0 1 auto;
+}
+
+.theme-toolbar-action .theme-ui-text {
+  color: inherit;
 }
 
 // A themed rail item keeps the host button semantics and only replaces the

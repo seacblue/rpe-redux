@@ -25,6 +25,10 @@
   .region-content-scale(--layout-statusbar-scale, --layout-statusbar-content-scale);
 }
 
+.shell-body > .redux-transport-dock {
+  .region-content-scale(--layout-toolbar-scale, --layout-toolbar-content-scale);
+}
+
 .workbench-inspector > .inspector {
   .region-content-scale(--layout-inspector-scale, --layout-inspector-content-scale);
 }
@@ -127,6 +131,12 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
+}
+
+// The hidden rail gives back its whole track, including the seam offsets the
+// toolbar splitter reads from the same token.
+.redux-app-root .shell-body:has(.workbench[data-sidebar-hidden="true"]) {
+  --chrome-sidebar-track: 0px;
 }
 
 .workbench-body {
@@ -282,6 +292,7 @@
 
 .workbench-inspector {
   grid-area: inspector;
+  position: relative;
 }
 
 .workbench-workspace > .workspace {

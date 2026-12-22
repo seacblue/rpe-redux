@@ -17,7 +17,7 @@ const stop = redux.theme.subscribe((next) => {
 
 ## Components
 
-Use the documented declarative tags and input types. Buttons, selects, ranges, color fields, and file inputs are rendered by the host and receive the same keyboard and accessibility behavior as built-in controls.
+Use the documented declarative tags and input types. Buttons, selects, ranges, color fields, and file inputs are rendered by the host and receive the same keyboard and accessibility behavior as built-in controls. A declarative `<select>` may add `attrs.leadingIcon` (a published icon name) or `attrs.leadingImage` (a `data:` or `blob:` image URL) to show a decorative symbol or thumbnail before the selected value. Each `<option>` may add `attrs["data-preview"]` (a `data:` or `blob:` image URL) to show an option preview in the open list.
 
 ## Icons
 

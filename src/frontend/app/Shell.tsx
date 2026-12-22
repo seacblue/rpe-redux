@@ -6,6 +6,7 @@ import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { TitleBar } from "../chrome/topbar/TitleBar.tsx";
 import { WindowResizeHandles } from "../chrome/WindowResizeHandles.tsx";
 import { Toolbar } from "../chrome/toolbar/Toolbar.tsx";
+import { TransportDock } from "../chrome/transport/TransportDock.tsx";
 import { registerBuiltins } from "../chrome/topbar/registerBuiltins.ts";
 import { toolbar } from "../../core/shell/registries/toolbar.ts";
 import { TOOLBAR_REFRESH_EVENT } from "../../core/shell/shellEventNames.ts";
@@ -34,6 +35,7 @@ import { LayoutEditor } from "../overlays/layoutEditor/LayoutEditor.tsx";
 import { followSavedArrangement, syncPaintedLayout } from "../../core/shell/layoutEditorState.ts";
 import { installDevScriptFixtures } from "../../core/extensions/devScriptFixtures.ts";
 import { ControlPopupLayer } from "../../design/controls/ControlPopupLayer.tsx";
+import { useToolbarSurface } from "../platform/themeSurfaces.ts";
 
 // Bind the editor's chrome commands before the actions that call them are
 // registered. The rail's own buttons come with the panes: each one registers
@@ -64,6 +66,7 @@ export const Shell = memo(function Shell() {
   const viewport = useViewportSize();
   const toolbarSeam = useLayoutRegion("toolbar", viewport);
   const statusbarSeam = useLayoutRegion("statusbar", viewport);
+  const toolbarSurface = useToolbarSurface();
   const editorVisibility = useSyncExternalStore(
     subscribeToEditorVisibility,
     getEditorVisibility,
@@ -92,16 +95,19 @@ export const Shell = memo(function Shell() {
       <TitleBar />
       <div className="shell-body">
         <Toolbar rows={activeSurface.toolbarRows} />
-        <Splitter
-          orientation="horizontal"
-          className="layout-splitter--toolbar"
-          label={t("chrome.splitter.toolbar")}
-          value={toolbarSeam.value}
-          min={toolbarSeam.min}
-          max={toolbarSeam.max}
-          defaultValue={toolbarSeam.defaultValue}
-          onChange={toolbarSeam.setPixels}
-        />
+        {toolbarSurface.variant !== "left-rail" && (
+          <Splitter
+            orientation="horizontal"
+            className="layout-splitter--toolbar"
+            label={t("chrome.splitter.toolbar")}
+            value={toolbarSeam.value}
+            min={toolbarSeam.min}
+            max={toolbarSeam.max}
+            defaultValue={toolbarSeam.defaultValue}
+            onChange={toolbarSeam.setPixels}
+          />
+        )}
+        <TransportDock />
         <div className="shell-content">
           <div className="theme-ambient" aria-hidden="true" />
           <Workbench atHome={editorVisibility.atHome} />

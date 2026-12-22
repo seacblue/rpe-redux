@@ -78,7 +78,7 @@ function debugRows(object: PreviewObject): readonly { label: string; value: stri
   if (debug.startTime) {
     const time =
       object.kind === "hold" && debug.endTime
-        ? `${debug.startTime.join("/")} → ${debug.endTime.join("/")}`
+        ? `${debug.startTime.join("/")} > ${debug.endTime.join("/")}`
         : debug.startTime.join("/");
     rows.push({ label: t("editorPanels.preview.debug.time"), value: time });
   }

@@ -111,9 +111,11 @@ The package needs `ui.panel`, `ui.sidebar`, and `ui.toolbar` for these three reg
 
 Keep related contributions in one stable namespace and dispose them during package deactivation. A toolbar action may set explicit `cells`; omitted or `"auto"` measures its localized label once after layout. A context-menu action can read the projected target without receiving DOM nodes or host objects.
 
+`redux.layout` owns named shell arrangements separately from individual panel contributions. With `ui.layout`, register a preset from an optional `arrangement` (toolbar/rail `slots` of registered entry ids and `hidden` ids) and bounded `scales` for `toolbar`, `statusbar`, `inspector`, `sidebar`, and `progress`. Then `redux.layout.apply(id)` writes the same saved layout the interactive editor uses. `presets()` lists registered presets and `active()` reads the last applied id. A package preset id is qualified as `extension.<owner>.<id>`; `apply` accepts the caller's local id. A data-only theme may name the registered preset through its `layoutPreset` field. The `layout` API pages list every method, its capability, return value, and error handling.
+
 ## Permissions and limits
 
-Panels, sidebars, overlays, toolbar actions, and context menus require their corresponding `ui.*` capability. The host owns ordering, focus, and surface geometry; a package cannot move another package's contribution. A panel or overlay tree is bounded by the declarative UI limits.
+Panels, sidebars, overlays, toolbar actions, layout presets, and context menus require their corresponding `ui.*` capability. The host owns focus and surface geometry; layout ordering goes through `redux.layout` rather than a package's own styles. A panel or overlay tree is bounded by the declarative UI limits.
 
 ## Errors and recovery
 

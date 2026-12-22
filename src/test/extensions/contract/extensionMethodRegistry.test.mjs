@@ -133,7 +133,6 @@ test("host-only operations stay out of the package registry", () => {
     ["diagnostics", "trace.setEnabled"],
     ["diagnostics", "trace.clear"],
     ["preview", "frameForChart"],
-    ["layout", "anchors"],
     ["help", "openChangelog"],
     ["help", "openGuide"],
   ];
@@ -152,6 +151,12 @@ test("preview inspection surfaces are available to plugins", () => {
   assert.equal(lookupMethod("preview", "frameData")?.capability, "preview.read");
   assert.equal(lookupMethod("", "capabilities")?.capability, "document.read");
   assert.equal(lookupMethod("", "ui.playSound")?.capability, "audio.play");
+  assert.equal(lookupMethod("layout", "anchors")?.capability, "ui.layout");
+  assert.equal(lookupMethod("layout", "apply")?.capability, "ui.layout");
+  assert.equal(lookupMethod("theme", "tokens")?.capability, "styles");
+  assert.equal(lookupMethod("theme", "register")?.capability, "ui.theme");
+  assert.equal(lookupMethod("theme", "apply")?.capability, "ui.theme");
+  assert.equal(lookupMethod("theme", "list")?.capability, "ui.theme");
 });
 
 test("the completeness check rejects an unregistered facade method", () => {
@@ -182,7 +187,7 @@ test("the completeness check rejects an unregistered nested method", () => {
 });
 
 test("the capability vocabulary stays under the charter cap and excludes universal names", () => {
-  assert.ok(EXTENSION_CAPABILITIES.length <= 38);
+  assert.ok(EXTENSION_CAPABILITIES.length <= 39);
   for (const capability of EXTENSION_CAPABILITIES) {
     if (capability === "host.patch") {
       continue;
@@ -200,7 +205,7 @@ test("the capability vocabulary stays under the charter cap and excludes univers
 });
 
 test("the capability catalog covers all names and consent excludes host.patch", () => {
-  assert.equal(EXTENSION_CAPABILITIES.length, 37);
+  assert.equal(EXTENSION_CAPABILITIES.length, 39);
   assert.equal(CAPABILITY_CATALOG.length, EXTENSION_CAPABILITIES.length);
   assert.deepEqual(
     CAPABILITY_CATALOG.map((row) => row.capability),
@@ -238,7 +243,7 @@ test("the capability catalog covers all names and consent excludes host.patch", 
 
   const grantable = EXTENSION_CAPABILITIES.filter((capability) => capability !== "host.patch");
   assert.equal(CAPABILITY_CONSENT_ROWS.length, grantable.length);
-  assert.equal(CAPABILITY_CONSENT_ROWS.length, 36);
+  assert.equal(CAPABILITY_CONSENT_ROWS.length, 38);
   assert.deepEqual(
     CAPABILITY_CONSENT_ROWS.map((row) => row.capability),
     grantable,

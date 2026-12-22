@@ -27,6 +27,7 @@ import {
   previewVisibleForRegions,
 } from "../editor/workspace/runtime/commands/viewControls.ts";
 import { curvePreviewMode } from "../editor/curveEvents/mode.ts";
+import { syncTimelineGridColorPresetOverrides } from "./timelineGridColorPreset.ts";
 
 /**
  * The configured cut multiplier the runtime last applied.
@@ -96,6 +97,7 @@ export function applyEditorSettings({
   setPitchStrategy,
   invalidate,
 }: EditorDisplaySettingsDependencies): void {
+  syncTimelineGridColorPresetOverrides();
   const config = readEditorDisplaySettings();
   audio.setVolume(config.volume);
   for (const [kind, value] of Object.entries(config.sounds) as [HitSoundKind, number][]) {

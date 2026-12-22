@@ -36,19 +36,19 @@ export default {
     "已连接的 MCP 客户端可按你选择的访问模式读取或编辑当前谱面，并可查看预览与谱面检查结果。请仅对你信任的客户端启用。",
   "settings.mcp.enableWarning.confirm": "允许 MCP 接入",
   "settings.field.mcp-access.label": "AI 接入信息",
-  "settings.mcp.onboarding.title": "接入外部 AI Agent（3 步上手）",
+  "settings.mcp.onboarding.title": "接入外部 AI Agent（2 步上手）",
   "settings.mcp.onboarding.description":
-    "这里的本地接口是给外部 AI Agent（如 Claude Code、Codex、Cursor、Antigravity 等）调用的，不是在浏览器中打开的网页。接入后，Agent 即可按你授予的权限读取并协作编辑当前打开的谱面。",
+    "这里的本地接口是给外部 AI Agent（如 Claude Code、Codex 等）调用的，接入后 Agent 即可按你授予的权限读取并协作编辑当前打开的谱面。",
   "settings.mcp.onboarding.step1.title": "保持应用运行并打开目标谱面",
   "settings.mcp.onboarding.step1.detail":
     "在上方开启「允许 MCP 接入」并选择权限档位，然后在编辑器中打开要协作的谱面。",
   "settings.mcp.onboarding.step2.title": "将 MCP 配置粘贴到你的 AI Agent",
   "settings.mcp.onboarding.step2.detail":
-    "点击下方「复制 MCP 配置（JSON）」，粘贴到对应 Agent 的 MCP 配置文件中。",
+    "点击下方「复制 MCP 配置」，粘贴到对应 Agent 的 MCP 配置文件中。",
   "settings.mcp.onboarding.step3.title": "把完整提示词发给 Agent 开始协作",
   "settings.mcp.onboarding.step3.detail":
     "点击「复制给 Agent 的完整提示词」发给对方，帮助它了解工具用法、权限边界与安全写谱流程。",
-  "settings.mcp.copyMcpConfig": "复制 MCP 配置（JSON）",
+  "settings.mcp.copyMcpConfig": "复制 MCP 配置",
   "settings.mcp.copyMcpConfigSuccess": "MCP 配置已复制",
   "settings.mcp.copyMcpConfigFailed": "无法复制 MCP 配置",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON 配置（Streamable HTTP）",
@@ -403,8 +403,7 @@ export default {
   "settings.field.highlight-notes.label": "同时音符高亮",
   "settings.field.highlight-notes.description": "高亮击打时刻相同的音符。",
   "settings.field.event-cut-density.label": "事件切割密度",
-  "settings.field.event-cut-density.description":
-    "切割事件时按当前横线数乘以该倍数；数值越大切得越细。",
+  "settings.field.event-cut-density.description": "切割事件时按当前横线数乘以该倍数。",
   "settings.field.xy-binding.label": "全局 X/Y 绑定",
   "settings.field.xy-binding.description":
     "创建、删除或粘贴 X/Y 事件时，自动同步另一轴上时间区间相同的事件。",
@@ -423,6 +422,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "显示纵向拉伸条",
   "settings.field.timeline-stretch-bar-enabled.description":
     "在进度条下方显示纵向拉伸条，拖动可调整每拍占用的纵向长度。",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "显示进度条波形",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "在右上角进度条上绘制音频分析波形。默认关闭；关闭时进度条与纵向拉伸轨道使用同一高度。",
   "settings.field.multi-edit-history-limit.label": "批量编辑历史条数",
   "settings.field.multi-edit-history-limit.description": "保留的可复用参数组数量；最新的排在末尾。",
   "settings.field.multi-line-merge-notes.label": "合并音符",
@@ -446,6 +448,10 @@ export default {
   "settings.field.note-merge-distance.label": "音符合并距离",
   "settings.field.note-merge-distance.description":
     "将同一拍内相距小于该值的音符合并为一个视觉重叠组。",
+  "settings.field.timeline-grid-color-preset.label": "网格颜色预设",
+  "settings.keywords.timeline-grid-color-preset": "网格颜色 配色 预设 经典 RPE 经典",
+  "settings.option.timeline-grid-color-preset.classic": "经典",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE 经典",
   "settings.field.timeline-grid-color-1.label": "1/1 节拍线颜色",
   "settings.field.timeline-grid-color-2.label": "1/2 节拍线颜色",
   "settings.field.timeline-grid-color-3.label": "1/3 节拍线颜色",
@@ -599,6 +605,12 @@ export default {
   "settings.theme.trait.customRail": "自定义侧栏结构",
   "settings.theme.trait.customMenu": "自定义菜单触发器",
   "settings.theme.trait.customWindow": "自定义窗口按钮",
+  "settings.theme.trait.customStatusInfo": "自定义状态栏信息",
+  "settings.theme.trait.customStatusActions": "自定义状态栏操作",
+  "settings.theme.trait.customToolbar": "自定义工具栏按钮",
+  "settings.theme.trait.customHeader": "自定义检查器标题",
+  "settings.theme.trait.customFonts": "自定义界面字体",
+  "settings.theme.trait.customRegions": "自定义外壳区域图层",
   "settings.theme.customUi.badge": "自定义 UI",
   "settings.theme.customUi.title": "安装该主题的自定义 UI？",
   "settings.theme.customUi.description":

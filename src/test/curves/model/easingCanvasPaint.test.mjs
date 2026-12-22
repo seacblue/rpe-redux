@@ -298,10 +298,9 @@ test("a unit line outside the frame is skipped", () => {
 });
 
 test("each easing bound has its own theme ink", async () => {
-  const [tokens, dark, light] = await Promise.all([
+  const [tokens, dark] = await Promise.all([
     readFile(new URL("../../../core/theme/colorTokens.ts", import.meta.url), "utf8"),
     readFile(new URL("../../../assets/themes/dark/package.json", import.meta.url), "utf8"),
-    readFile(new URL("../../../assets/themes/light/package.json", import.meta.url), "utf8"),
   ]);
 
   for (const token of ["--canvas-easing-left-bound", "--canvas-easing-right-bound"]) {
@@ -310,11 +309,6 @@ test("each easing bound has its own theme ink", async () => {
       dark,
       new RegExp(`"${token}"\\s*:\\s*"#[0-9a-f]{6}"`),
       `${token} needs a dark ink`,
-    );
-    assert.match(
-      light,
-      new RegExp(`"${token}"\\s*:\\s*"#[0-9a-f]{6}"`),
-      `${token} needs a light ink`,
     );
   }
 

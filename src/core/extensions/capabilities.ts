@@ -32,6 +32,8 @@ export const EXTENSION_CAPABILITIES = Object.freeze([
   "ui.sidebar",
   "ui.overlay",
   "ui.toolbar",
+  "ui.layout",
+  "ui.theme",
   "ui.guide",
   "ui.contextMenu",
   "shortcuts",

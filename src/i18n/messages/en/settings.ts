@@ -55,19 +55,19 @@ export default {
     "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
   "settings.mcp.enableWarning.confirm": "Allow MCP access",
   "settings.field.mcp-access.label": "AI access details",
-  "settings.mcp.onboarding.title": "Connect an external AI Agent",
+  "settings.mcp.onboarding.title": "Connect an external AI Agent (2 steps)",
   "settings.mcp.onboarding.description":
-    "This local bridge is meant for external AI Agents (Claude Code, Codex, Cursor, Antigravity, etc.), not web pages to open in a browser. Configure it in your Agent so it can inspect and edit the currently open chart under your permission limits.",
+    "This local bridge is for external AI Agents such as Claude Code and Codex. Once connected, an Agent can read and collaboratively edit the currently open chart under the permissions you grant.",
   "settings.mcp.onboarding.step1.title": "Keep RPE Redux running and open a chart",
   "settings.mcp.onboarding.step1.detail":
     "Enable “Allow MCP access” above, choose your access mode, and open the chart you want the Agent to edit.",
   "settings.mcp.onboarding.step2.title": "Paste the MCP config into your AI Agent",
   "settings.mcp.onboarding.step2.detail":
-    "Click “Copy MCP config (JSON)” below and paste it into your Agent’s MCP configuration file.",
+    "Click “Copy MCP config” below and paste it into your Agent’s MCP configuration file.",
   "settings.mcp.onboarding.step3.title": "Send the full prompt to your Agent",
   "settings.mcp.onboarding.step3.detail":
     "Click “Copy full prompt for Agent” and paste it into the conversation so the Agent knows the tools, limits, and safe edit workflow.",
-  "settings.mcp.copyMcpConfig": "Copy MCP config (JSON)",
+  "settings.mcp.copyMcpConfig": "Copy MCP config",
   "settings.mcp.copyMcpConfigSuccess": "MCP config copied",
   "settings.mcp.copyMcpConfigFailed": "Could not copy the MCP config",
   "settings.mcp.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
@@ -467,7 +467,7 @@ export default {
   "settings.field.highlight-notes.description": "Highlights notes that share the same hit time.",
   "settings.field.event-cut-density.label": "Event cut density",
   "settings.field.event-cut-density.description":
-    "Multiplies the current beat-line count when cutting events; higher values cut more finely.",
+    "Multiplies the current beat-line count when cutting events.",
   "settings.field.xy-binding.label": "Global X/Y binding",
   "settings.field.xy-binding.description":
     "Creating, deleting, or pasting an X/Y event also syncs the matching time span on the other axis.",
@@ -491,6 +491,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "Show vertical stretch bar",
   "settings.field.timeline-stretch-bar-enabled.description":
     "Shows a vertical stretch bar below the progress bar; drag it to change how much vertical space each beat takes.",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "Show progress-bar waveform",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "Draws the analysed audio waveform behind the top-right progress scrubber. Off by default; while it is off, the scrubber and vertical stretch track share one height.",
   "settings.field.multi-edit-history-limit.label": "Batch edit history entries",
   "settings.field.multi-edit-history-limit.description":
     "Applied parameter sets kept for reuse; newest last.",
@@ -519,6 +522,10 @@ export default {
   "settings.field.note-merge-distance.label": "Note merge distance",
   "settings.field.note-merge-distance.description":
     "Merge same-beat notes closer than this many units into one visual overlap stack.",
+  "settings.field.timeline-grid-color-preset.label": "Grid color preset",
+  "settings.keywords.timeline-grid-color-preset": "grid colors palette preset classic RPE Classic",
+  "settings.option.timeline-grid-color-preset.classic": "Classic",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE Classic",
   "settings.field.timeline-grid-color-1.label": "1/1 beat-line color",
   "settings.field.timeline-grid-color-2.label": "1/2 beat-line color",
   "settings.field.timeline-grid-color-3.label": "1/3 beat-line color",
@@ -686,6 +693,12 @@ export default {
   "settings.theme.trait.customRail": "Custom rail anatomy",
   "settings.theme.trait.customMenu": "Custom menu trigger",
   "settings.theme.trait.customWindow": "Custom window controls",
+  "settings.theme.trait.customStatusInfo": "Custom status info",
+  "settings.theme.trait.customStatusActions": "Custom status actions",
+  "settings.theme.trait.customToolbar": "Custom toolbar buttons",
+  "settings.theme.trait.customHeader": "Custom inspector header",
+  "settings.theme.trait.customFonts": "Custom interface fonts",
+  "settings.theme.trait.customRegions": "Custom shell region layers",
   "settings.theme.customUi.badge": "custom UI",
   "settings.theme.customUi.title": "Install this theme's custom UI?",
   "settings.theme.customUi.description":

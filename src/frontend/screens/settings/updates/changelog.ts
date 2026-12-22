@@ -28,6 +28,8 @@ import {
   stopUpdateDownload,
 } from "./updateStore.ts";
 import { bindUpdatePromptLauncher } from "./updatePromptLauncher.ts";
+import { openPostUpdateIntro } from "./postUpdate.ts";
+import { bindPostUpdateLauncher } from "./postUpdateLauncher.ts";
 
 const CHANGELOG_ID = "help.changelog";
 
@@ -93,6 +95,24 @@ export function openUpdateChangelog(): boolean {
 
 bindChangelogLauncher(openChangelog);
 bindUpdateChangelogLauncher(openUpdateChangelog);
+bindPostUpdateLauncher((updated) => openPostUpdateIntro(updated, () => openChangelog("current")));
+
+// Dev-only trigger for manual QA and the screenshot harness. `detail.version`
+// selects the installed release; a missing manifest entry exercises the brief
+// notice path, while "1.0.23" exercises the curated introduction.
+if (import.meta.env.DEV) {
+  window.addEventListener("redux-preview-post-update", (event) => {
+    const detail = (event as CustomEvent<{ version?: string; fromVersion?: string }>).detail;
+    openPostUpdateIntro(
+      {
+        from_version: detail?.fromVersion ?? "1.0.22",
+        to_version: detail?.version ?? "1.0.23",
+        backup: "",
+      },
+      () => openChangelog("current"),
+    );
+  });
+}
 
 bindUpdatePromptLauncher((version) =>
   requestConfirm({

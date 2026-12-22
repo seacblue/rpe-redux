@@ -8,6 +8,8 @@ export default {
   // 搜索同义词：仅参与设置搜索，不在界面上显示。
   "settings.keywords.timeline-stretch-bar-enabled":
     "时间轴缩放 时间轴拉伸 纵向缩放 纵向拉伸 缩放条 拉伸条 时间轴高度 每拍长度 轨道缩放 放大缩小",
+  "settings.keywords.timeline-scrubber-waveform-enabled":
+    "进度条波形 进度条频谱 波形图 频谱 音频分析 进度条 轨道等高 进度条高度 纵向拉伸高度 统一高度",
   "settings.keywords.timeline-exclusive-width":
     "时间轴宽度 时间轴大小 独占模式宽度 轨道宽度 时间轴面板宽度",
   "settings.keywords.scroll-speed": "滚轮速度 滚动速度 滚轮灵敏度 滚轮缩放 鼠标滚轮 速度",
@@ -55,6 +57,7 @@ export default {
     "检查器缩放 检查器大小 检视器 属性面板 侧边栏 界面缩放",
   "settings.keywords.layout-sidebar-scale": "侧栏缩放 侧栏大小 侧边栏 导航栏 界面缩放",
   "settings.keywords.layout-progress-scale": "进度卡 进度条 进度条宽度 播放进度 进度卡缩放",
+  "settings.keywords.layout-sidebar-hidden": "隐藏侧边栏 隐藏侧栏 隐藏图标栏 收起侧栏 导航栏",
   "settings.keywords.timeline-density-bars-enabled":
     "概览条 缩略图 时间轴概览 密度条 小地图 minimap",
   "settings.keywords.timeline-overview-strip-width":

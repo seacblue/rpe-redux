@@ -139,3 +139,60 @@ dialog.redux-changelog-dialog {
 .redux-release-note-color-gray {
   color: var(--foreground-muted);
 }
+
+/* Post-update surfaces: curated highlight slides use the same choice cards as
+   first-run setup and the shared WizardNav footer. The brief notice keeps one
+   Close button and the header still carries the full-changelog jump. */
+dialog.redux-post-update-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+dialog.redux-post-update-dialog .modal-content {
+  max-height: min(66vh, 540px);
+}
+
+.redux-post-update-title-meta {
+  margin-inline-start: var(--space-2);
+  .meta-text();
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.redux-post-update {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.redux-post-update-slide {
+  gap: var(--space-4);
+}
+
+.redux-post-update-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-post-update-copy h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-title);
+  font-weight: 600;
+}
+
+.redux-post-update-copy p {
+  margin: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+
+.redux-post-update-notice {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}

@@ -23,6 +23,9 @@ import type {
   ToolbarSelectField,
 } from "../../../../core/shell/registries/toolbar.ts";
 import { LineSelectionPicker } from "./LineSelectionPicker.tsx";
+import { ToolbarRailField } from "./ToolbarRailField.tsx";
+import { useToolbarSurfaceContext } from "../../../chrome/toolbar/ToolbarSurfaceContext.ts";
+import { toolbarItemCells } from "../../../platform/themeSurfaces.ts";
 
 export interface ToolbarNumberFieldProps {
   id: string;
@@ -472,4 +475,41 @@ function leadingNode(entry: ToolbarSelectField, tRaw: (key: string) => string): 
     return tRaw(entry.leading);
   }
   return undefined;
+}
+
+/**
+ * Render one field entry in the active toolbar surface.
+ *
+ * The left rail's popover mode replaces the inline box with a compact trigger;
+ * activating it mounts the same field editor in an anchored dialog. Every other
+ * mode renders the authored inline field unchanged.
+ */
+export function ToolbarFieldEntry({
+  entry,
+  tRaw,
+}: {
+  entry: ToolbarField;
+  tRaw: (key: string) => string;
+}) {
+  const surface = useToolbarSurfaceContext();
+  const field = toolbarFieldNode(entry, tRaw);
+  if (surface.variant !== "left-rail" || surface.fields !== "popover") {
+    return <>{field}</>;
+  }
+  const label = entry.field === "number" ? tRaw(entry.label) : tRaw(entry.tipTitle ?? entry.id);
+  const tip = entry.tipTitle ? tRaw(entry.tipTitle) : label;
+  const description = entry.tipDesc ? tRaw(entry.tipDesc) : undefined;
+  const value = values.byId.get<string>(entry.value) ?? "";
+  return (
+    <ToolbarRailField
+      entry={entry}
+      label={label}
+      tip={tip}
+      description={description}
+      value={value}
+      cells={toolbarItemCells(surface, entry.id)}
+    >
+      {field}
+    </ToolbarRailField>
+  );
 }

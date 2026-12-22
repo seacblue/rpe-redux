@@ -8,12 +8,14 @@
  * each face.
  */
 import type { ReactNode } from "react";
+import { useRetainedInspectorScroll } from "./useRetainedInspectorScroll.ts";
 
 /** Wraps one inspector page body in its scroll region and content inset. */
 export function InspectorPage({ children }: { children: ReactNode }) {
+  const scrollRef = useRetainedInspectorScroll<HTMLDivElement>();
   return (
     <div className="inspector-page">
-      <div className="inspector-page-scroll">
+      <div ref={scrollRef} className="inspector-page-scroll">
         <div className="inspector-page-content">{children}</div>
       </div>
     </div>

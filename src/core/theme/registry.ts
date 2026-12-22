@@ -8,10 +8,14 @@
  * executable and registered here.
  */
 import { setBuiltinIcons } from "../platform/browser/iconOverrides.ts";
+import { registerLayoutPreset } from "../shell/layoutPresets.ts";
 import { packageName } from "../utils/packageName.ts";
 import {
   parseThemePackage,
   type ThemeAppearance,
+  type ThemeFontRole,
+  type ThemeFonts,
+  type ThemeFontSource,
   type ThemePackage,
   type ThemeSource,
 } from "./packages.ts";
@@ -27,16 +31,36 @@ const iconUrls = import.meta.glob("../../assets/themes/*/icons/*.png", {
   import: "default",
 }) as Record<string, string>;
 
+const backgroundUrls = import.meta.glob("../../assets/themes/*/background.png", {
+  eager: true,
+  query: "?url",
+  import: "default",
+}) as Record<string, string>;
+
+const fontUrls = import.meta.glob("../../assets/themes/*/fonts/*", {
+  eager: true,
+  query: "?url",
+  import: "default",
+}) as Record<string, string>;
+
 const packages = new Map<string, ThemePackage>();
 const listeners = new Set<() => void>();
 let builtinsLoaded = false;
+let revision = 0;
 const fallbackIcons: Partial<Record<ThemeAppearance, Readonly<Record<string, string>>>> = {};
+const layoutPresetDisposers = new Map<string, () => void>();
 
 /** Notify every registered listener once per registry change. */
 function notify(): void {
+  revision += 1;
   for (const listener of [...listeners]) {
     listener();
   }
+}
+
+/** Monotonic snapshot for `useSyncExternalStore` consumers of the package list. */
+export function themePackagesRevision(): number {
+  return revision;
 }
 
 /** `../../assets/themes/dark/package.json` -> `dark` */
@@ -56,6 +80,53 @@ function resolveIcons(
   return resolved;
 }
 
+/** Resolves a package-relative editor backdrop path to the URL the bundler emitted. */
+function resolveBackground(folder: string, background: string | undefined): string | undefined {
+  if (background === undefined || background.startsWith("data:")) {
+    return background;
+  }
+  return backgroundUrls[`../../assets/themes/${folder}/${background}`] ?? background;
+}
+
+/** Resolves package-relative interface fonts to the URLs the bundler emitted. */
+function resolveFonts(folder: string, fonts: ThemeFonts): ThemeFonts {
+  const resolved: Partial<Record<ThemeFontRole, ThemeFontSource>> = {};
+  for (const role of ["sans", "mono"] as const) {
+    const font = fonts[role];
+    if (font === undefined) {
+      continue;
+    }
+    const source = font.source.startsWith("data:")
+      ? font.source
+      : (fontUrls[`../../assets/themes/${folder}/${font.source}`] ?? font.source);
+    resolved[role] = Object.freeze({ ...font, source });
+  }
+  return Object.freeze(resolved) as ThemeFonts;
+}
+
+/** Remove the inline layout preset owned by one theme, if it registered one. */
+function releaseThemeLayout(themeId: string): void {
+  const dispose = layoutPresetDisposers.get(themeId);
+  if (dispose !== undefined) {
+    layoutPresetDisposers.delete(themeId);
+    dispose();
+  }
+}
+
+/** Register the theme's inline preset under its quoted theme namespace. */
+function syncThemeLayout(theme: ThemePackage): void {
+  releaseThemeLayout(theme.id);
+  if (theme.layout === undefined) {
+    return;
+  }
+  try {
+    const dispose = registerLayoutPreset(theme.layout, `theme:${theme.id}`);
+    layoutPresetDisposers.set(theme.id, dispose);
+  } catch (error) {
+    console.error(`Unable to register the layout preset for theme ${theme.id}`, error);
+  }
+}
+
 /** Subscribe to package additions, removals, and replacements. */
 export function subscribeThemePackages(listener: () => void): () => void {
   listeners.add(listener);
@@ -70,9 +141,11 @@ export function subscribeThemePackages(listener: () => void): () => void {
  */
 export function registerThemePackage(theme: ThemePackage): () => void {
   packages.set(theme.id, theme);
+  syncThemeLayout(theme);
   notify();
   return () => {
     if (packages.get(theme.id) === theme) {
+      releaseThemeLayout(theme.id);
       packages.delete(theme.id);
       notify();
     }
@@ -93,15 +166,20 @@ export function registerBuiltinThemes(): void {
       continue;
     }
     const folder = folderOf(key);
-    const resolved: ThemePackage = { ...theme, icons: resolveIcons(folder, theme.icons) };
+    const resolved: ThemePackage = {
+      ...theme,
+      icons: resolveIcons(folder, theme.icons),
+      ...(theme.background === undefined
+        ? {}
+        : { background: resolveBackground(folder, theme.background) }),
+      ...(theme.fonts === undefined ? {} : { fonts: resolveFonts(folder, theme.fonts) }),
+    };
     packages.set(theme.id, resolved);
-    // Both reference packages publish a complete glyph set for their
-    // appearance. A package without icons inherits the set that matches the
-    // surface it paints, so a light theme gets the lighter optical weight.
-    if (theme.id === "dark" || theme.id === "light") {
-      fallbackIcons[theme.appearance] = Object.freeze({ ...resolved.icons });
-    }
+    syncThemeLayout(resolved);
+    // The dark reference package publishes the complete glyph set. A package
+    // without icons inherits it; the legacy light fallback is no longer shipped.
     if (theme.id === "dark") {
+      fallbackIcons[theme.appearance] = Object.freeze({ ...resolved.icons });
       setBuiltinIcons(fallbackIcons.dark);
     }
   }
@@ -115,8 +193,8 @@ registerBuiltinThemes();
 /**
  * Glyphs to draw when the active package does not cover a name.
  *
- * The appearance selects the optical weight that belongs on that surface;
- * dark remains the fallback for a package that has not declared one.
+ * The dark reference set is the only shipped glyph set, so every appearance
+ * falls back to it when a package has not declared an override.
  */
 export function builtinIconFallback(
   appearance: ThemeAppearance = "dark",
@@ -157,12 +235,14 @@ export function replaceDiscoveredThemes(entries: readonly DiscoveredTheme[]): vo
   });
   const present = new Set(discovered.map((theme) => theme.id));
   for (const [id, theme] of packages) {
-    if (theme.source !== "builtin" && !present.has(id)) {
+    if (theme.source !== "builtin" && theme.source !== "extension" && !present.has(id)) {
+      releaseThemeLayout(id);
       packages.delete(id);
     }
   }
   for (const theme of discovered) {
     packages.set(theme.id, theme);
+    syncThemeLayout(theme);
   }
   notify();
 }

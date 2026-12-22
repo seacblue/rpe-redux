@@ -8,7 +8,7 @@
  */
 import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition } from "../types.ts";
-import { LAYOUT_REGIONS } from "../../shell/layoutProportions.ts";
+import { LAYOUT_REGIONS, LAYOUT_SIDEBAR_HIDDEN_KEY } from "../../shell/layoutProportions.ts";
 
 // A hundredth keeps every default and minimum on the slider grid while giving
 // the user fine control over the compact end of each range.
@@ -16,11 +16,19 @@ const STEP = 0.01;
 
 const LayoutSettings: SettingDefinition[] = [
   {
+    key: LAYOUT_SIDEBAR_HIDDEN_KEY,
+    navigation: "general.interface",
+    group: "settings.group.layout",
+    label: "settings.field.layout-sidebar-hidden.label",
+    keywords: "settings.keywords.layout-sidebar-hidden",
+    control: "toggle",
+    default: false,
+  },
+  {
     key: LAYOUT_REGIONS.toolbar.key,
     navigation: "general.interface",
     group: "settings.group.layout",
     label: "settings.field.layout-toolbar-scale.label",
-    description: "settings.field.layout-toolbar-scale.description",
     keywords: "settings.keywords.layout-toolbar-scale",
     control: "range",
     default: LAYOUT_REGIONS.toolbar.defaultScale,
@@ -34,7 +42,6 @@ const LayoutSettings: SettingDefinition[] = [
     navigation: "general.interface",
     group: "settings.group.layout",
     label: "settings.field.layout-statusbar-scale.label",
-    description: "settings.field.layout-statusbar-scale.description",
     keywords: "settings.keywords.layout-statusbar-scale",
     control: "range",
     default: LAYOUT_REGIONS.statusbar.defaultScale,
@@ -48,7 +55,6 @@ const LayoutSettings: SettingDefinition[] = [
     navigation: "general.interface",
     group: "settings.group.layout",
     label: "settings.field.layout-inspector-scale.label",
-    description: "settings.field.layout-inspector-scale.description",
     keywords: "settings.keywords.layout-inspector-scale",
     control: "range",
     default: LAYOUT_REGIONS.inspector.defaultScale,
@@ -62,7 +68,6 @@ const LayoutSettings: SettingDefinition[] = [
     navigation: "general.interface",
     group: "settings.group.layout",
     label: "settings.field.layout-sidebar-scale.label",
-    description: "settings.field.layout-sidebar-scale.description",
     keywords: "settings.keywords.layout-sidebar-scale",
     control: "range",
     default: LAYOUT_REGIONS.sidebar.defaultScale,
@@ -76,7 +81,6 @@ const LayoutSettings: SettingDefinition[] = [
     navigation: "general.interface",
     group: "settings.group.layout",
     label: "settings.field.layout-progress-scale.label",
-    description: "settings.field.layout-progress-scale.description",
     keywords: "settings.keywords.layout-progress-scale",
     control: "range",
     default: LAYOUT_REGIONS.progress.defaultScale,

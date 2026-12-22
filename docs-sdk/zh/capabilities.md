@@ -94,6 +94,7 @@ redux.ui.playSound({ cue: "boop", volume: 0.8 });
 | 确认/输入/选择/引导  | `ui.dialog`                              |
 | 面板 / 侧栏 / 覆盖层 | `ui.panel` / `ui.sidebar` / `ui.overlay` |
 | 工具栏 / 右键菜单    | `ui.toolbar` / `ui.contextMenu`          |
+| 布局预设             | `ui.layout`                              |
 | 快捷键               | `shortcuts`                              |
 | 读取快捷键文本       | `shortcuts.read`                         |
 | 设置行               | `settings`                               |

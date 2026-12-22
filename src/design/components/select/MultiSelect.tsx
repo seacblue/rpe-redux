@@ -83,6 +83,7 @@ export function MultiSelect({
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
+  const [uiScale, setUiScale] = useState("1");
   const selected = new Set(value);
 
   useEffect(() => {
@@ -132,7 +133,14 @@ export function MultiSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (!open && triggerRef.current) {
+            setUiScale(
+              getComputedStyle(triggerRef.current).getPropertyValue("--ui-scale").trim() || "1",
+            );
+          }
+          setOpen((current) => !current);
+        }}
       >
         <span className="redux-multi-select-summary" data-empty={!hasSelection || undefined}>
           {summary}
@@ -154,6 +162,7 @@ export function MultiSelect({
                 {
                   ...style,
                   visibility: mounted ? "visible" : "hidden",
+                  "--ui-scale": uiScale,
                   "--control-origin-x": style["--popover-origin-x"],
                   "--control-origin-y": style["--popover-origin-y"],
                 } as CSSProperties

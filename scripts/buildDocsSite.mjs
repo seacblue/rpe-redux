@@ -553,6 +553,8 @@ const CAPABILITY_DESCRIPTIONS = Object.freeze({
   "ui.sidebar": "注册侧栏图标入口。",
   "ui.overlay": "注册舞台或窗口覆盖层。",
   "ui.toolbar": "注册工具栏条目。",
+  "ui.layout": "注册并应用命名的外壳布局与区域缩放预设。",
+  "ui.theme": "注册并应用经过校验的主题贡献。",
   "ui.contextMenu": "注册右键菜单行。",
   shortcuts: "注册快捷键类别与绑定。",
   "shortcuts.read": "读取宿主快捷键绑定文本（只读附加能力）。",
@@ -619,6 +621,9 @@ const ATTR_DESCRIPTIONS = Object.freeze({
   type: "input 的控件类型",
   action: "按钮动作；目前支持 pick-image",
   maxBytes: "图片选择的最大字节数",
+  leadingIcon: "select 选中值前的官方图标名",
+  leadingImage: "select 选中值前的 data/blob 图片源",
+  "data-preview": "option 在下拉列表中的 data/blob 预览图源",
 });
 
 /** Curated design-token table groups validated against the source sheets. */

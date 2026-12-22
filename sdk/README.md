@@ -50,11 +50,11 @@ Packages that need native chart-object properties may request `chart.extend-fiel
 
 ## Themes and note skins
 
-Themes and note skins are data packages, not Extension code. Use the reference guides in [`src/assets/themes/README.md`](../src/assets/themes/README.md) and [`src/assets/skins/README.md`](../src/assets/skins/README.md) when packaging visual assets:
+An Extension with `ui.theme` can register and apply a complete theme contribution through `api.theme.register` / `api.theme.apply`; validation still uses the theme schema. Theme packages remain available for asset-only distribution. Use the reference guides in [`src/assets/themes/README.md`](../src/assets/themes/README.md) and [`src/assets/skins/README.md`](../src/assets/skins/README.md) when packaging visual assets:
 
-- A theme is one `package.json` with a palette, optional PNG glyph overrides, and bounded chrome/UI recipes. The shipped reference packages are `dark` and `light`; use `npm run icons:check` to validate every referenced 192×192 PNG.
+- A theme carries a palette, optional PNG glyph overrides, optional fonts, bounded chrome/UI recipes, and an optional inline layout preset. An Extension contribution uses the same fields under a local id and appears as `extension.<owner>.<id>`. The shipped packages are `dark` and `rpe-classic`; use `npm run icons:check` to validate every referenced 192×192 PNG.
 - A skin is one folder with `manifest.json` and required note textures. Keep audio and particle files package-relative, and validate PNG dimensions, alpha, and manifest paths before copying the package into `skins/`.
-- Both surfaces are data-only. They cannot load JavaScript, CSS, HTML, remote URLs, fonts, or arbitrary filesystem paths; the host owns rendering and applies the active theme tokens to every image mask.
+- Both surfaces are data-only. A theme may carry validated font sources and PNG artwork but cannot inject JavaScript, unscoped CSS, HTML, remote URLs, or arbitrary filesystem paths; the host owns rendering and applies the active theme tokens to every image mask.
 
 ## Types
 

@@ -347,7 +347,7 @@ export default {
   "workspace.scripts.studio.trigger.invalidKey":
     "Enter a keyboard key or chord (for example K, F8, or Alt+K). Mouse buttons are not supported.",
   "workspace.scripts.studio.template.group": "Reference templates",
-  "workspace.scripts.studio.trigger.summary.holdSequence": "Hold {modifiers} → {sequence}",
+  "workspace.scripts.studio.trigger.summary.holdSequence": "Hold {modifiers} > {sequence}",
   "workspace.scripts.studio.trigger.summary.keydown": "Down: {key}",
   "workspace.scripts.studio.trigger.summary.keyup": "Up: {key}",
   "workspace.scripts.studio.sourceToggle": "Source",

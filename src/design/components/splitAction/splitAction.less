@@ -7,20 +7,20 @@
   height: var(--design-control-height);
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--edge-control);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
   // Clip the whole split control, including hover fills painted by either
   // half, to the same four rounded corners. `overflow: hidden` alone can leave
   // a native/overlaid toggle fill square at the trailing edge.
   clip-path: inset(0 round var(--radius-control));
-  background: var(--input-surface);
-  color: var(--foreground);
+  background: var(--field-surface);
+  color: var(--field-ink);
   transition: border-color var(--design-dur-tint);
 
   // The halves own their own hover fill; the shared frame still needs a
   // border answer so a split control reads like the select fields beside it.
   &:hover {
-    border-color: var(--input-border-hover);
+    border-color: var(--field-border-hover);
   }
 }
 
@@ -37,7 +37,7 @@
   cursor: var(--app-cursor-pointer);
 
   &:hover:not(:disabled) {
-    background: var(--surface-hover);
+    background: color-mix(in srgb, var(--field-ink) 8%, var(--field-surface));
   }
 
   &:focus-visible {
@@ -45,7 +45,7 @@
   }
 
   &:disabled {
-    color: var(--placeholder-text);
+    color: var(--field-ink-disabled);
     cursor: var(--app-cursor-default);
   }
 }
@@ -66,13 +66,13 @@
   align-items: center;
   justify-content: center;
   width: calc(28px * var(--ui-scale, 1));
-  color: var(--foreground-muted);
-  --icon-color: var(--foreground-muted);
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
 
   &[aria-expanded="true"] {
-    background: var(--surface-hover);
-    color: var(--foreground);
-    --icon-color: var(--foreground);
+    background: color-mix(in srgb, var(--field-ink) 8%, var(--field-surface));
+    color: var(--field-ink);
+    --icon-color: var(--field-ink);
   }
 }
 

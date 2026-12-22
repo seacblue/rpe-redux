@@ -16,7 +16,7 @@
   height: 100%;
   border: 0;
   border-radius: 0;
-  color: var(--foreground);
+  color: var(--field-ink);
   font: inherit;
   font-size: var(--type-body);
 }
@@ -52,7 +52,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-control);
-  color: var(--foreground-muted);
+  color: var(--field-ink);
 }
 
 // The shared split-action hover is transparent by default here; the toolbar's
@@ -69,54 +69,8 @@
   .redux-toolbar-line
   .redux-extension-picker
   .redux-split-action-toggle[aria-expanded="true"] {
-  background: var(--surface-hover);
-  color: var(--foreground);
-}
-
-.redux-extension-picker-popup {
-  position: fixed;
-  z-index: var(--z-menu);
-  min-height: 150px;
-  max-height: min(440px, calc(100vh - 24px));
-  padding: var(--space-1);
-  overflow: auto;
-  border: 1px solid var(--edge-emphasis);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
-  transform-origin: var(--popover-origin-x, 50%) var(--popover-origin-y, 0%);
-  animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
-}
-
-.redux-extension-picker-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: 30px;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--type-label);
-  text-align: left;
-  cursor: var(--app-cursor-pointer);
-}
-
-.redux-extension-picker-option:hover:not(:disabled),
-.redux-extension-picker-option[aria-selected="true"]:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.redux-extension-picker-option[aria-selected="true"]:not(:disabled) {
-  color: var(--accent);
-}
-
-.redux-extension-picker-option:disabled {
-  opacity: 0.4;
-  cursor: var(--app-cursor-default);
+  background: color-mix(in srgb, var(--field-ink) 8%, var(--field-surface));
+  color: var(--field-ink);
 }
 
 .redux-extension-picker-required {
@@ -143,13 +97,6 @@
     infinite alternate;
 }
 
-.redux-extension-picker-empty {
-  margin: 0;
-  padding: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-label);
-}
-
 @keyframes redux-extension-picker-marquee {
   from {
     transform: translateX(0);
@@ -161,7 +108,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .redux-extension-picker-popup {
+  .redux-extension-picker-name.is-overflowing > span {
     animation: none;
   }
 }

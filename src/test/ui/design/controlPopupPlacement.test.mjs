@@ -36,6 +36,18 @@ test("a top-right anchor stays below and clamps to the right edge", () => {
   assert.equal(style["--control-origin-x"], "276px");
 });
 
+test("an end-aligned panel shares the anchor's trailing edge", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 500, top: 10, bottom: 30, width: 200 },
+    ...panel,
+    viewport,
+    align: "end",
+  });
+
+  assert.equal(style.left, 400);
+  assert.equal(style["--control-origin-x"], "200px");
+});
+
 test("a bottom-left anchor flips above and clamps to the left edge", () => {
   const { style, flipUp } = placeControlPopup({
     anchor: { left: 2, top: 760, bottom: 790, width: 40 },

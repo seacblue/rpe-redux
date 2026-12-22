@@ -22,7 +22,13 @@ import { ICON_NAMES, type IconName } from "../../../design/components/icon/iconA
 import { settingText } from "./settingsCatalog.ts";
 import type { SettingDefinition, SettingValue } from "../../../core/settings/types.ts";
 import { useTranslation } from "../../../i18n/react.ts";
-import { useSetting } from "./useSetting.ts";
+import { useSetting, useSettingModified } from "./useSetting.ts";
+import { normalizeTimelineGridColorPreset } from "../../../core/settings/timelineGridColors.ts";
+import {
+  TIMELINE_GRID_COLOR_PRESET_KEY,
+  resetTimelineGridColorOverrides,
+  timelineGridPresetDefault,
+} from "./timelineGridColorPreset.ts";
 import { requestConfirm } from "../../overlays/modals/prompts.ts";
 import { MODAL_PRIORITY } from "../../overlays/modals/modalQueue.ts";
 import { pickFiles } from "../../platform/filePicker.ts";
@@ -179,9 +185,20 @@ export function SettingControl({
   controlRef?: Ref<HTMLInputElement>;
 }) {
   const { t } = useTranslation();
-  const value = useSetting<SettingValue>(field.key, field.default ?? "");
+  const gridPreset = normalizeTimelineGridColorPreset(
+    useSetting<string>(TIMELINE_GRID_COLOR_PRESET_KEY, "classic"),
+  );
+  const modified = useSettingModified(field.key);
+  const presetDefault = timelineGridPresetDefault(field.key, gridPreset);
+  const fallback = presetDefault ?? field.default ?? "";
+  const value = useSetting<SettingValue>(field.key, fallback);
   const [confirming, setConfirming] = useState(false);
-  const textValue = typeof value === "string" ? value : String(value ?? "");
+  const textValue =
+    presetDefault !== undefined && !modified
+      ? presetDefault
+      : typeof value === "string"
+        ? value
+        : String(value ?? "");
   const descriptionProps = describedBy ? { "aria-describedby": describedBy } : {};
   /** Route a value through the definition's consent gate before committing it. */
   const commit = (nextValue: string | boolean) => {
@@ -206,6 +223,9 @@ export function SettingControl({
         })
         .finally(() => setConfirming(false));
       return;
+    }
+    if (field.key === TIMELINE_GRID_COLOR_PRESET_KEY && typeof nextValue === "string") {
+      resetTimelineGridColorOverrides();
     }
     onCommitValue(field, nextValue);
   };

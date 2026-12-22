@@ -1,15 +1,19 @@
 /**
- * Owns the read-only design-token facade Extensions use to match the host UI.
+ * Owns the design-token facade and Extension theme contribution controls.
  *
  * The host publishes one snapshot of the tokens it actually applied to the
  * document. Values are read from the live token surface by the frontend seam,
  * never from a hand-maintained copy, so a theme package change reaches package
- * surfaces with the same values the host chrome uses.
+ * surfaces with the same values the host chrome uses. Theme registration and
+ * application stay behind a host connection rather than importing browser or
+ * registry state into this facade.
  */
 import { createLateBound } from "../utils/lateBound.ts";
 import { ApiProtocolError } from "../contracts/result.ts";
 import type { ExtensionDisposer } from "../extensions/registry.ts";
 import { layout as layoutHandle } from "./layout.ts";
+import type { ThemeAppearance, ThemeSource } from "../theme/packages.ts";
+import type { PackageName } from "../utils/packageName.ts";
 
 /** The active theme identity shown to an Extension. */
 export interface ExtensionThemeIdentity {
@@ -19,6 +23,21 @@ export interface ExtensionThemeIdentity {
   readonly name: string;
   /** Painted light/dark family. */
   readonly appearance: "light" | "dark";
+}
+
+/** One selectable theme as exposed to an Extension with `ui.theme`. */
+export interface ExtensionThemeSummary {
+  readonly id: string;
+  readonly name: PackageName;
+  readonly appearance: ThemeAppearance;
+  readonly source: ThemeSource;
+}
+
+/** Host operations behind `theme.register`, `theme.apply`, and `theme.list`. */
+export interface ExtensionThemeControlHost {
+  register(definition: unknown): () => void;
+  apply(id: string): void;
+  list(): readonly ExtensionThemeSummary[];
 }
 
 /** Colour roles a package should use instead of raw colour values. */
@@ -194,10 +213,16 @@ export function buildExtensionThemeTokens(
 }
 
 const tokenHost = createLateBound<ExtensionThemeTokenHost>();
+const themeControlHost = createLateBound<ExtensionThemeControlHost>();
 
 /** Attach the frontend-owned token reader before packaged Extensions load. */
 export function connectExtensionThemeTokens(host: ExtensionThemeTokenHost): () => void {
   return tokenHost.bind(host);
+}
+
+/** Attach the frontend-owned theme registry control before Extensions load. */
+export function connectExtensionThemeControl(host: ExtensionThemeControlHost): () => void {
+  return themeControlHost.bind(host);
 }
 
 /** Resolve the connected token host or fail with a stable host message. */
@@ -205,6 +230,17 @@ function requireTokenHost(): ExtensionThemeTokenHost {
   const host = tokenHost.value();
   if (!host) {
     throw new ApiProtocolError("unavailable", "Extension theme token host is unavailable", {
+      retryable: true,
+    });
+  }
+  return host;
+}
+
+/** Resolve the connected theme control host or fail with a stable message. */
+function requireThemeControlHost(): ExtensionThemeControlHost {
+  const host = themeControlHost.value();
+  if (!host) {
+    throw new ApiProtocolError("unavailable", "Extension theme control host is unavailable", {
       retryable: true,
     });
   }
@@ -228,6 +264,17 @@ export const theme = Object.freeze({
   layout: Object.freeze({
     anchors: layoutHandle.anchors,
   }),
+  /**
+   * Register one validated theme contribution and return its disposer.
+   *
+   * Package calls arrive through the capability gate, which qualifies the id
+   * into the calling Extension's namespace before reaching this host method.
+   */
+  register: (definition: unknown): (() => void) => requireThemeControlHost().register(definition),
+  /** Apply any registered theme and persist it as the active choice. */
+  apply: (id: string): void => requireThemeControlHost().apply(id),
+  /** List every selectable theme, including themes registered by Extensions. */
+  list: (): readonly ExtensionThemeSummary[] => requireThemeControlHost().list(),
 });
 
 /** Public theme handle, including its read-only layout seam. */

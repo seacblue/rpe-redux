@@ -32,7 +32,7 @@ export default {
   "editorPanels.scripts.title": "Scripts",
   "editorPanels.scripts.emptyTitle": "No scripts yet",
   "editorPanels.scripts.empty":
-    "No scripts are registered yet. Enable a script extension in Settings › Extensions.",
+    "No scripts are registered yet. Enable a script extension in Settings > Extensions.",
   "editorPanels.scripts.openSettings": "Open settings",
   "editorPanels.macroRecorder.title": "Macro recorder",
   "editorPanels.macroRecorder.steps": "Recorded steps",
@@ -547,8 +547,6 @@ export default {
   "editorPanels.linePanel.moveLineToGroupLabel": "Change judgement line group",
   "editorPanels.linePanel.moveGroupLabel": "Reorder judgement line groups",
   "editorPanels.linePanel.reorderGroup": "Reorder the {name} group",
-  "editorPanels.linePanel.texturePicker": "Choose a texture",
-  "editorPanels.linePanel.textureEmpty": "No textures are available in this project yet.",
   "editorPanels.assetLibrary.title": "Asset project",
   "editorPanels.assetLibrary.details": "Asset details",
   "editorPanels.assetLibrary.backToList": "Back to assets",

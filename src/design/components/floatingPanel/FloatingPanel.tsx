@@ -52,6 +52,7 @@ export interface FloatingPanelProps {
   /** Keep the panel below a host-owned top bar while it is being dragged. */
   safeTop?: number;
   role?: HTMLAttributes<HTMLDivElement>["role"];
+  "data-state"?: "open" | "closing";
   "aria-label"?: string;
   onPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void;
 }
@@ -120,6 +121,7 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
     resizeLabel = "Resize panel",
     safeTop,
     role = "dialog",
+    "data-state": dataState,
     "aria-label": ariaLabel,
     onPointerDown,
   },
@@ -380,6 +382,7 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
       className={`redux-floating-panel ${className}`.trim()}
       style={panelStyle}
       role={role}
+      data-state={dataState}
       aria-label={ariaLabel}
       onPointerDown={onPointerDown}
     >

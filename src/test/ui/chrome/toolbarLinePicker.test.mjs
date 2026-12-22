@@ -37,7 +37,7 @@ test("the judge-line picker fills from its glyph cell and keeps the chevron insi
       /\.line-picker-toggle:hover,\n\.line-picker-toggle\[aria-expanded="true"\] \{([\s\S]*?)\n\}/u,
     )?.[1] ?? "";
   assert.doesNotMatch(toggleState, /background:/u);
-  assert.match(toggleState, /color: var\(--foreground\);/u);
+  assert.match(toggleState, /color: var\(--field-ink\);/u);
 });
 
 test("the divider remains immediately after the judge-line picker", () => {

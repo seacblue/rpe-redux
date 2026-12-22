@@ -10,19 +10,24 @@
   min-width: 0;
   height: var(--control-height);
   padding: 0 var(--space-2) 0 var(--space-3);
-  border: 1px solid var(--edge-divider);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  color: var(--foreground-muted);
+  background: var(--field-surface);
+  color: var(--field-placeholder);
   transition:
     border-color var(--design-dur-tint) ease,
     background-color var(--design-dur-tint) ease,
     color var(--design-dur-tint) ease;
 
+  &:hover {
+    border-color: var(--field-border-hover);
+  }
+
   &:focus-within {
-    border-color: var(--edge-emphasis);
-    background: var(--surface-hover);
-    color: var(--foreground);
+    border-color: var(--field-border-focus);
+    background: var(--field-surface);
+    color: var(--field-ink);
+    box-shadow: 0 0 0 2px var(--focus-ring);
   }
 
   .redux-icon {
@@ -47,7 +52,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--foreground);
+  color: var(--field-ink);
   font-size: var(--type-body);
   // The shared input defaults to the trailing edge so values sit beside their
   // reset action. A search field is read from its leading glyph, so the

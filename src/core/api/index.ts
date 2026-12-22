@@ -37,6 +37,7 @@ import { previewWithMedia as previewApi } from "./preview.ts";
 import { theme as themeApi } from "./theme.ts";
 import { help as helpApi } from "./help.ts";
 import { extendFieldsApi } from "./extendFields.ts";
+import { layout as layoutApi } from "./layout.ts";
 import { scripts as scriptsApi } from "./scripts.ts";
 import { connectScriptsApi } from "./scripts.ts";
 import { schema as schemaApi } from "./schema.ts";
@@ -77,6 +78,7 @@ export const preview = previewApi;
 export const theme = themeApi;
 export const help = helpApi;
 export const extendFields = extendFieldsApi;
+export const layout = layoutApi;
 export const scripts = scriptsApi;
 export const schema = schemaApi;
 
@@ -106,6 +108,7 @@ export const redux = Object.freeze({
   theme,
   help,
   extendFields,
+  layout,
   scripts,
   schema,
 });

@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 2,
+  "kind": "theme",
+  "id": "rpe-classic",
+  "name": {
+    "en": "RPE Classic",
+    "zh": "RPE 经典"
+  },
+  "version": "1.0.0",
+  "author": "RPE Redux",
+  "appearance": "dark",
+  "layoutPreset": {
+    "id": "rpe-classic",
+    "name": "RPE Classic",
+    "description": "Settings and numeric editing fields on the first row; file, view and grid controls on the second.",
+    "arrangement": {
+      "toolbar": {
+        "slots": [
+          {
+            "slot": 1,
+            "items": [
+              {
+                "id": "workspace.settings"
+              },
+              {
+                "id": "toolbar.playback"
+              },
+              {
+                "id": "toolbar.audition"
+              },
+              {
+                "id": "toolbar.rule.line"
+              },
+              {
+                "id": "toolbar.line"
+              },
+              {
+                "id": "toolbar.rule.subdivision"
+              },
+              {
+                "id": "toolbar.division"
+              },
+              {
+                "id": "toolbar.rule.rate"
+              },
+              {
+                "id": "toolbar.rate"
+              },
+              {
+                "id": "toolbar.extensions"
+              }
+            ]
+          },
+          {
+            "slot": 2,
+            "items": [
+              {
+                "id": "file.new"
+              },
+              {
+                "id": "file.open"
+              },
+              {
+                "id": "document.save"
+              },
+              {
+                "id": "file.export"
+              },
+              {
+                "id": "document.restoreBackup"
+              },
+              {
+                "id": "toolbar.rule.file"
+              },
+              {
+                "id": "stage.notes"
+              },
+              {
+                "id": "stage.events"
+              },
+              {
+                "id": "stage.preview"
+              },
+              {
+                "id": "stage.noiseRendering"
+              },
+              {
+                "id": "toolbar.rule.gridCount"
+              },
+              {
+                "id": "toolbar.gridCount"
+              },
+              {
+                "id": "toolbar.rule.ratio"
+              },
+              {
+                "id": "toolbar.ratio"
+              },
+              {
+                "id": "editor.free-camera"
+              },
+              {
+                "id": "toolbar.rule.parentLine"
+              },
+              {
+                "id": "toolbar.parentLine"
+              }
+            ]
+          }
+        ],
+        "hidden": []
+      }
+    },
+    "scales": {
+      "toolbar": 0.68,
+      "statusbar": 0.68,
+      "inspector": 0.88,
+      "sidebar": 0.68,
+      "progress": 0.7
+    }
+  },
+  "background": "background.png",
+  "actionForeground": {
+    "resting": "normal",
+    "hover": "normal",
+    "focus": "normal",
+    "pressed": "normal",
+    "disabled": "normal",
+    "emphasized": "normal"
+  },
+  "colors": {
+    "--accent": "#ffe066",
+    "--accent-hover": "#fff0a0",
+    "--accent-pressed": "#ffd84d",
+    "--active-accent": "#ffe066",
+    "--active-accent-fill": "rgb(255 224 102 / 18%)",
+    "--canvas-background": "#080606",
+    "--canvas-note-drag": "#f0ed69",
+    "--canvas-note-flick": "#fe4365",
+    "--canvas-note-hold": "#98e6fc",
+    "--canvas-note-tap": "#0ac3ff",
+    "--control-on-border": "#3a3436",
+    "--control-on-surface": "#171517",
+    "--danger": "#c80000",
+    "--danger-fatal": "#c80000",
+    "--field-border": "transparent",
+    "--field-border-disabled": "transparent",
+    "--field-border-focus": "#ffe066",
+    "--field-border-hover": "#ffffff",
+    "--field-ink": "#000000",
+    "--field-ink-disabled": "#000000",
+    "--field-placeholder": "#777174",
+    "--field-surface": "#cfd5d7",
+    "--field-surface-disabled": "#4f5458",
+    "--focus-ring": "#ffe066",
+    "--foreground": "#f3f3f3",
+    "--foreground-muted": "#b8b4b6",
+    "--grid-major": "#c80000",
+    "--grid-minor": "#00c800",
+    "--grid-subdivision-2": "#00c800",
+    "--grid-subdivision-3": "#00c800",
+    "--grid-subdivision-4": "#00c800",
+    "--grid-subdivision-6": "#00c800",
+    "--grid-subdivision-8": "#00c800",
+    "--grid-subdivision-12": "#00c800",
+    "--grid-subdivision-16": "#00c800",
+    "--grid-subdivision-24": "#00c800",
+    "--grid-subdivision-32": "#00c800",
+    "--grid-subdivision-48": "#00c800",
+    "--grid-subdivision-64": "#00c800",
+    "--input-border": "#3a3436",
+    "--input-border-focus": "#ffe066",
+    "--input-border-hover": "#5b5356",
+    "--input-hover": "#2a2628",
+    "--input-surface": "#171517",
+    "--input-surface-disabled": "#242122",
+    "--loading": "#00c800",
+    "--on-accent": "#181400",
+    "--outline": "#3b3436",
+    "--panel-border": "#302b2d",
+    "--panel-header": "#121011",
+    "--placeholder-text": "#7d787a",
+    "--playhead": "#ff3040",
+    "--playing-indicator": "#00c800",
+    "--scrim": "rgb(0 0 0 / 62%)",
+    "--shadow-color": "rgb(0 0 0 / 50%)",
+    "--status-bar": "#100d0e",
+    "--surface": "#0b0809",
+    "--surface-hover": "#2a2628",
+    "--surface-muted": "#141112",
+    "--surface-raised": "#191718",
+    "--surface-sunken": "#060505",
+    "--timeline-surface": "#0b090a",
+    "--warning": "#f0ed69"
+  },
+  "chrome": {
+    "surface": {
+      "shape": "square",
+      "material": "solid",
+      "backdropBlur": 0,
+      "pattern": "none",
+      "ambient": "none"
+    },
+    "motion": {
+      "level": "subtle",
+      "speed": "normal",
+      "hover": "none",
+      "entrance": "fade"
+    },
+    "titlebar": {
+      "windowControls": "system",
+      "menu": "expanded"
+    }
+  }
+}

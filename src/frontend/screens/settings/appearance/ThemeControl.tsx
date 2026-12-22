@@ -14,7 +14,12 @@ import {
   setActiveTheme,
   subscribeActiveTheme,
 } from "../../../../core/theme/activeTheme.ts";
-import { getThemePackage } from "../../../../core/theme/registry.ts";
+import {
+  getThemePackage,
+  subscribeThemePackages,
+  themePackagesRevision,
+} from "../../../../core/theme/registry.ts";
+import { themePreviewDataUrl } from "../../../../core/theme/previewSvg.ts";
 import { PREFERENCE_SECTIONS, writePreference } from "../../../../core/state/preferences.ts";
 import { Select } from "../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
@@ -27,6 +32,8 @@ import { useSurfacePolling } from "../useSurfacePolling.ts";
 export function ThemeControl({ field, active = false }: SettingControlProps) {
   const { t, language } = useTranslation();
   const theme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
+  useSyncExternalStore(subscribeThemePackages, themePackagesRevision, themePackagesRevision);
+  const baseColors = getThemePackage("dark")?.colors ?? {};
   // The settings window keeps every page mounted, so the picker polls only
   // while its section is on screen.
   useSurfacePolling(active, refreshExternalThemes);
@@ -51,11 +58,18 @@ export function ThemeControl({ field, active = false }: SettingControlProps) {
         setActiveTheme(event.target.value as Theme);
       }}
     >
-      {getThemes().map((option) => (
-        <option key={option.id} value={option.id}>
-          {themeLabel(option)}
-        </option>
-      ))}
+      {getThemes().map((option) => {
+        const pkg = getThemePackage(option.id);
+        return (
+          <option
+            key={option.id}
+            value={option.id}
+            data-preview={pkg ? themePreviewDataUrl(pkg, baseColors) : undefined}
+          >
+            {themeLabel(option)}
+          </option>
+        );
+      })}
     </Select>
   );
 }

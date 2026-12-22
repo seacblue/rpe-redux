@@ -17,6 +17,13 @@
   gap: var(--space-1);
 }
 
+.redux-onboarding-kicker {
+  color: var(--accent);
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 .redux-onboarding-preferences-heading h2 {
   margin: 0;
   font-size: var(--type-title);
@@ -34,9 +41,108 @@
   gap: 0;
 }
 
-.redux-onboarding-preference-ratio {
-  padding: 0;
-  border: 0;
+.redux-onboarding-theme {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.redux-onboarding-grid {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.redux-onboarding-theme-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.redux-onboarding-theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: left;
+  white-space: normal;
+  cursor: var(--app-cursor-pointer);
+  transition:
+    border-color var(--design-dur-tint) ease,
+    background-color var(--design-dur-tint) ease;
+
+  &:hover {
+    border-color: var(--edge-emphasis);
+    background: var(--surface-hover);
+  }
+
+  &[aria-checked="true"] {
+    border-color: var(--accent);
+    background: var(--active-accent-fill);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.redux-onboarding-theme-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.redux-onboarding-grid-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  pointer-events: none;
+}
+
+.redux-onboarding-theme-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-onboarding-theme-name {
+  color: var(--foreground);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+
+.redux-onboarding-theme-option[aria-checked="true"] .redux-onboarding-theme-name {
+  color: var(--accent);
+}
+
+.redux-onboarding-theme-desc {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-label);
+}
+
+@media (max-width: 560px) {
+  .redux-onboarding-theme-options {
+    grid-template-columns: 1fr;
+  }
 }
 
 .redux-onboarding-layer {

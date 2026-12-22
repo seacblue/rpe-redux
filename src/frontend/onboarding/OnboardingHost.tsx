@@ -19,6 +19,7 @@ import {
 } from "react";
 import { Button } from "../../design/components/button/Button.tsx";
 import { IconButton } from "../../design/components/button/IconButton.tsx";
+import { WizardNav } from "../../design/components/wizardNav/WizardNav.tsx";
 import {
   getModalScrimSnapshot,
   Modal,
@@ -55,11 +56,21 @@ import {
   type HelpTutorialDefinition,
 } from "../../core/help/tutorialRegistry.ts";
 import { QuickPreferencesForm } from "./QuickPreferencesForm.tsx";
+import { QuickThemeForm } from "./QuickThemeForm.tsx";
 import {
   applyQuickPreferences,
   readQuickPreferences,
   type QuickPreferences,
 } from "./quickPreferences.ts";
+import { firstRunThemeFor, type FirstRunTheme } from "./quickTheme.ts";
+import { QuickGridColorForm } from "./QuickGridColorForm.tsx";
+import { firstRunGridPresetFor, type FirstRunGridColorPreset } from "./quickGridColors.ts";
+import {
+  applyTimelineGridColorPreset,
+  storedTimelineGridColorPreset,
+} from "../screens/settings/timelineGridColorPreset.ts";
+import { activeTheme, setActiveTheme } from "../../core/theme/activeTheme.ts";
+import { PREFERENCE_SECTIONS, writePreference } from "../../core/state/preferences.ts";
 
 const CARD_GAP = 16;
 const VIEWPORT_EDGE = 12;
@@ -200,7 +211,16 @@ function customTutorialStep(
 export function OnboardingHost() {
   const { t, tRaw, language } = useTranslation();
   const [preferenceOpen, setPreferenceOpen] = useState(firstRunChoice);
+  const [preferenceStep, setPreferenceStep] = useState<"preferences" | "theme" | "grid">(
+    "preferences",
+  );
   const [quickPreferences, setQuickPreferences] = useState<QuickPreferences>(readQuickPreferences);
+  const [quickTheme, setQuickTheme] = useState<FirstRunTheme>(() =>
+    firstRunThemeFor(activeTheme()),
+  );
+  const [quickGridPreset, setQuickGridPreset] = useState<FirstRunGridColorPreset>(() =>
+    firstRunGridPresetFor(storedTimelineGridColorPreset()),
+  );
   const [choice, setChoice] = useState<OnboardingTourChoice | null>(null);
   const [tour, setTour] = useState<TourState | null>(null);
   const tutorials = useSyncExternalStore(
@@ -309,8 +329,12 @@ export function OnboardingHost() {
   const finishFirstRun = () => {
     resolved.current = true;
     applyQuickPreferences(quickPreferences);
+    writePreference(PREFERENCE_SECTIONS.icons, "");
+    setActiveTheme(quickTheme);
+    applyTimelineGridColorPreset(quickGridPreset);
     writeOnboardingRecord({ completed: true, choice: null });
     setPreferenceOpen(false);
+    setPreferenceStep("preferences");
     setTour(null);
     setChoice(null);
   };
@@ -346,6 +370,9 @@ export function OnboardingHost() {
       setTour(null);
       setChoice(null);
       setQuickPreferences(readQuickPreferences());
+      setQuickTheme(firstRunThemeFor(activeTheme()));
+      setQuickGridPreset(firstRunGridPresetFor(storedTimelineGridColorPreset()));
+      setPreferenceStep("preferences");
       setPreferenceOpen(true);
     };
     window.addEventListener(RESTART_ONBOARDING_EVENT, restart);
@@ -363,6 +390,11 @@ export function OnboardingHost() {
     };
   }, [beginTour]);
 
+  const wizardStepIndex = preferenceStep === "preferences" ? 0 : preferenceStep === "theme" ? 1 : 2;
+  const previousStep = preferenceStep === "grid" ? "theme" : "preferences";
+  const followingStep =
+    preferenceStep === "preferences" ? "theme" : preferenceStep === "theme" ? "grid" : null;
+
   return (
     <>
       <Modal
@@ -372,16 +404,34 @@ export function OnboardingHost() {
             finishFirstRun();
           }
         }}
-        label={t("onboarding.firstRun.title")}
+        label={t("onboarding.preferences.title")}
         closeButton={false}
         className="redux-onboarding-preference-dialog"
         actions={
-          <Button variant="solid" onClick={finishFirstRun}>
-            {t("onboarding.preferences.complete")}
-          </Button>
+          <WizardNav
+            backLabel={t("onboarding.preferences.back")}
+            nextLabel={t(
+              followingStep ? "onboarding.preferences.next" : "onboarding.preferences.finish",
+            )}
+            backDisabled={wizardStepIndex === 0}
+            onBack={() => setPreferenceStep(previousStep)}
+            onNext={() => {
+              if (followingStep) {
+                setPreferenceStep(followingStep);
+              } else {
+                finishFirstRun();
+              }
+            }}
+          />
         }
       >
-        <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
+        {preferenceStep === "preferences" ? (
+          <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
+        ) : preferenceStep === "theme" ? (
+          <QuickThemeForm value={quickTheme} onChange={setQuickTheme} />
+        ) : (
+          <QuickGridColorForm value={quickGridPreset} onChange={setQuickGridPreset} />
+        )}
       </Modal>
       {tour && activeStep && (
         <CoachCard

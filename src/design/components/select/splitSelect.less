@@ -1,0 +1,36 @@
+// SplitSelect: a SplitAction paired with a design-owned dropdown listbox.
+// The popup inherits the shared control-popup motion from controls.less and
+// derives its typography and sizes from the anchor region's content scale.
+
+.redux-split-select-popup {
+  .content-scale();
+
+  box-sizing: border-box;
+  z-index: var(--z-menu);
+  width: min(calc(280px * var(--ui-scale, 1)), calc(100vw - 24px));
+  max-height: min(calc(440px * var(--ui-scale, 1)), calc(100vh - 24px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-panel);
+  transform-origin: var(--popover-origin-x, 50%) var(--popover-origin-y, 0%);
+}
+
+.redux-split-select-list {
+  min-height: 0;
+  max-height: inherit;
+  padding: 1px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.redux-split-select-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--foreground-muted);
+  font-size: var(--type-label);
+}

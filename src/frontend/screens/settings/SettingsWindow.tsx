@@ -60,6 +60,10 @@ import { developerReveal } from "../../../core/state/developerReveal.ts";
 import { setShortcutRecording } from "./shortcuts/recordingState.ts";
 import { SettingsPageSkeleton, useSettingsPageHydration } from "./settingsPageHydration.tsx";
 import { resetSettingToDefault } from "./settingResetState.ts";
+import {
+  TIMELINE_GRID_COLOR_PRESET_KEY,
+  resetTimelineGridColorOverrides,
+} from "./timelineGridColorPreset.ts";
 import "./settingsFeatures.ts";
 
 type Field = SettingDefinition;
@@ -406,6 +410,9 @@ export function SettingsWindow({
     const previous = replacedReference(field);
     // Match the value declaration's canonical form and restore any paired AI
     // editing permission alongside its human switch.
+    if (field.key === TIMELINE_GRID_COLOR_PRESET_KEY) {
+      resetTimelineGridColorOverrides();
+    }
     resetSettingToDefault(field);
     finishSetting(field, previous);
   };
@@ -627,7 +634,7 @@ export function SettingsWindow({
                               className="redux-settings-breadcrumb-separator"
                               aria-hidden="true"
                             >
-                              ›
+                              &gt;
                             </span>
                           )}
                           {t(entry.label)}
@@ -685,7 +692,7 @@ export function SettingsWindow({
                         <div className="redux-settings-search-path" data-settings-path>
                           {navigationPathFrom(categories, entry.key).map((pathEntry, index) => (
                             <span key={pathEntry.key} data-settings-path-entry={pathEntry.key}>
-                              {index > 0 && <span aria-hidden="true"> › </span>}
+                              {index > 0 && <span aria-hidden="true"> &gt; </span>}
                               {t(pathEntry.label)}
                             </span>
                           ))}

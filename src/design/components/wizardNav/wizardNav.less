@@ -1,0 +1,25 @@
+// Shared wizard footer: two equal large rectangular controls, one anchored to
+// each bottom corner, used by first-run setup and the post-update intro.
+
+.redux-wizard-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.redux-wizard-nav-button {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height-lg);
+  padding-inline: var(--space-4);
+  font-size: var(--type-body);
+}
+
+.redux-wizard-nav-button.is-back {
+  justify-content: flex-start;
+}
+
+.redux-wizard-nav-button.is-next {
+  justify-content: flex-end;
+}

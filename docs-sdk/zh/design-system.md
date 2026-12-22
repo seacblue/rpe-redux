@@ -76,7 +76,7 @@ h("input", {
 
 用途：从固定选项中选择一个值。`<select>` 渲染为官方 `Select`，选项使用 `<option>`。
 
-参数：`attrs.value` 是当前选中值；`option.attrs.value` / `option.text` 是选项值和显示文字；`change` 事件读取 `event.value`；`attrs.disabled` 禁用。
+参数：`attrs.value` 是当前选中值；`option.attrs.value` / `option.text` 是选项值和显示文字；`change` 事件读取 `event.value`；`attrs.disabled` 禁用。可选外观：`attrs.leadingIcon` 使用已发布图标名，在选中值前显示一个符号；`attrs.leadingImage` 接受 `data:` 或 `blob:` 图片地址，在选中值前显示缩略图；`option.attrs["data-preview"]` 接受同类图片地址，在下拉列表中显示选项预览。
 
 ```js
 h("select", { id: "format", attrs: { value: state.format } }, [

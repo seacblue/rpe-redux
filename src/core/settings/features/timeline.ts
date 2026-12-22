@@ -73,6 +73,27 @@ const TIMELINE_SUBDIVISION_COLORS: SettingDefinition[] = TIMELINE_GRID_COLORS.ma
   }),
 );
 
+/** Selects the timeline grid palette independently of the interface theme. */
+const TIMELINE_GRID_COLOR_PRESET: SettingDefinition = {
+  key: "timeline-grid-color-preset",
+  navigation: "editor.beat-lines",
+  group: "settings.group.beatLines",
+  label: "settings.field.timeline-grid-color-preset.label",
+  keywords: "settings.keywords.timeline-grid-color-preset",
+  control: "select",
+  default: "classic",
+  options: [
+    {
+      value: "classic",
+      label: "settings.option.timeline-grid-color-preset.classic",
+    },
+    {
+      value: "rpe-classic",
+      label: "settings.option.timeline-grid-color-preset.rpeClassic",
+    },
+  ],
+};
+
 const TIMELINE_VERTICAL_COLORS: SettingDefinition[] = TIMELINE_VERTICAL_GRID_COLORS.map(
   ([role, defaultColor, label, description]) => ({
     key: timelineVerticalGridColorKey(role),
@@ -107,6 +128,16 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     keywords: "settings.keywords.timeline-stretch-bar-enabled",
     control: "toggle",
     default: true,
+  },
+  {
+    key: "timeline-scrubber-waveform-enabled",
+    navigation: "editor.timeline",
+    group: "settings.group.timelineLayout",
+    label: "settings.field.timeline-scrubber-waveform-enabled.label",
+    description: "settings.field.timeline-scrubber-waveform-enabled.description",
+    keywords: "settings.keywords.timeline-scrubber-waveform-enabled",
+    control: "toggle",
+    default: false,
   },
   {
     key: "multi-edit-history-limit",
@@ -204,7 +235,6 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     navigation: "editor.pointer",
     group: "settings.group.pointer",
     label: "settings.field.nearby-guides-only-enabled.label",
-    description: "settings.field.nearby-guides-only-enabled.description",
     keywords: "settings.keywords.nearby-guides-only-enabled",
     control: "toggle",
     default: false,
@@ -295,7 +325,6 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     navigation: "editor.events",
     group: "settings.group.timelineEvents",
     label: "settings.field.multi-line-window-width.label",
-    description: "settings.field.multi-line-window-width.description",
     keywords: "settings.keywords.multi-line-window-width",
     control: "range",
     default: MULTI_LINE_WINDOW_WIDTH_DEFAULT,
@@ -303,6 +332,7 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     max: MULTI_LINE_WINDOW_WIDTH_MAX,
     step: 0.01,
   },
+  TIMELINE_GRID_COLOR_PRESET,
   ...TIMELINE_SUBDIVISION_COLORS,
   ...TIMELINE_VERTICAL_COLORS,
   {

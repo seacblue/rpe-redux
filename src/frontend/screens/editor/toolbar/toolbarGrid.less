@@ -26,7 +26,8 @@
   // chevron is an inset overlay, the picker field takes the whole control span,
   // and a split action owns the width of both halves. None of those elements is
   // sized as a cell of its own.
-  .redux-toolbar-line
+  &:not([data-surface-variant="left-rail"])
+    .redux-toolbar-line
     :is(button, label, input:not([type="checkbox"]), select):not(.redux-stepper-button):not(
       .line-picker-toggle
     ):not(.line-field):not(.toolbar-field-line-input):not(.redux-split-action-main):not(

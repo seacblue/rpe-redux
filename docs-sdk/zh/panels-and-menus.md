@@ -216,6 +216,8 @@ context.addCleanup(() => {
 
 先注册面板，再注册侧栏和工具栏；清理顺序与注册顺序相反。`order` 只影响同一宿主区域内的相对顺序，建议留出间隔。
 
+`redux.layout` 单独管理命名的外壳布局，与单个面板贡献分开。声明 `ui.layout` 后，可以用可选的 `arrangement`（toolbar / 侧栏的 `slots` 引用已注册条目 id，`hidden` 隐藏条目）和有界的 `scales`（`toolbar`、`statusbar`、`inspector`、`sidebar`、`progress`）注册预设，再通过 `redux.layout.apply(id)` 写入与交互式布局编辑器相同的那份已保存布局。`presets()` 列出已注册预设，`active()` 返回上次应用的 id。包注册的预设 id 会加上 `extension.<owner>.<id>` 命名空间；`apply` 接受调用方自己的本地 id。纯数据的主题可以在 `layoutPreset` 字段中引用已注册的预设。`layout` 的 API 方法页列出每个方法的权限、返回值和错误处理。
+
 ## 权限与上限
 
 | 入口     | 能力             | 说明                           |
@@ -223,6 +225,7 @@ context.addCleanup(() => {
 | 面板     | `ui.panel`       | 注册一个或多个面板             |
 | 侧栏     | `ui.sidebar`     | 图标入口或分隔线               |
 | 工具栏   | `ui.toolbar`     | 动作、控件、字段、分隔线、占位 |
+| 布局预设 | `ui.layout`      | 注册并应用排序与区域缩放预设   |
 | 右键菜单 | `ui.contextMenu` | 行注册、更新、删除             |
 | 覆盖层   | `ui.overlay`     | 舞台或窗口层                   |
 
@@ -246,4 +249,5 @@ context.addCleanup(() => {
 
 - [声明式 UI](ui-reference.md)：节点、属性、事件和预算。
 - [设计系统](design-system.md)：按钮、列表、卡片、通知和图标。
+- 布局预设：`redux.layout.presets`、`register`、`apply`、`active` 的方法页。
 - 左侧 **API** 树：`ui.panel`、`ui.sidebar`、`ui.toolbar`、`ui.contextMenu` 的方法页；每个方法页都包含自己的权限、返回值和错误处理。

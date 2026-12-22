@@ -1,7 +1,8 @@
 /**
- * Registers the local MCP page under General: the master toggle, access
- * tier, independent high-risk write toggles, custom prompt persistence, and
- * the MCP connection details control.
+ * Registers the local MCP page under General: the master toggle, access tier,
+ * proposal review scope, custom prompt persistence, and the MCP connection
+ * details control. The high-risk write capabilities remain disabled by default
+ * without separate settings rows.
  *
  * The legacy boolean consent key stays in place so the local backend and
  * runtime-port guards keep their existing contract. The stored access-mode
@@ -10,8 +11,6 @@
 import {
   MCP_ACCEPT_SCOPE_KEY,
   MCP_ACCESS_MODE_KEY,
-  MCP_ALLOW_ASSET_MUTATION_KEY,
-  MCP_ALLOW_LINE_DELETION_KEY,
   MCP_CUSTOM_PROMPT_KEY,
   MCP_ENABLED_KEY,
   MCP_TRUSTED_CHART_KEY,
@@ -82,28 +81,6 @@ const fields: SettingDefinition[] = [
       { value: "chart", label: "settings.option.mcp-proposal-accept-scope.chart" },
       { value: "global", label: "settings.option.mcp-proposal-accept-scope.global" },
     ],
-    hosts: ["desktop"],
-    enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
-  },
-  {
-    key: MCP_ALLOW_LINE_DELETION_KEY,
-    navigation: "general.mcp",
-    group: "",
-    label: "settings.field.mcp-allow-line-deletion.label",
-    description: "settings.field.mcp-allow-line-deletion.description",
-    control: "toggle",
-    default: false,
-    hosts: ["desktop"],
-    enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
-  },
-  {
-    key: MCP_ALLOW_ASSET_MUTATION_KEY,
-    navigation: "general.mcp",
-    group: "",
-    label: "settings.field.mcp-allow-asset-mutation.label",
-    description: "settings.field.mcp-allow-asset-mutation.description",
-    control: "toggle",
-    default: false,
     hosts: ["desktop"],
     enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
   },

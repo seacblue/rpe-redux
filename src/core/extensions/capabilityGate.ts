@@ -29,6 +29,7 @@ import type { ContextMenuTarget } from "../shell/registries/toolbar.ts";
 import { contextMenu as contextMenuRegistry } from "../shell/registries/contextMenu.ts";
 import type { ContextMenuItem } from "../shell/registries/contextMenu.ts";
 import { getSidebarEntryOwner, registerSidebarItem } from "../shell/registries/sidebar.ts";
+import { registerLayoutPreset } from "../shell/layoutPresets.ts";
 import type { ValueDefinition, ValueHandle } from "../state/values.ts";
 import {
   ExtensionCapabilityError,
@@ -1002,6 +1003,7 @@ function themeView(
   owner: string | undefined,
   options: GateExtensionApiOptions,
 ): ReduxApi["theme"] {
+  const ownedThemes = new Map<string, string>();
   return Object.freeze({
     tokens: () => {
       require(granted, "styles", "theme.tokens", owner);
@@ -1025,6 +1027,40 @@ function themeView(
       }
       api.theme.subscribe(wrapped);
     },
+    register: (definition: unknown) => {
+      require(granted, "ui.theme", "theme.register", owner);
+      if (owner === undefined) {
+        return api.theme.register(definition);
+      }
+      const raw =
+        definition !== null && typeof definition === "object"
+          ? (definition as Record<string, unknown>)
+          : null;
+      const localId = typeof raw?.id === "string" ? raw.id.trim() : "";
+      if (!raw || !localId) {
+        throw new ApiProtocolError("invalid_request", "Theme contribution id is required");
+      }
+      const id = extensionActionId(owner, localId);
+      if (id.length > 64) {
+        throw new ApiProtocolError("invalid_request", "Theme contribution id is too long");
+      }
+      const dispose = api.theme.register({ ...raw, id });
+      ownedThemes.set(localId, id);
+      return () => {
+        if (ownedThemes.get(localId) === id) {
+          ownedThemes.delete(localId);
+        }
+        dispose();
+      };
+    },
+    apply: (id: string) => {
+      require(granted, "ui.theme", "theme.apply", owner);
+      return api.theme.apply(ownedThemes.get(id) ?? id);
+    },
+    list: () => {
+      require(granted, "ui.theme", "theme.list", owner);
+      return api.theme.list();
+    },
     layout: Object.freeze({
       anchors: () => {
         require(granted, "styles", "theme.layout.anchors", owner);
@@ -1032,6 +1068,65 @@ function themeView(
       },
     }),
   }) as ReduxApi["theme"];
+}
+
+/**
+ * Layout handle restricted to this owner's preset ids.
+ *
+ * Registering qualifies a local id with the package namespace, so a package
+ * cannot replace a host preset or a sibling's. Applying accepts either its own
+ * local id or any full registered id; the shell still owns the bounds and the
+ * resolution of entry ids.
+ */
+function layoutView(
+  api: ReduxApi,
+  granted: Granted,
+  owner: string | undefined,
+): ReduxApi["layout"] {
+  if (!owner) {
+    return api.layout;
+  }
+  const localIds = new Map<string, string>();
+  const qualify = (id: string): string =>
+    id.startsWith(`extension.${owner}.`) ? id : extensionActionId(owner, id);
+  const register: ReduxApi["layout"]["register"] = (definition) => {
+    require(granted, "ui.layout", "layout.register", owner);
+    const localId = (definition as { readonly id?: unknown } | null | undefined)?.id;
+    if (typeof localId !== "string" || !localId.trim()) {
+      throw new ApiProtocolError("invalid_request", "Layout preset id is required");
+    }
+    const local = localId.trim();
+    const id = qualify(local);
+    const dispose = registerLayoutPreset({ ...definition, id }, owner);
+    if (local !== id) {
+      localIds.set(local, id);
+    }
+    return () => {
+      if (localIds.get(local) === id) {
+        localIds.delete(local);
+      }
+      dispose();
+    };
+  };
+  return Object.freeze({
+    anchors: () => {
+      require(granted, "ui.layout", "layout.anchors", owner);
+      return api.layout.anchors();
+    },
+    presets: () => {
+      require(granted, "ui.layout", "layout.presets", owner);
+      return api.layout.presets();
+    },
+    register,
+    apply: (id: string) => {
+      require(granted, "ui.layout", "layout.apply", owner);
+      return api.layout.apply(localIds.get(id) ?? id);
+    },
+    active: () => {
+      require(granted, "ui.layout", "layout.active", owner);
+      return api.layout.active();
+    },
+  }) as ReduxApi["layout"];
 }
 
 /**
@@ -1123,7 +1218,8 @@ export function gateExtensionApi(
   allow("diagnostics", "diagnostics", api.diagnostics);
   allow("hitTest", ["hitTest.read", "preview.read"], hitTestView(api, granted, owner));
   allow("preview", "preview.read", previewView(api, granted, owner));
-  allow("theme", "styles", themeView(api, granted, owner, options));
+  allow("theme", ["styles", "ui.theme"], themeView(api, granted, owner, options));
+  allow("layout", "ui.layout", layoutView(api, granted, owner));
   allow("help", "ui.guide", owner ? createHelpApi(owner) : api.help);
   allow(
     "extendFields",

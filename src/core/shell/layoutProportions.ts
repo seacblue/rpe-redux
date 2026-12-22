@@ -31,6 +31,9 @@
 /** A shell region whose size the user adjusts. */
 export type LayoutRegionId = "toolbar" | "statusbar" | "inspector" | "sidebar" | "progress";
 
+/** Setting key that hides the trailing sidebar rail while keeping its saved size. */
+export const LAYOUT_SIDEBAR_HIDDEN_KEY = "layout-sidebar-hidden";
+
 /** One region's setting key, authored size, and the range it may occupy. */
 export interface LayoutRegionDefinition {
   /** Settings key that stores the scale as a decimal string. */
