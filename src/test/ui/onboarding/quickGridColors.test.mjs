@@ -51,7 +51,7 @@ test("the RPE Classic preview draws one four-subdivision beat with five lines", 
   );
   assert.match(
     read("i18n/messages/zh/workspace.ts"),
-    /"onboarding\.gridColors\.rpeDescription": "用你最熟悉的方案创作"/u,
+    /"onboarding\.gridColors\.rpeDescription": "用你最熟悉的方案创作。"/u,
   );
   assert.match(
     read("i18n/messages/en/workspace.ts"),
