@@ -73,53 +73,6 @@
   color: var(--field-ink);
 }
 
-.redux-extension-picker-popup {
-  position: fixed;
-  z-index: var(--z-menu);
-  width: min(calc(280px * var(--ui-scale, 1)), calc(100vw - 24px));
-  min-height: 150px;
-  max-height: min(440px, calc(100vh - 24px));
-  padding: var(--space-1);
-  overflow: auto;
-  border: 1px solid var(--edge-emphasis);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
-  transform-origin: var(--popover-origin-x, 50%) var(--popover-origin-y, 0%);
-  animation: redux-control-in var(--design-dur-tint) var(--design-ease-enter);
-}
-
-.redux-extension-picker-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: 30px;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--type-label);
-  text-align: left;
-  cursor: var(--app-cursor-pointer);
-}
-
-.redux-extension-picker-option:hover:not(:disabled),
-.redux-extension-picker-option[aria-selected="true"]:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.redux-extension-picker-option[aria-selected="true"]:not(:disabled) {
-  color: var(--accent);
-}
-
-.redux-extension-picker-option:disabled {
-  opacity: 0.4;
-  cursor: var(--app-cursor-default);
-}
-
 .redux-extension-picker-required {
   flex: none;
   color: var(--danger);
@@ -144,13 +97,6 @@
     infinite alternate;
 }
 
-.redux-extension-picker-empty {
-  margin: 0;
-  padding: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-label);
-}
-
 @keyframes redux-extension-picker-marquee {
   from {
     transform: translateX(0);
@@ -162,7 +108,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .redux-extension-picker-popup {
+  .redux-extension-picker-name.is-overflowing > span {
     animation: none;
   }
 }

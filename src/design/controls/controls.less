@@ -1040,12 +1040,14 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 }
 
 .redux-select-popup {
+  .content-scale();
+
   box-sizing: border-box;
   z-index: var(--z-control-popup);
   display: flex;
   flex-direction: column;
   padding: 0;
-  max-height: 280px;
+  max-height: calc(280px * var(--ui-scale, 1));
   overflow: hidden;
 }
 
@@ -1091,15 +1093,15 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 
 .redux-select-option[data-has-preview="true"] {
   gap: var(--space-3);
-  min-height: 76px;
+  min-height: calc(76px * var(--ui-scale, 1));
   padding-block: var(--space-1);
   white-space: normal;
 }
 
 .redux-select-option-preview {
   flex: none;
-  width: 104px;
-  height: 65px;
+  width: calc(104px * var(--ui-scale, 1));
+  height: calc(65px * var(--ui-scale, 1));
   border: 1px solid var(--edge-divider);
   border-radius: var(--design-radius-micro);
   background: var(--surface-sunken);

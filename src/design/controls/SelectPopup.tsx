@@ -74,6 +74,8 @@ export function SelectPopup({
   const hasPreview = options.some((option) => option.preview.length > 0);
   const [active, setActive] = useState(() => Math.max(0, element.selectedIndex));
   const scale = popupScaleOf(element, anchor.width);
+  const uiScale = window.getComputedStyle(element).getPropertyValue("--ui-scale").trim() || "1";
+  const uiFactor = Number.parseFloat(uiScale) || 1;
   const [, refreshOptions] = useState(0);
 
   // The native options remain the source of truth. Observe live option edits
@@ -187,10 +189,12 @@ export function SelectPopup({
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
   const naturalHeight =
-    Math.min(
+    (Math.min(
       options.reduce((sum, option) => sum + (option.preview ? 76 : 36), 0) + groupCount * 28 + 6,
       320,
-    ) + (state.footer === undefined ? 0 : 52);
+    ) +
+      (state.footer === undefined ? 0 : 52)) *
+    uiFactor;
   const { style: placementStyle } = placeControlPopup({
     anchor,
     panelWidth: width,
@@ -221,6 +225,7 @@ export function SelectPopup({
         ? placementStyle.maxHeight / scale
         : placementStyle.maxHeight,
     "--redux-control-scale": popupScale,
+    "--ui-scale": uiScale,
     transformOrigin: align === "end" ? "top right" : "top left",
   } as CSSProperties;
 
