@@ -99,14 +99,14 @@ bindPostUpdateLauncher((updated) => openPostUpdateIntro(updated, () => openChang
 
 // Dev-only trigger for manual QA and the screenshot harness. `detail.version`
 // selects the installed release; a missing manifest entry exercises the brief
-// notice path, while "1.0.23" exercises the curated introduction.
+// notice path, while "1.0.24" exercises the curated introduction.
 if (import.meta.env.DEV) {
   window.addEventListener("redux-preview-post-update", (event) => {
     const detail = (event as CustomEvent<{ version?: string; fromVersion?: string }>).detail;
     openPostUpdateIntro(
       {
-        from_version: detail?.fromVersion ?? "1.0.22",
-        to_version: detail?.version ?? "1.0.23",
+        from_version: detail?.fromVersion ?? "1.0.23",
+        to_version: detail?.version ?? "1.0.24",
         backup: "",
       },
       () => openChangelog("current"),

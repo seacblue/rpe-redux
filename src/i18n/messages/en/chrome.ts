@@ -186,11 +186,11 @@ export default {
   "chrome.postUpdate.close": "Close",
   "chrome.postUpdate.updatedTitle": "Update complete",
   "chrome.postUpdate.updatedBody": "You're now on {version}.",
-  "chrome.postUpdate.1_0_23.headline": "Meet the new RPE Classic theme",
-  "chrome.postUpdate.1_0_23.body":
+  "chrome.postUpdate.1_0_24.headline": "Meet the new RPE Classic theme",
+  "chrome.postUpdate.1_0_24.body":
     "Near-black chrome, light fields, gold accents, and the classic layout. Choose the interface theme you want to use.",
-  "chrome.postUpdate.1_0_23.gridHeadline": "New grid color presets",
-  "chrome.postUpdate.1_0_23.gridBody":
+  "chrome.postUpdate.1_0_24.gridHeadline": "New grid color presets",
+  "chrome.postUpdate.1_0_24.gridBody":
     "Grid colors now work independently of the interface theme. Classic keeps a different color for each subdivision; RPE Classic uses red only on whole-beat lines and one identical green everywhere else. Choose the grid palette you like.",
   "chrome.changelog.resumeDownload": "Resume update",
   "chrome.changelog.pauseDownload": "Pause update",

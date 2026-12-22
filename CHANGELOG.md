@@ -6,67 +6,88 @@ Inside either language section the notes may use inline annotations: `@name` cre
 
 Contributor credits are generated from the Changesets. A Changeset names them in a language-neutral `### Contributors` block, and one without that block credits the human author of the pull request that added it; bots, maintainers, and logins the note already names are left out. The release closes the change's last bullet with the names and ends each language section with a contributor category (`贡献者` / `Contributors`).
 
-## 1.0.23
+## 1.0.24
 
 ### 中文
 
-**修复**
+**新增**
 
-- 修复桌面端后端进程在启动健康检查期间被意外终止后只能手动重试的问题；宿主现在会以短暂退避自动尝试最多三次，并立即报告端口冲突、数据库错误和版本不匹配等确定性故障。
-- 修复并明确快捷键修饰键必须完全匹配，按住额外修饰键时不会误触发较宽松的快捷键。
-- 修复多选编辑只选中一个音符或事件时不显示悬浮球的问题；单选编辑仍保持隐藏。
-- 修复 Welcome 页活跃度热力图使用最大值线性缩放导致离群日期压低其余日期颜色的问题；现在将零活跃单独归为 0 档，并按非零活跃度的 P25、P50、P75 分为 1–4 档。
-- 修复 Hold、剪贴板、曲线生成预览与 transaction 提交后的音符在 X 轴上出现亚像素错位的问题；所有预览路径现在优先复用与已提交音符相同的 note batch 坐标精度。
-- 保留音符位置、事件头尾值及自由镜头数值的完整精度，并在显示和复制时统一四舍五入到小数点后两位；居中自由镜头的缩放、X 轴和 Y 轴输入框。
-- 修复暂停播放后滚轮或拖拽滚动时间轴时，播放头起始位置因音频输出延迟而产生偏差的问题。
-- 修复播放头与波形的时间对齐问题，确保播放过程中、暂停后和滚动时使用同一时间基准。
-- 统一扩展设置页的内容宽度与垂直间距，并修正只读扩展卡片的布局。
-- 统一扩展安装审阅弹窗的字体层级。
-- 修复时间轴 Shift 框选会被普通左键提前结算的问题。现在第一次 Shift+左键只记录起点，只有再次 Shift+左键才会结算选区；Inspector、进度条、缩略图等时间轴外区域不会结算选区。
-- 让按住 Shift 时的鼠标上/下滚轮继续使用时间轴默认滚动动作。
-- 修复性能监控窗口及共享浮动面板在拖到视口边缘后继续缩放时反向挤压另一侧的问题；边界到达后会稳定锁定，并将稳定的缩放约束沉淀到 Design 库。
-- 修复工具栏下拉框被工具栏拖拽分隔条遮挡并仍可触发拖拽的问题。
-- 统一模态框的默认宽度行为，让确认框和短提示根据内容自动收缩，同时遵守最小宽度与视口边距限制，避免弹窗被无谓地撑宽。
-- 修复桌面端窗口右上角最小化、最大化和关闭按钮的尺寸与样式不一致问题；三个按钮现在使用 Windows 标准的 46px 逻辑宽度，并统一应用悬停反馈。
+- 新增「RPE 经典」暗色主题：近黑外壳、浅色输入框、金色强调，并带有配套的经典布局和背景。主题选择器会显示预览图，主题也可以自带字体和输入框配色；原来的亮色主题已移除，内置主题中文名统一为「经典」和「RPE 经典」。
+- 主题现在能调整更多界面布局：可以把工具栏改成左侧导航、侧栏改成顶部横排，让检查器浮动或停靠，或把进度条单独放到工具栏下方。也支持区域装饰、可拖动主题部件、扩展主题和布局预设，以及更多的声明式状态栏、工具栏组件。
+- 节拍线设置新增独立的「网格颜色预设」：「经典」保留每个细分的不同颜色；「RPE 经典」的整拍线为红色，其余网格线全部是同一种绿色。网格配色不再跟随皮肤，单独修改某行颜色仍可覆盖预设，切换或重置预设会恢复预设配色。
+- 界面设置新增「隐藏侧边栏」和「显示进度条波形」。波形默认关闭，关闭时进度条和纵向拉伸轨道使用同一高度。
+- 首次启动改为三步「快速设置」：基本参数、常用主题、网格颜色。主题和网格配色都带预览卡片，选好即可保存。
+- 更新后的「新版本内容」分页介绍 RPE 经典主题和网格颜色预设，底部使用和首次引导相同的上一步/下一步按钮，标题栏仍可打开完整更新日志。
+- 脚本工作台新增「定义参数」：支持数值、文本、布尔、颜色、选项、表达式语境、判定线和拍数；定义随本地脚本保存，步骤可按参数名引用。
+- 支持录制谱面编辑操作生成脚本，并可以逐步查看、导入导出 JSON 和重新回放。
+- 扩展可以通过 `audio.play` 播放音效，需要声明相应能力；桌面宠物改用宿主音效反馈。
 
 **改进**
 
-- 将首次进入应用的提示改为快速偏好设置，使用滑块配置音符大小比例、音乐音量和音效音量，并选择画面宽高比；这些设置之后仍可在设置中修改。
-- 修复开发文档入口固定打开默认后端端口的问题，使其跟随当前 worktree 的活动后端端口。
-- 降低工具栏、侧边栏、检查器和底部状态栏的可调最小尺寸，让工作区布局可以收得更紧。
-- 统一判定线、素材库和脚本树的文件夹间距与标题状态；判定线选择器位置稳定，展开和收起带淡入淡出效果。
-- 判定线文件夹标题单击只展开或收起，Ctrl+单击切换整组选择；移除文件夹属性面板中重复的分组标题。
-- 修复脚本工作台展开时其他工作区内容透明，以及文件夹标题无法展开的问题。
-- 默认关闭后台自动下载更新。发现新版本时仍会显示更新提示，并提供「跳过此版本」「暂不更新」和「现在更新」三个操作；只有选择「现在更新」才会开始下载和安装。
-- 改进 Welcome 页的全局谱面编辑活跃度热力图、月份标记、空状态卡片和问候语过渡效果。
+- 工具栏的扩展脚本下拉框改用新的设计组件 `SplitSelect`，删除原先的自定义弹层。标准下拉框和贴图选择器也统一支持前置图标或缩略图、底部操作区和内容缩放；扩展的声明式下拉框同样可以使用图标、图片和选项预览图。
+- 下拉框以及颜色、步进弹层现在使用同一套展开和收起动画，关闭时会淡出后再消失。缩小后的工具栏和脚本画布中的下拉框会跟随周围内容缩放，不再显得过大。
+- 脚本画布按作用域显示子步骤，参数定义固定在流程开头；拖拽插入更稳定，文件夹整行都能点击展开。
+- 步骤和表达式编辑器随画布平移缩放；拖动浮窗更跟手，移动一级浮窗不会再改变表达式窗口的尺寸。表达式面板按功能分组，并提供简洁的悬停说明。
+- 脚本作用域的连线高亮会平滑淡出，流动虚线显示在卡片后面。
+- 安装扩展时，申请的权限会按顺序列出，点击一次「添加」就能完成安装、启用并批准全部权限。
+- **破坏性变更**：谱面读取和 `hitTest.queryAt` 改为异步，调用这些接口的扩展、脚本和自动化需要用 `await`。异步读取会丢弃已过期的结果，避免旧数据覆盖新状态。
+- 精简设置页：AI 接入面板只保留接入说明和「复制 MCP 配置」，去掉权限开关、JSON 预览和提示词预览；界面尺寸、事件、多线和其它设置项的长说明也被移除。设置路径中的箭头统一为 `>`。
+
+**修复**
+
+- 恢复 RPE 经典的主题过渡和弹层动画，不再瞬间切换。
+- 判定线属性里的「贴图」选择器会跟随主题的输入框样式；在 RPE 经典下显示为浅色输入框和黑色文字。
+- 切换判定线时，「类型」开关的选中背景不再闪烁。
+- 切换「跟随父线旋转」等属性时，检查器不会跳回顶部；单栏和上下分栏的属性面板都会保留滚动位置。
+- 修正横向网格和纵向网格的开关名称及快捷键，使其和实际控制的网格一致。
+- 切换编辑器背景图后会立即生效，不再出现黑边；工具栏、检查器、侧栏和底栏的背景描边也一并调整，检查器多余的边线已移除。
+- 按住 `Z` 拖动 Hold 时，头部用来调整起点、身体用来整体移动、尾部用来调整终点，细小的端点也更容易抓取。选中单个 Hold 后，在 Hold 外按住 `Z` 点击会把对应的头或尾移到指针所在拍。
+- 设置窗口不再记住上一次的分类，也不会再把分类写入 URL；每次打开都从第一个设置页开始，加载时也不会抖动。
+- 导入器遇到无法识别的文件时会弹出 Toast 提示文件类型不受支持，不再静默结束；普通 RPE ZIP 仍保留后备导入路径。
+- 欢迎页活跃度热力图修正了星期标签，并隐藏了未来日期的格子。
+- 修复设置等模态对话框中颜色选择器被盖住、无法选色的问题。颜色板现在显示在对话框上层，并按对话框的可用宽度调整，选色、拖动和应用都能正常使用。
+- 修复脚本步骤插入位置不一致、文件夹只能点箭头展开，以及表达式浮窗拖动跳动、层级和宽度异常的问题。
+- 官方内置脚本执行完成后会重新显示完成提示，连续执行时也不会再出现计划冲突。
+- 修复扩展沙箱在读取已声明的 PNG、WebP 等资源时使用了错误的 RPC 命名空间的问题。
 
 ### English
 
-**Fixes**
+**Added**
 
-- Fixed desktop startup requiring a manual retry when the backend sidecar is terminated during its health check; the host now retries up to three times with short backoff while reporting deterministic port, database, and version failures immediately.
-- Ensure shortcut modifiers match exactly so an extra held modifier cannot trigger a less-specific shortcut.
-- Fixed batch control balls staying hidden when multi-edit contains one selected note or event; single-object editing keeps them hidden.
-- Fixed the Welcome activity heatmap using max-based linear scaling, which made outlier days flatten the remaining colors; zero activity now stays in level 0 and non-zero activity is classified into levels 1–4 using P25, P50, and P75.
-- Fixed sub-pixel X-axis drift between Hold, clipboard, curve-generation previews, and transaction-committed notes by routing preview notes through the same note-batch coordinate precision as committed notes.
-- Preserve full precision for note positions, event endpoints, and free-camera values while rounding displayed and copied values to two decimal places; center the free-camera zoom, X, and Y inputs.
-- Fixed playhead and waveform timing alignment so playback, pause, and timeline scrolling share one canonical time basis.
-- Align the Extension settings content column and tighten its vertical spacing, including the read-only card layout.
-- Normalize typography in the Extension install review dialog.
-- Fixed timeline Shift marquee selections being committed by ordinary left clicks. The first Shift+left click now records only the starting point, and only a second Shift+left click commits the range; Inspector, progress-bar, thumbnail, and other non-timeline surfaces cannot commit it.
-- Keep the timeline's default scroll action available for mouse-wheel up and down while Shift is held.
-- Fixed performance HUD and shared floating panels resizing past a viewport edge and pushing the opposite edge back; resizing now freezes at the anchored boundary, with the stable constraint captured in the Design library.
-- Fixed toolbar dropdowns being covered by the toolbar resize splitter while still allowing the splitter drag to start.
-- Unified modal default sizing so confirmations and short prompts shrink to their content while respecting a minimum width and viewport margins instead of expanding unnecessarily.
-- Fixed inconsistent sizing and styling for the desktop minimize, maximize, and close buttons; all three now use the Windows-standard 46px logical width and share the same hover feedback.
+- Add the new RPE Classic dark theme: near-black chrome, light input fields, and gold accents, with a matching classic layout and background. The theme picker now shows preview thumbnails, and themes can supply their own fonts and field colors. The old light theme has been removed; the built-in names are now Classic and RPE Classic.
+- Themes can arrange more of the interface: use a left-hand toolbar rail, a top sidebar bar, a docked or floating inspector, or a detached progress bar below the toolbar. Region decorations, draggable theme parts, extension themes and layout presets, and more declarative status bar and toolbar pieces are also available.
+- Add an independent Grid color preset to beat-line settings. Classic keeps a different color for each subdivision; RPE Classic uses red whole-beat lines and one identical green for every other grid line. The preset no longer follows the skin; per-row color overrides still work, and changing or resetting the preset restores its colors.
+- Add Hide sidebar and Show progress-bar waveform to interface settings. The waveform is off by default; when off, the progress bar and the vertical stretch track share one height.
+- First-run setup now has three Quick setup steps: basic parameters, theme, and grid colors. Theme and grid choices use preview cards and are saved when picked.
+- The post-update What's new dialog presents RPE Classic and grid color presets as pages, using the same Back/Next buttons as first-run setup. The full changelog remains available from the title bar.
+- Script workbench adds Define parameter for number, text, boolean, color, options, expression scope, judge line, and beat values. Definitions are stored with the local script, and steps reference them by name.
+- Record chart-editing actions into a script, inspect it step by step, import or export it as JSON, and replay it.
+- Extensions can play sounds through the capability-gated `audio.play` API; the desktop pet now uses host audio feedback.
 
 **Improvements**
 
-- Replaced the first-launch choice cards with quick preference controls for note size, music volume, hit-sound volume, and preview aspect ratio; the values remain editable in Settings.
-- Fixed the development documentation entry to follow the active backend port instead of always opening the default port.
-- Lowered the adjustable minimum sizes for the toolbar, sidebar, inspector, and bottom status bar so the workspace chrome can be made substantially more compact.
-- Unified folder spacing and title states across judge-line, asset, and Scripts trees; stabilized the judge-line picker placement and added fade transitions.
-- Judge-line folder titles now fold on a normal click and toggle the full group on Ctrl-click; removed the redundant heading from folder properties.
-- Fixed the Scripts workbench overlay making the rest of the workspace transparent and folder titles failing to expand.
-- Disabled background update downloads by default. New releases still open the update prompt with Skip this version, Later, and Update now actions; downloading and installation begin only after choosing Update now.
-- Improve the Welcome page with a global chart-editing activity heatmap, month markers, a standardized empty-state card, and greeting transitions.
+- Rebuilt the toolbar's Extension script dropdown on the new `SplitSelect` component and removed its custom popup. Standard dropdowns and the texture picker now share support for a leading icon or thumbnail, a footer action, and content scaling. Extension-declared selects can also use icons, images, and option previews.
+- Dropdowns, color pickers, and stepper popups now use the same open/close motion, fading out before they disappear. Dropdowns in smaller toolbars and the script canvas scale with their surroundings instead of looking oversized.
+- The script flow shows child steps by scope and pins parameter definitions at the top. Drag-and-drop insertion is steady, and the whole folder row expands or collapses.
+- Step and expression editors move and zoom with the canvas. Floating windows follow the pointer more reliably, and moving a primary editor no longer resizes its expression window. The expression palette is grouped by purpose and has concise hover help.
+- Script scope connector highlights fade smoothly, and the moving dashes sit behind the cards.
+- Extension installation lists requested permissions in order. One Add click installs, enables, and approves them all.
+- **Breaking change**: chart reads and `hitTest.queryAt` are now asynchronous, so extensions, scripts, and automation calling them must use `await`. Async reads discard stale results so old data cannot overwrite newer state.
+- Simplified the Settings page: the AI access panel keeps only the setup text and Copy MCP config, without permission switches, JSON previews, or prompt previews. Long descriptions for interface sizes, events, multi-line settings, and more were removed. Settings paths now use `>` for arrows.
+
+**Fixes**
+
+- Restored RPE Classic transitions and popup animations instead of switching instantly.
+- The Texture selector in judge-line properties now follows the theme's input style, with a light field and black text under RPE Classic.
+- Switching judge lines no longer flashes the selected type toggle.
+- Toggling Rotate with parent line and other properties no longer scrolls the inspector back to the top; single and split property panels both keep their scroll position.
+- Corrected the horizontal and vertical grid toggle names and shortcuts to match the grid they control.
+- Editor background images now update as soon as you switch them and no longer leave black bars. Background-matched borders on the toolbar, inspector, sidebar, and footer were adjusted, and extra inspector edges were removed.
+- Holding Z while dragging a Hold now trims the start from the head, moves the whole note from the body, and trims the end from the tail, with thin handles that are easier to grab. With one Hold selected, holding Z and clicking outside a Hold moves its head or tail to the pointer's beat.
+- Settings no longer restores the last category from the URL; it always opens on the first page and no longer jitters while loading.
+- Importing an unrecognized file now shows a Toast saying the type is unsupported instead of failing silently. The regular RPE ZIP fallback remains available.
+- Fixed the weekday labels on the Welcome activity heatmap and hid cells for future dates.
+- Fixed the color picker being hidden behind modal dialogs such as Settings. The picker now renders in the dialog's top layer and fits the available width, so choosing, dragging, and applying colors work inside the dialog.
+- Fixed inconsistent step drop positions, folders opening only from the arrow, and jumping, layering, and sizing problems when dragging expression windows.
+- Official built-in scripts show their completion notice again, and back-to-back runs no longer hit stale plan conflicts.
+- Fixed the Extension sandbox using the wrong RPC namespace when reading declared PNG, WebP, and other assets.

@@ -170,11 +170,11 @@ export default {
   "chrome.postUpdate.close": "关闭",
   "chrome.postUpdate.updatedTitle": "更新完成",
   "chrome.postUpdate.updatedBody": "你已更新到 {version}。",
-  "chrome.postUpdate.1_0_23.headline": "全新 RPE 经典皮肤",
-  "chrome.postUpdate.1_0_23.body":
+  "chrome.postUpdate.1_0_24.headline": "全新 RPE 经典皮肤",
+  "chrome.postUpdate.1_0_24.body":
     "近黑外壳、浅色输入框与金色强调，附带经典布局。选择你想使用的界面主题。",
-  "chrome.postUpdate.1_0_23.gridHeadline": "全新网格颜色预设",
-  "chrome.postUpdate.1_0_23.gridBody":
+  "chrome.postUpdate.1_0_24.gridHeadline": "全新网格颜色预设",
+  "chrome.postUpdate.1_0_24.gridBody":
     "网格颜色现在独立于界面主题。经典配色保留各细分的不同颜色；RPE 经典配色只有整拍线是红色，其余网格线全部为同一种绿色。选择你喜欢的网格颜色。",
   "chrome.changelog.resumeDownload": "恢复更新",
   "chrome.changelog.pauseDownload": "暂停更新",
