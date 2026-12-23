@@ -555,6 +555,9 @@ export class TestElement extends TestNode {
   getBoundingClientRect() {
     return { ...this._rect };
   }
+  getClientRects() {
+    return this.isConnected ? [this.getBoundingClientRect()] : [];
+  }
   setBoundingClientRect(rect) {
     this._rect = {
       left: rect.left ?? 0,

@@ -21,6 +21,33 @@ export default {
     "Add a beat offset. addBeat(base, numerator, denominator) or addBeat(base, [whole, numerator, denominator])",
   "workspace.scripts.studio.expression.help.beat":
     "Construct a beat value. beat(whole, numerator, denominator), all integers",
+  "workspace.scripts.studio.expression.help.count":
+    "Count the items in a collection or the characters in a string. expression.count()",
+  "workspace.scripts.studio.expression.help.sum":
+    "Add every number in a collection. expression.sum() or sum(expression, field)",
+  "workspace.scripts.studio.expression.help.filter":
+    "Keep the collection items matched by a field condition. expression.filter(field, operator, value)",
+  "workspace.scripts.studio.expression.help.map":
+    "Map collection items to one field. expression.map(field)",
+  "workspace.scripts.studio.expression.help.concat": "Join two strings. expression.concat(text)",
+  "workspace.scripts.studio.expression.help.toUpperCase":
+    "Convert a string to uppercase. expression.toUpperCase()",
+  "workspace.scripts.studio.expression.help.toLowerCase":
+    "Convert a string to lowercase. expression.toLowerCase()",
+  "workspace.scripts.studio.expression.help.trim":
+    "Remove leading and trailing whitespace. expression.trim()",
+  "workspace.scripts.studio.expression.help.includes":
+    "Whether a string or collection contains a value. expression.includes(value)",
+  "workspace.scripts.studio.expression.help.startsWith":
+    "Whether a string starts with the text. expression.startsWith(text)",
+  "workspace.scripts.studio.expression.help.endsWith":
+    "Whether a string ends with the text. expression.endsWith(text)",
+  "workspace.scripts.studio.expression.help.slice":
+    "Take part of a string. expression.slice(start, end)",
+  "workspace.scripts.studio.expression.help.replace":
+    "Replace matching text. expression.replace(search, replacement)",
+  "workspace.scripts.studio.expression.help.isNumber":
+    "Whether a runtime value is a finite number. Returns true or false.",
   "workspace.scripts.studio.expression.help.chart":
     "Current chart context: judge lines, notes, events",
   "workspace.scripts.studio.expression.help.selection": "Objects currently selected in the editor",

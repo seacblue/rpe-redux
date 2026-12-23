@@ -29,10 +29,10 @@ import type {
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
-import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -60,7 +60,7 @@ import type {
 } from "./scriptEditorTypes.ts";
 import { hasEmptyExpression } from "./scriptExpressionEditorModel.ts";
 import { colorHex } from "./scriptFlowNodes.tsx";
-import { ConditionEditor, NoticeEditor } from "./scriptNodeEditorFields.tsx";
+import { NoticeEditor } from "./scriptNodeEditorFields.tsx";
 import { ChartPrimitiveStepEditor, isChartPrimitiveStep } from "./scriptChartPrimitiveEditors.tsx";
 import { isObjectOperation, ObjectOperationEditor } from "./scriptObjectOperationEditor.tsx";
 
@@ -76,7 +76,7 @@ function scopeVariable(bindings: readonly BindingInfo[]): Variable {
   return "note";
 }
 
-/** Convert a count-based `StepCondition` into an equivalent boolean expression when switching to `when`. */
+/** Convert a legacy count-based `StepCondition` into its equivalent boolean expression. */
 function conditionToExpression(condition: StepCondition): StepAssignmentValue {
   return {
     kind: "binary",
@@ -1210,8 +1210,6 @@ export function StepEditorSurface({
   const applyDisabled = locked || formIncomplete;
   const activeStepDiagnostics = validationDetails?.diagnostics ?? (isDirty ? [] : stepDiagnostics);
   const headerTitle = tRaw(editorTitleKey(draft, isNew));
-  const ifMode: "count" | "expression" =
-    draft.op === "if" && draft.when !== undefined ? "expression" : "count";
 
   return (
     <section
@@ -1290,71 +1288,67 @@ export function StepEditorSurface({
               />
             )}
             {draft.op === "notice" && (
-              <NoticeEditor step={draft} readOnly={readOnly} onChange={setDraft} />
+              <NoticeEditor
+                step={draft}
+                readOnly={readOnly}
+                bindings={bindings}
+                variables={variables}
+                parameterNames={parameterNames}
+                onChange={setDraft}
+              />
             )}
             {draft.op === "if" && (
               <div className="redux-script-action-form">
-                <Segmented
-                  ariaLabel={t("workspace.scripts.studio.conditionTest")}
-                  value={ifMode}
-                  disabled={readOnly}
-                  options={[
-                    {
-                      value: "count",
-                      label: t("workspace.scripts.studio.editor.conditionMode.count"),
-                    },
-                    {
-                      value: "expression",
-                      label: t("workspace.scripts.studio.editor.conditionMode.expression"),
-                    },
-                  ]}
-                  onChange={(mode) => {
-                    if (mode === "expression") {
-                      setDraft({
-                        ...draft,
-                        when: draft.when ?? conditionToExpression(draft.condition),
-                      });
-                    } else {
-                      handleSlotValidityChange("when", true, null);
-                      setDraft({ ...draft, when: undefined });
-                    }
-                  }}
-                />
-                {ifMode === "expression" ? (
-                  <div className="redux-script-form-field">
-                    <span className="redux-script-form-label">
-                      {t("workspace.scripts.studio.conditionTest")}
-                    </span>
-                    <ExpressionComposer
-                      value={draft.when ?? true}
-                      variable={scopeVariable(bindings)}
-                      mode="predicate"
-                      expectedType="boolean"
-                      bindings={bindings}
-                      variables={variables}
-                      variableTypes={variableTypes}
-                      validObjectIds={validObjectIds}
-                      parameterNames={parameterNames}
-                      targetCandidates={targetCandidates}
-                      diagnostics={activeStepDiagnostics}
-                      readOnly={readOnly}
-                      compact
-                      advanced
-                      expressionPath={["when"]}
-                      onValidityChange={(valid, error) =>
-                        handleSlotValidityChange("when", valid, error)
-                      }
-                      onFocus={onExpressionFocus}
-                      onChange={(when) => setDraft({ ...draft, when })}
-                    />
-                  </div>
-                ) : (
-                  <ConditionEditor
-                    condition={draft.condition}
+                <div className="redux-script-form-field">
+                  <span className="redux-script-form-label">
+                    {t("workspace.scripts.studio.conditionTest")}
+                  </span>
+                  <ExpressionComposer
+                    value={draft.when ?? conditionToExpression(draft.condition)}
+                    variable={scopeVariable(bindings)}
+                    mode="predicate"
+                    expectedType="boolean"
+                    bindings={bindings}
+                    variables={variables}
+                    variableTypes={variableTypes}
+                    validObjectIds={validObjectIds}
+                    parameterNames={parameterNames}
+                    targetCandidates={targetCandidates}
+                    diagnostics={activeStepDiagnostics}
                     readOnly={readOnly}
-                    onChange={(condition) => setDraft({ ...draft, condition, when: undefined })}
+                    compact
+                    advanced
+                    expressionPath={["when"]}
+                    onValidityChange={(valid, error) =>
+                      handleSlotValidityChange("when", valid, error)
+                    }
+                    onFocus={onExpressionFocus}
+                    onChange={(when) => setDraft({ ...draft, when })}
                   />
-                )}
+                </div>
+                <FieldRow
+                  layout="inline"
+                  density="compact"
+                  label={t("workspace.scripts.studio.editor.enableElse" as never)}
+                  disabled={readOnly}
+                  control={(id) => (
+                    <Input
+                      id={id}
+                      type="checkbox"
+                      checked={draft.else !== undefined}
+                      disabled={readOnly}
+                      onChange={(event) => {
+                        if (event.currentTarget.checked) {
+                          setDraft({ ...draft, else: draft.else ?? [] });
+                          return;
+                        }
+                        const next = { ...draft };
+                        delete next.else;
+                        setDraft(next);
+                      }}
+                    />
+                  )}
+                />
               </div>
             )}
             {draft.op === "repeat" && (

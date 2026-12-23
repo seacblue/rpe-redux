@@ -935,6 +935,7 @@ export function ExpressionEditor({
               variables={variables}
               bindings={bindings}
               parameterNames={parameterNames}
+              variableTypes={variableTypes}
               readOnly={readOnly}
               error={activeTextError}
               canUndo={history.undo.length > 0}

@@ -12,10 +12,11 @@ export type ScriptChildList = {
 /** Return every child list a Step exposes, without leaking storage fields to drag logic. */
 export function childListsOf(step: ExtensionScriptStep): readonly ScriptChildList[] {
   if (step.op === "if") {
-    return [
-      { id: "then", steps: step.then },
-      { id: "else", steps: step.else ?? [] },
-    ];
+    const lists: ScriptChildList[] = [{ id: "then", steps: step.then }];
+    if (step.else !== undefined) {
+      lists.push({ id: "else", steps: step.else });
+    }
+    return lists;
   }
   if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
     return [{ id: "steps", steps: step.steps }];

@@ -20,6 +20,27 @@ export default {
     "叠加拍数偏移。addBeat(base, 分子, 分母) 或 addBeat(base, [整拍, 分子, 分母])",
   "workspace.scripts.studio.expression.help.beat":
     "构造拍数值。beat(整拍, 分子, 分母)，三个参数都是整数",
+  "workspace.scripts.studio.expression.help.count":
+    "统计数组的元素数量或字符串的字符数。表达式.count()",
+  "workspace.scripts.studio.expression.help.sum":
+    "对数组中的所有数值求和。表达式.sum() 或 sum(表达式, 字段)",
+  "workspace.scripts.studio.expression.help.filter":
+    "按字段条件保留数组中的元素。表达式.filter(字段, 条件, 值)",
+  "workspace.scripts.studio.expression.help.map": "把数组元素映射为某个字段值。表达式.map(字段)",
+  "workspace.scripts.studio.expression.help.concat": "连接两个字符串。表达式.concat(文本)",
+  "workspace.scripts.studio.expression.help.toUpperCase": "把字符串转为大写。表达式.toUpperCase()",
+  "workspace.scripts.studio.expression.help.toLowerCase": "把字符串转为小写。表达式.toLowerCase()",
+  "workspace.scripts.studio.expression.help.trim": "去除字符串首尾空白。表达式.trim()",
+  "workspace.scripts.studio.expression.help.includes":
+    "判断字符串或数组是否包含某个值。表达式.includes(值)",
+  "workspace.scripts.studio.expression.help.startsWith":
+    "判断字符串是否以指定文本开头。表达式.startsWith(文本)",
+  "workspace.scripts.studio.expression.help.endsWith":
+    "判断字符串是否以指定文本结尾。表达式.endsWith(文本)",
+  "workspace.scripts.studio.expression.help.slice": "截取字符串的一部分。表达式.slice(起点, 终点)",
+  "workspace.scripts.studio.expression.help.replace": "替换文本。表达式.replace(查找, 替换为)",
+  "workspace.scripts.studio.expression.help.isNumber":
+    "判断运行时值是否为有限数值，返回 true 或 false。",
   "workspace.scripts.studio.expression.help.chart": "当前谱面上下文，可读取判定线、音符、事件",
   "workspace.scripts.studio.expression.help.selection": "当前编辑器选中的对象集合",
   "workspace.scripts.studio.expression.help.metadata": "谱面元数据：曲名、曲师、BPM、偏移",

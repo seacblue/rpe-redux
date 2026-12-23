@@ -67,6 +67,7 @@ const BINARY_OPERATORS: Readonly<Record<string, readonly [number, StepBinaryOper
 /** Arity bounds `[minAfterReceiver, maxAfterReceiver]` for prefix-callable methods (`-1` allows 0-arg calls). */
 const PREFIX_METHOD_ARITY: Readonly<Record<string, readonly [number, number]>> = {
   count: [0, 0],
+  isNumber: [0, 0],
   sum: [0, 1],
   filter: [2, 3],
   map: [1, 1],
@@ -478,6 +479,22 @@ function isIntegerBeatTuple(value: unknown): value is readonly [number, number, 
 /** Color formula tokens without interpreting unresolved names. */
 export function tokenizeScriptFormula(source: string): EquationToken[] {
   return lexScriptFormula(source).map(({ kind, text }) => ({ kind, text }));
+}
+
+/** One formula token with its source span, used by caret-relative completion. */
+export interface ScriptFormulaTokenSpan extends EquationToken {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Tokenize formula source while retaining each token's character offsets. */
+export function tokenizeScriptFormulaWithSpans(source: string): readonly ScriptFormulaTokenSpan[] {
+  return lexScriptFormula(source).map(({ kind, text, start }) => ({
+    kind,
+    text,
+    start,
+    end: start + text.length,
+  }));
 }
 
 /**

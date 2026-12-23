@@ -183,7 +183,8 @@ export type StepBuiltinMethodName =
   | "startsWith"
   | "endsWith"
   | "slice"
-  | "replace";
+  | "replace"
+  | "isNumber";
 
 /** Apply a method to an expression receiver. */
 export interface StepMethodExpression {
@@ -258,7 +259,7 @@ export function stepMethodReceiver(value: StepMethodExpression): StepAssignmentV
 /** Return whether a built-in method is implemented for scalar strings. */
 export function isStepStringMethod(
   value: string,
-): value is Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum"> {
+): value is Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum" | "isNumber"> {
   return [
     "concat",
     "toUpperCase",
@@ -269,12 +270,17 @@ export function isStepStringMethod(
     "endsWith",
     "slice",
     "replace",
-  ].includes(value as Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum">);
+  ].includes(value as Exclude<StepBuiltinMethodName, "count" | "min" | "max" | "sum" | "isNumber">);
 }
 
 /** Return whether a built-in method is implemented for chart-object arrays. */
 export function isStepCollectionMethod(value: string): value is "count" | "min" | "max" | "sum" {
   return ["count", "min", "max", "sum"].includes(value);
+}
+
+/** Return whether a built-in method is a receiver-type predicate. */
+function isStepTypePredicateMethod(value: string): value is "isNumber" {
+  return value === "isNumber";
 }
 
 /** The chart-object element families supported by array-producing expressions. */
@@ -703,6 +709,9 @@ export function inferStepValueType(
       }
       const receiver = stepMethodReceiver(value as unknown as StepMethodExpression);
       const receiverType = inferStepValueType(receiver, variables, bindings);
+      if (isStepTypePredicateMethod(String(value.method))) {
+        return stepPrimitiveType("boolean");
+      }
       if (isStepStringMethod(String(value.method))) {
         return ["includes", "startsWith", "endsWith"].includes(String(value.method))
           ? stepPrimitiveType("boolean")
@@ -2633,7 +2642,10 @@ function validateAssignmentValueShape(
     case "method": {
       const method = String(value.method);
       const builtin =
-        isFormulaMath(method) || isStepCollectionMethod(method) || isStepStringMethod(method);
+        isFormulaMath(method) ||
+        isStepCollectionMethod(method) ||
+        isStepStringMethod(method) ||
+        isStepTypePredicateMethod(method);
       if (
         !builtin &&
         (!value.extension ||
@@ -2653,6 +2665,18 @@ function validateAssignmentValueShape(
       }
       const receiverObject = knownReceiverObject(receiver, variableTypes, bindings);
       const receiverType = inferStepValueType(receiver, variableTypes, bindings);
+      if (isStepTypePredicateMethod(method)) {
+        if (value.args !== undefined && (!Array.isArray(value.args) || value.args.length > 0)) {
+          return `Type predicate ${method} takes no arguments at ${path}`;
+        }
+        return validateAssignmentValue(
+          receiver,
+          `${path}.receiver`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+      }
       if (
         isFormulaMath(method) &&
         receiverType.kind === "primitive" &&

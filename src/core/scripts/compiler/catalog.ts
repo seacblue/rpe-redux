@@ -283,6 +283,29 @@ export const METHOD_TABLE: ReadonlyMap<
   ReadonlyMap<string, readonly MethodOverload[]>
 > = new Map([
   [
+    "isNumber",
+    new Map(
+      [
+        "selection",
+        "chart",
+        "lines",
+        "notes",
+        "events",
+        "metadata",
+        "bpm",
+        "controlPoint",
+        "marker",
+        "shaderEffect",
+        "array",
+        "string",
+        "number",
+        "boolean",
+        "beat",
+        "color",
+      ].map((receiver) => [receiver, Object.freeze([overload([], BOOLEAN)])]),
+    ),
+  ],
+  [
     "count",
     new Map([
       ["array", Object.freeze([overload([], NUMBER)])],

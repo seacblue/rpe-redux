@@ -11,11 +11,22 @@ import {
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
 import { scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
+import { validateStepProgram } from "../../../core/scripts/steps.ts";
 import { PreferenceStore } from "../../../core/state/preferences.ts";
 
 const root = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
 const manifest = JSON.parse(fs.readFileSync(new URL("manifest.json", root), "utf8"));
 const i18n = JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8"));
+
+/** Flatten every step reachable through a control-flow body. */
+function allSteps(steps) {
+  return steps.flatMap((step) => [
+    step,
+    ...(Array.isArray(step.then) ? allSteps(step.then) : []),
+    ...(Array.isArray(step.else) ? allSteps(step.else) : []),
+    ...(Array.isArray(step.steps) ? allSteps(step.steps) : []),
+  ]);
+}
 
 test("all official scripts are declarative block programs", () => {
   assert.equal(manifest.entry, undefined);
@@ -34,25 +45,63 @@ test("all official scripts are declarative block programs", () => {
   assert.doesNotMatch(JSON.stringify(manifest), /"op":"assign","kind"/u);
 });
 
-test("MirrorY is represented by exact selection iterator blocks", () => {
+test("MirrorY iterates selection.events directly without hard-coding an eventType", () => {
   const mirror = manifest.scripts.find((script) => script.id === "mirror-y");
-  assert.equal(mirror?.steps[0]?.op, "forEach");
-  assert.equal(mirror?.steps[0]?.binding, "note");
-  assert.deepEqual(mirror?.steps[0]?.steps[0]?.target, {
+  const steps = allSteps(mirror.steps);
+  const noteLoop = steps.find((step) => step.op === "forEach" && step.source?.name === "notes");
+  assert.equal(noteLoop?.binding, "note");
+  const noteAssign = allSteps(noteLoop?.steps ?? []).find((step) => step.op === "assign");
+  assert.deepEqual(noteAssign?.target, {
     kind: "member",
     receiver: { kind: "identifier", name: "note" },
     name: "positionX",
   });
-  assert.deepEqual(mirror?.steps[0]?.steps[0]?.value?.value, {
+  assert.deepEqual(noteAssign?.value?.value, {
     kind: "member",
     receiver: { kind: "identifier", name: "note" },
     name: "positionX",
   });
-  assert.equal(mirror?.steps[1]?.op, "forEach");
-  assert.equal(mirror?.steps[1]?.binding, "event");
-  assert.equal(mirror?.steps[1]?.source?.kind, "method");
-  assert.equal(mirror?.steps[1]?.source?.method, "filter");
-  assert.equal(mirror?.steps[1]?.steps.length, 2);
+  const eventLoop = steps.find(
+    (step) =>
+      step.op === "forEach" &&
+      step.source?.kind === "member" &&
+      step.source.receiver?.kind === "selection" &&
+      step.source.name === "events",
+  );
+  assert.equal(eventLoop?.binding, "event");
+  assert.equal(
+    steps.some((step) => step.op === "forEach" && step.source?.method === "filter"),
+    false,
+  );
+  assert.equal(JSON.stringify(mirror.steps).includes("eventType"), false);
+  assert.equal(JSON.stringify(mirror.steps).includes("moveXEvents"), false);
+  assert.match(JSON.stringify(mirror.steps), /"method":"isNumber"/u);
+  assert.match(JSON.stringify(mirror.steps), /notice\.mirrorY\.updated/);
+});
+
+test("every official script guards an empty selection and reports counts", () => {
+  for (const script of manifest.scripts) {
+    assert.equal(validateStepProgram(script.steps), null, script.id);
+    const messages = allSteps(script.steps)
+      .filter((step) => step.op === "notice")
+      .map((step) => step.message?.key);
+    assert.ok(
+      messages.includes(script.id === "mirror-y" ? "notice.noObjects" : "notice.noNotes"),
+      script.id,
+    );
+    assert.ok(
+      messages.includes(
+        script.id === "mirror-y" ? "notice.mirrorY.updated" : "notice.notesUpdated",
+      ),
+      script.id,
+    );
+    assert.equal(messages.includes("notice.success"), false, script.id);
+  }
+  for (const language of ["en", "zh"]) {
+    assert.match(i18n[language]["notice.notesUpdated"], /\{updated\}/u);
+    assert.match(i18n[language]["notice.notesUpdated"], /\{unchanged\}/u);
+    assert.match(i18n[language]["notice.mirrorY.updated"], /\{skippedEvents\}/u);
+  }
 });
 
 test("MirrorY keeps its A shortcut through the data-only Steps bridge", () => {

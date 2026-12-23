@@ -118,7 +118,7 @@ export function ScriptActionLibrary({
       create: () => {
         const step = item.create();
         if (step.op === "if") {
-          return { ...step, then: [], else: [] };
+          return { ...step, then: [] };
         }
         if (
           step.op === "repeat" ||

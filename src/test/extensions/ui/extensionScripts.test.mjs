@@ -78,6 +78,16 @@ test("the official built-in package validates after the package cleanup", () => 
   const manifest = JSON.parse(fs.readFileSync(new URL("manifest.json", root), "utf8"));
   const i18n = JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8"));
   const materialized = materializeManifest(manifest, i18n);
+  const endsWithNotice = (steps) => {
+    const last = steps.at(-1);
+    if (!last) {
+      return false;
+    }
+    if (last.op === "if") {
+      return endsWithNotice(last.then ?? []) && endsWithNotice(last.else ?? []);
+    }
+    return last.op === "notice";
+  };
   assert.equal(validateManifest(materialized, 1), null, id);
   assert.equal(validateDataOnlyManifest(materialized)?.code, "dataOnlyCapabilities");
   // The built-in catalogue ships declarative scripts, so it needs no entry module.
@@ -85,7 +95,7 @@ test("the official built-in package validates after the package cleanup", () => 
   assert.equal(hasDeclarativeScripts(materialized), true);
   assert.ok(materialized.capabilities.includes("ui.notice"));
   assert.equal(
-    materialized.scripts.every((script) => script.steps.at(-1)?.op === "notice"),
+    materialized.scripts.every((script) => endsWithNotice(script.steps)),
     true,
     "official built-in scripts must own their completion notice",
   );

@@ -499,42 +499,87 @@
 
 .redux-script-equation-palette {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--edge-divider);
+  min-width: 0;
+  min-height: 0;
 }
 
-.redux-script-equation-palette-group {
+.redux-expression-palette {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-expression-palette-group {
   display: grid;
   gap: var(--space-1);
+  min-width: 0;
 }
 
-.redux-script-equation-palette-group.is-reference-start {
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--edge-divider);
-}
-
-.redux-script-equation-palette-subhead {
+.redux-expression-palette .redux-expression-palette-group > .redux-expression-palette-toggle {
+  justify-content: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  padding-inline: var(--space-1);
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   font-weight: 600;
-  line-height: var(--line-body);
+  line-height: var(--line-label);
+  text-align: start;
 }
 
-.redux-script-equation-palette-list {
+.redux-expression-palette
+  .redux-expression-palette-group.is-depth-0
+  > .redux-expression-palette-toggle {
+  color: var(--foreground);
+}
+
+.redux-expression-palette
+  .redux-expression-palette-group
+  > .redux-expression-palette-toggle:hover:not(:disabled),
+.redux-expression-palette
+  .redux-expression-palette-group
+  > .redux-expression-palette-toggle:focus-visible {
+  color: var(--accent);
+}
+
+.redux-expression-palette-content {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-inline-start: var(--space-3);
+}
+
+.redux-expression-palette-group.is-depth-1 {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--edge-divider);
+}
+
+.redux-expression-palette-items {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
-.redux-script-equation-chip {
-  min-width: 52px;
+.redux-expression-palette .redux-expression-palette-chip {
+  min-width: 0;
   min-height: var(--design-control-height-compact);
-  justify-content: center;
-  padding: 0 var(--space-2);
+  padding-inline: var(--space-2);
+  border-color: var(--edge-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
   font-family: var(--font-mono);
   font-size: var(--type-caption);
+}
+
+.redux-expression-palette .redux-expression-palette-chip:hover:not(:disabled),
+.redux-expression-palette .redux-expression-palette-chip:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  color: var(--accent);
 }
 
 .redux-script-for-each-source-controls {
@@ -565,7 +610,7 @@
   display: flex;
   flex-direction: column;
   transform-origin: top left;
-  width: min(48rem, calc(100vw - var(--space-6)));
+  width: min(72rem, calc(100vw - var(--space-6)));
   max-height: 42rem;
   overflow: hidden;
   margin: 0;
@@ -633,6 +678,200 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--foreground-muted) 48%, transparent) transparent;
+}
+
+.reduxScriptExpressionFxBody > .reduxScriptExpressionFxContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 0.95fr);
+  align-items: stretch;
+  align-content: stretch;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.reduxScriptExpressionFxInputPane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.reduxScriptExpressionFxInputPane .curve-equation-editor.is-multiline {
+  flex: 1 1 auto;
+  min-height: 10rem;
+}
+
+.reduxScriptExpressionFxHistory {
+  flex: none;
+  margin-block-start: var(--space-3);
+}
+
+.reduxScriptExpressionCompletion {
+  position: absolute;
+  z-index: var(--z-content-overlay);
+  inset-inline-start: var(--space-2);
+  inset-inline-end: auto;
+  top: calc(var(--space-2) + var(--space-6));
+  width: max-content;
+  min-width: 11rem;
+  max-width: min(22rem, calc(100% - var(--space-3)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: min(14rem, calc(100% - var(--space-5)));
+  padding: var(--space-1);
+  overflow: hidden;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-overlay-popover);
+}
+
+.reduxScriptExpressionCompletionOptions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  max-height: 9rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--design-control-height-compact);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  text-align: start;
+  white-space: normal;
+}
+
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem:hover,
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem:focus-visible,
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem.is-active {
+  background: var(--surface-hover);
+}
+
+.reduxScriptExpressionCompletionIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--foreground-muted);
+}
+
+.reduxScriptExpressionCompletionIcon.is-method,
+.reduxScriptExpressionCompletionIcon.is-function {
+  color: var(--accent);
+}
+
+.reduxScriptExpressionCompletionIcon.is-field {
+  color: var(--warning);
+}
+
+.reduxScriptExpressionCompletionIcon.is-variable {
+  color: var(--playing-indicator);
+}
+
+.reduxScriptExpressionCompletionIcon.is-parameter {
+  color: var(--accent-hover);
+}
+
+.reduxScriptExpressionCompletionIcon.is-binding {
+  color: var(--active-accent);
+}
+
+.reduxScriptExpressionCompletionIcon.is-constant {
+  color: var(--canvas-event-shader-fill);
+}
+
+.reduxScriptExpressionCompletionMain {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.reduxScriptExpressionCompletionMain > code {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+}
+
+.reduxScriptExpressionCompletionMain > code {
+  overflow: hidden;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reduxScriptExpressionCompletionItem.is-active .reduxScriptExpressionCompletionMain > code {
+  color: var(--accent);
+}
+
+.reduxScriptExpressionCompletionDetail {
+  display: grid;
+  flex: none;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-block-start: 1px solid var(--edge-divider);
+  background: color-mix(in srgb, var(--surface-raised) 78%, var(--surface));
+}
+
+.reduxScriptExpressionCompletionSignature {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+
+.reduxScriptExpressionCompletionDescription {
+  color: var(--foreground);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.reduxScriptExpressionFxPalettePane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-inline-start: var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-inline-start: 1px solid var(--edge-divider);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground-muted) 48%, transparent) transparent;
+}
+
+@media (max-width: 48rem) {
+  .reduxScriptExpressionFxBody > .reduxScriptExpressionFxContent {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(9rem, 1fr) auto;
+    overflow-y: auto;
+  }
+
+  .reduxScriptExpressionFxPalettePane {
+    padding-block-start: var(--space-3);
+    padding-inline-start: 0;
+    overflow: visible;
+    border-block-start: 1px solid var(--edge-divider);
+    border-inline-start: 0;
+  }
 }
 
 @supports selector(::-webkit-scrollbar) {
@@ -735,6 +974,18 @@
 
 .reduxScriptExpressionReferenceGroup.is-trigonometry {
   --reference-group-color: var(--accent-hover);
+}
+
+.reduxScriptExpressionReferenceGroup.is-collection {
+  --reference-group-color: var(--playing-indicator);
+}
+
+.reduxScriptExpressionReferenceGroup.is-string {
+  --reference-group-color: var(--canvas-event-shader-fill);
+}
+
+.reduxScriptExpressionReferenceGroup.is-type {
+  --reference-group-color: var(--warning);
 }
 
 .reduxScriptExpressionReferenceGroup.is-beat {

@@ -111,7 +111,6 @@ const DRAG_START_THRESHOLD = 6;
 const EDGE_PAN_ZONE_PX = 40;
 const EDGE_PAN_MAX_SPEED_PX = 12;
 const SOFT_CLOSE_FALLBACK_MS = 220;
-const WHEEL_COMMIT_DEBOUNCE_MS = 120;
 
 /** Keep text editing native while the canvas owns step-level keyboard commands. */
 function isScriptTextEntryTarget(target: EventTarget | null): boolean {
@@ -391,7 +390,6 @@ export function ScriptBlockEditor({
   const flowSurfaceRef = useRef<HTMLDivElement | null>(null);
   const editorDirtyRef = useRef(false);
   const closeFallbackTimerRef = useRef<number | null>(null);
-  const wheelCommitTimerRef = useRef<number | null>(null);
   const panRef = useRef<{
     pointerId: number;
     startX: number;
@@ -735,35 +733,17 @@ export function ScriptBlockEditor({
       const rawDeltaY = normalizeCanvasWheelDelta(event.deltaY, event.deltaMode, bounds.height);
       const panX = event.shiftKey && Math.abs(rawDeltaX) < 0.5 ? -rawDeltaY : -rawDeltaX;
       const panY = event.shiftKey && Math.abs(rawDeltaX) < 0.5 ? 0 : -rawDeltaY;
-      const nextTransform = clampCurrentCanvasTransform({
-        ...canvasTransformRef.current,
-        x: canvasTransformRef.current.x + panX,
-        y: canvasTransformRef.current.y + panY,
+      const nextTarget = clampCurrentCanvasTransform({
+        ...canvasZoomTargetRef.current,
+        x: canvasZoomTargetRef.current.x + panX,
+        y: canvasZoomTargetRef.current.y + panY,
       });
-      if (canvasZoomFrameRef.current !== null) {
-        window.cancelAnimationFrame(canvasZoomFrameRef.current);
-        canvasZoomFrameRef.current = null;
-        canvasZoomLastFrameTimeRef.current = null;
-      }
-      canvasTransformRef.current = nextTransform;
-      canvasZoomTargetRef.current = nextTransform;
-      paintCanvasTransform(flowSurfaceRef.current, nextTransform);
-      refreshConnectorRef.current?.();
-      if (wheelCommitTimerRef.current !== null) {
-        window.clearTimeout(wheelCommitTimerRef.current);
-      }
-      wheelCommitTimerRef.current = window.setTimeout(() => {
-        wheelCommitTimerRef.current = null;
-        setCanvasTransform(canvasTransformRef.current);
-      }, WHEEL_COMMIT_DEBOUNCE_MS);
+      canvasZoomTargetRef.current = nextTarget;
+      startCanvasZoomAnimation();
     };
     viewport.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => {
       viewport.removeEventListener("wheel", onNativeWheel);
-      if (wheelCommitTimerRef.current !== null) {
-        window.clearTimeout(wheelCommitTimerRef.current);
-        wheelCommitTimerRef.current = null;
-      }
     };
   }, [clampCurrentCanvasTransform, startCanvasZoomAnimation]);
 
@@ -774,9 +754,6 @@ export function ScriptBlockEditor({
       }
       if (closeFallbackTimerRef.current !== null) {
         window.clearTimeout(closeFallbackTimerRef.current);
-      }
-      if (wheelCommitTimerRef.current !== null) {
-        window.clearTimeout(wheelCommitTimerRef.current);
       }
       if (dragMoveFrameRef.current !== null) {
         window.cancelAnimationFrame(dragMoveFrameRef.current);

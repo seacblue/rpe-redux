@@ -29,6 +29,7 @@ import type {
 } from "./scriptEditorTypes.ts";
 import { stepSummary } from "./scriptFlowNodes.tsx";
 import { childListsOf } from "./scriptChildLists.ts";
+import { EmptyBodyRow, StepConnector, StepConnectorPair } from "./scriptFlowConnectors.tsx";
 
 /** Return whether a Step has user-editable computed inputs worth opening. */
 export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
@@ -80,35 +81,6 @@ function visualCategoryClass(step: ExtensionScriptStep): string {
   return `is-category-${visualCategoryForStep(step)}`;
 }
 
-type StepConnectorPosition = "top" | "bottom";
-
-/** Render one explicit tree connector segment owned by its step row. */
-function StepConnector({ position }: { position: StepConnectorPosition }) {
-  return (
-    <span
-      className={`redux-script-tree-connector redux-script-tree-connector-${position}`}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 8 100" preserveAspectRatio="none" focusable="false">
-        <path
-          d={position === "top" ? "M 1 0 V 92 Q 1 100 5 100 H 8" : "M 8 0 H 5 Q 1 0 1 8 V 100"}
-          pathLength={1}
-        />
-      </svg>
-    </span>
-  );
-}
-
-/** Render the upper and optional lower connector segments for one step. */
-function StepConnectorPair({ showBottom }: { showBottom: boolean }) {
-  return (
-    <>
-      <StepConnector position="top" />
-      {showBottom && <StepConnector position="bottom" />}
-    </>
-  );
-}
-
 /** Count all statements nested inside a step list for collapsed scope badges. */
 function countStepsInList(steps: readonly ExtensionScriptStep[]): number {
   let count = 0;
@@ -153,16 +125,6 @@ function ScopeDisclosure({ collapsed, onToggle }: { collapsed: boolean; onToggle
         onToggle();
       }}
     />
-  );
-}
-
-/** Render the stable row used when a nested body has no statement yet. */
-function EmptyBodyRow({ message, showBottom }: { message: string; showBottom: boolean }) {
-  return (
-    <div className="redux-script-block-row redux-script-empty-body-row is-category-flow">
-      <StepConnectorPair showBottom={showBottom} />
-      <span className="redux-script-empty-body-hint">{message}</span>
-    </div>
   );
 }
 
@@ -233,6 +195,7 @@ export function StepList({
   scopePath = null,
   showEndMarker = false,
   continueLastConnector = false,
+  highlightConnectors = false,
 }: {
   steps: readonly ExtensionScriptStep[];
   readOnly: boolean;
@@ -245,6 +208,7 @@ export function StepList({
   scopePath?: StepPath | null;
   showEndMarker?: boolean;
   continueLastConnector?: boolean;
+  highlightConnectors?: boolean;
 }) {
   const { tRaw } = useTranslation();
   const isDragging = layout.draggingId !== null;
@@ -293,6 +257,7 @@ export function StepList({
         <EmptyBodyRow
           message={tRaw("workspace.scripts.studio.emptyBranch")}
           showBottom={continueLastConnector}
+          highlighted={highlightConnectors}
         />
       )}
       {steps.map((step, index) => {
@@ -314,6 +279,7 @@ export function StepList({
               layout={layout}
               scopePath={scopePath}
               nested={isNested}
+              highlightConnector={highlightConnectors}
               hasFollowingSibling={nextVisibleId !== null}
               hasConnectorContinuation={continueLastConnector && isLastStep}
             />
@@ -340,7 +306,11 @@ type ScriptBranch = {
   readonly label: string | null;
 };
 
-/** Render one branch with header outside the collapsible container so folding stays reversible. */
+/**
+ * Render one child list of an If. The paired else list uses the same block
+ * surface and disclosure as If itself; its connector follows the If's nesting
+ * level because the two blocks are selected and removed as one unit.
+ */
 function ScriptBranchView({
   childListId,
   steps,
@@ -357,6 +327,10 @@ function ScriptBranchView({
   onToggle,
   selected,
   onParentClick,
+  nested,
+  continuationRail,
+  trailingRail,
+  railHighlighted,
 }: ScriptBranch & {
   path: StepPath;
   ownerStepId: string;
@@ -370,19 +344,34 @@ function ScriptBranchView({
   collapsed: boolean;
   onToggle(): void;
   onParentClick(event: ReactMouseEvent<HTMLElement>): void;
+  nested: boolean;
+  continuationRail: boolean;
+  trailingRail: boolean;
+  railHighlighted: boolean;
 }) {
   const { t } = useTranslation();
   const hiddenCount = collapsed ? countStepsInList(steps) : 0;
   return (
     <section className="redux-script-branch" data-script-branch={childListId}>
       <div className="redux-script-branch-body">
+        {continuationRail && (
+          <span
+            className={`redux-script-tree-connector redux-script-tree-connector-continuation${railHighlighted ? " is-highlighted" : ""}`}
+            aria-hidden="true"
+          />
+        )}
         {label !== null && (
           <div className="redux-script-block-row redux-script-scope-header-row">
-            <StepConnectorPair showBottom={steps.length > 0 || hasFollowingSibling || !collapsed} />
+            {nested && (
+              <>
+                <StepConnector position="top" highlighted={railHighlighted} />
+                {trailingRail && <StepConnector position="bottom" highlighted={railHighlighted} />}
+              </>
+            )}
             <ScopeDisclosure collapsed={collapsed} onToggle={onToggle} />
             <Button
               variant="plain"
-              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node${selected ? " is-selected" : ""}`}
+              className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}`}
               data-script-non-draggable="true"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={onParentClick}
@@ -402,6 +391,12 @@ function ScriptBranchView({
           aria-hidden={collapsed}
           inert={collapsed || undefined}
         >
+          {trailingRail && (
+            <span
+              className={`redux-script-tree-connector redux-script-tree-connector-continuation${railHighlighted ? " is-highlighted" : ""}`}
+              aria-hidden="true"
+            />
+          )}
           <StepList
             steps={steps}
             readOnly={readOnly}
@@ -411,6 +406,7 @@ function ScriptBranchView({
             selectedPath={selectedPath}
             onEdit={onEdit}
             layout={layout}
+            highlightConnectors={selected}
             scopePath={scopePath}
             continueLastConnector={hasFollowingSibling}
           />
@@ -433,6 +429,7 @@ export function StepBlock({
   nested,
   hasFollowingSibling,
   hasConnectorContinuation,
+  highlightConnector = false,
 }: {
   step: ExtensionScriptStep;
   readOnly: boolean;
@@ -445,6 +442,7 @@ export function StepBlock({
   nested: boolean;
   hasFollowingSibling: boolean;
   hasConnectorContinuation: boolean;
+  highlightConnector?: boolean;
 }) {
   const { t, tRaw } = useTranslation();
   const currentPathKey = pathKey(path);
@@ -497,6 +495,8 @@ export function StepBlock({
       steps: childList.steps,
       label: index === 0 ? null : tRaw("workspace.scripts.studio.elseBranch"),
     }));
+    const hasElse = branches.length > 1;
+    const railHighlighted = highlightConnector || selected;
     return (
       <div
         className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${blockClass}`}
@@ -504,7 +504,12 @@ export function StepBlock({
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
         {nested && (
-          <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
+          <>
+            <StepConnector position="top" highlighted={railHighlighted} />
+            {!hasElse && (hasFollowingSibling || hasConnectorContinuation) && (
+              <StepConnector position="bottom" highlighted={railHighlighted} />
+            )}
+          </>
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
           <ScopeDisclosure
@@ -536,6 +541,7 @@ export function StepBlock({
               </span>
             )}
           </Button>
+          {nested && hasElse && <StepConnector position="bottom" highlighted={railHighlighted} />}
         </div>
         {branches.map((branch, index) => (
           <ScriptBranchView
@@ -553,6 +559,12 @@ export function StepBlock({
             onToggle={() => layout.onToggleBranch(stepId, branch.childListId)}
             selected={selected}
             onParentClick={edit}
+            nested={nested}
+            continuationRail={nested && hasElse && index === 0}
+            trailingRail={
+              nested && hasElse && index > 0 && (hasFollowingSibling || hasConnectorContinuation)
+            }
+            railHighlighted={railHighlighted}
           />
         ))}
       </div>
@@ -571,7 +583,10 @@ export function StepBlock({
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
         {nested && (
-          <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />
+          <StepConnectorPair
+            showBottom={hasFollowingSibling || hasConnectorContinuation}
+            highlighted={highlightConnector || selected}
+          />
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
           <ScopeDisclosure collapsed={collapsed} onToggle={() => layout.onToggleScope(stepId)} />
@@ -612,6 +627,7 @@ export function StepBlock({
             scopePath={bodyScopePath}
             showEndMarker
             continueLastConnector={hasFollowingSibling}
+            highlightConnectors={selected}
           />
         </div>
       </div>
@@ -622,7 +638,12 @@ export function StepBlock({
       className={`redux-script-block-row ${visualCategoryClass(step)}${blockClass}`}
       data-script-step-id={stepId}
     >
-      {nested && <StepConnectorPair showBottom={hasFollowingSibling || hasConnectorContinuation} />}
+      {nested && (
+        <StepConnectorPair
+          showBottom={hasFollowingSibling || hasConnectorContinuation}
+          highlighted={highlightConnector || selected}
+        />
+      )}
       <div
         className={`redux-script-block${selected ? " is-selected" : ""}${blockClass}`}
         data-script-step-id={stepId}

@@ -2886,6 +2886,9 @@ class Machine {
     args: readonly unknown[],
     field: string | undefined,
   ): unknown {
+    if (method === "isNumber") {
+      return typeof receiver === "number" && Number.isFinite(receiver);
+    }
     if (method === "count") {
       return Array.isArray(receiver) ? receiver.length : String(receiver ?? "").length;
     }
