@@ -65,6 +65,10 @@ import {
 import { playback as playbackApi } from "../../api/playback.ts";
 import { selection as selectionApi } from "../../api/selection.ts";
 import { transaction as transactionApi } from "../../api/transaction.ts";
+import {
+  createDestructiveApprovalGate,
+  type DestructiveApprovalRequirement,
+} from "./destructiveApproval.ts";
 
 export type McpRevisions = DocumentRevisions;
 
@@ -105,6 +109,7 @@ export type McpErrorCode =
   | "busy"
   | "timeout"
   | "cancelled"
+  | "human_confirmation_required"
   | "runtime";
 
 export interface McpError {
@@ -370,6 +375,7 @@ interface McpApplyParams {
   readonly request: unknown;
   readonly expectedChartFingerprint: string;
   readonly origin?: McpTransactionOrigin;
+  readonly humanApprovalId?: string;
 }
 
 /** Validates chart.apply parameters; a base fingerprint is required. */
@@ -384,10 +390,19 @@ function applyOptions(value: unknown): McpApplyParams | null {
   if (!origin.ok) {
     return null;
   }
+  if (
+    value.humanApprovalId !== undefined &&
+    (typeof value.humanApprovalId !== "string" || value.humanApprovalId.trim() === "")
+  ) {
+    return null;
+  }
   return {
     request: value.request,
     expectedChartFingerprint: value.expectedChartFingerprint,
     ...(origin.value ? { origin: origin.value } : {}),
+    ...(typeof value.humanApprovalId === "string"
+      ? { humanApprovalId: value.humanApprovalId }
+      : {}),
   };
 }
 
@@ -488,6 +503,23 @@ function failed(code: string, revisions: McpRevisions | null, message?: string, 
   return failure(code, revisions, message, details);
 }
 
+/** Build the stable MCP error returned before a destructive request is approved. */
+function destructiveApprovalFailure(
+  revisions: McpRevisions,
+  requirement: DestructiveApprovalRequirement,
+) {
+  return failed(
+    "human_confirmation_required",
+    revisions,
+    requirement.message,
+    Object.freeze({
+      approvalId: requirement.approvalId,
+      expiresAt: requirement.expiresAt,
+      intent: requirement.intent,
+    }),
+  );
+}
+
 /** Builds the transport-neutral MCP adapter over a mounted editor. */
 export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
   /** Pending proposal owned by this mount; only one current preview per session. */
@@ -502,6 +534,8 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
     readonly sections: readonly ProposalSectionId[];
     readonly sessionId: string;
   } | null = null;
+  /** One-shot approval leases for destructive AI writes in this editor mount. */
+  const destructiveApproval = createDestructiveApprovalGate();
   /** Resolves the live access-mode ceiling, failing closed when a probe throws. */
   const accessMode = (): McpAccessMode => {
     try {
@@ -875,6 +909,15 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         );
       }
       const origin = mcpOrigin(params.origin);
+      const approval = destructiveApproval.check({
+        request: params.request,
+        chartFingerprint: params.expectedChartFingerprint,
+        clientId: params.origin?.clientId,
+        approvalId: params.humanApprovalId,
+      });
+      if (!approval.allowed) {
+        return destructiveApprovalFailure(current, approval.requirement);
+      }
       const pending = options.transaction.coordinator.trackPending({
         kind: "mcp",
         origin: { ...origin },
@@ -1101,6 +1144,17 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
         ...(activeProposal.origin ?? {}),
         ...(originResult.value ?? {}),
       });
+      const humanApprovalId = request.params.humanApprovalId;
+      if (
+        humanApprovalId !== undefined &&
+        (typeof humanApprovalId !== "string" || humanApprovalId.trim() === "")
+      ) {
+        return failed(
+          "invalid_request",
+          current,
+          "proposal.accept humanApprovalId must be a non-empty string",
+        );
+      }
       const proposal = activeProposal;
       let selectedSections: ProposalSectionId[] | undefined;
       if ("sections" in request.params && request.params.sections !== undefined) {
@@ -1152,6 +1206,25 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
             ? `${proposal.request.label} (partial)`
             : `${proposal.label} (partial)`;
         partialRequest = next;
+      }
+      const commitRequest = partialRequest ?? proposal.request;
+      const restricted = options.aiPolicy?.(commitRequest) ?? [];
+      if (restricted.length) {
+        return failed(
+          "rejected",
+          current,
+          "The proposal is restricted by the user's AI access settings",
+          { issues: restricted },
+        );
+      }
+      const approval = destructiveApproval.check({
+        request: commitRequest,
+        chartFingerprint: proposal.expectedFingerprint,
+        clientId: acceptedOrigin.clientId,
+        approvalId: typeof humanApprovalId === "string" ? humanApprovalId : undefined,
+      });
+      if (!approval.allowed) {
+        return destructiveApprovalFailure(current, approval.requirement);
       }
       const pending = options.transaction.coordinator.trackPending({
         kind: "mcp",

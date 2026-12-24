@@ -252,10 +252,10 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_edit",
-		Description: "Edit gateway. Required action: apply (automatically validates before committing; if the saved access mode is read-only, queues a reviewable proposal instead and returns fallback:'proposal'), undo (with no selector, rejects a pending proposal when one exists, otherwise undoes the newest applied AI edit), accept, or reject (handle a pending proposal). Read the matching Playbook in redux_guide first; assemble one transaction and call apply once, never in a PTC loop. Never saves the file; full transaction schema is at redux://schema/transaction.",
+		Description: "Edit gateway. Required action: apply (automatically validates before committing; destructive deletes are rejected once with human_confirmation_required until the exact request is retried with a humanApprovalId), undo (with no selector, rejects a pending proposal when one exists, otherwise undoes the newest applied AI edit), accept, or reject (handle a pending proposal). Read the matching Playbook in redux_guide first; assemble one transaction and call apply once, never in a PTC loop. Never saves the file; full transaction schema is at redux://schema/transaction.",
 		InputSchema: map[string]any{
 			"type":        "object",
-			"description": "Flat action arguments are documented by redux_guide. apply uses request (label goes in request.label) and expectedChartFingerprint plus optional origin; undo uses entryId, requestId, or clientId (omit all for the newest AI edit or a pending proposal); accept uses proposalId plus optional expectedChartFingerprint/sections/origin; reject uses proposalId. All actions accept instanceId.",
+			"description": "Flat action arguments are documented by redux_guide. apply uses request (label goes in request.label) and expectedChartFingerprint plus optional origin/humanApprovalId; undo uses entryId, requestId, or clientId (omit all for the newest AI edit or a pending proposal); accept uses proposalId plus optional expectedChartFingerprint/sections/origin/humanApprovalId; reject uses proposalId. All actions accept instanceId.",
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
@@ -273,6 +273,10 @@ func (s *Server) registerDefaultMCPTools() {
 				"origin": map[string]any{
 					"type":        "object",
 					"description": "Optional audit origin { clientId, requestId } for apply/accept.",
+				},
+				"humanApprovalId": map[string]any{
+					"type":        "string",
+					"description": "One-shot approval id returned by a human_confirmation_required response; retry the exact same destructive request with it only after human approval.",
 				},
 				"entryId":   map[string]any{"type": "integer", "description": "Undo one specific undoable AI history entry."},
 				"requestId": map[string]any{"type": "string", "description": "Undo the newest AI transaction with this requestId."},

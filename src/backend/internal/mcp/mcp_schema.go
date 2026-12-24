@@ -476,6 +476,9 @@ func mcpChartApplyInputSchema() map[string]any {
 			"origin": mcpSchemaOrigin(
 				"Optional audit origin recorded on the history entry and echoed as history.origin in the apply response.",
 			),
+			"humanApprovalId": mcpSchemaString(
+				"One-shot approval id returned by human_confirmation_required; retry the exact same destructive request only after human approval.",
+			),
 		},
 		"request", "expectedChartFingerprint",
 	)

@@ -46,6 +46,10 @@ const FALLBACK_GUIDE = [
   "and never save the file. Read `sdk/llm-guide.md` or `redux_guide` for the",
   "complete event, alpha, speed, and transaction rules. Declarative Extension",
   "scripts and temporary MCP scripts use `redux_script` and `redux://schema/script`.",
+  "Any transaction that deletes existing chart objects is rejected once with",
+  "`human_confirmation_required`; ask the human, then retry the exact same",
+  "request with the returned `humanApprovalId`. Never invent or reuse an",
+  "approval id for a different request.",
 ].join("\n");
 
 const guideBinding = createLateBound<string>();
