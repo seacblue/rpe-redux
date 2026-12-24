@@ -777,4 +777,22 @@ export default {
   "workspace.scripts.studio.scope.error": "Script scope error",
   "workspace.scripts.studio.scope.invalid":
     "This block is outside the scope of its iterator. Move it back before applying changes.",
+  "workspace.scripts.i18n.tabs": "Script text",
+  "workspace.scripts.i18n.tabFlow": "Flow",
+  "workspace.scripts.i18n.tabText": "Text & languages",
+  "workspace.scripts.i18n.languages": "Languages",
+  "workspace.scripts.i18n.sourceBadge": "Source",
+  "workspace.scripts.i18n.addLanguage": "Add {language}",
+  "workspace.scripts.i18n.readOnly": "Built-in script text is read-only.",
+  "workspace.scripts.i18n.fallbackHint":
+    "Empty fields show the source-language text; saving and running never wait for translations.",
+  "workspace.scripts.i18n.basicInfo": "Basic info",
+  "workspace.scripts.i18n.name": "Name",
+  "workspace.scripts.i18n.description": "Description",
+  "workspace.scripts.i18n.nameRequired": "Name is required.",
+  "workspace.scripts.i18n.notices": "Notice text",
+  "workspace.scripts.i18n.noNotices": "No Notice steps in this flow yet.",
+  "workspace.scripts.i18n.noticeLabel": "Notice {number}",
+  "workspace.scripts.i18n.noticeUsage": "Used {count} times",
+  "workspace.scripts.i18n.message": "Message",
 } as const;

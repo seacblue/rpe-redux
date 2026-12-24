@@ -646,7 +646,13 @@ export function ScriptWorkbenchCanvas({
           <div className="redux-script-flow-editor-layer">
             {currentStep && editorPosition && (
               <StepEditorSurface
-                key={editorKey}
+                key={`${editorKey}:${
+                  currentStep.op === "notice"
+                    ? typeof currentStep.message === "string"
+                      ? "notice-literal"
+                      : "notice-localized"
+                    : "current-step"
+                }`}
                 step={currentStep}
                 isNew={false}
                 readOnly={readOnly}

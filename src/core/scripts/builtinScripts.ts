@@ -4,13 +4,7 @@
  * Each folder contributes one script and its own translation catalog. Built-ins
  * use the same registry, shortcut ownership, and execution path as user scripts.
  */
-import {
-  extensionTextKey,
-  registerExtensionTranslations,
-  resolveExtensionText,
-  type ExtensionText,
-  type ExtensionTranslations,
-} from "./i18n.ts";
+import { type ExtensionText, type ExtensionTranslations } from "./i18n.ts";
 import { scriptRegistry, type ScriptDefinition, type ScriptDisposer } from "./scriptRegistry.ts";
 import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type { ExtensionParameterSchema } from "./parameters.ts";
@@ -26,8 +20,6 @@ export interface BuiltinScriptFolder {
 /** Read one manifest into the registry definition when it has the authoring shape. */
 export function builtinScriptDefinition(folder: BuiltinScriptFolder): {
   readonly definition: ScriptDefinition;
-  readonly owner: string;
-  readonly resolveText: (text: ExtensionText) => string;
 } | null {
   const manifest = folder.manifest;
   if (!isRecord(manifest)) {
@@ -40,10 +32,7 @@ export function builtinScriptDefinition(folder: BuiltinScriptFolder): {
   ) {
     return null;
   }
-  const owner = `scripts.builtin.${manifest.id}`;
   const translations = folder.translations;
-  const resolveText = (text: ExtensionText): string =>
-    resolveExtensionText(owner, translations, text);
   const labelText: ExtensionText =
     typeof manifest.label === "string" || isRecord(manifest.label)
       ? (manifest.label as ExtensionText)
@@ -69,10 +58,12 @@ export function builtinScriptDefinition(folder: BuiltinScriptFolder): {
     : undefined;
   const definition: ScriptDefinition = {
     id: manifest.id,
-    label: extensionTextKey(owner, labelText),
-    ...(descriptionText === undefined
-      ? {}
-      : { description: extensionTextKey(owner, descriptionText) }),
+    label: labelText,
+    ...(descriptionText === undefined ? {} : { description: descriptionText }),
+    ...(typeof labelText === "object" ? { nameKey: labelText.key } : {}),
+    ...(typeof descriptionText === "object" ? { descriptionKey: descriptionText.key } : {}),
+    ...(translations === undefined ? {} : { translations }),
+    sourceLanguage: "en",
     ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
     ...(shortcutScope === undefined ? {} : { shortcutScope }),
     ...(parameters === undefined ? {} : { parameters }),
@@ -80,7 +71,7 @@ export function builtinScriptDefinition(folder: BuiltinScriptFolder): {
     steps: manifest.steps as readonly ExtensionScriptStep[],
     builtin: true,
   };
-  return { definition, owner, resolveText };
+  return { definition };
 }
 
 /** Register every shipped script folder in order and return their aggregate disposer. */
@@ -92,14 +83,8 @@ export function registerBuiltinScripts(folders: readonly BuiltinScriptFolder[]):
       if (!parsed) {
         continue;
       }
-      const disposeTranslations = registerExtensionTranslations(parsed.owner, folder.translations, {
-        key: "label",
-      });
-      disposers.push(disposeTranslations);
       try {
-        disposers.push(
-          scriptRegistry.register(parsed.definition, { resolveText: parsed.resolveText }),
-        );
+        disposers.push(scriptRegistry.register(parsed.definition));
       } catch (error) {
         console.warn("[redux.scripts] built-in script failed to register", {
           id: parsed.definition.id,

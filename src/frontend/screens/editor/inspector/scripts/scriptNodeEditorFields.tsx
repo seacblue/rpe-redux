@@ -5,7 +5,14 @@
  * object-operation editing, and canvas state remain in their owning modules.
  */
 
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
 import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
@@ -33,6 +40,7 @@ import {
 } from "./scriptEditorOperations.tsx";
 import type { Variable } from "./scriptEditorTypes.ts";
 import { isBeatValue } from "./scriptExpressionEditorModel.ts";
+import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 
 /** Format a portable semantic target reference for syntax-highlighted preview chips. */
 function formatSemanticTargetToken(ref: SemanticTargetRef): string {
@@ -195,19 +203,39 @@ export function NoticeEditor({
   onChange(step: Extract<ExtensionScriptStep, { op: "notice" }>): void;
 }) {
   const { t, tRaw } = useTranslation();
+  const i18n = useScriptI18nEditor();
   const [fxOpen, setFxOpen] = useState(false);
   const [fxPortalHost, setFxPortalHost] = useState<HTMLElement>(document.body);
   const inputRef = useRef<HTMLInputElement>(null);
   const fxButtonRef = useRef<HTMLButtonElement>(null);
   const selectionRef = useRef<{ start: number; end: number } | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
-  const isLocalizedRef = typeof step.message !== "string";
-  const resolvedPreview = isLocalizedRef ? tRaw(step.message.key) : step.message;
-  const shownValue = isLocalizedRef
-    ? resolvedPreview !== step.message.key
-      ? resolvedPreview
-      : step.message.key
-    : step.message;
+  const focusedRef = useRef(false);
+  const messageKey = typeof step.message === "string" ? null : step.message.key;
+  const translated = messageKey !== null && i18n !== null;
+  const canEditTranslation = translated && i18n.editable;
+  const storedText = translated ? i18n.rawText(messageKey, i18n.editingLanguage) : "";
+  const fallbackText = translated
+    ? i18n.resolveText({ key: messageKey }, i18n.editingLanguage)
+    : "";
+  const [draftText, setDraftText] = useState(storedText);
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraftText(storedText);
+    }
+  }, [storedText, messageKey, i18n?.editingLanguage]);
+  const shownValue = translated
+    ? canEditTranslation
+      ? draftText
+      : fallbackText || storedText
+    : typeof step.message === "string"
+      ? step.message
+      : tRaw(step.message.key);
+  const placeholder =
+    translated && canEditTranslation && draftText === "" && fallbackText !== ""
+      ? fallbackText
+      : undefined;
+  const keyReadOnly = readOnly || (translated && !canEditTranslation);
   useLayoutEffect(() => {
     const pendingCaret = pendingCaretRef.current;
     const input = inputRef.current;
@@ -247,6 +275,11 @@ export function NoticeEditor({
       input?.focus();
       input?.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
       pendingCaretRef.current = null;
+      return;
+    }
+    if (translated && canEditTranslation) {
+      setDraftText(next);
+      i18n.setText(messageKey, next, i18n.editingLanguage);
       return;
     }
     onChange({ ...step, message: next });
@@ -328,18 +361,32 @@ export function NoticeEditor({
           <Input
             ref={inputRef}
             value={shownValue}
-            disabled={readOnly}
+            placeholder={placeholder}
+            disabled={keyReadOnly}
             aria-label={t("workspace.scripts.studio.notice.message")}
             onChange={(event) => {
               const next = event.currentTarget.value;
-              if (isLocalizedRef && next === shownValue) {
+              if (translated && canEditTranslation) {
+                setDraftText(next);
+                return;
+              }
+              if (typeof step.message !== "string" && next === shownValue) {
                 return;
               }
               onChange({ ...step, message: next });
             }}
+            onFocus={() => {
+              focusedRef.current = true;
+            }}
+            onBlur={() => {
+              focusedRef.current = false;
+              if (translated && canEditTranslation && draftText !== storedText) {
+                i18n.setText(messageKey, draftText, i18n.editingLanguage);
+              }
+            }}
             onSelect={(event) => rememberSelection(event.currentTarget)}
           />
-          {!readOnly && (
+          {!keyReadOnly && (
             <Button
               ref={fxButtonRef}
               type="button"
@@ -365,7 +412,7 @@ export function NoticeEditor({
           )}
         </div>
       </div>
-      {fxOpen && !readOnly && (
+      {fxOpen && !keyReadOnly && (
         <NoticeReferencePopover
           anchorRef={fxButtonRef}
           portalHost={fxPortalHost}

@@ -66,7 +66,7 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
 }
 
 function notice(): NoticeStep {
-  return { op: "notice", message: "Selection inspected" };
+  return { op: "notice", message: "" };
 }
 
 function conditional(): IfStep {

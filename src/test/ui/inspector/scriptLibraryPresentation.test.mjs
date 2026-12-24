@@ -108,7 +108,7 @@ test("local script entries persist beside sibling Scripts values and refresh the
   assert.match(storeSource, /const LIBRARY_TREE_KEY = "scripts\.libraryTree";/u);
   assert.match(
     storeSource,
-    /preferences\.write\(PREFERENCE_SECTIONS\.values, \{[\s\S]*?\.\.\.readValuesSection\(\),[\s\S]*?\[LIBRARY_TREE_KEY\]: tree,/u,
+    /preferences\.write\(PREFERENCE_SECTIONS\.values, \{[\s\S]*?\.\.\.readValuesSection\(\),[\s\S]*?\[LIBRARY_TREE_KEY\]: storedTree\(tree\),/u,
   );
   assert.match(storeSource, /preferences\.subscribe\(PREFERENCE_SECTIONS\.values/u);
   assert.match(storeSource, /export function createScriptLibraryFolder/u);

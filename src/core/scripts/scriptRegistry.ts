@@ -22,7 +22,19 @@ import {
   type ExtensionParameterSchema,
   type ExtensionParameterValue,
 } from "./parameters.ts";
-import type { ExtensionText } from "./i18n.ts";
+import {
+  effectiveScriptTranslations,
+  extensionTextKey,
+  normalizeScriptLanguage,
+  normalizeScriptTranslations,
+  registerScriptTranslations,
+  resolveEffectiveScriptText,
+  scriptTranslationOwner,
+  type ExtensionCatalog,
+  type ExtensionText,
+  type ExtensionTranslations,
+} from "./i18n.ts";
+import { getLanguage, onLanguageChange, type Language } from "../../i18n/index.ts";
 import type { CompileEnvironment } from "./compiler/compile.ts";
 import { declarationsFromExpressionRegistry } from "./compiler/chartAccess.ts";
 import { compileProgram } from "./compiler/compile.ts";
@@ -47,7 +59,7 @@ import {
 } from "./compiler/types.ts";
 import type { ExtensionParameter } from "./parameters.ts";
 import type { ScriptProgram } from "./scriptProgram.ts";
-import { programFromSteps, stepsFromProgram, StepProgramRefused } from "./stepProgram.ts";
+import { programFromSteps, StepProgramRefused } from "./stepProgram.ts";
 import { validateStepProgram, type ExtensionScriptStep } from "./steps.ts";
 import {
   appendScriptRun,
@@ -97,9 +109,17 @@ export type ScriptResult =
 /** One standalone script definition. Steps are the whole executable script. */
 export interface ScriptDefinition {
   readonly id: string;
-  /** Display text already resolved by the host. */
-  readonly label: string;
-  readonly description?: string;
+  /** Display text; object keys live in this script's own translation catalogs. */
+  readonly label: ExtensionText;
+  readonly description?: ExtensionText;
+  /** Script-local catalogs keyed by bare string ids. */
+  readonly translations?: ExtensionTranslations;
+  /** Catalog used first when another language has no entry; defaults to English. */
+  readonly sourceLanguage?: Language;
+  /** Bare catalog id behind the display name, when the label is keyed. */
+  readonly nameKey?: string;
+  /** Bare catalog id behind the description, when the description is keyed. */
+  readonly descriptionKey?: string;
   readonly icon?: string;
   readonly defaultShortcuts?: readonly Shortcut[];
   /** Where the script shortcut runs; defaults to the editor workspace. */
@@ -130,6 +150,11 @@ export interface ScriptSnapshot {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
+  /** Raw author-provided catalogs for the i18n editor (fallback is computed on read). */
+  readonly translations?: ExtensionTranslations;
+  readonly sourceLanguage: Language;
+  readonly nameKey?: string;
+  readonly descriptionKey?: string;
   readonly icon?: string;
   readonly parameters?: ExtensionParameterSchema;
   readonly source?: string;
@@ -142,6 +167,12 @@ export interface ScriptSnapshot {
   readonly builtin?: boolean;
 }
 
+/** Definition after translation references have been projected to host catalog ids. */
+type RegisteredScriptDefinition = Omit<ScriptDefinition, "label" | "description"> & {
+  readonly label: string;
+  readonly description?: string;
+};
+
 const records = new Map<string, ScriptRecord>();
 const listeners = new Set<() => void>();
 const rememberedParameters = new Map<string, Readonly<Record<string, ExtensionParameterInput>>>();
@@ -151,10 +182,14 @@ let recentSnapshot: readonly ScriptSnapshot[] = Object.freeze([]);
 
 /** Everything the registry needs to run one registered script. */
 interface ScriptRecord {
-  readonly definition: ScriptDefinition;
+  readonly definition: RegisteredScriptDefinition;
   /** Host-owned compiled form derived from declarative steps; never author input. */
-  readonly program: ScriptProgram;
+  program: ScriptProgram;
   readonly signal: AbortSignal;
+  readonly translations: ExtensionTranslations | undefined;
+  readonly sourceLanguage: Language;
+  readonly effective: Readonly<Record<Language, ExtensionCatalog>>;
+  readonly owner: string;
   readonly resolveText: (text: ExtensionText) => string;
 }
 
@@ -253,10 +288,10 @@ function notify(): void {
 
 /** The step view of a declarative program, or an empty array when unavailable. */
 function stepsOfProgram(
-  program: ScriptProgram,
+  _program: ScriptProgram,
   definition: ScriptDefinition,
 ): readonly ExtensionScriptStep[] {
-  return stepsFromProgram(program) ?? definition.steps;
+  return definition.steps;
 }
 
 /** Rebuild the immutable listings from registered records. */
@@ -268,6 +303,12 @@ function refreshSnapshot(): void {
         id: definition.id,
         label: definition.label,
         ...(definition.description ? { description: definition.description } : {}),
+        ...(record.translations === undefined ? {} : { translations: record.translations }),
+        sourceLanguage: record.sourceLanguage,
+        ...(record.definition.nameKey === undefined ? {} : { nameKey: record.definition.nameKey }),
+        ...(record.definition.descriptionKey === undefined
+          ? {}
+          : { descriptionKey: record.definition.descriptionKey }),
         ...(definition.icon ? { icon: definition.icon } : {}),
         ...(definition.parameters ? { parameters: definition.parameters } : {}),
         ...(definition.source === undefined ? {} : { source: definition.source }),
@@ -293,6 +334,34 @@ function refreshSnapshot(): void {
 subscribeScriptRunHistory(() => {
   refreshSnapshot();
   notify();
+});
+
+/** Recompile registered programs in the newly active UI language. */
+function rebuildLocalizedPrograms(): void {
+  let rebuilt = false;
+  for (const record of records.values()) {
+    try {
+      record.program = programFromSteps(record.definition.steps, {
+        source: record.definition.source ?? "",
+        resolveText: (text) => resolveEffectiveScriptText(record.effective, text, getLanguage()),
+      });
+      rebuilt = true;
+    } catch (error) {
+      console.warn("[redux.scripts] could not rebuild localized program", {
+        id: record.definition.id,
+        error,
+      });
+    }
+  }
+  if (rebuilt) {
+    refreshSnapshot();
+    notify();
+  }
+}
+
+onLanguageChange((language) => {
+  void language;
+  rebuildLocalizedPrograms();
 });
 
 /** Freeze a resolved parameter map, copying any array values. */
@@ -618,9 +687,9 @@ async function resolveParameters(
 
 /** Read one authored definition into the compiled shape the registry stores. */
 function withProgram(
-  definition: ScriptDefinition,
+  definition: RegisteredScriptDefinition,
   resolveText: (text: ExtensionText) => string,
-): { readonly definition: ScriptDefinition; readonly program: ScriptProgram } {
+): { readonly definition: RegisteredScriptDefinition; readonly program: ScriptProgram } {
   try {
     const program = programFromSteps(definition.steps, {
       source: definition.source ?? "",
@@ -653,13 +722,41 @@ export const scriptRegistry = {
     if (records.has(id)) {
       throw new ApiProtocolError("invalid_request", `Script id is already registered: ${id}`);
     }
+    const translations = normalizeScriptTranslations(authored.translations);
+    const sourceLanguage = normalizeScriptLanguage(authored.sourceLanguage) ?? "en";
+    const owner = scriptTranslationOwner(id, authored.builtin === true);
+    const effective = effectiveScriptTranslations(translations, sourceLanguage);
     const resolveText =
-      options.resolveText ?? ((text) => (typeof text === "string" ? text : text.key));
-    const { definition, program } = withProgram({ ...authored, id }, resolveText);
+      options.resolveText ??
+      ((text: ExtensionText) => resolveEffectiveScriptText(effective, text, getLanguage()));
+    const { label: _label, description: authoredDescription, ...remaining } = authored;
+    const description =
+      authoredDescription === undefined ? undefined : extensionTextKey(owner, authoredDescription);
+    const normalizedDefinition: RegisteredScriptDefinition = {
+      ...remaining,
+      id,
+      label: extensionTextKey(owner, authored.label),
+      ...(description === undefined ? {} : { description }),
+      ...(authored.nameKey === undefined ? {} : { nameKey: authored.nameKey }),
+      ...(authored.descriptionKey === undefined ? {} : { descriptionKey: authored.descriptionKey }),
+      ...(translations === undefined ? {} : { translations }),
+      sourceLanguage,
+    };
+    const { definition, program } = withProgram(normalizedDefinition, resolveText);
     const signal = options.signal ?? new AbortController().signal;
     let shortcutDispose: ShortcutDisposer | undefined;
+    let translationsDispose: ScriptDisposer | undefined;
     let active = true;
-    const record: ScriptRecord = { definition, program, signal, resolveText };
+    const record: ScriptRecord = {
+      definition,
+      program,
+      signal,
+      translations,
+      sourceLanguage,
+      effective,
+      owner,
+      resolveText: (text) => resolveText(text),
+    };
     const unregister = (): void => {
       if (!active) {
         return;
@@ -668,10 +765,18 @@ export const scriptRegistry = {
       records.delete(id);
       rememberedParameters.delete(id);
       shortcutDispose?.();
+      translationsDispose?.();
       refreshSnapshot();
       notify();
     };
     try {
+      if (
+        translations !== undefined ||
+        typeof authored.label !== "string" ||
+        (authored.description !== undefined && typeof authored.description !== "string")
+      ) {
+        translationsDispose = registerScriptTranslations(owner, translations, sourceLanguage);
+      }
       if (options.shortcut !== false) {
         ensureShortcutCategory();
         shortcutDispose = shortcutRegistry.registerShortcut({
@@ -692,6 +797,7 @@ export const scriptRegistry = {
       notify();
     } catch (error) {
       shortcutDispose?.();
+      translationsDispose?.();
       throw error;
     }
     return unregister;

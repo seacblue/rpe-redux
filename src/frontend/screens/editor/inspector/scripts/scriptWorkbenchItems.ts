@@ -3,6 +3,8 @@
  * shape shared by the tree, compact selection, and detail page.
  */
 import type { ScriptSnapshot } from "../../../../../core/scripts/scriptRegistry.ts";
+import type { ExtensionTranslations } from "../../../../../core/scripts/i18n.ts";
+import type { Language } from "../../../../../i18n/index.ts";
 import type { ScriptLibraryScript, ScriptLibraryTree } from "./scriptLibraryTree.ts";
 
 /** One script visible in the Scripts tree and workbench. */
@@ -17,6 +19,10 @@ export interface ScriptWorkbenchItem {
   readonly steps: NonNullable<ScriptSnapshot["steps"]>;
   readonly parameters?: NonNullable<ScriptSnapshot["parameters"]>;
   readonly source?: string;
+  readonly translations?: ExtensionTranslations;
+  readonly sourceLanguage: Language;
+  readonly nameKey?: string;
+  readonly descriptionKey?: string;
   /** Stable command id in the shared shortcut editor. */
   readonly shortcutId: string;
 }
@@ -40,6 +46,10 @@ export function scriptWorkbenchItem(
     steps: script.steps,
     ...(script.parameters ? { parameters: script.parameters } : {}),
     ...(script.source ? { source: script.source } : {}),
+    ...(script.translations ? { translations: script.translations } : {}),
+    sourceLanguage: script.sourceLanguage,
+    ...(script.nameKey === undefined ? {} : { nameKey: script.nameKey }),
+    ...(script.descriptionKey === undefined ? {} : { descriptionKey: script.descriptionKey }),
     shortcutId: script.shortcutId,
   };
 }

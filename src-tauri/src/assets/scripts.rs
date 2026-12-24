@@ -1,8 +1,9 @@
 //! Persistent standalone script folders under `user-data/scripts/<id>/`.
 //!
-//! Each script owns one directory with a `script.json` manifest and an optional
-//! `index.js` whole-script source file. Scripts are independent of Extension
-//! packages: listing, saving, and deleting a script touches only its own folder.
+//! Each script owns one directory with a `script.json` manifest, an optional
+//! `i18n.json` translation catalog, and an optional `index.js` whole-script
+//! source file. Scripts are independent of Extension packages: listing, saving,
+//! and deleting a script touches only its own folder.
 use serde::Serialize;
 use serde_json::Value;
 use std::fs;
@@ -13,6 +14,8 @@ type Result<T> = std::result::Result<T, String>;
 
 /// Largest accepted script manifest, in bytes.
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+/// Largest accepted script translation catalog, in bytes.
+const MAX_TRANSLATIONS_BYTES: u64 = 2 * 1024 * 1024;
 /// Largest accepted whole-script source, in bytes.
 const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
 /// Maximum discovered script folders.
@@ -25,6 +28,9 @@ pub struct ScriptFolderRecord {
     pub id: String,
     /// Parsed `script.json` manifest.
     pub manifest: Value,
+    /// Parsed `i18n.json` catalog, when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translations: Option<Value>,
     /// Whole-script `index.js` source, when present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -103,9 +109,16 @@ pub async fn list_scripts(app: AppHandle) -> Result<Vec<ScriptFolderRecord>> {
             continue;
         }
         let source = read_regular(&folder.join("index.js"), MAX_SOURCE_BYTES, "source")?;
+        let translations = read_regular(
+            &folder.join("i18n.json"),
+            MAX_TRANSLATIONS_BYTES,
+            "translations",
+        )?
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
         records.push(ScriptFolderRecord {
             id: folder_name.to_owned(),
             manifest,
+            translations,
             source,
         });
     }
@@ -119,6 +132,7 @@ pub fn save_script(
     app: AppHandle,
     id: String,
     manifest: String,
+    translations: Option<String>,
     source: Option<String>,
 ) -> Result<String> {
     if !valid_id(&id) {
@@ -137,12 +151,21 @@ pub fn save_script(
     {
         return Err("Script source is too large".to_owned());
     }
+    if let Some(text) = &translations {
+        if text.len() as u64 > MAX_TRANSLATIONS_BYTES {
+            return Err("Script translations are too large".to_owned());
+        }
+        serde_json::from_str::<Value>(text).map_err(|error| error.to_string())?;
+    }
     let root = installed_script_root(&app)?;
     fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let staging = root.join(format!(".install-{id}-{}", uuid::Uuid::new_v4()));
     let write: std::io::Result<()> = (|| {
         fs::create_dir_all(&staging)?;
         fs::write(staging.join("script.json"), manifest.as_bytes())?;
+        if let Some(text) = &translations {
+            fs::write(staging.join("i18n.json"), text.as_bytes())?;
+        }
         if let Some(text) = &source {
             fs::write(staging.join("index.js"), text.as_bytes())?;
         }

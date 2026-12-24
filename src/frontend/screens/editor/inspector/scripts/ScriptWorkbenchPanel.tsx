@@ -6,11 +6,13 @@
  * their existing editor, while source-backed external code remains a separate
  * editable projection for local scripts.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
+import type { ExtensionText, ExtensionTranslations } from "../../../../../core/scripts/i18n.ts";
 import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import type { Language } from "../../../../../i18n/index.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
@@ -19,6 +21,9 @@ import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRunt
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
 import { MacroRecorderPanel } from "../../../global/sections/macroRecorder/MacroRecorderPanel.tsx";
 import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
+import { ScriptI18nEditor } from "./ScriptI18nEditor.tsx";
+import { ScriptI18nEditorProvider } from "./scriptI18nContext.ts";
+import { displayScriptText, rawScriptText, setScriptCatalogText } from "./scriptI18nModel.ts";
 import { ShortcutBindingControl } from "../../../settings/shortcuts/ShortcutBindingControl.tsx";
 import {
   getScriptLibraryTree,
@@ -51,6 +56,8 @@ function ScriptSecondaryPage({
   onChange,
   onChangeParameters,
   onRenameParameter,
+  editableI18n,
+  onChangeTranslations,
 }: {
   script: ScriptWorkbenchItem;
   steps: readonly ExtensionScriptStep[];
@@ -61,9 +68,48 @@ function ScriptSecondaryPage({
     newName: string,
     nextSchema: ExtensionParameterSchema,
   ) => void;
+  editableI18n: boolean;
+  onChangeTranslations?: (next: ExtensionTranslations) => void;
 }) {
   const { t, language } = useTranslation();
   const runtime = useEditorRuntime();
+  const [detailView, setDetailView] = useState<"flow" | "i18n">("flow");
+  const sourceLanguage = script.sourceLanguage;
+  const translations = useMemo(() => script.translations ?? {}, [script.translations]);
+  const editingLanguage: Language = language === "zh" ? "zh" : "en";
+  const resolveText = useCallback(
+    (value: ExtensionText, targetLanguage = editingLanguage): string =>
+      displayScriptText(translations, sourceLanguage, value, targetLanguage),
+    [editingLanguage, sourceLanguage, translations],
+  );
+  const i18nContext = useMemo(
+    () => ({
+      editable: editableI18n,
+      sourceLanguage,
+      editingLanguage,
+      translations,
+      rawText: (key: string, targetLanguage = editingLanguage): string =>
+        rawScriptText(translations, targetLanguage, key) ?? "",
+      resolveText,
+      setText: (key: string, text: string, targetLanguage = editingLanguage): void => {
+        if (!editableI18n || !onChangeTranslations) {
+          return;
+        }
+        const next = setScriptCatalogText(translations, targetLanguage, key, text);
+        if (next !== translations) {
+          onChangeTranslations(next);
+        }
+      },
+    }),
+    [
+      editableI18n,
+      editingLanguage,
+      onChangeTranslations,
+      resolveText,
+      sourceLanguage,
+      translations,
+    ],
+  );
   return (
     <div className="redux-script-secondary-page" data-redux-local-shortcuts="true" tabIndex={-1}>
       <header className="redux-script-secondary-header redux-script-library-detail-heading">
@@ -90,36 +136,81 @@ function ScriptSecondaryPage({
           />
         </div>
       </header>
-      <div className="redux-script-secondary-body">
-        <div className="redux-script-secondary-stage">
-          <section
-            className="redux-script-workbench-details"
-            aria-label={t("workspace.scripts.studio.details")}
-          >
-            <section
-              className="redux-script-workbench-preview"
-              aria-label={t("workspace.scripts.studio.blocks")}
-            >
-              <div className="redux-script-workbench-editor-shell">
-                <section className="redux-script-workbench-canvas-area">
-                  <div className="redux-script-workbench-canvas">
-                    <ScriptBlockEditor
-                      key={script.id}
-                      scriptId={script.id}
-                      steps={steps}
-                      language={language}
-                      parameters={script.parameters}
-                      onChangeParameters={onChangeParameters}
-                      onRenameParameter={onRenameParameter}
-                      onChange={onChange}
-                    />
-                  </div>
-                </section>
-              </div>
-            </section>
-          </section>
-        </div>
+      <div
+        className="redux-script-detail-tabs"
+        role="tablist"
+        aria-label={t("workspace.scripts.i18n.tabs" as never)}
+      >
+        <Button
+          type="button"
+          role="tab"
+          size="sm"
+          density="compact"
+          variant={detailView === "flow" ? "solid" : "ghost"}
+          aria-selected={detailView === "flow"}
+          data-script-detail-tab="flow"
+          onClick={() => setDetailView("flow")}
+        >
+          {t("workspace.scripts.i18n.tabFlow" as never)}
+        </Button>
+        <Button
+          type="button"
+          role="tab"
+          size="sm"
+          density="compact"
+          variant={detailView === "i18n" ? "solid" : "ghost"}
+          aria-selected={detailView === "i18n"}
+          data-script-detail-tab="i18n"
+          onClick={() => setDetailView("i18n")}
+        >
+          {t("workspace.scripts.i18n.tabText" as never)}
+        </Button>
       </div>
+      {detailView === "i18n" ? (
+        <ScriptI18nEditor
+          scriptId={script.id}
+          nameKey={script.nameKey}
+          descriptionKey={script.descriptionKey}
+          sourceLanguage={sourceLanguage}
+          translations={translations}
+          steps={steps}
+          editable={editableI18n}
+          onChangeTranslations={(next) => onChangeTranslations?.(next)}
+        />
+      ) : (
+        <div className="redux-script-secondary-body">
+          <div className="redux-script-secondary-stage">
+            <section
+              className="redux-script-workbench-details"
+              aria-label={t("workspace.scripts.studio.details")}
+            >
+              <section
+                className="redux-script-workbench-preview"
+                aria-label={t("workspace.scripts.studio.blocks")}
+              >
+                <div className="redux-script-workbench-editor-shell">
+                  <section className="redux-script-workbench-canvas-area">
+                    <div className="redux-script-workbench-canvas">
+                      <ScriptI18nEditorProvider value={i18nContext}>
+                        <ScriptBlockEditor
+                          key={script.id}
+                          scriptId={script.id}
+                          steps={steps}
+                          language={language}
+                          parameters={script.parameters}
+                          onChangeParameters={onChangeParameters}
+                          onRenameParameter={onRenameParameter}
+                          onChange={onChange}
+                        />
+                      </ScriptI18nEditorProvider>
+                    </div>
+                  </section>
+                </div>
+              </section>
+            </section>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -250,6 +341,7 @@ export function ScriptWorkbenchPanel() {
     return (
       <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="editor">
         <ScriptSecondaryPage
+          key={selected.id}
           script={selected}
           steps={steps}
           onChange={(nextSteps) => {
@@ -284,6 +376,14 @@ export function ScriptWorkbenchPanel() {
                     parameters: nextSchema,
                     steps: renamedSteps,
                   });
+                }
+              : undefined
+          }
+          editableI18n={localId !== null}
+          onChangeTranslations={
+            localId
+              ? (next) => {
+                  updateScriptLibraryScriptProgram(localId, { translations: next });
                 }
               : undefined
           }

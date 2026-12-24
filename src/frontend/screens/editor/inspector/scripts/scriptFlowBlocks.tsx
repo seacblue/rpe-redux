@@ -24,6 +24,8 @@ import { stepSummary } from "./scriptFlowNodes.tsx";
 import { childListsOf } from "./scriptChildLists.ts";
 import { EmptyBodyRow, StepConnector, StepConnectorPair } from "./scriptFlowConnectors.tsx";
 import { ScriptProcedureBanner } from "./ScriptProcedureBanner.tsx";
+import { useScriptI18nEditor } from "./scriptI18nContext.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 
 /** Return whether a Step has user-editable computed inputs worth opening. */
 export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
@@ -447,6 +449,9 @@ export function StepBlock({
   suppressLeadingSurfaceRail?: boolean;
 }) {
   const { t, tRaw } = useTranslation();
+  const i18n = useScriptI18nEditor();
+  const noticeText = (text: ExtensionText): string =>
+    i18n?.resolveText(text) ?? (typeof text === "string" ? text : text.key);
   const currentPathKey = pathKey(path);
   const isNested = path.length > 1;
   const stepId = layout.idForStep(step);
@@ -577,6 +582,7 @@ export function StepBlock({
             {stepSummary(step, tRaw, {
               scopeInvalid: invalid,
               expressionTypeInvalid,
+              noticeText,
             })}
             {primaryCollapsed && primaryHiddenCount > 0 && (
               <span className="redux-script-collapse-badge">
@@ -647,6 +653,7 @@ export function StepBlock({
             {stepSummary(step, tRaw, {
               scopeInvalid: invalid,
               expressionTypeInvalid,
+              noticeText,
             })}
             {collapsed && hiddenCount > 0 && (
               <span className="redux-script-collapse-badge">
@@ -714,6 +721,7 @@ export function StepBlock({
             scopeInvalid: invalid,
             targetInvalid,
             expressionInvalid,
+            noticeText,
             gotoTargetLabel:
               step.op === "goto"
                 ? layout.procedureChoices?.find((choice) => choice.id === step.target)?.name

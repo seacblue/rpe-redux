@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 export interface ScriptFolderRecord {
   readonly id: string;
   readonly manifest: unknown;
+  readonly translations?: unknown;
   readonly source?: string;
 }
 
@@ -31,12 +32,18 @@ export async function listScriptFolders(): Promise<readonly ScriptFolderRecord[]
 export async function saveScriptFolder(
   id: string,
   manifest: unknown,
+  translations: unknown,
   source: string | null,
 ): Promise<void> {
   if (!hasScriptFolderHost()) {
     return;
   }
-  await invoke("save_script", { id, manifest: JSON.stringify(manifest), source });
+  await invoke("save_script", {
+    id,
+    manifest: JSON.stringify(manifest),
+    translations: translations === undefined ? null : JSON.stringify(translations),
+    source,
+  });
 }
 
 /** Delete one script folder when the desktop host is active. */

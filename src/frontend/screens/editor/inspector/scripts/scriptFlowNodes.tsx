@@ -21,12 +21,14 @@ import type {
   StepCondition,
   StepScopeInfo,
 } from "../../../../../core/scripts/steps.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 
 import { useTranslation } from "../../../../../i18n/react.ts";
 
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
 import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
+import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 
 /** Keep every compact node summary as one inline text run with real spaces. */
 export function SummaryGroup({ children }: { children: ReactNode }) {
@@ -283,6 +285,7 @@ export function nodeSummary(
   scopeInvalid = false,
   expressionTypeInvalid = false,
   gotoTargetLabel?: string,
+  resolveNoticeText?: (text: ExtensionText) => string,
 ): ReactNode {
   // Captured before the switch below narrows `step` to never, so the fallback keeps
   // naming an operation a future step grows without waiting for an exhaustive branch.
@@ -357,12 +360,16 @@ export function nodeSummary(
     return cloneEventsSummary(step, tRaw);
   }
   if (step.op === "notice") {
+    const message =
+      typeof step.message === "string"
+        ? step.message
+        : (resolveNoticeText?.(step.message) ?? step.message.key);
     return (
       <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.notice")}</span>
         {summarySpace}
         <code className="redux-script-token-literal" translate="no">
-          {typeof step.message === "string" ? step.message : step.message.key}
+          {message}
         </code>
       </SummaryGroup>
     );
@@ -504,6 +511,7 @@ export function stepSummary(
     expressionInvalid?: boolean;
     expressionTypeInvalid?: boolean;
     gotoTargetLabel?: string;
+    noticeText?: (text: ExtensionText) => string;
   } = {},
 ): ReactNode {
   if (step.op === "assign") {
@@ -520,6 +528,7 @@ export function stepSummary(
     options.scopeInvalid ?? false,
     options.expressionTypeInvalid ?? false,
     options.gotoTargetLabel,
+    options.noticeText,
   );
 }
 
@@ -613,13 +622,21 @@ export function StepVisual({
   scopeInvalid?: boolean;
   className?: string;
 }) {
+  const i18n = useScriptI18nEditor();
   return (
     <div
       className={`redux-script-block ${className}${scopeInvalid ? " is-scope-invalid" : ""}`}
       data-step-visual-root="true"
     >
       <Button variant="plain" className="redux-script-flow-node">
-        {nodeSummary(step, tRaw, scopeInvalid)}
+        {nodeSummary(
+          step,
+          tRaw,
+          scopeInvalid,
+          false,
+          undefined,
+          (text) => i18n?.resolveText(text) ?? (typeof text === "string" ? text : text.key),
+        )}
       </Button>
     </div>
   );

@@ -29,6 +29,8 @@
 - 表达式输入框支持上下文补全：点号后按接收值类型列出字段与可用方法，普通输入达到 3 个字符后也会建议作用域变量、参数、循环变量、常量和函数；候选项用紧凑的图标区分类型（悬停与辅助技术可读），当前项详情展示签名或类型和说明，方向键与 Enter/Tab 可选用，Escape 关闭。
 - 批量编辑与事件克隆现在录制为一个原生 `batch` 步骤：完整保留面板 recipe 与克隆 division，执行时复用同一套批量 planner；随机 seed 不写入脚本，每次运行独立生成。
 - 脚本已从 Extension 包体系独立出来：每个脚本保存为自己的文件夹（`user-data/scripts/<id>/`，内置脚本位于 `src/assets/scripts/<id>/`），注册时自动创建 `scripts.<id>` 快捷键命令，触发即执行整段脚本；插件不再声明或注册脚本，脚本编辑不再区分 Step 与外部代码块。
+- 脚本文案统一进入脚本自己的 i18n 目录：名称、描述和提示文案由系统自动保存或生成隐式键，编辑界面不暴露键名；脚本详情的“文案与语言”页可添加目标语言并按需填写，留空时自然回退源语言，不显示完成度或缺失警告，也不影响保存与运行。切换界面语言会立即更新脚本名称、描述、流程摘要、提示以及快捷键标题。
+- 官方内置脚本继续保留原有的显式语义化键；脚本文件夹新增可选的 `i18n.json`，桌面端与 Web 偏好镜像都会保存、迁移并读取这些文案目录。
 
 ### English
 
@@ -57,3 +59,5 @@
 - Expression inputs offer context-aware completion: a dot suggests the receiver's fields and methods, and any bare word of three characters suggests in-scope variables, parameters, loop bindings, constants, and callable helpers. Candidates use compact kind icons (with hover and assistive labels), while the active candidate detail shows its signature or type and description; arrow keys and Enter/Tab choose, and Escape closes.
 - Multi-edit and event cloning now record as one native `batch` step: the panel recipe and clone division are preserved, execution reuses the same batch planner, and random seeds stay out of scripts so each run generates its own seed.
 - Standalone scripts are now independent of Extension packages: each script lives in its own folder (`user-data/scripts/<id>/` for user scripts and `src/assets/scripts/<id>/` for shipped scripts), registration automatically creates a `scripts.<id>` shortcut command that runs the whole script, and Extensions no longer declare or register scripts or script shortcuts. Script editing no longer distinguishes between Steps and external code blocks.
+- Script text now lives in each script's own i18n catalog: names, descriptions, and Notice texts either keep explicit keys or receive generated hidden keys, and the Text & languages tab lets you add a target language without exposing key names. Empty fields quietly fall back to the source language, with no completion meter, missing-translation warning, or save/run blocker; switching the UI language updates script names, descriptions, flow summaries, notices, and shortcut titles immediately.
+- Shipped scripts retain their existing explicit semantic keys; script folders gain an optional `i18n.json`, and both the desktop host and the Web preference mirror store, migrate, and read these catalogs.

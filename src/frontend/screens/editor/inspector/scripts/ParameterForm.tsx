@@ -4,6 +4,7 @@ import { createElement, useState, type FormEvent } from "react";
 import { getSelectionSession } from "../../../../../core/edit/selection/api.ts";
 import { lineSelectionGroups } from "../../../../../core/edit/state/lineSelectionInput.ts";
 import {
+  effectiveScriptTranslations,
   resolveExtensionText,
   type ExtensionText,
   type ExtensionTranslations,
@@ -1117,10 +1118,14 @@ export function installParameterFormHost(): () => void {
       const key = scriptId;
       const script = scriptRegistry.list().find((entry) => entry.id === key);
       const label = script?.label;
+      const translations = script?.translations
+        ? effectiveScriptTranslations(script.translations, script.sourceLanguage)
+        : undefined;
       return requestParameterValues({
         owner,
         scriptId,
         schema,
+        ...(translations === undefined ? {} : { translations }),
         initialValues: remembered ?? initial,
         title: tRaw("workspace.scripts.parameters.title", {
           script: label === undefined ? key : tRaw(label),

@@ -2,16 +2,21 @@
  * Persistent local script folders and script entries for the Scripts inspector.
  *
  * Every user script is one standalone script folder. On desktop the native host
- * stores `user-data/scripts/<id>/{script.json,index.js}`; the shared values
- * preference section mirrors the tree and remains the browser fallback. Local
- * scripts are projected into the standalone script registry so their shortcut
+ * stores `user-data/scripts/<id>/{script.json,i18n.json,index.js}`; the shared
+ * values preference section mirrors the tree and remains the browser fallback.
+ * Local scripts are projected into the standalone script registry so shortcut
  * commands and whole-script execution stay live while the app runs.
  */
+import { getLanguage, type Language } from "../../../../../i18n/index.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../../../core/state/preferences.ts";
 import type { Shortcut, ShortcutScope } from "../../../../../core/shortcuts/types.ts";
 import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
 import { scriptRegistry, type ScriptDisposer } from "../../../../../core/scripts/scriptRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
+import {
+  normalizeScriptTranslations,
+  type ExtensionTranslations,
+} from "../../../../../core/scripts/i18n.ts";
 import { isRecord } from "../../../../../core/utils/guards.ts";
 import {
   hasScriptFolderHost,
@@ -20,6 +25,17 @@ import {
   saveScriptFolder,
 } from "../../../../platform/scriptFolderStore.ts";
 import { normalizeScriptParameterSchema } from "./scriptParameterModel.ts";
+import {
+  countNoticeReferences,
+  ensureNoticeCatalog,
+  hasScriptCatalogText,
+  normalizeLocalScriptTranslations,
+  pruneUnusedGeneratedNotices,
+  resolvedScriptText,
+  SCRIPT_DESCRIPTION_KEY,
+  SCRIPT_NAME_KEY,
+  setScriptCatalogText,
+} from "./scriptI18nModel.ts";
 
 const LIBRARY_TREE_KEY = "scripts.libraryTree";
 
@@ -32,7 +48,16 @@ export interface ScriptLibraryFolder {
 /** One user-created standalone script; an empty folder id belongs to "My scripts". */
 export interface ScriptLibraryScript {
   readonly id: string;
+  /** Source-language display name derived from `translations[nameKey]`. */
   readonly name: string;
+  readonly description?: string;
+  /** Fixed/hidden catalog id holding the display name. */
+  readonly nameKey: string;
+  /** Hidden catalog id holding the optional description. */
+  readonly descriptionKey?: string;
+  readonly sourceLanguage: Language;
+  /** Raw author-provided translation catalogs; fallback is computed on read. */
+  readonly translations: ExtensionTranslations;
   readonly folderId: string;
   readonly steps?: readonly ExtensionScriptStep[];
   /** Whole-script source kept beside the declarative steps in the script folder. */
@@ -119,9 +144,7 @@ function normalizeStoredShortcuts(value: unknown): readonly Shortcut[] | undefin
     }
     const modifiers = Array.isArray(entry.modifiers)
       ? entry.modifiers.filter(
-          (
-            item,
-          ): item is Shortcut["modifiers"] extends readonly (infer T)[] | undefined ? T : never =>
+          (item): item is NonNullable<Shortcut["modifiers"]>[number] =>
             item === "CTRL" ||
             item === "ALT" ||
             item === "SHIFT" ||
@@ -145,20 +168,65 @@ function normalizeStoredShortcuts(value: unknown): readonly Shortcut[] | undefin
   return shortcuts.length > 0 ? Object.freeze(shortcuts) : undefined;
 }
 
-/** Accept one persisted script record from the preference tree. */
-function normalizeStoredScript(entry: unknown): ScriptLibraryScript | undefined {
+/** Whether raw steps still contain a literal notice needing i18n migration. */
+function hasLiteralNotice(steps: readonly ExtensionScriptStep[]): boolean {
+  return steps.some((step) => {
+    if (step.op === "notice" && typeof step.message === "string") {
+      return true;
+    }
+    if (step.op === "if") {
+      return hasLiteralNotice(step.then) || (step.else ? hasLiteralNotice(step.else) : false);
+    }
+    if (step.op === "repeat" || step.op === "forEach" || step.op === "procedure") {
+      return hasLiteralNotice(step.steps);
+    }
+    return false;
+  });
+}
+
+/** Accept one persisted script record, migrating legacy plain strings and literal notices. */
+function normalizeStoredScript(
+  entry: unknown,
+  translationsOverride?: unknown,
+  fallbackLanguage?: Language,
+): ScriptLibraryScript | undefined {
   if (!isRecord(entry)) {
     return undefined;
   }
-  if (
-    typeof entry.id !== "string" ||
-    !entry.id.trim() ||
-    typeof entry.name !== "string" ||
-    !entry.name.trim()
-  ) {
+  if (typeof entry.id !== "string" || !entry.id.trim()) {
     return undefined;
   }
-  const steps = normalizeStoredSteps(entry.steps);
+  const sourceLanguage =
+    entry.sourceLanguage === "en" || entry.sourceLanguage === "zh"
+      ? entry.sourceLanguage
+      : (fallbackLanguage ?? getLanguage());
+  const rawTranslations =
+    translationsOverride !== undefined
+      ? translationsOverride
+      : entry.translations !== undefined
+        ? entry.translations
+        : entry.i18n;
+  const stepData = normalizeStoredSteps(entry.steps);
+  const rawSteps = stepData ?? [];
+  const rawName = entry.name !== undefined ? entry.name : entry.label;
+  const normalized = normalizeLocalScriptTranslations(
+    rawTranslations,
+    rawName,
+    entry.description,
+    entry.id,
+    sourceLanguage,
+  );
+  if (!normalized) {
+    return undefined;
+  }
+  const noticeCatalog = ensureNoticeCatalog(
+    rawSteps,
+    normalized.translations,
+    normalized.sourceLanguage,
+    { scriptId: entry.id, deterministic: true },
+  );
+  const steps = noticeCatalog.steps;
+  const translations = normalizeScriptTranslations(noticeCatalog.translations) ?? {};
   const source = typeof entry.source === "string" ? entry.source : undefined;
   const parameters = normalizeScriptParameterSchema(entry.parameters);
   const defaultShortcuts = normalizeStoredShortcuts(entry.defaultShortcuts);
@@ -171,11 +239,31 @@ function normalizeStoredScript(entry: unknown): ScriptLibraryScript | undefined 
     entry.shortcutScope === "modal"
       ? entry.shortcutScope
       : undefined;
+  const descriptionKey = normalized.descriptionKey;
+  const description = descriptionKey
+    ? resolvedScriptText(
+        translations,
+        normalized.sourceLanguage,
+        descriptionKey,
+        normalized.sourceLanguage,
+      )
+    : undefined;
   return Object.freeze({
     id: entry.id,
-    name: entry.name.trim(),
+    name:
+      resolvedScriptText(
+        translations,
+        normalized.sourceLanguage,
+        normalized.nameKey,
+        normalized.sourceLanguage,
+      ) ?? normalized.name,
+    ...(description === undefined ? {} : { description }),
+    nameKey: normalized.nameKey,
+    ...(descriptionKey === undefined ? {} : { descriptionKey }),
+    sourceLanguage: normalized.sourceLanguage,
+    translations,
     folderId: typeof entry.folderId === "string" ? entry.folderId : "",
-    ...(steps === undefined ? {} : { steps }),
+    ...(stepData === undefined ? {} : { steps }),
     ...(source === undefined ? {} : { source }),
     ...(parameters === undefined ? {} : { parameters }),
     ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
@@ -238,6 +326,35 @@ function readValuesSection(): Record<string, unknown> {
   return isRecord(stored) ? stored : {};
 }
 
+/** Serialize one runtime script into the persisted tree record. */
+function storedScriptRecord(script: ScriptLibraryScript): Record<string, unknown> {
+  const descriptionKey =
+    script.descriptionKey && hasScriptCatalogText(script.translations, script.descriptionKey)
+      ? script.descriptionKey
+      : undefined;
+  return {
+    id: script.id,
+    folderId: script.folderId,
+    name: { key: script.nameKey },
+    ...(descriptionKey === undefined ? {} : { description: { key: descriptionKey } }),
+    sourceLanguage: script.sourceLanguage,
+    translations: script.translations,
+    ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
+    ...(script.steps === undefined ? {} : { steps: script.steps }),
+    ...(script.source === undefined ? {} : { source: script.source }),
+    ...(script.defaultShortcuts === undefined ? {} : { defaultShortcuts: script.defaultShortcuts }),
+    ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
+  };
+}
+
+/** Serialize one runtime tree for the preference mirror. */
+function storedTree(tree: ScriptLibraryTree): Record<string, unknown> {
+  return {
+    folders: tree.folders,
+    scripts: tree.scripts.map(storedScriptRecord),
+  };
+}
+
 /** Rebuild the cached immutable snapshot when this one preference key changes. */
 function refreshTree(): boolean {
   const raw = readValuesSection()[LIBRARY_TREE_KEY];
@@ -262,9 +379,18 @@ function syncRegisteredScripts(tree: ScriptLibraryTree): void {
     }
     registeredScripts.get(script.id)?.dispose();
     try {
+      const descriptionKey =
+        script.descriptionKey && hasScriptCatalogText(script.translations, script.descriptionKey)
+          ? script.descriptionKey
+          : undefined;
       const dispose = scriptRegistry.register({
         id: script.id,
-        label: script.name,
+        label: { key: script.nameKey },
+        ...(descriptionKey === undefined ? {} : { description: { key: descriptionKey } }),
+        nameKey: script.nameKey,
+        ...(descriptionKey === undefined ? {} : { descriptionKey }),
+        translations: script.translations,
+        sourceLanguage: script.sourceLanguage,
         ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
         ...(script.source === undefined ? {} : { source: script.source }),
         ...(script.defaultShortcuts === undefined
@@ -291,11 +417,17 @@ function syncRegisteredScripts(tree: ScriptLibraryTree): void {
   }
 }
 
-/** The folder manifest persisted beside the optional `index.js` source. */
+/** The folder manifest persisted beside `i18n.json` and the optional source file. */
 function manifestOf(script: ScriptLibraryScript): Record<string, unknown> {
+  const descriptionKey =
+    script.descriptionKey && hasScriptCatalogText(script.translations, script.descriptionKey)
+      ? script.descriptionKey
+      : undefined;
   return {
     id: script.id,
-    name: script.name,
+    name: { key: script.nameKey },
+    ...(descriptionKey === undefined ? {} : { description: { key: descriptionKey } }),
+    sourceLanguage: script.sourceLanguage,
     folderId: script.folderId,
     ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
     ...(script.steps === undefined ? {} : { steps: script.steps }),
@@ -315,7 +447,12 @@ function persistFolders(previous: ScriptLibraryTree, next: ScriptLibraryTree): v
     if (before.get(script.id) === after.get(script.id)) {
       continue;
     }
-    void saveScriptFolder(script.id, manifestOf(script), script.source ?? null).catch((error) => {
+    void saveScriptFolder(
+      script.id,
+      manifestOf(script),
+      script.translations,
+      script.source ?? null,
+    ).catch((error) => {
       console.warn("[redux.scripts] could not save script folder", { id: script.id, error });
     });
   }
@@ -333,7 +470,7 @@ function writeTree(tree: ScriptLibraryTree): void {
   const previous = cachedTree;
   preferences.write(PREFERENCE_SECTIONS.values, {
     ...readValuesSection(),
-    [LIBRARY_TREE_KEY]: tree,
+    [LIBRARY_TREE_KEY]: storedTree(tree),
   });
   refreshTree();
   persistFolders(previous, tree);
@@ -350,29 +487,60 @@ function hydrateDesktopFolders(): void {
       if (records.length === 0) {
         if (cachedTree.scripts.length > 0) {
           for (const script of cachedTree.scripts) {
-            await saveScriptFolder(script.id, manifestOf(script), script.source ?? null);
+            await saveScriptFolder(
+              script.id,
+              manifestOf(script),
+              script.translations,
+              script.source ?? null,
+            );
           }
         }
       } else {
+        const migrated: ScriptLibraryScript[] = [];
         const scripts = records
           .map((record) => {
             const manifest = isRecord(record.manifest) ? record.manifest : {};
             if (manifest.id !== record.id) {
               return undefined;
             }
-            return normalizeStoredScript({
-              ...manifest,
-              id: record.id,
-              source: record.source,
-            });
+            const script = normalizeStoredScript(
+              {
+                ...manifest,
+                id: record.id,
+                source: record.source,
+              },
+              record.translations,
+            );
+            if (!script) {
+              return undefined;
+            }
+            const rawSteps = normalizeStoredSteps(manifest.steps) ?? [];
+            if (
+              record.translations === undefined ||
+              typeof manifest.name !== "object" ||
+              (manifest.description !== undefined && typeof manifest.description !== "object") ||
+              typeof manifest.sourceLanguage !== "string" ||
+              hasLiteralNotice(rawSteps)
+            ) {
+              migrated.push(script);
+            }
+            return script;
           })
           .filter((script): script is ScriptLibraryScript => script !== undefined);
         const next = normalizeTree({ folders: cachedTree.folders, scripts });
         preferences.write(PREFERENCE_SECTIONS.values, {
           ...readValuesSection(),
-          [LIBRARY_TREE_KEY]: next,
+          [LIBRARY_TREE_KEY]: storedTree(next),
         });
         refreshTree();
+        for (const script of migrated) {
+          await saveScriptFolder(
+            script.id,
+            manifestOf(script),
+            script.translations,
+            script.source ?? null,
+          );
+        }
         for (const listener of [...listeners]) {
           listener();
         }
@@ -472,7 +640,11 @@ export function createScriptLibraryFolder(name: string): ScriptLibraryFolder {
 }
 
 /** Add a local script to one folder, falling back to "My scripts". */
-export function createScriptLibraryScript(name: string, folderId: string): ScriptLibraryScript {
+export function createScriptLibraryScript(
+  name: string,
+  folderId: string,
+  sourceLanguage: Language = getLanguage(),
+): ScriptLibraryScript {
   const trimmed = name.trim();
   const tree = getScriptLibraryTree();
   const targetFolderId = tree.folders.some((folder) => folder.id === folderId) ? folderId : "";
@@ -483,9 +655,13 @@ export function createScriptLibraryScript(name: string, folderId: string): Scrip
   if (issue === "duplicate") {
     throw new Error("A script with this name already exists in the folder");
   }
+  const translations = setScriptCatalogText({}, sourceLanguage, SCRIPT_NAME_KEY, trimmed);
   const script: ScriptLibraryScript = Object.freeze({
     id: createId("script"),
     name: trimmed,
+    nameKey: SCRIPT_NAME_KEY,
+    sourceLanguage,
+    translations,
     folderId: targetFolderId,
   });
   writeTree({ ...tree, scripts: [...tree.scripts, script] });
@@ -493,9 +669,9 @@ export function createScriptLibraryScript(name: string, folderId: string): Scrip
 }
 
 /**
- * Persist a local script's steps, whole-script source, parameters, or default
- * shortcuts in one tree write. Omitted patch fields stay unchanged; null clears
- * optional fields.
+ * Persist a local script's steps, whole-script source, parameters, i18n
+ * catalogs, or default shortcuts in one tree write. Omitted fields stay
+ * unchanged; null clears optional fields.
  */
 export function updateScriptLibraryScriptProgram(
   id: string,
@@ -505,6 +681,8 @@ export function updateScriptLibraryScriptProgram(
     readonly parameters?: ExtensionParameterSchema | null;
     readonly defaultShortcuts?: readonly Shortcut[] | null;
     readonly shortcutScope?: ShortcutScope | null;
+    readonly translations?: ExtensionTranslations;
+    readonly sourceLanguage?: Language;
   },
 ): ScriptLibraryScript {
   const tree = getScriptLibraryTree();
@@ -513,7 +691,7 @@ export function updateScriptLibraryScriptProgram(
     throw new Error("Script library entry was not found");
   }
   const current = tree.scripts[index];
-  const steps = patch.steps === undefined ? current.steps : normalizeStoredSteps(patch.steps);
+  let steps = patch.steps === undefined ? current.steps : normalizeStoredSteps(patch.steps);
   if (patch.steps !== undefined && steps === undefined) {
     throw new Error("Script steps must contain only step records");
   }
@@ -537,9 +715,38 @@ export function updateScriptLibraryScriptProgram(
       : patch.shortcutScope === null
         ? undefined
         : patch.shortcutScope;
+  const sourceLanguage = patch.sourceLanguage ?? current.sourceLanguage;
+  const rawTranslations =
+    patch.translations === undefined ? current.translations : patch.translations;
+
+  const ensuredSteps = ensureNoticeCatalog(steps ?? [], rawTranslations, sourceLanguage, {
+    scriptId: id,
+  });
+  steps = ensuredSteps.steps;
+  const translations = pruneUnusedGeneratedNotices(ensuredSteps.translations, steps ?? []);
+
+  const nameKey = current.nameKey;
+  if (!resolvedScriptText(translations, sourceLanguage, nameKey, sourceLanguage)) {
+    throw new Error("Script name is required");
+  }
+  let descriptionKey = current.descriptionKey;
+  if (descriptionKey === undefined && hasScriptCatalogText(translations, SCRIPT_DESCRIPTION_KEY)) {
+    descriptionKey = SCRIPT_DESCRIPTION_KEY;
+  }
+  const name =
+    resolvedScriptText(translations, sourceLanguage, nameKey, sourceLanguage) ?? current.name;
+  const description =
+    descriptionKey === undefined
+      ? undefined
+      : resolvedScriptText(translations, sourceLanguage, descriptionKey, sourceLanguage);
   const next: ScriptLibraryScript = Object.freeze({
     id: current.id,
-    name: current.name,
+    name,
+    ...(description === undefined ? {} : { description }),
+    nameKey,
+    ...(descriptionKey === undefined ? {} : { descriptionKey }),
+    sourceLanguage,
+    translations,
     folderId: current.folderId,
     ...(steps === undefined ? {} : { steps }),
     ...(source === undefined ? {} : { source }),
@@ -551,4 +758,9 @@ export function updateScriptLibraryScriptProgram(
   scripts[index] = next;
   writeTree({ ...tree, scripts });
   return next;
+}
+
+/** Count authored notices referencing one hidden catalog key (for future management UI). */
+export function scriptNoticeReferenceCount(script: ScriptLibraryScript, key: string): number {
+  return countNoticeReferences(script.steps ?? [], key);
 }
