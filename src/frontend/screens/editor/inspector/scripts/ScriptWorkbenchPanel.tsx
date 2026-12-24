@@ -16,6 +16,7 @@ import type { Language } from "../../../../../i18n/index.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
+import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { useActiveWorkspaceModeId } from "../../workspace/container/workspaceModes.ts";
 import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
@@ -24,7 +25,6 @@ import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
 import { ScriptI18nEditor } from "./ScriptI18nEditor.tsx";
 import { ScriptI18nEditorProvider } from "./scriptI18nContext.ts";
 import { displayScriptText, rawScriptText, setScriptCatalogText } from "./scriptI18nModel.ts";
-import { ShortcutBindingControl } from "../../../settings/shortcuts/ShortcutBindingControl.tsx";
 import {
   getScriptLibraryTree,
   subscribeScriptLibraryTree,
@@ -129,43 +129,18 @@ function ScriptSecondaryPage({
           </span>
         </div>
         <div className="redux-script-secondary-header-actions">
-          <ShortcutBindingControl
-            shortcutId={script.shortcutId}
-            fallbackLabel={script.label}
-            compact
+          <Segmented
+            className="redux-script-detail-view-switch"
+            ariaLabel={t("workspace.scripts.i18n.tabs" as never)}
+            value={detailView}
+            options={[
+              { value: "flow", label: t("workspace.scripts.i18n.tabFlow" as never) },
+              { value: "i18n", label: t("workspace.scripts.i18n.tabText" as never) },
+            ]}
+            onChange={(next) => setDetailView(next)}
           />
         </div>
       </header>
-      <div
-        className="redux-script-detail-tabs"
-        role="tablist"
-        aria-label={t("workspace.scripts.i18n.tabs" as never)}
-      >
-        <Button
-          type="button"
-          role="tab"
-          size="sm"
-          density="compact"
-          variant={detailView === "flow" ? "solid" : "ghost"}
-          aria-selected={detailView === "flow"}
-          data-script-detail-tab="flow"
-          onClick={() => setDetailView("flow")}
-        >
-          {t("workspace.scripts.i18n.tabFlow" as never)}
-        </Button>
-        <Button
-          type="button"
-          role="tab"
-          size="sm"
-          density="compact"
-          variant={detailView === "i18n" ? "solid" : "ghost"}
-          aria-selected={detailView === "i18n"}
-          data-script-detail-tab="i18n"
-          onClick={() => setDetailView("i18n")}
-        >
-          {t("workspace.scripts.i18n.tabText" as never)}
-        </Button>
-      </div>
       {detailView === "i18n" ? (
         <ScriptI18nEditor
           scriptId={script.id}

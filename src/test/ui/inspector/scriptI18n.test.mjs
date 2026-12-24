@@ -3,6 +3,7 @@
  * runtime language switching, low-pressure editor fields, and Notice editing.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import React from "react";
 import { connectChartApi } from "../../../core/edit/chart/api.ts";
@@ -481,4 +482,20 @@ test("Notice editor edits the active catalog entry and keeps the hidden key stab
     await dom.cleanup();
     setLanguage(previousLanguage);
   }
+});
+
+test("script detail header places the Flow / Text switch on the right without shortcut binding", () => {
+  const source = readFileSync(
+    new URL(
+      "../../../frontend/screens/editor/inspector/scripts/ScriptWorkbenchPanel.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.equal(source.includes("ShortcutBindingControl"), false);
+  assert.equal(source.includes("redux-script-detail-tabs"), false);
+  assert.match(source, /Segmented[\s\S]*?className="redux-script-detail-view-switch"/u);
+  assert.match(source, /workspace\.scripts\.i18n\.tabFlow/u);
+  assert.match(source, /workspace\.scripts\.i18n\.tabText/u);
+  assert.match(source, /redux-script-secondary-header-actions[\s\S]*?Segmented/u);
 });
