@@ -25,9 +25,10 @@ export default {
   "settings.option.mcp-proposal-accept-scope.session": "针对本 AI 上下文接受",
   "settings.option.mcp-proposal-accept-scope.chart": "针对整张谱面接受",
   "settings.option.mcp-proposal-accept-scope.global": "针对全局接受",
-  "settings.field.mcp-allow-line-deletion.label": "允许 AI 删除判定线",
+  "settings.field.mcp-allow-line-deletion.label": "允许 AI 删除谱面内容",
   "settings.field.mcp-allow-line-deletion.description":
-    "允许 AI 事务通过 lines.delete 删除判定线；关闭时该操作会被直接拒绝。",
+    "允许 AI 事务删除现有谱面内容；关闭时谱面内容删除会被直接拒绝。",
+  "settings.keywords.mcp-allow-line-deletion": "AI 删除谱面内容，MCP 删除",
   "settings.field.mcp-allow-asset-mutation.label": "允许 AI 修改项目素材",
   "settings.field.mcp-allow-asset-mutation.description":
     "允许 AI 工具在当前库项目中新增或删除曲绘、音频等素材。",
@@ -87,7 +88,7 @@ export default {
   "settings.mcp.promptSaved": "自定义 AI 提示已保存",
   "settings.mcp.promptResetSuccess": "已恢复默认 AI 提示",
   "settings.mcp.aiPrompt":
-    '你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n开始编辑前，调用 redux_guide 并传 {"section":"index"}，阅读「How to work」以及和当前任务匹配的 Playbook。只有三个工具：redux_guide、redux_read、redux_edit。\n1. 使用复制的 MCP 配置建立连接。用 redux_read 无参数（view context）读取文档状态、编辑器选择/历史与审阅状态（保存的接受范围与待审提案）。\n2. 用 redux_read view:"summary" 与 view:"page" 读取谱面（metadata、timing、lines、notes、events）；用 view:"inspect" 检查固定结构问题（不含密度），用 view:"frame" 查看包含 visible/alpha 的计算后帧数据。拍/秒窗口匹配所有重叠区间，不只包含完全落入窗口的项。\n3. 需要反复读取或聚合时，用本地脚本或 PTC，只允许调用 redux_guide 与 redux_read，原始分页留在本地，只返回精简结果。在脚本之外拼好一个原子事务，只调用一次 redux_edit action:"apply"；它会自动校验。若访问模式为只读，它不会提交，而是自动生成待审提案（fallback:"proposal"、applied:false、proposalId、review）。用户接受后调用 redux_edit action:"accept"（带 proposalId），拒绝则调用 action:"reject"。不要在脚本里循环 apply/accept/reject。音符和事件使用拍数三元组，不是秒数；conflict 或 stale 表示需要重新读取并重建。\n4. 用户要求撤销时用 redux_edit action:"undo"：没有选择器时，若存在待审提案则取消它，否则撤销最新已应用的 AI 修改，不影响人类编辑；显式 entryId、requestId 或 clientId 则定向撤销已应用编辑。\n5. 做「演出」或其他重风格编辑前，先确认范围、强度、对称性、淡入淡出和参考风格；有用户偏好就遵循，否则用克制、可撤销的方案并标明假设，绝不声称知道用户的默认审美。改完重新读取变更对象，用 redux_read view:"frame" 在开始/中段/结束拍取样验证 visible/alpha，只报告实际验证过的内容。\n6. 高级字段写入遵循高级编辑 AI 权限；删除判定线需要开启「允许 AI 删除判定线」。任何删除现有谱面对象的请求第一次都会返回 human_confirmation_required；先询问人类，得到完整批准后用返回的 humanApprovalId 重试完全相同的请求，不能自造或转移 approval id。不能创建、打开、保存、关闭或删除文档。\n7. 每次成功应用写入后，检查 status、受影响对象与 issues，重新读取修改后的谱面并总结改动。',
+    '你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n开始编辑前，调用 redux_guide 并传 {"section":"index"}，阅读「How to work」以及和当前任务匹配的 Playbook。只有三个工具：redux_guide、redux_read、redux_edit。\n1. 使用复制的 MCP 配置建立连接。用 redux_read 无参数（view context）读取文档状态、编辑器选择/历史与审阅状态（保存的接受范围与待审提案）。\n2. 用 redux_read view:"summary" 与 view:"page" 读取谱面（metadata、timing、lines、notes、events）；用 view:"inspect" 检查固定结构问题（不含密度），用 view:"frame" 查看包含 visible/alpha 的计算后帧数据。拍/秒窗口匹配所有重叠区间，不只包含完全落入窗口的项。\n3. 需要反复读取或聚合时，用本地脚本或 PTC，只允许调用 redux_guide 与 redux_read，原始分页留在本地，只返回精简结果。在脚本之外拼好一个原子事务，只调用一次 redux_edit action:"apply"；它会自动校验。若访问模式为只读，它不会提交，而是自动生成待审提案（fallback:"proposal"、applied:false、proposalId、review）。用户接受后调用 redux_edit action:"accept"（带 proposalId），拒绝则调用 action:"reject"。不要在脚本里循环 apply/accept/reject。音符和事件使用拍数三元组，不是秒数；conflict 或 stale 表示需要重新读取并重建。\n4. 用户要求撤销时用 redux_edit action:"undo"：没有选择器时，若存在待审提案则取消它，否则撤销最新已应用的 AI 修改，不影响人类编辑；显式 entryId、requestId 或 clientId 则定向撤销已应用编辑。\n5. 做「演出」或其他重风格编辑前，先确认范围、强度、对称性、淡入淡出和参考风格；有用户偏好就遵循，否则用克制、可撤销的方案并标明假设，绝不声称知道用户的默认审美。改完重新读取变更对象，用 redux_read view:"frame" 在开始/中段/结束拍取样验证 visible/alpha，只报告实际验证过的内容。\n6. 高级字段写入遵循高级编辑 AI 权限；谱面内容删除遵循「允许 AI 删除谱面内容」设置。设置项、快捷键、已保存脚本、扩展/插件和谱面文件都是用户资产，不在 MCP 修改范围内。不能创建、打开、保存、关闭或删除文档。\n7. 每次成功应用写入后，检查 status、受影响对象与 issues，重新读取修改后的谱面并总结改动。',
   "settings.mcp.desktopOnly": "AI 辅助开发仅在桌面应用中可用。",
   "settings.startup.reportTitle": "RPE Redux — 启动失败",
   "settings.startup.reportTime": "时间：{time}",

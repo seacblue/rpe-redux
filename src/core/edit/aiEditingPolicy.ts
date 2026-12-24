@@ -24,7 +24,7 @@ export interface AiPolicyChart {
 export interface AiTransactionPolicyOptions {
   /** Pre-captured per-feature AI permission map (used by isolated worker runs). */
   readonly allowedFeatures?: Readonly<Record<EditingFeature, boolean>>;
-  /** Overrides `mcpAllowLineDeletion()` for this policy evaluation. */
+  /** Overrides the chart-content deletion setting for this policy evaluation. */
   readonly allowLineDeletion?: boolean;
 }
 
@@ -96,6 +96,15 @@ function restricted(path: string): TransactionIssue {
     code: "ai.feature.restricted",
     path,
     message: "This field is restricted by the user's AI access settings",
+  });
+}
+
+/** Stable issue for chart-content deletion while the opt-in setting is off. */
+function chartDeletionRestricted(path: string): TransactionIssue {
+  return Object.freeze({
+    code: "ai.feature.restricted",
+    path,
+    message: "Deleting existing chart content is disabled by the user's AI access settings",
   });
 }
 
@@ -248,6 +257,7 @@ function checkRootExtendedCollection(
   insertField: string,
   allowed: Readonly<Record<EditingFeature, boolean>>,
   issues: TransactionIssue[],
+  allowChartDeletion: boolean,
   checkPayload?: (
     payload: unknown,
     path: string,
@@ -279,6 +289,8 @@ function checkRootExtendedCollection(
   for (const index of operations(raw.delete).keys()) {
     if (!allowed.extendedEvents) {
       issues.push(restricted(`${collectionPath}.delete[${index}]`));
+    } else if (!allowChartDeletion) {
+      issues.push(chartDeletionRestricted(`${collectionPath}.delete[${index}]`));
     }
   }
 }
@@ -305,7 +317,7 @@ export function aiTransactionIssues(
 
   if (isRecord(request.lines)) {
     if (operations(request.lines.delete).length > 0 && !allowLineDeletion) {
-      issues.push(restricted("lines.delete"));
+      issues.push(chartDeletionRestricted("lines.delete"));
     }
     for (const [index, entry] of operations(request.lines.insert).entries()) {
       if (isRecord(entry)) {
@@ -332,6 +344,9 @@ export function aiTransactionIssues(
   }
 
   if (isRecord(request.notes)) {
+    if (operations(request.notes.delete).length > 0 && !allowLineDeletion) {
+      issues.push(chartDeletionRestricted("notes.delete"));
+    }
     for (const [index, entry] of operations(request.notes.insert).entries()) {
       if (isRecord(entry)) {
         checkFields(
@@ -368,6 +383,9 @@ export function aiTransactionIssues(
   }
 
   if (isRecord(request.events)) {
+    if (operations(request.events.delete).length > 0 && !allowLineDeletion) {
+      issues.push(chartDeletionRestricted("events.delete"));
+    }
     for (const [index, entry] of operations(request.events.insert).entries()) {
       if (!isRecord(entry)) {
         continue;
@@ -412,6 +430,7 @@ export function aiTransactionIssues(
     "event",
     allowed,
     issues,
+    allowLineDeletion,
     checkShaderPayload,
   );
   checkRootExtendedCollection(
@@ -420,6 +439,7 @@ export function aiTransactionIssues(
     "effect",
     allowed,
     issues,
+    allowLineDeletion,
     checkShaderPayload,
   );
   checkRootExtendedCollection(
@@ -428,9 +448,17 @@ export function aiTransactionIssues(
     "area",
     allowed,
     issues,
+    allowLineDeletion,
     checkBlockAreaPayload,
   );
-  checkRootExtendedCollection(request.markers, "markers", "marker", allowed, issues);
+  checkRootExtendedCollection(
+    request.markers,
+    "markers",
+    "marker",
+    allowed,
+    issues,
+    allowLineDeletion,
+  );
 
   return Object.freeze(issues);
 }

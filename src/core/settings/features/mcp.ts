@@ -1,8 +1,8 @@
 /**
  * Registers the local MCP page under General: the master toggle, access tier,
- * proposal review scope, custom prompt persistence, and the MCP connection
- * details control. The high-risk write capabilities remain disabled by default
- * without separate settings rows.
+ * proposal review scope, chart-content deletion permission, custom prompt
+ * persistence, and the MCP connection details control. User assets remain
+ * outside the MCP editing surface.
  *
  * The legacy boolean consent key stays in place so the local backend and
  * runtime-port guards keep their existing contract. The stored access-mode
@@ -11,6 +11,7 @@
 import {
   MCP_ACCEPT_SCOPE_KEY,
   MCP_ACCESS_MODE_KEY,
+  MCP_ALLOW_CHART_DELETION_KEY,
   MCP_CUSTOM_PROMPT_KEY,
   MCP_ENABLED_KEY,
   MCP_TRUSTED_CHART_KEY,
@@ -83,6 +84,19 @@ const fields: SettingDefinition[] = [
     ],
     hosts: ["desktop"],
     enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
+  },
+  {
+    key: MCP_ALLOW_CHART_DELETION_KEY,
+    navigation: "general.mcp",
+    group: "",
+    label: "settings.field.mcp-allow-line-deletion.label",
+    description: "settings.field.mcp-allow-line-deletion.description",
+    keywords: "settings.keywords.mcp-allow-line-deletion",
+    control: "toggle",
+    default: false,
+    hosts: ["desktop"],
+    enabledWhen: { key: MCP_ENABLED_KEY, equals: true },
+    hideResetWhenDisabled: true,
   },
   {
     key: "mcp-access",

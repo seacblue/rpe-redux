@@ -22,7 +22,7 @@ const LINE_MARKER = /<!--\s*ai-line:([A-Za-z]+)\s*-->/g;
 
 /**
  * Guide feature gates: the 17 optional editing features plus the independent
- * high-risk MCP switches (`allowLineDeletion`, `allowAssetMutation`).
+ * high-risk MCP switches (chart deletion and asset mutation).
  * Omitted high-risk flags default to visible for backwards compatibility.
  */
 export type AiGuideFeatureStates = AiEditingFeatureStates & {
