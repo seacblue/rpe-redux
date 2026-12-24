@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- script workbench messages share one catalog contract and stay paired with the Chinese catalog. */
 /** Scripts panel tree, library actions, and historical workbench labels (en). */
 import scriptExpressionHelp from "./scriptExpressionHelp.ts";
 export default {
@@ -783,22 +782,13 @@ export default {
   "workspace.scripts.i18n.tabText": "Text",
   "workspace.scripts.i18n.languages": "Languages",
   "workspace.scripts.i18n.sourceBadge": "Source",
+  "workspace.scripts.i18n.setSource": "Set as source",
   "workspace.scripts.i18n.addLanguage": "Add {language}",
   "workspace.scripts.i18n.readOnly": "Built-in script text is read-only.",
-  "workspace.scripts.i18n.fallbackHint":
-    "Empty fields show the source-language text; saving and running never wait for translations.",
-  "workspace.scripts.i18n.sourceIntro":
-    "The script's source language; any translation left empty falls back to this text.",
-  "workspace.scripts.i18n.basicInfo": "Basic info",
   "workspace.scripts.i18n.name": "Name",
   "workspace.scripts.i18n.namePlaceholder": "Script name",
   "workspace.scripts.i18n.description": "Description",
   "workspace.scripts.i18n.descriptionPlaceholder": "Optional: describe what this script does",
   "workspace.scripts.i18n.nameRequired": "Name is required.",
-  "workspace.scripts.i18n.notices": "Notice text",
-  "workspace.scripts.i18n.noNotices": "No Notice steps in this flow yet.",
-  "workspace.scripts.i18n.noticeLabel": "Notice {number}",
-  "workspace.scripts.i18n.noticeUsage": "Used {count} times",
-  "workspace.scripts.i18n.message": "Message",
-  "workspace.scripts.i18n.noticePlaceholder": "Enter notice text",
+  "workspace.scripts.i18n.message": "Notice text",
 } as const;

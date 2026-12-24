@@ -58,6 +58,7 @@ function ScriptSecondaryPage({
   onRenameParameter,
   editableI18n,
   onChangeTranslations,
+  onSetSourceLanguage,
 }: {
   script: ScriptWorkbenchItem;
   steps: readonly ExtensionScriptStep[];
@@ -70,6 +71,7 @@ function ScriptSecondaryPage({
   ) => void;
   editableI18n: boolean;
   onChangeTranslations?: (next: ExtensionTranslations) => void;
+  onSetSourceLanguage?: (language: Language) => void;
 }) {
   const { t, language } = useTranslation();
   const runtime = useEditorRuntime();
@@ -151,6 +153,7 @@ function ScriptSecondaryPage({
           steps={steps}
           editable={editableI18n}
           onChangeTranslations={(next) => onChangeTranslations?.(next)}
+          onSetSourceLanguage={onSetSourceLanguage}
         />
       ) : (
         <div className="redux-script-secondary-body">
@@ -359,6 +362,13 @@ export function ScriptWorkbenchPanel() {
             localId
               ? (next) => {
                   updateScriptLibraryScriptProgram(localId, { translations: next });
+                }
+              : undefined
+          }
+          onSetSourceLanguage={
+            localId
+              ? (language) => {
+                  updateScriptLibraryScriptProgram(localId, { sourceLanguage: language });
                 }
               : undefined
           }

@@ -8,7 +8,6 @@ import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Card } from "../../../../../design/components/card/Card.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
-import { Textarea } from "../../../../../design/components/input/Textarea.tsx";
 import {
   displayScriptText,
   rawScriptText,
@@ -28,6 +27,7 @@ export interface ScriptI18nEditorProps {
   readonly steps: readonly ExtensionScriptStep[];
   readonly editable: boolean;
   readonly onChangeTranslations: (next: ExtensionTranslations) => void;
+  readonly onSetSourceLanguage?: (language: Language) => void;
 }
 
 /** Compact language monogram used instead of flag art. */
@@ -35,26 +35,26 @@ function languageMonogram(language: Language): string {
   return language === "zh" ? "中" : "EN";
 }
 
-/** One committed-on-blur field with source-language placeholder when target text is absent. */
+/** One fixed-height field committed on blur. Rows show a label; table cells use only an aria label. */
 function I18nTextField({
   id,
   label,
+  ariaLabel,
   value,
   placeholder,
   readOnly,
   required = false,
-  multiline = false,
-  hideLabel = false,
+  row = false,
   onChange,
 }: {
   readonly id: string;
   readonly label: string;
+  readonly ariaLabel?: string;
   readonly value: string;
   readonly placeholder?: string;
   readonly readOnly: boolean;
   readonly required?: boolean;
-  readonly multiline?: boolean;
-  readonly hideLabel?: boolean;
+  readonly row?: boolean;
   readonly onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -81,51 +81,44 @@ function I18nTextField({
     }
   };
 
+  const input = (
+    <Input
+      id={id}
+      value={draft}
+      placeholder={placeholder}
+      disabled={readOnly}
+      aria-label={row ? undefined : ariaLabel}
+      aria-invalid={invalid || undefined}
+      textAlign="left"
+      onChange={(event) => setDraft(event.currentTarget.value)}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+
+  if (!row) {
+    return input;
+  }
+
   return (
     <label className="redux-script-i18n-field" htmlFor={id}>
-      <span className={`redux-script-i18n-field-label${hideLabel ? " redux-visually-hidden" : ""}`}>
-        {label}
+      <span className="redux-script-i18n-field-label">{label}</span>
+      <span className="redux-script-i18n-control">
+        {input}
+        {invalid ? (
+          <span className="redux-script-i18n-field-error" role="alert">
+            {t("workspace.scripts.i18n.nameRequired" as never)}
+          </span>
+        ) : null}
       </span>
-      {multiline ? (
-        <Textarea
-          id={id}
-          value={draft}
-          placeholder={placeholder}
-          disabled={readOnly}
-          aria-invalid={invalid || undefined}
-          rows={2}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onFocus={() => {
-            focusedRef.current = true;
-          }}
-          onBlur={commit}
-        />
-      ) : (
-        <Input
-          id={id}
-          value={draft}
-          placeholder={placeholder}
-          disabled={readOnly}
-          aria-invalid={invalid || undefined}
-          textAlign="left"
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onFocus={() => {
-            focusedRef.current = true;
-          }}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-        />
-      )}
-      {invalid ? (
-        <span className="redux-script-i18n-field-error" role="alert">
-          {t("workspace.scripts.i18n.nameRequired" as never)}
-        </span>
-      ) : null}
     </label>
   );
 }
@@ -140,6 +133,7 @@ export function ScriptI18nEditor({
   steps,
   editable,
   onChangeTranslations,
+  onSetSourceLanguage,
 }: ScriptI18nEditorProps) {
   const { t } = useTranslation();
   const [editingLanguage, setEditingLanguage] = useState<Language>(sourceLanguage);
@@ -159,8 +153,11 @@ export function ScriptI18nEditor({
   const effectiveDescriptionKey = descriptionKey ?? SCRIPT_DESCRIPTION_KEY;
   const showDescription = editable || descriptionKey !== undefined;
   const notices = scriptNoticeEntries(steps);
+  const targetView = activeLanguage !== sourceLanguage;
 
   const textOf = (key: string): string => rawScriptText(translations, activeLanguage, key) ?? "";
+  const sourceTextOf = (key: string): string =>
+    displayScriptText(translations, sourceLanguage, { key }, sourceLanguage);
   const fallbackOf = (key: string): string | undefined => {
     const value = displayScriptText(translations, sourceLanguage, { key }, activeLanguage);
     return value.trim() === "" ? undefined : value;
@@ -188,32 +185,51 @@ export function ScriptI18nEditor({
           {populatedLanguages.map((language) => {
             const active = language === activeLanguage;
             return (
-              <Button
+              <div
                 key={language}
-                type="button"
-                role="tab"
-                size="sm"
-                density="compact"
-                variant="plain"
-                className={`redux-script-i18n-language${active ? " is-active" : ""}`}
-                aria-selected={active}
-                data-script-i18n-language={language}
-                onClick={() => setEditingLanguage(language)}
+                className={`redux-script-i18n-language-block${active ? " is-active" : ""}`}
               >
-                <span className="redux-script-i18n-language-mark" aria-hidden="true">
-                  {languageMonogram(language)}
-                </span>
-                <span className="redux-script-i18n-language-copy">
-                  <span className="redux-script-i18n-language-name">
-                    {LANGUAGE_NAMES[language]}
+                <Button
+                  type="button"
+                  role="tab"
+                  size="sm"
+                  density="compact"
+                  variant="plain"
+                  className="redux-script-i18n-language"
+                  aria-selected={active}
+                  data-script-i18n-language={language}
+                  onClick={() => setEditingLanguage(language)}
+                >
+                  <span className="redux-script-i18n-language-mark" aria-hidden="true">
+                    {languageMonogram(language)}
                   </span>
-                  {language === sourceLanguage ? (
-                    <span className="redux-script-i18n-source-tag">
-                      {t("workspace.scripts.i18n.sourceBadge" as never)}
+                  <span className="redux-script-i18n-language-copy">
+                    <span className="redux-script-i18n-language-name">
+                      {LANGUAGE_NAMES[language]}
                     </span>
-                  ) : null}
-                </span>
-              </Button>
+                    {language === sourceLanguage ? (
+                      <span className="redux-script-i18n-source-tag">
+                        {t("workspace.scripts.i18n.sourceBadge" as never)}
+                      </span>
+                    ) : null}
+                  </span>
+                </Button>
+                {active && editable && language !== sourceLanguage && onSetSourceLanguage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    density="compact"
+                    variant="ghost"
+                    iconText
+                    className="redux-script-i18n-set-source"
+                    data-script-i18n-set-source={language}
+                    onClick={() => onSetSourceLanguage(language)}
+                  >
+                    <Icon name="star" size={12} />
+                    <span>{t("workspace.scripts.i18n.setSource" as never)}</span>
+                  </Button>
+                ) : null}
+              </div>
             );
           })}
         </div>
@@ -250,25 +266,9 @@ export function ScriptI18nEditor({
 
       <main className="redux-script-i18n-main">
         <div className="redux-script-i18n-content">
-          <header className="redux-script-i18n-intro">
-            <h2>{LANGUAGE_NAMES[activeLanguage]}</h2>
-            <p>
-              {activeLanguage === sourceLanguage
-                ? t("workspace.scripts.i18n.sourceIntro" as never)
-                : t("workspace.scripts.i18n.fallbackHint" as never)}
-            </p>
-          </header>
-
-          <Card
-            as="section"
-            tone="raised"
-            className="redux-script-i18n-card"
-            aria-labelledby={`${scriptId}-basic`}
-          >
-            <header className="redux-script-i18n-card-header">
-              <h3 id={`${scriptId}-basic`}>{t("workspace.scripts.i18n.basicInfo" as never)}</h3>
-            </header>
-            <div className="redux-script-i18n-card-body redux-script-i18n-fields">
+          <h2 className="redux-script-i18n-language-heading">{LANGUAGE_NAMES[activeLanguage]}</h2>
+          <Card as="section" tone="raised" className="redux-script-i18n-sheet">
+            <div className="redux-script-i18n-basic-rows">
               <I18nTextField
                 key={`${scriptId}:${activeLanguage}:${effectiveNameKey}`}
                 id={`${scriptId}-i18n-name`}
@@ -280,6 +280,7 @@ export function ScriptI18nEditor({
                 }
                 readOnly={!editable}
                 required
+                row
                 onChange={(text) => commit(effectiveNameKey, text)}
               />
               {showDescription ? (
@@ -293,65 +294,69 @@ export function ScriptI18nEditor({
                     t("workspace.scripts.i18n.descriptionPlaceholder" as never)
                   }
                   readOnly={!editable}
-                  multiline
+                  row
                   onChange={(text) => commit(effectiveDescriptionKey, text)}
                 />
               ) : null}
             </div>
-          </Card>
 
-          <Card
-            as="section"
-            tone="raised"
-            className="redux-script-i18n-card"
-            aria-labelledby={`${scriptId}-notices`}
-          >
-            <header className="redux-script-i18n-card-header">
-              <h3 id={`${scriptId}-notices`}>{t("workspace.scripts.i18n.notices" as never)}</h3>
-            </header>
-            <div className="redux-script-i18n-card-body">
-              {notices.length === 0 ? (
-                <div className="redux-script-i18n-empty">
-                  <Icon name="info" size={15} />
-                  <span>{t("workspace.scripts.i18n.noNotices" as never)}</span>
-                </div>
-              ) : (
-                <div className="redux-script-i18n-notices">
-                  {notices.map((notice, index) => (
-                    <div key={notice.key} className="redux-script-i18n-notice">
-                      <div className="redux-script-i18n-notice-meta">
-                        <strong>
-                          {t("workspace.scripts.i18n.noticeLabel" as never, {
-                            number: index + 1,
-                          })}
-                        </strong>
-                        {notice.count > 1 ? (
-                          <span className="redux-script-i18n-notice-usage">
-                            {t("workspace.scripts.i18n.noticeUsage" as never, {
-                              count: notice.count,
-                            })}
-                          </span>
+            {notices.length > 0 ? (
+              <table
+                className="redux-script-i18n-notice-table"
+                aria-label={t("workspace.scripts.i18n.message" as never)}
+              >
+                <thead>
+                  <tr>
+                    <th scope="col">{LANGUAGE_NAMES[sourceLanguage]}</th>
+                    {targetView ? <th scope="col">{LANGUAGE_NAMES[activeLanguage]}</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {notices.map((notice, index) => {
+                    const sourceText = sourceTextOf(notice.key);
+                    return (
+                      <tr key={notice.key}>
+                        <td>
+                          {targetView ? (
+                            <span
+                              className="redux-script-i18n-source-text"
+                              title={sourceText || undefined}
+                            >
+                              {sourceText || "—"}
+                            </span>
+                          ) : (
+                            <I18nTextField
+                              key={`${scriptId}:${activeLanguage}:${notice.key}`}
+                              id={`${scriptId}-i18n-${notice.key}`}
+                              label={t("workspace.scripts.i18n.message" as never)}
+                              ariaLabel={`${t("workspace.scripts.i18n.message" as never)} ${index + 1}`}
+                              value={textOf(notice.key)}
+                              placeholder={fallbackOf(notice.key)}
+                              readOnly={!editable}
+                              onChange={(text) => commit(notice.key, text)}
+                            />
+                          )}
+                        </td>
+                        {targetView ? (
+                          <td>
+                            <I18nTextField
+                              key={`${scriptId}:${activeLanguage}:${notice.key}`}
+                              id={`${scriptId}-i18n-${notice.key}`}
+                              label={t("workspace.scripts.i18n.message" as never)}
+                              ariaLabel={`${t("workspace.scripts.i18n.message" as never)} ${index + 1}`}
+                              value={textOf(notice.key)}
+                              placeholder={sourceText || undefined}
+                              readOnly={!editable}
+                              onChange={(text) => commit(notice.key, text)}
+                            />
+                          </td>
                         ) : null}
-                      </div>
-                      <I18nTextField
-                        key={`${scriptId}:${activeLanguage}:${notice.key}`}
-                        id={`${scriptId}-i18n-${notice.key}`}
-                        label={t("workspace.scripts.i18n.message" as never)}
-                        value={rawScriptText(translations, activeLanguage, notice.key) ?? ""}
-                        placeholder={
-                          fallbackOf(notice.key) ??
-                          t("workspace.scripts.i18n.noticePlaceholder" as never)
-                        }
-                        readOnly={!editable}
-                        multiline
-                        hideLabel
-                        onChange={(text) => commit(notice.key, text)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : null}
           </Card>
         </div>
       </main>

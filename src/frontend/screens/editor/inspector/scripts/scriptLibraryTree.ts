@@ -31,6 +31,7 @@ import {
   hasScriptCatalogText,
   normalizeLocalScriptTranslations,
   pruneUnusedGeneratedNotices,
+  rawScriptText,
   resolvedScriptText,
   SCRIPT_DESCRIPTION_KEY,
   SCRIPT_NAME_KEY,
@@ -716,8 +717,26 @@ export function updateScriptLibraryScriptProgram(
         ? undefined
         : patch.shortcutScope;
   const sourceLanguage = patch.sourceLanguage ?? current.sourceLanguage;
-  const rawTranslations =
-    patch.translations === undefined ? current.translations : patch.translations;
+  let rawTranslations =
+    patch.translations === undefined
+      ? current.translations
+      : (normalizeScriptTranslations(patch.translations) ?? {});
+  if (sourceLanguage !== current.sourceLanguage) {
+    const previousName = resolvedScriptText(
+      current.translations,
+      current.sourceLanguage,
+      current.nameKey,
+      current.sourceLanguage,
+    );
+    if (previousName && !rawScriptText(rawTranslations, sourceLanguage, current.nameKey)) {
+      rawTranslations = setScriptCatalogText(
+        rawTranslations,
+        sourceLanguage,
+        current.nameKey,
+        previousName,
+      );
+    }
+  }
 
   const ensuredSteps = ensureNoticeCatalog(steps ?? [], rawTranslations, sourceLanguage, {
     scriptId: id,

@@ -150,7 +150,14 @@ export function effectiveScriptTranslations(
   sourceLanguage: Language = "en",
 ): Readonly<Record<Language, ExtensionCatalog>> {
   const raw = translations ?? {};
+  const otherLanguages: ExtensionCatalog = {};
+  for (const language of LANGUAGES) {
+    if (language !== "en" && language !== sourceLanguage) {
+      Object.assign(otherLanguages, raw[language] ?? {});
+    }
+  }
   const base: ExtensionCatalog = {
+    ...otherLanguages,
     ...(raw.en ?? {}),
     ...(raw[sourceLanguage] ?? {}),
   };

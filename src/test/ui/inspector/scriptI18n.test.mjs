@@ -345,6 +345,58 @@ test("built-in scripts keep their explicit semantic keys and source-language fal
   }
 });
 
+test("a target language can become the source while the old source stays available", () => {
+  const previousLanguage = getLanguage();
+  setLanguage("zh");
+  try {
+    const created = store.createScriptLibraryScript(uniqueName("SourceSwitch"), "", "zh");
+    let updated = store.updateScriptLibraryScriptProgram(created.id, {
+      steps: [{ op: "notice", message: "中文提示" }],
+    });
+    const noticeKey = updated.steps[0].message.key;
+    updated = store.updateScriptLibraryScriptProgram(created.id, {
+      translations: {
+        ...updated.translations,
+        en: { "meta.name": "English source" },
+      },
+    });
+    updated = store.updateScriptLibraryScriptProgram(created.id, { sourceLanguage: "en" });
+    assert.equal(updated.sourceLanguage, "en");
+    assert.equal(updated.translations.en["meta.name"], "English source");
+    assert.equal(updated.translations.zh["meta.name"], created.name);
+    assert.equal(updated.translations.zh[noticeKey], "中文提示");
+    const snapshot = scriptRegistry.list().find((entry) => entry.id === created.id);
+    assert.ok(snapshot);
+    assert.equal(snapshot.sourceLanguage, "en");
+    assert.equal(
+      coreI18n.resolveScriptText(snapshot.translations, "en", { key: noticeKey }, "en"),
+      "中文提示",
+      "an untranslated entry in the new source keeps the previous text as fallback",
+    );
+    setLanguage("en");
+    assert.equal(tRaw(snapshot.label), "English source");
+    setLanguage("zh");
+    assert.equal(tRaw(snapshot.label), created.name);
+
+    const nameless = store.createScriptLibraryScript(uniqueName("CopySourceName"), "", "zh");
+    store.updateScriptLibraryScriptProgram(nameless.id, {
+      translations: {
+        zh: { "meta.name": nameless.name },
+        en: { "meta.description": "English description" },
+      },
+    });
+    const switched = store.updateScriptLibraryScriptProgram(nameless.id, { sourceLanguage: "en" });
+    assert.equal(switched.sourceLanguage, "en");
+    assert.equal(
+      switched.translations.en["meta.name"],
+      nameless.name,
+      "setting a language without a name as source inherits the previous source name",
+    );
+  } finally {
+    setLanguage(previousLanguage);
+  }
+});
+
 test("text editor hides generated keys and offers no completion pressure", async () => {
   const previousLanguage = getLanguage();
   setLanguage("en");
@@ -362,19 +414,25 @@ test("text editor hides generated keys and offers no completion pressure", async
     });
     const noticeKey = updated.steps[0].message.key;
     const changes = [];
+    const sourceChanges = [];
     function Harness() {
       const [translations, setTranslations] = React.useState(updated.translations);
+      const [sourceLanguage, setSourceLanguage] = React.useState("zh");
       return React.createElement(ScriptI18nEditor, {
         scriptId: updated.id,
         nameKey: updated.nameKey,
         descriptionKey: updated.descriptionKey,
-        sourceLanguage: updated.sourceLanguage,
+        sourceLanguage,
         translations,
         steps: updated.steps,
         editable: true,
         onChangeTranslations: (next) => {
           changes.push(next);
           setTranslations(next);
+        },
+        onSetSourceLanguage: (language) => {
+          sourceChanges.push(language);
+          setSourceLanguage(language);
         },
       });
     }
@@ -401,7 +459,8 @@ test("text editor hides generated keys and offers no completion pressure", async
     assert.equal(nameInput.getAttribute("placeholder"), updated.name);
     assert.equal(descriptionInput.getAttribute("placeholder"), "源语言描述");
     assert.equal(noticeInput.getAttribute("placeholder"), "源语言提示");
-    assert.match(dom.container.textContent, /Empty fields show the source-language text/u);
+    assert.equal(dom.container.querySelector("textarea"), null, "all fields stay fixed height");
+    assert.equal(dom.container.textContent.includes("留空的文案"), false);
 
     await dom.act(async () => {
       nameInput.focus();
@@ -423,6 +482,14 @@ test("text editor hides generated keys and offers no completion pressure", async
     assert.equal(latest.en[noticeKey], "Translated notice");
     assert.equal(latest.zh[noticeKey], "源语言提示");
     assert.equal(dom.container.querySelector("[role='alert']"), null);
+
+    const setSource = dom.container.querySelector("[data-script-i18n-set-source='en']");
+    assert.ok(setSource, "an active target language offers Set as source");
+    await dom.act(async () => {
+      setSource.dispatchEvent(new dom.TestEvent("click", { bubbles: true, cancelable: true }));
+    });
+    assert.deepEqual(sourceChanges, ["en"]);
+    assert.equal(dom.container.querySelector("[data-script-i18n-set-source='en']"), null);
 
     const zhTab = dom.container.querySelector("[data-script-i18n-language='zh']");
     await dom.act(async () => {

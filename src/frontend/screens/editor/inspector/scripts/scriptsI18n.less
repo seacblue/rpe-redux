@@ -1,9 +1,9 @@
 /*
  * Per-script text and language studio.
  *
- * A compact language rail sits beside one calm editing column; cards carry the
- * text fields and Notice copy without completion meters, red missing badges, or
- * blocking validation. Source-language placeholders carry fallback quietly.
+ * A compact language rail sits beside a fixed-height text sheet. Basic info is
+ * a two-column label/input table and Notice copy is a source → target table;
+ * keys stay hidden and empty target cells simply show the source as fallback.
  */
 
 .redux-script-detail-view-switch.redux-segmented {
@@ -53,6 +53,23 @@
   gap: var(--space-1);
 }
 
+.redux-script-i18n-language-block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+}
+
+.redux-script-i18n-language-block:hover {
+  background: var(--design-fill-hover);
+}
+
+.redux-script-i18n-language-block.is-active {
+  border-color: var(--edge-emphasis);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+}
+
 .redux-script-i18n-language.redux-button {
   display: flex;
   width: 100%;
@@ -61,7 +78,7 @@
   justify-content: flex-start;
   gap: var(--space-2-5);
   padding: var(--space-2);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-panel);
   background: transparent;
   color: var(--foreground-muted);
@@ -69,13 +86,11 @@
 }
 
 .redux-script-i18n-language.redux-button:hover:not(:disabled) {
-  background: var(--design-fill-hover);
+  background: transparent;
   color: var(--foreground);
 }
 
-.redux-script-i18n-language.redux-button.is-active {
-  border-color: var(--edge-emphasis);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language.redux-button {
   color: var(--foreground);
 }
 
@@ -96,7 +111,7 @@
   letter-spacing: 0.04em;
 }
 
-.redux-script-i18n-language.is-active .redux-script-i18n-language-mark {
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language-mark {
   border-color: var(--edge-emphasis);
   background: var(--input-surface);
   color: var(--accent);
@@ -121,7 +136,7 @@
   white-space: nowrap;
 }
 
-.redux-script-i18n-language.is-active .redux-script-i18n-language-name {
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language-name {
   font-weight: 600;
 }
 
@@ -132,7 +147,21 @@
   white-space: nowrap;
 }
 
-.redux-script-i18n-language.is-active .redux-script-i18n-source-tag {
+.redux-script-i18n-language-block.is-active .redux-script-i18n-source-tag {
+  color: var(--accent);
+}
+
+.redux-script-i18n-set-source.redux-button {
+  align-self: flex-start;
+  min-height: var(--control-height-compact);
+  margin: 0 0 var(--space-1-5) calc(var(--space-7) + var(--space-2));
+  padding: 0 var(--space-1-5);
+  color: var(--accent);
+  font-size: var(--type-caption);
+}
+
+.redux-script-i18n-set-source.redux-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
 }
 
@@ -173,34 +202,19 @@
   max-width: 56rem;
   margin-inline: auto;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   box-sizing: border-box;
   padding: var(--space-5) var(--space-6) var(--space-7);
 }
 
-.redux-script-i18n-intro {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.redux-script-i18n-intro h2 {
+.redux-script-i18n-language-heading {
   margin: 0;
   color: var(--foreground);
   font-size: var(--type-heading);
   font-weight: 600;
 }
 
-.redux-script-i18n-intro p {
-  max-width: 42rem;
-  margin: 0;
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
-  line-height: var(--line-body);
-}
-
-.redux-script-i18n-card.redux-card {
+.redux-script-i18n-sheet.redux-card {
   overflow: hidden;
   padding: 0;
   border-radius: var(--radius-panel);
@@ -208,57 +222,47 @@
   background: var(--surface-raised);
 }
 
-.redux-script-i18n-card-header {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--edge-divider);
-  background: color-mix(in srgb, var(--surface-sunken) 28%, transparent);
-}
-
-.redux-script-i18n-card-header h3 {
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--type-label);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.redux-script-i18n-card-body {
-  padding: var(--space-4);
-}
-
-.redux-script-i18n-fields {
+.redux-script-i18n-basic-rows {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--space-4);
 }
 
 .redux-script-i18n-field {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 6rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-  flex-direction: column;
-  gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--space-4);
   text-align: left;
+}
+
+.redux-script-i18n-field + .redux-script-i18n-field {
+  border-top: 1px solid var(--edge-divider);
 }
 
 .redux-script-i18n-field-label {
+  align-self: center;
+  margin: 0;
+  padding: 0;
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   font-weight: 500;
-  align-self: flex-start;
   text-align: left;
 }
 
-.redux-script-i18n-field .redux-input,
-.redux-script-i18n-field .redux-field-textarea {
-  width: 100%;
-  box-sizing: border-box;
+.redux-script-i18n-control {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
-.redux-script-i18n-field .redux-field-textarea {
-  min-height: calc(var(--space-7) * 2);
-  resize: vertical;
-  line-height: var(--line-body);
+.redux-script-i18n-field .redux-input,
+.redux-script-i18n-notice-table .redux-input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .redux-script-i18n-field-error {
@@ -266,68 +270,46 @@
   font-size: var(--type-caption);
 }
 
-.redux-script-i18n-notices {
-  display: flex;
+.redux-script-i18n-notice-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.redux-script-i18n-notice-table th,
+.redux-script-i18n-notice-table td {
   min-width: 0;
-  flex-direction: column;
-}
-
-.redux-script-i18n-notice {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-}
-
-.redux-script-i18n-notice:first-child {
-  padding-top: 0;
-}
-
-.redux-script-i18n-notice:last-child {
-  padding-bottom: 0;
-}
-
-.redux-script-i18n-notice + .redux-script-i18n-notice {
   border-top: 1px solid var(--edge-divider);
+  text-align: left;
 }
 
-.redux-script-i18n-notice-meta {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.redux-script-i18n-notice-meta strong {
-  color: var(--foreground);
-  font-size: var(--type-label);
-  font-weight: 600;
-}
-
-.redux-script-i18n-notice-usage {
-  flex: none;
-  padding: 0 var(--space-1-5);
-  border: 1px solid var(--edge-divider);
-  border-radius: 999px;
+.redux-script-i18n-notice-table th {
+  padding: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--surface-sunken) 28%, transparent);
   color: var(--foreground-muted);
   font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.redux-script-i18n-notice-table th + th,
+.redux-script-i18n-notice-table td + td {
+  border-inline-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-i18n-notice-table td {
+  padding: var(--space-2-5) var(--space-4);
+  vertical-align: middle;
+}
+
+.redux-script-i18n-source-text {
+  display: block;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--type-body);
   line-height: var(--line-body);
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.redux-script-i18n-empty {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-caption);
-  line-height: var(--line-body);
-}
-
-.redux-script-i18n-empty .redux-icon {
-  flex: none;
 }
 
 @media (max-width: 48rem) {
@@ -360,9 +342,19 @@
     gap: var(--space-1);
   }
 
+  .redux-script-i18n-language-block {
+    flex-direction: row;
+    align-items: center;
+  }
+
   .redux-script-i18n-language.redux-button {
     width: auto;
     padding: var(--space-1-5) var(--space-2);
+  }
+
+  .redux-script-i18n-set-source.redux-button {
+    align-self: center;
+    margin: 0 var(--space-1-5) 0 0;
   }
 
   .redux-script-i18n-add-language.redux-button {
@@ -378,8 +370,19 @@
   }
 
   .redux-script-i18n-content {
-    gap: var(--space-3);
+    gap: var(--space-2-5);
     padding: var(--space-4);
+  }
+
+  .redux-script-i18n-field {
+    grid-template-columns: minmax(4rem, 5rem) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2-5) var(--space-3);
+  }
+
+  .redux-script-i18n-notice-table th,
+  .redux-script-i18n-notice-table td {
+    padding-inline: var(--space-3);
   }
 }
 
@@ -389,10 +392,6 @@
   }
 
   .redux-script-i18n-content {
-    padding: var(--space-3);
-  }
-
-  .redux-script-i18n-card-body {
     padding: var(--space-3);
   }
 }
