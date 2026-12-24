@@ -295,14 +295,14 @@ func (s *Server) registerDefaultMCPTools() {
 	})
 	s.RegisterMCPTool(MCPTool{
 		Name:        "redux_script",
-		Description: "List, preview, run, or register in-memory declarative Extension scripts. register accepts only {id?, label, description?, parameters?, steps} with no run code or AST. Read redux://schema/script first. preview is side-effect free; run requires MCP write access and reports affected counts. Temporary scripts are cleared with clear or when the editor session ends.",
+		Description: "List, preview, or register in-memory declarative scripts for reuse or human review. For one-off edits, prefer the host UI/CDP path or redux_edit. register accepts only {id?, label, description?, parameters?, steps} with no run code or AST. Read redux://schema/script first. preview is side-effect free; run is never an automatic follow-up and requires an explicit human instruction, MCP write access, and no collaboration room. Temporary scripts are cleared with clear or when the editor session ends.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
 					"enum":        []string{"list", "preview", "run", "register", "clear"},
-					"description": "Script action: list, preview, run, register (temporary declarative script), or clear (temporary scripts).",
+					"description": "Script action: list, preview, register (temporary declarative script), or clear for authoring/review; run only after an explicit human instruction.",
 				},
 				"key": map[string]any{
 					"type":        "string",
@@ -662,6 +662,25 @@ func (s *Server) mcpToolChartInspect(ctx context.Context, args map[string]any) (
 	return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: string(encoded)}}}, nil
 }
 
+// mcpScriptBridgeMethod maps the public redux_script action to the mounted
+// editor adapter's current method names.
+func mcpScriptBridgeMethod(action string) string {
+	switch action {
+	case "list":
+		return "scripts.list"
+	case "preview":
+		return "scripts.preview"
+	case "run":
+		return "scripts.run"
+	case "register":
+		return "scripts.registerTemporary"
+	case "clear":
+		return "scripts.clearTemporary"
+	default:
+		return ""
+	}
+}
+
 func (s *Server) mcpToolScript(ctx context.Context, args map[string]any) (*MCPToolResult, error) {
 	params := cloneMap(args)
 	instanceID, err := resolveRequestInstanceID(nil, params)
@@ -670,18 +689,13 @@ func (s *Server) mcpToolScript(ctx context.Context, args map[string]any) (*MCPTo
 	}
 	action, _ := params["action"].(string)
 	request := map[string]any{}
-	var method string
+	method := mcpScriptBridgeMethod(action)
 	switch action {
 	case "list":
-		method = "scripts.extensions"
 	case "preview", "run":
 		key, _ := params["key"].(string)
 		if strings.TrimSpace(key) == "" {
-			return mcpToolErrorResult("invalid_request", "An Extension script key is required", nil), nil
-		}
-		method = "scripts.previewExtension"
-		if action == "run" {
-			method = "scripts.runExtension"
+			return mcpToolErrorResult("invalid_request", "A script key is required", nil), nil
 		}
 		request["key"] = key
 		if values, ok := params["values"]; ok && values != nil {
@@ -691,14 +705,12 @@ func (s *Server) mcpToolScript(ctx context.Context, args map[string]any) (*MCPTo
 			request["values"] = values
 		}
 	case "register":
-		method = "scripts.registerTemporary"
 		definition, ok := params["definition"].(map[string]any)
 		if !ok {
 			return mcpToolErrorResult("invalid_request", "definition must be an object with label and declarative steps", nil), nil
 		}
 		request["definition"] = definition
 	case "clear":
-		method = "scripts.clearTemporary"
 		if key, ok := params["key"]; ok && key != nil {
 			keyText, ok := key.(string)
 			if !ok {
@@ -717,7 +729,7 @@ func (s *Server) mcpToolScript(ctx context.Context, args map[string]any) (*MCPTo
 		return mcpForwardErrorResult(err), nil
 	}
 	if ok, _ := response["ok"].(bool); !ok {
-		return mcpBridgeFailureResult(response, "The editor rejected the Extension script request"), nil
+		return mcpBridgeFailureResult(response, "The editor rejected the script request"), nil
 	}
 	value, _ := response["value"].(map[string]any)
 	if value == nil {

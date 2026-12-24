@@ -13,7 +13,7 @@ RPE Redux exposes a local Model Context Protocol server for reading and editing 
 
 ## Start here
 
-There are exactly four tools: `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`. All registered tools are listed directly by `tools/list`; there is no per-session tool-group switch. Every tool accepts an optional `instanceId` argument. There is no arbitrary code-execution tool: `redux_script` runs declarative Extension scripts or temporary in-memory scripts authored as validated steps, never authored AST programs or `run` callbacks.
+There are exactly four tools: `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`. All registered tools are listed directly by `tools/list`; there is no per-session tool-group switch. Every tool accepts an optional `instanceId` argument. There is no arbitrary code-execution tool: `redux_script` runs declarative standalone scripts or temporary in-memory scripts authored as validated steps, never authored AST programs or `run` callbacks.
 
 1. Call `redux_read` with no arguments (or `view: "context"`) for `{ document, editor, review }` when a document is open. If no document is ready it returns `documentError`. `document` contains identity, revisions (`{ chartFingerprint, diskSnapshot, generation }`), and state; `editor` covers the user's selection, playback, viewport, and recent undo/redo; `review` contains pending proposals and the saved acceptance scope. `redux_read` is always read-only.
 2. Call `redux_guide` with no arguments for this document, or `{ "section": "index" }` for the heading list (both `##` and `###` headings), followed by one slug. Detailed field documentation lives here instead of in `tools/list`. For task work, read `### How to work
@@ -23,6 +23,12 @@ There are exactly four tools: `redux_guide`, `redux_read`, `redux_edit`, and `re
 5. **Research with the read gateway.** Use `redux_read view: "summary"` then `view: "page"` for the smallest useful ranges. For repeated pagination and aggregation, write a read-only local script (or use the host's PTC/Programmatic Tool Calling, if it offers one) that calls only `redux_guide` and `redux_read`, keeps raw pages in local variables, and returns a compact candidate table or plan. PTC is an optional host-side capability, not an RPE tool; RPE exposes no code-execution tool. Use `view: "inspect"` for existing-chart scans and `view: "frame"` whenever the question is evaluated alpha, visibility, speed, or transforms. `frame` defaults to `visibleOnly: true` and silently omits hidden lines; pass `visibleOnly: false` when searching for hidden candidates.
 6. **Change once.** Assemble one atomic transaction (put the undo-history title in `request.label`), and call `redux_edit action: "apply"` once outside the script. Never loop `apply`, `accept`, or `reject` inside a script/PTC. Inspect the response's `status`, `issues`, `affectedObjectIds`, `diff`, `beforeFingerprint`, `afterFingerprint`, and `history`; the apply result does not include `revisions`, so call `redux_read view: "context"` afterward for current revisions. A read-only access mode returns `fallback: "proposal"`, `applied: false`, and a `proposalId`; tell the user a reviewable proposal is pending and do not blindly retry `apply`. Do not use `accept` or `reject` without the user's decision (or an explicit `review.willAutoAccept` rule already covering it).
 7. **Verify and report.** Re-read the affected objects with `redux_read`, inspect revisions, and for visual work compare `view: "frame"` samples at the start and end plus interior points (for fades, also start+quarter and end−quarter). A fade-in at the exact start and fade-out at the exact end are intentionally invisible at those endpoints; confirm visible interior samples. Report what changed, what was verified, and every assumption or unverified visual claim. A successful call is not proof of the intended appearance.
+
+### Script authoring policy
+
+- Treat `redux_script` as an authoring and review surface, not as the default way to perform a one-off edit. For a single immediate change, use the host's direct UI/CDP/browser-automation path or one atomic `redux_edit` transaction when that is the appropriate channel; do not register a temporary script just to avoid a direct action.
+- Author a standalone script only when the operation is meant to be reused, the user wants a human-reviewable artifact, or the user explicitly asks for a script. A temporary registration is still a script artifact for review, not permission to execute it.
+- Do not call `redux_script action: "run"` automatically. You may use `preview` for a side-effect-free check when a script has been requested, but leave the script awaiting human review or an explicit instruction to run it. Creating, previewing, and running are separate decisions.
 
 ### Playbook: find an edit window
 
@@ -87,13 +93,13 @@ When `apply` returns a proposal (read-only fallback), the editor lists it in the
 
 ### redux_script
 
-`redux_script` requires `action`: `list`, `preview`, `run`, `register`, or `clear`, with optional `instanceId`. Read `redux://schema/script` before authoring steps.
+`redux_script` requires `action`: `list`, `preview`, `run`, `register`, or `clear`, with optional `instanceId`. Read `redux://schema/script` before authoring steps. Follow the Script authoring policy above: do not use this tool for a one-off action, and never run a generated script without an explicit human instruction.
 
-- `list` — return enabled Extension scripts as `{ key, owner, id, label, description?, parameters?, steps? }`; use `key` for preview/run.
-- `preview` — arguments `key` and optional `values` object; compile and execute the script against a detached chart plan and return impact summaries/diagnostics without mutating the chart. Works in read-only access mode and is refused in a collaboration room.
+- `list` — return registered standalone scripts as `{ key, owner, id, label, description?, parameters?, steps? }`; use `key` for preview/run.
+- `preview` — arguments `key` and optional `values` object; compile and simulate the script against a detached chart plan and return impact summaries/diagnostics without mutating the chart. This is a review check, not a live execution. It works in read-only access mode and is refused in a collaboration room.
 - `register` — register an in-memory temporary declarative script accepted only as `{ "definition": { "id"?, "label", "description"?, "parameters"?, "steps": [...] } }`. `program` and `run` are rejected. Up to eight temporary scripts are retained and replace same-id entries. Available to the local editor session only.
 - `clear` — dispose one temporary script by `key` or all of them when `key` is omitted.
-- `run` — arguments `key` and optional `values`; runs the script with explicit parameter values (no interactive prompts) and returns affected counts. Requires MCP write access, no collaboration room, and an open chart. Preview first; failures are reported as tool errors.
+- `run` — arguments `key` and optional `values`; runs the script with explicit parameter values (no interactive prompts) and returns affected counts. Requires MCP write access, no collaboration room, and an open chart. This is never an automatic follow-up to `register` or `preview`; call it only after an explicit human instruction.
 
 ## Events, times, and styles
 
@@ -166,7 +172,7 @@ Judge-line deletion (`lines.delete`) <!-- ai-line:allowLineDeletion --> is avail
 
 ## Preview, media, and extensions
 
-Image rendering and the asynchronous media job pipeline are not part of this MCP surface; use the editor UI for them. Declarative Extension scripts can be previewed and run through `redux_script`; Extension script editing and package installation stay in the editor UI. Structured frame evaluation remains available as `redux_read view: "frame"`, which returns evaluated line state including `visible` and `alpha`, notes, events, and timing.
+Image rendering and the asynchronous media job pipeline are not part of this MCP surface; use the editor UI for them. Declarative standalone scripts can be previewed and run through `redux_script`; script editing and Extension package installation stay in the editor UI. Structured frame evaluation remains available as `redux_read view: "frame"`, which returns evaluated line state including `visible` and `alpha`, notes, events, and timing.
 
 ## Access and safety
 

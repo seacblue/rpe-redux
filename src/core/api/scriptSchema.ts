@@ -173,7 +173,7 @@ const steps = { type: "array", minItems: 1, items: { $ref: "#/$defs/Step" } };
 const schema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://rpe-redux.local/schema/script@1",
-  title: "RPE Redux declarative Extension script",
+  title: "RPE Redux declarative standalone script",
   type: "object",
   additionalProperties: false,
   required: ["label", "steps"],
@@ -462,7 +462,8 @@ export const scriptSchemaDocument: ScriptSchemaDocument = Object.freeze({
   notes: [
     "Author scripts as declarative steps; host compiler programs/ASTs are never author input.",
     "MCP temporary scripts accept only id, label, description, parameters, and steps; arbitrary run code and program ASTs are rejected.",
-    "Use redux_script action=preview on a chart before action=run; run requires MCP write access and no collaboration room.",
+    "Use direct UI/CDP or one atomic redux_edit transaction for one-off changes; create a script only for reuse, human review, or an explicit script request.",
+    "Creating or previewing a script does not authorize execution; action=run requires an explicit human instruction, MCP write access, and no collaboration room.",
     "Steps are validated before conversion. Read the transaction schema for chart field names and bounds.",
     "Place parameter references as {parameter:'name'} or {expression:'name'} in StepAssignmentValue positions.",
     "SetBpm/timing steps require startTime; action defaults to set. If.condition is the structured selection/chart count predicate; when accepts a general boolean expression.",
