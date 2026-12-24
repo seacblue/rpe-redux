@@ -12,8 +12,10 @@ import { values } from "../state/values.ts";
 export const MCP_ENABLED_KEY = "code-execution-enabled";
 /** Effective AI access tier: disabled, read-only, or read-and-write. */
 export const MCP_ACCESS_MODE_KEY = "code-cell-access-mode";
-/** Independent high-risk switch permitting `lines.delete` in AI transactions. */
-export const MCP_ALLOW_LINE_DELETION_KEY = "code-cell-allow-line-deletion";
+/** Independent switch permitting deletion of existing chart content in AI transactions. */
+export const MCP_ALLOW_CHART_DELETION_KEY = "code-cell-allow-line-deletion";
+/** Backwards-compatible name for the persisted chart-deletion setting. */
+export const MCP_ALLOW_LINE_DELETION_KEY = MCP_ALLOW_CHART_DELETION_KEY;
 /** Independent high-risk switch permitting document store asset add/remove mutations. */
 export const MCP_ALLOW_ASSET_MUTATION_KEY = "code-cell-allow-asset-mutation";
 /** Persisted user-edited AI prompt draft. */
@@ -62,9 +64,14 @@ export function mcpEnabled(): boolean {
   return mcpAccessMode() !== "off";
 }
 
-/** True when AI transactions are allowed to delete judge lines (`lines.delete`). */
+/** True when AI transactions are allowed to delete existing chart content. */
+export function mcpAllowChartDeletion(): boolean {
+  return readSettings()[MCP_ALLOW_CHART_DELETION_KEY] === true;
+}
+
+/** Backwards-compatible alias for callers that still use the old line name. */
 export function mcpAllowLineDeletion(): boolean {
-  return readSettings()[MCP_ALLOW_LINE_DELETION_KEY] === true;
+  return mcpAllowChartDeletion();
 }
 
 /** True when AI tools are allowed to add or remove current-project document store assets. */

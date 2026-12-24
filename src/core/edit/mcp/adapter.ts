@@ -1153,6 +1153,16 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
             : `${proposal.label} (partial)`;
         partialRequest = next;
       }
+      const commitRequest = partialRequest ?? proposal.request;
+      const restricted = options.aiPolicy?.(commitRequest) ?? [];
+      if (restricted.length) {
+        return failed(
+          "rejected",
+          current,
+          "The proposal is restricted by the user's AI access settings",
+          { issues: restricted },
+        );
+      }
       const pending = options.transaction.coordinator.trackPending({
         kind: "mcp",
         origin: { ...acceptedOrigin },

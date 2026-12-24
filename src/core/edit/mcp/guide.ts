@@ -46,6 +46,9 @@ const FALLBACK_GUIDE = [
   "and never save the file. Read `sdk/llm-guide.md` or `redux_guide` for the",
   "complete event, alpha, speed, and transaction rules. Declarative Extension",
   "scripts and temporary MCP scripts use `redux_script` and `redux://schema/script`.",
+  "Chart-content deletion follows the `Allow AI to delete chart content`",
+  "setting. Settings, shortcuts, saved scripts, extensions/plugins, and chart",
+  "files are user assets outside the MCP editing surface.",
 ].join("\n");
 
 const guideBinding = createLateBound<string>();

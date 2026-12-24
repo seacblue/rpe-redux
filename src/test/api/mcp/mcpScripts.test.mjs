@@ -5,6 +5,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
+import { connectChartApi } from "../../../core/edit/chart/api.ts";
+import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
+import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
+import { EditorSession } from "../../../core/edit/session/session.ts";
+import { createChart } from "../../../core/global/chart/chart.ts";
 import { clearTemporaryScripts } from "../../../core/scripts/scriptRegistry.ts";
 import { collaborationRoom, EMPTY_COLLABORATION_STATE } from "../../../core/collaboration/ui.ts";
 
@@ -80,4 +85,47 @@ test("MCP registers declarative temporary scripts and rejects program or run", a
 
   const cleared = await adapter.handle({ method: "scripts.clearTemporary", params: { key } });
   assert.equal(cleared.value.cleared, 1);
+});
+
+test("MCP previews and runs a registered temporary script with write access", async () => {
+  const session = new EditorSession(createChart());
+  const disconnects = [
+    connectChartApi({ chart: () => session.chart }),
+    connectSelectionApi({ session: () => session }),
+    connectTransactionApi({ session: () => session }),
+  ];
+  try {
+    const adapter = makeAdapter("write");
+    const registered = await adapter.handle({
+      method: "scripts.registerTemporary",
+      params: {
+        definition: {
+          id: "temp-run",
+          label: "Temporary run",
+          steps: [{ op: "notice", message: "hello once" }],
+        },
+      },
+    });
+    assert.equal(registered.ok, true, JSON.stringify(registered));
+    const key = registered.value.script.key;
+
+    const preview = await adapter.handle({ method: "scripts.preview", params: { key } });
+    assert.equal(preview.ok, true, JSON.stringify(preview));
+    assert.equal(preview.value.ok, true);
+    assert.equal(preview.value.status, "unchanged");
+
+    const run = await adapter.handle({ method: "scripts.run", params: { key } });
+    assert.equal(run.ok, true, JSON.stringify(run));
+    assert.equal(run.value.executed, true);
+    assert.equal(run.value.affectedCount, 0);
+
+    const cleared = await adapter.handle({ method: "scripts.clearTemporary", params: { key } });
+    assert.equal(cleared.ok, true);
+    assert.equal(cleared.value.cleared, 1);
+  } finally {
+    clearTemporaryScripts();
+    for (const disconnect of disconnects.reverse()) {
+      disconnect();
+    }
+  }
 });

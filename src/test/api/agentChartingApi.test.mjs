@@ -145,7 +145,7 @@ function disableAllAiEditingFeatures() {
   return () => writePreference(section, previous);
 }
 
-test("all 17 AI editing features, curveNotes policy, and allowLineDeletion are enforced consistently", () => {
+test("all 17 AI editing features, curveNotes policy, and chart deletion setting are enforced consistently", () => {
   const restore = disableAllAiEditingFeatures();
   const chart = buildFixtureChart();
   const line0Id = chart.judgeLineList[0].id;
@@ -421,11 +421,31 @@ test("all 17 AI editing features, curveNotes policy, and allowLineDeletion are e
     assert.equal(deleteDenied.length, 1);
     assert.equal(deleteDenied[0].code, "ai.feature.restricted");
     assert.equal(deleteDenied[0].path, "lines.delete");
+    assert.match(deleteDenied[0].message, /Deleting existing chart content/u);
 
     const deleteAllowed = aiTransactionIssues({ lines: { delete: [line0Id] } }, chart, {
       allowLineDeletion: true,
     });
     assert.equal(deleteAllowed.length, 0);
+
+    for (const [path, request] of [
+      ["notes.delete", { notes: { delete: ["note-1"] } }],
+      ["events.delete", { events: { delete: ["event-1"] } }],
+      ["shaderEvents.delete", { shaderEvents: { delete: ["shader-1"] } }],
+      ["effects.delete", { effects: { delete: ["effect-1"] } }],
+      ["blockAreas.delete", { blockAreas: { delete: ["area-1"] } }],
+      ["markers.delete", { markers: { delete: ["marker-1"] } }],
+    ]) {
+      const denied = aiTransactionIssues(request, chart, { allowLineDeletion: false });
+      assert.ok(denied[0]?.path?.startsWith(path), `${path} should be rejected`);
+      const allowed = aiTransactionIssues(request, chart, {
+        allowLineDeletion: true,
+        ...(path.includes(".") && !["notes.delete", "events.delete"].includes(path)
+          ? { allowedFeatures: { extendedEvents: true } }
+          : {}),
+      });
+      assert.equal(allowed.length, 0);
+    }
   } finally {
     restore();
   }

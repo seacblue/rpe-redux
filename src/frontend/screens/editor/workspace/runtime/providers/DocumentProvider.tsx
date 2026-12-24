@@ -95,6 +95,7 @@ import { clearAiProposalRequests } from "../../../../../../core/edit/mcp/aiSessi
 import { aiTransactionIssues } from "../../../../../../core/edit/aiEditingPolicy.ts";
 import { mcpAccessMode, mcpEnabled } from "../../../../../../core/mcp/enabled.ts";
 import { notifyMcpBridgeState } from "../../../../../platform/mcpBridge.ts";
+import { clearTemporaryScripts } from "../../../../../../core/scripts/scriptRegistry.ts";
 import type {
   PreviewFrameImage,
   PreviewFrameSpec,
@@ -461,6 +462,7 @@ export function createDocumentRuntime(options: {
   const unbindMcpApi = (): void => {
     disconnectMcpApi?.();
     disconnectMcpApi = null;
+    clearTemporaryScripts();
   };
   /**
    * Point the document at a Project document, or clear it.

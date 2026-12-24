@@ -38,10 +38,10 @@ test("the MCP onboarding card keeps only the single config copy action", () => {
   assert.match(en, /Connect an external AI Agent \(2 steps\)/u);
 });
 
-test("high-risk AI capability rows are no longer registered as settings", () => {
-  assert.ok(!mcpSettings.includes("MCP_ALLOW_LINE_DELETION_KEY"));
+test("chart deletion is opt-in while user asset mutation stays out of Settings", () => {
+  assert.match(mcpSettings, /MCP_ALLOW_CHART_DELETION_KEY/u);
+  assert.match(mcpSettings, /mcp-allow-line-deletion/u);
   assert.ok(!mcpSettings.includes("MCP_ALLOW_ASSET_MUTATION_KEY"));
-  assert.ok(!mcpSettings.includes("mcp-allow-line-deletion"));
   assert.ok(!mcpSettings.includes("mcp-allow-asset-mutation"));
 });
 
