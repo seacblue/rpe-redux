@@ -75,3 +75,22 @@ test("ignores selection-only and remote collaboration entries", () => {
 
   clearMacroRecording();
 });
+
+test("ignores a BPM-list-only history edit instead of recording an audit step", () => {
+  const fake = fakeSession();
+  const before = {
+    META: {},
+    judgeLineList: [],
+    BPMList: [{ bpm: 120, startTime: [0, 0, 1] }],
+  };
+  const after = {
+    ...before,
+    BPMList: [{ bpm: 140, startTime: [0, 0, 1] }],
+  };
+  fake.session.history.undoStack = [{ id: 7, label: "Tempo change", before, after }];
+  bindMacroRecorderSession(fake.session);
+  startMacroRecording(100);
+  fake.setUndo([entry(7, { label: "Tempo change" })]);
+  assert.deepEqual(getMacroRecorderSnapshot().steps, []);
+  clearMacroRecording();
+});

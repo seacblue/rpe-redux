@@ -19,16 +19,16 @@ const desktop = { width: 1440, height: 900, density: 1 };
 const retina = { width: 1440, height: 900, density: 1.5 };
 const wide = { width: 1920, height: 1080, density: 1 };
 
-test("a fresh profile paints three quarters of the authored size", () => {
-  assert.equal(DEFAULT_LAYOUT_SCALE, 0.75);
+test("a fresh profile paints four fifths of the authored size", () => {
+  assert.equal(DEFAULT_LAYOUT_SCALE, 0.8);
   for (const region of Object.values(LAYOUT_REGIONS)) {
     assert.equal(region.defaultScale, DEFAULT_LAYOUT_SCALE, region.key);
     assert.equal(
       regionPixels(region, region.defaultScale, desktop),
-      region.basePixels * 0.75,
+      Number((region.basePixels * 0.8).toFixed(2)),
       region.key,
     );
-    assert.equal(regionScale(region, region.defaultScale, desktop), 0.75, region.key);
+    assert.equal(regionScale(region, region.defaultScale, desktop), 0.8, region.key);
     // The authored size is still the reference the stylesheet and the slider
     // maximum read; it is only no longer where a fresh profile starts.
     assert.equal(regionPixels(region, 1, desktop), region.basePixels, region.key);
@@ -39,7 +39,7 @@ test("a fresh profile paints three quarters of the authored size", () => {
   for (const region of Object.values(LAYOUT_REGIONS)) {
     assert.equal(
       regionPixels(region, region.defaultScale, large),
-      region.basePixels * 0.75,
+      Number((region.basePixels * 0.8).toFixed(2)),
       region.key,
     );
   }
@@ -49,15 +49,15 @@ test("a denser display paints every default at its density", () => {
   for (const region of Object.values(LAYOUT_REGIONS)) {
     assert.equal(
       regionPixels(region, region.defaultScale, retina),
-      region.basePixels * 0.75 * 1.5,
+      Number((region.basePixels * 0.8 * 1.5).toFixed(2)),
       region.key,
     );
-    assert.equal(regionScale(region, region.defaultScale, retina), 1.125, region.key);
+    assert.equal(regionScale(region, region.defaultScale, retina), 1.2, region.key);
   }
   // A missing density reads as the ordinary display instead of a zero-sized shell.
   assert.equal(
     regionPixels(LAYOUT_REGIONS.toolbar, DEFAULT_LAYOUT_SCALE, { width: 1440, height: 900 }),
-    LAYOUT_REGIONS.toolbar.basePixels * 0.75,
+    Number((LAYOUT_REGIONS.toolbar.basePixels * 0.8).toFixed(2)),
   );
 });
 
@@ -67,14 +67,14 @@ test("the host and the window size multiply every painted size", () => {
   assert.equal(displayScale(web), 1.25);
   assert.equal(displayScale(both), 1.5);
   // Every host paints the authored size a quarter larger at the same window.
-  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, web), 375);
-  assert.equal(regionScale(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, web), 0.9375);
+  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, web), 400);
+  assert.equal(regionScale(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, web), 1);
   // A larger window grows the same profile in both hosts.
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, DEFAULT_LAYOUT_SCALE, both), 108);
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, DEFAULT_LAYOUT_SCALE, both), 115.2);
   // The seam edits painted pixels, so the stored scale divides every factor out.
-  const scale = scaleForPixels(LAYOUT_REGIONS.inspector, 375, web);
-  assert.equal(formatScale(scale), "0.75");
-  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, scale, web), 375);
+  const scale = scaleForPixels(LAYOUT_REGIONS.inspector, 400, web);
+  assert.equal(formatScale(scale), "0.8");
+  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, scale, web), 400);
   // Unreadable factors read as one rather than erasing the panel.
   assert.equal(
     displayScale({ width: 1440, height: 900, density: 0, hostScale: -1, viewportScale: NaN }),
@@ -88,12 +88,12 @@ test("the authored sizes are the compact desktop density", () => {
   assert.equal(LAYOUT_REGIONS.inspector.basePixels, 400);
   assert.equal(LAYOUT_REGIONS.sidebar.basePixels, 56);
   assert.equal(LAYOUT_REGIONS.progress.basePixels, 480);
-  // The fresh-profile sizes are 25% smaller than the authored ones.
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, DEFAULT_LAYOUT_SCALE, desktop), 72);
-  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, DEFAULT_LAYOUT_SCALE, desktop), 27);
-  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, desktop), 300);
-  assert.equal(regionPixels(LAYOUT_REGIONS.sidebar, DEFAULT_LAYOUT_SCALE, desktop), 42);
-  assert.equal(regionPixels(LAYOUT_REGIONS.progress, DEFAULT_LAYOUT_SCALE, desktop), 360);
+  // The fresh-profile sizes remain slightly compact while keeping labels readable.
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, DEFAULT_LAYOUT_SCALE, desktop), 76.8);
+  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, DEFAULT_LAYOUT_SCALE, desktop), 28.8);
+  assert.equal(regionPixels(LAYOUT_REGIONS.inspector, DEFAULT_LAYOUT_SCALE, desktop), 320);
+  assert.equal(regionPixels(LAYOUT_REGIONS.sidebar, DEFAULT_LAYOUT_SCALE, desktop), 44.8);
+  assert.equal(regionPixels(LAYOUT_REGIONS.progress, DEFAULT_LAYOUT_SCALE, desktop), 384);
 });
 
 test("a scale grows the box and its contents together", () => {
@@ -102,26 +102,29 @@ test("a scale grows the box and its contents together", () => {
   // The content factor is what the stylesheet multiplies authored tokens by, so
   // the panel never gains empty space around fixed-size contents.
   assert.equal(regionScale(LAYOUT_REGIONS.inspector, 1.5, desktop), 1.5);
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, desktop), 38.4);
-  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, desktop), 0.4);
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, desktop), 76.8);
+  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, desktop), 0.8);
   // Density is part of the painted factor, not a second transform applied later.
-  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, retina), 57.6);
-  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, retina), 0.6);
+  assert.equal(regionPixels(LAYOUT_REGIONS.toolbar, 0.4, retina), 115.2);
+  assert.equal(regionScale(LAYOUT_REGIONS.toolbar, 0.4, retina), 1.2);
 });
 
 test("the adjustable range reaches a compact shell size", () => {
   for (const region of Object.values(LAYOUT_REGIONS)) {
-    assert.ok(region.minScale <= 0.9, `${region.key} should shrink`);
+    assert.ok(
+      region.minScale <= DEFAULT_LAYOUT_SCALE,
+      `${region.key} should reach the default floor`,
+    );
     assert.ok(region.maxScale >= 1.6, `${region.key} should grow`);
   }
   for (const id of ["toolbar", "statusbar", "inspector", "sidebar"]) {
-    assert.equal(LAYOUT_REGIONS[id].minScale, 0.4, `${id} should reach the compact minimum`);
+    assert.equal(LAYOUT_REGIONS[id].minScale, 0.4, `${id} keeps the legacy preset minimum`);
   }
 });
 
-test("the status bar can compress to its compact caption row", () => {
+test("the status bar keeps a readable caption row", () => {
   assert.equal(LAYOUT_REGIONS.statusbar.minScale, 0.4);
-  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, 0.4, desktop), 14.4);
+  assert.equal(regionPixels(LAYOUT_REGIONS.statusbar, 0.4, desktop), 28.8);
 });
 
 test("a scale outside the range lands on the nearest accepted value", () => {
@@ -139,7 +142,7 @@ test("an unreadable scale falls back to the fresh-profile size", () => {
   for (const value of [Number.NaN, Number.POSITIVE_INFINITY, 0, -2]) {
     assert.equal(
       regionPixels(LAYOUT_REGIONS.toolbar, value, desktop),
-      LAYOUT_REGIONS.toolbar.basePixels * DEFAULT_LAYOUT_SCALE,
+      Number((LAYOUT_REGIONS.toolbar.basePixels * DEFAULT_LAYOUT_SCALE).toFixed(2)),
       String(value),
     );
   }
@@ -157,9 +160,9 @@ test("a wide inspector never takes more than 57% of a narrow window", () => {
 test("a drag at the ceiling stops the box and its contents together", () => {
   const narrowRetina = { width: 600, height: 700, density: 1.25 };
   const atCeiling = scaleForPixels(LAYOUT_REGIONS.inspector, 4000, narrowRetina);
-  // The stored scale stops below the settings control's own maximum because the
-  // painted ceiling is reached first.
-  assert.equal(formatScale(atCeiling), "0.684");
+  // The readable minimum wins over the raw ceiling ratio, while the painted box
+  // still stops at the viewport ceiling.
+  assert.equal(formatScale(atCeiling), "0.8");
   assert.equal(regionPixels(LAYOUT_REGIONS.inspector, atCeiling, narrowRetina), 342);
   assert.equal(regionScale(LAYOUT_REGIONS.inspector, atCeiling, narrowRetina), 0.855);
   // A profile stored at the control's maximum paints the same box and the same
@@ -180,10 +183,7 @@ test("a dragged pixel size round-trips into its scale", () => {
 });
 
 test("a dragged size stays inside the range the settings control accepts", () => {
-  assert.equal(
-    scaleForPixels(LAYOUT_REGIONS.inspector, 100, desktop),
-    LAYOUT_REGIONS.inspector.minScale,
-  );
+  assert.equal(scaleForPixels(LAYOUT_REGIONS.inspector, 100, desktop), DEFAULT_LAYOUT_SCALE);
   assert.equal(
     scaleForPixels(LAYOUT_REGIONS.inspector, 4000, desktop),
     LAYOUT_REGIONS.inspector.maxScale,
@@ -194,10 +194,10 @@ test("a dragged size stays inside the range the settings control accepts", () =>
 });
 
 test("the transport card keeps a floor above its own readouts", () => {
-  assert.deepEqual(regionBounds(LAYOUT_REGIONS.progress, wide), { min: 312, max: 768 });
+  assert.deepEqual(regionBounds(LAYOUT_REGIONS.progress, wide), { min: 384, max: 768 });
   // The floor is authored at the default toolbar scale, so it follows both the
   // density and the host toolbar's content factor.
-  assert.equal(regionBounds(LAYOUT_REGIONS.progress, retina).min, 468);
+  assert.equal(regionBounds(LAYOUT_REGIONS.progress, retina).min, 576);
   assert.equal(regionBounds(LAYOUT_REGIONS.progress, retina, 2.25).min, 702);
   const floored = scaleForPixels(LAYOUT_REGIONS.progress, 100, desktop, 2);
   assert.equal(formatScale(floored), "1.3");

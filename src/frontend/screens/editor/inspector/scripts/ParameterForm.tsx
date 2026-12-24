@@ -4,6 +4,7 @@ import { createElement, useState, type FormEvent } from "react";
 import { getSelectionSession } from "../../../../../core/edit/selection/api.ts";
 import { lineSelectionGroups } from "../../../../../core/edit/state/lineSelectionInput.ts";
 import {
+  effectiveScriptTranslations,
   resolveExtensionText,
   type ExtensionText,
   type ExtensionTranslations,
@@ -30,8 +31,8 @@ import {
   type ParameterValidationContext,
   type ParameterValidationResult,
 } from "../../../../../core/scripts/parameters.ts";
-import { connectScriptParameterHost } from "../../../../../core/extensions/scriptUi.ts";
-import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
+import { connectScriptParameterHost } from "../../../../../core/scripts/scriptUi.ts";
+import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
 import {
   formatBeat,
   normalizeBeat,
@@ -1114,14 +1115,17 @@ export function installParameterFormHost(): () => void {
       // Every parameterized run asks the user: remembered values only prefill the
       // modal, so pressing the script's single action never skips the overlay.
       const remembered = readRememberedParameterValues(owner, scriptId, schema);
-      const key = `${owner}:${scriptId}`;
+      const key = scriptId;
       const script = scriptRegistry.list().find((entry) => entry.id === key);
       const label = script?.label;
+      const translations = script?.translations
+        ? effectiveScriptTranslations(script.translations, script.sourceLanguage)
+        : undefined;
       return requestParameterValues({
         owner,
         scriptId,
         schema,
-        translations: script?.manifest.translations,
+        ...(translations === undefined ? {} : { translations }),
         initialValues: remembered ?? initial,
         title: tRaw("workspace.scripts.parameters.title", {
           script: label === undefined ? key : tRaw(label),

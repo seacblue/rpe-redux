@@ -1,0 +1,397 @@
+/*
+ * Per-script text and language studio.
+ *
+ * A compact language rail sits beside a fixed-height text sheet. Basic info is
+ * a two-column label/input table and Notice copy is a source → target table;
+ * keys stay hidden and empty target cells simply show the source as fallback.
+ */
+
+.redux-script-detail-view-switch.redux-segmented {
+  flex: none;
+  min-height: var(--control-height);
+}
+
+.redux-script-i18n-editor {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.redux-script-i18n-sidebar {
+  display: flex;
+  flex: 0 0 clamp(12rem, 22%, 15rem);
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: var(--space-4) var(--space-3);
+  border-inline-end: 1px solid var(--edge-divider);
+  background: var(--surface-raised);
+}
+
+.redux-script-i18n-sidebar-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.redux-script-i18n-languages {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.redux-script-i18n-language-block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+}
+
+.redux-script-i18n-language-block:hover {
+  background: var(--design-fill-hover);
+}
+
+.redux-script-i18n-language-block.is-active {
+  border-color: var(--edge-emphasis);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+}
+
+.redux-script-i18n-language.redux-button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2-5);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: var(--foreground-muted);
+  text-align: left;
+}
+
+.redux-script-i18n-language.redux-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language.redux-button {
+  color: var(--foreground);
+}
+
+.redux-script-i18n-language-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-7);
+  height: var(--space-7);
+  box-sizing: border-box;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language-mark {
+  border-color: var(--edge-emphasis);
+  background: var(--input-surface);
+  color: var(--accent);
+}
+
+.redux-script-i18n-language-copy {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-0-5);
+}
+
+.redux-script-i18n-language-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--type-label);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-script-i18n-language-block.is-active .redux-script-i18n-language-name {
+  font-weight: 600;
+}
+
+.redux-script-i18n-source-tag {
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  line-height: var(--line-body);
+  white-space: nowrap;
+}
+
+.redux-script-i18n-language-block.is-active .redux-script-i18n-source-tag {
+  color: var(--accent);
+}
+
+.redux-script-i18n-set-source.redux-button {
+  align-self: flex-start;
+  min-height: var(--control-height-compact);
+  margin: 0 0 var(--space-1-5) calc(var(--space-7) + var(--space-2));
+  padding: 0 var(--space-1-5);
+  color: var(--accent);
+  font-size: var(--type-caption);
+}
+
+.redux-script-i18n-set-source.redux-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+
+.redux-script-i18n-add-language.redux-button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1);
+  border-style: dashed;
+  color: var(--foreground-muted);
+}
+
+.redux-script-i18n-add-language.redux-button:hover:not(:disabled) {
+  border-color: var(--edge-emphasis);
+  background: var(--design-fill-hover);
+  color: var(--foreground);
+}
+
+.redux-script-i18n-readonly {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-2) 0;
+  border-top: 1px solid var(--edge-divider);
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-i18n-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.redux-script-i18n-content {
+  display: flex;
+  width: 100%;
+  max-width: 56rem;
+  margin-inline: auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-6) var(--space-7);
+}
+
+.redux-script-i18n-language-heading {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--type-heading);
+  font-weight: 600;
+}
+
+.redux-script-i18n-sheet.redux-card {
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--radius-panel);
+  border-color: var(--edge-divider);
+  background: var(--surface-raised);
+}
+
+.redux-script-i18n-basic-rows {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.redux-script-i18n-field {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 6rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2-5) var(--space-4);
+  text-align: left;
+}
+
+.redux-script-i18n-field + .redux-script-i18n-field {
+  border-top: 1px solid var(--edge-divider);
+}
+
+.redux-script-i18n-field-label {
+  align-self: center;
+  margin: 0;
+  padding: 0;
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  font-weight: 500;
+  text-align: left;
+}
+
+.redux-script-i18n-control {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.redux-script-i18n-field .redux-input,
+.redux-script-i18n-notice-table .redux-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.redux-script-i18n-field-error {
+  color: var(--danger);
+  font-size: var(--type-caption);
+}
+
+.redux-script-i18n-notice-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.redux-script-i18n-notice-table th,
+.redux-script-i18n-notice-table td {
+  min-width: 0;
+  border-top: 1px solid var(--edge-divider);
+  text-align: left;
+}
+
+.redux-script-i18n-notice-table th {
+  padding: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--surface-sunken) 28%, transparent);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.redux-script-i18n-notice-table th + th,
+.redux-script-i18n-notice-table td + td {
+  border-inline-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-i18n-notice-table td {
+  padding: var(--space-2-5) var(--space-4);
+  vertical-align: middle;
+}
+
+.redux-script-i18n-source-text {
+  display: block;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 48rem) {
+  .redux-script-i18n-editor {
+    flex-direction: column;
+  }
+
+  .redux-script-i18n-sidebar {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    overflow: visible;
+    padding: var(--space-3) var(--space-4);
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--edge-divider);
+  }
+
+  .redux-script-i18n-sidebar-heading {
+    flex: none;
+    padding: 0;
+  }
+
+  .redux-script-i18n-languages {
+    flex: 1 1 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .redux-script-i18n-language-block {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .redux-script-i18n-language.redux-button {
+    width: auto;
+    padding: var(--space-1-5) var(--space-2);
+  }
+
+  .redux-script-i18n-set-source.redux-button {
+    align-self: center;
+    margin: 0 var(--space-1-5) 0 0;
+  }
+
+  .redux-script-i18n-add-language.redux-button {
+    width: auto;
+    margin-top: 0;
+  }
+
+  .redux-script-i18n-readonly {
+    flex: 1 1 100%;
+    margin: 0;
+    padding: var(--space-1) 0 0;
+    border-top: 0;
+  }
+
+  .redux-script-i18n-content {
+    gap: var(--space-2-5);
+    padding: var(--space-4);
+  }
+
+  .redux-script-i18n-field {
+    grid-template-columns: minmax(4rem, 5rem) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2-5) var(--space-3);
+  }
+
+  .redux-script-i18n-notice-table th,
+  .redux-script-i18n-notice-table td {
+    padding-inline: var(--space-3);
+  }
+}
+
+@media (max-width: 32rem) {
+  .redux-script-i18n-sidebar-heading {
+    display: none;
+  }
+
+  .redux-script-i18n-content {
+    padding: var(--space-3);
+  }
+}

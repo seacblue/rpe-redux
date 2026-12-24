@@ -5,13 +5,10 @@
 import type { PluginApi } from "../api/layers.ts";
 import type { SettingsApi } from "../api/settings.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
-import type { ExtensionScriptDefinition, ScriptUiContext } from "./scripts.ts";
-import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "../scripts/i18n.ts";
-import type { ExtensionScriptStep } from "../scripts/steps.ts";
-import type { ExtensionParameterSchema } from "../scripts/parameters.ts";
+import type { ExtensionUiContext } from "./extensionUiContext.ts";
+import type { ExtensionI18n, ExtensionTranslations } from "../scripts/i18n.ts";
 import type { AssetAtlas, AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
-import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type {
   PublicHookHandler,
   PublicHookInvokeOptions,
@@ -30,8 +27,8 @@ import type { ExpressionRegistration } from "../scripts/expressionRegistry.ts";
 export type ExtensionSource =
   "bundled" | "resource" | "source" | "portable" | "installed" | "imported";
 
-/** Derived from the manifest shape: an `entry` means code, its absence means data. */
-export type ExtensionContent = "code" | "data-only";
+/** Extensions are code packages; scripts are a separate domain. */
+export type ExtensionContent = "code";
 
 /** Declares how an Extension's behaviour relates to a collaboration room. */
 export type ExtensionCollaborationMode = "local" | "chart" | "shared-service";
@@ -51,31 +48,16 @@ export interface ExtensionProvenance {
   author?: string;
 }
 
-/** One host-owned recipe in a data-only package. */
-export interface DeclarativeExtensionScript {
-  /** Local id, unique inside the package. */
-  id: string;
-  label?: ExtensionText;
-  description?: ExtensionText;
-  /** Optional host shortcut bindings for this recipe. */
-  defaultShortcuts?: readonly Shortcut[];
-  /** Scope in which the recipe shortcut may run; defaults to `editor`. */
-  shortcutScope?: ShortcutScope;
-  parameters?: ExtensionParameterSchema;
-  steps: readonly ExtensionScriptStep[];
-}
-
 /** A package manifest as declared on disk, before the host materialises a name. */
 export interface TrustedExtensionManifest {
   id: string;
   name?: string;
   version: string;
   /**
-   * `"extension"` and the deprecated `"mod"` alias are generic and keep working
-   * for both package shapes. `"data-only"` requires declarative scripts and no
-   * entry; `"script"` requires an entry module.
+   * `"extension"` and the deprecated `"mod"` alias are generic; `"script"`
+   * requires an entry module.
    */
-  kind?: "extension" | "mod" | "data-only" | "script";
+  kind?: "extension" | "mod" | "script";
   /**
    * The host versions this package supports. A numeric value compares the host
    * major; a string is a semver range over the full host version.
@@ -106,8 +88,6 @@ export interface TrustedExtensionManifest {
   author?: string;
   dependencies?: readonly string[];
   conflicts?: readonly string[];
-  /** Optional data-only recipes; each registers its own script. */
-  scripts?: readonly DeclarativeExtensionScript[];
 }
 
 /** A manifest with a guaranteed display name, as handed to a package. */
@@ -171,7 +151,7 @@ export interface ExtensionHostApi extends Omit<PluginApi, "settings"> {
   readonly signal: AbortSignal;
   readonly i18n: ExtensionI18n;
   readonly settings: SettingsApi & ExtensionKeyValueStore;
-  readonly ui: ScriptUiContext;
+  readonly ui: ExtensionUiContext;
   readonly extension: {
     readonly assets?: ExtensionAssetsApi;
     readonly services: {
@@ -206,9 +186,6 @@ export interface ExtensionHostApi extends Omit<PluginApi, "settings"> {
       payload: unknown,
       options?: PublicHookInvokeOptions,
     ): Promise<PublicHookInvocationResult>;
-  };
-  readonly scripts: {
-    register(definition: ExtensionScriptDefinition): ExtensionDisposer;
   };
   readonly expressions: {
     /** Register Extension-owned fields, methods, and inline variables. */
@@ -265,7 +242,6 @@ export type ExtensionOperationErrorCode =
   | "manifestMismatch"
   | "entryLoadRequired"
   | "invalidTranslations"
-  | "dataOnlyCapabilities"
   | "invalidKind"
   | "kindMismatch"
   | "invalidCollaboration"

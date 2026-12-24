@@ -15,6 +15,7 @@ export default {
   "shortcuts.category.editorPlayback": "Playback and view",
   "shortcuts.category.editorSelection": "Selection and multi-line",
   "shortcuts.category.sampling": "Sampling",
+  "shortcuts.category.scripts": "Scripts",
 
   "shortcuts.project.previous": "Previous chart",
   "shortcuts.project.next": "Next chart",

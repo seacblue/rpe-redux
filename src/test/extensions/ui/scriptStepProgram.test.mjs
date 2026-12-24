@@ -9,13 +9,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { redux } from "../../../core/api/index.ts";
 import {
   clearTemporaryScripts,
   registerTemporaryScript,
   scriptRegistry,
   temporaryScriptKey,
-} from "../../../core/extensions/scripts.ts";
+} from "../../../core/scripts/scriptRegistry.ts";
 import { programFromSteps, stepsFromProgram } from "../../../core/scripts/stepProgram.ts";
 import { compileProgram } from "../../../core/scripts/compiler/index.ts";
 import { scripts as scriptsApi } from "../../../core/api/scripts.ts";
@@ -81,19 +80,6 @@ test("a representable program survives a step projection and comes back unchange
     ...writeEveryNote(),
     { op: "repeat", count: 2, steps: [{ op: "notice", message: "again" }] },
     {
-      op: "for",
-      variable: "index",
-      from: 0,
-      to: 3,
-      step: 1,
-      steps: [{ op: "notice", message: "loop" }],
-    },
-    {
-      op: "while",
-      condition: { kind: "variable", name: "total" },
-      steps: [{ op: "set", name: "total", value: 0 }],
-    },
-    {
       op: "if",
       condition: {
         source: "selection",
@@ -115,11 +101,12 @@ test("a representable program survives a step projection and comes back unchange
 test("the host steps the language dropped are refused by name", () => {
   // The editor no longer authors these: the script language has no selection or
   // raw-transaction statement, so a stored step of one of these shapes is unknown
-  // rather than translated.
+  // rather than translated. Batch is now a supported native step.
   const refusals = [
     [{ op: "transaction", request: {} }, "step"],
     [{ op: "select", target: "original" }, "step"],
-    [{ op: "batch", kind: "notes" }, "step"],
+    [{ op: "for", variable: "i", from: 0, to: 1, steps: [] }, "step"],
+    [{ op: "while", condition: true, steps: [] }, "step"],
   ];
   for (const [step, operation] of refusals) {
     assert.throws(
@@ -245,56 +232,22 @@ test("metadata is an ordinary record the program reads and writes", () => {
 });
 
 test("registering a step script exposes its validated editor projection", () => {
-  const owner = `test.bridge.${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const manifest = {
-    kind: "extension",
-    id: owner,
-    name: owner,
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    capabilities: ["scripts", "chart.read", "chart.write", "selection.read"],
-  };
-  const dispose = scriptRegistry.register(
-    owner,
-    manifest,
-    { id: "bridge", label: "Bridge", steps: stepsOf(writeEveryNote()) },
-    new AbortController().signal,
-    undefined,
-    () => redux,
-  );
+  const id = `test.bridge.${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const dispose = scriptRegistry.register({
+    id,
+    label: "Bridge",
+    steps: stepsOf(writeEveryNote()),
+  });
   try {
-    const entry = scriptRegistry.list().find((script) => script.id === `${owner}:bridge`);
+    const entry = scriptRegistry.list().find((script) => script.id === id);
     assert.notEqual(entry, undefined);
     // The compiled program stays private; the snapshot exposes only steps.
     assert.equal("program" in entry, false);
     assert.equal(entry.steps?.[0].op, "forEach");
+    assert.equal(entry.shortcutId, `scripts.${id}`);
   } finally {
     dispose();
   }
-});
-
-test("a script that writes the chart needs the grants its compiled program uses", () => {
-  const owner = `test.bridge-capabilities.${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const manifest = {
-    kind: "extension",
-    id: owner,
-    name: owner,
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    capabilities: ["scripts", "chart.read", "selection.read"],
-  };
-  assert.throws(
-    () =>
-      scriptRegistry.register(
-        owner,
-        manifest,
-        { id: "denied", label: "Denied", steps: stepsOf(writeEveryNote()) },
-        new AbortController().signal,
-        undefined,
-        () => redux,
-      ),
-    /chart\.write/,
-  );
 });
 
 test("every development fixture converts and compiles", async () => {
@@ -302,14 +255,16 @@ test("every development fixture converts and compiles", async () => {
     await import("../../../core/extensions/devScriptFixtures.ts");
   const dispose = installDevScriptFixtures();
   try {
-    const fixtures = scriptRegistry.list().filter((script) => script.owner === "dev.ast-fixtures");
+    const fixtures = scriptRegistry
+      .list()
+      .filter((script) => script.id.startsWith("dev.ast-fixtures."));
     assert.ok(fixtures.length >= 6, `expected the fixture catalogue, saw ${fixtures.length}`);
     for (const fixture of fixtures) {
-      assert.notEqual(fixture.steps, undefined, `${fixture.scriptId} must expose its steps`);
+      assert.notEqual(fixture.steps, undefined, `${fixture.id} must expose its steps`);
       const program = programFromSteps(fixture.steps);
       const compiled = compileProgram(
         {
-          name: fixture.scriptId,
+          name: fixture.id,
           source: program.source,
           statements: program.statements,
         },
@@ -414,7 +369,6 @@ test("temporary scripts are validated, listed without ASTs, replace by id, and c
   });
   assert.equal(first.key, temporaryScriptKey("audit-temp"));
   const listed = scriptsApi.list().find((entry) => entry.key === first.key);
-  assert.equal(listed?.owner, "mcp.temporary");
   assert.equal("program" in listed, false);
   assert.equal(listed?.steps?.[0].op, "notice");
 

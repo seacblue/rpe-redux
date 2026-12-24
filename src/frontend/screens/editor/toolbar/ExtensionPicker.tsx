@@ -13,10 +13,7 @@ import {
   type SplitSelectOption,
 } from "../../../../design/components/select/SplitSelect.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
-import {
-  scriptRegistry,
-  type ExtensionScriptSnapshot,
-} from "../../../../core/extensions/scripts.ts";
+import { scriptRegistry, type ScriptSnapshot } from "../../../../core/scripts/scriptRegistry.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../../core/state/preferences.ts";
 import {
   rememberedOrDefaultParameterValues,
@@ -44,12 +41,6 @@ function rememberExtension(id: string): void {
     ...(values && typeof values === "object" ? values : {}),
     [TOOLBAR_EXTENSION_KEY]: id,
   });
-}
-
-/** Strip the owner prefix so a script id matches the parameter form's ids. */
-function definitionId(script: ExtensionScriptSnapshot): string {
-  const prefix = `${script.owner}:`;
-  return script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.id;
 }
 
 /** Scroll a script name only when it overflows its toolbar slot. */
@@ -93,22 +84,17 @@ function MarqueeName({ text }: { text: string }) {
 }
 
 /** Run a script directly, or after its parameter form resolves values. */
-function execute(
-  script: ExtensionScriptSnapshot,
-  label: string,
-  t: ReturnType<typeof useTranslation>["t"],
-) {
+function execute(script: ScriptSnapshot, label: string, t: ReturnType<typeof useTranslation>["t"]) {
   if (!script.parameters) {
     void scriptRegistry.run(script.id);
     return;
   }
-  const scriptId = definitionId(script);
+  const scriptId = script.id;
   void requestParameterValues({
-    owner: script.owner,
+    owner: "scripts",
     scriptId,
     schema: script.parameters,
-    translations: script.manifest.translations,
-    initialValues: rememberedOrDefaultParameterValues(script.owner, scriptId, script.parameters),
+    initialValues: rememberedOrDefaultParameterValues("scripts", scriptId, script.parameters),
     title: t("workspace.scripts.parameters.title", { script: label }),
   }).then((values) => {
     if (values) {

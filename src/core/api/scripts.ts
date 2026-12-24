@@ -1,67 +1,45 @@
 /**
- * Host facade for registering, running, listing, and previewing reusable scripts.
+ * Host facade for registering, running, listing, and previewing standalone scripts.
  *
- * Extension packages may still contribute through their package context; this
- * handle is the application-wide script catalog used by host automation and users.
+ * Registration is independent of Extensions: every script is one whole
+ * declarative program whose shortcut is owned by the standalone script registry.
  */
-import {
-  previewExtensionScript,
-  type ExtensionScriptPreviewResult,
-} from "../extensions/extensionScriptPreview.ts";
-import { EXTENSION_CAPABILITIES } from "../extensions/capabilities.ts";
+import { previewScript, type ScriptPreviewResult } from "../scripts/scriptPreview.ts";
 import {
   scriptRegistry,
-  type ExtensionScriptDefinition,
-  type ExtensionScriptResult,
-  type ExtensionScriptSnapshot,
+  type ScriptDefinition,
+  type ScriptDisposer,
+  type ScriptResult,
   type ScriptRunOptions,
-} from "../extensions/scripts.ts";
-import type { ExtensionDisposer } from "../extensions/registry.ts";
-import type { ReduxApi } from "./index.ts";
+  type ScriptSnapshot,
+} from "../scripts/scriptRegistry.ts";
 import { ApiProtocolError } from "../contracts/result.ts";
 
-const HOST_SCRIPT_OWNER = "host.scripts";
-const HOST_SCRIPT_MANIFEST = Object.freeze({
-  id: HOST_SCRIPT_OWNER,
-  name: "Redux Scripts",
-  version: "1.0.0",
-  kind: "script" as const,
-  engines: { "rpe-redux": 1 },
-  capabilities: EXTENSION_CAPABILITIES,
-});
-let reduxApiProvider: (() => ReduxApi) | null = null;
-const hostDisposers = new Map<string, ExtensionDisposer>();
+let hostConnected = false;
+const hostDisposers = new Map<string, ScriptDisposer>();
 
-/** Connect the complete host facade used by registered application scripts. */
-export function connectScriptsApi(provider: () => ReduxApi): () => void {
-  reduxApiProvider = provider;
+/** Connect the host facade used by application-owned script registration. */
+export function connectScriptsApi(): () => void {
+  hostConnected = true;
   return () => {
-    if (reduxApiProvider === provider) {
-      reduxApiProvider = null;
-    }
+    hostConnected = false;
   };
 }
 
-/** Resolve a public script key to the registry's immutable snapshot id. */
-function findScript(key: string): ExtensionScriptSnapshot | undefined {
-  return scriptRegistry
-    .list()
-    .find(
-      (script) =>
-        script.id === key ||
-        script.scriptId === key ||
-        `${script.owner}:${script.scriptId}` === key,
-    );
+/** Resolve a public script key to the registry snapshot. */
+function findScript(key: string): ScriptSnapshot | undefined {
+  return scriptRegistry.list().find((script) => script.id === key);
 }
 
 /** Return a stable failed result when a script key is not registered. */
-function unavailableScript(message: string): ExtensionScriptResult {
+function unavailableScript(message: string): ScriptResult {
   return { ok: false, reason: message };
 }
-/** Public contract of the `redux.scripts` handle. */
+
+/** Public contract of the `scripts` host handle. */
 export interface ScriptsHandle {
-  /** Register one application-owned script and receive its disposer. */
-  register(definition: ExtensionScriptDefinition): ExtensionDisposer;
+  /** Register one application-owned declarative script and receive its disposer. */
+  register(definition: ScriptDefinition): ScriptDisposer;
   /** Remove one application-owned script; returns false when it was not owned here. */
   unregister(id: string): boolean;
   /** List every registered script that can be used as a reusable operation. */
@@ -71,29 +49,25 @@ export interface ScriptsHandle {
     key: string,
     values?: Readonly<Record<string, unknown>>,
     options?: ScriptRunOptions,
-  ): Promise<ExtensionScriptResult>;
+  ): Promise<ScriptResult>;
   /** Preview one registered script without writing the chart. */
-  preview(
-    key: string,
-    values?: Readonly<Record<string, unknown>>,
-  ): Promise<ExtensionScriptPreviewResult>;
+  preview(key: string, values?: Readonly<Record<string, unknown>>): Promise<ScriptPreviewResult>;
   /** Observe registration and run-history changes; returns a disposer. */
-  subscribe(listener: () => void): ExtensionDisposer;
+  subscribe(listener: () => void): ScriptDisposer;
 }
 
-/** Public summary of one enabled script. */
+/** Public summary of one registered script. */
 export interface ScriptSummary {
   readonly key: string;
-  readonly owner: string;
   readonly id: string;
   readonly label: string;
   readonly description?: string;
-  readonly parameters?: ExtensionScriptSnapshot["parameters"];
-  readonly steps?: ExtensionScriptSnapshot["steps"];
+  readonly parameters?: ScriptSnapshot["parameters"];
+  readonly steps?: ScriptSnapshot["steps"];
 }
 
-/** Build one unavailable preview envelope for an unknown Extension script. */
-function unavailableExtensionPreview(message: string): ExtensionScriptPreviewResult {
+/** Build one unavailable preview envelope for an unknown script. */
+function unavailablePreview(message: string): ScriptPreviewResult {
   return {
     ok: false,
     status: "unavailable",
@@ -109,8 +83,8 @@ function unavailableExtensionPreview(message: string): ExtensionScriptPreviewRes
 
 /** Host facade for the application-wide script catalog and runtime. */
 export const scripts: ScriptsHandle = Object.freeze({
-  register(definition: ExtensionScriptDefinition): ExtensionDisposer {
-    if (!reduxApiProvider) {
+  register(definition: ScriptDefinition): ScriptDisposer {
+    if (!hostConnected) {
       throw new ApiProtocolError("unavailable", "Redux scripts host is unavailable", {
         retryable: true,
       });
@@ -119,15 +93,7 @@ export const scripts: ScriptsHandle = Object.freeze({
     if (!id) {
       throw new ApiProtocolError("invalid_request", "Script id must be nonempty");
     }
-    const controller = new AbortController();
-    const disposeRegistry = scriptRegistry.register(
-      HOST_SCRIPT_OWNER,
-      HOST_SCRIPT_MANIFEST,
-      definition,
-      controller.signal,
-      undefined,
-      reduxApiProvider,
-    );
+    const disposeRegistry = scriptRegistry.register({ ...definition, id });
     let active = true;
     const dispose = () => {
       if (!active) {
@@ -137,7 +103,6 @@ export const scripts: ScriptsHandle = Object.freeze({
       if (hostDisposers.get(id) === dispose) {
         hostDisposers.delete(id);
       }
-      controller.abort();
       disposeRegistry();
     };
     hostDisposers.set(id, dispose);
@@ -154,9 +119,8 @@ export const scripts: ScriptsHandle = Object.freeze({
   list(): readonly ScriptSummary[] {
     return scriptRegistry.list().map((script) =>
       Object.freeze({
-        key: `${script.owner}:${script.scriptId}`,
-        owner: script.owner,
-        id: script.scriptId,
+        key: script.id,
+        id: script.id,
         label: script.label,
         ...(script.description ? { description: script.description } : {}),
         ...(script.parameters ? { parameters: script.parameters } : {}),
@@ -168,7 +132,7 @@ export const scripts: ScriptsHandle = Object.freeze({
     key: string,
     values?: Readonly<Record<string, unknown>>,
     options?: ScriptRunOptions,
-  ): Promise<ExtensionScriptResult> {
+  ): Promise<ScriptResult> {
     const snapshot = findScript(key);
     return snapshot
       ? scriptRegistry.run(snapshot.id, values, options)
@@ -177,14 +141,13 @@ export const scripts: ScriptsHandle = Object.freeze({
   async preview(
     key: string,
     values?: Readonly<Record<string, unknown>>,
-  ): Promise<ExtensionScriptPreviewResult> {
+  ): Promise<ScriptPreviewResult> {
     const snapshot = findScript(key);
-    if (!snapshot) {
-      return unavailableExtensionPreview("Extension script is not registered");
-    }
-    return previewExtensionScript(snapshot, values);
+    return snapshot
+      ? previewScript(snapshot, values)
+      : unavailablePreview("Script is not registered");
   },
-  subscribe(listener: () => void): ExtensionDisposer {
+  subscribe(listener: () => void): ScriptDisposer {
     return scriptRegistry.subscribe(listener);
   },
 });

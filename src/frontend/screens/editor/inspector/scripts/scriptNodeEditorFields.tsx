@@ -5,35 +5,42 @@
  * object-operation editing, and canvas state remain in their owning modules.
  */
 
-import { useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import type { SemanticTargetRef } from "../../../../../core/scripts/compiler/ast.ts";
 import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
 import type {
   ExtensionScriptStep,
   StepAssignmentValue,
-  StepCondition,
+  StepScopeBinding,
 } from "../../../../../core/scripts/steps.ts";
 import { NOTE_TYPES, type NoteType } from "../../../../../core/global/chart/chart.ts";
+import { Button } from "../../../../../design/components/button/Button.tsx";
+import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
+import { useAnchoredPopover } from "../../../../../design/patterns/useAnchoredPopover.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
-import { isRecord, noteTypeOrder, valueKind } from "./scriptEditorOperations.tsx";
+import {
+  eventFields,
+  isRecord,
+  lineFields,
+  metadataFields,
+  noteFields,
+  noteTypeOrder,
+  valueKind,
+} from "./scriptEditorOperations.tsx";
 import type { Variable } from "./scriptEditorTypes.ts";
 import { isBeatValue } from "./scriptExpressionEditorModel.ts";
-
-type ConditionTestMode = "hasAny" | "isEmpty" | "count";
-
-/** Infer the initial predicate test mode from a persisted condition shape. */
-function initialConditionTestMode(condition: StepCondition): ConditionTestMode {
-  const rawTest = condition.test as string;
-  if (rawTest === "hasAny") {
-    return "hasAny";
-  }
-  if (rawTest === "isEmpty") {
-    return "isEmpty";
-  }
-  return "count";
-}
+import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 
 /** Format a portable semantic target reference for syntax-highlighted preview chips. */
 function formatSemanticTargetToken(ref: SemanticTargetRef): string {
@@ -86,123 +93,96 @@ export function NoteTypeSelect({
   );
 }
 
-/** Edit the source, entity, test mode, operator, and count used by a conditional step. */
-export function ConditionEditor({
-  condition,
-  readOnly,
-  onChange,
+interface NoticeReferenceItem {
+  readonly key: string;
+  readonly text: string;
+}
+
+interface NoticeReferenceGroup {
+  readonly id: string;
+  readonly tone: "binding" | "variable" | "parameter" | "selection" | "chart" | "metadata";
+  readonly label: string;
+  readonly items: readonly NoticeReferenceItem[];
+}
+
+/** Secondary floating picker for inserting notice placeholders at the remembered caret. */
+function NoticeReferencePopover({
+  anchorRef,
+  portalHost,
+  groups,
+  onSelect,
+  onClose,
 }: {
-  condition: StepCondition;
-  readOnly: boolean;
-  onChange(condition: StepCondition): void;
+  readonly anchorRef: RefObject<HTMLButtonElement | null>;
+  readonly portalHost: HTMLElement;
+  readonly groups: readonly NoticeReferenceGroup[];
+  onSelect(text: string): void;
+  onClose(): void;
 }) {
-  const { t, tRaw } = useTranslation();
-  const [testMode, setTestMode] = useState<ConditionTestMode>(() =>
-    initialConditionTestMode(condition),
-  );
-  const handleTestModeChange = (nextMode: ConditionTestMode) => {
-    setTestMode(nextMode);
-    if (nextMode === "hasAny") {
-      onChange({ ...condition, test: "count", operator: "greater", value: 0 });
-      return;
-    }
-    if (nextMode === "isEmpty") {
-      onChange({ ...condition, test: "count", operator: "equal", value: 0 });
-      return;
-    }
-    onChange({
-      ...condition,
-      test: "count",
-      operator: condition.operator ?? "greater",
-      value: typeof condition.value === "number" ? condition.value : 0,
-    });
-  };
-  return (
-    <div className="redux-script-condition-editor">
-      <label>
-        <span>{t("workspace.scripts.studio.conditionSource")}</span>
-        <Select
-          value={condition.source}
-          disabled={readOnly}
-          onChange={(event) =>
-            onChange({ ...condition, source: event.currentTarget.value as StepCondition["source"] })
-          }
-        >
-          <option value="selection">
-            {tRaw("workspace.scripts.studio.condition.source.selection")}
-          </option>
-          <option value="chart">{tRaw("workspace.scripts.studio.condition.source.chart")}</option>
-        </Select>
-      </label>
-      <label>
-        <span>{t("workspace.scripts.studio.editor.entity")}</span>
-        <Select
-          value={condition.kind}
-          disabled={readOnly}
-          onChange={(event) =>
-            onChange({ ...condition, kind: event.currentTarget.value as StepCondition["kind"] })
-          }
-        >
-          <option value="lines">{tRaw("workspace.scripts.studio.entity.lines")}</option>
-          <option value="notes">{tRaw("workspace.scripts.studio.entity.notes")}</option>
-          <option value="events">{tRaw("workspace.scripts.studio.entity.events")}</option>
-        </Select>
-      </label>
-      <label>
-        <span>{t("workspace.scripts.studio.conditionTest")}</span>
-        <Select
-          value={testMode}
-          disabled={readOnly}
-          onChange={(event) => handleTestModeChange(event.currentTarget.value as ConditionTestMode)}
-        >
-          <option value="hasAny">{t("workspace.scripts.studio.condition.test.hasAny")}</option>
-          <option value="isEmpty">{t("workspace.scripts.studio.condition.test.isEmpty")}</option>
-          <option value="count">{t("workspace.scripts.studio.condition.test.count")}</option>
-        </Select>
-      </label>
-      {testMode === "count" && (
-        <>
-          <label>
-            <span>{t("workspace.scripts.studio.condition.operator")}</span>
-            <Select
-              value={condition.operator ?? "greater"}
-              disabled={readOnly}
-              onChange={(event) =>
-                onChange({
-                  ...condition,
-                  test: "count",
-                  operator: event.currentTarget.value as StepCondition["operator"],
-                  value: condition.value ?? 0,
-                })
-              }
-            >
-              {["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"].map(
-                (operator) => (
-                  <option value={operator} key={operator}>
-                    {tRaw(`workspace.scripts.studio.condition.operator.${operator}`)}
-                  </option>
-                ),
-              )}
-            </Select>
-          </label>
-          <label>
-            <span>{t("workspace.scripts.studio.condition.countValue")}</span>
-            <Input
-              type="number"
-              value={String(condition.value ?? 0)}
-              disabled={readOnly}
-              onChange={(event) =>
-                onChange({
-                  ...condition,
-                  test: "count",
-                  value: Number(event.currentTarget.value) || 0,
-                })
-              }
-            />
-          </label>
-        </>
-      )}
-    </div>
+  const { t } = useTranslation();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const { style, side } = useAnchoredPopover({
+    open: true,
+    anchor: anchorRef,
+    panel: panelRef,
+    onClose,
+    align: "end",
+    gap: 8,
+    maxHeight: 440,
+  });
+  return createPortal(
+    <div
+      ref={panelRef}
+      className="redux-script-notice-reference-popover"
+      role="dialog"
+      aria-label={t("workspace.scripts.studio.notice.references")}
+      tabIndex={-1}
+      data-notice-reference-popover="true"
+      data-placement={side}
+      style={style}
+    >
+      <header className="redux-script-notice-reference-header">
+        <div className="redux-script-notice-reference-heading">
+          <Icon name="fx" size={14} />
+          <h3>{t("workspace.scripts.studio.notice.references")}</h3>
+        </div>
+        <IconButton
+          type="button"
+          icon="close"
+          size="small"
+          variant="plain"
+          label={t("common.action.close")}
+          onClick={onClose}
+        />
+      </header>
+      <div className="reduxScriptExpressionReferences">
+        {groups.map((group) => (
+          <div
+            key={group.id}
+            className={`reduxScriptExpressionReferenceGroup is-${group.tone}`}
+            role="group"
+            aria-label={group.label}
+          >
+            <span>{group.label}</span>
+            {group.items.map((item) => (
+              <Button
+                key={item.key}
+                className="reduxScriptExpressionReferenceButton"
+                type="button"
+                variant="outlined"
+                size="sm"
+                density="compact"
+                data-notice-reference={item.text}
+                onClick={() => onSelect(item.text)}
+              >
+                {item.text}
+              </Button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>,
+    portalHost,
   );
 }
 
@@ -210,40 +190,236 @@ export function ConditionEditor({
 export function NoticeEditor({
   step,
   readOnly = false,
+  bindings = [],
+  variables = [],
+  parameterNames = [],
   onChange,
 }: {
   step: Extract<ExtensionScriptStep, { op: "notice" }>;
   readOnly?: boolean;
+  bindings?: readonly StepScopeBinding[];
+  variables?: readonly string[];
+  parameterNames?: readonly string[];
   onChange(step: Extract<ExtensionScriptStep, { op: "notice" }>): void;
 }) {
   const { t, tRaw } = useTranslation();
-  const isLocalizedRef = typeof step.message !== "string";
-  const resolvedPreview = isLocalizedRef ? tRaw(step.message.key) : step.message;
-  const shownValue = isLocalizedRef
-    ? resolvedPreview !== step.message.key
-      ? resolvedPreview
-      : step.message.key
-    : step.message;
+  const i18n = useScriptI18nEditor();
+  const [fxOpen, setFxOpen] = useState(false);
+  const [fxPortalHost, setFxPortalHost] = useState<HTMLElement>(document.body);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fxButtonRef = useRef<HTMLButtonElement>(null);
+  const selectionRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+  const focusedRef = useRef(false);
+  const messageKey = typeof step.message === "string" ? null : step.message.key;
+  const translated = messageKey !== null && i18n !== null;
+  const canEditTranslation = translated && i18n.editable;
+  const storedText = translated ? i18n.rawText(messageKey, i18n.editingLanguage) : "";
+  const fallbackText = translated
+    ? i18n.resolveText({ key: messageKey }, i18n.editingLanguage)
+    : "";
+  const [draftText, setDraftText] = useState(storedText);
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraftText(storedText);
+    }
+  }, [storedText, messageKey, i18n?.editingLanguage]);
+  const shownValue = translated
+    ? canEditTranslation
+      ? draftText
+      : fallbackText || storedText
+    : typeof step.message === "string"
+      ? step.message
+      : tRaw(step.message.key);
+  const placeholder =
+    translated && canEditTranslation && draftText === "" && fallbackText !== ""
+      ? fallbackText
+      : undefined;
+  const keyReadOnly = readOnly || (translated && !canEditTranslation);
+  useLayoutEffect(() => {
+    const pendingCaret = pendingCaretRef.current;
+    const input = inputRef.current;
+    if (pendingCaret === null || !input) {
+      return;
+    }
+    pendingCaretRef.current = null;
+    input.focus();
+    const caret = Math.min(pendingCaret, input.value.length);
+    input.setSelectionRange(caret, caret);
+  }, [shownValue]);
+  const rememberSelection = (input: HTMLInputElement): void => {
+    selectionRef.current = {
+      start: input.selectionStart ?? input.value.length,
+      end: input.selectionEnd ?? input.value.length,
+    };
+  };
+  /** Insert one placeholder at the text selection that preceded the fx-button click. */
+  const insertReference = (text: string): void => {
+    const input = inputRef.current;
+    const remembered = selectionRef.current ?? {
+      start: input?.selectionStart ?? shownValue.length,
+      end: input?.selectionEnd ?? shownValue.length,
+    };
+    const start = Math.min(
+      shownValue.length,
+      Math.max(0, Math.min(remembered.start, remembered.end)),
+    );
+    const end = Math.min(
+      shownValue.length,
+      Math.max(start, Math.max(remembered.start, remembered.end)),
+    );
+    pendingCaretRef.current = start + text.length;
+    setFxOpen(false);
+    const next = `${shownValue.slice(0, start)}${text}${shownValue.slice(end)}`;
+    if (next === shownValue) {
+      input?.focus();
+      input?.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
+      pendingCaretRef.current = null;
+      return;
+    }
+    if (translated && canEditTranslation) {
+      setDraftText(next);
+      i18n.setText(messageKey, next, i18n.editingLanguage);
+      return;
+    }
+    onChange({ ...step, message: next });
+  };
+  const referenceGroups: NoticeReferenceGroup[] = [];
+  for (const binding of bindings) {
+    const fields =
+      binding.object === "notes"
+        ? noteFields
+        : binding.object === "events"
+          ? eventFields
+          : lineFields;
+    referenceGroups.push({
+      id: `binding:${binding.name}:${binding.object}`,
+      tone: "binding",
+      label: `${t("workspace.scripts.studio.expression.binding")} · ${binding.name}（${tRaw(`workspace.scripts.studio.entity.${binding.object}` as never)}）`,
+      items: fields.map((field) => ({
+        key: `${binding.name}.${field}`,
+        text: `{${binding.name}.${field}}`,
+      })),
+    });
+  }
+  const displayedVariables = variables.filter((name) => !parameterNames.includes(name));
+  if (displayedVariables.length > 0) {
+    referenceGroups.push({
+      id: "variables",
+      tone: "variable",
+      label: t("workspace.scripts.studio.expression.variables"),
+      items: displayedVariables.map((name) => ({ key: `variable:${name}`, text: `{${name}}` })),
+    });
+  }
+  if (parameterNames.length > 0) {
+    referenceGroups.push({
+      id: "parameters",
+      tone: "parameter",
+      label: t("workspace.scripts.studio.expression.parameter"),
+      items: parameterNames.map((name) => ({
+        key: `parameter:${name}`,
+        text: `{params.${name}}`,
+      })),
+    });
+  }
+  referenceGroups.push({
+    id: "selection-counts",
+    tone: "selection",
+    label: t("workspace.scripts.studio.notice.selectionCounts"),
+    items: [
+      { key: "selection.notes.count()", text: "{selection.notes.count()}" },
+      { key: "selection.events.count()", text: "{selection.events.count()}" },
+      { key: "selection.lines.count()", text: "{selection.lines.count()}" },
+    ],
+  });
+  referenceGroups.push({
+    id: "chart-counts",
+    tone: "chart",
+    label: t("workspace.scripts.studio.notice.chartCounts"),
+    items: [
+      { key: "chart.notes.count()", text: "{chart.notes.count()}" },
+      { key: "chart.events.count()", text: "{chart.events.count()}" },
+      { key: "chart.lines.count()", text: "{chart.lines.count()}" },
+      { key: "chart.bpmList.count()", text: "{chart.bpmList.count()}" },
+      { key: "chart.markers.count()", text: "{chart.markers.count()}" },
+    ],
+  });
+  referenceGroups.push({
+    id: "metadata",
+    tone: "metadata",
+    label: t("workspace.scripts.studio.expression.metadata"),
+    items: metadataFields.map((field) => ({
+      key: `metadata.${field}`,
+      text: `{metadata.${field}}`,
+    })),
+  });
   return (
     <div className="redux-script-notice-editor">
-      <label className="redux-script-node-field">
+      <div className="redux-script-node-field">
         <span>{t("workspace.scripts.studio.notice.message")}</span>
-        <Input
-          value={shownValue}
-          disabled={readOnly}
-          onChange={(event) => {
-            const next = event.currentTarget.value;
-            if (isLocalizedRef && next === shownValue) {
-              return;
-            }
-            onChange({ ...step, message: next });
-          }}
+        <div className="redux-script-notice-input-row">
+          <Input
+            ref={inputRef}
+            value={shownValue}
+            placeholder={placeholder}
+            disabled={keyReadOnly}
+            aria-label={t("workspace.scripts.studio.notice.message")}
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              if (translated && canEditTranslation) {
+                setDraftText(next);
+                return;
+              }
+              if (typeof step.message !== "string" && next === shownValue) {
+                return;
+              }
+              onChange({ ...step, message: next });
+            }}
+            onFocus={() => {
+              focusedRef.current = true;
+            }}
+            onBlur={() => {
+              focusedRef.current = false;
+              if (translated && canEditTranslation && draftText !== storedText) {
+                i18n.setText(messageKey, draftText, i18n.editingLanguage);
+              }
+            }}
+            onSelect={(event) => rememberSelection(event.currentTarget)}
+          />
+          {!keyReadOnly && (
+            <Button
+              ref={fxButtonRef}
+              type="button"
+              className={`reduxScriptExpressionFxButton${fxOpen ? " active" : ""}`}
+              size="sm"
+              density="compact"
+              variant="plain"
+              aria-label={t("workspace.scripts.studio.notice.fx")}
+              aria-expanded={fxOpen}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                if (inputRef.current) {
+                  rememberSelection(inputRef.current);
+                }
+                setFxPortalHost(
+                  event.currentTarget.closest<HTMLElement>(".redux-app-root") ?? document.body,
+                );
+                setFxOpen((open) => !open);
+              }}
+            >
+              <Icon name="fx" size={14} />
+            </Button>
+          )}
+        </div>
+      </div>
+      {fxOpen && !keyReadOnly && (
+        <NoticeReferencePopover
+          anchorRef={fxButtonRef}
+          portalHost={fxPortalHost}
+          groups={referenceGroups}
+          onSelect={insertReference}
+          onClose={() => setFxOpen(false)}
         />
-      </label>
-      {isLocalizedRef && (
-        <small className="redux-script-notice-key-hint" translate="no">
-          {step.message.key}
-        </small>
       )}
     </div>
   );

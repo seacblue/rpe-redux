@@ -197,7 +197,6 @@ export default {
   "settings.extensions.risk": "扩展在隔离沙箱中运行，只能访问宿主暴露的能力白名单。",
   "settings.extensions.empty": "当前没有加载扩展。",
   "settings.extensions.reorderHandle": "拖动 {name} 以调整加载顺序",
-  "settings.extensions.dataOnly.label": "数据包（无代码）",
   "settings.extensions.error.unknown": "扩展操作失败。",
   "settings.extensions.error.detail": "扩展错误：{value}",
   "settings.extensions.error.entryActivateRequired": "扩展入口必须提供 activate 函数。",

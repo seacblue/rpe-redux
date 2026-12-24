@@ -17,11 +17,7 @@ export type SlotName =
   | "assign.value"
   | "forEach.source"
   | "if.condition"
-  | "while.condition"
   | "repeat.count"
-  | "for.from"
-  | "for.to"
-  | "for.step"
   | "define.value"
   | "set.value"
   | "update.id"
@@ -51,11 +47,7 @@ export const SLOT_EXPECTATIONS: ReadonlyMap<SlotName, SlotExpectation> = new Map
       "assign.value",
       "forEach.source",
       "if.condition",
-      "while.condition",
       "repeat.count",
-      "for.from",
-      "for.to",
-      "for.step",
       "define.value",
       "set.value",
       "update.id",
@@ -87,12 +79,8 @@ function demandFor(slot: SlotName): Type | undefined {
     case "forEach.source":
       return arrayOf(unknown(""));
     case "if.condition":
-    case "while.condition":
       return BOOLEAN;
     case "repeat.count":
-    case "for.from":
-    case "for.to":
-    case "for.step":
       return NUMBER;
     case "update.id":
     case "delete.id":

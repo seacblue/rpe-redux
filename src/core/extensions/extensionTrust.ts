@@ -29,8 +29,8 @@ export interface TrustFacts {
 }
 
 /** The content kind is a consequence of the manifest shape, not a declaration. */
-export function contentOf(manifest: MaterializedExtensionManifest): ExtensionContent {
-  return manifest.entry === undefined ? "data-only" : "code";
+export function contentOf(_manifest: MaterializedExtensionManifest): ExtensionContent {
+  return "code";
 }
 
 /** Copy the declared provenance fields; missing fields stay absent. */

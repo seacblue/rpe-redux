@@ -1,25 +1,10 @@
 /** Development-only declarative scripts that exercise every public AST family. */
 
-import { requireExtensionApi } from "./extensionApi.ts";
 import { memberExpression } from "../scripts/scriptBlocks.ts";
-import { scriptRegistry, type ExtensionScriptDefinition } from "./scripts.ts";
-import type { TrustedExtensionManifest } from "./extensionContract.ts";
+import { scriptRegistry, type ScriptDefinition } from "../scripts/scriptRegistry.ts";
 import type { ExtensionScriptStep, StepAssignmentValue } from "../scripts/steps.ts";
 
 const DEV_FIXTURE_OWNER = "dev.ast-fixtures";
-
-const manifest: TrustedExtensionManifest = Object.freeze({
-  id: DEV_FIXTURE_OWNER,
-  name: "开发 AST 测试脚本",
-  version: "1.0.0",
-  kind: "data-only",
-  engines: { "rpe-redux": 1 },
-  translations: {
-    en: { name: "Development AST Fixtures" },
-    zh: { name: "开发 AST 测试脚本" },
-  },
-  capabilities: ["scripts", "chart.read", "selection.read", "chart.write", "ui.notice"] as const,
-});
 
 const field = (
   object: "lines" | "notes" | "events" | "metadata",
@@ -124,7 +109,7 @@ const assign = (
   value,
 });
 
-const definitions: readonly ExtensionScriptDefinition[] = [
+const definitions: readonly ScriptDefinition[] = [
   {
     id: "01-literals-and-fields",
     label: "01 · 字面量与字段",
@@ -259,8 +244,8 @@ const definitions: readonly ExtensionScriptDefinition[] = [
   },
   {
     id: "06-control-flow",
-    label: "06 · if / repeat / for / while",
-    description: "条件、固定重复、数值 for 和有上限 while。",
+    label: "06 · if / repeat / forEach",
+    description: "条件、固定重复和集合变换。",
     steps: [
       {
         op: "if",
@@ -287,23 +272,9 @@ const definitions: readonly ExtensionScriptDefinition[] = [
       },
       { op: "repeat", count: 2, steps: [{ op: "notice", message: "repeat" }] },
       {
-        op: "for",
-        variable: "index",
-        from: 0,
-        to: 3,
-        step: 1,
-        steps: [{ op: "notice", message: "for" }],
-      },
-      {
         op: "define",
         name: "ready",
         value: true,
-      },
-      {
-        op: "while",
-        condition: { kind: "variable", name: "ready" },
-        maxIterations: 4,
-        steps: [{ op: "set", name: "ready", value: false }],
       },
     ],
   },
@@ -346,20 +317,6 @@ const definitions: readonly ExtensionScriptDefinition[] = [
         source: contextProperty("selection", "notes"),
         binding: "note",
         steps: [assign("notes", "positionX", 12, { kind: "identifier", name: "note" })],
-      },
-      {
-        op: "for",
-        variable: "index",
-        from: 0,
-        to: 2,
-        step: 1,
-        steps: [{ op: "notice", message: "数值循环" }],
-      },
-      {
-        op: "while",
-        condition: { kind: "variable", name: "ready" },
-        maxIterations: 4,
-        steps: [{ op: "set", name: "ready", value: false }],
       },
       {
         op: "forEach",
@@ -414,12 +371,13 @@ export function installDevScriptFixtures(): () => void {
   const controller = new AbortController();
   const disposers = definitions.map((definition) =>
     scriptRegistry.register(
-      DEV_FIXTURE_OWNER,
-      manifest,
-      definition,
-      controller.signal,
-      undefined,
-      requireExtensionApi,
+      {
+        ...definition,
+        id: `${DEV_FIXTURE_OWNER}.${definition.id}`,
+        label: `开发脚本 · ${definition.label}`,
+        builtin: false,
+      },
+      { signal: controller.signal, shortcut: false },
     ),
   );
   return () => {

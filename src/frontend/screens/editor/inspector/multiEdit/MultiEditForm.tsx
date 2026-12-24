@@ -42,6 +42,7 @@ import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
 import {
   defaultBatchParameters,
+  type BatchEditRecipe,
   type BatchParameters,
   type MultiEditKind,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
@@ -61,13 +62,7 @@ import { loadHistoryIndex } from "./historyNavigation.ts";
 
 type Option = readonly [string | number, string];
 
-export type MultiEditFormValues = BatchParameters & {
-  /** Discriminates the original form batch from the event clone draft. */
-  mode: "edit";
-  eventApplicationMode: string;
-  /** Event tracks selected by the current chart selection; not a persisted draft field. */
-  eventTypes: string[];
-};
+export type MultiEditFormValues = BatchEditRecipe;
 
 export interface MultiEditFormHandle {
   read(): MultiEditFormValues;

@@ -28,9 +28,9 @@ import {
   runProgramAsync,
   summarizeRuntimePlan,
 } from "../../../core/scripts/compiler/index.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
-import { scriptRunEntries } from "../../../core/extensions/scriptRunHistory.ts";
-import { connectScriptUiHost } from "../../../core/extensions/scriptUi.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
+import { scriptRunEntries } from "../../../core/scripts/scriptRunHistory.ts";
+import { connectScriptUiHost } from "../../../core/scripts/scriptUi.ts";
 import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { createPreviewApiHost } from "../../../frontend/screens/editor/workspace/runtime/bindings/previewBindings.ts";
 import { getLanguage, setLanguage } from "../../../i18n/index.ts";
@@ -129,7 +129,7 @@ test("M2-12: AbortSignal cancellation and wall-clock timeout preempt heavy scrip
   const session = new EditorSession(chart);
   const before = chartFingerprint(session.chart);
 
-  // Heavy nested loop that runs well past a short abort/timeout window.
+  // Heavy nested transform that runs well past a short abort/timeout window.
   const heavyProgram = programFromSteps([
     { op: "define", name: "acc", value: 0 },
     {
@@ -138,11 +138,8 @@ test("M2-12: AbortSignal cancellation and wall-clock timeout preempt heavy scrip
       source: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
       steps: [
         {
-          op: "for",
-          variable: "k",
-          from: 0,
-          to: 80,
-          step: 1,
+          op: "repeat",
+          count: 80,
           steps: [
             {
               op: "set",
@@ -151,12 +148,7 @@ test("M2-12: AbortSignal cancellation and wall-clock timeout preempt heavy scrip
                 kind: "binary",
                 operator: "add",
                 left: { kind: "identifier", name: "acc" },
-                right: {
-                  kind: "method",
-                  receiver: { kind: "identifier", name: "k" },
-                  method: "sin",
-                  args: [],
-                },
+                right: 1,
               },
             },
           ],
@@ -199,13 +191,8 @@ test("M2-12: AbortSignal cancellation and wall-clock timeout preempt heavy scrip
   const overBudgetProgram = programFromSteps([
     { op: "define", name: "n", value: 0 },
     {
-      op: "while",
-      condition: {
-        kind: "binary",
-        operator: "less",
-        left: { kind: "identifier", name: "n" },
-        right: RUNTIME_LIMITS.loopIterations + 50,
-      },
+      op: "repeat",
+      count: RUNTIME_LIMITS.repeatCount + 1,
       steps: [
         {
           op: "set",
@@ -384,7 +371,7 @@ test("SE-CRT-08: all 25 compiler diagnostic codes and runtime error codes locali
     const runtimeReasons = [
       ["scriptTimeout: Script did not finish within 500 ms", "timeout"],
       ["Script execution was cancelled", "cancelled"],
-      ["While loop exceeds 20000 iterations", "loopLimit"],
+      ["Repeat count must be an integer between 0 and 20000", "loopLimit"],
       ["Script exceeds 200000 executed statements", "statementLimit"],
       ["Control-flow nesting exceeds 16 levels", "depthLimit"],
       ["Division by zero", "divisionByZero"],
@@ -422,36 +409,21 @@ test("SE-CRT-08: all 25 compiler diagnostic codes and runtime error codes locali
       },
     });
     const disconnectSelection = connectSelectionApi({ session: () => session });
-    const owner = `test.history.${Date.now()}`;
-    const controller = new AbortController();
-    const manifest = {
-      id: owner,
-      name: "History Test",
-      version: "1.0.0",
-      minHostVersion: "1.0.0",
-      capabilities: ["ui.notice"],
-    };
-    const disposeScript = scriptRegistry.register(
-      owner,
-      manifest,
-      {
-        id: "paramless-ping",
-        label: "Paramless Ping",
-        steps: [{ op: "notice", message: "hello {metadata.name}" }],
-      },
-      controller.signal,
-      undefined,
-      () => ({}),
-    );
+    const scriptId = `test.history.${Date.now()}`;
+    const disposeScript = scriptRegistry.register({
+      id: scriptId,
+      label: "Paramless Ping",
+      steps: [{ op: "notice", message: "hello {metadata.name}" }],
+    });
     try {
-      const outcome = await scriptRegistry.run(`${owner}:paramless-ping`, undefined, {
+      const outcome = await scriptRegistry.run(scriptId, undefined, {
         interactive: false,
       });
       assert.equal(outcome.ok, true, outcome.ok ? "" : outcome.reason);
       assert.deepEqual(receivedNotices, ["hello History Chart"]);
-      const history = scriptRunEntries().filter((entry) => entry.owner === owner);
+      const history = scriptRunEntries().filter((entry) => entry.scriptId === scriptId);
       assert.equal(history.length, 1);
-      assert.equal(history[0].scriptId, "paramless-ping");
+      assert.equal(history[0].owner, "scripts");
       assert.equal(history[0].chartName, "History Chart");
       assert.ok(typeof history[0].chartId === "string" && history[0].chartId.length > 0);
       assert.equal(history[0].status, "unchanged");

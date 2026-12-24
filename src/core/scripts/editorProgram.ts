@@ -122,6 +122,17 @@ function bindStatementsByPath(
 ): void {
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index];
+    if (step.op === "procedure") {
+      bindStatementsByPath(
+        step.steps,
+        Object.freeze([`procedure:${step.id}`]),
+        byPath,
+        statements,
+        stepPaths,
+        stepsByPath,
+      );
+      continue;
+    }
     const path: NodePath = Object.freeze([...basePath, index]);
     const key = pathKey(path);
     stepPaths.set(step, path);

@@ -22,6 +22,7 @@ import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { DEFAULT_LINE_COLOR } from "../../global/chart/runtime/scene.ts";
 import { isBeat } from "../../global/chart/timing/beat.ts";
 import { expressionRegistry, type ExpressionValueType } from "../expressionRegistry.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 import { isUnsafePropertyKey } from "./astGuards.ts";
 import type { DeclarationSnapshot, MethodDeclaration, PropertyDeclaration } from "./registry.ts";
 import {
@@ -293,8 +294,33 @@ export function declarationsFromExpressionRegistry(): DeclarationSnapshot {
       ]),
     });
   });
+  const claimed = new Set(properties.map((property) => `${property.object}:${property.name}`));
+  const extendProperties: PropertyDeclaration[] = extendFields.list().flatMap((definition) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(definition.field)) {
+      return [];
+    }
+    const object =
+      definition.objectKind === "note"
+        ? "notes"
+        : definition.objectKind === "event"
+          ? "events"
+          : "lines";
+    if (claimed.has(`${object}:${definition.field}`)) {
+      return [];
+    }
+    const type = definition.kind === "number" ? NUMBER : STRING;
+    return [
+      Object.freeze({
+        ref: { owner: definition.owner ?? "host", id: definition.id },
+        object,
+        name: definition.field,
+        readType: type,
+        writeType: type,
+      }),
+    ];
+  });
   return Object.freeze({
-    properties: Object.freeze(properties),
+    properties: Object.freeze([...properties, ...extendProperties]),
     methods: Object.freeze(methods),
   });
 }

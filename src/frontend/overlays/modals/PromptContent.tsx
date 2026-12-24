@@ -11,7 +11,7 @@ import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Textarea } from "../../../design/components/input/Textarea.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
-import type { ScriptUiSelectOption } from "../../../core/extensions/scriptUi.ts";
+import type { ScriptUiSelectOption } from "../../../core/scripts/scriptUi.ts";
 
 /** Cancel and confirm buttons shared by confirm, input, and select prompts. */
 export function PromptActions({

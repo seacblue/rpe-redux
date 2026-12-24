@@ -274,8 +274,8 @@ export default {
 
   "chrome.menu.playback.seek": "Jump to beat",
 
-  "chrome.toolbar.extensions": "Extensions",
-  "chrome.toolbar.extensionsEmpty": "No enabled object-action Extension is available",
+  "chrome.toolbar.extensions": "Scripts",
+  "chrome.toolbar.extensionsEmpty": "No scripts are available",
   "chrome.toolbar.division": "Beat division",
   "chrome.toolbar.divisionHint": "Grid lines per beat",
   "chrome.toolbar.gridCount": "X-axis grid",

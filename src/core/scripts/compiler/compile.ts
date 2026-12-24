@@ -42,7 +42,7 @@ import type {
 import type { DeclarationSnapshot } from "./registry.ts";
 import { registryFrom } from "./registry.ts";
 import { createField, updateField } from "./schema.ts";
-import { createRootScope, declaringScope, lookup, type Scope } from "./scopes.ts";
+import { createRootScope, declaringScope, lookup, openScope, type Scope } from "./scopes.ts";
 import type { MemberResolution, MemberSource } from "./symbols.ts";
 import { resolveMember } from "./symbols.ts";
 import {
@@ -52,6 +52,17 @@ import {
   type ObjectName,
   type Type,
 } from "./types.ts";
+
+/** Lower a known entity-id target family while leaving dynamic parameters to runtime. */
+function staticBatchTargetKind(type: Type | undefined): "notes" | "events" | undefined {
+  const entity =
+    type?.kind === "entityId"
+      ? type.entity
+      : type?.kind === "array" && type.element.kind === "entityId"
+        ? type.element.entity
+        : undefined;
+  return entity === "note" ? "notes" : entity === "event" ? "events" : undefined;
+}
 
 /** Everything a program is compiled against. */
 export interface CompileEnvironment {
@@ -77,16 +88,36 @@ export interface CompileResult {
 export function compileProgram(program: Program, environment: CompileEnvironment): CompileResult {
   const members: MemberSource = registryFrom(environment.declarations);
   const root = createRootScope(environment.parameters);
+  const procedures = program.procedures ?? [];
+  const procedureIds = new Set(procedures.map((procedure) => procedure.id));
   const context: InferenceContext = {
     members,
     parameters: environment.parameters,
     scope: root,
+    procedureIds,
     expressionTypes: new WeakMap(),
     expressionScopes: new WeakMap(),
   };
-  const analyses = analyzeStatements(context, program.statements, root, EMPTY_PATH);
-  const diagnostics = normalizeDiagnostics(collectDiagnostics(analyses));
-  const analysis = Object.freeze(flatten(analyses));
+  const mainExit: { current?: Scope } = {};
+  const analyses = analyzeStatements(context, program.statements, root, EMPTY_PATH, mainExit);
+  const procedureBase = mainExit.current ?? root;
+  const procedureAnalyses = procedures.map((procedure) => ({
+    procedure,
+    analyses: analyzeStatements(
+      context,
+      procedure.statements,
+      openScope(procedureBase, Object.freeze([`procedure:${procedure.id}`])),
+      Object.freeze([`procedure:${procedure.id}`]),
+    ),
+  }));
+  const diagnostics = normalizeDiagnostics([
+    ...collectDiagnostics(analyses),
+    ...procedureAnalyses.flatMap((entry) => collectDiagnostics(entry.analyses)),
+  ]);
+  const analysis = Object.freeze([
+    ...flatten(analyses),
+    ...procedureAnalyses.flatMap((entry) => flatten(entry.analyses)),
+  ]);
   if (diagnostics.length > 0) {
     return Object.freeze({
       analysis,
@@ -97,8 +128,13 @@ export function compileProgram(program: Program, environment: CompileEnvironment
   }
   const lowering = new Lowering(context);
   const statements = lowering.statements(program.statements, analyses);
+  const typedProcedures = procedureAnalyses.map(({ procedure, analyses: procedureStatements }) => ({
+    id: procedure.id,
+    statements: Object.freeze(lowering.statements(procedure.statements, procedureStatements)),
+  }));
   const typedProgram: TypedProgram = Object.freeze({
     statements: Object.freeze(statements),
+    ...(typedProcedures.length > 0 ? { procedures: Object.freeze(typedProcedures) } : {}),
     frames: lowering.frameCount,
     index: analysis,
   });
@@ -269,6 +305,8 @@ class Lowering {
         });
       case "notice":
         return Object.freeze({ op: "notice", ...common, message: statement.message });
+      case "goto":
+        return Object.freeze({ op: "goto", ...common, target: statement.target });
       case "if":
         return Object.freeze({
           op: "if",
@@ -296,29 +334,6 @@ class Lowering {
           op: "repeat",
           ...common,
           count: this.expression(statement.count, analysis.types.get("count")),
-          body: this.body(statement.body, analysis, "body"),
-        });
-      case "for":
-        return Object.freeze({
-          op: "for",
-          ...common,
-          variable: statement.variable,
-          frame: this.bindingFrame(analysis, "body", statement.variable),
-          from: this.expression(statement.from, analysis.types.get("from")),
-          to: this.expression(statement.to, analysis.types.get("to")),
-          step: statement.step
-            ? this.expression(statement.step, analysis.types.get("step"))
-            : undefined,
-          body: this.body(statement.body, analysis, "body"),
-        });
-      case "while":
-        return Object.freeze({
-          op: "while",
-          ...common,
-          condition: this.expression(statement.condition, analysis.types.get("condition")),
-          ...(statement.maxIterations === undefined
-            ? {}
-            : { maxIterations: statement.maxIterations }),
           body: this.body(statement.body, analysis, "body"),
         });
       case "create":
@@ -448,6 +463,22 @@ class Lowering {
           ...(statement.action !== "create" || statement.as === undefined
             ? {}
             : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
+        });
+      case "batchEdit":
+        return Object.freeze({
+          op: "batchEdit",
+          ...common,
+          target: this.expression(statement.target, analysis.types.get("target")),
+          kind: staticBatchTargetKind(analysis.types.get("target")),
+          recipe: statement.recipe,
+        });
+      case "cloneEvents":
+        return Object.freeze({
+          op: "cloneEvents",
+          ...common,
+          target: this.expression(statement.target, analysis.types.get("target")),
+          kind: staticBatchTargetKind(analysis.types.get("target")) as "events" | undefined,
+          recipe: statement.recipe,
         });
       case "shaderEvent":
       case "effect":

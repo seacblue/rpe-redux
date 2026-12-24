@@ -24,13 +24,19 @@ import {
 } from "../../global/chart/identity.ts";
 import {
   addBeats,
-  beatValue,
   compareBeats,
   fromNumber,
   normalizeBeat,
   type Beat,
 } from "../../global/chart/timing/beat.ts";
 import { remapShaderLines } from "../../global/chart/shader/shaderEvents.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
+import { parseEventKey } from "../events/eventTracks.ts";
+import { previewEventClone } from "../multiEdit/clone.ts";
+import { previewMultiEdit } from "../multiEdit/plan.ts";
+import type { BatchEditRecipe, CloneParameters, MultiEditKind } from "../multiEdit/parameters.ts";
+import type { SelectionSnapshot } from "../selection/snapshot.ts";
+import { freshRandomSeed } from "../../utils/random.ts";
 import type { EditorSession } from "./session.ts";
 import type { HistoryCommand, HistoryEntrySummary } from "./history.ts";
 import {
@@ -38,6 +44,7 @@ import {
   countMacroPayloadAffected,
   inferMacroPayloadFromChartDiff,
   isMacroActionPayload,
+  macroPayloadFromRecipe,
   MAX_MACRO_STEPS,
   type MacroActionPayload,
   type MacroBeat,
@@ -48,6 +55,7 @@ import {
   type MacroNotePatch,
   type MacroNoteSnapshot,
 } from "./macroPayload.ts";
+import { mergeCreatedObjectEdits } from "./macroCreateMerge.ts";
 import { errorMessage } from "../../utils/errors.ts";
 
 /** One local chart edit captured during a recording session. */
@@ -105,7 +113,22 @@ const WRITABLE_LINE_SCRIPT_FIELDS = new Set([
   "isGif",
   "attachUI",
   "anchor",
+  "alphaControl",
+  "posControl",
+  "sizeControl",
+  "skewControl",
+  "yControl",
 ]);
+
+const SCRIPT_EXTEND_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/** Whether a judge-line patch key is a built-in script field or a live extendFields registration. */
+function isWritableLineField(key: string): boolean {
+  return (
+    WRITABLE_LINE_SCRIPT_FIELDS.has(key) ||
+    (SCRIPT_EXTEND_FIELD.test(key) && extendFields.findByField(key, "judgeLine") !== null)
+  );
+}
 const BASE_EVENT_TYPE_SET = new Set<string>(EVENT_TYPES);
 const EXTENDED_EVENT_TYPE_SET = new Set<string>(EXTENDED_TYPES);
 
@@ -195,6 +218,19 @@ function undoCommandFor(session: EditorSession, id: number): HistoryCommand | un
   return undefined;
 }
 
+/** BPM-list replacement is outside the macro vocabulary and must not emit even an audit step. */
+function isBpmOnlyChartEdit(before: Chart, after: Chart): boolean {
+  if (before.BPMList === after.BPMList) {
+    return false;
+  }
+  const withoutBpm = (chart: Chart): Record<string, unknown> => {
+    const rest: Record<string, unknown> = { ...(chart as unknown as Record<string, unknown>) };
+    delete rest.BPMList;
+    return rest;
+  };
+  return JSON.stringify(withoutBpm(before)) === JSON.stringify(withoutBpm(after));
+}
+
 /** Synchronizes undo pruning and captures new local chart edits while recording. */
 function captureHistory(): void {
   if (!boundSession || !snapshot.recording) {
@@ -242,8 +278,12 @@ function captureHistory(): void {
       entry.macro !== undefined
         ? structuredClone(entry.macro)
         : command
-          ? inferMacroPayloadFromChartDiff(command.before, command.after, command.beforeSelection)
+          ? ((command.recipe ? macroPayloadFromRecipe(command.recipe) : undefined) ??
+            inferMacroPayloadFromChartDiff(command.before, command.after, command.beforeSelection))
           : undefined;
+    if (payload === undefined && command && isBpmOnlyChartEdit(command.before, command.after)) {
+      continue;
+    }
     if (entry.affectedCount === 0 && payload === undefined) {
       continue;
     }
@@ -267,7 +307,7 @@ function captureHistory(): void {
   }
 
   if (pruned || additions.length > 0) {
-    const combined = [...retainedSteps, ...additions];
+    const combined = mergeCreatedObjectEdits([...retainedSteps, ...additions]);
     const bounded = combined.length > MAX_MACRO_STEPS ? combined.slice(-MAX_MACRO_STEPS) : combined;
     publish({
       ...snapshot,
@@ -388,7 +428,7 @@ function noteFromSnapshot(snap: MacroNoteSnapshot, beatOffset: Beat): JudgeLineN
   if (!startTime || !endTime) {
     return null;
   }
-  return {
+  const created: JudgeLineNote = {
     id: createChartObjectId(),
     type: snap.type,
     startTime,
@@ -404,6 +444,18 @@ function noteFromSnapshot(snap: MacroNoteSnapshot, beatOffset: Beat): JudgeLineN
     ...(snap.color ? { color: [...snap.color] } : {}),
     ...(snap.hitSound ? { hitSound: snap.hitSound } : {}),
   };
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind === "note" &&
+      SCRIPT_EXTEND_FIELD.test(definition.field) &&
+      snap[definition.field] !== undefined
+    ) {
+      (created as Record<string, unknown>)[definition.field] = structuredClone(
+        snap[definition.field],
+      );
+    }
+  }
+  return created;
 }
 
 /** Instantiates a live chart event from a macro snapshot with a fresh id. */
@@ -413,7 +465,7 @@ function eventFromSnapshot(snap: MacroEventSnapshot, beatOffset: Beat): JudgeLin
   if (!startTime || !endTime) {
     return null;
   }
-  return {
+  const created: JudgeLineEvent = {
     id: createChartObjectId(),
     startTime,
     endTime,
@@ -428,6 +480,18 @@ function eventFromSnapshot(snap: MacroEventSnapshot, beatOffset: Beat): JudgeLin
     ...(snap.inst !== undefined ? { inst: snap.inst } : {}),
     ...(snap.font !== undefined ? { font: snap.font } : {}),
   };
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind === "event" &&
+      SCRIPT_EXTEND_FIELD.test(definition.field) &&
+      snap[definition.field] !== undefined
+    ) {
+      (created as Record<string, unknown>)[definition.field] = structuredClone(
+        snap[definition.field],
+      );
+    }
+  }
+  return created;
 }
 
 /** Ensures a validated mutable event track array exists on `line` at `layerIndex` and `eventType`. */
@@ -467,9 +531,117 @@ interface ReplayContext {
   chart: Chart;
   readonly beatOffset: Beat;
   readonly targetLineIndex?: number;
+  readonly eventLayer: number;
   readonly affectedIds: Set<ChartObjectId>;
   selectedNoteIdsByLine: Map<number, Set<ChartObjectId>>;
   selectedEventIdsByTrack: Map<string, Set<ChartObjectId>>;
+}
+
+/** Rebuilds the planner input from the replay chart and the replay selection IDs. */
+function selectionSnapshotForReplay(ctx: ReplayContext): SelectionSnapshot {
+  const notes: SelectionSnapshot["notes"] = [];
+  for (const [lineIndex, selectedIds] of ctx.selectedNoteIdsByLine) {
+    const line = ctx.chart.judgeLineList?.[lineIndex];
+    for (const [index, note] of (line?.notes ?? []).entries()) {
+      if (isChartObjectId(note.id) && selectedIds.has(note.id)) {
+        notes.push({ lineIndex, index, note });
+      }
+    }
+  }
+
+  const events: SelectionSnapshot["events"] = [];
+  for (const [trackKey, selectedIds] of ctx.selectedEventIdsByTrack) {
+    const [lineText, layerText, ...typeParts] = trackKey.split(":");
+    const lineIndex = Number(lineText);
+    const layerIndex = Number(layerText);
+    const type = typeParts.join(":");
+    const line = ctx.chart.judgeLineList?.[lineIndex];
+    const layer = layerIndex < 0 ? line?.extended : line?.eventLayers?.[layerIndex];
+    const list = (layer as Record<string, readonly JudgeLineEvent[] | undefined> | undefined)?.[
+      type
+    ];
+    for (const [index, event] of (list ?? []).entries()) {
+      if (isChartObjectId(event.id) && selectedIds.has(event.id)) {
+        events.push({ type, index, lineIndex, event });
+      }
+    }
+  }
+  const firstLine = notes[0]?.lineIndex ?? events[0]?.lineIndex ?? 0;
+  return {
+    chart: ctx.chart,
+    lineIndex: ctx.targetLineIndex ?? firstLine,
+    eventLayer: ctx.eventLayer,
+    focus: notes.length > 0 ? "notes" : "events",
+    notes,
+    events,
+  };
+}
+
+/** Replaces replay selection IDs with the result selection produced by a batch planner. */
+function updateReplaySelectionFromBatch(
+  ctx: ReplayContext,
+  result: {
+    chart: Chart;
+    lineIndex: number;
+    eventLayer: number;
+    selection: Set<number>;
+    eventSelection: Set<string>;
+    multiLineSelection?: Map<number, Iterable<number>>;
+    multiEventSelection?: Map<number, Iterable<string>>;
+  },
+): void {
+  ctx.selectedNoteIdsByLine.clear();
+  ctx.selectedEventIdsByTrack.clear();
+  const noteEntries = new Map<number, Set<number>>();
+  for (const [lineIndex, indices] of result.multiLineSelection ?? []) {
+    noteEntries.set(lineIndex, new Set(indices));
+  }
+  if (result.selection.size > 0) {
+    noteEntries.set(result.lineIndex, new Set(result.selection));
+  }
+  for (const [lineIndex, indices] of noteEntries) {
+    const notes = result.chart.judgeLineList?.[lineIndex]?.notes ?? [];
+    const ids = new Set<ChartObjectId>();
+    for (const index of indices) {
+      const id = notes[index]?.id;
+      if (isChartObjectId(id)) {
+        ids.add(id);
+      }
+    }
+    if (ids.size > 0) {
+      ctx.selectedNoteIdsByLine.set(lineIndex, ids);
+    }
+  }
+  const eventEntries = new Map<number, Set<string>>();
+  for (const [lineIndex, keys] of result.multiEventSelection ?? []) {
+    eventEntries.set(lineIndex, new Set(keys));
+  }
+  if (result.eventSelection.size > 0) {
+    eventEntries.set(result.lineIndex, new Set(result.eventSelection));
+  }
+  for (const [lineIndex, keys] of eventEntries) {
+    for (const key of keys) {
+      const parsed = parseEventKey(String(key));
+      if (!parsed) {
+        continue;
+      }
+      const layerIndex = (EXTENDED_TYPES as readonly string[]).includes(parsed.type)
+        ? -1
+        : result.eventLayer;
+      const line = result.chart.judgeLineList?.[lineIndex];
+      const layer = layerIndex < 0 ? line?.extended : line?.eventLayers?.[layerIndex];
+      const event = (layer as Record<string, readonly JudgeLineEvent[] | undefined> | undefined)?.[
+        parsed.type
+      ]?.[parsed.index];
+      if (!event || !isChartObjectId(event.id)) {
+        continue;
+      }
+      const trackKey = `${lineIndex}:${layerIndex}:${parsed.type}`;
+      const ids = ctx.selectedEventIdsByTrack.get(trackKey) ?? new Set<ChartObjectId>();
+      ids.add(event.id);
+      ctx.selectedEventIdsByTrack.set(trackKey, ids);
+    }
+  }
 }
 
 /** Resolves the note indices on `line` targeted by a note mutation payload. */
@@ -688,6 +860,17 @@ function applyNotePatch(
   if (patch.hitSound !== undefined) {
     next.hitSound = patch.hitSound;
   }
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind === "note" &&
+      SCRIPT_EXTEND_FIELD.test(definition.field) &&
+      patch[definition.field] !== undefined
+    ) {
+      (next as Record<string, unknown>)[definition.field] = structuredClone(
+        patch[definition.field],
+      );
+    }
+  }
   return next;
 }
 
@@ -733,6 +916,17 @@ function applyEventPatch(
   }
   if (patch.bezierPoints !== undefined) {
     next.bezierPoints = [...patch.bezierPoints];
+  }
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind === "event" &&
+      SCRIPT_EXTEND_FIELD.test(definition.field) &&
+      patch[definition.field] !== undefined
+    ) {
+      (next as Record<string, unknown>)[definition.field] = structuredClone(
+        patch[definition.field],
+      );
+    }
   }
   return next;
 }
@@ -1047,7 +1241,7 @@ function applyPayloadToReplay(
       const created = createLine(payload.name);
       if (payload.props) {
         for (const [key, value] of Object.entries(payload.props)) {
-          if (WRITABLE_LINE_SCRIPT_FIELDS.has(key)) {
+          if (isWritableLineField(key)) {
             (created as Record<string, unknown>)[key] = structuredClone(value);
           }
         }
@@ -1108,7 +1302,7 @@ function applyPayloadToReplay(
         return { applied: false };
       }
       for (const [key, value] of Object.entries(payload.patch)) {
-        if (WRITABLE_LINE_SCRIPT_FIELDS.has(key)) {
+        if (isWritableLineField(key)) {
           (line as Record<string, unknown>)[key] = structuredClone(value);
         }
       }
@@ -1118,13 +1312,49 @@ function applyPayloadToReplay(
       return { applied: true };
     }
 
-    case "bpm.replace": {
-      ctx.chart.BPMList = payload.bpmList
-        .map((entry) => ({
-          startTime: normalizeBeat(entry.startTime),
-          bpm: entry.bpm,
-        }))
-        .sort((left, right) => beatValue(left.startTime) - beatValue(right.startTime));
+    case "batch.edit": {
+      const snapshot = selectionSnapshotForReplay(ctx);
+      const values = structuredClone(payload.values) as BatchEditRecipe;
+      const result = previewMultiEdit(snapshot, payload.object as MultiEditKind, {
+        ...values,
+        seed: freshRandomSeed(),
+      });
+      if (result.changes.length === 0) {
+        return { applied: false };
+      }
+      ctx.chart = result.chart;
+      for (const change of result.changes) {
+        if (isChartObjectId(change.before.id)) {
+          ctx.affectedIds.add(change.before.id);
+        }
+        if (isChartObjectId(change.after.id)) {
+          ctx.affectedIds.add(change.after.id);
+        }
+      }
+      updateReplaySelectionFromBatch(ctx, result);
+      return { applied: true };
+    }
+    case "batch.clone": {
+      const snapshot = selectionSnapshotForReplay(ctx);
+      const result = previewEventClone(
+        snapshot,
+        structuredClone(payload.values) as CloneParameters,
+        payload.division,
+        freshRandomSeed(),
+      ).result;
+      if (result.changes.length === 0) {
+        return { applied: false };
+      }
+      ctx.chart = result.chart;
+      for (const change of result.changes) {
+        if (isChartObjectId(change.before.id)) {
+          ctx.affectedIds.add(change.before.id);
+        }
+        if (isChartObjectId(change.after.id)) {
+          ctx.affectedIds.add(change.after.id);
+        }
+      }
+      updateReplaySelectionFromBatch(ctx, result);
       return { applied: true };
     }
 
@@ -1236,6 +1466,7 @@ export function replayMacro(
       chart: structuredClone(session.chart) as Chart,
       beatOffset,
       targetLineIndex: options.targetLineIndex,
+      eventLayer: session.eventLayer,
       affectedIds: new Set(),
       selectedNoteIdsByLine: initialSelection.notes,
       selectedEventIdsByTrack: initialSelection.events,

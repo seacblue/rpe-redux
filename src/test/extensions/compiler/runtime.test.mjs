@@ -60,14 +60,6 @@ const beat = (whole, numerator, denominator, start = 0) => ({
   range: at(start),
 });
 
-/** A boolean literal. */
-const boolean = (value, start = 0) => ({
-  kind: "literal",
-  literalKind: "boolean",
-  value,
-  range: at(start),
-});
-
 /** `receiver.name`. */
 const member = (receiver, name, start = 0) => ({
   kind: "member",
@@ -114,25 +106,6 @@ const forEach = (source, binding, body, start = 0) => ({
 
 /** `repeat count { body }`. */
 const repeat = (count, body, start = 0) => ({ op: "repeat", count, body, range: at(start) });
-
-/** `for variable from .. to .. { body }`. */
-const forLoop = (variable, from, to, body, start = 0) => ({
-  op: "for",
-  variable,
-  from,
-  to,
-  step: undefined,
-  body,
-  range: at(start),
-});
-
-/** `while condition { body }`. */
-const whileLoop = (condition, body, start = 0) => ({
-  op: "while",
-  condition,
-  body,
-  range: at(start),
-});
 
 /** `if condition { then } else { otherwise }`. */
 const ifStatement = (condition, then, otherwise, start = 0) => ({
@@ -241,19 +214,6 @@ test("repeat runs its body the right number of times", () => {
   assert.deepEqual(result.plan.notices, ["repeat", "repeat", "repeat", "again", "again"]);
 });
 
-test("a while loop runs while its condition holds", () => {
-  const session = sessionWithNotes();
-  const result = runProgram(
-    session,
-    program([whileLoop(boolean(true), [notice("tick")])]),
-    environment(),
-  );
-  // The body never changes the condition, so the run stops at the iteration bound
-  // rather than looping forever; the notices it emitted are discarded with the plan.
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /While loop exceeds/);
-});
-
 test("define then set in one list keeps one variable identity", () => {
   const session = sessionWithNotes();
   const result = runProgram(
@@ -275,16 +235,6 @@ test("the first set infers a runtime variable without a declaration", () => {
   assert.deepEqual(result.plan.notices, ["set"]);
 });
 
-test("a for-loop body runs its statements once per value", () => {
-  const session = sessionWithNotes();
-  const result = runProgram(
-    session,
-    program([forLoop("index", number(0), number(2), [notice("for")])]),
-    environment(),
-  );
-  assert.equal(result.ok, true, !result.ok ? result.reason : "");
-  assert.deepEqual(result.plan.notices, ["for", "for", "for"]);
-});
 test("a condition chooses the branch that runs", () => {
   const session = sessionWithNotes([createNote(1, 0, 10)]);
   session.selection = new Set([0]);
@@ -404,17 +354,6 @@ test("a repeat count beyond the runtime bound refuses the run", () => {
   );
   assert.equal(result.ok, false);
   assert.match(result.reason, /Repeat count must be an integer/);
-});
-
-test("a while loop that never settles stops at the iteration bound", () => {
-  const session = sessionWithNotes();
-  const result = runProgram(
-    session,
-    program([whileLoop(boolean(true), [notice("tick")])]),
-    environment(),
-  );
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /While loop exceeds/);
 });
 
 test("a run reports the ids it touched and the notice it emitted", () => {

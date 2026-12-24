@@ -1163,7 +1163,12 @@ export function resolveExpressionResultType(
     ) {
       return "string";
     }
-    if (methodName === "includes" || methodName === "startsWith" || methodName === "endsWith") {
+    if (
+      methodName === "includes" ||
+      methodName === "startsWith" ||
+      methodName === "endsWith" ||
+      methodName === "isNumber"
+    ) {
       return "boolean";
     }
     if (methodName === "filter") {

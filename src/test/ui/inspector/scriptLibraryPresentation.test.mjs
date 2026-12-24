@@ -108,16 +108,17 @@ test("local script entries persist beside sibling Scripts values and refresh the
   assert.match(storeSource, /const LIBRARY_TREE_KEY = "scripts\.libraryTree";/u);
   assert.match(
     storeSource,
-    /preferences\.write\(PREFERENCE_SECTIONS\.values, \{[\s\S]*?\.\.\.readValuesSection\(\),[\s\S]*?\[LIBRARY_TREE_KEY\]: tree,/u,
+    /preferences\.write\(PREFERENCE_SECTIONS\.values, \{[\s\S]*?\.\.\.readValuesSection\(\),[\s\S]*?\[LIBRARY_TREE_KEY\]: storedTree\(tree\),/u,
   );
   assert.match(storeSource, /preferences\.subscribe\(PREFERENCE_SECTIONS\.values/u);
   assert.match(storeSource, /export function createScriptLibraryFolder/u);
   assert.match(storeSource, /export function createScriptLibraryScript/u);
 });
 
-test("Extension and local scripts resolve through one workbench item model", () => {
+test("standalone registered scripts resolve through one workbench item model", () => {
   assert.match(itemSource, /export function listScriptWorkbenchItems/u);
-  assert.match(itemSource, /localScriptWorkbenchId\(script\.id\)/u);
+  assert.match(itemSource, /scriptWorkbenchItem\(/u);
+  assert.match(itemSource, /shortcutId: script\.shortcutId/u);
   assert.match(panelSource, /listScriptWorkbenchItems\(/u);
   assert.match(panelSource, /items\.find\(\(script\) => script\.id === selectedId\)/u);
 });

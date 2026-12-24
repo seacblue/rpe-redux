@@ -8,9 +8,9 @@
  * offered to a new install.
  */
 export default {
-  "settings.extensions.capability.scripts.label": "运行扩展脚本",
+  "settings.extensions.capability.scripts.label": "注册表达式扩展",
   "settings.extensions.capability.scripts.description":
-    "注册并运行扩展自己的脚本，包括声明式步骤。",
+    "注册扩展自有的谱面字段、表达式方法和内联变量。",
   "settings.extensions.capability.chart.read.label": "读取谱面数据",
   "settings.extensions.capability.chart.read.description":
     "读取谱面元数据、判定线、音符、事件和资源。",

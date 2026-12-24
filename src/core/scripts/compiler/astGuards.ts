@@ -62,6 +62,35 @@ export function checkProgramShape(value: unknown): ShapeResult {
   if (!Array.isArray(value.statements)) {
     return reject("missingField", "statements", "a program needs a statement list");
   }
+  if (value.procedures !== undefined) {
+    if (!Array.isArray(value.procedures)) {
+      return reject("wrongFieldType", "procedures", "procedures must be an array");
+    }
+    for (const [index, procedure] of value.procedures.entries()) {
+      if (
+        !isRecord(procedure) ||
+        typeof procedure.id !== "string" ||
+        !Array.isArray(procedure.statements)
+      ) {
+        return reject(
+          "missingField",
+          `procedures/${index}`,
+          "a procedure needs an id and statements",
+        );
+      }
+      if (procedure.name !== undefined && typeof procedure.name !== "string") {
+        return reject(
+          "wrongFieldType",
+          `procedures/${index}/name`,
+          "a procedure name must be a string",
+        );
+      }
+      const result = checkStatements(procedure.statements, `procedures/${index}`);
+      if (!result.ok) {
+        return result;
+      }
+    }
+  }
   return checkStatements(value.statements, "");
 }
 
@@ -115,6 +144,11 @@ export function checkStatement(value: unknown, path: string, depth = 0): ShapeRe
         return reject("missingField", `${path}/message`, "a notice needs a message");
       }
       return OK;
+    case "goto":
+      if (typeof value.target !== "string" || value.target.length === 0) {
+        return reject("missingField", `${path}/target`, "a goto needs a procedure target");
+      }
+      return OK;
     case "if":
       return first(
         checkExpression(value.condition, `${path}/condition`),
@@ -134,33 +168,6 @@ export function checkStatement(value: unknown, path: string, depth = 0): ShapeRe
     case "repeat":
       return first(
         checkExpression(value.count, `${path}/count`),
-        checkBody(value.body, `${path}/body`, depth + 1),
-      );
-    case "for":
-      if (typeof value.variable !== "string") {
-        return reject("missingField", `${path}/variable`, "a for loop needs an index name");
-      }
-      return first(
-        checkExpression(value.from, `${path}/from`),
-        checkExpression(value.to, `${path}/to`),
-        value.step === undefined ? OK : checkExpression(value.step, `${path}/step`),
-        checkBody(value.body, `${path}/body`, depth + 1),
-      );
-    case "while":
-      if (
-        value.maxIterations !== undefined &&
-        (typeof value.maxIterations !== "number" ||
-          !Number.isInteger(value.maxIterations) ||
-          value.maxIterations <= 0)
-      ) {
-        return reject(
-          "wrongFieldType",
-          `${path}/maxIterations`,
-          "while maxIterations must be a positive integer",
-        );
-      }
-      return first(
-        checkExpression(value.condition, `${path}/condition`),
         checkBody(value.body, `${path}/body`, depth + 1),
       );
     case "create":
@@ -301,6 +308,23 @@ export function checkStatement(value: unknown, path: string, depth = 0): ShapeRe
         value.beat === undefined ? OK : checkExpression(value.beat, `${path}/beat`),
         value.name === undefined ? OK : checkExpression(value.name, `${path}/name`),
         value.color === undefined ? OK : checkExpression(value.color, `${path}/color`),
+      );
+    case "batchEdit":
+      return first(
+        checkExpression(value.target, `${path}/target`),
+        isRecord(value.recipe) && value.recipe.mode === "edit"
+          ? OK
+          : reject("wrongFieldType", `${path}/recipe`, "batch edit recipe must be an edit record"),
+      );
+    case "cloneEvents":
+      return first(
+        checkExpression(value.target, `${path}/target`),
+        isRecord(value.recipe) &&
+          value.recipe.mode === "clone" &&
+          typeof value.recipe.division === "number" &&
+          Number.isFinite(value.recipe.division)
+          ? OK
+          : reject("wrongFieldType", `${path}/recipe`, "clone events recipe is invalid"),
       );
     case "shaderEvent":
     case "effect":

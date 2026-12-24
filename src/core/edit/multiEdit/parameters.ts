@@ -52,6 +52,13 @@ export type BatchParameters = {
   eventApplicationMode?: string;
 };
 
+/** Complete authored edit recipe stored by batch history and batch Steps. */
+export type BatchEditRecipe = BatchParameters & {
+  mode: "edit";
+  eventApplicationMode: string;
+  eventTypes: string[];
+};
+
 /** The event tracks a clone can offset once per target sequence entry. */
 export const CLONE_CHANNELS = [
   "moveXEvents",
@@ -93,6 +100,11 @@ export interface CloneParameters {
   /** Keep the source events after cloning. */
   retainSource: boolean;
   channels: Record<CloneChannelType, CloneChannelParameters>;
+}
+
+/** Execution context for one authored clone recipe; random seeds stay transient. */
+export interface CloneRecipeContext {
+  readonly division: number;
 }
 
 /**

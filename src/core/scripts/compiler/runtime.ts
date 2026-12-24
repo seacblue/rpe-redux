@@ -9,7 +9,7 @@
  */
 /* eslint-disable max-lines -- the runtime keeps the execution machine, snapshot runner, and IR adapters together. */
 
-import type { Chart, ControlPoint } from "../../global/chart/chart.ts";
+import type { Chart, ControlPoint, JudgeLineEvent } from "../../global/chart/chart.ts";
 import { assertChart, EXTENDED_TYPES, normalizeChartObjectIds } from "../../global/chart/chart.ts";
 import {
   createChartObjectId,
@@ -63,6 +63,12 @@ import {
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { errorMessage } from "../../utils/errors.ts";
+import { freshRandomSeed } from "../../utils/random.ts";
+import { parseEventKey } from "../../edit/events/eventTracks.ts";
+import { previewMultiEdit } from "../../edit/multiEdit/plan.ts";
+import { previewEventClone } from "../../edit/multiEdit/clone.ts";
+import type { CloneParameters } from "../../edit/multiEdit/parameters.ts";
+import type { SelectionSnapshot } from "../../edit/selection/snapshot.ts";
 export { programMutatesChart, requiredProgramCapabilities } from "./capabilities.ts";
 
 import { expressionRegistry } from "../expressionRegistry.ts";
@@ -557,6 +563,12 @@ function createMachine(
       selectionChanged: false,
       activeLineChanged: false,
       frames: Array.from({ length: Math.max(1, snapshot.typedProgram.frames) }, () => new Map()),
+      procedures: new Map(
+        (snapshot.typedProgram.procedures ?? []).map((procedure) => [
+          procedure.id,
+          procedure.statements,
+        ]),
+      ),
       notices: [],
       intermediate: [],
       executed: 0,
@@ -681,6 +693,7 @@ interface MachineState {
   selectionChanged: boolean;
   activeLineChanged: boolean;
   readonly frames: Map<string, unknown>[];
+  readonly procedures: ReadonlyMap<string, readonly IrStatement[]>;
   readonly notices: ExtensionText[];
   readonly intermediate: RuntimeIntermediateState[];
   executed: number;
@@ -741,6 +754,9 @@ class Machine {
       case "notice":
         this.state.notices.push(this.interpolateNotice(statement.message) as ExtensionText);
         return;
+      case "goto":
+        this.procedure(statement.target, depth + 1);
+        return;
       case "if":
         this.body(
           this.value(statement.condition) ? statement.then : statement.otherwise,
@@ -752,12 +768,6 @@ class Machine {
         return;
       case "repeat":
         this.repeat(statement, depth);
-        return;
-      case "for":
-        this.forLoop(statement, depth);
-        return;
-      case "while":
-        this.whileLoop(statement, depth);
         return;
       case "create":
         this.create(statement);
@@ -776,6 +786,12 @@ class Machine {
         return;
       case "setSelection":
         this.selectObjects(statement);
+        return;
+      case "batchEdit":
+        this.batchEdit(statement);
+        return;
+      case "cloneEvents":
+        this.cloneEvents(statement);
         return;
       case "switchLine":
         this.switchLine(statement);
@@ -815,6 +831,9 @@ class Machine {
       case "notice":
         this.state.notices.push(this.interpolateNotice(statement.message) as ExtensionText);
         return;
+      case "goto":
+        await this.procedureAsync(statement.target, depth + 1, maybeYield);
+        return;
       case "if":
         await this.bodyAsync(
           this.value(statement.condition) ? statement.then : statement.otherwise,
@@ -827,12 +846,6 @@ class Machine {
         return;
       case "repeat":
         await this.repeatAsync(statement, depth, maybeYield);
-        return;
-      case "for":
-        await this.forLoopAsync(statement, depth, maybeYield);
-        return;
-      case "while":
-        await this.whileLoopAsync(statement, depth, maybeYield);
         return;
       case "create":
         this.create(statement);
@@ -851,6 +864,12 @@ class Machine {
         return;
       case "setSelection":
         this.selectObjects(statement);
+        return;
+      case "batchEdit":
+        this.batchEdit(statement);
+        return;
+      case "cloneEvents":
+        this.cloneEvents(statement);
         return;
       case "switchLine":
         this.switchLine(statement);
@@ -1349,6 +1368,210 @@ class Machine {
     if (statement.as !== undefined && statement.frame !== undefined) {
       this.frame(statement.frame).set(statement.as, wasArray ? created : (created[0] ?? ""));
     }
+  }
+
+  /** Mutate the detached plan's active selection set; applied to the session on commit. */
+  private batchEdit(statement: Extract<IrStatement, { op: "batchEdit" }>): void {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
+    const target = this.resolveBatchTarget(this.value(statement.target), statement.kind, false);
+    const snapshot = this.batchSelectionSnapshot(new Set(target.ids));
+    const result = previewMultiEdit(snapshot, target.kind, {
+      ...structuredClone(statement.recipe),
+      seed: freshRandomSeed(),
+    });
+    this.applyBatchResult(result);
+  }
+
+  /** Execute one structured event-clone recipe with the same planner as the panel. */
+  private cloneEvents(statement: Extract<IrStatement, { op: "cloneEvents" }>): void {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
+    const target = this.resolveBatchTarget(this.value(statement.target), statement.kind, true);
+    const result = previewEventClone(
+      this.batchSelectionSnapshot(new Set(target.ids)),
+      structuredClone(statement.recipe) as CloneParameters,
+      statement.recipe.division,
+      freshRandomSeed(),
+    ).result;
+    this.applyBatchResult(result);
+  }
+
+  /** Resolve a batch target expression and infer one homogeneous chart-object family. */
+  private resolveBatchTarget(
+    raw: unknown,
+    staticKind: "notes" | "events" | undefined,
+    eventsOnly: boolean,
+  ): { readonly ids: readonly ChartObjectId[]; readonly kind: "notes" | "events" } {
+    const items = Array.isArray(raw) ? raw : [raw];
+    const ids = items.filter((item): item is ChartObjectId => isChartObjectId(item));
+    if (ids.length !== items.length) {
+      throw new RuntimeRefusal(
+        "Batch target must resolve to chart object ids or an array of chart object ids",
+        undefined,
+        "targetTypeMismatch",
+      );
+    }
+    const kinds = new Set<"notes" | "events">();
+    for (const id of ids) {
+      if (this.state.index.note(id) !== undefined) {
+        kinds.add("notes");
+      } else if (this.state.index.event(id) !== undefined) {
+        kinds.add("events");
+      } else {
+        throw new RuntimeRefusal(
+          `Batch target id "${id}" does not exist`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+    }
+    const actualKind = [...kinds][0];
+    const kind = staticKind ?? actualKind;
+    if (
+      !kind ||
+      kinds.size > 1 ||
+      (staticKind !== undefined && actualKind !== undefined && staticKind !== actualKind) ||
+      (eventsOnly && kind !== "events")
+    ) {
+      throw new RuntimeRefusal(
+        eventsOnly
+          ? "Clone target must resolve to events"
+          : "Batch target must resolve to notes or events of one family",
+        undefined,
+        "targetTypeMismatch",
+      );
+    }
+    return { ids, kind };
+  }
+
+  /** Apply a planner result to the detached runtime chart and selection state. */
+  private applyBatchResult(result: ReturnType<typeof previewMultiEdit>): void {
+    normalizeChartObjectIds(result.chart);
+    if (result.changes.length === 0) {
+      return;
+    }
+    const beforeIds = new Set(this.state.index.usedIds);
+    this.state.chart = result.chart;
+    this.state.index.rebuild(result.chart);
+    this.state.mutated = true;
+    for (const change of result.changes) {
+      const afterId = change.after.id;
+      if (isChartObjectId(afterId)) {
+        this.state.affectedObjectIds.add(afterId);
+        this.state.changedObjectIds.add(afterId);
+      }
+      if (!change.copy && isChartObjectId(change.before.id)) {
+        this.state.affectedObjectIds.add(change.before.id);
+        this.state.changedObjectIds.add(change.before.id);
+      }
+    }
+    for (const id of this.state.index.usedIds) {
+      if (!beforeIds.has(id)) {
+        this.state.createdObjectIds.add(id);
+      }
+    }
+    const selected = new Set<ChartObjectId>();
+    const noteLines = new Map<number, Set<number>>();
+    for (const [lineIndex, values] of result.multiLineSelection ?? []) {
+      noteLines.set(lineIndex, new Set(values));
+    }
+    if (result.selection.size > 0) {
+      const set = noteLines.get(result.lineIndex) ?? new Set<number>();
+      for (const index of result.selection) {
+        set.add(index);
+      }
+      noteLines.set(result.lineIndex, set);
+    }
+    for (const [lineIndex, indices] of noteLines) {
+      const notes = result.chart.judgeLineList?.[lineIndex]?.notes ?? [];
+      for (const index of indices) {
+        const id = notes[index]?.id;
+        if (isChartObjectId(id)) {
+          selected.add(id);
+        }
+      }
+    }
+    const collectEvents = (lineIndex: number, layerIndex: number, keys: Iterable<string>) => {
+      const line = result.chart.judgeLineList?.[lineIndex];
+      for (const key of keys) {
+        const parsed = parseEventKey(String(key));
+        if (!parsed) {
+          continue;
+        }
+        const container = layerIndex < 0 ? line?.extended : line?.eventLayers?.[layerIndex];
+        const events = (
+          container as Record<string, readonly JudgeLineEvent[] | undefined> | undefined
+        )?.[parsed.type];
+        const id = events?.[parsed.index]?.id;
+        if (isChartObjectId(id)) {
+          selected.add(id);
+        }
+      }
+    };
+    const eventLines = new Map<number, Set<string>>();
+    for (const [lineIndex, values] of result.multiEventSelection ?? []) {
+      eventLines.set(lineIndex, new Set(values));
+    }
+    if (result.eventSelection.size > 0) {
+      const set = eventLines.get(result.lineIndex) ?? new Set<string>();
+      for (const key of result.eventSelection) {
+        set.add(key);
+      }
+      eventLines.set(result.lineIndex, set);
+    }
+    for (const [lineIndex, keys] of eventLines) {
+      collectEvents(lineIndex, result.eventLayer, keys);
+    }
+    this.state.currentObjectIds = selected;
+    this.state.focus = result.focus;
+    this.state.lineIndex = result.lineIndex;
+    this.state.eventLayer = result.eventLayer;
+    this.state.selectionChanged = true;
+  }
+
+  /** Build the same captured selection shape the batch planners receive from the editor panel. */
+  private batchSelectionSnapshot(selected = this.state.currentObjectIds): SelectionSnapshot {
+    const notes: SelectionSnapshot["notes"] = [];
+    const events: SelectionSnapshot["events"] = [];
+    for (const [lineIndex, line] of (this.state.chart.judgeLineList ?? []).entries()) {
+      for (const [index, note] of (line.notes ?? []).entries()) {
+        if (isChartObjectId(note.id) && selected.has(note.id)) {
+          notes.push({ lineIndex, index, note });
+        }
+      }
+      const layers: readonly (readonly [number, Record<string, unknown> | undefined])[] = [
+        ...(line.eventLayers ?? []).map(
+          (layer, layerIndex) => [layerIndex, layer as Record<string, unknown>] as const,
+        ),
+        [-1, line.extended as Record<string, unknown> | undefined] as const,
+      ];
+      for (const [, layer] of layers) {
+        if (!layer) {
+          continue;
+        }
+        for (const [type, list] of Object.entries(layer)) {
+          if (!Array.isArray(list)) {
+            continue;
+          }
+          for (const [index, event] of list.entries()) {
+            if (isRecord(event) && isChartObjectId(event.id) && selected.has(event.id)) {
+              events.push({ lineIndex, type, index, event: event as JudgeLineEvent });
+            }
+          }
+        }
+      }
+    }
+    return {
+      chart: this.state.chart,
+      lineIndex: this.state.lineIndex,
+      eventLayer: this.state.eventLayer,
+      focus: this.state.focus,
+      notes,
+      events,
+    };
   }
 
   /** Mutate the detached plan's active selection set; applied to the session on commit. */
@@ -2182,6 +2405,28 @@ class Machine {
     }
   }
 
+  /** Enter one yellow procedure and return after its final statement. */
+  private procedure(target: string, depth: number): void {
+    const statements = this.state.procedures.get(target);
+    if (!statements) {
+      throw new RuntimeRefusal(
+        `Procedure "${target}" was not found`,
+        undefined,
+        "unknownProcedure",
+      );
+    }
+    if (depth > this.limits.controlDepth) {
+      throw new RuntimeRefusal(
+        `Script nesting exceeds ${this.limits.controlDepth} levels`,
+        undefined,
+        "depthLimit",
+      );
+    }
+    for (const statement of statements) {
+      this.statement(statement, depth);
+    }
+  }
+
   /** Run one optional body asynchronously at one depth. */
   private async bodyAsync(
     body: IrBody | undefined,
@@ -2199,6 +2444,32 @@ class Machine {
       );
     }
     for (const statement of body.statements) {
+      await this.statementAsync(statement, depth, maybeYield);
+    }
+  }
+
+  /** Enter one yellow procedure asynchronously; the caller resumes after it finishes. */
+  private async procedureAsync(
+    target: string,
+    depth: number,
+    maybeYield: () => Promise<void>,
+  ): Promise<void> {
+    const statements = this.state.procedures.get(target);
+    if (!statements) {
+      throw new RuntimeRefusal(
+        `Procedure "${target}" was not found`,
+        undefined,
+        "unknownProcedure",
+      );
+    }
+    if (depth > this.limits.controlDepth) {
+      throw new RuntimeRefusal(
+        `Script nesting exceeds ${this.limits.controlDepth} levels`,
+        undefined,
+        "depthLimit",
+      );
+    }
+    for (const statement of statements) {
       await this.statementAsync(statement, depth, maybeYield);
     }
   }
@@ -2316,108 +2587,6 @@ class Machine {
       await maybeYield();
       this.countStatement();
       await this.bodyAsync(statement.body, depth + 1, maybeYield);
-    }
-  }
-
-  /** Run one body for each value of a numeric range. */
-  private forLoop(statement: Extract<IrStatement, { op: "for" }>, depth: number): void {
-    const from = Number(this.value(statement.from));
-    const to = Number(this.value(statement.to));
-    const increment = statement.step === undefined ? 1 : Number(this.value(statement.step));
-    if (![from, to, increment].every(Number.isFinite) || increment === 0) {
-      throw new RuntimeRefusal("For-loop bounds must be finite and its step cannot be zero");
-    }
-    const frame = this.frame(statement.frame);
-    const continues =
-      increment > 0 ? (value: number) => value <= to : (value: number) => value >= to;
-    let iterations = 0;
-    for (let current = from; continues(current); current += increment) {
-      if (iterations >= this.limits.loopIterations) {
-        throw new RuntimeRefusal(
-          `For loop exceeds ${this.limits.loopIterations} iterations`,
-          undefined,
-          "loopLimit",
-        );
-      }
-      this.countStatement();
-      frame.set(statement.variable, current);
-      this.body(statement.body, depth + 1);
-      iterations += 1;
-    }
-  }
-
-  /** Run one body asynchronously for each value of a numeric range. */
-  private async forLoopAsync(
-    statement: Extract<IrStatement, { op: "for" }>,
-    depth: number,
-    maybeYield: () => Promise<void>,
-  ): Promise<void> {
-    const from = Number(this.value(statement.from));
-    const to = Number(this.value(statement.to));
-    const increment = statement.step === undefined ? 1 : Number(this.value(statement.step));
-    if (![from, to, increment].every(Number.isFinite) || increment === 0) {
-      throw new RuntimeRefusal("For-loop bounds must be finite and its step cannot be zero");
-    }
-    const frame = this.frame(statement.frame);
-    const continues =
-      increment > 0 ? (value: number) => value <= to : (value: number) => value >= to;
-    let iterations = 0;
-    for (let current = from; continues(current); current += increment) {
-      if (iterations >= this.limits.loopIterations) {
-        throw new RuntimeRefusal(
-          `For loop exceeds ${this.limits.loopIterations} iterations`,
-          undefined,
-          "loopLimit",
-        );
-      }
-      await maybeYield();
-      this.countStatement();
-      frame.set(statement.variable, current);
-      await this.bodyAsync(statement.body, depth + 1, maybeYield);
-      iterations += 1;
-    }
-  }
-
-  /** Run one body while its condition holds, bounded by the loop limit. */
-  private whileLoop(statement: Extract<IrStatement, { op: "while" }>, depth: number): void {
-    const limit =
-      typeof statement.maxIterations === "number" &&
-      Number.isInteger(statement.maxIterations) &&
-      statement.maxIterations > 0
-        ? Math.min(statement.maxIterations, this.limits.loopIterations)
-        : this.limits.loopIterations;
-    let iterations = 0;
-    while (this.value(statement.condition)) {
-      if (iterations >= limit) {
-        throw new RuntimeRefusal(`While loop exceeds ${limit} iterations`, undefined, "loopLimit");
-      }
-      this.countStatement();
-      this.body(statement.body, depth + 1);
-      iterations += 1;
-    }
-  }
-
-  /** Run one body asynchronously while its condition holds, bounded by the loop limit. */
-  private async whileLoopAsync(
-    statement: Extract<IrStatement, { op: "while" }>,
-    depth: number,
-    maybeYield: () => Promise<void>,
-  ): Promise<void> {
-    const limit =
-      typeof statement.maxIterations === "number" &&
-      Number.isInteger(statement.maxIterations) &&
-      statement.maxIterations > 0
-        ? Math.min(statement.maxIterations, this.limits.loopIterations)
-        : this.limits.loopIterations;
-    let iterations = 0;
-    while (this.value(statement.condition)) {
-      if (iterations >= limit) {
-        throw new RuntimeRefusal(`While loop exceeds ${limit} iterations`, undefined, "loopLimit");
-      }
-      await maybeYield();
-      this.countStatement();
-      await this.bodyAsync(statement.body, depth + 1, maybeYield);
-      iterations += 1;
     }
   }
 
@@ -2886,6 +3055,9 @@ class Machine {
     args: readonly unknown[],
     field: string | undefined,
   ): unknown {
+    if (method === "isNumber") {
+      return typeof receiver === "number" && Number.isFinite(receiver);
+    }
     if (method === "count") {
       return Array.isArray(receiver) ? receiver.length : String(receiver ?? "").length;
     }

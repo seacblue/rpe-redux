@@ -8,9 +8,9 @@
  * offered to a new install.
  */
 export default {
-  "settings.extensions.capability.scripts.label": "Run package scripts",
+  "settings.extensions.capability.scripts.label": "Register expression helpers",
   "settings.extensions.capability.scripts.description":
-    "Register and run the package's own scripts, including declarative steps.",
+    "Register package-owned chart fields, methods, and inline expression variables.",
   "settings.extensions.capability.chart.read.label": "Read chart data",
   "settings.extensions.capability.chart.read.description":
     "Read chart metadata, judge lines, notes, events, and resources.",

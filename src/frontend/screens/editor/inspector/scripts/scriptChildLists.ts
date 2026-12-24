@@ -12,12 +12,16 @@ export type ScriptChildList = {
 /** Return every child list a Step exposes, without leaking storage fields to drag logic. */
 export function childListsOf(step: ExtensionScriptStep): readonly ScriptChildList[] {
   if (step.op === "if") {
-    return [
-      { id: "then", steps: step.then },
-      { id: "else", steps: step.else ?? [] },
-    ];
+    const lists: ScriptChildList[] = [{ id: "then", steps: step.then }];
+    if (step.else !== undefined) {
+      lists.push({ id: "else", steps: step.else });
+    }
+    return lists;
   }
-  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+  if (step.op === "repeat" || step.op === "forEach") {
+    return [{ id: "steps", steps: step.steps }];
+  }
+  if (step.op === "procedure") {
     return [{ id: "steps", steps: step.steps }];
   }
   return [];
@@ -42,10 +46,7 @@ export function isLoopBodyChildList(
   step: ExtensionScriptStep,
   childListId: ScriptChildListId,
 ): boolean {
-  return (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    onlyChildListId(step) === childListId
-  );
+  return (step.op === "repeat" || step.op === "forEach") && onlyChildListId(step) === childListId;
 }
 
 /** Replace one child list while preserving the serialized Step shape. */
@@ -58,7 +59,7 @@ export function replaceChildList(
     return childListId === "then" ? { ...step, then: steps } : { ...step, else: steps };
   }
   if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
+    (step.op === "repeat" || step.op === "forEach" || step.op === "procedure") &&
     childListId === "steps"
   ) {
     return { ...step, steps };

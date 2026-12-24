@@ -116,9 +116,9 @@ React owns DOM layout and low-frequency state. Canvas hosts are rendered by the 
 - Onboarding: `frontend/onboarding/` owns the first-run preference setup, step list, and anchored coach card. Quick preferences write the existing settings values for note size, music and hit-sound volume, and preview aspect ratio; owning components register guide anchors through `anchors.ts`, and the guide never searches the document for shell markup.
 - Extensions: `core/extensions/`, `frontend/platform/` (loader, installer, and bridge), `frontend/overlays/extensions/` (shared notice styles), `src/assets/extensions/`, the managed `user-data/extensions/` root, and the generated `sdk/`. Extension style sheets are wrapped in an owner-scoped `@scope` against the panel/overlay mount, so a package can style only its own surfaces, never the host chrome.
 
-### Extension scripts
+### Standalone scripts
 
-`core/scripts/` owns the declarative script language, step model, compiler, projections, editor programs, templates, and parameter semantics without importing Extension runtime code. `core/extensions/scripts.ts` and the Extension runtime adapt those core contracts to owner-scoped registration, capability checks, preview/run lifecycle, parameter UI, shortcuts, and the scripts inspector; the public facade exposes `redux.scripts.register()`, `run()`, `list()`, `preview()`, `unregister()`, and `subscribe()` over the same host-owned catalog.
+`core/scripts/` owns the declarative script language, step model, compiler, projections, editor programs, templates, parameter semantics, and the standalone `scriptRegistry`. Scripts are independent of Extension packages: each user script is stored in its own `user-data/scripts/<id>/` folder (`script.json` plus optional `index.js`), while shipped scripts live in `src/assets/scripts/<id>/`. Registration automatically creates the script's own command in the shared shortcut registry under the scripts category; triggering the shortcut runs the whole script through the host-owned runtime. Preview, run history, and parameter UI belong to the script domain, not to Extension activation or owner capabilities.
 
 ## Rules
 

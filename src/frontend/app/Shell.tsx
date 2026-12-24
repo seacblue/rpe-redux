@@ -34,6 +34,8 @@ import {
 import { LayoutEditor } from "../overlays/layoutEditor/LayoutEditor.tsx";
 import { followSavedArrangement, syncPaintedLayout } from "../../core/shell/layoutEditorState.ts";
 import { installDevScriptFixtures } from "../../core/extensions/devScriptFixtures.ts";
+import { installBuiltinScripts } from "../platform/builtinScriptLoader.ts";
+import { getScriptLibraryTree } from "../screens/editor/inspector/scripts/scriptLibraryTree.ts";
 import { ControlPopupLayer } from "../../design/controls/ControlPopupLayer.tsx";
 import { useToolbarSurface } from "../platform/themeSurfaces.ts";
 
@@ -43,6 +45,10 @@ import { useToolbarSurface } from "../platform/themeSurfaces.ts";
 // `frontend/screens/editor/inspector/inspectorShell.ts`.
 const unregisterEditorHost = connectEditorChromeHost();
 const unregister = registerBuiltins();
+const unregisterBuiltinScripts = installBuiltinScripts();
+// Register persisted local scripts and their shortcut commands before the
+// Scripts inspector is opened, so shortcuts work from the first editor frame.
+void getScriptLibraryTree();
 const unregisterDevScriptFixtures =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_FIXTURES === "true"
     ? installDevScriptFixtures()
@@ -50,6 +56,7 @@ const unregisterDevScriptFixtures =
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     unregister();
+    unregisterBuiltinScripts();
     unregisterDevScriptFixtures();
     unregisterEditorHost();
   });

@@ -18,7 +18,7 @@ import {
   type ActionChoice,
   type ExitChoice,
 } from "./PromptContent.tsx";
-import type { ScriptUiSelectOption } from "../../../core/extensions/scriptUi.ts";
+import type { ScriptUiSelectOption } from "../../../core/scripts/scriptUi.ts";
 
 interface PromptMessage {
   title: string;

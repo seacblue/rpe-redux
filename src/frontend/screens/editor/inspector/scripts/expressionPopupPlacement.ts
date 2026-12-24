@@ -109,8 +109,10 @@ export function placeExpressionPopup(
   const cardBottom = card.y + card.height;
   const viewLeft = viewport.x + inset;
   const viewTop = viewport.y + inset;
-  const preferredWidth = 48 * unit;
+  const preferredWidth = 64 * unit;
   const preferredHeight = 25 * unit;
+  const comfortableWidth = 48 * unit;
+  const minimumReadableWidth = 32 * unit;
   const viewRight = viewport.x + viewport.width - inset;
   const viewBottom = viewport.y + viewport.height - inset;
   const right = viewRight - cardRight - gap;
@@ -125,15 +127,17 @@ export function placeExpressionPopup(
     { useRight: true, available: right },
     { useRight: false, available: left },
   ];
-  // Prefer sides that keep the normal panel width. Only fall back to the
-  // smaller usable lane when neither side can hold the preferred width.
+  // A two-column editor needs room for both panes. Prefer a lane that fits the
+  // full layout, then a narrower readable side, and finally a popup above/below.
   const comfortable = sideOptions.filter(
-    ({ available }) => available >= Math.min(preferredWidth, 28 * unit),
+    ({ available }) => available >= Math.min(preferredWidth, comfortableWidth),
   );
   const fitting =
     comfortable.length > 0
       ? comfortable
-      : sideOptions.filter(({ available }) => available >= Math.min(preferredWidth, 16 * unit));
+      : sideOptions.filter(
+          ({ available }) => available >= Math.min(preferredWidth, minimumReadableWidth),
+        );
   for (const { useRight, available } of fitting) {
     const width = Math.min(preferredWidth, available);
     const x = useRight ? cardRight + gap : card.x - gap - width;

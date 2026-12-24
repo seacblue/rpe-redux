@@ -577,12 +577,10 @@ test("M2-01..M2-11: real Phigros authoring workflows (sequence, seeded random, c
         },
       ],
     },
+    { op: "define", name: "step", value: 0 },
     {
-      op: "for",
-      variable: "step",
-      from: 0,
-      to: 4,
-      step: 1,
+      op: "repeat",
+      count: 5,
       steps: [
         {
           op: "create",

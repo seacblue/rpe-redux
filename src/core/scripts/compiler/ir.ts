@@ -35,6 +35,7 @@ import type { Diagnostic } from "./diagnostics.ts";
 import type { StepState } from "./flow.ts";
 import type { AddressSlot } from "./schema.ts";
 import type { ChartObjectName, EntityName, ObjectName, Type } from "./types.ts";
+import type { BatchEditRecipe, CloneParameters } from "../../edit/multiEdit/parameters.ts";
 
 /** How one member read resolves at run time. */
 export type MemberTarget =
@@ -216,6 +217,14 @@ export type IrStatement =
       readonly message: string;
     }
   | {
+      readonly op: "goto";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly target: string;
+    }
+  | {
       readonly op: "if";
       readonly path: NodePath;
       readonly state: StepState;
@@ -245,29 +254,6 @@ export type IrStatement =
       readonly blockedBy: NodePath | undefined;
       readonly diagnostics: readonly Diagnostic[];
       readonly count: IrExpression;
-      readonly body: IrBody;
-    }
-  | {
-      readonly op: "for";
-      readonly path: NodePath;
-      readonly state: StepState;
-      readonly blockedBy: NodePath | undefined;
-      readonly diagnostics: readonly Diagnostic[];
-      readonly variable: string;
-      readonly frame: number;
-      readonly from: IrExpression;
-      readonly to: IrExpression;
-      readonly step: IrExpression | undefined;
-      readonly body: IrBody;
-    }
-  | {
-      readonly op: "while";
-      readonly path: NodePath;
-      readonly state: StepState;
-      readonly blockedBy: NodePath | undefined;
-      readonly diagnostics: readonly Diagnostic[];
-      readonly condition: IrExpression;
-      readonly maxIterations?: number;
       readonly body: IrBody;
     }
   | {
@@ -384,6 +370,28 @@ export type IrStatement =
       readonly frame?: number;
     }
   | {
+      readonly op: "batchEdit";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly target: IrExpression;
+      /** Static family when the target type is known; runtime infers dynamic values. */
+      readonly kind?: "notes" | "events";
+      readonly recipe: BatchEditRecipe;
+    }
+  | {
+      readonly op: "cloneEvents";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly target: IrExpression;
+      /** Static family is always `events` for known clone targets. */
+      readonly kind?: "events";
+      readonly recipe: CloneParameters & { readonly division: number };
+    }
+  | {
       readonly op: "shaderEvent" | "effect";
       readonly path: NodePath;
       readonly state: StepState;
@@ -406,6 +414,11 @@ export type IrStatement =
 export interface TypedProgram {
   /** The program's statements, in order. */
   readonly statements: readonly IrStatement[];
+  /** Named yellow procedures entered only by goto; main statements are the entry. */
+  readonly procedures?: readonly {
+    readonly id: string;
+    readonly statements: readonly IrStatement[];
+  }[];
   /** One entry per lexical frame; index zero is the program scope. */
   readonly frames: number;
   /** Every statement in program order, including nested bodies, for editor surfaces. */

@@ -8,10 +8,14 @@ import { useSyncExternalStore } from "react";
 import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
 import { extensionCatalogKey, type ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import type { StepScopeBinding } from "../../../../../core/scripts/steps.ts";
-import { Button } from "../../../../../design/components/button/Button.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExpressionDraftValue } from "./scriptExpressionEditorModel.ts";
-import { EXPRESSION_METHOD_GROUPS } from "./expressionMethodCatalog.ts";
+import { ExpressionPalette } from "./ExpressionPalette.tsx";
+import {
+  buildExpressionMethodPaletteGroups,
+  type ExpressionPaletteGroup,
+  type ExpressionPaletteItem,
+} from "./expressionPaletteModel.ts";
 
 interface ReferenceItem {
   readonly name: string;
@@ -36,6 +40,9 @@ type ReferenceGroupTone =
   | "rounding"
   | "numeric"
   | "random"
+  | "collection"
+  | "string"
+  | "type"
   | "beat";
 
 interface ReferenceGroup {
@@ -66,7 +73,7 @@ function resolveInlineLabel(
   return direct !== label.key ? direct : fallback;
 }
 
-const COMMON_MATH_REFERENCES: readonly ReferenceItem[] = [
+const COMMON_METHOD_REFERENCES: readonly ReferenceItem[] = [
   {
     name: "min",
     snippet: "min",
@@ -186,6 +193,104 @@ const COMMON_MATH_REFERENCES: readonly ReferenceItem[] = [
     labelKey: "workspace.scripts.studio.expression.method.beat",
     value: [0, 0, 1],
   },
+  {
+    name: "count",
+    snippet: "count",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.count",
+    value: { kind: "method", receiver: 0, method: "count", args: [] },
+  },
+  {
+    name: "sum",
+    snippet: "sum",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.sum",
+    value: { kind: "method", receiver: 0, method: "sum", args: [] },
+  },
+  {
+    name: "filter",
+    snippet: "filter",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.filter",
+    value: { kind: "method", receiver: 0, method: "filter", args: ["type", "===", 1] },
+  },
+  {
+    name: "map",
+    snippet: "map",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.map",
+    value: { kind: "method", receiver: 0, method: "map", args: ["positionX"] },
+  },
+  {
+    name: "concat",
+    snippet: "concat",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.concat",
+    value: { kind: "method", receiver: 0, method: "concat", args: [""] },
+  },
+  {
+    name: "toUpperCase",
+    snippet: "toUpperCase",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.toUpperCase",
+    value: { kind: "method", receiver: 0, method: "toUpperCase", args: [] },
+  },
+  {
+    name: "toLowerCase",
+    snippet: "toLowerCase",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.toLowerCase",
+    value: { kind: "method", receiver: 0, method: "toLowerCase", args: [] },
+  },
+  {
+    name: "trim",
+    snippet: "trim",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.trim",
+    value: { kind: "method", receiver: 0, method: "trim", args: [] },
+  },
+  {
+    name: "includes",
+    snippet: "includes",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.includes",
+    value: { kind: "method", receiver: 0, method: "includes", args: [""] },
+  },
+  {
+    name: "startsWith",
+    snippet: "startsWith",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.startsWith",
+    value: { kind: "method", receiver: 0, method: "startsWith", args: [""] },
+  },
+  {
+    name: "endsWith",
+    snippet: "endsWith",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.endsWith",
+    value: { kind: "method", receiver: 0, method: "endsWith", args: [""] },
+  },
+  {
+    name: "slice",
+    snippet: "slice",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.slice",
+    value: { kind: "method", receiver: 0, method: "slice", args: [0, 1] },
+  },
+  {
+    name: "replace",
+    snippet: "replace",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.replace",
+    value: { kind: "method", receiver: 0, method: "replace", args: ["", ""] },
+  },
+  {
+    name: "isNumber",
+    snippet: "isNumber",
+    isFunction: true,
+    labelKey: "workspace.scripts.studio.expression.method.isNumber",
+    value: { kind: "method", receiver: 0, method: "isNumber", args: [] },
+  },
 ];
 
 /** Props for the expression reference insertion drawer. */
@@ -213,16 +318,12 @@ export function ExpressionReferences({
     expressionRegistry.snapshot,
     expressionRegistry.snapshot,
   );
-  const variableLabel = (name: string): string =>
-    t("workspace.scripts.studio.expression.referenceLabel.variable" as never, { name });
-  const constantLabel = (name: string): string =>
-    t("workspace.scripts.studio.expression.referenceLabel.constant" as never, { name });
 
   const groups: readonly ReferenceGroup[] = [
     {
       id: "bindings",
       tone: "binding",
-      label: variableLabel(t("workspace.scripts.studio.expression.binding" as never)),
+      label: t("workspace.scripts.studio.expression.binding" as never),
       items: bindings.map(({ name, object }) => ({
         name,
         key: `binding:${name}:${object}`,
@@ -246,7 +347,7 @@ export function ExpressionReferences({
     {
       id: "parameters",
       tone: "parameter",
-      label: variableLabel(t("workspace.scripts.studio.expression.parameter" as never)),
+      label: t("workspace.scripts.studio.expression.parameter" as never),
       items: parameterNames.map((name) => ({
         name: `params.${name}`,
         key: `param:${name}`,
@@ -258,7 +359,7 @@ export function ExpressionReferences({
     {
       id: "selection",
       tone: "selection",
-      label: constantLabel(t("workspace.scripts.studio.expression.selectionConstant" as never)),
+      label: t("workspace.scripts.studio.expression.selectionConstant" as never),
       items: [
         {
           name: "selection",
@@ -272,7 +373,7 @@ export function ExpressionReferences({
     {
       id: "chart",
       tone: "chart",
-      label: constantLabel(t("workspace.scripts.studio.expression.chartConstant" as never)),
+      label: t("workspace.scripts.studio.expression.chartConstant" as never),
       items: [
         {
           name: "chart",
@@ -286,7 +387,7 @@ export function ExpressionReferences({
     {
       id: "metadata",
       tone: "metadata",
-      label: constantLabel(t("workspace.scripts.studio.expression.metadata" as never)),
+      label: t("workspace.scripts.studio.expression.metadata" as never),
       items: [
         {
           name: "metadata",
@@ -300,7 +401,7 @@ export function ExpressionReferences({
     {
       id: "trigger",
       tone: "trigger",
-      label: constantLabel(t("workspace.scripts.studio.expression.triggerConstant" as never)),
+      label: t("workspace.scripts.studio.expression.triggerConstant" as never),
       items: [
         {
           name: "trigger",
@@ -328,7 +429,7 @@ export function ExpressionReferences({
     {
       id: "inline-variables",
       tone: "inline",
-      label: variableLabel(t("workspace.scripts.studio.expression.inlineVariables" as never)),
+      label: t("workspace.scripts.studio.expression.inlineVariables" as never),
       items: inlineVariables.map((item) => ({
         name: resolveInlineLabel(item.ref.owner, item.label, item.name, tRaw),
         key: `inline:${item.ref.owner}:${item.ref.id}`,
@@ -337,63 +438,89 @@ export function ExpressionReferences({
         helpKey: "workspace.scripts.studio.expression.help.inline",
       })),
     },
-    ...EXPRESSION_METHOD_GROUPS.map(({ id, labelKey, names }) => ({
-      id: `method-${id}`,
-      tone: id,
-      label: t(labelKey as never),
-      items: names.flatMap((name) => {
-        const item = COMMON_MATH_REFERENCES.find((candidate) => candidate.name === name);
-        return item
-          ? [
-              {
-                ...item,
-                helpKey: `workspace.scripts.studio.expression.help.${item.name}`,
-              },
-            ]
-          : [];
-      }),
-    })),
   ];
 
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const referenceItemsById = new Map<string, ReferenceItem>();
+  const toPaletteItem = (item: ReferenceItem): ExpressionPaletteItem => {
+    const id = item.key ?? `reference:${item.name}`;
+    referenceItemsById.set(id, item);
+    return {
+      id,
+      label: item.name,
+      title: item.labelKey ? t(item.labelKey as never) : item.name,
+      description: item.helpKey ? t(item.helpKey as never) : undefined,
+      disabled: readOnly,
+    };
+  };
+  const insertReference = (item: ReferenceItem) => {
+    if (onInsertFormula) {
+      onInsertFormula(item.snippet, item.isFunction);
+    } else {
+      onChoose(item.value);
+    }
+  };
+  const paletteGroups: ExpressionPaletteGroup[] = [];
+  const scopeGroups = ["variables", "parameters", "bindings", "inline-variables"].flatMap(
+    (groupId): ExpressionPaletteGroup[] => {
+      const group = groupById.get(groupId);
+      if (!group || group.items.length === 0) {
+        return [];
+      }
+      return [
+        {
+          id: `reference-group:${group.id}`,
+          label: group.label,
+          items: group.items.map(toPaletteItem),
+        },
+      ];
+    },
+  );
+  if (scopeGroups.length > 0) {
+    paletteGroups.push({
+      id: "reference-family:scope",
+      label: t("workspace.scripts.studio.expression.palette.scope" as never),
+      groups: scopeGroups,
+    });
+  }
+  const contextItems = ["selection", "chart", "metadata", "trigger"].flatMap(
+    (groupId) => groupById.get(groupId)?.items ?? [],
+  );
+  if (contextItems.length > 0) {
+    paletteGroups.push({
+      id: "reference-family:context",
+      label: t("workspace.scripts.studio.expression.palette.context" as never),
+      items: contextItems.map(toPaletteItem),
+    });
+  }
+  paletteGroups.push(
+    ...buildExpressionMethodPaletteGroups({
+      t,
+      disabled: readOnly,
+    }),
+  );
+  const selectPaletteItem = (item: ExpressionPaletteItem) => {
+    if (item.id.startsWith("method:")) {
+      const definition = COMMON_METHOD_REFERENCES.find(
+        (candidate) => candidate.name === item.id.slice("method:".length),
+      );
+      if (definition) {
+        insertReference(definition);
+      }
+      return;
+    }
+    const reference = referenceItemsById.get(item.id);
+    if (reference) {
+      insertReference(reference);
+    }
+  };
+
   return (
-    <div
+    <ExpressionPalette
       className="reduxScriptExpressionReferences"
-      role="group"
-      aria-label={t("workspace.scripts.studio.expression.references" as never)}
-    >
-      {groups.map(({ id, tone, label, items }) =>
-        items.length === 0 ? null : (
-          <div
-            className={`reduxScriptExpressionReferenceGroup is-${tone}`}
-            key={id}
-            role="group"
-            aria-label={label}
-          >
-            <span>{label}</span>
-            {items.map((item) => (
-              <Button
-                className="reduxScriptExpressionReferenceButton"
-                key={item.key ?? item.name}
-                title={item.labelKey ? t(item.labelKey as never) : item.name}
-                data-tip-desc={item.helpKey ? t(item.helpKey as never) : undefined}
-                variant="outlined"
-                size="sm"
-                density="compact"
-                disabled={readOnly}
-                onClick={() => {
-                  if (onInsertFormula) {
-                    onInsertFormula(item.snippet, item.isFunction);
-                  } else {
-                    onChoose(item.value);
-                  }
-                }}
-              >
-                {item.name}
-              </Button>
-            ))}
-          </div>
-        ),
-      )}
-    </div>
+      ariaLabel={t("workspace.scripts.studio.expression.references" as never)}
+      groups={paletteGroups}
+      onSelect={selectPaletteItem}
+    />
   );
 }

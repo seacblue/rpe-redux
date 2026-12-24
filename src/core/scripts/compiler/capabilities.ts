@@ -54,6 +54,8 @@ export function requiredProgramCapabilities(
         case "notice":
           add("ui.notice", "script.notice");
           break;
+        case "goto":
+          break;
         case "if":
           visitExpression(statement.condition, "script.condition");
           visit(statement.then.statements);
@@ -61,24 +63,12 @@ export function requiredProgramCapabilities(
             visit(statement.otherwise.statements);
           }
           break;
-        case "while":
-          visitExpression(statement.condition, "script.condition");
-          visit(statement.body.statements);
-          break;
         case "forEach":
           visitExpression(statement.source, "script.forEach");
           visit(statement.body.statements);
           break;
         case "repeat":
           visitExpression(statement.count, "script.repeat");
-          visit(statement.body.statements);
-          break;
-        case "for":
-          visitExpression(statement.from, "script.for");
-          visitExpression(statement.to, "script.for");
-          if (statement.step) {
-            visitExpression(statement.step, "script.for");
-          }
           visit(statement.body.statements);
           break;
         case "create":
@@ -168,6 +158,12 @@ export function requiredProgramCapabilities(
             visitExpression(statement.lines, "script.lineGroup");
           }
           break;
+        case "batchEdit":
+        case "cloneEvents":
+          add("chart.read", `script.${statement.op}`);
+          add("chart.write", `script.${statement.op}`);
+          visitExpression(statement.target, `script.${statement.op}`);
+          break;
         case "marker":
           add("chart.read", "script.marker");
           add("chart.write", "script.marker");
@@ -217,6 +213,9 @@ export function requiredProgramCapabilities(
     }
   };
   visit(typedProgram.statements);
+  for (const procedure of typedProgram.procedures ?? []) {
+    visit(procedure.statements);
+  }
   return Object.freeze(
     [...requirements].map(([capability, action]) => Object.freeze({ capability, action })),
   );
@@ -240,6 +239,8 @@ export function programMutatesChart(typedProgram: TypedProgram): boolean {
         case "marker":
         case "shaderEvent":
         case "effect":
+        case "batchEdit":
+        case "cloneEvents":
           return true;
         case "assign":
           if (statement.target.kind !== "binding") {
@@ -256,8 +257,6 @@ export function programMutatesChart(typedProgram: TypedProgram): boolean {
           break;
         case "forEach":
         case "repeat":
-        case "for":
-        case "while":
           if (visit(statement.body.statements)) {
             return true;
           }
@@ -266,7 +265,10 @@ export function programMutatesChart(typedProgram: TypedProgram): boolean {
     }
     return false;
   };
-  return visit(typedProgram.statements);
+  return (
+    visit(typedProgram.statements) ||
+    (typedProgram.procedures ?? []).some((procedure) => visit(procedure.statements))
+  );
 }
 
 /** Report whether an expression reads chart or selection data. */

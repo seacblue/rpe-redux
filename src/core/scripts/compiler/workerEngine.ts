@@ -140,21 +140,6 @@ export function requiresHostExpressionRegistry(typedProgram: TypedProgram): bool
             return true;
           }
           break;
-        case "for":
-          if (
-            visitExpr(statement.from) ||
-            visitExpr(statement.to) ||
-            (statement.step && visitExpr(statement.step)) ||
-            visitStatements(statement.body.statements)
-          ) {
-            return true;
-          }
-          break;
-        case "while":
-          if (visitExpr(statement.condition) || visitStatements(statement.body.statements)) {
-            return true;
-          }
-          break;
         case "create":
           if (statement.fields.some((field) => visitExpr(field.value))) {
             return true;
@@ -213,6 +198,12 @@ export function requiresHostExpressionRegistry(typedProgram: TypedProgram): bool
             return true;
           }
           break;
+        case "batchEdit":
+        case "cloneEvents":
+          if (visitExpr(statement.target)) {
+            return true;
+          }
+          break;
         case "shaderEvent":
         case "effect":
           if (
@@ -228,11 +219,16 @@ export function requiresHostExpressionRegistry(typedProgram: TypedProgram): bool
             return true;
           }
           break;
+        case "goto":
+          break;
       }
     }
     return false;
   };
-  return visitStatements(typedProgram.statements);
+  return (
+    visitStatements(typedProgram.statements) ||
+    (typedProgram.procedures ?? []).some((procedure) => visitStatements(procedure.statements))
+  );
 }
 
 /** Resolve the effective wall-clock timeout in milliseconds. */

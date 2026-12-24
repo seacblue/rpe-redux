@@ -23,6 +23,10 @@ export interface EquationEditorProps {
   /** Receives the textarea node for palette insertion and focus management. */
   inputRef?: (node: HTMLTextAreaElement | null) => void;
   onFocus?(): void;
+  /** Receives the caret offset after text or selection changes. */
+  onCaretChange?(caret: number): void;
+  /** Intercept a textarea key before built-in shortcuts; return true when consumed. */
+  onKeyDown?(event: KeyboardEvent<HTMLTextAreaElement>): boolean;
   autoFocus?: boolean;
   /** Opens the enlarged editor for this field. */
   onOpenEditor?(): void;
@@ -46,6 +50,8 @@ export function EquationEditor({
   disabled = false,
   inputRef,
   onFocus,
+  onCaretChange,
+  onKeyDown,
   autoFocus = false,
   onOpenEditor,
   actionLabel,
@@ -66,7 +72,10 @@ export function EquationEditor({
   };
 
   /** Keep a single-line equation from accepting a newline. */
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (onKeyDown?.(event)) {
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === "Backspace") {
       event.preventDefault();
       onChange("");
@@ -75,6 +84,10 @@ export function EquationEditor({
     if (!multiline && event.key === "Enter") {
       event.preventDefault();
     }
+  };
+
+  const reportCaret = (node: HTMLTextAreaElement) => {
+    onCaretChange?.(node.selectionStart ?? node.value.length);
   };
 
   return (
@@ -114,10 +127,19 @@ export function EquationEditor({
         spellCheck={false}
         autoComplete="off"
         autoFocus={autoFocus}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+          reportCaret(event.currentTarget);
+        }}
         onScroll={syncScroll}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
+        onKeyDown={handleKeyDown}
+        onKeyUp={(event) => reportCaret(event.currentTarget)}
+        onClick={(event) => reportCaret(event.currentTarget)}
+        onSelect={(event) => reportCaret(event.currentTarget)}
+        onFocus={(event) => {
+          onFocus?.();
+          reportCaret(event.currentTarget);
+        }}
       />
       {onOpenEditor ? (
         <IconButton

@@ -118,7 +118,7 @@ export const redux = Object.freeze({
 
 /** The complete public facade type; feature contracts stay with their handles. */
 export type ReduxApi = typeof redux;
-connectScriptsApi(() => redux);
+connectScriptsApi();
 
 declare global {
   interface Window {

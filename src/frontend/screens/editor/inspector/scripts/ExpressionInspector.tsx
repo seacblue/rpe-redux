@@ -79,6 +79,7 @@ const STRING_METHODS = [
 ] as const;
 
 const COLLECTION_METHODS = ["count", "min", "max", "sum", "filter", "map"] as const;
+const TYPE_PREDICATE_METHODS = ["isNumber"] as const;
 
 const BINARY_OPERATOR_OPTIONS: readonly {
   readonly op: StepBinaryOperator;
@@ -1602,11 +1603,14 @@ export function ExpressionInspector({
       : undefined;
     const missingExtension = Boolean(extensionRef && !matchedExtension);
 
-    const builtInMethodNames: readonly string[] = isNumericReceiver
-      ? NUMERIC_METHODS
-      : isStringReceiver
-        ? STRING_METHODS
-        : COLLECTION_METHODS;
+    const builtInMethodNames: readonly string[] = [
+      ...(isNumericReceiver
+        ? NUMERIC_METHODS
+        : isStringReceiver
+          ? STRING_METHODS
+          : COLLECTION_METHODS),
+      ...TYPE_PREDICATE_METHODS,
+    ];
 
     const currentSelectValue = extensionRef
       ? `extension:${extensionOwner}:${extensionId}`
@@ -1654,6 +1658,17 @@ export function ExpressionInspector({
         return;
       }
       const nextName = rawSelection.slice("builtin:".length);
+      if (nextName === "isNumber") {
+        onChange(
+          updateRecord(value, {
+            method: "isNumber",
+            args: [],
+            extension: undefined,
+            field: undefined,
+          }),
+        );
+        return;
+      }
       if (isNumericReceiver) {
         onChange(
           updateRecord(value, {

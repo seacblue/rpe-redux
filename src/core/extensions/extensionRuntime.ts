@@ -15,11 +15,7 @@ import { settingsRegistry } from "../settings/settings.ts";
 import { values as valueRegistry } from "../state/values.ts";
 import { expressionRegistry, type ExpressionRegistration } from "../scripts/expressionRegistry.ts";
 import type { ExtensionCallback, ExtensionDisposer } from "./registry.ts";
-import {
-  createExtensionUiContext,
-  scriptRegistry,
-  type ExtensionScriptDefinition,
-} from "./scripts.ts";
+import { createExtensionUiContext } from "./extensionUiContext.ts";
 import { requireExtensionApi } from "./extensionApi.ts";
 import type { PluginApi } from "../api/layers.ts";
 import {
@@ -94,16 +90,13 @@ import {
   clearPersistedExtensionState,
   errorMessage,
   ExtensionScope,
-  dataOnlyDefinition,
   freezeManifest,
-  isDataOnlyManifest,
   materializeManifest,
   extensionPreferenceStore,
   registrationName,
   readExtensionOrder,
   readPersistedExtensionState,
   removeExtensionOrder,
-  validateDataOnlyManifest,
   validateManifest,
   writeExtensionOrder,
   writePersistedExtensionState,
@@ -153,7 +146,6 @@ export const EXTENSION_TIMER_LIMITS = Object.freeze({
   maxTimers: MAX_TIMER_HANDLES,
   minIntervalMs: MIN_INTERVAL_MS,
 });
-const MAX_EXTENSION_SCRIPTS = 64;
 const MAX_EXTENSION_STYLES = 32;
 const MAX_STYLE_BYTES = 100_000;
 const MAX_STORE_KEY_LENGTH = 128;
@@ -319,13 +311,7 @@ export class ExtensionRuntime {
     options: ExtensionLoadOptions = {},
   ): ExtensionOperationResult {
     const normalizedManifest = freezeManifest(materializeManifest(manifest, manifest.translations));
-    const manifestError =
-      validateManifest(normalizedManifest, this.hostVersion) ??
-      (loader === undefined
-        ? validateDataOnlyManifest(normalizedManifest, {
-            allowBuiltinNotice: options.verifiedBuiltin === true,
-          })
-        : null);
+    const manifestError = validateManifest(normalizedManifest, this.hostVersion);
     if (manifestError) {
       return {
         ok: false,
@@ -405,9 +391,6 @@ export class ExtensionRuntime {
     if (preparation) {
       return preparation;
     }
-    if (!record.definition && isDataOnlyManifest(record.manifest)) {
-      return this.activateDefinition(record, dataOnlyDefinition(record.manifest));
-    }
     if (!record.definition) {
       return {
         ok: false,
@@ -442,9 +425,6 @@ export class ExtensionRuntime {
     }
     if (record.definition) {
       return this.activateDefinition(record, record.definition);
-    }
-    if (isDataOnlyManifest(record.manifest)) {
-      return this.activateDefinition(record, dataOnlyDefinition(record.manifest));
     }
     if (!record.sandboxSource && !record.loader) {
       return {
@@ -1442,7 +1422,6 @@ export class ExtensionRuntime {
     add(() => clearPlaybackSubscriptions(manifest.id));
     add(() => runtimeShaders.removeOwner(manifest.id));
     let activeSubscriptions = 0;
-    let activeScripts = 0;
     let activeStyles = 0;
     const requireCapability = (capability: ExtensionCapability, action: string): void => {
       requireExtensionCapability(granted, capability, action);
@@ -1767,34 +1746,6 @@ export class ExtensionRuntime {
           subscribe(name, callback, priority),
       },
       hooks: { register: registerHook, invoke: invokeHook },
-      scripts: {
-        register: (definition: ExtensionScriptDefinition) => {
-          requireCapability("scripts", "scripts.register");
-          if (activeScripts >= MAX_EXTENSION_SCRIPTS) {
-            throw new ApiProtocolError(
-              "limit_exceeded",
-              `Extension script limit reached: ${MAX_EXTENSION_SCRIPTS}`,
-            );
-          }
-          const dispose = scriptRegistry.register(
-            manifest.id,
-            manifest,
-            definition,
-            scope.controller.signal,
-            translations,
-            api,
-            (error, action) => reportFailure(error, action),
-          );
-          activeScripts += 1;
-          const tracked = () => {
-            if (activeScripts > 0) {
-              activeScripts -= 1;
-            }
-            dispose();
-          };
-          return add(tracked);
-        },
-      },
       expressions: {
         register: (definition: ExpressionRegistration): ExtensionDisposer => {
           requireCapability("scripts", "expressions.register");

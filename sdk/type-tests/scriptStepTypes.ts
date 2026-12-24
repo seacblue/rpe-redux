@@ -6,7 +6,6 @@
  */
 import type {
   AssignStep,
-  ExtensionScriptDefinition,
   ExtensionScriptStep,
   ForEachStep,
   IfStep,
@@ -15,6 +14,7 @@ import type {
   StepSchemaField,
   StepValue,
   NoticeStep,
+  ScriptDefinition,
 } from "@rpe-redux/extension-sdk";
 
 const offset: StepAssignmentValue = {
@@ -50,13 +50,14 @@ const loop: ForEachStep = {
 const notice: NoticeStep = { op: "notice", message: { key: "notice.body" } };
 const scalar: StepValue = 12;
 const steps: readonly ExtensionScriptStep[] = [loop, branch, notice];
-const script: ExtensionScriptDefinition = { id: "typed", label: "Typed", steps };
+const script: ScriptDefinition = { id: "typed", label: "Typed", steps };
 
-const authoredAst: ExtensionScriptDefinition = {
+const authoredAst: ScriptDefinition = {
   id: "ast",
   label: "AST",
   // @ts-expect-error authors cannot supply a compiler AST through the SDK.
   program: { statements: [] },
+  steps: [],
 };
 
 void fields;

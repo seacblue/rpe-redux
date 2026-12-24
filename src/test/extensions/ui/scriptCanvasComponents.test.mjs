@@ -8,9 +8,9 @@ import React from "react";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
-import { scriptRunEntries } from "../../../core/extensions/scriptRunHistory.ts";
-import { connectScriptParameterHost } from "../../../core/extensions/scriptUi.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
+import { scriptRunEntries } from "../../../core/scripts/scriptRunHistory.ts";
+import { connectScriptParameterHost } from "../../../core/scripts/scriptUi.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
 import { setLanguage } from "../../../i18n/index.ts";
 import { createInteractiveDom, installTsxLoader } from "./tsxDomTestHarness.mjs";
 
@@ -18,20 +18,10 @@ installTsxLoader();
 
 const { ParameterForm } =
   await import("../../../frontend/screens/editor/inspector/scripts/ParameterForm.tsx");
+const { NoticeEditor } =
+  await import("../../../frontend/screens/editor/inspector/scripts/scriptNodeEditorFields.tsx");
 const { commitPendingScriptJudgeLines, planScriptJudgeLineAllocation } =
   await import("../../../frontend/screens/editor/inspector/scripts/judgeLineAllocation.ts");
-
-/** Build a minimal manifest accepted by `scriptRegistry.register`. */
-function testManifest(owner, capabilities = []) {
-  return {
-    kind: "extension",
-    id: owner,
-    name: owner,
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    capabilities,
-  };
-}
 
 /** Flush scheduled `requestAnimationFrame` callbacks inside React `act`. */
 async function flushFrames(dom, count = 3) {
@@ -160,28 +150,20 @@ test("SE-OP-06 & SE-OP-04: deferred judge-line allocation supports multiple line
 
     // SE-OP-04: cancelling parameter dialog returns { ok: false, cancelled: true } with no failed history entry.
     const historyBefore = scriptRunEntries().length;
-    const owner = `test.cancel.${Date.now()}`;
-    const signal = new AbortController().signal;
-    const disposeScript = scriptRegistry.register(
-      owner,
-      testManifest(owner),
-      {
-        id: "cancel-demo",
-        label: "Cancel Demo",
+    const id = `test.cancel.${Date.now()}`;
+    const disposeScript = scriptRegistry.register({
+      id,
+      label: "Cancel Demo",
+      parameters: {
         parameters: {
-          parameters: {
-            x: { kind: "number", label: "X", default: 1 },
-          },
+          x: { kind: "number", label: "X", default: 1 },
         },
-        run: () => {},
       },
-      signal,
-      undefined,
-      () => ({}),
-    );
+      steps: [],
+    });
     const disconnectHost = connectScriptParameterHost({ collect: async () => null });
     try {
-      const outcome = await scriptRegistry.run(`${owner}:cancel-demo`);
+      const outcome = await scriptRegistry.run(id);
       assert.equal(outcome.ok, false);
       assert.equal(outcome.cancelled, true);
       assert.equal(
@@ -195,5 +177,63 @@ test("SE-OP-06 & SE-OP-04: deferred judge-line allocation supports multiple line
     }
   } finally {
     disconnectSelection();
+  }
+});
+
+test("NoticeEditor fx picker inserts scoped variables, parameters, and object fields at the caret", async () => {
+  setLanguage("en");
+  const dom = await createInteractiveDom();
+  try {
+    function NoticeHarness() {
+      const [step, setStep] = React.useState({ op: "notice", message: "Count: " });
+      return React.createElement(NoticeEditor, {
+        step,
+        onChange: setStep,
+        variables: ["updated"],
+        parameterNames: ["limit"],
+        bindings: [{ name: "note", object: "notes" }],
+      });
+    }
+    await dom.render(React.createElement(NoticeHarness));
+    let input = dom.container.querySelector("input");
+    assert.ok(input, "notice text input renders");
+    const fxButton = dom.container.querySelector(".reduxScriptExpressionFxButton");
+    assert.ok(fxButton, "notice input has an fx button");
+    assert.equal(fxButton.getAttribute("aria-expanded"), "false");
+
+    const referenceButton = (placeholder) =>
+      [...dom.document.body.querySelectorAll("button")].find(
+        (button) => button.getAttribute("data-notice-reference") === placeholder,
+      );
+    input.selectionStart = 7;
+    input.selectionEnd = 7;
+    await click(dom, fxButton);
+    assert.equal(fxButton.getAttribute("aria-expanded"), "true");
+    assert.ok(
+      dom.document.body.querySelector('[data-notice-reference-popover="true"]'),
+      "the fx references open in a separate floating surface",
+    );
+    assert.ok(referenceButton("{updated}"));
+    assert.ok(referenceButton("{params.limit}"));
+    assert.ok(referenceButton("{note.positionX}"));
+    assert.ok(referenceButton("{selection.notes.count()}"));
+
+    await click(dom, referenceButton("{updated}"));
+    input = dom.container.querySelector("input");
+    assert.equal(input.value, "Count: {updated}");
+    assert.equal(input.selectionStart, input.value.length);
+    assert.equal(input.selectionEnd, input.value.length);
+    assert.equal(fxButton.getAttribute("aria-expanded"), "false");
+    assert.equal(dom.document.body.querySelector('[data-notice-reference-popover="true"]'), null);
+
+    input.selectionStart = 0;
+    input.selectionEnd = 0;
+    await click(dom, fxButton);
+    await click(dom, referenceButton("{note.positionX}"));
+    input = dom.container.querySelector("input");
+    assert.equal(input.value, "{note.positionX}Count: {updated}");
+    assert.equal(input.selectionStart, "{note.positionX}".length);
+  } finally {
+    await dom.cleanup();
   }
 });

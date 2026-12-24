@@ -44,7 +44,7 @@ const baseManifest = {
   version: "1.0.0",
   engines: { "rpe-redux": 1 },
   capabilities: ["scripts"],
-  scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
+  entry: "index.js",
 };
 
 test("semver ranges accept the forms Extension authors use", () => {
@@ -493,21 +493,26 @@ test("text downloads accept a body exactly at the manifest byte limit", async ()
     version: "1.0.0",
     engines: { "rpe-redux": ">=0.0.0" },
     capabilities: ["scripts"],
-    scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
+    entry: "index.js",
   };
   const manifestPath = `${DOWNLOAD_DIRECTORY}/manifest.json`;
   const manifestUrl = rawFileUrl(manifestPath);
+  const entryPath = `${DOWNLOAD_DIRECTORY}/index.js`;
+  const entryUrl = rawFileUrl(entryPath);
   const manifestText = JSON.stringify(manifest).padEnd(MANIFEST_LIMIT_BYTES, " ");
   assert.equal(new TextEncoder().encode(manifestText).byteLength, MANIFEST_LIMIT_BYTES);
   await withGitHubDownload(
     {
-      tree: blobEntries(manifestPath),
-      rawFiles: { [manifestUrl]: () => new Response(manifestText) },
+      tree: blobEntries(manifestPath, entryPath),
+      rawFiles: {
+        [manifestUrl]: () => new Response(manifestText),
+        [entryUrl]: () => new Response("export function activate() {}\n"),
+      },
     },
     async () => {
       const resolved = await resolveGitHubExtension(DOWNLOAD_SOURCE_URL);
       assert.equal(resolved.manifestText, manifestText);
-      assert.equal(resolved.entryPath, null);
+      assert.equal(resolved.entryPath, "index.js");
       assert.equal(resolved.i18nPath, null);
     },
   );

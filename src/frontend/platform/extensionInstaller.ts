@@ -20,7 +20,6 @@ import {
 } from "../../core/extensions/install.ts";
 import {
   materializeManifest,
-  validateDataOnlyManifest,
   validateManifest,
 } from "../../core/extensions/extensionRuntimeSupport.ts";
 import type {
@@ -635,16 +634,13 @@ async function reviewLocalPackage(
     });
   }
   if (entryPath === null) {
-    const dataError = validateDataOnlyManifest(materialized);
-    if (dataError) {
-      throw new ExtensionInstallFailure({
-        code: "manifestInvalid",
-        phase: "validate",
-        message: `Extension ${materialized.id} has no code entry and no declarative scripts.`,
-        detail: `${dataError.code ?? "entryActivateRequired"}: ${dataError.reason}`,
-        source: path,
-      });
-    }
+    throw new ExtensionInstallFailure({
+      code: "manifestInvalid",
+      phase: "validate",
+      message: `Extension ${materialized.id} has no code entry.`,
+      detail: "entryActivateRequired: Extension packages must provide an entry module",
+      source: path,
+    });
   }
   const assetData: { name: string; bytes: Uint8Array }[] = [];
   for (const [name, relative] of Object.entries(materialized.assets ?? {})) {
@@ -815,16 +811,13 @@ async function resolveSource(source: GitHubPackageSource): Promise<ResolvedExten
   }
   const entry = await resolveEntry(source, commit.sha, packageDirectory, materialized, blobs);
   if (entry.path === null) {
-    const dataError = validateDataOnlyManifest(materialized);
-    if (dataError) {
-      throw new ExtensionInstallFailure({
-        code: "manifestInvalid",
-        phase: "validate",
-        message: `Extension ${materialized.id} has no code entry and no declarative scripts.`,
-        detail: `${dataError.code ?? "entryActivateRequired"}: ${dataError.reason}`,
-        source: source.canonicalUrl,
-      });
-    }
+    throw new ExtensionInstallFailure({
+      code: "manifestInvalid",
+      phase: "validate",
+      message: `Extension ${materialized.id} has no code entry.`,
+      detail: "entryActivateRequired: Extension packages must provide an entry module",
+      source: source.canonicalUrl,
+    });
   }
   const assets = await resolveAssets(source, commit.sha, packageDirectory, materialized, blobs);
   const assetsDigest = assets.length

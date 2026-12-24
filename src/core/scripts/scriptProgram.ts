@@ -20,6 +20,8 @@ export interface ScriptProgram {
   readonly source: string;
   /** The program's statements, in order. */
   readonly statements: Program["statements"];
+  /** Named yellow procedures invoked by goto; the red main flow stays the entry. */
+  readonly procedures?: Program["procedures"];
 }
 
 /** One script body: a program in the script language, or code the package runs. */

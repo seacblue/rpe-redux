@@ -19,9 +19,19 @@ import {
 import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { compileProgram, runProgram } from "../../../core/scripts/compiler/index.ts";
 
-const BUILTIN_ROOT = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
-const BUILTIN_MANIFEST = JSON.parse(
-  fs.readFileSync(new URL("manifest.json", BUILTIN_ROOT), "utf8"),
+const BUILTIN_ROOT = new URL("../../../assets/scripts/", import.meta.url);
+const BUILTIN_FOLDERS = fs
+  .readdirSync(BUILTIN_ROOT, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
+const BUILTIN_MANIFEST = {
+  scripts: BUILTIN_FOLDERS.map((folder) =>
+    JSON.parse(fs.readFileSync(new URL(`${folder}/script.json`, BUILTIN_ROOT), "utf8")),
+  ),
+};
+const BUILTIN_I18N = JSON.parse(
+  fs.readFileSync(new URL(`${BUILTIN_FOLDERS[0]}/i18n.json`, BUILTIN_ROOT), "utf8"),
 );
 
 const EMPTY_ENV = {
@@ -37,8 +47,11 @@ function officialScript(id) {
 }
 
 /** Compile and run one official built-in step list against `session`. */
-function runOfficialSteps(session, steps) {
-  const program = programFromSteps(steps);
+function runOfficialSteps(session, steps, language = "en") {
+  const program = programFromSteps(steps, {
+    resolveText: (value) =>
+      typeof value === "string" ? value : (BUILTIN_I18N[language]?.[value.key] ?? value.key),
+  });
   const compiled = compileProgram(program, EMPTY_ENV);
   assert.equal(
     compiled.canExecute,
@@ -65,6 +78,129 @@ function emptyEventLayer() {
   };
 }
 
+test("every official built-in guards an empty selection without touching its chart", () => {
+  for (const script of BUILTIN_MANIFEST.scripts) {
+    const chart = createChart();
+    chart.judgeLineList[0].notes.push(createNote(1, [1, 0, 1], 135));
+    chart.judgeLineList[0].eventLayers = [emptyEventLayer()];
+    chart.judgeLineList[0].eventLayers[0].moveXEvents = [
+      createEvent(-120, 120, [0, 0, 1], [2, 0, 1]),
+    ];
+    normalizeChartObjectIds(chart);
+    const session = new EditorSession(chart);
+    const before = JSON.stringify(session.chart);
+    const result = runOfficialSteps(session, script.steps);
+    const noticeKey = script.id === "mirror-y" ? "notice.noObjects" : "notice.noNotes";
+    assert.deepEqual(result.plan.notices, [BUILTIN_I18N.en[noticeKey]], script.id);
+    assert.equal(JSON.stringify(session.chart), before, script.id);
+  }
+});
+
+test("every official note script runs and reports counted results on a selected note", () => {
+  for (const script of BUILTIN_MANIFEST.scripts.filter((entry) => entry.id !== "mirror-y")) {
+    const chart = createChart();
+    chart.judgeLineList[0].notes.push(createNote(1, [1, 0, 1], 0));
+    normalizeChartObjectIds(chart);
+    const session = new EditorSession(chart);
+    session.selection = new Set([0]);
+    const result = runOfficialSteps(session, script.steps);
+    assert.equal(result.ok, true, script.id);
+    assert.equal(result.plan.notices.length, 1, script.id);
+    assert.match(
+      result.plan.notices[0],
+      /^Done — notes updated: \d+; no changes needed: \d+\.$/u,
+      script.id,
+    );
+    assert.equal(result.plan.notices[0].includes("{"), false, script.id);
+  }
+});
+
+test("MirrorY counts updated, unchanged, and skipped selection objects", () => {
+  const chart = createChart();
+  const line = chart.judgeLineList[0];
+  line.notes.push(createNote(1, [1, 0, 1], 135), createNote(1, [2, 0, 1], 0));
+  line.eventLayers = [emptyEventLayer()];
+  line.eventLayers[0].moveXEvents = [
+    createEvent(-120, 120, [0, 0, 1], [2, 0, 1]),
+    createEvent(0, 0, [2, 0, 1], [3, 0, 1]),
+  ];
+  line.eventLayers[0].moveYEvents = [createEvent(-240, -240, [0, 0, 1], [2, 0, 1])];
+  line.eventLayers[0].alphaEvents = [createEvent(255, 255, [0, 0, 1], [2, 0, 1])];
+  line.eventLayers[0].speedEvents = [createEvent(10, 10, [0, 0, 1], [4, 0, 1])];
+  line.extended = {
+    colorEvents: [createEvent([255, 128, 64], [64, 128, 255], [0, 0, 1], [4, 0, 1])],
+    textEvents: [createEvent("INTRO", "DROP", [0, 0, 1], [2, 0, 1])],
+  };
+  normalizeChartObjectIds(chart);
+  const session = new EditorSession(chart);
+  session.selection = new Set([0, 1]);
+  session.eventSelection = new Set([
+    "moveXEvents:0",
+    "moveXEvents:1",
+    "moveYEvents:0",
+    "alphaEvents:0",
+    "speedEvents:0",
+    "colorEvents:0",
+    "textEvents:0",
+  ]);
+
+  const result = runOfficialSteps(session, officialScript("mirror-y").steps);
+  const after = session.chart.judgeLineList[0];
+
+  assert.deepEqual(result.plan.notices, [
+    "Mirror complete — notes updated: 1; events updated: 4; notes unchanged: 1; events unchanged: 1; non-numeric events skipped: 2.",
+  ]);
+  assert.deepEqual(
+    session.chart.judgeLineList[0].notes.map((note) => note.positionX),
+    [-135, 0],
+  );
+  assert.deepEqual(
+    session.chart.judgeLineList[0].eventLayers[0].moveXEvents.map((event) => [
+      event.start,
+      event.end,
+    ]),
+    [
+      [120, -120],
+      [0, 0],
+    ],
+  );
+  assert.deepEqual(
+    [after.eventLayers[0].moveYEvents[0].start, after.eventLayers[0].moveYEvents[0].end],
+    [240, 240],
+  );
+  assert.deepEqual(
+    [after.eventLayers[0].alphaEvents[0].start, after.eventLayers[0].alphaEvents[0].end],
+    [-255, -255],
+  );
+  assert.deepEqual(
+    [after.eventLayers[0].speedEvents[0].start, after.eventLayers[0].speedEvents[0].end],
+    [-10, -10],
+  );
+  assert.deepEqual(after.extended.colorEvents[0].start, [255, 128, 64]);
+  assert.equal(session.chart.judgeLineList[0].extended.textEvents[0].start, "INTRO");
+});
+
+test("official note scripts report counted no-op notes honestly", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].notes.push(createNote(1, [1, 0, 1], 0), createNote(1, [2, 0, 1], 0));
+  chart.judgeLineList[0].notes[0].above = 1;
+  chart.judgeLineList[0].notes[1].above = 2;
+  normalizeChartObjectIds(chart);
+  const session = new EditorSession(chart);
+  session.selection = new Set([0, 1]);
+
+  let result = runOfficialSteps(session, officialScript("side-up").steps);
+  assert.deepEqual(result.plan.notices, ["Done — notes updated: 1; no changes needed: 1."]);
+  assert.deepEqual(
+    session.chart.judgeLineList[0].notes.map((note) => note.above),
+    [1, 1],
+  );
+
+  session.selection = new Set([0, 1]);
+  result = runOfficialSteps(session, officialScript("side-up").steps);
+  assert.deepEqual(result.plan.notices, ["Done — notes updated: 0; no changes needed: 2."]);
+});
+
 test("SE-BI-02: official builtin `mirror-mid` snapshots min/max before mutating notes (no midpoint collapse)", () => {
   const chart = createChart();
   chart.judgeLineList[0].notes.push(
@@ -84,7 +220,7 @@ test("SE-BI-02: official builtin `mirror-mid` snapshots min/max before mutating 
   );
 });
 
-test("SE-BI-02: official builtin `mirror-y` flips notes and Layer 0..3 moveXEvents only, sparing Y/alpha/speed/color/text events", () => {
+test("SE-BI-02: official builtin `mirror-y` flips notes and numeric events without hard-coding a track", () => {
   const chart = createChart();
   const mainLine = chart.judgeLineList[0];
   mainLine.eventLayers = [
@@ -141,11 +277,15 @@ test("SE-BI-02: official builtin `mirror-y` flips notes and Layer 0..3 moveXEven
   assert.equal(line.eventLayers[3].moveXEvents[0].start, -25);
   assert.equal(line.eventLayers[3].moveXEvents[0].end, 25);
 
-  // Non-X events stay 100% intact.
-  assert.equal(line.eventLayers[0].moveYEvents[0].start, -240);
-  assert.equal(line.eventLayers[0].alphaEvents[0].start, 255);
-  assert.equal(line.eventLayers[0].speedEvents[0].start, 10);
-  assert.equal(line.eventLayers[3].moveYEvents[0].start, 90);
+  // Every numeric event track uses the same update; non-numeric payloads stay intact.
+  assert.equal(line.eventLayers[0].moveYEvents[0].start, 240);
+  assert.equal(line.eventLayers[0].moveYEvents[0].end, 240);
+  assert.equal(line.eventLayers[0].alphaEvents[0].start, -255);
+  assert.equal(line.eventLayers[0].alphaEvents[0].end, -255);
+  assert.equal(line.eventLayers[0].speedEvents[0].start, -10);
+  assert.equal(line.eventLayers[0].speedEvents[0].end, -10);
+  assert.equal(line.eventLayers[3].moveYEvents[0].start, -90);
+  assert.equal(line.eventLayers[3].moveYEvents[0].end, -180);
   assert.deepEqual(line.extended.colorEvents[0].start, [255, 128, 64]);
   assert.equal(line.extended.textEvents[0].start, "INTRO");
 });

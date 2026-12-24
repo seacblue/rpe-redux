@@ -11,6 +11,7 @@ import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts"
 import type { StatementRecord } from "../../../../../core/scripts/compiler/ir.ts";
 
 import { displayHexColor } from "../../../../../core/utils/colors.ts";
+import { EASING_TYPE_NAMES } from "../../../../../core/utils/easing.ts";
 import { inferStepValueType, stepValueTypeMatches } from "../../../../../core/scripts/steps.ts";
 
 import type {
@@ -20,12 +21,14 @@ import type {
   StepCondition,
   StepScopeInfo,
 } from "../../../../../core/scripts/steps.ts";
+import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 
 import { useTranslation } from "../../../../../i18n/react.ts";
 
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
 import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
+import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 
 /** Keep every compact node summary as one inline text run with real spaces. */
 export function SummaryGroup({ children }: { children: ReactNode }) {
@@ -169,6 +172,80 @@ export function forEachSourceIsInvalid(
   });
 }
 
+/** Resolve one compact easing label for a node summary. */
+function easingName(easingType: number): string {
+  return EASING_TYPE_NAMES[easingType - 1] ?? EASING_TYPE_NAMES[0];
+}
+
+/** Keep authored field casing while presenting it as a visible label. */
+function fieldLabel(field: string): string {
+  return field.length > 0 ? `${field[0].toUpperCase()}${field.slice(1)}` : field;
+}
+
+/** Render the authored batch-edit recipe instead of hiding it behind its operation name. */
+function batchEditSummary(
+  step: Extract<ExtensionScriptStep, { op: "batchEdit" }>,
+  tRaw: (key: string) => string,
+): ReactNode {
+  return (
+    <SummaryGroup>
+      <span>{tRaw("workspace.scripts.studio.node.batchEdit")}</span>
+      {summarySpace}
+      <code className="redux-script-code-label" translate="no">
+        <ExpressionPreview
+          value={step.target}
+          variable="note"
+          memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+          propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+        />
+      </code>
+      {summarySpace}
+      <code className="redux-script-summary-muted" translate="no">
+        {fieldLabel(step.recipe.field)} {step.recipe.operation} {step.recipe.lower}~
+        {step.recipe.upper} {easingName(step.recipe.easingType)}
+      </code>
+    </SummaryGroup>
+  );
+}
+
+/** Render the authored clone line list without exposing the full channel recipe. */
+function cloneEventsSummary(
+  step: Extract<ExtensionScriptStep, { op: "cloneEvents" }>,
+  tRaw: (key: string) => string,
+): ReactNode {
+  const eventCount: StepAssignmentValue = {
+    kind: "method",
+    method: "count",
+    receiver: step.target,
+  };
+  return (
+    <SummaryGroup>
+      <span>{tRaw("workspace.scripts.studio.node.cloneEvents")}</span>
+      {summarySpace}
+      <span className="redux-script-summary-muted">
+        {tRaw("workspace.scripts.studio.clone.eventCountPrefix")}
+      </span>
+      {summarySpace}
+      <code className="redux-script-code-label" translate="no">
+        <ExpressionPreview
+          value={eventCount}
+          variable="note"
+          memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+          propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+        />
+      </code>
+      {summarySpace}
+      <span className="redux-script-summary-muted">
+        {tRaw("workspace.scripts.studio.clone.eventCountSuffix")}
+      </span>
+      {summarySpace}
+      <code className="redux-script-summary-muted" translate="no">
+        {tRaw("editorPanels.multiEdit.clone.targets")} {step.recipe.targets || "?"}
+      </code>
+    </SummaryGroup>
+  );
+}
+
 export function forEachSummary(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   tRaw: (key: string) => string,
@@ -207,61 +284,36 @@ export function nodeSummary(
   tRaw: (key: string) => string,
   scopeInvalid = false,
   expressionTypeInvalid = false,
+  gotoTargetLabel?: string,
+  resolveNoticeText?: (text: ExtensionText) => string,
 ): ReactNode {
   // Captured before the switch below narrows `step` to never, so the fallback keeps
   // naming an operation a future step grows without waiting for an exhaustive branch.
   const unknownOp: string = step.op;
-  if (step.op === "assign") {
-    const targetExpression = step.target;
-    const variable = assignmentVariable(step);
-    const targetName = targetExpression?.kind === "member" ? targetExpression.name : undefined;
-    const colorValue = targetName === "color" ? colorHex(step.value) : null;
-    const colorLabel = colorValue ? displayHexColor(colorValue) : null;
+  if (step.op === "goto") {
     return (
       <SummaryGroup>
-        <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
+        <span>{tRaw("workspace.scripts.studio.node.goto")}</span>
         {summarySpace}
-        <span
-          className={`redux-script-semantic-target${scopeInvalid ? " is-scope-invalid" : ""}`}
-          translate="no"
-        >
-          {targetExpression ? (
-            <ExpressionPreview
-              value={targetExpression as unknown as StepAssignmentValue}
-              variable={variable}
-              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-            />
-          ) : (
-            "?"
-          )}
-        </span>
-        {summarySpace}
-        <span>{tRaw("workspace.scripts.studio.assign.propertyTo")}</span>
-        {summarySpace}
-        {colorLabel && colorValue ? (
-          <span className="redux-script-color-value" translate="no">
-            <code className="redux-script-token-literal" translate="no">
-              {colorLabel}
-            </code>
-            <span
-              className="redux-script-color-preview"
-              style={{ backgroundColor: colorValue }}
-              aria-hidden="true"
-            />
-          </span>
-        ) : (
-          <code className="redux-script-syntax" translate="no">
-            <ExpressionPreview
-              value={step.value}
-              variable={variable}
-              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-            />
-          </code>
-        )}
+        <code className="redux-script-code-label" translate="no">
+          {gotoTargetLabel ?? step.target}
+        </code>
       </SummaryGroup>
     );
+  }
+  if (step.op === "procedure") {
+    return (
+      <SummaryGroup>
+        <span>{tRaw("workspace.scripts.studio.node.procedure")}</span>
+        {summarySpace}
+        <code className="redux-script-code-label" translate="no">
+          {step.name}
+        </code>
+      </SummaryGroup>
+    );
+  }
+  if (step.op === "assign") {
+    return assignmentNodeSummary(step, tRaw, scopeInvalid, scopeInvalid);
   }
   if (step.op === "if") {
     return (
@@ -301,14 +353,24 @@ export function nodeSummary(
   if (step.op === "forEach") {
     return forEachSummary(step, tRaw, expressionTypeInvalid);
   }
+  if (step.op === "batchEdit") {
+    return batchEditSummary(step, tRaw);
+  }
+  if (step.op === "cloneEvents") {
+    return cloneEventsSummary(step, tRaw);
+  }
   if (step.op === "notice") {
+    const message =
+      typeof step.message === "string"
+        ? step.message
+        : (resolveNoticeText?.(step.message) ?? step.message.key);
     return (
       <SummaryGroup>
         <span>{tRaw("workspace.scripts.studio.node.notice")}</span>
         {summarySpace}
-        <span className="redux-script-token-literal" translate="no">
-          {typeof step.message === "string" ? step.message : step.message.key}
-        </span>
+        <code className="redux-script-token-literal" translate="no">
+          {message}
+        </code>
       </SummaryGroup>
     );
   }
@@ -336,65 +398,6 @@ export function nodeSummary(
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
           />
         </code>
-      </SummaryGroup>
-    );
-  }
-  if (step.op === "for") {
-    return (
-      <SummaryGroup>
-        <span>{tRaw("workspace.scripts.studio.node.for")}</span>
-        {summarySpace}
-        <code className="redux-script-code-label" translate="no">
-          {step.variable} ={" "}
-          <ExpressionPreview
-            value={step.from}
-            variable="note"
-            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-          />
-          …
-          <ExpressionPreview
-            value={step.to}
-            variable="note"
-            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-          />
-          {step.step !== undefined ? (
-            <>
-              {", += "}
-              <ExpressionPreview
-                value={step.step}
-                variable="note"
-                memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-                propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-              />
-            </>
-          ) : null}
-        </code>
-      </SummaryGroup>
-    );
-  }
-  if (step.op === "while") {
-    return (
-      <SummaryGroup>
-        <span>{tRaw("workspace.scripts.studio.node.while")}</span>
-        {summarySpace}
-        <code className="redux-script-code-label" translate="no">
-          <ExpressionPreview
-            value={step.condition}
-            variable="note"
-            memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-            propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-          />
-        </code>
-        {step.maxIterations !== undefined ? (
-          <>
-            {summarySpace}
-            <span className="redux-script-summary-muted" translate="no">
-              (≤ {step.maxIterations})
-            </span>
-          </>
-        ) : null}
       </SummaryGroup>
     );
   }
@@ -507,6 +510,8 @@ export function stepSummary(
     targetInvalid?: boolean;
     expressionInvalid?: boolean;
     expressionTypeInvalid?: boolean;
+    gotoTargetLabel?: string;
+    noticeText?: (text: ExtensionText) => string;
   } = {},
 ): ReactNode {
   if (step.op === "assign") {
@@ -522,6 +527,8 @@ export function stepSummary(
     tRaw,
     options.scopeInvalid ?? false,
     options.expressionTypeInvalid ?? false,
+    options.gotoTargetLabel,
+    options.noticeText,
   );
 }
 
@@ -615,13 +622,21 @@ export function StepVisual({
   scopeInvalid?: boolean;
   className?: string;
 }) {
+  const i18n = useScriptI18nEditor();
   return (
     <div
       className={`redux-script-block ${className}${scopeInvalid ? " is-scope-invalid" : ""}`}
       data-step-visual-root="true"
     >
       <Button variant="plain" className="redux-script-flow-node">
-        {nodeSummary(step, tRaw, scopeInvalid)}
+        {nodeSummary(
+          step,
+          tRaw,
+          scopeInvalid,
+          false,
+          undefined,
+          (text) => i18n?.resolveText(text) ?? (typeof text === "string" ? text : text.key),
+        )}
       </Button>
     </div>
   );

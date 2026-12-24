@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { redux } from "../../../core/api/index.ts";
 import { connectChartApi } from "../../../core/edit/chart/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
@@ -15,8 +14,8 @@ import {
   subscribeExtensionStartupState,
 } from "../../../core/extensions/extensionStartupState.ts";
 import { resolveTranslationInstallPaths } from "../../../core/extensions/install.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
-import { connectScriptUiHost } from "../../../core/extensions/scriptUi.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
+import { connectScriptUiHost } from "../../../core/scripts/scriptUi.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
 import {
   buildSandboxInputEvent,
@@ -74,36 +73,30 @@ test("host script failure notices fire even when the package lacks ui.notice", a
     select: async () => null,
     guide: async () => ({ status: "cancelled", values: [] }),
   });
-  const owner = `test.no-notice.${Date.now()}`;
-  const controller = new AbortController();
-  const dispose = scriptRegistry.register(
-    owner,
-    {
-      kind: "extension",
-      id: owner,
-      name: "No Notice",
-      version: "1.0.0",
-      engines: { "rpe-redux": 1 },
-      capabilities: ["scripts"],
-    },
-    {
-      id: "boom",
-      label: "Boom",
-      run() {
-        throw new Error("script exploded");
+  const scriptId = `test.boom.${Date.now()}`;
+  const dispose = scriptRegistry.register({
+    id: scriptId,
+    label: "Boom",
+    steps: [
+      {
+        op: "define",
+        name: "value",
+        value: {
+          kind: "method",
+          receiver: 1,
+          method: "definitelyMissing",
+          args: [],
+        },
       },
-    },
-    controller.signal,
-    undefined,
-    () => redux,
-  );
+    ],
+  });
   try {
-    const result = await scriptRegistry.run(`${owner}:boom`);
+    const result = await scriptRegistry.run(scriptId);
     assert.equal(result.ok, false);
     assert.equal(notices.length, 1);
-    assert.equal(notices[0].id, owner);
+    assert.equal(notices[0].id, "scripts");
     assert.equal(notices[0].level, "error");
-    assert.match(notices[0].message, /script exploded/u);
+    assert.match(notices[0].message, /definitelyMissing/u);
   } finally {
     dispose();
     disconnect();

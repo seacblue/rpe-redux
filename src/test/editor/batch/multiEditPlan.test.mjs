@@ -104,8 +104,8 @@ test("batch labels resolve after the editor catalog is registered", () => {
     const operation = BATCH_OPERATIONS.find(([key]) => key === "By");
     assert.equal(field?.label, "editor.commands.multiEdit.channel.positionX");
     assert.equal(operation?.[1], "editor.commands.multiEdit.operation.by");
-    assert.equal(t(field?.label ?? ""), "PositionX，横坐标");
-    assert.equal(t(operation?.[1]), "By，增减");
+    assert.equal(t(field?.label ?? ""), "PositionX");
+    assert.equal(t(operation?.[1]), "By");
   } finally {
     setLanguage(previous);
   }

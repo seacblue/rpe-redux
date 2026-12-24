@@ -1,16 +1,12 @@
 /**
- * Searchable, foldered Scripts tree for Extension and local scripts.
+ * Searchable, foldered Scripts tree for standalone scripts.
  *
- * Extension entries remain registry-owned, while local entries and folders are
- * persisted by the Scripts library store. Both sources use the same tree rows
- * and the add actions pinned below the list.
+ * Every runnable script comes from the standalone script registry; local
+ * scripts carry their persisted folder id so the tree can group them. Folders
+ * and user-created entries live in the script library store.
  */
 import { useMemo, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
-import { resolveExtensionText } from "../../../../../core/scripts/i18n.ts";
-import {
-  scriptRegistry,
-  type ExtensionScriptSnapshot,
-} from "../../../../../core/extensions/scripts.ts";
+import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../../../core/state/preferences.ts";
 import { isRecord } from "../../../../../core/utils/guards.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -20,7 +16,6 @@ import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
-import { openSettings } from "../../../settings/settingsWindowController.ts";
 import {
   createScriptLibraryFolder,
   createScriptLibraryScript,
@@ -34,14 +29,11 @@ import {
   type ScriptTreeCreateKind,
   type ScriptTreeCreatePromptState,
 } from "./ScriptTreeCreatePrompt.tsx";
-import {
-  extensionScriptItem,
-  localScriptItem,
-  type ScriptWorkbenchItem,
-} from "./scriptWorkbenchItems.ts";
+import { listScriptWorkbenchItems, type ScriptWorkbenchItem } from "./scriptWorkbenchItems.ts";
 
 const EXPANDED_FOLDERS_KEY = "scripts.expandedFolders";
 const LOCAL_ROOT_GROUP_ID = "local-root";
+const BUILTIN_GROUP_ID = "builtin-scripts";
 
 /** Read persisted tree disclosure without treating malformed data as open. */
 function readExpandedFolders(): Set<string> {
@@ -67,24 +59,9 @@ function writeExpandedFolders(expanded: ReadonlySet<string>): void {
   });
 }
 
-/** Extension definition id without the registry owner prefix required by the parameter host. */
-export function definitionId(script: ExtensionScriptSnapshot): string {
-  const prefix = `${script.owner}:`;
-  return script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.id;
-}
-
-/** Localized name of the Extension that owns this script. */
-export function scriptOwnerName(script: ExtensionScriptSnapshot): string {
-  return (
-    resolveExtensionText(script.owner, script.manifest.translations, { key: "name" }) ||
-    script.manifest.name ||
-    script.owner
-  );
-}
-
 interface ScriptTreeGroup {
   readonly id: string;
-  /** Key persisted in the disclosure preference; Extension keys stay compatible. */
+  /** Key persisted in the disclosure preference. */
   readonly expansionId: string;
   readonly label: string;
   readonly scripts: ScriptWorkbenchItem[];
@@ -92,7 +69,7 @@ interface ScriptTreeGroup {
   readonly folderId?: string;
 }
 
-interface ExtensionScriptListProps {
+interface ScriptListProps {
   selectedId?: string | null;
   onOpen(script: ScriptWorkbenchItem): void;
 }
@@ -118,8 +95,8 @@ function nextScriptName(tree: ScriptLibraryTree, folderId: string, base: string)
   return `${base} ${index}`;
 }
 
-/** Search, foldered list, and persistent local add actions for scripts. */
-export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScriptListProps) {
+/** Search, foldered list, and persistent local add actions for standalone scripts. */
+export function ExtensionScriptList({ selectedId = null, onOpen }: ScriptListProps) {
   const { t, tRaw, language } = useTranslation();
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(readExpandedFolders);
@@ -137,6 +114,7 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
   );
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const myScriptsLabel = t("workspace.scripts.studio.library.myScripts");
+  const builtinLabel = t("workspace.scripts.studio.library.builtin");
   const currentFolderId = localTree.folders.some((folder) => folder.id === selectedFolderId)
     ? selectedFolderId
     : "";
@@ -155,12 +133,15 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
     const pageMatches = (value: string): boolean =>
       normalizedQuery.length === 0 || value.toLocaleLowerCase().includes(normalizedQuery);
     const itemMatches = (item: ScriptWorkbenchItem): boolean =>
-      pageMatches(`${item.label} ${item.description ?? ""} ${item.ownerLabel}`);
+      pageMatches(`${item.label} ${item.description ?? ""}`);
 
-    const localItems = localTree.scripts.map((script) => localScriptItem(script, myScriptsLabel));
+    const items = listScriptWorkbenchItems(scripts, tRaw, myScriptsLabel, builtinLabel);
+    const localItems = items.filter(
+      (item) => item.local && localTree.scripts.some((script) => script.id === item.id),
+    );
     const next: ScriptTreeGroup[] = [];
 
-    const rootItems = localItems.filter((item) => item.folderId === "");
+    const rootItems = localItems.filter((item) => (item.folderId ?? "") === "");
     const rootFolderMatches = pageMatches(myScriptsLabel);
     const visibleRootItems = rootItems.filter((item) => rootFolderMatches || itemMatches(item));
     if (visibleRootItems.length > 0) {
@@ -190,32 +171,18 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
       }
     }
 
-    const extensionGroups = new Map<string, ScriptTreeGroup>();
-    for (const script of scripts) {
-      const ownerLabel = scriptOwnerName(script);
-      const item: ScriptWorkbenchItem = {
-        ...extensionScriptItem(script, tRaw),
-        ownerLabel,
-      };
-      if (normalizedQuery.length > 0 && !itemMatches(item)) {
-        continue;
-      }
-      const current = extensionGroups.get(script.owner);
-      if (current) {
-        current.scripts.push(item);
-      } else {
-        extensionGroups.set(script.owner, {
-          id: script.owner,
-          expansionId: script.owner,
-          label: ownerLabel,
-          scripts: [item],
-          local: false,
-        });
-      }
+    const builtinItems = items.filter((item) => !localItems.includes(item));
+    if (builtinItems.length > 0) {
+      next.push({
+        id: BUILTIN_GROUP_ID,
+        expansionId: BUILTIN_GROUP_ID,
+        label: builtinLabel,
+        scripts: builtinItems.filter(itemMatches),
+        local: false,
+      });
     }
-    next.push(...extensionGroups.values());
     return next;
-  }, [language, localTree, myScriptsLabel, normalizedQuery, scripts, tRaw]);
+  }, [builtinLabel, language, localTree, myScriptsLabel, normalizedQuery, scripts, tRaw]);
 
   const hasLibraryEntries =
     scripts.length > 0 || localTree.folders.length > 0 || localTree.scripts.length > 0;
@@ -366,7 +333,6 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
                     selected={selectedId === script.id}
                     aria-selected={selectedId === script.id}
                     data-script-id={script.id}
-                    data-extension-script-id={script.local ? undefined : script.id}
                     data-local-script-id={script.local ? script.id : undefined}
                     onClick={() => onOpen(script)}
                   >
@@ -391,11 +357,6 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ExtensionScri
             icon="extension"
             title={t("editorPanels.scripts.emptyTitle")}
             description={t("editorPanels.scripts.empty")}
-            actions={
-              <Button variant="outlined" onClick={() => openSettings("extensions")}>
-                {t("editorPanels.scripts.openSettings")}
-              </Button>
-            }
           />
         </div>
       )}

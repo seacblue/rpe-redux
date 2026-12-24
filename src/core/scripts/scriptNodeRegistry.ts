@@ -2,20 +2,13 @@
 import { memberExpression } from "./scriptBlocks.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type {
-  AssignStep,
-  CloneStep,
+  BatchEditStep,
   CreateObjectStep,
   ExtensionScriptStep,
   IfStep,
-  LineGroupStep,
-  MarkerStep,
-  MoveStep,
   NoticeStep,
-  SelectStep,
-  SetBpmStep,
   ShaderEffectStep,
   StepSchemaField,
-  SwitchLineStep,
 } from "./steps.ts";
 
 export {
@@ -27,7 +20,7 @@ export {
 } from "./scriptTemplates.ts";
 
 /** Palette groups exposed by the product-owned script editor. */
-export type ScriptNodeCategory = "selection" | "notes" | "events" | "control";
+export type ScriptNodeCategory = "notes" | "events" | "control" | "other";
 
 /** One public API path and the visual-editor status assigned to it. */
 export interface ScriptApiMapping {
@@ -73,7 +66,7 @@ function assignment(kind: "lines" | "notes" | "events"): ExtensionScriptStep {
 }
 
 function notice(): NoticeStep {
-  return { op: "notice", message: "Selection inspected" };
+  return { op: "notice", message: "" };
 }
 
 function conditional(): IfStep {
@@ -96,8 +89,8 @@ function field(name: string, value: StepSchemaField["value"]): StepSchemaField {
 }
 
 /** Return the clean default binding name for the object created by a palette step. */
-function generatedCreateBinding(object: "lines" | "notes" | "events"): string {
-  return object === "lines" ? "newLine" : object === "notes" ? "newNote" : "newEvent";
+function generatedCreateBinding(object: "notes" | "events"): string {
+  return object === "notes" ? "newNote" : "newEvent";
 }
 
 /** Read one field of the loop-bound object, so a patch or delete addresses it by id. */
@@ -156,16 +149,6 @@ function createEvent(): ExtensionScriptStep {
   };
 }
 
-/** The default judge-line insert: one fresh line with the host's defaults. */
-function createLine(): ExtensionScriptStep {
-  return {
-    op: "create",
-    object: "lines",
-    binding: generatedCreateBinding("lines"),
-    fields: [],
-  };
-}
-
 /** The default removal: every selected event. */
 function deleteEvents(): ExtensionScriptStep {
   return deleteObjects("events", "event");
@@ -175,141 +158,12 @@ function deleteNotes(): ExtensionScriptStep {
   return deleteObjects("notes", "note");
 }
 
-function deleteLines(): ExtensionScriptStep {
-  return deleteObjects("lines", "line");
-}
-
 function deleteObjects(object: "lines" | "notes" | "events", binding: string): ExtensionScriptStep {
   return {
     op: "forEach",
     source: { kind: "member", receiver: { kind: "selection" }, name: object },
     binding,
     steps: [{ op: "delete", object, id: boundId(object, binding) }],
-  };
-}
-
-function metadataAssignment(): AssignStep {
-  return {
-    op: "assign",
-    target: {
-      kind: "member",
-      receiver: { kind: "metadata" },
-      name: "name",
-    },
-    value: "",
-  };
-}
-
-/** Move selected notes to a target judge line while preserving their original UUIDs. */
-function moveNotes(): ExtensionScriptStep {
-  const move: MoveStep = {
-    op: "move",
-    object: "notes",
-    id: { kind: "identifier", name: "note" },
-    lineIndex: 0,
-  };
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-    binding: "note",
-    steps: [move],
-  };
-}
-
-/** Move selected events to a target judge line, layer, or track preserving their UUIDs. */
-function moveEvents(): ExtensionScriptStep {
-  const move: MoveStep = {
-    op: "move",
-    object: "events",
-    id: { kind: "identifier", name: "event" },
-    lineIndex: 0,
-  };
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "events" },
-    binding: "event",
-    steps: [move],
-  };
-}
-
-/** Clone selected notes onto a target judge line with a fresh UUID. */
-function cloneNotes(): ExtensionScriptStep {
-  const clone: CloneStep = {
-    op: "clone",
-    object: "notes",
-    id: { kind: "identifier", name: "note" },
-    lineIndex: 0,
-    as: generatedCreateBinding("notes"),
-  };
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
-    binding: "note",
-    steps: [clone],
-  };
-}
-
-/** Clone selected events onto a target judge line, layer, or track with a fresh UUID. */
-function cloneEvents(): ExtensionScriptStep {
-  const clone: CloneStep = {
-    op: "clone",
-    object: "events",
-    id: { kind: "identifier", name: "event" },
-    lineIndex: 0,
-    as: generatedCreateBinding("events"),
-  };
-  return {
-    op: "forEach",
-    source: { kind: "member", receiver: { kind: "selection" }, name: "events" },
-    binding: "event",
-    steps: [clone],
-  };
-}
-
-/** Replace active editor selection with a chart/selection entity array. */
-function selectObjects(): SelectStep {
-  return {
-    op: "setSelection",
-    mode: "set",
-    target: { kind: "member", receiver: { kind: "chart" }, name: "notes" },
-  };
-}
-
-/** Switch the active editor judge line by index or id on commit. */
-function switchLine(): SwitchLineStep {
-  return {
-    op: "switchLine",
-    target: 0,
-  };
-}
-
-/** Upsert a BPM point on `chart.BPMList`. */
-function setBpm(): SetBpmStep {
-  return {
-    op: "setBpm",
-    action: "set",
-    startTime: [0, 0, 1],
-    bpm: 120,
-  };
-}
-
-/** Create a line group and assign the currently selected judge lines to it. */
-function lineGroup(): LineGroupStep {
-  return {
-    op: "lineGroup",
-    action: "createAndAssign",
-    group: "Group 1",
-    lines: { kind: "member", receiver: { kind: "selection" }, name: "lines" },
-  };
-}
-
-/** Create one timeline marker at beat zero. */
-function marker(): MarkerStep {
-  return {
-    op: "marker",
-    action: "create",
-    beat: [0, 0, 1],
-    name: "Section",
   };
 }
 
@@ -337,6 +191,26 @@ function effect(): ShaderEffectStep {
   };
 }
 
+/** Create a structured batch edit step with a typed note target by default. */
+function batchEdit(): BatchEditStep {
+  return {
+    op: "batchEdit",
+    target: { kind: "member", receiver: { kind: "selection" }, name: "notes" },
+    recipe: {
+      mode: "edit",
+      field: "positionX",
+      operation: "By",
+      lower: "0",
+      upper: "0",
+      easingType: 1,
+      cycle: "1",
+      disturbance: "0",
+      eventApplicationMode: "per-line",
+      eventTypes: [],
+    },
+  };
+}
+
 /** Every node that can currently be created from the visual editor palette. */
 export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.freeze([
   {
@@ -361,13 +235,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: createEvent,
   },
   {
-    id: "create-line",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.createLine",
-    capabilities: ["chart.write"],
-    create: createLine,
-  },
-  {
     id: "update-note",
     category: "notes",
     labelKey: "workspace.scripts.studio.node.updateNote",
@@ -382,13 +249,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: () => assignment("events"),
   },
   {
-    id: "update-line",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.updateLine",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: () => assignment("lines"),
-  },
-  {
     id: "delete-notes",
     category: "notes",
     labelKey: "workspace.scripts.studio.node.deleteNote",
@@ -401,20 +261,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     labelKey: "workspace.scripts.studio.node.deleteEvent",
     capabilities: ["chart.read", "chart.write", "selection.read"],
     create: deleteEvents,
-  },
-  {
-    id: "delete-lines",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.deleteLine",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: deleteLines,
-  },
-  {
-    id: "edit-metadata",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.editMetadata",
-    capabilities: ["chart.read", "chart.write"],
-    create: metadataAssignment,
   },
   {
     id: "if",
@@ -457,110 +303,6 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: (): ExtensionScriptStep => ({ op: "set", name: "value", value: 0 }),
   },
   {
-    id: "assign-field",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.assignField",
-    capabilities: ["chart.read", "chart.write"],
-    create: (): ExtensionScriptStep => ({
-      op: "assign",
-      target: {
-        kind: "member",
-        receiver: { kind: "identifier", name: "note" },
-        name: "positionX",
-      },
-      value: 0,
-    }),
-  },
-  {
-    id: "for-loop",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.for",
-    capabilities: [],
-    create: (): ExtensionScriptStep => ({
-      op: "for",
-      variable: "i",
-      from: 0,
-      to: 10,
-      step: 1,
-      steps: [],
-    }),
-  },
-  {
-    id: "while-loop",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.while",
-    capabilities: ["chart.read"],
-    create: (): ExtensionScriptStep => ({
-      op: "while",
-      condition: false,
-      maxIterations: 256,
-      steps: [],
-    }),
-  },
-  {
-    id: "move-note",
-    category: "notes",
-    labelKey: "workspace.scripts.studio.node.moveNote",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: moveNotes,
-  },
-  {
-    id: "move-event",
-    category: "events",
-    labelKey: "workspace.scripts.studio.node.moveEvent",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: moveEvents,
-  },
-  {
-    id: "clone-note",
-    category: "notes",
-    labelKey: "workspace.scripts.studio.node.cloneNote",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: cloneNotes,
-  },
-  {
-    id: "clone-event",
-    category: "events",
-    labelKey: "workspace.scripts.studio.node.cloneEvent",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: cloneEvents,
-  },
-  {
-    id: "select-objects",
-    category: "selection",
-    labelKey: "workspace.scripts.studio.node.selectObjects",
-    capabilities: ["chart.read", "selection.write"],
-    create: selectObjects,
-  },
-  {
-    id: "switch-line",
-    category: "selection",
-    labelKey: "workspace.scripts.studio.node.switchLine",
-    capabilities: ["chart.read", "selection.write"],
-    create: switchLine,
-  },
-  {
-    id: "set-bpm",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.setBpm",
-    capabilities: ["chart.read", "chart.write"],
-    create: setBpm,
-  },
-  {
-    id: "line-group",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.lineGroup",
-    capabilities: ["chart.read", "chart.write", "selection.read"],
-    create: lineGroup,
-  },
-  {
-    id: "marker",
-    category: "control",
-    labelKey: "workspace.scripts.studio.node.marker",
-    capabilities: ["chart.read", "chart.write"],
-    create: marker,
-  },
-  {
     id: "shader-event",
     category: "events",
     labelKey: "workspace.scripts.studio.node.shaderEvent",
@@ -573,6 +315,20 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     labelKey: "workspace.scripts.studio.node.effect",
     capabilities: ["chart.read", "chart.write"],
     create: effect,
+  },
+  {
+    id: "batch-edit",
+    category: "notes",
+    labelKey: "workspace.scripts.studio.node.batchEdit",
+    capabilities: ["chart.read", "chart.write", "selection.read"],
+    create: batchEdit,
+  },
+  {
+    id: "goto",
+    category: "control",
+    labelKey: "workspace.scripts.studio.node.goto",
+    capabilities: [],
+    create: (): ExtensionScriptStep => ({ op: "goto", target: "" }),
   },
 ]);
 

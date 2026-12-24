@@ -1186,27 +1186,6 @@
                 return rpc("hooks.invoke", [name, payload, options ?? {}]);
               },
             },
-            scripts: {
-              register(definition) {
-                const localId = `script:${nextId++}`;
-                const runId =
-                  typeof definition.run === "function" ? registerCallback(definition.run) : null;
-                void rpc("scripts.register", [
-                  localId,
-                  {
-                    id: definition.id,
-                    label: definition.label,
-                    description: definition.description,
-                    icon: definition.icon,
-                    defaultShortcuts: definition.defaultShortcuts,
-                    parameters: definition.parameters,
-                    steps: definition.steps,
-                    runId,
-                  },
-                ]).catch((error) => fail(error, "scripts.register"));
-                return makeDisposer(localId);
-              },
-            },
             expressions: {
               register(definition) {
                 const localId = `expression:${nextId++}`;
@@ -1317,12 +1296,9 @@
           };
           const settingsApi = api.settings;
           Object.assign(settingsApi, modules.settings);
-          const scriptsApi = api.scripts;
-          Object.assign(scriptsApi, modules.scripts);
           Object.assign(api, {
             ...modules,
             settings: settingsApi,
-            scripts: scriptsApi,
           });
           Object.defineProperty(api, "listeners", {
             get() {
@@ -1788,34 +1764,6 @@
                   send({
                     type: "hook-result",
                     requestId,
-                    ok: false,
-                    error: messageOf(error),
-                  }),
-              );
-            return;
-          }
-          if (message.type === "script-run") {
-            const run = callbacks.get(message.runId);
-            const scriptApi = makeContext(payload);
-            scriptApi.params = message.params ?? {};
-            Promise.resolve()
-              .then(() => {
-                if (!run) {
-                  throw new Error("Extension script is no longer registered");
-                }
-                return run(scriptApi);
-              })
-              .then(
-                () =>
-                  send({
-                    type: "script-result",
-                    requestId: message.requestId,
-                    ok: true,
-                  }),
-                (error) =>
-                  send({
-                    type: "script-result",
-                    requestId: message.requestId,
                     ok: false,
                     error: messageOf(error),
                   }),

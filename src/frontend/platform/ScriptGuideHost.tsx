@@ -15,7 +15,7 @@ import type {
   ScriptUiGuideResult,
   ScriptUiGuideStep,
   ScriptUiRequest,
-} from "../../core/extensions/scriptUi.ts";
+} from "../../core/scripts/scriptUi.ts";
 import { useTranslation } from "../../i18n/react.ts";
 
 /** One open guide: its request, steps, current position, and collected values. */

@@ -736,7 +736,7 @@ export default {
   "onboarding.sidebar.multiLine": "并排编辑多条判定线。",
   "onboarding.sidebar.curve": "绘制和编辑曲线音符。",
   "onboarding.sidebar.trajectory": "曲线轨迹工具和预览。",
-  "onboarding.sidebar.scripts": "运行扩展脚本和动作。",
+  "onboarding.sidebar.scripts": "管理独立脚本及其快捷键。",
   "onboarding.sidebar.mcp": "查看 AI 客户端发给编辑器的请求。",
   "onboarding.sidebar.collaboration": "联机房间和成员控制。",
   "onboarding.sidebar.recording": "录制和导出控制。",

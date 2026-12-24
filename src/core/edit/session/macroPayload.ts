@@ -11,7 +11,6 @@ import {
   EVENT_TYPES,
   EXTENDED_TYPES,
   isNoteType,
-  type BpmEntry,
   type Chart,
   type JudgeLine,
   type JudgeLineEvent,
@@ -29,8 +28,10 @@ import {
 import { isRecord } from "../../utils/guards.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import type { ChartTransactionRequest } from "../transaction/contract.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 import type { HistoryEntryMetadata, HistoryEntryOrigin } from "./history.ts";
 import type { SelectionState } from "./selectionHistory.ts";
+import type { BatchEditRecipe, CloneParameters } from "../multiEdit/parameters.ts";
 
 /** Canonical reduced beat triple stored in macro payloads. */
 export type MacroBeat = readonly [number, number, number];
@@ -40,6 +41,7 @@ export type MacroEventValue = number | readonly number[] | string | null;
 
 /** Serializable note snapshot without ephemeral runtime object ids. */
 export interface MacroNoteSnapshot {
+  readonly [field: string]: unknown;
   readonly type: number;
   readonly startTime: MacroBeat;
   readonly endTime: MacroBeat;
@@ -66,6 +68,7 @@ export interface MacroNoteMatcher {
 
 /** Serializable subset of editable note fields. */
 export interface MacroNotePatch {
+  readonly [field: string]: unknown;
   readonly type?: number;
   readonly startTime?: MacroBeat;
   readonly endTime?: MacroBeat;
@@ -83,6 +86,7 @@ export interface MacroNotePatch {
 
 /** Serializable event snapshot without ephemeral runtime object ids. */
 export interface MacroEventSnapshot {
+  readonly [field: string]: unknown;
   readonly startTime: MacroBeat;
   readonly endTime: MacroBeat;
   readonly start: MacroEventValue;
@@ -106,6 +110,7 @@ export interface MacroEventMatcher {
 
 /** Serializable subset of editable event fields. */
 export interface MacroEventPatch {
+  readonly [field: string]: unknown;
   readonly startTime?: MacroBeat;
   readonly endTime?: MacroBeat;
   readonly start?: MacroEventValue;
@@ -118,12 +123,6 @@ export interface MacroEventPatch {
   readonly linkgroup?: number;
   readonly inst?: number;
   readonly font?: string;
-}
-
-/** Serializable timing point in a BPM list replacement payload. */
-export interface MacroBpmPoint {
-  readonly startTime: MacroBeat;
-  readonly bpm: number;
 }
 
 /** Supported note-level transform kinds captured by the macro recorder. */
@@ -206,8 +205,14 @@ export type MacroActionPayload =
       readonly patch: Record<string, unknown>;
     }
   | {
-      readonly kind: "bpm.replace";
-      readonly bpmList: readonly MacroBpmPoint[];
+      readonly kind: "batch.edit";
+      readonly object: "notes" | "events";
+      readonly values: BatchEditRecipe;
+    }
+  | {
+      readonly kind: "batch.clone";
+      readonly values: CloneParameters;
+      readonly division: number;
     }
   | {
       readonly kind: "transaction.batch";
@@ -234,7 +239,7 @@ export type MacroDocumentParseResult =
 export const MAX_MACRO_STEPS = 500;
 /** Maximum serialized byte length accepted when parsing an imported macro document. */
 export const MAX_MACRO_DOCUMENT_BYTES = 4 * 1024 * 1024;
-/** Maximum elements inside one macro action array (`notes`, `events`, `targets`, `actions`, `bpmList`). */
+/** Maximum elements inside one macro action array (`notes`, `events`, `targets`, `actions`). */
 export const MAX_MACRO_ITEMS_PER_ACTION = 5_000;
 
 const EPSILON = 1e-6;
@@ -252,6 +257,11 @@ const LINE_EDITABLE_FIELDS = [
   "anchor",
   "isGif",
   "attachUI",
+  "alphaControl",
+  "posControl",
+  "sizeControl",
+  "skewControl",
+  "yControl",
 ] as const;
 const LINE_EDITABLE_FIELD_SET = new Set<string>(LINE_EDITABLE_FIELDS);
 const LINE_STRUCTURAL_FIELDS = new Set(["id", "notes", "eventLayers", "extended", "numOfNotes"]);
@@ -414,6 +424,7 @@ export function snapshotMacroNote(note: Partial<JudgeLineNote>): MacroNoteSnapsh
   if (typeof note.hitSound === "string" && note.hitSound.length > 0) {
     snapshot.hitSound = note.hitSound;
   }
+  copyExtendFields(snapshot, note as Record<string, unknown>, "note");
   return snapshot as unknown as MacroNoteSnapshot;
 }
 
@@ -426,6 +437,50 @@ export function macroNoteMatcher(note: JudgeLineNote, index?: number): MacroNote
     endTime: cleanBeat(note.endTime, cleanBeat(note.startTime)),
     positionX: Number(note.positionX ?? 0),
   };
+}
+
+const SCRIPT_EXTEND_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/** Copies live `extendFields` registrations from a chart record into a macro snapshot. */
+function copyExtendFields(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+  objectKind: "note" | "event" | "judgeLine",
+): void {
+  for (const definition of extendFields.list()) {
+    if (definition.objectKind !== objectKind || !SCRIPT_EXTEND_FIELD.test(definition.field)) {
+      continue;
+    }
+    const value = source[definition.field];
+    if (definition.kind === "number") {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        target[definition.field] = value;
+      }
+    } else if (typeof value === "string") {
+      target[definition.field] = value;
+    }
+  }
+}
+
+/** Appends sanitized custom extend-field entries from a raw patch. */
+function appendExtendFieldPatch(
+  output: Record<string, unknown>,
+  raw: Record<string, unknown>,
+  objectKind: "note" | "event" | "judgeLine",
+): void {
+  for (const [key, value] of Object.entries(raw)) {
+    const definition = extendFields.findByField(key, objectKind);
+    if (!definition || !SCRIPT_EXTEND_FIELD.test(key) || value === undefined) {
+      continue;
+    }
+    if (definition.kind === "number") {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        output[key] = value;
+      }
+    } else if (typeof value === "string") {
+      output[key] = value;
+    }
+  }
 }
 
 /** Sanitizes an arbitrary note patch into a serializable `MacroNotePatch`. */
@@ -463,6 +518,7 @@ function sanitizeNotePatch(raw: Record<string, unknown>): MacroNotePatch {
       patch[key] = numeric;
     }
   }
+  appendExtendFieldPatch(patch, raw, "note");
   return patch as MacroNotePatch;
 }
 
@@ -514,6 +570,7 @@ export function snapshotMacroEvent(event: Partial<JudgeLineEvent>): MacroEventSn
   if (typeof event.font === "string") {
     snapshot.font = event.font;
   }
+  copyExtendFields(snapshot, event as Record<string, unknown>, "event");
   return snapshot as unknown as MacroEventSnapshot;
 }
 
@@ -574,6 +631,7 @@ function sanitizeEventPatch(raw: Record<string, unknown>): MacroEventPatch {
       patch[key] = numeric;
     }
   }
+  appendExtendFieldPatch(patch, raw, "event");
   return patch as MacroEventPatch;
 }
 
@@ -588,6 +646,34 @@ export function combineMacroPayloads(
     return actions[0];
   }
   return { kind: "transaction.batch", actions };
+}
+
+/** Converts MultiEdit/Clone history metadata into one encapsulated batch recipe payload. */
+export function macroPayloadFromRecipe(recipe: {
+  readonly id: string;
+  readonly params: unknown;
+}): MacroActionPayload | undefined {
+  if (!isRecord(recipe.params)) {
+    return undefined;
+  }
+  const { division, seed: unusedSeed, ...params } = recipe.params;
+  void unusedSeed;
+  if (recipe.id === "builtin.multi-edit.clone") {
+    return {
+      kind: "batch.clone",
+      values: sanitizeJsonValue(params) as CloneParameters,
+      division: typeof division === "number" && Number.isFinite(division) ? division : 4,
+    };
+  }
+  if (recipe.id === "builtin.multi-edit.notes" || recipe.id === "builtin.multi-edit.events") {
+    const object = recipe.id.endsWith(".events") ? "events" : "notes";
+    return {
+      kind: "batch.edit",
+      object,
+      values: sanitizeJsonValue(params) as BatchEditRecipe,
+    };
+  }
+  return undefined;
 }
 
 /** Resolves the stored macro layer index (-1 for extended tracks). */
@@ -718,8 +804,9 @@ export function countMacroPayloadAffected(payload: MacroActionPayload): number {
     case "lines.delete":
     case "lines.update":
       return 1;
-    case "bpm.replace":
-      return Math.max(1, payload.bpmList.length);
+    case "batch.edit":
+    case "batch.clone":
+      return 1;
     case "transaction.batch":
       return payload.actions.reduce((sum, entry) => sum + countMacroPayloadAffected(entry), 0);
   }
@@ -818,17 +905,6 @@ export function macroPayloadFromTransaction(
   afterChart: Chart,
 ): MacroActionPayload | undefined {
   const actions: MacroActionPayload[] = [];
-
-  if (request.timing?.bpmList && request.timing.bpmList.length > 0) {
-    const sourceBpm = afterChart.BPMList?.length ? afterChart.BPMList : request.timing.bpmList;
-    actions.push({
-      kind: "bpm.replace",
-      bpmList: sourceBpm.map((entry: BpmEntry) => ({
-        startTime: cleanBeat(entry.startTime),
-        bpm: entry.bpm,
-      })),
-    });
-  }
 
   if (request.lines) {
     const deletedIndexes = (request.lines.delete ?? [])
@@ -1074,7 +1150,7 @@ function diffNotePatch(before: JudgeLineNote, after: JudgeLineNote): MacroNotePa
   const beforeSnap = snapshotMacroNote(before) as unknown as Record<string, unknown>;
   const afterSnap = snapshotMacroNote(after) as unknown as Record<string, unknown>;
   const patch: Record<string, unknown> = {};
-  for (const key of NOTE_PATCH_KEYS) {
+  for (const key of new Set([...Object.keys(beforeSnap), ...Object.keys(afterSnap)])) {
     if (!sameJsonValue(beforeSnap[key], afterSnap[key]) && afterSnap[key] !== undefined) {
       patch[key] = afterSnap[key];
     }
@@ -1087,7 +1163,7 @@ function diffEventPatch(before: JudgeLineEvent, after: JudgeLineEvent): MacroEve
   const beforeSnap = snapshotMacroEvent(before) as unknown as Record<string, unknown>;
   const afterSnap = snapshotMacroEvent(after) as unknown as Record<string, unknown>;
   const patch: Record<string, unknown> = {};
-  for (const key of EVENT_PATCH_KEYS) {
+  for (const key of new Set([...Object.keys(beforeSnap), ...Object.keys(afterSnap)])) {
     if (!sameJsonValue(beforeSnap[key], afterSnap[key]) && afterSnap[key] !== undefined) {
       patch[key] = afterSnap[key];
     }
@@ -1286,19 +1362,6 @@ export function inferMacroPayloadFromChartDiff(
   }
   const actions: MacroActionPayload[] = [];
 
-  if (
-    beforeChart.BPMList !== afterChart.BPMList &&
-    !sameJsonValue(beforeChart.BPMList ?? [], afterChart.BPMList ?? [])
-  ) {
-    actions.push({
-      kind: "bpm.replace",
-      bpmList: (afterChart.BPMList ?? []).map((entry) => ({
-        startTime: cleanBeat(entry.startTime),
-        bpm: entry.bpm,
-      })),
-    });
-  }
-
   const beforeLines = beforeChart.judgeLineList ?? [];
   const afterLines = afterChart.judgeLineList ?? [];
   const beforeLineMap = new Map<string, { index: number; line: JudgeLine }>();
@@ -1354,7 +1417,13 @@ export function inferMacroPayloadFromChartDiff(
       continue;
     }
     const linePatch: Record<string, unknown> = {};
-    for (const field of LINE_EDITABLE_FIELDS) {
+    const lineFieldNames = new Set<string>(LINE_EDITABLE_FIELDS);
+    for (const definition of extendFields.list()) {
+      if (definition.objectKind === "judgeLine" && SCRIPT_EXTEND_FIELD.test(definition.field)) {
+        lineFieldNames.add(definition.field);
+      }
+    }
+    for (const field of lineFieldNames) {
       const beforeVal = beforeEntry.line[field];
       const afterVal = afterEntry.line[field];
       if (!sameJsonValue(beforeVal, afterVal)) {
@@ -1683,6 +1752,21 @@ function isValidNoteFieldValue(key: string, value: unknown): boolean {
   }
 }
 
+/** Validate one live extendFields registration value for a macro payload object kind. */
+function isValidExtendFieldValue(
+  objectKind: "note" | "event" | "judgeLine",
+  key: string,
+  value: unknown,
+): boolean {
+  const definition = extendFields.findByField(key, objectKind);
+  if (!definition || !SCRIPT_EXTEND_FIELD.test(key)) {
+    return false;
+  }
+  return definition.kind === "number"
+    ? typeof value === "number" && Number.isFinite(value)
+    : typeof value === "string";
+}
+
 /** Validate one imported `MacroNoteSnapshot` strictly against the field whitelist. */
 function isValidNoteSnapshot(value: unknown): boolean {
   if (!isRecord(value)) {
@@ -1697,10 +1781,10 @@ function isValidNoteSnapshot(value: unknown): boolean {
     return false;
   }
   for (const [key, entry] of Object.entries(value)) {
-    if (
-      !NOTE_PATCH_KEY_SET.has(key) ||
-      (entry !== undefined && !isValidNoteFieldValue(key, entry))
-    ) {
+    if (!NOTE_PATCH_KEY_SET.has(key) && !isValidExtendFieldValue("note", key, entry)) {
+      return false;
+    }
+    if (NOTE_PATCH_KEY_SET.has(key) && entry !== undefined && !isValidNoteFieldValue(key, entry)) {
       return false;
     }
   }
@@ -1713,10 +1797,10 @@ function isValidNotePatch(value: unknown): boolean {
     return false;
   }
   for (const [key, entry] of Object.entries(value)) {
-    if (
-      !NOTE_PATCH_KEY_SET.has(key) ||
-      (entry !== undefined && !isValidNoteFieldValue(key, entry))
-    ) {
+    if (!NOTE_PATCH_KEY_SET.has(key) && !isValidExtendFieldValue("note", key, entry)) {
+      return false;
+    }
+    if (NOTE_PATCH_KEY_SET.has(key) && entry !== undefined && !isValidNoteFieldValue(key, entry)) {
       return false;
     }
   }
@@ -1793,9 +1877,13 @@ function isValidEventSnapshot(value: unknown): boolean {
     return false;
   }
   for (const [key, entry] of Object.entries(value)) {
+    if (!EVENT_PATCH_KEY_SET.has(key) && !isValidExtendFieldValue("event", key, entry)) {
+      return false;
+    }
     if (
-      !EVENT_PATCH_KEY_SET.has(key) ||
-      (entry !== undefined && !isValidEventFieldValue(key, entry))
+      EVENT_PATCH_KEY_SET.has(key) &&
+      entry !== undefined &&
+      !isValidEventFieldValue(key, entry)
     ) {
       return false;
     }
@@ -1809,9 +1897,13 @@ function isValidEventPatch(value: unknown): boolean {
     return false;
   }
   for (const [key, entry] of Object.entries(value)) {
+    if (!EVENT_PATCH_KEY_SET.has(key) && !isValidExtendFieldValue("event", key, entry)) {
+      return false;
+    }
     if (
-      !EVENT_PATCH_KEY_SET.has(key) ||
-      (entry !== undefined && !isValidEventFieldValue(key, entry))
+      EVENT_PATCH_KEY_SET.has(key) &&
+      entry !== undefined &&
+      !isValidEventFieldValue(key, entry)
     ) {
       return false;
     }
@@ -1847,7 +1939,13 @@ function isValidLineProps(value: unknown): boolean {
     return false;
   }
   for (const [key, entry] of Object.entries(value)) {
-    if (!LINE_EDITABLE_FIELD_SET.has(key) || entry === undefined) {
+    if (entry === undefined) {
+      return false;
+    }
+    if (!LINE_EDITABLE_FIELD_SET.has(key)) {
+      if (isValidExtendFieldValue("judgeLine", key, entry)) {
+        continue;
+      }
       return false;
     }
     switch (key) {
@@ -1885,6 +1983,25 @@ function isValidLineProps(value: unknown): boolean {
           !Array.isArray(entry) ||
           entry.length !== 2 ||
           !entry.every((item) => isFiniteNumber(item))
+        ) {
+          return false;
+        }
+        break;
+      case "alphaControl":
+      case "posControl":
+      case "sizeControl":
+      case "skewControl":
+      case "yControl":
+        if (
+          typeof entry !== "string" &&
+          !(
+            Array.isArray(entry) &&
+            entry.every(
+              (item) =>
+                typeof item === "number" ||
+                (Array.isArray(item) && item.every((value) => typeof value === "number")),
+            )
+          )
         ) {
           return false;
         }
@@ -2020,18 +2137,20 @@ export function isMacroActionPayload(value: unknown, depth = 0): value is MacroA
       return isNonNegativeInt(value.lineIndex);
     case "lines.update":
       return isNonNegativeInt(value.lineIndex) && isValidLineProps(value.patch);
-    case "bpm.replace":
+    case "batch.edit":
       return (
-        Array.isArray(value.bpmList) &&
-        value.bpmList.length > 0 &&
-        value.bpmList.length <= MAX_MACRO_ITEMS_PER_ACTION &&
-        value.bpmList.every(
-          (point) =>
-            isRecord(point) &&
-            isBeat(point.startTime) &&
-            isFiniteNumber(point.bpm) &&
-            point.bpm > 0,
-        )
+        (value.object === "notes" || value.object === "events") &&
+        isRecord(value.values) &&
+        value.values.mode === "edit" &&
+        typeof value.values.field === "string"
+      );
+    case "batch.clone":
+      return (
+        isRecord(value.values) &&
+        value.values.mode === "clone" &&
+        typeof value.values.targets === "string" &&
+        isFiniteNumber(value.division) &&
+        value.division > 0
       );
     case "transaction.batch":
       return (

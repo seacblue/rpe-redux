@@ -52,6 +52,8 @@ export interface InferenceContext {
   readonly members: MemberSource;
   readonly parameters: ReadonlyMap<string, Type>;
   readonly scope: Scope;
+  /** Yellow procedure ids available to a goto statement. */
+  readonly procedureIds?: ReadonlySet<string>;
   /**
    * One scope per expression node the analyzer visited.
    *

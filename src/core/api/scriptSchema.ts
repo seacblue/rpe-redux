@@ -1,5 +1,5 @@
 /**
- * Machine-readable schema for declarative Extension scripts.
+ * Machine-readable schema for standalone declarative scripts.
  *
  * MCP callers use this to author temporary in-memory scripts without access
  * to the host compiler AST. The schema covers the authoring vocabulary only;
@@ -258,6 +258,22 @@ const schema = {
           },
         },
         {
+          op: "batchEdit",
+          required: ["target", "recipe"],
+          props: {
+            target: { $ref: "#/$defs/StepAssignmentValue" },
+            recipe: { type: "object" },
+          },
+        },
+        {
+          op: "cloneEvents",
+          required: ["target", "recipe"],
+          props: {
+            target: { $ref: "#/$defs/StepAssignmentValue" },
+            recipe: { type: "object" },
+          },
+        },
+        {
           op: "move",
           required: ["object", "id"],
           props: {
@@ -378,26 +394,6 @@ const schema = {
           required: ["name", "value"],
           props: { name: { type: "string" }, value: { $ref: "#/$defs/StepAssignmentValue" } },
         },
-        {
-          op: "for",
-          required: ["variable", "from", "to", "steps"],
-          props: {
-            variable: { type: "string" },
-            from: { $ref: "#/$defs/StepAssignmentValue" },
-            to: { $ref: "#/$defs/StepAssignmentValue" },
-            step: { $ref: "#/$defs/StepAssignmentValue" },
-            steps,
-          },
-        },
-        {
-          op: "while",
-          required: ["condition", "steps"],
-          props: {
-            condition: { $ref: "#/$defs/StepAssignmentValue" },
-            maxIterations: { type: "integer", minimum: 1, maximum: 20000 },
-            steps,
-          },
-        },
       ].map(({ op, required, props }) => ({
         type: "object",
         required: ["op", ...required],
@@ -421,7 +417,7 @@ export interface ScriptSchemaDocument {
   readonly notes: readonly string[];
 }
 
-/** Canonical schema for declarative Extension scripts and MCP temporary scripts. */
+/** Canonical schema for standalone scripts and MCP temporary scripts. */
 export const scriptSchemaDocument: ScriptSchemaDocument = Object.freeze({
   id: "script",
   version: "1",
@@ -464,7 +460,7 @@ export const scriptSchemaDocument: ScriptSchemaDocument = Object.freeze({
     },
   ],
   notes: [
-    "Author scripts as declarative steps or a package run callback; host compiler programs/ASTs are never author input.",
+    "Author scripts as declarative steps; host compiler programs/ASTs are never author input.",
     "MCP temporary scripts accept only id, label, description, parameters, and steps; arbitrary run code and program ASTs are rejected.",
     "Use redux_script action=preview on a chart before action=run; run requires MCP write access and no collaboration room.",
     "Steps are validated before conversion. Read the transaction schema for chart field names and bounds.",

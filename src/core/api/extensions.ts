@@ -66,8 +66,6 @@ export type {
   SandboxElementNode,
   SandboxExtensionApi,
   SandboxPickedImage,
-  SandboxScriptApi as ExtensionScriptApi,
-  SandboxScriptDefinition as ExtensionScriptDefinition,
   SandboxStore,
   SandboxSurfaceHandle,
   SandboxTextNode,
@@ -80,7 +78,6 @@ export type {
   ExtendFieldOption,
   ExtendFieldStatus,
 } from "./extendFields.ts";
-export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
 export type {
   ExpressionEnumOption,
   ExpressionEvaluationContext,

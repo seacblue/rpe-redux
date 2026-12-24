@@ -222,7 +222,6 @@ export default {
     "Extensions run in an isolated sandbox and can only reach the capability-gated bridge exposed to them.",
   "settings.extensions.empty": "No Extensions are loaded.",
   "settings.extensions.reorderHandle": "Drag {name} to change load order",
-  "settings.extensions.dataOnly.label": "Data package (no code)",
   "settings.extensions.error.unknown": "The Extension operation failed.",
   "settings.extensions.error.detail": "Extension error: {value}",
   "settings.extensions.error.entryActivateRequired":

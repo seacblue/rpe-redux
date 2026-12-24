@@ -352,7 +352,10 @@ export class MultiEditPanel {
                   id: isClone ? "builtin.multi-edit.clone" : `builtin.multi-edit.${kind}`,
                   name,
                   version: 1,
-                  params: structuredClone(values),
+                  params: {
+                    ...structuredClone(values),
+                    ...(isClone ? { division: this.timeline.viewport.division } : {}),
+                  },
                 },
               },
               { normalized: true },

@@ -16,7 +16,6 @@ import {
 } from "../../../core/extensions/capabilityGate.ts";
 import { lookupMethod } from "../../../core/extensions/methodRegistry.ts";
 import {
-  grantScriptDefaultShortcuts,
   materializeManifest,
   validateManifest,
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
@@ -271,54 +270,6 @@ test("event payloads carry chart and selection data only with the matching grant
   );
 });
 
-test("script default shortcuts require the shortcuts capability", () => {
-  const shortcut = { ctrl: true, key: "F5" };
-  const warnings = captureWarnings(() => {
-    assert.equal(
-      grantScriptDefaultShortcuts("owner", "run", [shortcut], new Set(["scripts"])),
-      undefined,
-    );
-  });
-  assert.equal(warnings.length, 1);
-  assert.equal(warnings[0][1].extension, "owner");
-  assert.equal(warnings[0][1].capability, "shortcuts");
-  assert.deepEqual(
-    grantScriptDefaultShortcuts("owner", "run", [shortcut], new Set(["scripts", "shortcuts"])),
-    [shortcut],
-  );
-});
-
-test("data-only packages gain the implicit scripts grant with a deprecation warning", () => {
-  const manifest = {
-    kind: "data-only",
-    id: "test.implicit-scripts",
-    name: "Implicit scripts",
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
-  };
-  let materialized;
-  const warnings = captureWarnings(() => {
-    materialized = materializeManifest(manifest, undefined);
-  });
-  assert.deepEqual(materialized.capabilities, ["scripts"]);
-  assert.equal(warnings.length, 1);
-  assert.equal(warnings[0][1].capability, "scripts");
-  assert.equal(validateManifest(materialized, 1), null);
-
-  const code = materializeManifest(
-    {
-      ...manifest,
-      id: "test.implicit-code",
-      kind: "script",
-      entry: "index.js",
-      scripts: undefined,
-    },
-    undefined,
-  );
-  assert.equal(code.capabilities, undefined);
-});
-
 test("host.patch stays loadable but is reported as a deprecated no-op grant", () => {
   const manifest = {
     kind: "extension",
@@ -339,20 +290,16 @@ test("host.patch stays loadable but is reported as a deprecated no-op grant", ()
   assert.equal(warnings[0][1].capability, "host.patch");
 });
 
-test("manifest kind must match the package shape and unknown kinds are rejected", () => {
+test("data-only script packages are no longer valid Extension kinds", () => {
   const base = {
     id: "test.kind",
     name: "Kind",
     version: "1.0.0",
     engines: { "rpe-redux": 1 },
   };
-  const dataOnly = {
-    ...base,
-    kind: "data-only",
-    scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
-  };
-  assert.equal(validateManifest(dataOnly, 1), null);
-  assert.equal(validateManifest({ ...dataOnly, entry: "index.js" }, 1)?.code, "kindMismatch");
+  const dataOnly = { ...base, kind: "data-only" };
+  assert.equal(validateManifest(dataOnly, 1)?.code, "invalidKind");
+  assert.equal(validateManifest({ ...dataOnly, scripts: [] }, 1)?.code, "invalidKind");
   assert.equal(validateManifest({ ...base, kind: "script" }, 1)?.code, "kindMismatch");
   assert.equal(validateManifest({ ...base, kind: "script", entry: "index.js" }, 1), null);
   assert.equal(validateManifest({ ...base, kind: "bogus" }, 1)?.code, "invalidKind");
