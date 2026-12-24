@@ -15,14 +15,12 @@ const definition = {
     version: "1.0.0",
     engines: { "rpe-redux": 1 },
     entry: "index.js",
-    capabilities: ["scripts"],
+    capabilities: ["events"],
   },
   /** @param {TrustedExtensionContext} context */
   activate(context) {
-    context.scripts.register({
-      id: "plain",
-      label: "Plain JS",
-      steps: [{ op: "notice", message: "Registered from plain JavaScript." }],
+    context.events.on("document:opened", () => {
+      // Extensions are standalone plugins and no longer register scripts.
     });
   },
 };

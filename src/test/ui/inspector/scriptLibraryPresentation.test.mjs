@@ -115,9 +115,10 @@ test("local script entries persist beside sibling Scripts values and refresh the
   assert.match(storeSource, /export function createScriptLibraryScript/u);
 });
 
-test("Extension and local scripts resolve through one workbench item model", () => {
+test("standalone registered scripts resolve through one workbench item model", () => {
   assert.match(itemSource, /export function listScriptWorkbenchItems/u);
-  assert.match(itemSource, /localScriptWorkbenchId\(script\.id\)/u);
+  assert.match(itemSource, /scriptWorkbenchItem\(/u);
+  assert.match(itemSource, /shortcutId: script\.shortcutId/u);
   assert.match(panelSource, /listScriptWorkbenchItems\(/u);
   assert.match(panelSource, /items\.find\(\(script\) => script\.id === selectedId\)/u);
 });

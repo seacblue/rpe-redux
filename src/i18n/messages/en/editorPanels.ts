@@ -32,8 +32,7 @@ export default {
   "editorPanels.scripts.title": "Scripts",
   "editorPanels.scripts.emptyTitle": "No scripts yet",
   "editorPanels.scripts.empty":
-    "No scripts are registered yet. Enable a script extension in Settings > Extensions.",
-  "editorPanels.scripts.openSettings": "Open settings",
+    "Use the buttons below to create a standalone script; each script is stored in its own folder.",
   "editorPanels.macroRecorder.title": "Macro recorder",
   "editorPanels.macroRecorder.steps": "Recorded steps",
   "editorPanels.macroRecorder.details": "Step details",
@@ -68,6 +67,17 @@ export default {
   "editorPanels.macroRecorder.exportDone": "Exported {count} macro steps to JSON.",
   "editorPanels.macroRecorder.exportFailed": "Export failed: {reason}",
   "editorPanels.macroRecorder.recording": "Recording local chart edits…",
+  "editorPanels.macroRecorder.overlay":
+    "Recording chart edits… stopping creates a yellow Procedure draft.",
+  "editorPanels.macroRecorder.completed": "Created a yellow Procedure draft with {inserted} steps.",
+  "editorPanels.macroRecorder.completedSkipped":
+    "Created a yellow Procedure draft with {inserted} steps; skipped {skipped} unsupported steps.",
+  "editorPanels.macroRecorder.emptyConversion":
+    "No script steps were created; make sure the recording contains a successful chart edit.",
+  "editorPanels.macroRecorder.emptyConversionSkipped":
+    "No script steps were created; {skipped} recorded steps are not supported yet.",
+  "editorPanels.macroRecorder.noTarget":
+    "No script canvas can receive the recording; start recording from a script canvas.",
   "editorPanels.macroRecorder.recordingSince": "Recording since {time} · {count} steps",
   "editorPanels.macroRecorder.idle": "{count} captured steps",
   "editorPanels.macroRecorder.emptyTitle": "Nothing recorded yet",

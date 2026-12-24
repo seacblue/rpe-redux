@@ -1,6 +1,6 @@
 # Extensions
 
-Extensions are sandboxed JavaScript packages that contribute scripts, toolbar and sidebar entries, declarative panels and overlays, notices, settings, and shortcuts. The reusable script language, steps, compiler, projections, templates, and parameter semantics live in `src/core/scripts/` and stay independent of package runtime code. `src/core/extensions/` owns manifest validation, capability gating, owner-scoped registration, sandbox adapters, script lifecycle, and package-facing types; `sandbox.ts` defines the package contract and `capabilityGate.ts` builds the API a package may call. Built-in packages live in `src/assets/extensions/`, and `sdk/index.d.ts` is the types-only author surface. The Extensions settings page can install a package from a GitHub repository or browse a JSON marketplace catalog; the Help page opens the generated Extension development docs site. The public Extension pages and their Chinese locale live in `docs-sdk/`.
+Extensions are sandboxed JavaScript packages that contribute toolbar and sidebar entries, declarative panels and overlays, notices, settings, and expression helpers. Scripts are a separate standalone domain: the reusable script language, steps, compiler, projections, templates, parameter semantics, and `scriptRegistry` live in `src/core/scripts/` and do not depend on Extension packages. `src/core/extensions/` owns manifest validation, capability gating, owner-scoped registration, sandbox adapters, and package-facing types; `sandbox.ts` defines the package contract and `capabilityGate.ts` builds the API a package may call. Built-in Extension packages live in `src/assets/extensions/`, and `sdk/index.d.ts` is the types-only author surface. The Extensions settings page can install a package from a GitHub repository or browse a JSON marketplace catalog; the Help page opens the generated Extension development docs site. The public Extension pages and their Chinese locale live in `docs-sdk/`.
 
 Start with the [minimal extension guide](extensions-quickstart.md), then use this page as the reference for each capability.
 
@@ -13,7 +13,7 @@ Start with the [minimal extension guide](extensions-quickstart.md), then use thi
   index.js          required only when the manifest declares `entry`
 ```
 
-Each directory is one package, and its directory name must equal the manifest `id`. A manifest with an `entry` is a code package; a manifest without one must declare a `scripts` array and is data-only. A package may register any number of scripts. Paths inside a package stay relative, and every declared file must exist. Built-ins are compiled from `src/assets/extensions/`; packaged and portable packages are discovered from the host's `extensions/` roots, where a portable package cannot shadow a shipped root or claim a `builtin.*` id. GitHub and marketplace installs are written to `user-data/extensions/` and reported as the `installed` source; removing one deletes that folder.
+Each directory is one package, and its directory name must equal the manifest `id`. Every Extension is a code package with an `entry` module; Extension manifests no longer embed scripts. Paths inside a package stay relative, and every declared file must exist. Built-ins are compiled from `src/assets/extensions/`; packaged and portable packages are discovered from the host's `extensions/` roots, where a portable package cannot shadow a shipped root or claim a `builtin.*` id. GitHub and marketplace installs are written to `user-data/extensions/` and reported as the `installed` source; removing one deletes that folder. Standalone scripts live in `src/assets/scripts/<id>/` or `user-data/scripts/<id>/` instead.
 
 ## Manifest
 
@@ -22,21 +22,20 @@ Each directory is one package, and its directory name must equal the manifest `i
 | `id` | Lowercase letter followed by lowercase letters, digits, `.`, `_`, or `-`; 2–64 characters; matches the folder. |
 | `name` | Display name, or the English name supplied by the translation catalog. |
 | `version` | Non-empty package version string. |
-| `kind` | Optional. `"extension"` and the deprecated `"mod"` alias accept either package shape; `"data-only"` requires `scripts` and no `entry`; `"script"` requires an `entry`. |
+| `kind` | Optional. `"extension"` and the deprecated `"mod"` alias name a code package; `"script"` also requires an `entry`. |
 | `engines` | `{ "rpe-redux": <major> }` for the legacy major check, or a semver range string over the full host version. |
-| `entry` | Optional package-relative JavaScript file. Its absence makes the package data-only. |
+| `entry` | Package-relative JavaScript module loaded in the sandbox. |
 | `i18n` | Optional package-relative JSON catalog; `i18n.json` is read when present and undeclared. |
 | `assets` | Optional name-to-relative-path map for package media. Only bounded image extensions are accepted; reading requires `assets.read`, and `redux.extension.assets` returns bytes, metadata, or data URLs. |
 | `assetMetadata` | Optional atlas metadata keyed by an asset name: `frameWidth`, `frameHeight`, and optional `columns`, `rows`, `frameCount`, `margin`, and `spacing`. `redux.extension.assets.info()` returns the declared atlas beside the detected intrinsic size. |
 | `capabilities` | Optional capability names; unknown names and duplicates are rejected. |
 | `pagedChartSafe` | Built-in-only compatibility declaration for dense paged chart facades; external packages cannot use it to bypass eager loading. |
 | `collaboration` | Optional scope: `local` (default), `chart` for changes carried by normal chart transactions, or `shared-service` when peers using the feature must install the same package. The room never transfers or executes Extension code. |
-| `scripts` | Data-only recipe array; each entry needs a unique local `id` and at least one step. |
 | `dependencies` | Optional package ids that must be enabled first. |
 | `conflicts` | Optional package ids that may not be enabled at the same time. |
 | `author`, `license`, `sourceUrl`, `homepage`, `repository` | Provenance metadata; shape is validated and trust is never granted. |
 
-The host validates the manifest before registration and reports a structured `ExtensionOperationResult` failure for a bad id, missing name/version, an incompatible or malformed host version declaration, malformed capabilities, invalid translations, self-dependency, self-conflict, an unknown `kind` (`invalidKind`), or a `kind` that does not match the package shape (`kindMismatch`). A translation catalog, when present, must contain an `en` entry and bare keys. Data-only packages may declare host-owned script shortcuts with the `shortcuts` capability, but cannot declare `ui.*` capabilities; the verified official built-in is the sole host-approved exception for the safe `ui.notice` step. A data-only manifest that omits `scripts` keeps loading: the host adds the implicit grant and writes a deprecation warning, because the runtime always required it at activation.
+The host validates the manifest before registration and reports a structured `ExtensionOperationResult` failure for a bad id, missing name/version, an incompatible or malformed host version declaration, malformed capabilities, invalid translations, self-dependency, self-conflict, an unknown `kind` (`invalidKind`), or a `kind` that does not match the package shape (`kindMismatch`). A translation catalog, when present, must contain an `en` entry and bare keys. Script definitions, default script shortcuts, and data-only packages are no longer Extension concepts.
 
 ### Collaboration scope
 
@@ -99,7 +98,7 @@ A manifest declaration is a request. The runtime grants only these names, and ev
 
 | Area | Capabilities |
 | --- | --- |
-| Scripts | `scripts` |
+| Expression helpers | `scripts` |
 | Chart | `chart.read`, `chart.write` |
 | Selection | `selection.read`, `selection.write` |
 | Document | `document.read`, `document.write` |
@@ -122,7 +121,6 @@ Runtime-backed handles expose their operations directly; every fallible call ret
 - `events` delivers lifecycle facts from a fixed allowlist: `extension:callback-error`, `document:opened`, `document:created`, `document:restored`, `document:saved`, `document:closed`, and `selection:after-paste`. Any other name is refused with the stable `eventNotAllowed` code before a subscriber is registered, so a new host event stays invisible until it is added to `EXTENSION_EVENT_NAMES` and documented. `document:*` payloads carry `chart: null` unless the subscriber also declares `chart.read`. `selection:after-paste` omits its request/selection references without `selection.read`, and its chart fingerprints without `chart.read`.
 - `ui.contextMenu` and `ui.toolbar` action runners receive a projected `ContextMenuTarget`. `noteIds` and event `refs` require `selection.read`; `beat`, `chartSeconds`, and a notes target's `lineIndex` require `chart.read`. Without either grant the runner still receives `surface` so the action can run.
 - Toolbar contributions do not expose binding-display helpers. Use `shortcuts.trigger(id)` for an explicit command invocation; keyboard binding inspection remains host-owned.
-- A script's `defaultShortcuts` requires the `shortcuts` capability. Without it the bindings are ignored and the host writes a warning instead of silently registering a global shortcut.
 - `host.patch` is a deprecated host-only gate name kept for installed manifests. The host strips it while materializing the manifest, so it declares no handle and grants nothing.
 - `shortcuts.trigger` is part of the `shortcuts` capability and invokes only an enabled registered command; it does not expose keyboard matching details.
 
@@ -148,11 +146,11 @@ Every method reachable through `redux` is listed in `src/core/extensions/methodR
 
 A toolbar registration is a structural descriptor. `kind` must be `action`, `control`, `field`, `divider`, or `spacer`; a `field` needs a non-empty `value` id, and a `control` must name a host-rendered control id (`playback`, `audition`, `extensions`, or `noiseRendering`). A malformed entry is rejected with `invalid_request` before it enters the registry, so it cannot fail the toolbar renderer or displace another contribution.
 
-## Scripts and the Redux facade
+## Extension activation and the Redux facade
 
-A code package registers scripts from its `activate(redux)` entry. A data-only package declares the same script shape in the manifest. The activation argument is one owner-scoped facade: `redux.manifest`, `redux.signal`, `redux.i18n`, `redux.ui`, `redux.extension.assets`, `redux.events`, `redux.scripts`, `redux.settings`, `redux.storage`, `redux.timers`, `redux.styles`, and every editor/domain handle are direct members of `redux`.
+Extensions are standalone code packages and never register scripts. The activation argument is one owner-scoped facade: `redux.manifest`, `redux.signal`, `redux.i18n`, `redux.ui`, `redux.extension.assets`, `redux.events`, `redux.settings`, `redux.storage`, `redux.timers`, `redux.styles`, and the editor/domain handles exposed by the capability layers. Every sandbox API call is asynchronous and returns a promise. Package event subscriptions are read-only host events; mutating hooks and host DOM listeners are not part of the sandbox contract. The facade never exposes the editor session, timeline, canvas, React state, or file handles. Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Script formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
 
-A script provides either `run(redux)` or a declarative `steps` array, never both. Script callbacks receive the same facade with `redux.params` for this invocation. Authors never provide a compiler AST or `program`; the host validates and converts declarative steps into its own internal program. Every sandbox API call is asynchronous and returns a promise. Package event subscriptions are read-only host events; mutating hooks and host DOM listeners are not part of the sandbox contract. The facade never exposes the editor session, timeline, canvas, React state, or file handles. Event creation can set `startValue` and `endValue` independently of `startTime` and `endTime`. Use numeric values on numeric tracks and `#RRGGBB` on the color track. For movement, opacity and color, `startFromTrack: true` samples the addressed track at the new event's start time. `endValueIsOffset: true` adds a numeric end offset to the starting value. The expression model supports numeric lists, zero-based list indexing and `count()` on a list. Script formulas support `min(a, b)`, `max(a, b)`, `clamp(value, lower, upper)` and `lerp(from, to, amount)`.
+Standalone scripts live in `src/assets/scripts/<id>/` or `user-data/scripts/<id>/`. Each script folder contains `script.json` (label, description, parameters, steps, and optional default shortcuts) plus an optional `index.js` whole-script source. The script registry validates the steps, compiles one whole program, and automatically registers the script as a command under the `scripts` shortcut category (`scripts.<id>`); triggering that shortcut runs the entire script. Script editing, local persistence, execution, and shortcut ownership no longer pass through Extension activation or owner capabilities.
 
 ### `redux.extension.services`
 
@@ -228,13 +226,13 @@ A script may declare an `ExtensionParameterSchema` with these parameter kinds: `
 
 A `judgeLine` parameter passes an integer line index, or an ordered array when `count` is greater than one or `multiple` is set. `count` fixes the expected number of lines; `multiple` without `count` accepts an exact list of any length. When the count is known, the field offers exact, range, and global modes: exact keeps the written lines and order, range draws the required count from the written candidates, and global draws from every line in the chart. An unbounded list offers exact only. A script may set `modes` to an explicit subset such as `["exact"]` when a single-line action must not accept range or global input. Lists use the toolbar syntax (`1,3:5`). The free-line action reuses a line with no notes, events, child lines, or parent, and appends a scratch line only when every candidate is occupied. A scratch line is removed when the dialog is cancelled and reused by later dialogs while it stays empty.
 
-Scripts may declare default shortcuts. Registering them requires the `shortcuts` capability; a script that omits it keeps running but its default bindings are ignored with a host warning. A script's default shortcut registers as `extension.<owner>.script.<local>`; explicit `api.shortcuts` registrations and package values use `extension.<owner>.<local>`. Bindings stored under the former `mod.<owner>.script.*` id migrate to the Extension id on first load. `shortcutScope` is `app`, `instrument`, `workspace`, or `editor`, and defaults to `editor`. The scripts pane and the shortcut editor are the listing surfaces.
+Standalone scripts declare their own `defaultShortcuts`; the script registry registers each script command as `scripts.<id>` with its default bindings and user overrides stored in the shared shortcut preference section. `shortcutScope` is `app`, `instrument`, `workspace`, or `editor`, and defaults to `editor`. The scripts pane and the shortcut editor are the listing surfaces. Extension packages no longer declare script shortcuts.
 
-An Extension with the `scripts` capability may also call `context.expressions.register`. It can contribute namespaced chart fields, collection methods, and inline variables with a declarative value schema; methods and inline variables receive a bounded evaluator context and may return a Promise. Persisted references contain the owner and registration id, so two Extensions may use the same display name. Unloading the owner removes the live registration while leaving the AST reference intact; affected scripts remain visibly invalid and cannot be applied or executed until the owner is loaded again.
+An Extension with the `scripts` capability may call `context.expressions.register`. It can contribute namespaced chart fields, collection methods, and inline variables with a declarative value schema; methods and inline variables receive a bounded evaluator context and may return a Promise. Persisted references contain the owner and registration id, so two Extensions may use the same display name. Unloading the owner removes the live registration while leaving the AST reference intact; affected scripts remain visibly invalid and cannot be applied or executed until the owner is loaded again.
 
 ## Declarative steps
 
-Data-only packages and script definitions may use these step operations:
+Standalone script definitions and Extension expression helpers share these step expressions:
 
 | Operation | Contract |
 | --- | --- |
@@ -247,11 +245,17 @@ Data-only packages and script definitions may use these step operations:
 | `set` | Updates a previously defined DSL variable. Requires `chart.read` when its value reads chart state. |
 | `for` | Runs a numeric loop with a named variable and a finite host-enforced iteration limit. |
 | `while` | Runs a condition loop with a finite host-enforced iteration limit; the body must update state through Steps. |
+| `procedure` | Declares a top-level yellow named procedure with a stable `id`, editable display `name`, and its own `steps`. It is not executed inline; only `goto` enters it. |
+| `goto` | Enters a yellow procedure by stable `id`, runs its steps to the end, then resumes after the `goto`. Only yellow procedures are valid targets, nested calls are supported, and recursive cycles stop at the runtime control-flow depth limit. |
 | `create` | Adds one note or event from a filled record and binds the id the host assigns to a named handle. Requires `chart.write`, plus `chart.read` when a field reads chart state. |
 | `update` | Patches one note or event addressed by its id handle. Requires `chart.write`, plus `chart.read` when the handle or a field reads chart state. |
 | `delete` | Removes one note or event addressed by its id handle. Requires `chart.write`. |
+| `batchEdit` | Applies one structured `BatchEditRecipe` to the note or event ids produced by its `target` expression. The target may be one id or an id array; its static/runtime type infers the object family, so the step has no separate notes/events selector. Requires `chart.write` and the read capability used by `target` (`chart.read` or `selection.read`); the step does not persist a random seed. |
+| `cloneEvents` | Clones the event ids produced by its `target` expression to an authored target-line sequence with structured per-channel distributions and a persisted `division`. Requires `chart.write` and the read capability used by `target`; each run creates its own random seed. |
 
 A step value may be a literal, a validated parameter reference (`{ "parameter": "name" }` or `{ "expression": "..." }`), an array, or a record. There is no arbitrary code step.
+
+In the script workbench the red Main Flow is the execution entry; yellow procedures are editable drafts and callable units below it. Recording ends by creating a new yellow procedure instead of changing Main Flow. Recorded steps are reviewed for selection-scoped loops, hard-coded judge-line indices, and batch numeric values that may be worth extracting as parameters; single scalar fields remain literals without parameter prompts.
 
 `notice.message` is a runtime template. `{name}` reads a variable, loop binding, or parameter in scope; a dotted path reads a field on a bound chart object (`{note.positionX}`), and `.count()` returns a collection length (`{selection.notes.count()}`). Write `{{` and `}}` for literal braces. Unresolved placeholders stay visible rather than becoming empty text. The script editor's `fx` button next to the message field lists these references and inserts the selected placeholder at the caret. For example, after counting updated rows in a variable, the final notice can read `"Updated {updated} notes; {unchanged} need no changes."` Notice text is evaluated while the run is planned, so a refused step aborts the whole run and leaves the chart unchanged.
 
@@ -269,7 +273,7 @@ Chart metadata is a record with typed fields, not a step: `metadata.composer` re
 
 Field expressions always name their source explicitly. A `forEach` step exposes a stable selection array (`lines`, `notes`, or `events`) through its declared `binding`; field reads and writes in its body reference that binding. There is no implicit `self` object and array indexes are never persisted. Use an `if` condition with `test: "count"` and a comparison operator to guard on selection size. The editor renders the loop body below its header with indentation, but execution remains the same bounded Step program.
 
-The declarative vocabulary is intentionally finite and host-owned. It is suitable for small, bounded recipes, but it must not grow a business-specific operation for one workflow. Algorithmic scripts compose the public API instead: read complete collections with `api.chart.read`, calculate the desired result in `run(context)`, then submit one atomic `api.transaction.apply` request. A package that only does this needs `scripts`, `chart.read`, and `chart.write`; it does not need `selection.read` unless it also reads the current selection, and it does not need `selection.write` for chart transactions. `batch` must store its result for every object it selects: a target the chart cannot hold fails the run. The multi-edit panel is the lenient surface — it applies the objects it can and names the rest in a notice.
+The declarative vocabulary is intentionally finite and host-owned. Standalone scripts are authored as folder manifests containing one whole program of Steps; their default shortcuts are registered automatically under `scripts.<id>`. Extensions no longer register script definitions or script shortcuts. `batchEdit` applies one existing multi-edit distribution to the homogeneous note or event ids returned by its `target` expression; `cloneEvents` clones homogeneous event ids returned by its `target` expression to its authored target-line sequence and applies its per-channel distributions. Both use fresh runtime randomness and keep no seed in the authored Step; `cloneEvents.division` is persisted as part of the recipe. The multi-edit panel remains the lenient surface — it applies the objects it can and names the rest in a notice.
 
 ## Panels, overlays, and sidebar entries
 
@@ -546,13 +550,15 @@ await api.extendFields.register({
 
 The field registry is owner-scoped and is cleared when the Extension is disabled or unloaded. Field values remain ordinary chart properties and are written through the normal transaction path; the registry only supplies editor controls and validation metadata.
 
-When a contributed field is visible in the note Inspector or batch editor, its label has a dashed underline. Hovering or focusing that label opens the shared tooltip with the owning Extension id; native fields have no provenance marker. This is presentation metadata derived from the owner-scoped registry entry and does not change the field value or transaction contract.
+Registered fields whose names are valid script identifiers are also live script fields: `note.hand`, `event.eventTag`, and `line.rollWeight` can be read and written in assignment, create, and update steps while the owner is loaded, and they appear in the assignment field picker and formula completion. Macro recording keeps these scalar fields in note/event/judge-line snapshots, patches, inferred diffs, replay, and macro-to-script conversion. Removing the registration immediately makes existing references invalid again. Dotted or hyphenated field names remain native chart properties but are not addressable as dot member identifiers in scripts.
+
+When a contributed field is visible in the note Inspector or batch editor, its label has a dashed underline. Hovering or focusing that label opens the shared tooltip with the owning Extension id; native fields have no provenance marker. This presentation metadata is derived from the owner-scoped registry entry and does not change the field value or transaction contract.
 
 ## Trust
 
 `author`, `license`, and provenance URLs are metadata. Trust is host-computed from the package bytes and a user confirmation bound to the current fingerprint. The states are `builtin`, `local-trusted`, `external-pending`, and `blocked`; consent is `none`, `current`, or `stale`. Changed bytes require confirmation again.
 
-Only a package whose id, version, manifest, translations, and entry bytes match the canonical digest of the shipped package is marked built-in. An unverified package cannot claim a `builtin.*` id, and a portable package never shadows a shipped root. Built-in entries use a deferred loader and are not evaluated until enabled. The first-launch default set includes `builtin.official`; a persisted enable or disable choice wins.
+Only a package whose id, version, manifest, translations, and entry bytes match the canonical digest of the shipped package is marked built-in. An unverified package cannot claim a `builtin.*` id, and a portable package never shadows a shipped root. Built-in entries use a deferred loader and are not evaluated until enabled. Shipped standalone scripts live in `src/assets/scripts/<id>/`; they are always available as scripts rather than as an enabled Extension package.
 
 Mutation hooks (`session:before-commit`, `chart:parse`, `chart:parsed`, `chart:validate`, `chart:serialize`, and document lifecycle hooks) are not available in the sandbox. Use an explicit transaction or the public document and chart APIs. Owner-scoped ids keep package resources separate: script-default shortcuts use `extension.<owner>.script.*`, while explicit shortcut, toolbar, and value registrations use `extension.<owner>.*`; a package may write only its own declared values. Legacy `mod.<owner>.script.*` bindings are migrated once.
 

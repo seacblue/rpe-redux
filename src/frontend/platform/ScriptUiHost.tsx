@@ -13,7 +13,7 @@ import {
   type ScriptUiSelectOptions,
   type ScriptUiProgressHandle,
   type ScriptUiRequest,
-} from "../../core/extensions/scriptUi.ts";
+} from "../../core/scripts/scriptUi.ts";
 import { tRaw } from "../../i18n/index.ts";
 import { disposeScriptGuides, requestScriptGuide } from "./ScriptGuideHost.tsx";
 

@@ -24,6 +24,8 @@ export interface SourceRange {
 /** A source range whose origin is known, for objects built by the editor rather than parsed. */
 export const SYNTHETIC_RANGE: SourceRange = Object.freeze({ start: 0, end: 0 });
 
+import type { BatchEditRecipe, CloneParameters } from "../../edit/multiEdit/parameters.ts";
+
 /** The primitive literal spellings the parser produces. */
 export type LiteralKind = "number" | "string" | "boolean" | "beat" | "numberList" | "entityId";
 
@@ -191,6 +193,13 @@ export interface NoticeStatement {
   readonly range: SourceRange;
 }
 
+/** Enter a named yellow procedure and return here after its final statement. */
+export interface GotoStatement {
+  readonly op: "goto";
+  readonly target: string;
+  readonly range: SourceRange;
+}
+
 /** Branch on a boolean condition. */
 export interface IfStatement {
   readonly op: "if";
@@ -214,27 +223,6 @@ export interface RepeatStatement {
   readonly op: "repeat";
   readonly count: Expression;
   readonly body: readonly Statement[];
-  readonly range: SourceRange;
-}
-
-/** Count from `from` to `to` by `step`, binding `variable` each iteration. */
-export interface ForStatement {
-  readonly op: "for";
-  readonly variable: string;
-  readonly from: Expression;
-  readonly to: Expression;
-  readonly step: Expression | undefined;
-  readonly body: readonly Statement[];
-  readonly range: SourceRange;
-}
-
-/** Run a body while a condition holds, bounded by the runtime's iteration cap. */
-export interface WhileStatement {
-  readonly op: "while";
-  readonly condition: Expression;
-  readonly body: readonly Statement[];
-  /** Optional explicit per-loop iteration cap, clamped to the runtime limit. */
-  readonly maxIterations?: number;
   readonly range: SourceRange;
 }
 
@@ -388,6 +376,22 @@ export interface ShaderEffectStatement {
   readonly range: SourceRange;
 }
 
+/** Apply one multi-edit distribution to a typed note/event target. */
+export interface BatchEditStatement {
+  readonly op: "batchEdit";
+  readonly target: Expression;
+  readonly recipe: BatchEditRecipe;
+  readonly range: SourceRange;
+}
+
+/** Clone a typed event target to target lines with channel distributions. */
+export interface CloneEventsStatement {
+  readonly op: "cloneEvents";
+  readonly target: Expression;
+  readonly recipe: CloneParameters & { readonly division: number };
+  readonly range: SourceRange;
+}
+
 /** Every statement shape the compiler accepts. */
 export type Statement =
   | AssignStatement
@@ -397,8 +401,6 @@ export type Statement =
   | IfStatement
   | ForEachStatement
   | RepeatStatement
-  | ForStatement
-  | WhileStatement
   | CreateStatement
   | UpdateStatement
   | DeleteStatement
@@ -409,7 +411,10 @@ export type Statement =
   | SetBpmStatement
   | LineGroupStatement
   | MarkerStatement
-  | ShaderEffectStatement;
+  | ShaderEffectStatement
+  | BatchEditStatement
+  | CloneEventsStatement
+  | GotoStatement;
 
 /** The statement operations a statement can have. */
 export type StatementOp = Statement["op"];
@@ -419,6 +424,12 @@ export interface Program {
   readonly name: string;
   readonly source: string;
   readonly statements: readonly Statement[];
+  /** Named yellow procedures; they execute only through a goto statement. */
+  readonly procedures?: readonly {
+    readonly id: string;
+    readonly name?: string;
+    readonly statements: readonly Statement[];
+  }[];
 }
 
 /** A path from the program root to one node. Stable across recompiles of the same shape. */

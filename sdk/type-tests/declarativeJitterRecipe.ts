@@ -6,9 +6,9 @@
  * be recorded, stored, and re-run without shipping arbitrary code. This example
  * walks the selected notes and offsets each one by a parameter, then fades it.
  */
-import type { ExtensionScriptDefinition } from "@rpe-redux/extension-sdk";
+import type { ScriptDefinition } from "@rpe-redux/extension-sdk";
 
-const recipe: ExtensionScriptDefinition = {
+const recipe: ScriptDefinition = {
   id: "jitter-x-script",
   label: "Jitter and fade X",
   description: "Move the selected notes by a parameter X offset, then fade them.",

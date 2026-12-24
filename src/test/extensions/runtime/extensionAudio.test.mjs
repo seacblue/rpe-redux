@@ -1,7 +1,7 @@
 /** Verifies the Extension audio capability gate and host-owned cue limits. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createExtensionUiContext } from "../../../core/extensions/scripts.ts";
+import { createExtensionUiContext } from "../../../core/extensions/extensionUiContext.ts";
 import { connectExtensionAudioHost } from "../../../core/extensions/extensionAudio.ts";
 
 function manifest(capabilities) {

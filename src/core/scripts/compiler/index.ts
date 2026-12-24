@@ -20,7 +20,6 @@ export type {
   Expression,
   ExpressionKind,
   ForEachStatement,
-  ForStatement,
   IdentifierExpression,
   IfStatement,
   IndexExpression,
@@ -53,7 +52,6 @@ export type {
   TargetExpression,
   UnaryExpression,
   UnaryOperator,
-  WhileStatement,
   AssignStatement,
 } from "./ast.ts";
 export { SYNTHETIC_RANGE } from "./ast.ts";

@@ -7,8 +7,7 @@
  * the interaction model.
  */
 
-import { createPortal } from "react-dom";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -30,9 +29,6 @@ import type {
   StepValueType,
 } from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
-import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
-import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 
 import type { EmbeddedEditorPosition, InsertionTarget } from "./scriptEditorModel.ts";
@@ -43,10 +39,20 @@ import type {
   StepPath,
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
-import { NodePalette, StepList } from "./scriptFlowBlocks.tsx";
-import { ScriptDragGhost, SummaryGroup } from "./scriptFlowNodes.tsx";
+import { ScriptDragGhost } from "./scriptFlowNodes.tsx";
+import {
+  flowGroupOffset,
+  loadFlowGroupOffsets,
+  saveFlowGroupOffsets,
+  type FlowGroupOffsets,
+} from "./scriptCanvasLayout.ts";
+import { placeFlowGroup } from "./scriptFlowLayout.ts";
+import { splitRootFlows } from "./scriptProcedures.ts";
 import { StepEditorSurface } from "./scriptNodeEditors.tsx";
-import { ScriptActionLibrary } from "./ScriptActionLibrary.tsx";
+import { ScriptCanvasActionRail } from "./ScriptCanvasActionRail.tsx";
+import { ScriptUnsavedPrompt } from "./ScriptUnsavedPrompt.tsx";
+import { ScriptParameterNodes } from "./ScriptParameterNodes.tsx";
+import { ScriptFlowGroups } from "./ScriptFlowGroups.tsx";
 import { ScriptParameterPopover } from "./ScriptParameterPopover.tsx";
 import {
   addScriptParameter,
@@ -59,8 +65,12 @@ import {
 
 type CanvasTransform = { readonly x: number; readonly y: number; readonly scale: number };
 
+/** Pixels the pointer must travel after capture before a group starts moving. */
+const GROUP_DRAG_START_THRESHOLD = 6;
+
 /** Input props for the script workbench canvas presentation layer. */
 export type ScriptWorkbenchCanvasProps = {
+  readonly scriptId?: string;
   readonly steps: readonly ExtensionScriptStep[];
   readonly readOnly: boolean;
   readonly existingPath: StepPath | null;
@@ -130,11 +140,13 @@ export type ScriptWorkbenchCanvasProps = {
   onTogglePalette(): void;
   onDeleteSelection(): void;
   onStartMacroRecording?(): void;
+  onCreateProcedure?(): void;
   onEditorKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void;
 };
 
 /** Render the canvas, screen-space step editor, viewport controls, and action rail. */
 export function ScriptWorkbenchCanvas({
+  scriptId = "draft",
   steps,
   readOnly,
   existingPath,
@@ -199,15 +211,17 @@ export function ScriptWorkbenchCanvas({
   onTogglePalette,
   onDeleteSelection,
   onStartMacroRecording,
+  onCreateProcedure,
   onEditorKeyDown,
 }: ScriptWorkbenchCanvasProps) {
-  const { t, tRaw } = useTranslation();
+  const { t } = useTranslation();
   const [activeParameter, setActiveParameter] = useState<{
     readonly index: number;
     readonly name: string;
     readonly anchor: HTMLElement;
     readonly autoFocus: boolean;
   } | null>(null);
+  const [pressedParameterName, setPressedParameterName] = useState<string | null>(null);
   const [pendingParameterFocus, setPendingParameterFocus] = useState<{
     readonly name: string;
     readonly autoFocus: boolean;
@@ -288,6 +302,240 @@ export function ScriptWorkbenchCanvas({
   const activeEntry = activeParameter
     ? parameterEntries.find(([name]) => name === activeParameter.name)
     : undefined;
+  const [flowGroupOffsets, setFlowGroupOffsets] = useState<FlowGroupOffsets>(() =>
+    loadFlowGroupOffsets(scriptId),
+  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [pressedGroupId, setPressedGroupId] = useState<string | null>(null);
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  useEffect(() => {
+    saveFlowGroupOffsets(scriptId, flowGroupOffsets);
+  }, [flowGroupOffsets, scriptId]);
+  const groupDragRef = useRef<{
+    readonly groupId: string;
+    readonly pointerId: number;
+    readonly startX: number;
+    readonly startY: number;
+    readonly originX: number;
+    readonly originY: number;
+    readonly capture: HTMLElement;
+    dragging: boolean;
+  } | null>(null);
+  const groupStyle = (groupId: string) => {
+    const offset = flowGroupOffset(flowGroupOffsets, groupId);
+    return { transform: `translate(${offset.x}px, ${offset.y}px)` };
+  };
+  const beginGroupPointerDrag = (groupId: string, event: ReactPointerEvent<HTMLElement>) => {
+    if (
+      readOnly ||
+      event.button !== 0 ||
+      (event.target as HTMLElement).closest("input,button,select,textarea")
+    ) {
+      return;
+    }
+    event.stopPropagation();
+    setSelectedGroupId(groupId);
+    setPressedGroupId(groupId);
+    setDraggingGroupId(null);
+    const offset = flowGroupOffset(flowGroupOffsets, groupId);
+    groupDragRef.current = {
+      groupId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: offset.x,
+      originY: offset.y,
+      capture: event.currentTarget,
+      dragging: false,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const moveGroupPointerDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const gesture = groupDragRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) {
+      return;
+    }
+    event.stopPropagation();
+    const distance = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
+    if (!gesture.dragging && distance < GROUP_DRAG_START_THRESHOLD) {
+      return;
+    }
+    if (!gesture.dragging) {
+      gesture.dragging = true;
+      setPressedGroupId(gesture.groupId);
+      setDraggingGroupId(gesture.groupId);
+    }
+    const scale = canvasTransform.scale || 1;
+    const x = Math.round((gesture.originX + (event.clientX - gesture.startX) / scale) * 10) / 10;
+    const y = Math.round((gesture.originY + (event.clientY - gesture.startY) / scale) * 10) / 10;
+    setFlowGroupOffsets((current) => ({
+      ...current,
+      [gesture.groupId]: { x, y },
+    }));
+  };
+  const endGroupPointerDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const gesture = groupDragRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) {
+      return;
+    }
+    event.stopPropagation();
+    groupDragRef.current = null;
+    setPressedGroupId(null);
+    setDraggingGroupId(null);
+    if (gesture.capture.hasPointerCapture?.(gesture.pointerId)) {
+      gesture.capture.releasePointerCapture(gesture.pointerId);
+    }
+  };
+  const flowGroupLayout: BlockLayout = {
+    ...layout,
+    onGroupPointerDown: beginGroupPointerDrag,
+    onGroupPointerMove: moveGroupPointerDrag,
+    onGroupPointerUp: endGroupPointerDrag,
+    onGroupPointerCancel: endGroupPointerDrag,
+  };
+  const { main: mainSteps, procedures: procedureEntries } = splitRootFlows(steps);
+  const procedureIdsKey = procedureEntries.map((entry) => entry.step.id).join("|");
+  const knownProcedureIdsRef = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const ids = procedureIdsKey ? procedureIdsKey.split("|") : [];
+    const known = knownProcedureIdsRef.current;
+    const fresh = known
+      ? ids.filter((id) => !known.has(id))
+      : ids.filter((id) => flowGroupOffsets[id] === undefined);
+    if (fresh.length === 0) {
+      knownProcedureIdsRef.current = new Set(ids);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const surface = flowSurfaceRef.current;
+      if (!surface) {
+        return;
+      }
+      const surfaceRect = surface.getBoundingClientRect();
+      const scale = canvasTransform.scale || 1;
+      const groups = [...surface.querySelectorAll<HTMLElement>("[data-script-flow-group]")];
+      const freshSet = new Set(fresh);
+      const localRect = (group: HTMLElement) => {
+        const rect = group.getBoundingClientRect();
+        return {
+          left: (rect.left - surfaceRect.left) / scale,
+          top: (rect.top - surfaceRect.top) / scale,
+          width: rect.width / scale,
+          height: rect.height / scale,
+        };
+      };
+      const existingGroups = groups.filter(
+        (group) => !freshSet.has(group.dataset.scriptFlowGroup ?? ""),
+      );
+      const obstacles = existingGroups.map(localRect);
+      const procedureRects = existingGroups
+        .filter((group) => group.dataset.scriptFlowGroup !== "main")
+        .map(localRect);
+      const next: Record<string, { x: number; y: number }> = {};
+      for (const group of groups) {
+        const id = group.dataset.scriptFlowGroup ?? "";
+        if (!freshSet.has(id)) {
+          continue;
+        }
+        const natural = localRect(group);
+        const placement = placeFlowGroup({
+          width: natural.width,
+          height: natural.height,
+          obstacles,
+          procedures: procedureRects,
+          gap: 64,
+        });
+        const placed = {
+          left: placement.left,
+          top: placement.top,
+          width: natural.width,
+          height: natural.height,
+        };
+        next[id] = {
+          x: Math.round((placed.left - natural.left) * 10) / 10,
+          y: Math.round((placed.top - natural.top) * 10) / 10,
+        };
+        obstacles.push(placed);
+        procedureRects.push(placed);
+      }
+      knownProcedureIdsRef.current = new Set(ids);
+      setFlowGroupOffsets((current) => ({ ...current, ...next }));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [procedureIdsKey, canvasTransform.scale, flowGroupOffsets, flowSurfaceRef]);
+  const [gotoLinks, setGotoLinks] = useState<
+    readonly { readonly key: string; readonly d: string }[]
+  >([]);
+  const gotoLinksKeyRef = useRef("");
+  useLayoutEffect(() => {
+    const surface = flowSurfaceRef.current;
+    if (!surface) {
+      setGotoLinks([]);
+      gotoLinksKeyRef.current = "";
+      return;
+    }
+    const measure = () => {
+      const surfaceRect = surface.getBoundingClientRect();
+      const scale = canvasTransform.scale || 1;
+      const anchors = [...surface.querySelectorAll<HTMLElement>("[data-script-procedure-anchor]")];
+      const laneCounts = new Map<string, number>();
+      const links = [...surface.querySelectorAll<HTMLElement>("[data-script-goto-target]")].flatMap(
+        (node, index) => {
+          const target = node.dataset.scriptGotoTarget ?? "";
+          const anchor = anchors.find(
+            (candidate) => candidate.dataset.scriptProcedureAnchor === target,
+          );
+          if (!target || !anchor) {
+            return [];
+          }
+          const sourceRect = node.getBoundingClientRect();
+          const targetRect = anchor.getBoundingClientRect();
+          const toLocalX = (x: number) => (x - surfaceRect.left) / scale;
+          const toLocalY = (y: number) => (y - surfaceRect.top) / scale;
+          const startX = toLocalX(sourceRect.right);
+          const startY = toLocalY(sourceRect.top + sourceRect.height / 2);
+          const targetX = toLocalX(targetRect.right);
+          const targetY = toLocalY(targetRect.top + targetRect.height / 2);
+          const lane = laneCounts.get(target) ?? 0;
+          laneCounts.set(target, lane + 1);
+          const channelX = Math.max(startX, targetX) + 20 + (lane % 5) * 7;
+          const radius = 8;
+          const direction = channelX >= startX ? 1 : -1;
+          const d = [
+            `M ${startX} ${startY}`,
+            `H ${channelX - direction * radius}`,
+            `Q ${channelX} ${startY} ${channelX} ${startY + radius}`,
+            `V ${targetY - radius}`,
+            `Q ${channelX} ${targetY} ${channelX - radius} ${targetY}`,
+            `H ${targetX}`,
+          ].join(" ");
+          return [{ key: `${index}:${target}:${d}`, d }];
+        },
+      );
+      const key = links.map((link) => link.key).join("|");
+      if (key !== gotoLinksKeyRef.current) {
+        gotoLinksKeyRef.current = key;
+        setGotoLinks(links);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(surface);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [
+    steps,
+    canvasTransform.scale,
+    canvasTransform.x,
+    canvasTransform.y,
+    layout.collapsedScopeIds,
+    layout.collapsedBranchIds,
+    flowGroupOffsets,
+    flowSurfaceRef,
+  ]);
   return (
     <div
       ref={editorContainerRef}
@@ -312,59 +560,64 @@ export function ScriptWorkbenchCanvas({
             transform: `translate(${canvasTransform.x}px, ${canvasTransform.y}px) scale(${canvasTransform.scale})`,
           }}
         >
-          {parameterEntries.length > 0 && (
-            <div
-              className="redux-script-parameter-flow"
-              role="group"
-              aria-label={t("workspace.scripts.studio.parameters.title" as never)}
-            >
-              {parameterEntries.map(([name, parameter], index) => (
-                <div
-                  key={index}
-                  className="redux-script-parameter-flow-row"
-                  data-script-parameter-root={name}
-                >
-                  <Button
-                    type="button"
-                    variant="plain"
-                    className={`redux-script-flow-node redux-script-parameter-node${activeParameter?.name === name ? " is-selected" : ""}`}
-                    aria-haspopup="dialog"
-                    aria-expanded={activeParameter?.name === name}
-                    data-script-parameter-node={name}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (activeParameter?.name === name) {
-                        setActiveParameter(null);
-                        return;
-                      }
-                      setActiveParameter({
-                        index,
-                        name,
-                        anchor: event.currentTarget,
-                        autoFocus: false,
-                      });
-                    }}
-                  >
-                    <SummaryGroup>
-                      <span>{tRaw("workspace.scripts.studio.node.defineParameter")}</span>{" "}
-                      <code className="redux-script-code-label" translate="no">
-                        {name} ·{" "}
-                        {tRaw(`workspace.scripts.studio.parameters.kind.${parameter.kind}`)}
-                      </code>
-                    </SummaryGroup>
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-          <StepList
-            steps={steps}
+          <ScriptParameterNodes
+            entries={parameterEntries}
+            activeName={activeParameter?.name}
+            pressedName={pressedParameterName}
+            onClearGroupSelection={() => setSelectedGroupId(null)}
+            onPress={setPressedParameterName}
+            onActivate={(name, index, anchor) =>
+              setActiveParameter({ index, name, anchor, autoFocus: false })
+            }
+            onClose={() => setActiveParameter(null)}
+          />
+          <ScriptFlowGroups
+            mainSteps={mainSteps}
+            procedureEntries={procedureEntries}
+            mainFlowLabel={t("workspace.scripts.studio.procedure.main" as never)}
             readOnly={readOnly}
             selectedPath={existingPath}
-            layout={layout}
+            layout={flowGroupLayout}
             onEdit={onEdit}
+            groupStyle={groupStyle}
+            selectedGroupId={selectedGroupId}
+            pressedGroupId={pressedGroupId}
+            draggingGroupId={draggingGroupId}
+            onGroupPointerDown={beginGroupPointerDrag}
+            onGroupPointerMove={moveGroupPointerDrag}
+            onGroupPointerUp={endGroupPointerDrag}
+            onGroupPointerCancel={endGroupPointerDrag}
           />
+          {gotoLinks.length > 0 && (
+            <svg
+              className="redux-script-goto-links"
+              data-script-goto-links="true"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <defs>
+                <marker
+                  id="redux-script-goto-arrow"
+                  markerWidth="8"
+                  markerHeight="8"
+                  refX="8"
+                  refY="4"
+                  orientation="auto"
+                  markerUnits="userSpaceOnUse"
+                >
+                  <path d="M 0 0 L 8 4 L 0 8 Z" className="redux-script-goto-arrowhead" />
+                </marker>
+              </defs>
+              {gotoLinks.map((link) => (
+                <path
+                  key={link.key}
+                  d={link.d}
+                  className="redux-script-goto-link"
+                  markerEnd="url(#redux-script-goto-arrow)"
+                />
+              ))}
+            </svg>
+          )}
           {connectorPath && (
             <svg className="redux-script-connector-layer" aria-hidden="true" focusable="false">
               <path d={connectorPath} />
@@ -403,6 +656,7 @@ export function ScriptWorkbenchCanvas({
                 targetCandidates={targetCandidates}
                 targetCandidatesByEntity={targetCandidatesByEntity}
                 parameterNames={parameterNames}
+                procedureChoices={layout.procedureChoices}
                 stepDiagnostics={stepDiagnostics}
                 validateStepDetails={validateStepDetails}
                 activeExpressionPart={activeExpressionPart}
@@ -427,109 +681,43 @@ export function ScriptWorkbenchCanvas({
           </div>
         </div>
       </div>
-      <div
-        className="redux-script-canvas-controls"
-        role="toolbar"
-        aria-label={t("workspace.scripts.studio.canvas.controls" as never)}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <IconButton
-          icon="minus"
-          size="small"
-          variant="plain"
-          label={t("workspace.scripts.studio.zoom.out" as never)}
-          onClick={onZoomOut}
-        />
-        <span
-          className="redux-script-canvas-zoom-readout"
-          aria-label={t("workspace.scripts.studio.zoom.percent" as never, {
-            percent: zoomPercent,
-          })}
-        >
-          {zoomPercent}%
-        </span>
-        <IconButton
-          icon="plus"
-          size="small"
-          variant="plain"
-          label={t("workspace.scripts.studio.zoom.in" as never)}
-          onClick={onZoomIn}
-        />
-        <IconButton
-          icon="maximize"
-          size="small"
-          variant="plain"
-          label={t("workspace.scripts.studio.zoom.fit" as never)}
-          onClick={onZoomFit}
-        />
-      </div>
-      <div className="redux-script-flow-actions">
-        {!readOnly && (
-          <IconButton
-            icon="clapperboard"
-            size="small"
-            variant={macroRecording ? "danger" : "solid"}
-            label={t("editorPanels.macroRecorder.record" as never)}
-            className={`redux-script-flow-record${macroRecording ? " is-recording" : ""}`}
-            onClick={onStartMacroRecording}
-          />
-        )}
-        {!readOnly &&
-          actionHost &&
-          createPortal(
-            <ScriptActionLibrary
-              busy={false}
-              choose={onChooseNode}
-              startDrag={onStartPaletteDrag}
-              onCreateParameter={editableParameters ? createParameter : undefined}
-              targets={activeTargets}
-              selectedTarget={selectedTarget}
-              onTargetChange={onInsertionTargetChange}
-            />,
-            actionHost,
-          )}
-        {(!actionHost || readOnly || paletteOpen) && (
-          <div className="redux-script-add-anchor">
-            {!readOnly && paletteOpen ? (
-              <NodePalette
-                targets={activeTargets}
-                selectedTarget={selectedTarget}
-                onTargetChange={onInsertionTargetChange}
-                onChoose={onChooseNode}
-                onStartDrag={onStartPaletteDrag}
-                onCreateParameter={
-                  editableParameters
-                    ? () => {
-                        createParameter();
-                        onTogglePalette();
-                      }
-                    : undefined
-                }
-              />
-            ) : null}
-            {(!actionHost || readOnly) && (
-              <IconButton
-                icon="plus"
-                size="small"
-                variant="solid"
-                label={t("workspace.scripts.studio.addNode" as never)}
-                disabled={readOnly}
-                className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${currentStep ? " is-editor-open" : ""}`}
-                onClick={onTogglePalette}
-              />
-            )}
-          </div>
-        )}
-        <IconButton
-          icon="trash"
-          size="small"
-          variant="danger"
-          label={t("workspace.scripts.studio.deleteNode" as never)}
-          className="redux-script-flow-delete"
-          disabled={readOnly || (!existingPath && layout.selectedIds.size === 0)}
-          onClick={onDeleteSelection}
-        />
-      </div>
+      <ScriptCanvasActionRail
+        zoomPercent={zoomPercent}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
+        onZoomFit={onZoomFit}
+        readOnly={readOnly}
+        macroRecording={macroRecording}
+        onStartMacroRecording={onStartMacroRecording}
+        actionHost={actionHost}
+        onChooseNode={onChooseNode}
+        onStartPaletteDrag={onStartPaletteDrag}
+        onCreateParameter={
+          editableParameters
+            ? () => {
+                createParameter();
+                onTogglePalette();
+              }
+            : undefined
+        }
+        onCreateProcedure={
+          onCreateProcedure
+            ? () => {
+                onCreateProcedure();
+                onTogglePalette();
+              }
+            : undefined
+        }
+        activeTargets={activeTargets}
+        selectedTarget={selectedTarget}
+        onInsertionTargetChange={onInsertionTargetChange}
+        paletteOpen={paletteOpen}
+        onTogglePalette={onTogglePalette}
+        currentStepOpen={currentStep !== undefined}
+        existingPath={existingPath}
+        selectedIds={layout.selectedIds}
+        onDeleteSelection={onDeleteSelection}
+      />
       {activeParameter && activeEntry && parameters && (
         <ScriptParameterPopover
           key={activeParameter.index}
@@ -547,22 +735,10 @@ export function ScriptWorkbenchCanvas({
           onClose={() => setActiveParameter(null)}
         />
       )}
-      <Modal
+      <ScriptUnsavedPrompt
         open={unsavedPromptOpen}
-        role="alertdialog"
-        label={t("workspace.scripts.studio.unsaved.title" as never)}
-        description={t("workspace.scripts.studio.unsaved.body" as never)}
-        onClose={() => onKeepEditing?.()}
-        actions={
-          <>
-            <Button type="button" variant="outlined" onClick={() => onKeepEditing?.()}>
-              {t("workspace.scripts.studio.unsaved.keep" as never)}
-            </Button>
-            <Button type="button" variant="danger" onClick={() => onDiscardEdits?.()}>
-              {t("workspace.scripts.studio.unsaved.discard" as never)}
-            </Button>
-          </>
-        }
+        onKeepEditing={onKeepEditing}
+        onDiscardEdits={onDiscardEdits}
       />
     </div>
   );

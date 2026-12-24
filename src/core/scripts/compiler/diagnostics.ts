@@ -35,7 +35,8 @@ export type DiagnosticCode =
   | "schema.unknownField"
   | "schema.duplicateField"
   | "schema.missingField"
-  | "loop.bindingShadowed";
+  | "loop.bindingShadowed"
+  | "goto.unknownTarget";
 
 /** Message parameters keyed by name; every code documents the keys it reads. */
 export type DiagnosticParams = Readonly<Record<string, string>>;
@@ -76,6 +77,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCode[] = Object.freeze([
   "schema.duplicateField",
   "schema.missingField",
   "loop.bindingShadowed",
+  "goto.unknownTarget",
 ]);
 
 /** Build one diagnostic. */

@@ -239,54 +239,6 @@ test("for-each bindings can be referenced by nested expression ASTs", () => {
   );
 });
 
-test("named variables, numeric for loops, and bounded while loops execute as Steps", () => {
-  const chart = createChart();
-  chart.judgeLineList[0].notes = [createNote(1, 0, 0)];
-  const session = new EditorSession(chart);
-  session.selection = new Set([0]);
-  const planned = planSteps(session, [
-    { op: "define", name: "counter", value: 0 },
-    {
-      op: "for",
-      variable: "index",
-      from: 0,
-      to: 2,
-      step: 1,
-      steps: [assign("notes", "positionX", { kind: "variable", name: "index" })],
-    },
-    {
-      op: "while",
-      condition: {
-        kind: "binary",
-        operator: "less",
-        left: { kind: "variable", name: "counter" },
-        right: 3,
-      },
-      steps: [
-        { op: "notice", message: "tick" },
-        {
-          op: "set",
-          name: "counter",
-          value: {
-            kind: "binary",
-            operator: "add",
-            left: { kind: "variable", name: "counter" },
-            right: 1,
-          },
-        },
-      ],
-    },
-  ]);
-
-  assert.equal(planned.ok, true);
-  assert.equal(planned.plan.chart.judgeLineList[0].notes[0].positionX, 2);
-  assert.deepEqual(planned.plan.notices, ["tick", "tick", "tick"]);
-  assert.equal(
-    planSteps(session, [{ op: "while", condition: true, maxIterations: 65, steps: [] }]).ok,
-    false,
-  );
-});
-
 test("invalid control-flow shapes are rejected before registration", () => {
   assert.match(
     validateStepProgram([
@@ -316,20 +268,6 @@ test("invalid control-flow shapes are rejected before registration", () => {
     ]),
     /Invalid variable name/,
   );
-  assert.equal(
-    validateStepProgram([
-      {
-        op: "for",
-        variable: "index",
-        from: 0,
-        to: 1,
-        steps: [{ op: "notice", message: "inside" }],
-      },
-      { op: "set", name: "index", value: 0 },
-    ]),
-    null,
-    "loop variables may be reassigned in the enclosing program model",
-  );
 });
 
 test("scope analysis follows lexical bindings and declarations", () => {
@@ -350,26 +288,13 @@ test("scope analysis follows lexical bindings and declarations", () => {
     binding: "selectedNote",
     steps: [innerBinding],
   };
-  const loopVariable = {
-    op: "for",
-    variable: "index",
-    from: 0,
-    to: 1,
-    steps: [
-      {
-        op: "set",
-        name: "index",
-        value: { kind: "variable", name: "index" },
-      },
-    ],
-  };
   const branch = {
     op: "if",
     condition: { source: "chart", kind: "notes", test: "hasAny" },
     then: [{ op: "define", name: "branchOnly", value: 1 }],
   };
   const afterBranch = { op: "set", name: "branchOnly", value: 0 };
-  const scopes = analyzeStepScopes([loop, outsideBinding, loopVariable, branch, afterBranch]);
+  const scopes = analyzeStepScopes([loop, outsideBinding, branch, afterBranch]);
 
   assert.deepEqual(scopes.get(innerBinding)?.bindings, [{ name: "selectedNote", object: "notes" }]);
   assert.deepEqual(scopes.get(innerBinding)?.issues, []);
@@ -397,8 +322,6 @@ test("scope analysis follows lexical bindings and declarations", () => {
   assert.deepEqual(chartMethodScopes.get(chartMethodInner)?.issues, []);
 
   assert.equal(scopes.get(outsideBinding)?.issues[0]?.name, "selectedNote");
-  assert.deepEqual(scopes.get(loopVariable.steps[0])?.variables, ["index"]);
-  assert.deepEqual(scopes.get(loopVariable.steps[0])?.issues, []);
   assert.equal(scopes.get(afterBranch)?.issues[0]?.name, "branchOnly");
 });
 

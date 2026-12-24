@@ -7,29 +7,23 @@
  * which one is selected.
  */
 
-import {
-  Fragment,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import { SCRIPT_NODE_REGISTRY } from "../../../../../core/scripts/scriptNodeRegistry.ts";
+import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
-import type { InsertionTarget } from "./scriptEditorModel.ts";
 import { listKey, pathKey } from "./scriptEditorOperations.tsx";
 import type {
   BlockLayout,
   DropAnchor,
   ExpressionPath,
-  PaletteCategory,
   ScriptChildListId,
   StepPath,
 } from "./scriptEditorTypes.ts";
 import { stepSummary } from "./scriptFlowNodes.tsx";
 import { childListsOf } from "./scriptChildLists.ts";
 import { EmptyBodyRow, StepConnector, StepConnectorPair } from "./scriptFlowConnectors.tsx";
+import { ScriptProcedureBanner } from "./ScriptProcedureBanner.tsx";
 
 /** Return whether a Step has user-editable computed inputs worth opening. */
 export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
@@ -38,6 +32,12 @@ export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
 }
 
 type ScriptVisualCategory = "flow" | "objects" | "data" | "advanced";
+type NonProcedureStep = Exclude<ExtensionScriptStep, { readonly op: "procedure" }>;
+
+/** Project a serialized child list onto its valid Step tree, excluding root Procedures. */
+function flowSteps(steps: readonly ExtensionScriptStep[]): readonly NonProcedureStep[] {
+  return steps.filter((step): step is NonProcedureStep => step.op !== "procedure");
+}
 
 /** Return the session key used by one child list's independent fold state. */
 function branchCollapseKey(stepId: string, childListId: ScriptChildListId): string {
@@ -45,13 +45,12 @@ function branchCollapseKey(stepId: string, childListId: ScriptChildListId): stri
 }
 
 /** Map a script operation to the category used by the flow connector palette. */
-function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory {
+function visualCategoryForStep(step: NonProcedureStep): ScriptVisualCategory {
   switch (step.op) {
     case "if":
     case "repeat":
     case "forEach":
-    case "for":
-    case "while":
+    case "goto":
       return "flow";
     case "assign":
     case "create":
@@ -65,6 +64,8 @@ function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory 
     case "marker":
     case "shaderEvent":
     case "effect":
+    case "batchEdit":
+    case "cloneEvents":
       return "objects";
     case "define":
     case "set":
@@ -77,27 +78,22 @@ function visualCategoryForStep(step: ExtensionScriptStep): ScriptVisualCategory 
 }
 
 /** Return the category class shared by a step and its connector-owning element. */
-function visualCategoryClass(step: ExtensionScriptStep): string {
+function visualCategoryClass(step: NonProcedureStep): string {
   return `is-category-${visualCategoryForStep(step)}`;
 }
 
 /** Count all statements nested inside a step list for collapsed scope badges. */
-function countStepsInList(steps: readonly ExtensionScriptStep[]): number {
+function countStepsInList(steps: readonly NonProcedureStep[]): number {
   let count = 0;
   for (const step of steps) {
     count += 1;
     if (step.op === "if") {
-      count += countStepsInList(step.then);
+      count += countStepsInList(flowSteps(step.then));
       if (step.else) {
-        count += countStepsInList(step.else);
+        count += countStepsInList(flowSteps(step.else));
       }
-    } else if (
-      step.op === "repeat" ||
-      step.op === "forEach" ||
-      step.op === "for" ||
-      step.op === "while"
-    ) {
-      count += countStepsInList(step.steps);
+    } else if (step.op === "repeat" || step.op === "forEach") {
+      count += countStepsInList(flowSteps(step.steps));
     }
   }
   return count;
@@ -114,7 +110,7 @@ function ScopeDisclosure({ collapsed, onToggle }: { collapsed: boolean; onToggle
   return (
     <IconButton
       icon={collapsed ? "chevronRight" : "chevronDown"}
-      size={16}
+      size={14}
       variant="plain"
       className={`redux-script-scope-disclosure${collapsed ? " is-collapsed" : ""}`}
       aria-expanded={!collapsed}
@@ -196,8 +192,9 @@ export function StepList({
   showEndMarker = false,
   continueLastConnector = false,
   highlightConnectors = false,
+  suppressFirstConnector = false,
 }: {
-  steps: readonly ExtensionScriptStep[];
+  steps: readonly NonProcedureStep[];
   readOnly: boolean;
   pathPrefix?: StepPath;
   childListId?: ScriptChildListId;
@@ -209,10 +206,12 @@ export function StepList({
   showEndMarker?: boolean;
   continueLastConnector?: boolean;
   highlightConnectors?: boolean;
+  /** Omit the incoming rail for the first visible step in an independent root flow. */
+  suppressFirstConnector?: boolean;
 }) {
   const { tRaw } = useTranslation();
   const isDragging = layout.draggingId !== null;
-  const isNested = childListId !== "root" || pathPrefix.length > 0;
+  const isNested = pathPrefix.length > 0;
   const currentListKey = listKey(pathPrefix, childListId);
   const resolvedOwnerId =
     ownerStepId !== undefined
@@ -278,8 +277,9 @@ export function StepList({
               onEdit={onEdit}
               layout={layout}
               scopePath={scopePath}
-              nested={isNested}
               highlightConnector={highlightConnectors}
+              showTopConnector={!(suppressFirstConnector && firstVisible?.index === index)}
+              suppressLeadingSurfaceRail={suppressFirstConnector && firstVisible?.index === index}
               hasFollowingSibling={nextVisibleId !== null}
               hasConnectorContinuation={continueLastConnector && isLastStep}
             />
@@ -302,7 +302,7 @@ export function StepList({
 
 type ScriptBranch = {
   readonly childListId: ScriptChildListId;
-  readonly steps: readonly ExtensionScriptStep[];
+  readonly steps: readonly NonProcedureStep[];
   readonly label: string | null;
 };
 
@@ -327,7 +327,6 @@ function ScriptBranchView({
   onToggle,
   selected,
   onParentClick,
-  nested,
   continuationRail,
   trailingRail,
   railHighlighted,
@@ -344,12 +343,12 @@ function ScriptBranchView({
   collapsed: boolean;
   onToggle(): void;
   onParentClick(event: ReactMouseEvent<HTMLElement>): void;
-  nested: boolean;
   continuationRail: boolean;
   trailingRail: boolean;
   railHighlighted: boolean;
 }) {
   const { t } = useTranslation();
+  const isNested = path.length > 0;
   const hiddenCount = collapsed ? countStepsInList(steps) : 0;
   return (
     <section className="redux-script-branch" data-script-branch={childListId}>
@@ -362,7 +361,7 @@ function ScriptBranchView({
         )}
         {label !== null && (
           <div className="redux-script-block-row redux-script-scope-header-row">
-            {nested && (
+            {isNested && (
               <>
                 <StepConnector position="top" highlighted={railHighlighted} />
                 {trailingRail && <StepConnector position="bottom" highlighted={railHighlighted} />}
@@ -426,10 +425,11 @@ export function StepBlock({
   onEdit,
   layout,
   scopePath,
-  nested,
   hasFollowingSibling,
   hasConnectorContinuation,
   highlightConnector = false,
+  showTopConnector = true,
+  suppressLeadingSurfaceRail = false,
 }: {
   step: ExtensionScriptStep;
   readOnly: boolean;
@@ -439,13 +439,16 @@ export function StepBlock({
   onEdit(path: StepPath, expressionPath?: ExpressionPath): void;
   layout: BlockLayout;
   scopePath: StepPath | null;
-  nested: boolean;
   hasFollowingSibling: boolean;
   hasConnectorContinuation: boolean;
   highlightConnector?: boolean;
+  showTopConnector?: boolean;
+  /** Hide the category rail on the first Step surface of an independent root flow. */
+  suppressLeadingSurfaceRail?: boolean;
 }) {
   const { t, tRaw } = useTranslation();
   const currentPathKey = pathKey(path);
+  const isNested = path.length > 1;
   const stepId = layout.idForStep(step);
   const selectedByMultiSelect = layout.selectedIds.has(stepId);
   const selectedByActivePath = pathKey(selectedPath) === currentPathKey;
@@ -468,7 +471,7 @@ export function StepBlock({
       ? layout.activeExpressionEditor.expressionPath[0]
       : undefined;
   const dragged = isStepBeingDragged(stepId, layout);
-  const blockClass = `${invalid ? " is-scope-invalid" : ""}${dragged ? " is-dragging" : ""}`;
+  const blockClass = `${invalid ? " is-scope-invalid" : ""}${dragged ? " is-dragging" : ""}${suppressLeadingSurfaceRail ? " is-procedure-root-step" : ""}`;
   const edit = (event: ReactMouseEvent<HTMLElement>) => {
     const accepted = layout.onBlockClick(path, stepId, event);
     if (accepted && stepNeedsEditor(step) && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
@@ -480,6 +483,48 @@ export function StepBlock({
       onEdit(path, expressionPart ? [expressionPart as ExpressionPath[number]] : undefined);
     }
   };
+  if (step.op === "procedure") {
+    return (
+      <section
+        className="redux-script-procedure-block"
+        data-script-procedure-id={step.id}
+        data-script-step-id={stepId}
+      >
+        <ScriptProcedureBanner
+          id={step.id}
+          name={step.name}
+          collapsed={collapsed}
+          readOnly={readOnly}
+          onRename={(name) => layout.onRenameProcedure?.(step.id, name)}
+          onToggleCollapsed={() => layout.onToggleScope(stepId)}
+          onPointerDown={(event) => layout.onGroupPointerDown?.(step.id, event)}
+          onPointerMove={(event) => layout.onGroupPointerMove?.(event)}
+          onPointerUp={(event) => layout.onGroupPointerUp?.(event)}
+          onPointerCancel={(event) => layout.onGroupPointerCancel?.(event)}
+        />
+        <div
+          className={`redux-script-procedure-body${collapsed ? " is-collapsed" : ""}`}
+          aria-hidden={collapsed}
+          inert={collapsed || undefined}
+        >
+          <StepList
+            steps={flowSteps(step.steps)}
+            readOnly={readOnly}
+            childListId="steps"
+            pathPrefix={path}
+            ownerStepId={stepId}
+            selectedPath={selectedPath}
+            onEdit={onEdit}
+            layout={layout}
+            scopePath={scopePath}
+            highlightConnectors={false}
+            continueLastConnector={false}
+            suppressFirstConnector
+          />
+        </div>
+      </section>
+    );
+  }
   if (step.op === "if") {
     const childLists = childListsOf(step);
     const primaryChildList = childLists[0];
@@ -488,11 +533,11 @@ export function StepBlock({
       ? layout.collapsedBranchIds.has(branchCollapseKey(stepId, primaryChildListId))
       : false;
     const primaryHiddenCount = primaryCollapsed
-      ? countStepsInList(primaryChildList?.steps ?? [])
+      ? countStepsInList(flowSteps(primaryChildList?.steps ?? []))
       : 0;
     const branches: readonly ScriptBranch[] = childLists.map((childList, index) => ({
       childListId: childList.id,
-      steps: childList.steps,
+      steps: flowSteps(childList.steps),
       label: index === 0 ? null : tRaw("workspace.scripts.studio.elseBranch"),
     }));
     const hasElse = branches.length > 1;
@@ -503,7 +548,7 @@ export function StepBlock({
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
-        {nested && (
+        {isNested && showTopConnector && (
           <>
             <StepConnector position="top" highlighted={railHighlighted} />
             {!hasElse && (hasFollowingSibling || hasConnectorContinuation) && (
@@ -541,7 +586,7 @@ export function StepBlock({
               </span>
             )}
           </Button>
-          {nested && hasElse && <StepConnector position="bottom" highlighted={railHighlighted} />}
+          {isNested && hasElse && <StepConnector position="bottom" highlighted={railHighlighted} />}
         </div>
         {branches.map((branch, index) => (
           <ScriptBranchView
@@ -559,10 +604,9 @@ export function StepBlock({
             onToggle={() => layout.onToggleBranch(stepId, branch.childListId)}
             selected={selected}
             onParentClick={edit}
-            nested={nested}
-            continuationRail={nested && hasElse && index === 0}
+            continuationRail={isNested && hasElse && index === 0}
             trailingRail={
-              nested && hasElse && index > 0 && (hasFollowingSibling || hasConnectorContinuation)
+              isNested && hasElse && index > 0 && (hasFollowingSibling || hasConnectorContinuation)
             }
             railHighlighted={railHighlighted}
           />
@@ -570,11 +614,11 @@ export function StepBlock({
       </div>
     );
   }
-  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+  if (step.op === "repeat" || step.op === "forEach") {
     const bodyScopePath = step.op === "forEach" ? path : scopePath;
     const bodyChildList = childListsOf(step)[0];
     const bodyChildListId = bodyChildList?.id ?? "root";
-    const bodySteps = bodyChildList?.steps ?? [];
+    const bodySteps = flowSteps(bodyChildList?.steps ?? []);
     const hiddenCount = collapsed ? countStepsInList(bodySteps) : 0;
     return (
       <div
@@ -582,8 +626,9 @@ export function StepBlock({
         data-script-step-id={stepId}
         onPointerDownCapture={(event) => layout.onBlockPointerDown(stepId, event)}
       >
-        {nested && (
+        {isNested && (
           <StepConnectorPair
+            showTop={showTopConnector}
             showBottom={hasFollowingSibling || hasConnectorContinuation}
             highlighted={highlightConnector || selected}
           />
@@ -638,8 +683,9 @@ export function StepBlock({
       className={`redux-script-block-row ${visualCategoryClass(step)}${blockClass}`}
       data-script-step-id={stepId}
     >
-      {nested && (
+      {isNested && (
         <StepConnectorPair
+          showTop={showTopConnector}
           showBottom={hasFollowingSibling || hasConnectorContinuation}
           highlighted={highlightConnector || selected}
         />
@@ -659,6 +705,7 @@ export function StepBlock({
           variant="plain"
           className={`redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${invalid ? " is-scope-invalid" : ""}`}
           aria-invalid={invalid || undefined}
+          data-script-goto-target={step.op === "goto" ? step.target : undefined}
           data-tip-title={diagnosticTipTitle}
           data-tip-desc={diagnosticTipDesc}
           onClick={edit}
@@ -667,6 +714,10 @@ export function StepBlock({
             scopeInvalid: invalid,
             targetInvalid,
             expressionInvalid,
+            gotoTargetLabel:
+              step.op === "goto"
+                ? layout.procedureChoices?.find((choice) => choice.id === step.target)?.name
+                : undefined,
           })}
         </Button>
       </div>
@@ -674,91 +725,4 @@ export function StepBlock({
   );
 }
 
-export function NodePalette({
-  targets,
-  selectedTarget,
-  onTargetChange,
-  onChoose,
-  onStartDrag,
-  onCreateParameter,
-}: {
-  targets: readonly InsertionTarget[];
-  selectedTarget: InsertionTarget;
-  onTargetChange(target: InsertionTarget): void;
-  onChoose(step: ExtensionScriptStep): void;
-  onStartDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
-  onCreateParameter?: () => void;
-}) {
-  const { t, tRaw } = useTranslation();
-  const categories: readonly PaletteCategory[] = ["selection", "notes", "events", "control"];
-  return (
-    <div
-      className="redux-script-node-palette"
-      role="menu"
-      aria-label={t("workspace.scripts.studio.nodePalette" as never)}
-    >
-      {targets.length > 1 && (
-        <div
-          className="redux-script-insertion-targets"
-          role="group"
-          aria-label={t("workspace.scripts.studio.insertTarget" as never)}
-        >
-          {targets.map((target, index) => (
-            <Button
-              key={`${target.childListId}:${target.index}:${index}`}
-              variant={
-                target.childListId === selectedTarget.childListId &&
-                target.index === selectedTarget.index
-                  ? "solid"
-                  : "outlined"
-              }
-              size="sm"
-              onClick={() => onTargetChange(target)}
-            >
-              {target.childListId === "root"
-                ? t("workspace.scripts.studio.insert.after" as never)
-                : tRaw(
-                    target.childListId === "then"
-                      ? "workspace.scripts.studio.thenBranch"
-                      : target.childListId === "else"
-                        ? "workspace.scripts.studio.elseBranch"
-                        : "workspace.scripts.studio.body",
-                  )}
-            </Button>
-          ))}
-        </div>
-      )}
-      {categories.map((category) => (
-        <section key={category} className="redux-script-node-palette-group">
-          <h3>{tRaw(`workspace.scripts.studio.nodeCategory.${category}`)}</h3>
-          {SCRIPT_NODE_REGISTRY.filter((item) => item.category === category).map((item) => (
-            <Fragment key={item.id}>
-              <Button
-                variant="plain"
-                block
-                className="redux-script-node-palette-item"
-                role="menuitem"
-                onPointerDown={(event) => onStartDrag(item.create(), event)}
-                onClick={() => onChoose(item.create())}
-              >
-                {tRaw(item.labelKey)}
-              </Button>
-              {item.id === "define-variable" && onCreateParameter && (
-                <Button
-                  variant="plain"
-                  block
-                  className="redux-script-node-palette-item"
-                  role="menuitem"
-                  data-script-parameter-step-type="true"
-                  onClick={onCreateParameter}
-                >
-                  {tRaw("workspace.scripts.studio.node.defineParameter")}
-                </Button>
-              )}
-            </Fragment>
-          ))}
-        </section>
-      ))}
-    </div>
-  );
-}
+export { ScriptNodePalette as NodePalette } from "./ScriptNodePalette.tsx";

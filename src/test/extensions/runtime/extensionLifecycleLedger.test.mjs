@@ -49,12 +49,11 @@ function enabledLedger(id) {
     contextMenu: [`extension.${id}.menu`],
     settingsDefinitions: [`extension.${id}.flag`],
     settingsNavigations: [`extension.${id}.nav`],
-    shortcutCategories: [`extension.${id}`, `extension.${id}.probe`].sort(),
-    shortcuts: [
-      { id: `extension.${id}.probe`, bindings: ["F10"] },
-      { id: `extension.${id}.script.script`, bindings: ["F11"] },
-    ].sort((left, right) => left.id.localeCompare(right.id)),
-    scripts: [`${id}:script`],
+    shortcutCategories: [`extension.${id}.probe`],
+    shortcuts: [{ id: `extension.${id}.probe`, bindings: ["F10"] }].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    ),
+    scripts: [],
     values: [`extension.${id}.flag`, `extension.${id}.counter`].sort(),
     styles: 1,
     timers: 1,
@@ -111,10 +110,7 @@ test("disable and unload return every registered side effect to baseline", async
     const persistedWhileEnabled = persistedSnapshot(id, store);
     assert.ok(persistedWhileEnabled.settings.includes(`extension.${id}.flag`));
     assert.ok(persistedWhileEnabled.values.includes(`extension.${id}.counter`));
-    assert.deepEqual(
-      persistedWhileEnabled.shortcuts,
-      [`extension.${id}.probe`, `extension.${id}.script.script`].sort(),
-    );
+    assert.deepEqual(persistedWhileEnabled.shortcuts, [`extension.${id}.probe`]);
 
     assert.equal(runtime.disable(id).ok, true);
     assert.deepEqual(ledgerSnapshot(id, state), EMPTY_LEDGER);

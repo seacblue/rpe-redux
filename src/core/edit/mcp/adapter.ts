@@ -61,7 +61,7 @@ import {
   registerTemporaryScript,
   scriptRegistry,
   type TemporaryScriptDefinition,
-} from "../../extensions/scripts.ts";
+} from "../../scripts/scriptRegistry.ts";
 import { playback as playbackApi } from "../../api/playback.ts";
 import { selection as selectionApi } from "../../api/selection.ts";
 import { transaction as transactionApi } from "../../api/transaction.ts";
@@ -1246,7 +1246,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       const params = isRecord(request.params) ? request.params : {};
       const key = typeof params.key === "string" ? params.key.trim() : "";
       if (!key) {
-        return failed("invalid_request", current, "An Extension script key is required");
+        return failed("invalid_request", current, "A script key is required");
       }
       const values = isRecord(params.values) ? params.values : {};
       const preview = await scriptsApi.preview(key, values);
@@ -1264,14 +1264,12 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       const params = isRecord(request.params) ? request.params : {};
       const key = typeof params.key === "string" ? params.key.trim() : "";
       if (!key) {
-        return failed("invalid_request", current, "An Extension script key is required");
+        return failed("invalid_request", current, "A script key is required");
       }
       const values = isRecord(params.values) ? params.values : {};
-      const snapshot = scriptRegistry
-        .list()
-        .find((script) => `${script.owner}:${script.scriptId}` === key || script.id === key);
+      const snapshot = scriptRegistry.list().find((script) => script.id === key);
       if (!snapshot) {
-        return failed("not_found", current, "Extension script is not registered");
+        return failed("not_found", current, "Script is not registered");
       }
       let summary:
         | {

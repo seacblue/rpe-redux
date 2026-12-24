@@ -258,8 +258,8 @@ export default {
 
   "chrome.menu.playback.seek": "跳转到拍数",
 
-  "chrome.toolbar.extensions": "扩展",
-  "chrome.toolbar.extensionsEmpty": "当前没有可用的物件操作扩展",
+  "chrome.toolbar.extensions": "脚本",
+  "chrome.toolbar.extensionsEmpty": "当前没有可用脚本",
   "chrome.toolbar.division": "拍数细分",
   "chrome.toolbar.divisionHint": "每拍网格线数量",
   "chrome.toolbar.gridCount": "X 轴网格",

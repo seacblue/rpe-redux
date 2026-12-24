@@ -1,14 +1,24 @@
 /**
- * Persistent local folders and script entries for the Scripts inspector tree.
+ * Persistent local script folders and script entries for the Scripts inspector.
  *
- * The Extension registry remains the owner of runnable Extension scripts. This
- * store only owns user-created local tree structure, kept beside other script
- * values in the shared preferences document.
+ * Every user script is one standalone script folder. On desktop the native host
+ * stores `user-data/scripts/<id>/{script.json,index.js}`; the shared values
+ * preference section mirrors the tree and remains the browser fallback. Local
+ * scripts are projected into the standalone script registry so their shortcut
+ * commands and whole-script execution stay live while the app runs.
  */
 import { PREFERENCE_SECTIONS, preferences } from "../../../../../core/state/preferences.ts";
+import type { Shortcut, ShortcutScope } from "../../../../../core/shortcuts/types.ts";
 import type { ExtensionParameterSchema } from "../../../../../core/scripts/parameters.ts";
+import { scriptRegistry, type ScriptDisposer } from "../../../../../core/scripts/scriptRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { isRecord } from "../../../../../core/utils/guards.ts";
+import {
+  hasScriptFolderHost,
+  listScriptFolders,
+  removeScriptFolder,
+  saveScriptFolder,
+} from "../../../../platform/scriptFolderStore.ts";
 import { normalizeScriptParameterSchema } from "./scriptParameterModel.ts";
 
 const LIBRARY_TREE_KEY = "scripts.libraryTree";
@@ -19,13 +29,17 @@ export interface ScriptLibraryFolder {
   readonly name: string;
 }
 
-/** One user-created script entry; an empty folder id belongs to "My scripts". */
+/** One user-created standalone script; an empty folder id belongs to "My scripts". */
 export interface ScriptLibraryScript {
   readonly id: string;
   readonly name: string;
   readonly folderId: string;
   readonly steps?: readonly ExtensionScriptStep[];
+  /** Whole-script source kept beside the declarative steps in the script folder. */
+  readonly source?: string;
   readonly parameters?: ExtensionParameterSchema;
+  readonly defaultShortcuts?: readonly Shortcut[];
+  readonly shortcutScope?: ShortcutScope;
 }
 
 /** The persisted local Scripts tree. */
@@ -49,6 +63,38 @@ const listeners = new Set<() => void>();
 let preferenceUnsubscribe: (() => void) | null = null;
 let cachedSignature: string | undefined;
 let cachedTree: ScriptLibraryTree = EMPTY_TREE;
+let desktopHydrated = false;
+let desktopHydration: Promise<void> | null = null;
+
+/** Registered projection of every local script into the standalone registry. */
+const registeredScripts = new Map<
+  string,
+  { readonly dispose: ScriptDisposer; readonly signature: string }
+>();
+
+/** Migrate batch steps written before their target became an expression. */
+function migrateStoredStep(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return value;
+  }
+  const next: Record<string, unknown> = { ...value };
+  if (
+    value.op === "batchEdit" &&
+    value.target === undefined &&
+    (value.object === "notes" || value.object === "events")
+  ) {
+    next.target = { kind: "member", receiver: { kind: "selection" }, name: value.object };
+    delete next.object;
+  } else if (value.op === "cloneEvents" && value.target === undefined) {
+    next.target = { kind: "member", receiver: { kind: "selection" }, name: "events" };
+  }
+  for (const key of ["steps", "then", "else", "otherwise"]) {
+    if (Array.isArray(next[key])) {
+      next[key] = next[key].map(migrateStoredStep);
+    }
+  }
+  return next;
+}
 
 /** Accept persisted step JSON only when every entry has a step operation tag. */
 function normalizeStoredSteps(value: unknown): readonly ExtensionScriptStep[] | undefined {
@@ -58,7 +104,83 @@ function normalizeStoredSteps(value: unknown): readonly ExtensionScriptStep[] | 
   if (!value.every((entry) => isRecord(entry) && typeof entry.op === "string")) {
     return undefined;
   }
-  return Object.freeze([...value] as ExtensionScriptStep[]);
+  return Object.freeze(value.map(migrateStoredStep) as ExtensionScriptStep[]);
+}
+
+/** Accept persisted shortcut defaults only when they have a string key. */
+function normalizeStoredShortcuts(value: unknown): readonly Shortcut[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const shortcuts: Shortcut[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.key !== "string" || entry.key.length === 0) {
+      continue;
+    }
+    const modifiers = Array.isArray(entry.modifiers)
+      ? entry.modifiers.filter(
+          (
+            item,
+          ): item is Shortcut["modifiers"] extends readonly (infer T)[] | undefined ? T : never =>
+            item === "CTRL" ||
+            item === "ALT" ||
+            item === "SHIFT" ||
+            item === "META" ||
+            item === "MOD",
+        )
+      : [];
+    const keys = Array.isArray(entry.keys)
+      ? entry.keys.filter((item): item is string => typeof item === "string")
+      : [];
+    shortcuts.push(
+      Object.freeze({
+        key: entry.key,
+        ...(modifiers.length > 0
+          ? { modifiers: Object.freeze(modifiers) as Shortcut["modifiers"] }
+          : {}),
+        ...(keys.length > 0 ? { keys: Object.freeze(keys) } : {}),
+      }),
+    );
+  }
+  return shortcuts.length > 0 ? Object.freeze(shortcuts) : undefined;
+}
+
+/** Accept one persisted script record from the preference tree. */
+function normalizeStoredScript(entry: unknown): ScriptLibraryScript | undefined {
+  if (!isRecord(entry)) {
+    return undefined;
+  }
+  if (
+    typeof entry.id !== "string" ||
+    !entry.id.trim() ||
+    typeof entry.name !== "string" ||
+    !entry.name.trim()
+  ) {
+    return undefined;
+  }
+  const steps = normalizeStoredSteps(entry.steps);
+  const source = typeof entry.source === "string" ? entry.source : undefined;
+  const parameters = normalizeScriptParameterSchema(entry.parameters);
+  const defaultShortcuts = normalizeStoredShortcuts(entry.defaultShortcuts);
+  const shortcutScope =
+    entry.shortcutScope === "app" ||
+    entry.shortcutScope === "instrument" ||
+    entry.shortcutScope === "workspace" ||
+    entry.shortcutScope === "editor" ||
+    entry.shortcutScope === "surface" ||
+    entry.shortcutScope === "modal"
+      ? entry.shortcutScope
+      : undefined;
+  return Object.freeze({
+    id: entry.id,
+    name: entry.name.trim(),
+    folderId: typeof entry.folderId === "string" ? entry.folderId : "",
+    ...(steps === undefined ? {} : { steps }),
+    ...(source === undefined ? {} : { source }),
+    ...(parameters === undefined ? {} : { parameters }),
+    ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
+    ...(shortcutScope === undefined ? {} : { shortcutScope }),
+  });
 }
 
 /** Validate stored preference data and discard entries that cannot be displayed. */
@@ -88,28 +210,15 @@ function normalizeTree(value: unknown): ScriptLibraryTree {
   const scriptIds = new Set<string>();
   if (Array.isArray(value.scripts)) {
     for (const entry of value.scripts) {
-      if (
-        !isRecord(entry) ||
-        typeof entry.id !== "string" ||
-        !entry.id.trim() ||
-        typeof entry.name !== "string" ||
-        !entry.name.trim() ||
-        scriptIds.has(entry.id)
-      ) {
+      const script = normalizeStoredScript(entry);
+      if (!script || scriptIds.has(script.id)) {
         continue;
       }
-      const storedFolderId = typeof entry.folderId === "string" ? entry.folderId : "";
-      const folderId = folderIds.has(storedFolderId) ? storedFolderId : "";
-      const steps = normalizeStoredSteps(entry.steps);
-      const parameters = normalizeScriptParameterSchema(entry.parameters);
-      scriptIds.add(entry.id);
+      scriptIds.add(script.id);
       scripts.push(
         Object.freeze({
-          id: entry.id,
-          name: entry.name.trim(),
-          folderId,
-          ...(steps === undefined ? {} : { steps }),
-          ...(parameters === undefined ? {} : { parameters }),
+          ...script,
+          folderId: folderIds.has(script.folderId) ? script.folderId : "",
         }),
       );
     }
@@ -138,16 +247,143 @@ function refreshTree(): boolean {
   }
   cachedSignature = signature;
   cachedTree = normalizeTree(raw);
+  syncRegisteredScripts(cachedTree);
   return true;
+}
+
+/** Project local scripts into the standalone registry so shortcuts and runs stay live. */
+function syncRegisteredScripts(tree: ScriptLibraryTree): void {
+  const seen = new Set<string>();
+  for (const script of tree.scripts) {
+    seen.add(script.id);
+    const signature = JSON.stringify(script);
+    if (registeredScripts.get(script.id)?.signature === signature) {
+      continue;
+    }
+    registeredScripts.get(script.id)?.dispose();
+    try {
+      const dispose = scriptRegistry.register({
+        id: script.id,
+        label: script.name,
+        ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
+        ...(script.source === undefined ? {} : { source: script.source }),
+        ...(script.defaultShortcuts === undefined
+          ? {}
+          : { defaultShortcuts: script.defaultShortcuts }),
+        ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
+        steps: script.steps ?? [],
+        folderId: script.folderId,
+        builtin: false,
+      });
+      registeredScripts.set(script.id, { dispose, signature });
+    } catch (error) {
+      console.warn("[redux.scripts] local script could not be registered", {
+        id: script.id,
+        error,
+      });
+    }
+  }
+  for (const [id, registration] of [...registeredScripts]) {
+    if (!seen.has(id)) {
+      registration.dispose();
+      registeredScripts.delete(id);
+    }
+  }
+}
+
+/** The folder manifest persisted beside the optional `index.js` source. */
+function manifestOf(script: ScriptLibraryScript): Record<string, unknown> {
+  return {
+    id: script.id,
+    name: script.name,
+    folderId: script.folderId,
+    ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
+    ...(script.steps === undefined ? {} : { steps: script.steps }),
+    ...(script.defaultShortcuts === undefined ? {} : { defaultShortcuts: script.defaultShortcuts }),
+    ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
+  };
+}
+
+/** Mirror one tree to desktop script folders without blocking preference updates. */
+function persistFolders(previous: ScriptLibraryTree, next: ScriptLibraryTree): void {
+  if (!hasScriptFolderHost()) {
+    return;
+  }
+  const before = new Map(previous.scripts.map((script) => [script.id, JSON.stringify(script)]));
+  const after = new Map(next.scripts.map((script) => [script.id, JSON.stringify(script)]));
+  for (const script of next.scripts) {
+    if (before.get(script.id) === after.get(script.id)) {
+      continue;
+    }
+    void saveScriptFolder(script.id, manifestOf(script), script.source ?? null).catch((error) => {
+      console.warn("[redux.scripts] could not save script folder", { id: script.id, error });
+    });
+  }
+  for (const id of before.keys()) {
+    if (!after.has(id)) {
+      void removeScriptFolder(id).catch((error) => {
+        console.warn("[redux.scripts] could not remove script folder", { id, error });
+      });
+    }
+  }
 }
 
 /** Publish an explicit tree update without touching values-section siblings. */
 function writeTree(tree: ScriptLibraryTree): void {
+  const previous = cachedTree;
   preferences.write(PREFERENCE_SECTIONS.values, {
     ...readValuesSection(),
     [LIBRARY_TREE_KEY]: tree,
   });
   refreshTree();
+  persistFolders(previous, tree);
+}
+
+/** Hydrate desktop script folders once, migrating legacy preference entries on first use. */
+function hydrateDesktopFolders(): void {
+  if (!hasScriptFolderHost() || desktopHydrated || desktopHydration) {
+    return;
+  }
+  desktopHydration = (async () => {
+    try {
+      const records = await listScriptFolders();
+      if (records.length === 0) {
+        if (cachedTree.scripts.length > 0) {
+          for (const script of cachedTree.scripts) {
+            await saveScriptFolder(script.id, manifestOf(script), script.source ?? null);
+          }
+        }
+      } else {
+        const scripts = records
+          .map((record) => {
+            const manifest = isRecord(record.manifest) ? record.manifest : {};
+            if (manifest.id !== record.id) {
+              return undefined;
+            }
+            return normalizeStoredScript({
+              ...manifest,
+              id: record.id,
+              source: record.source,
+            });
+          })
+          .filter((script): script is ScriptLibraryScript => script !== undefined);
+        const next = normalizeTree({ folders: cachedTree.folders, scripts });
+        preferences.write(PREFERENCE_SECTIONS.values, {
+          ...readValuesSection(),
+          [LIBRARY_TREE_KEY]: next,
+        });
+        refreshTree();
+        for (const listener of [...listeners]) {
+          listener();
+        }
+      }
+    } catch (error) {
+      console.warn("[redux.scripts] could not load script folders", { error });
+    } finally {
+      desktopHydrated = true;
+      desktopHydration = null;
+    }
+  })();
 }
 
 /** Create a collision-resistant local id, with a fallback for older WebViews. */
@@ -164,12 +400,7 @@ function sameName(left: string, right: string): boolean {
   return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 }
 
-/**
- * Return the first rule a folder or script name violates.
- *
- * The create prompt and both persistence operations call this helper so the
- * quiet incomplete appearance always agrees with the final commit check.
- */
+/** Return the first rule a folder or script name violates. */
 export function scriptLibraryNameIssue(
   kind: ScriptLibraryEntryKind,
   name: string,
@@ -194,10 +425,11 @@ export function scriptLibraryNameIssue(
 /** Return the latest immutable local Scripts tree snapshot. */
 export function getScriptLibraryTree(): ScriptLibraryTree {
   refreshTree();
+  hydrateDesktopFolders();
   return cachedTree;
 }
 
-/** Subscribe to additions and durable preference refreshes. */
+/** Subscribe to additions, durable refreshes, and desktop hydration. */
 export function subscribeScriptLibraryTree(listener: () => void): () => void {
   listeners.add(listener);
   if (!preferenceUnsubscribe) {
@@ -210,6 +442,7 @@ export function subscribeScriptLibraryTree(listener: () => void): () => void {
       }
     });
   }
+  hydrateDesktopFolders();
   return () => {
     listeners.delete(listener);
     if (!listeners.size && preferenceUnsubscribe) {
@@ -260,17 +493,18 @@ export function createScriptLibraryScript(name: string, folderId: string): Scrip
 }
 
 /**
- * Persist a local script's steps and/or parameter declarations in one tree write.
- *
- * Omitted patch fields stay unchanged; `parameters: null` clears the schema,
- * and an empty schema is stored as an absent declaration. Invalid step arrays
- * are rejected before the preferences document is touched.
+ * Persist a local script's steps, whole-script source, parameters, or default
+ * shortcuts in one tree write. Omitted patch fields stay unchanged; null clears
+ * optional fields.
  */
 export function updateScriptLibraryScriptProgram(
   id: string,
   patch: {
     readonly steps?: readonly ExtensionScriptStep[];
+    readonly source?: string | null;
     readonly parameters?: ExtensionParameterSchema | null;
+    readonly defaultShortcuts?: readonly Shortcut[] | null;
+    readonly shortcutScope?: ShortcutScope | null;
   },
 ): ScriptLibraryScript {
   const tree = getScriptLibraryTree();
@@ -283,18 +517,35 @@ export function updateScriptLibraryScriptProgram(
   if (patch.steps !== undefined && steps === undefined) {
     throw new Error("Script steps must contain only step records");
   }
+  const source =
+    patch.source === undefined ? current.source : patch.source === null ? undefined : patch.source;
   const parameters =
     patch.parameters === undefined
       ? current.parameters
       : patch.parameters === null
         ? undefined
         : normalizeScriptParameterSchema(patch.parameters);
+  const defaultShortcuts =
+    patch.defaultShortcuts === undefined
+      ? current.defaultShortcuts
+      : patch.defaultShortcuts === null
+        ? undefined
+        : normalizeStoredShortcuts(patch.defaultShortcuts);
+  const shortcutScope =
+    patch.shortcutScope === undefined
+      ? current.shortcutScope
+      : patch.shortcutScope === null
+        ? undefined
+        : patch.shortcutScope;
   const next: ScriptLibraryScript = Object.freeze({
     id: current.id,
     name: current.name,
     folderId: current.folderId,
     ...(steps === undefined ? {} : { steps }),
+    ...(source === undefined ? {} : { source }),
     ...(parameters === undefined ? {} : { parameters }),
+    ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
+    ...(shortcutScope === undefined ? {} : { shortcutScope }),
   });
   const scripts = [...tree.scripts];
   scripts[index] = next;

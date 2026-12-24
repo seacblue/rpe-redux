@@ -11,6 +11,7 @@
  */
 
 import type { MutableObjectName } from "./ast.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 import {
   EVENT_PROPERTIES,
   LINE_PROPERTIES,
@@ -145,14 +146,39 @@ const SCHEMAS: ReadonlyMap<MutableObjectName, readonly SchemaField[]> = new Map(
   ["events", schemaOf("events")],
 ]);
 
+const SCRIPT_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/** Live `extendFields` registrations usable as ordinary member fields on a chart family. */
+function extendSchemaFor(object: MutableObjectName): readonly SchemaField[] {
+  const objectKind = object === "notes" ? "note" : object === "events" ? "event" : "judgeLine";
+  return extendFields
+    .list()
+    .filter(
+      (definition) =>
+        definition.objectKind === objectKind && SCRIPT_FIELD_NAME.test(definition.field),
+    )
+    .map((definition) => {
+      const type = definition.kind === "number" ? NUMBER : STRING;
+      return Object.freeze({
+        name: definition.field,
+        hostKey: definition.field,
+        address: undefined,
+        type,
+        accepts: Object.freeze([]) as readonly Type[],
+        requiredOnCreate: false,
+        patchable: true,
+      });
+    });
+}
+
 /** Every field an insert for `object` may fill, addressing fields included. */
 export function createSchema(object: MutableObjectName): readonly SchemaField[] {
-  return SCHEMAS.get(object) ?? Object.freeze([]);
+  return Object.freeze([...(SCHEMAS.get(object) ?? []), ...extendSchemaFor(object)]);
 }
 
 /** Every field a patch for `object` may fill; addressing fields are excluded. */
 export function updateSchema(object: MutableObjectName): readonly SchemaField[] {
-  return createSchema(object).filter((field) => field.patchable);
+  return Object.freeze(createSchema(object).filter((field) => field.patchable));
 }
 
 /** The insert field `name` denotes, or undefined when the schema has no such field. */

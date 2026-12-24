@@ -35,6 +35,8 @@ export default {
   "scriptDiagnostics.code.schema.duplicateField": "记录中存在重复字段。",
   "scriptDiagnostics.code.schema.missingField": "“{object}”缺少必填字段“{name}”。",
   "scriptDiagnostics.code.loop.bindingShadowed": "循环变量遮蔽了外层作用域中已有的绑定。",
+  "scriptDiagnostics.code.goto.unknownTarget":
+    "找不到目标过程“{target}”；goto 只能指向黄色的过程。",
 
   "scriptDiagnostics.runtime.timeout": "脚本执行超时，未能完成。",
   "scriptDiagnostics.runtime.cancelled": "脚本运行已取消。",
@@ -50,6 +52,7 @@ export default {
   "scriptDiagnostics.runtime.stalePlan": "此脚本计划生成后谱面已发生变化，请重新预览后再试。",
   "scriptDiagnostics.runtime.targetNotFound": "找不到目标谱面对象。",
   "scriptDiagnostics.runtime.invalidEventValue": "事件值不符合当前事件类型的要求。",
+  "scriptDiagnostics.runtime.unknownProcedure": "找不到要进入的过程。",
   "scriptDiagnostics.runtime.unavailable": "编辑器运行时不可用。",
   "scriptDiagnostics.runtime.generic": "脚本未能完成执行。",
 

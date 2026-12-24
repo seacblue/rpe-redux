@@ -1,7 +1,7 @@
 /**
- * Detached preview of registered Extension scripts.
+ * Detached preview of registered scripts.
  *
- * Runs one Extension-provided declarative program against a cloned chart plan
+ * Runs one script's declarative program against a cloned chart plan
  * without mutating the open chart, returning structured impact statistics,
  * compiled diagnostics, and parameter validation issues for Agent / MCP callers.
  */
@@ -20,7 +20,7 @@ import {
   type PlanPreviewSummary,
   type Statement,
   type Type,
-} from "../scripts/compiler/index.ts";
+} from "./compiler/index.ts";
 import {
   defaultValues,
   resolveParameterValues,
@@ -28,14 +28,14 @@ import {
   type ExtensionParameter,
   type ExtensionParameterIssue,
   type ExtensionParameterSchema,
-} from "../scripts/parameters.ts";
-import { parameterType, type ExtensionScriptSnapshot } from "./scripts.ts";
+} from "./parameters.ts";
+import { parameterType, type ScriptSnapshot } from "./scriptRegistry.ts";
 import type { ParamValue } from "./scriptUi.ts";
-import { programFromSteps, StepProgramRefused } from "../scripts/stepProgram.ts";
+import { programFromSteps, StepProgramRefused } from "./stepProgram.ts";
 import { errorMessage } from "../utils/errors.ts";
 
 /** One normalized compile or parameter diagnostic returned to Agent / MCP callers. */
-export interface ExtensionScriptDiagnostic {
+export interface ScriptDiagnostic {
   readonly severity: "error" | "warning";
   readonly code: string;
   readonly message: string;
@@ -44,8 +44,8 @@ export interface ExtensionScriptDiagnostic {
   readonly params?: Readonly<Record<string, unknown>>;
 }
 
-/** Structured chart mutation summary derived from a detached Extension script plan. */
-export interface ExtensionScriptChartDiffSummary {
+/** Structured chart mutation summary derived from a detached script plan. */
+export interface ScriptChartDiffSummary {
   readonly changed: boolean;
   readonly linesBefore: number;
   readonly linesAfter: number;
@@ -63,8 +63,8 @@ export interface ExtensionScriptChartDiffSummary {
   readonly changedLineIndexes: readonly number[];
 }
 
-/** Result envelope produced by a detached Extension script preview. */
-export interface ExtensionScriptPreviewResult {
+/** Result envelope produced by a detached script preview. */
+export interface ScriptPreviewResult {
   readonly ok: boolean;
   readonly status:
     | "previewed"
@@ -79,10 +79,10 @@ export interface ExtensionScriptPreviewResult {
   readonly changedObjectIds: readonly string[];
   readonly beforeFingerprint?: string;
   readonly afterFingerprint?: string;
-  readonly diff?: ExtensionScriptChartDiffSummary;
+  readonly diff?: ScriptChartDiffSummary;
   readonly planSummary?: PlanPreviewSummary;
   readonly notices: readonly string[];
-  readonly diagnostics: readonly ExtensionScriptDiagnostic[];
+  readonly diagnostics: readonly ScriptDiagnostic[];
   readonly reason?: string;
 }
 
@@ -130,10 +130,7 @@ function noteSignature(note: JudgeLineNote): string {
 }
 
 /** Compute a deterministic structural diff between `before` and `after` charts. */
-function computeExtensionScriptChartDiff(
-  before: Chart,
-  after: Chart,
-): ExtensionScriptChartDiffSummary {
+function computeExtensionScriptChartDiff(before: Chart, after: Chart): ScriptChartDiffSummary {
   const beforeLines = before.judgeLineList ?? [];
   const afterLines = after.judgeLineList ?? [];
   const beforeLineIds = new Set(beforeLines.map((line, index) => line.id ?? `idx:${index}`));
@@ -355,7 +352,7 @@ function computeExtensionScriptChartDiff(
 }
 
 /** Convert one compiler diagnostic into the public preview diagnostic shape. */
-function formatCompilerDiagnostic(entry: Diagnostic): ExtensionScriptDiagnostic {
+function formatCompilerDiagnostic(entry: Diagnostic): ScriptDiagnostic {
   const stepIndex =
     entry.node[0] === "statements" && typeof entry.node[1] === "number" ? entry.node[1] : undefined;
   const paramsSummary = entry.params
@@ -380,11 +377,11 @@ function formatCompilerDiagnostic(entry: Diagnostic): ExtensionScriptDiagnostic 
 
 /** Build a failed detached preview envelope with empty impact counts. */
 function previewFailure(
-  status: Exclude<ExtensionScriptPreviewResult["status"], "previewed" | "unchanged">,
+  status: Exclude<ScriptPreviewResult["status"], "previewed" | "unchanged">,
   reason: string,
-  diagnostics: readonly ExtensionScriptDiagnostic[] = [],
+  diagnostics: readonly ScriptDiagnostic[] = [],
   summary = reason,
-): ExtensionScriptPreviewResult {
+): ScriptPreviewResult {
   return {
     ok: false,
     status,
@@ -425,18 +422,18 @@ function compileEnvironmentFor(schema: ExtensionParameterSchema | undefined): {
 }
 
 /**
- * Execute one registered Extension script against a detached chart plan without
+ * Execute one registered script against a detached chart plan without
  * mutating the open chart, returning structured impact statistics for callers
  * that preview scripts before running them.
  */
-export async function previewExtensionScript(
-  script: ExtensionScriptSnapshot,
+export async function previewScript(
+  script: ScriptSnapshot,
   values?: Readonly<Record<string, unknown>>,
-): Promise<ExtensionScriptPreviewResult> {
+): Promise<ScriptPreviewResult> {
   if (script.steps === undefined) {
-    return previewFailure("unavailable", "Extension script has no declarative source");
+    return previewFailure("unavailable", "Script has no declarative steps");
   }
-  const name = script.label || script.id || "extension-script";
+  const name = script.label || script.id || "script";
   let program: {
     readonly name: string;
     readonly source: string;
@@ -502,7 +499,7 @@ export async function previewExtensionScript(
       ...defaultValues(schema),
       ...(values ?? {}),
     };
-    const formatIssue = (issue: ExtensionParameterIssue): ExtensionScriptDiagnostic => ({
+    const formatIssue = (issue: ExtensionParameterIssue): ScriptDiagnostic => ({
       severity: "error",
       code: "invalid_parameters",
       message: `${issue.key}: ${parameterIssueMessage(issue)}`,

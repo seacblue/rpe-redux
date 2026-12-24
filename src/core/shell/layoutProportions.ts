@@ -74,12 +74,12 @@ export interface LayoutViewport {
 /**
  * The share of the authored size a fresh profile paints.
  *
- * The panels and their contents start at three quarters of the authored desktop
- * density. The authored size stays the reference the stylesheet and the maximum
- * bound use, so a profile can still grow a panel back to its authored size or
- * beyond.
+ * The panels and their contents start at four fifths of the authored desktop
+ * density. Keeping the default at the same readability floor used by the
+ * adjustable range prevents a fresh or migrated profile from opening with text
+ * that is technically inside the panel but too small to read.
  */
-export const DEFAULT_LAYOUT_SCALE = 0.75;
+export const DEFAULT_LAYOUT_SCALE = 0.8;
 
 /** Every adjustable shell region. The title bar stays a fixed caption row. */
 export const LAYOUT_REGIONS: Readonly<Record<LayoutRegionId, LayoutRegionDefinition>> = {
@@ -183,20 +183,25 @@ function floorScale(viewport: LayoutViewport, contentScale: number | undefined):
   return contentScale;
 }
 
-/** A scale the region accepts, falling back to its authored size when unreadable. */
+/** The smallest scale the shell actually paints so its labels remain readable. */
+function readableMinimumScale(region: LayoutRegionDefinition): number {
+  return Math.min(Math.max(region.minScale, DEFAULT_LAYOUT_SCALE), region.maxScale);
+}
+
+/** A stored scale's painted value, with legacy compact values lifted for readability. */
 function requestedScale(region: LayoutRegionDefinition, scale: number): number {
   if (!Number.isFinite(scale) || scale <= 0) {
     return region.defaultScale;
   }
-  return Math.min(Math.max(scale, region.minScale), region.maxScale);
+  return Math.min(Math.max(scale, readableMinimumScale(region)), region.maxScale);
 }
 
 /**
  * The painted pixel range a region may occupy at the current viewport.
  *
  * The ceiling is a share of the painted viewport. The minimum is the larger of
- * the authored minimum and the region's content floor, so a drag can never
- * shrink a panel below the controls it holds.
+ * the readable baseline, the authored legacy minimum, and the region's content
+ * floor, so a drag can never shrink a panel below its labels or controls.
  */
 export function regionBounds(
   region: LayoutRegionDefinition,
@@ -216,7 +221,8 @@ export function regionBounds(
       : region.contentFloorPixels * floorScale(viewport, hostContentScale);
   const min =
     Math.round(
-      Math.min(Math.max(region.basePixels * region.minScale * display, floor), max) * 100,
+      Math.min(Math.max(region.basePixels * readableMinimumScale(region) * display, floor), max) *
+        100,
     ) / 100;
   return { min: Math.max(min, 0), max: Math.max(max, 0) };
 }
@@ -264,9 +270,9 @@ export function regionScale(
  * The stored scale that paints one pixel size.
  *
  * The pixels are painted CSS pixels, so the density divides out here and the
- * stored value stays portable across displays. The result is bounded by the same
- * range the settings control accepts, which keeps a drag at the viewport ceiling
- * from writing a value the control would reject.
+ * stored value stays portable across displays. The result respects the settings
+ * range and the readable painted floor, which keeps a drag at the viewport
+ * ceiling from writing an unusably small value.
  */
 export function scaleForPixels(
   region: LayoutRegionDefinition,
@@ -281,7 +287,7 @@ export function scaleForPixels(
   const { min, max } = regionBounds(region, viewport, hostContentScale);
   const bounded = Math.min(Math.max(pixels, min), max);
   return Math.min(
-    Math.max(bounded / (region.basePixels * display), region.minScale),
+    Math.max(bounded / (region.basePixels * display), readableMinimumScale(region)),
     region.maxScale,
   );
 }

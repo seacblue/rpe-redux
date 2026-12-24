@@ -1,6 +1,14 @@
 /** Script parameter declarations, naming rules, reference rewrites, and local persistence. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { connectChartApi } from "../../../core/edit/chart/api.ts";
+import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
+import { EditorSession } from "../../../core/edit/session/session.ts";
+import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
+import { createChart } from "../../../core/global/chart/chart.ts";
+import { scriptRunEntries } from "../../../core/scripts/scriptRunHistory.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
+import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 
 const model =
   await import("../../../frontend/screens/editor/inspector/scripts/scriptParameterModel.ts");
@@ -238,6 +246,22 @@ test("local script parameters and steps persist together through the library sto
   assert.deepEqual(reloaded.parameters, legacySaved.parameters);
   assert.deepEqual(reloaded.steps, steps);
 
+  const source = "export function run(context) {\n  context.selection.clear();\n}";
+  const withSource = store.updateScriptLibraryScriptProgram(created.id, { source });
+  assert.equal(withSource.source, source);
+  assert.equal(
+    store.getScriptLibraryTree().scripts.find((script) => script.id === created.id).source,
+    source,
+  );
+  const defaultShortcuts = [{ key: "F6", modifiers: ["CTRL"] }];
+  const withShortcuts = store.updateScriptLibraryScriptProgram(created.id, { defaultShortcuts });
+  assert.deepEqual(withShortcuts.defaultShortcuts, defaultShortcuts);
+  assert.deepEqual(
+    store.getScriptLibraryTree().scripts.find((script) => script.id === created.id)
+      .defaultShortcuts,
+    defaultShortcuts,
+  );
+
   store.updateScriptLibraryScriptProgram(created.id, { parameters });
   const renamed = store.updateScriptLibraryScriptProgram(created.id, {
     steps: model.renameScriptParameterReferences(steps, "targetLine", "target"),
@@ -249,8 +273,61 @@ test("local script parameters and steps persist together through the library sto
   const cleared = store.updateScriptLibraryScriptProgram(created.id, { parameters: null });
   assert.equal(cleared.parameters, undefined);
   assert.equal(cleared.steps.length, 1);
+  const sourceCleared = store.updateScriptLibraryScriptProgram(created.id, { source: null });
+  assert.equal(sourceCleared.source, undefined);
+  const shortcutsCleared = store.updateScriptLibraryScriptProgram(created.id, {
+    defaultShortcuts: null,
+  });
+  assert.equal(shortcutsCleared.defaultShortcuts, undefined);
   assert.throws(
     () => store.updateScriptLibraryScriptProgram(created.id, { steps: [{ name: "missing op" }] }),
     /only step records/u,
   );
+});
+
+test("local scripts register one shortcut command and run the whole script from it", async () => {
+  const created = store.createScriptLibraryScript(
+    `Shortcut run ${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    "",
+  );
+  store.updateScriptLibraryScriptProgram(created.id, {
+    steps: [{ op: "notice", message: "local whole script" }],
+    defaultShortcuts: [{ key: "F8" }],
+  });
+  const snapshot = scriptRegistry.list().find((script) => script.id === created.id);
+  assert.ok(snapshot);
+  assert.equal(snapshot.shortcutId, `scripts.${created.id}`);
+  assert.equal(shortcutRegistry.bindingsOf(snapshot.shortcutId)[0]?.key, "F8");
+  assert.equal(typeof shortcutRegistry.definition(snapshot.shortcutId)?.run, "function");
+
+  const session = new EditorSession(createChart());
+  const disconnects = [
+    connectChartApi({ chart: () => session.chart }),
+    connectSelectionApi({ session: () => session }),
+    connectTransactionApi({ session: () => session }),
+  ];
+  try {
+    const result = await scriptRegistry.run(snapshot.id);
+    assert.equal(result.ok, true, result.ok ? "" : result.reason);
+
+    const before = scriptRunEntries().filter((entry) => entry.scriptId === created.id).length;
+    assert.equal(shortcutRegistry.trigger(snapshot.shortcutId), true);
+    for (
+      let attempt = 0;
+      attempt < 100 &&
+      scriptRunEntries().filter((entry) => entry.scriptId === created.id).length === before;
+      attempt += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      scriptRunEntries().filter((entry) => entry.scriptId === created.id).length,
+      before + 1,
+      "triggering the registered shortcut must execute the whole script",
+    );
+  } finally {
+    for (const disconnect of disconnects.reverse()) {
+      disconnect();
+    }
+  }
 });

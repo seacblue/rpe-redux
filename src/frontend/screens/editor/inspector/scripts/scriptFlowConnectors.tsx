@@ -18,17 +18,19 @@ export function StepConnector({
   );
 }
 
-/** Render the upper and optional lower connector segments for one step. */
+/** Render optional upper and lower connector segments for one step. */
 export function StepConnectorPair({
+  showTop = true,
   showBottom,
   highlighted = false,
 }: {
+  showTop?: boolean;
   showBottom: boolean;
   highlighted?: boolean;
 }) {
   return (
     <>
-      <StepConnector position="top" highlighted={highlighted} />
+      {showTop && <StepConnector position="top" highlighted={highlighted} />}
       {showBottom && <StepConnector position="bottom" highlighted={highlighted} />}
     </>
   );

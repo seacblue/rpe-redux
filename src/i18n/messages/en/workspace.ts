@@ -810,7 +810,7 @@ export default {
   "onboarding.sidebar.multiLine": "Edit several judge lines side by side.",
   "onboarding.sidebar.curve": "Draw and edit curve notes.",
   "onboarding.sidebar.trajectory": "Curve trajectory tools and preview.",
-  "onboarding.sidebar.scripts": "Run Extension scripts and actions.",
+  "onboarding.sidebar.scripts": "Manage standalone scripts and their shortcuts.",
   "onboarding.sidebar.mcp": "Inspect the requests AI clients sent to the editor.",
   "onboarding.sidebar.collaboration": "Collaboration room and member controls.",
   "onboarding.sidebar.recording": "Recording and export controls.",

@@ -214,12 +214,6 @@ export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
   if (step.op === "set") {
     return `${step.name} = ${expressionToSource(step.value)};`;
   }
-  if (step.op === "for") {
-    return `for (${step.variable} = ${expressionToSource(step.from)}; ${step.variable} <= ${expressionToSource(step.to)}; ${step.variable} += ${expressionToSource(step.step ?? 1)}) { ... }`;
-  }
-  if (step.op === "while") {
-    return `while (${expressionToSource(step.condition)}) { ... }`;
-  }
   if (step.op === "move") {
     return `${padding}move ${step.object} ${expressionToSource(step.id)};`;
   }
@@ -259,9 +253,6 @@ export function isEditableScriptStep(step: ExtensionScriptStep): boolean {
     return step.steps.every(isEditableScriptStep);
   }
   if (step.op === "forEach") {
-    return step.steps.every(isEditableScriptStep);
-  }
-  if (step.op === "for" || step.op === "while") {
     return step.steps.every(isEditableScriptStep);
   }
   return true;

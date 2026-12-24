@@ -93,7 +93,7 @@ function stripLegacyChartAction(step: ExtensionScriptStep): ExtensionScriptStep 
       ? step
       : { ...step, then, else: elseSteps };
   }
-  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+  if (step.op === "repeat" || step.op === "forEach") {
     const body = stripLegacyChartActions(step.steps);
     return body === step.steps ? step : { ...step, steps: body };
   }

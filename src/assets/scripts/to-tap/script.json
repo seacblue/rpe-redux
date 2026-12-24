@@ -1,0 +1,221 @@
+{
+  "id": "to-tap",
+  "label": {
+    "key": "script.ToTap.label"
+  },
+  "description": {
+    "key": "script.ToTap.description"
+  },
+  "steps": [
+    {
+      "op": "define",
+      "name": "updated",
+      "value": 0
+    },
+    {
+      "op": "define",
+      "name": "unchanged",
+      "value": 0
+    },
+    {
+      "op": "if",
+      "condition": {
+        "source": "selection",
+        "kind": "notes",
+        "test": "count",
+        "operator": "greater",
+        "value": 0
+      },
+      "then": [
+        {
+          "op": "forEach",
+          "source": {
+            "kind": "member",
+            "receiver": {
+              "kind": "selection"
+            },
+            "name": "notes"
+          },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "if",
+              "condition": {
+                "source": "selection",
+                "kind": "notes",
+                "test": "count",
+                "operator": "greater",
+                "value": 0
+              },
+              "when": {
+                "kind": "binary",
+                "operator": "or",
+                "left": {
+                  "kind": "binary",
+                  "operator": "or",
+                  "left": {
+                    "kind": "binary",
+                    "operator": "notEqual",
+                    "left": {
+                      "kind": "member",
+                      "receiver": {
+                        "kind": "identifier",
+                        "name": "note"
+                      },
+                      "name": "type"
+                    },
+                    "right": 1
+                  },
+                  "right": {
+                    "kind": "binary",
+                    "operator": "notEqual",
+                    "left": {
+                      "kind": "member",
+                      "receiver": {
+                        "kind": "identifier",
+                        "name": "note"
+                      },
+                      "name": "endTime"
+                    },
+                    "right": {
+                      "kind": "member",
+                      "receiver": {
+                        "kind": "identifier",
+                        "name": "note"
+                      },
+                      "name": "startTime"
+                    }
+                  }
+                },
+                "right": {
+                  "kind": "binary",
+                  "operator": "equal",
+                  "left": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "above"
+                  },
+                  "right": 0
+                }
+              },
+              "then": [
+                {
+                  "op": "assign",
+                  "target": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "above"
+                  },
+                  "value": {
+                    "kind": "conditional",
+                    "condition": {
+                      "kind": "binary",
+                      "operator": "equal",
+                      "left": {
+                        "kind": "member",
+                        "receiver": {
+                          "kind": "identifier",
+                          "name": "note"
+                        },
+                        "name": "above"
+                      },
+                      "right": 0
+                    },
+                    "whenTrue": 2,
+                    "whenFalse": {
+                      "kind": "member",
+                      "receiver": {
+                        "kind": "identifier",
+                        "name": "note"
+                      },
+                      "name": "above"
+                    }
+                  }
+                },
+                {
+                  "op": "assign",
+                  "target": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "type"
+                  },
+                  "value": 1
+                },
+                {
+                  "op": "assign",
+                  "target": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "endTime"
+                  },
+                  "value": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "startTime"
+                  }
+                },
+                {
+                  "op": "set",
+                  "name": "updated",
+                  "value": {
+                    "kind": "binary",
+                    "operator": "add",
+                    "left": {
+                      "kind": "identifier",
+                      "name": "updated"
+                    },
+                    "right": 1
+                  }
+                }
+              ],
+              "else": [
+                {
+                  "op": "set",
+                  "name": "unchanged",
+                  "value": {
+                    "kind": "binary",
+                    "operator": "add",
+                    "left": {
+                      "kind": "identifier",
+                      "name": "unchanged"
+                    },
+                    "right": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "notice",
+          "message": {
+            "key": "notice.notesUpdated"
+          }
+        }
+      ],
+      "else": [
+        {
+          "op": "notice",
+          "message": {
+            "key": "notice.noNotes"
+          }
+        }
+      ]
+    }
+  ]
+}

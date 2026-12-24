@@ -18,7 +18,10 @@ export function childListsOf(step: ExtensionScriptStep): readonly ScriptChildLis
     }
     return lists;
   }
-  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+  if (step.op === "repeat" || step.op === "forEach") {
+    return [{ id: "steps", steps: step.steps }];
+  }
+  if (step.op === "procedure") {
     return [{ id: "steps", steps: step.steps }];
   }
   return [];
@@ -43,10 +46,7 @@ export function isLoopBodyChildList(
   step: ExtensionScriptStep,
   childListId: ScriptChildListId,
 ): boolean {
-  return (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
-    onlyChildListId(step) === childListId
-  );
+  return (step.op === "repeat" || step.op === "forEach") && onlyChildListId(step) === childListId;
 }
 
 /** Replace one child list while preserving the serialized Step shape. */
@@ -59,7 +59,7 @@ export function replaceChildList(
     return childListId === "then" ? { ...step, then: steps } : { ...step, else: steps };
   }
   if (
-    (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") &&
+    (step.op === "repeat" || step.op === "forEach" || step.op === "procedure") &&
     childListId === "steps"
   ) {
     return { ...step, steps };

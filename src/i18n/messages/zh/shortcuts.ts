@@ -14,6 +14,7 @@ export default {
   "shortcuts.category.editorPlayback": "播放与视图",
   "shortcuts.category.editorSelection": "选中物件与多线",
   "shortcuts.category.sampling": "采样",
+  "shortcuts.category.scripts": "脚本",
 
   "shortcuts.project.previous": "上一张谱面",
   "shortcuts.project.next": "下一张谱面",

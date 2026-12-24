@@ -346,8 +346,6 @@ export type {
   SandboxPersistentSurfaceHandle,
   SandboxSaveFileOptions,
   SandboxSavedFile,
-  SandboxScriptApi as ExtensionScriptApi,
-  SandboxScriptDefinition as ExtensionScriptDefinition,
   SandboxSidebarDefinition,
   SandboxStore,
   SandboxStyle,
@@ -355,7 +353,7 @@ export type {
   SandboxSurfaceHandle,
   SandboxSurfaceResult,
   SandboxTextNode,
-  SandboxUiContext as ScriptUiContext,
+  SandboxUiContext as ExtensionUiContext,
   SandboxUiEvent,
   SandboxUiNode,
 } from "../extensions/sandbox.ts";
@@ -380,7 +378,6 @@ export type {
   DeleteObjectStep,
   ExtensionScriptStep,
   ForEachStep,
-  ForStep,
   IfStep,
   LineGroupStep,
   MarkerStep,
@@ -425,7 +422,6 @@ export type {
   StepVariableExpression,
   SwitchLineStep,
   UpdateObjectStep,
-  WhileStep,
 } from "../scripts/steps.ts";
 export type {
   ExpressionEnumOption,
@@ -439,11 +435,20 @@ export type {
   ExpressionValueType,
 } from "../scripts/expressionRegistry.ts";
 export type {
-  ExtensionScriptResult,
-  ExtensionScriptSnapshot,
+  ScriptDefinition,
+  ScriptDisposer,
+  ScriptRegisterOptions,
+  ScriptResult,
   ScriptRunOptions,
-} from "../extensions/scripts.ts";
-export type { ScriptUiCapability, ScriptUiRequest } from "../extensions/scriptUi.ts";
+  ScriptRunSummary,
+  ScriptSnapshot,
+} from "../scripts/scriptRegistry.ts";
+export type {
+  ScriptDiagnostic,
+  ScriptPreviewResult,
+  ScriptChartDiffSummary,
+} from "../scripts/scriptPreview.ts";
+export type { ScriptUiCapability, ScriptUiRequest } from "../scripts/scriptUi.ts";
 export type {
   ExtensionDesignCatalog,
   ExtensionDesignComponentCatalogEntry,

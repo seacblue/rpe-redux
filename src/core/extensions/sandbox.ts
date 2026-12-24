@@ -15,7 +15,6 @@ import type { ThemeContribution } from "../theme/packages.ts";
 import type { LayoutAnchor } from "../edit/layout/api.ts";
 import type { ChartReadOptions } from "../api/chart.ts";
 import type { ChartReadCollection, ChartReadItem } from "../edit/chart/api.ts";
-import type { Shortcut, ShortcutScope } from "../shortcuts/types.ts";
 import type { AssetInfo } from "./assets.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type { ExtensionSoundRequest } from "./extensionAudio.ts";
@@ -30,8 +29,6 @@ import type {
   ExtensionServiceDefinition,
   ExtensionServiceInfo,
 } from "./serviceRegistry.ts";
-import type { ExtensionParameterSchema } from "../scripts/parameters.ts";
-import type { ExtensionScriptStep } from "../scripts/steps.ts";
 import type { ExpressionRegistration } from "../scripts/expressionRegistry.ts";
 import type { ExtensionI18n, ExtensionText, ExtensionTranslations } from "../scripts/i18n.ts";
 import type {
@@ -515,31 +512,6 @@ export interface SandboxAssets {
   info(name: string): Promise<AssetInfo>;
 }
 
-/** The independent script-layer facade a sandboxed script receives. */
-export type SandboxScriptApi = Pick<
-  SandboxReduxApi,
-  "chart" | "beats" | "schema" | "selection" | "transaction"
-> & {
-  readonly params: Readonly<Record<string, unknown>>;
-  /** Scripts may report progress, but cannot register plugin UI surfaces. */
-  readonly ui: Pick<SandboxUiContext, "notice">;
-};
-
-/** A script contribution declared inside the sandbox. */
-export interface SandboxScriptDefinition {
-  readonly id: string;
-  readonly label: ExtensionText;
-  readonly description?: ExtensionText;
-  readonly icon?: string;
-  readonly defaultShortcuts?: readonly Shortcut[];
-  /** Where the script shortcut runs; defaults to the editor workspace. */
-  readonly shortcutScope?: ShortcutScope;
-  readonly parameters?: ExtensionParameterSchema;
-  readonly source?: string;
-  readonly steps?: readonly ExtensionScriptStep[];
-  run?(api: SandboxScriptApi): void | Promise<void>;
-}
-
 /** The single unified Redux facade a sandboxed entry receives. */
 export interface SandboxExtensionApi extends SandboxReduxApi {
   /** Return the capabilities granted to this plugin owner. */
@@ -567,9 +539,6 @@ export interface SandboxExtensionApi extends SandboxReduxApi {
       payload: Record<string, unknown>,
       options?: PublicHookInvokeOptions,
     ): Promise<PublicHookInvocationResult>;
-  };
-  readonly scripts: SandboxReduxApi["scripts"] & {
-    register(definition: SandboxScriptDefinition): () => void;
   };
   readonly expressions: {
     register(definition: ExpressionRegistration): () => void;

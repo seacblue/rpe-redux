@@ -8,9 +8,9 @@ import React from "react";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
-import { scriptRunEntries } from "../../../core/extensions/scriptRunHistory.ts";
-import { connectScriptParameterHost } from "../../../core/extensions/scriptUi.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
+import { scriptRunEntries } from "../../../core/scripts/scriptRunHistory.ts";
+import { connectScriptParameterHost } from "../../../core/scripts/scriptUi.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
 import { setLanguage } from "../../../i18n/index.ts";
 import { createInteractiveDom, installTsxLoader } from "./tsxDomTestHarness.mjs";
 
@@ -22,18 +22,6 @@ const { NoticeEditor } =
   await import("../../../frontend/screens/editor/inspector/scripts/scriptNodeEditorFields.tsx");
 const { commitPendingScriptJudgeLines, planScriptJudgeLineAllocation } =
   await import("../../../frontend/screens/editor/inspector/scripts/judgeLineAllocation.ts");
-
-/** Build a minimal manifest accepted by `scriptRegistry.register`. */
-function testManifest(owner, capabilities = []) {
-  return {
-    kind: "extension",
-    id: owner,
-    name: owner,
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    capabilities,
-  };
-}
 
 /** Flush scheduled `requestAnimationFrame` callbacks inside React `act`. */
 async function flushFrames(dom, count = 3) {
@@ -162,28 +150,20 @@ test("SE-OP-06 & SE-OP-04: deferred judge-line allocation supports multiple line
 
     // SE-OP-04: cancelling parameter dialog returns { ok: false, cancelled: true } with no failed history entry.
     const historyBefore = scriptRunEntries().length;
-    const owner = `test.cancel.${Date.now()}`;
-    const signal = new AbortController().signal;
-    const disposeScript = scriptRegistry.register(
-      owner,
-      testManifest(owner),
-      {
-        id: "cancel-demo",
-        label: "Cancel Demo",
+    const id = `test.cancel.${Date.now()}`;
+    const disposeScript = scriptRegistry.register({
+      id,
+      label: "Cancel Demo",
+      parameters: {
         parameters: {
-          parameters: {
-            x: { kind: "number", label: "X", default: 1 },
-          },
+          x: { kind: "number", label: "X", default: 1 },
         },
-        run: () => {},
       },
-      signal,
-      undefined,
-      () => ({}),
-    );
+      steps: [],
+    });
     const disconnectHost = connectScriptParameterHost({ collect: async () => null });
     try {
-      const outcome = await scriptRegistry.run(`${owner}:cancel-demo`);
+      const outcome = await scriptRegistry.run(id);
       assert.equal(outcome.ok, false);
       assert.equal(outcome.cancelled, true);
       assert.equal(

@@ -81,6 +81,7 @@ export function analyzeStatements(
   statements: readonly Statement[],
   scope: Scope,
   basePath: NodePath,
+  exit?: { current?: Scope },
 ): StatementAnalysis[] {
   let current = scope;
   const analyses: StatementAnalysis[] = [];
@@ -112,6 +113,9 @@ export function analyzeStatements(
     analyses.push(outcome.analysis);
     current = outcome.exit;
   }
+  if (exit) {
+    exit.current = current;
+  }
   return analyses;
 }
 
@@ -137,16 +141,14 @@ function analyzeStatement(
       return analyzeSet(context, statement, path);
     case "notice":
       return analyzeNotice(context, statement, path);
+    case "goto":
+      return analyzeGoto(context, statement, path);
     case "if":
       return analyzeIf(context, statement, path);
     case "forEach":
       return analyzeForEach(context, statement, path);
     case "repeat":
       return analyzeRepeat(context, statement, path);
-    case "for":
-      return analyzeFor(context, statement, path);
-    case "while":
-      return analyzeWhile(context, statement, path);
     case "create":
       return analyzeCreate(context, statement, path);
     case "update":
@@ -167,10 +169,70 @@ function analyzeStatement(
       return analyzeLineGroup(context, statement, path);
     case "marker":
       return analyzeMarker(context, statement, path);
+    case "batchEdit":
+      return analyzeBatchTarget(context, statement, path, false);
+    case "cloneEvents":
+      return analyzeBatchTarget(context, statement, path, true);
     case "shaderEvent":
     case "effect":
       return analyzeShaderEffect(context, statement, path);
   }
+}
+
+/** Check the expression supplied to a typed batch operation without exposing an object picker. */
+function analyzeBatchTarget(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "batchEdit" | "cloneEvents" }>,
+  path: NodePath,
+  eventsOnly: boolean,
+): StatementOutcome {
+  const targetPath = expressionPath(path, "target");
+  const target = inferExpression(context, statement.target, targetPath);
+  const diagnostics = [
+    ...target.diagnostics,
+    ...checkBatchTarget(target, statement.target, targetPath, eventsOnly),
+  ];
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+      types: new Map([["target", target.type]]),
+    }),
+    exit: context.scope,
+  };
+}
+
+/** Accept an entity id or an entity-id array and let runtime data choose the concrete family. */
+function checkBatchTarget(
+  typed: TypedExpression,
+  expression: Expression,
+  path: NodePath,
+  eventsOnly: boolean,
+): Diagnostic[] {
+  if (typed.type.kind === "error" || typed.type.kind === "unknown") {
+    return [];
+  }
+  const expected = eventsOnly
+    ? "eventId or array<eventId>"
+    : "noteId/eventId or an array of either";
+  const validEntity = (entity: string): boolean =>
+    eventsOnly ? entity === "event" : entity === "note" || entity === "event";
+  if (typed.type.kind === "entityId" && validEntity(typed.type.entity)) {
+    return [];
+  }
+  if (
+    typed.type.kind === "array" &&
+    (typed.type.element.kind === "unknown" ||
+      (typed.type.element.kind === "entityId" && validEntity(typed.type.element.entity)))
+  ) {
+    return [];
+  }
+  return [
+    diagnostic("type.mismatch", expression.range, path, {
+      expected,
+      actual: describeType(typed.type),
+    }),
+  ];
 }
 
 /** The analysis of a statement skipped because its enclosing header failed. */
@@ -255,12 +317,8 @@ function slotDiagnosticCode(slot: SlotName): Diagnostic["code"] {
     case "forEach.source":
       return "type.expectedArray";
     case "if.condition":
-    case "while.condition":
       return "type.expectedBoolean";
     case "repeat.count":
-    case "for.from":
-    case "for.to":
-    case "for.step":
       return "type.expectedNumber";
     default:
       return "type.mismatch";
@@ -419,6 +477,24 @@ function analyzeNotice(
   };
 }
 
+/** `goto target`: the target must name one yellow procedure, never the main flow. */
+function analyzeGoto(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "goto" }>,
+  path: NodePath,
+): StatementOutcome {
+  const diagnostics = context.procedureIds?.has(statement.target)
+    ? []
+    : [diagnostic("goto.unknownTarget", statement.range, path, { target: statement.target })];
+  return {
+    analysis: analysis(context.scope, path, statement.op, {
+      exit: context.scope,
+      diagnostics,
+    }),
+    exit: context.scope,
+  };
+}
+
 /** `if`: the condition must be boolean; either branch may declare locals. */
 function analyzeIf(
   context: InferenceContext,
@@ -519,12 +595,7 @@ function blockedBody(
           blockedBody(context, statement.otherwise, statementPath, "otherwise", blockedBy),
         );
       }
-    } else if (
-      statement.op === "forEach" ||
-      statement.op === "repeat" ||
-      statement.op === "for" ||
-      statement.op === "while"
-    ) {
+    } else if (statement.op === "forEach" || statement.op === "repeat") {
       nested.set("body", blockedBody(context, statement.body, statementPath, "body", blockedBy));
     }
     return Object.freeze({
@@ -558,79 +629,6 @@ function analyzeRepeat(
   const children = new Map<BodyRole, readonly StatementAnalysis[]>([
     ["body", analyzeBody(context, statement.body, path, "body")],
   ]);
-  return {
-    analysis: analysis(context.scope, path, statement.op, {
-      exit: context.scope,
-      diagnostics,
-      types,
-      children,
-    }),
-    exit: context.scope,
-  };
-}
-
-/** `for i from .. to ..`: every limit is numeric and the index is a number. */
-function analyzeFor(
-  context: InferenceContext,
-  statement: Extract<Statement, { op: "for" }>,
-  path: NodePath,
-): StatementOutcome {
-  const fromPath = expressionPath(path, "from");
-  const toPath = expressionPath(path, "to");
-  const from = inferExpression(context, statement.from, fromPath);
-  const to = inferExpression(context, statement.to, toPath);
-  const diagnostics = [
-    ...from.diagnostics,
-    ...checkSlot("for.from", from, statement.from, fromPath),
-    ...to.diagnostics,
-    ...checkSlot("for.to", to, statement.to, toPath),
-  ];
-  const types = new Map<string, Type>([
-    ["from", from.type],
-    ["to", to.type],
-  ]);
-  if (statement.step) {
-    const stepPath = expressionPath(path, "step");
-    const step = inferExpression(context, statement.step, stepPath);
-    diagnostics.push(...step.diagnostics, ...checkSlot("for.step", step, statement.step, stepPath));
-    types.set("step", step.type);
-  }
-  const bodyPath: NodePath = Object.freeze([...path, "body"]);
-  const opened = openScope(context.scope, bodyPath);
-  const indexed = declare(opened, statement.variable, NUMBER, "loopVariable", path);
-  const children = new Map<BodyRole, readonly StatementAnalysis[]>([
-    ["body", analyzeStatements(context, statement.body, indexed, bodyPath)],
-  ]);
-  return {
-    analysis: analysis(context.scope, path, statement.op, {
-      exit: context.scope,
-      diagnostics,
-      types,
-      children,
-    }),
-    exit: context.scope,
-  };
-}
-
-/** `while condition`: the condition must be boolean. */
-function analyzeWhile(
-  context: InferenceContext,
-  statement: Extract<Statement, { op: "while" }>,
-  path: NodePath,
-): StatementOutcome {
-  const conditionPath = expressionPath(path, "condition");
-  const condition = inferExpression(context, statement.condition, conditionPath);
-  const diagnostics = [
-    ...condition.diagnostics,
-    ...checkSlot("while.condition", condition, statement.condition, conditionPath),
-  ];
-  const types = new Map([["condition", condition.type]]);
-  const children = new Map<BodyRole, readonly StatementAnalysis[]>();
-  if (condition.type.kind !== "error") {
-    children.set("body", analyzeBody(context, statement.body, path, "body"));
-  } else {
-    children.set("body", blockedBody(context, statement.body, path, "body"));
-  }
   return {
     analysis: analysis(context.scope, path, statement.op, {
       exit: context.scope,

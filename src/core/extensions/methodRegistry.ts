@@ -297,7 +297,6 @@ type ReduxMethodPath =
   | "events.on"
   | "hooks.register"
   | "hooks.invoke"
-  | "scripts.register"
   | "expressions.register"
   | `settings.${"get" | "set" | "delete" | "clear"}`
   | `storage.${"get" | "set" | "delete" | "clear" | "getJSON" | "setJSON"}`
@@ -323,7 +322,6 @@ const REDUX_METHODS = [
   ["events.on", "events", "read", false],
   ["hooks.register", "hooks", "write", true],
   ["hooks.invoke", "hooks", "write", false],
-  ["scripts.register", "scripts", "write", true],
   ["expressions.register", "scripts", "write", true],
   ["settings.get", "settings", "read", false],
   ["settings.set", "settings", "write", true],

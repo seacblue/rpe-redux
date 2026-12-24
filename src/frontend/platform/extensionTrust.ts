@@ -13,7 +13,7 @@
  * the shipped version and content fingerprint; an id alone never verifies a
  * package.
  */
-export const DEFAULT_ENABLED_BUILTIN_IDS = new Set(["builtin.official"]);
+export const DEFAULT_ENABLED_BUILTIN_IDS = new Set<string>();
 
 /** The content facts required before a package can be treated as shipped. */
 export interface BuiltinTrustRecord {

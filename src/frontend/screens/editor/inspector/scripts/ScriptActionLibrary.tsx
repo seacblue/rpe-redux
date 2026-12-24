@@ -45,7 +45,7 @@ function actionGroup(id: string): (typeof ACTION_GROUPS)[number] {
   if (OBJECT_DELETE_ACTIONS.has(id)) {
     return "objects-delete";
   }
-  if (["if", "repeat", "forEach", "for-loop", "while-loop"].includes(id)) {
+  if (["if", "repeat", "forEach"].includes(id)) {
     return "flow";
   }
   if (["define-variable", "set-variable"].includes(id)) {
@@ -85,6 +85,7 @@ export function ScriptActionLibrary({
   choose,
   startDrag,
   onCreateParameter,
+  onCreateProcedure,
 }: {
   busy: boolean;
   targets?: readonly InsertionTarget[];
@@ -93,6 +94,7 @@ export function ScriptActionLibrary({
   choose(step: ExtensionScriptStep): void;
   startDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
   onCreateParameter?: () => void;
+  onCreateProcedure?: () => void;
 }) {
   const { t, tRaw } = useTranslation();
   const [query, setQuery] = useState("");
@@ -120,12 +122,7 @@ export function ScriptActionLibrary({
         if (step.op === "if") {
           return { ...step, then: [] };
         }
-        if (
-          step.op === "repeat" ||
-          step.op === "forEach" ||
-          step.op === "for" ||
-          step.op === "while"
-        ) {
+        if (step.op === "repeat" || step.op === "forEach") {
           if (OBJECT_ACTIONS.has(item.id)) {
             return step;
           }
@@ -199,6 +196,11 @@ export function ScriptActionLibrary({
             })}
           </Select>
         </label>
+      )}
+      {onCreateProcedure && (
+        <Button type="button" variant="outlined" block disabled={busy} onClick={onCreateProcedure}>
+          {t("workspace.scripts.studio.procedure.new" as never)}
+        </Button>
       )}
       <div className="redux-script-library-scroll">
         {ACTION_GROUPS.map((group) => {

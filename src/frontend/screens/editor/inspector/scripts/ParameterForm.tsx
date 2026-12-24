@@ -30,8 +30,8 @@ import {
   type ParameterValidationContext,
   type ParameterValidationResult,
 } from "../../../../../core/scripts/parameters.ts";
-import { connectScriptParameterHost } from "../../../../../core/extensions/scriptUi.ts";
-import { scriptRegistry } from "../../../../../core/extensions/scripts.ts";
+import { connectScriptParameterHost } from "../../../../../core/scripts/scriptUi.ts";
+import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
 import {
   formatBeat,
   normalizeBeat,
@@ -1114,14 +1114,13 @@ export function installParameterFormHost(): () => void {
       // Every parameterized run asks the user: remembered values only prefill the
       // modal, so pressing the script's single action never skips the overlay.
       const remembered = readRememberedParameterValues(owner, scriptId, schema);
-      const key = `${owner}:${scriptId}`;
+      const key = scriptId;
       const script = scriptRegistry.list().find((entry) => entry.id === key);
       const label = script?.label;
       return requestParameterValues({
         owner,
         scriptId,
         schema,
-        translations: script?.manifest.translations,
         initialValues: remembered ?? initial,
         title: tRaw("workspace.scripts.parameters.title", {
           script: label === undefined ? key : tRaw(label),

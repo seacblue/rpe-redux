@@ -9,11 +9,13 @@
  */
 /* eslint-disable max-lines -- the step vocabulary and its per-expression analysis share one table. */
 import { isChartObjectId, type ChartObjectId } from "../global/chart/identity.ts";
+import { extendFields } from "../global/chart/extendFields.ts";
 import { isBeat } from "../global/chart/timing/beat.ts";
 import type { ExtensionText } from "./i18n.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import { formulaMathArity, isFormulaMath } from "./formulaMath.ts";
 import { isRecord } from "../utils/guards.ts";
+import type { BatchEditRecipe, CloneParameters } from "../edit/multiEdit/parameters.ts";
 import {
   expressionRegistry,
   type ExpressionRegistrationRef,
@@ -22,8 +24,6 @@ import {
 
 /** The deepest control-flow nesting the editor accepts, matching the runtime's bound. */
 const MAX_CONTROL_DEPTH = 16;
-/** The largest iteration count a while loop may declare, matching the runtime's bound. */
-const MAX_LOOP_ITERATIONS = 20_000;
 
 /** A parameter reference is resolved to a validated script parameter, never evaluated as code. */
 export interface StepParameterReference {
@@ -443,6 +443,7 @@ export const ASSIGNABLE_STEP_FIELDS = Object.freeze({
     "visibleTime",
     "alpha",
     "color",
+    "hitSound",
     "startTime",
     "endTime",
   ]),
@@ -461,8 +462,22 @@ export const ASSIGNABLE_STEP_FIELDS = Object.freeze({
     "bezier",
     "bezierPoints",
     "linkgroup",
+    "inst",
+    "font",
   ]),
 } as const);
+
+/** Whether a member name is a built-in writable field or a live extendFields registration. */
+export function isKnownStepAssignmentField(
+  object: "lines" | "notes" | "events",
+  name: string,
+): boolean {
+  const objectKind = object === "notes" ? "note" : object === "events" ? "event" : "judgeLine";
+  if (extendFields.findByField(name, objectKind) !== null) {
+    return true;
+  }
+  return object === "lines" || (ASSIGNABLE_STEP_FIELDS[object] as readonly string[]).includes(name);
+}
 
 /** The conservative value family used by the execution-side assignment fallback. */
 export type StepFieldValueKind = "number" | "beat" | "value";
@@ -482,6 +497,7 @@ export const ASSIGNABLE_STEP_FIELD_TYPES = Object.freeze({
     visibleTime: "number",
     alpha: "number",
     color: "value",
+    hitSound: "value",
     startTime: "beat",
     endTime: "beat",
   }),
@@ -500,6 +516,8 @@ export const ASSIGNABLE_STEP_FIELD_TYPES = Object.freeze({
     bezier: "value",
     bezierPoints: "value",
     linkgroup: "number",
+    inst: "number",
+    font: "value",
   }),
 } as const satisfies Record<"notes" | "events", Record<string, StepFieldValueKind>>);
 
@@ -983,22 +1001,20 @@ export interface SetVariableStep {
   readonly value: StepAssignmentValue;
 }
 
-/** Run a bounded numeric loop using a named loop variable. */
-export interface ForStep {
-  readonly op: "for";
-  readonly variable: string;
-  readonly from: StepAssignmentValue;
-  readonly to: StepAssignmentValue;
-  readonly step?: StepAssignmentValue;
+/** A named yellow procedure that runs only when entered by a goto step. */
+export interface ProcedureStep {
+  readonly op: "procedure";
+  /** Stable identifier referenced by goto, unaffected by renaming. */
+  readonly id: string;
+  readonly name: string;
   readonly steps: readonly ExtensionScriptStep[];
 }
 
-/** Run a bounded condition loop; the body must update its state through Steps. */
-export interface WhileStep {
-  readonly op: "while";
-  readonly condition: StepAssignmentValue;
-  readonly maxIterations?: number;
-  readonly steps: readonly ExtensionScriptStep[];
+/** Enter a procedure, run it to its end, then return to the next step. */
+export interface GotoStep {
+  readonly op: "goto";
+  /** Target procedure identifier; the red main flow is never a target. */
+  readonly target: string;
 }
 
 /** Move one or more notes/events to a target judge line, layer, or track preserving UUIDs. */
@@ -1082,6 +1098,22 @@ export interface ShaderEffectStep {
   readonly as?: string;
 }
 
+/** Apply the existing multi-edit distribution to a typed note/event target. */
+export interface BatchEditStep {
+  readonly op: "batchEdit";
+  /** One chart-object id or an array of ids; the compiler infers note vs event. */
+  readonly target: StepAssignmentValue;
+  readonly recipe: BatchEditRecipe;
+}
+
+/** Clone a typed event target to a target-line sequence with per-channel distribution. */
+export interface CloneEventsStep {
+  readonly op: "cloneEvents";
+  /** One event id or an array of event ids; the compiler infers the event family. */
+  readonly target: StepAssignmentValue;
+  readonly recipe: CloneParameters & { readonly division: number };
+}
+
 /** The complete bounded operation vocabulary; arbitrary code is never a step. */
 export type ExtensionScriptStep = (
   | NoticeStep
@@ -1097,13 +1129,15 @@ export type ExtensionScriptStep = (
   | LineGroupStep
   | MarkerStep
   | ShaderEffectStep
+  | BatchEditStep
+  | CloneEventsStep
   | IfStep
   | RepeatStep
   | ForEachStep
   | DefineVariableStep
   | SetVariableStep
-  | ForStep
-  | WhileStep
+  | ProcedureStep
+  | GotoStep
 ) & {
   /** Optional author note shown with the node in the editor. */
   readonly description?: string;
@@ -1153,6 +1187,14 @@ export function requiredStepCapabilities(
           add("chart.write", `steps.${step.op}`);
           add("chart.read", `steps.${step.op}`);
           break;
+        case "batchEdit":
+        case "cloneEvents":
+          add("chart.write", `steps.${step.op}`);
+          add("chart.read", `steps.${step.op}`);
+          if (stepValueUsesSelection(step.target)) {
+            add("selection.read", `steps.${step.op}`);
+          }
+          break;
         case "setSelection":
           add("selection.write", "steps.setSelection");
           if (step.target !== undefined && stepValueUsesChart(step.target)) {
@@ -1196,13 +1238,10 @@ export function requiredStepCapabilities(
         case "set":
           add("chart.read", "steps.set");
           break;
-        case "for":
-          add("chart.read", "steps.for");
+        case "procedure":
           visit(step.steps);
           break;
-        case "while":
-          add("chart.read", "steps.while");
-          visit(step.steps);
+        case "goto":
           break;
       }
     }
@@ -1230,6 +1269,20 @@ function stepValueUsesChart(value: unknown): boolean {
     return true;
   }
   return Object.values(value).some(stepValueUsesChart);
+}
+
+/** Determine whether an expression reads the current editor selection. */
+function stepValueUsesSelection(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(stepValueUsesSelection);
+  }
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.kind === "selection") {
+    return true;
+  }
+  return Object.values(value).some(stepValueUsesSelection);
 }
 
 /** Validate the declarative shape before a package can register executable steps. */
@@ -1519,12 +1572,6 @@ function collectStepScopeValues(
     } else if (isRecord(step.condition) && "value" in step.condition) {
       collectExpression(step.condition.value);
     }
-  } else if (step.op === "for") {
-    collectExpression(step.from);
-    collectExpression(step.to);
-    collectExpression(step.step);
-  } else if (step.op === "while") {
-    collectExpression(step.condition);
   } else if (step.op === "forEach") {
     collectExpression(step.source);
   }
@@ -1577,7 +1624,7 @@ export function analyzeStepScopes(
         if (step.else) {
           visit(step.else, variables, bindings, variableTypes);
         }
-      } else if (step.op === "repeat" || step.op === "while") {
+      } else if (step.op === "repeat") {
         visit(step.steps, variables, bindings, variableTypes);
       } else if (step.op === "forEach") {
         const loopBindings = new Map(bindings);
@@ -1599,14 +1646,8 @@ export function analyzeStepScopes(
           loopBindings.set(step.binding, element ?? loopBindingObject(step.source));
           visit(step.steps, loopVariables, loopBindings, loopVariableTypes);
         }
-      } else if (step.op === "for") {
-        const loopVariables = new Set(variables);
-        const loopBindings = new Map(bindings);
-        loopBindings.delete(step.variable);
-        loopVariables.add(step.variable);
-        const loopVariableTypes = new Map(variableTypes);
-        loopVariableTypes.set(step.variable, stepPrimitiveType("number"));
-        visit(step.steps, loopVariables, loopBindings, loopVariableTypes);
+      } else if (step.op === "procedure") {
+        visit(step.steps, variables, bindings, variableTypes);
       }
       if (step.op === "define") {
         bindings.delete(step.name);
@@ -1981,6 +2022,41 @@ function validateStepList(
         }
         break;
       }
+      case "batchEdit": {
+        const targetError = validateAssignmentValue(
+          step.target,
+          `${index}.target`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (targetError) {
+          return targetError;
+        }
+        if (!isRecord(step.recipe) || step.recipe.mode !== "edit") {
+          return `Invalid batch edit recipe at index ${index}`;
+        }
+        break;
+      }
+      case "cloneEvents": {
+        const targetError = validateAssignmentValue(
+          step.target,
+          `${index}.target`,
+          variables,
+          bindings,
+          variableTypes,
+        );
+        if (targetError) {
+          return targetError;
+        }
+        if (!isRecord(step.recipe) || step.recipe.mode !== "clone") {
+          return `Invalid clone events recipe at index ${index}`;
+        }
+        if (typeof step.recipe.division !== "number" || !Number.isFinite(step.recipe.division)) {
+          return `Invalid clone events division at index ${index}`;
+        }
+        break;
+      }
       case "shaderEvent":
       case "effect": {
         if (step.action !== "create" && step.action !== "update" && step.action !== "delete") {
@@ -2213,98 +2289,31 @@ function validateStepList(
           variableTypes.set(step.name, inferStepValueType(step.value, variableTypes, bindings));
         }
         break;
-      case "for": {
+      case "procedure": {
         if (
-          !isStepVariableName(step.variable) ||
-          !Object.hasOwn(step, "from") ||
-          !Object.hasOwn(step, "to") ||
+          depth !== 0 ||
+          typeof step.id !== "string" ||
+          step.id.length === 0 ||
+          typeof step.name !== "string" ||
           !Array.isArray(step.steps)
         ) {
-          return `Invalid for loop at index ${index}`;
+          return `Invalid procedure declaration at index ${index}`;
         }
-        const fromError = validateAssignmentValue(
-          step.from,
-          `${index}.from`,
-          variables,
-          bindings,
-          variableTypes,
-          stepPrimitiveType("number"),
-        );
-        if (fromError) {
-          return fromError;
-        }
-        const toError = validateAssignmentValue(
-          step.to,
-          `${index}.to`,
-          variables,
-          bindings,
-          variableTypes,
-          stepPrimitiveType("number"),
-        );
-        if (toError) {
-          return toError;
-        }
-        if (step.step !== undefined) {
-          const stepError = validateAssignmentValue(
-            step.step,
-            `${index}.step`,
-            variables,
-            bindings,
-            variableTypes,
-            stepPrimitiveType("number"),
-          );
-          if (stepError) {
-            return stepError;
-          }
-        }
-        const loopVariables = new Set(variables);
-        loopVariables.add(step.variable);
-        const loopVariableTypes = new Map(variableTypes);
-        loopVariableTypes.set(step.variable, stepPrimitiveType("number"));
-        const forError = validateStepList(
-          step.steps,
-          depth + 1,
-          loopVariables,
-          new Map(bindings),
-          loopVariableTypes,
-        );
-        if (forError) {
-          return forError;
-        }
-        break;
-      }
-      case "while": {
-        if (!Array.isArray(step.steps)) {
-          return `Invalid while loop at index ${index}`;
-        }
-        if (
-          step.maxIterations !== undefined &&
-          (!Number.isInteger(step.maxIterations) ||
-            step.maxIterations < 1 ||
-            step.maxIterations > MAX_LOOP_ITERATIONS)
-        ) {
-          return `Invalid while loop limit at index ${index}`;
-        }
-        const conditionError = validateAssignmentValue(
-          step.condition,
-          `${index}.condition`,
-          variables,
-          bindings,
-          variableTypes,
-          stepPrimitiveType("boolean"),
-        );
-        if (conditionError) {
-          return conditionError;
-        }
-        const whileError = validateStepList(
+        const procedureError = validateStepList(
           step.steps,
           depth + 1,
           new Set(variables),
           new Map(bindings),
           new Map(variableTypes),
         );
-        if (whileError) {
-          return whileError;
+        if (procedureError) {
+          return procedureError;
+        }
+        break;
+      }
+      case "goto": {
+        if (typeof step.target !== "string" || step.target.length === 0) {
+          return `Invalid goto target at index ${index}`;
         }
         break;
       }
@@ -2367,8 +2376,7 @@ export function validateAssignableExpression(
       const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
       const receiverObject = stepArrayElement(receiverType);
       if (receiverObject !== undefined && receiverObject !== "lines") {
-        const fields = ASSIGNABLE_STEP_FIELDS[receiverObject] as readonly string[];
-        if (!fields.includes(value.name)) {
+        if (!isKnownStepAssignmentField(receiverObject, value.name)) {
           return `Invalid assignment member at ${path}`;
         }
       }
@@ -2538,8 +2546,7 @@ function validateAssignmentValueShape(
         const receiverType = inferStepValueType(value.receiver, variableTypes, bindings);
         const receiverObject = stepArrayElement(receiverType);
         if (receiverObject !== undefined && receiverObject !== "lines") {
-          const fields = ASSIGNABLE_STEP_FIELDS[receiverObject] as readonly string[];
-          if (!fields.includes(value.name)) {
+          if (!isKnownStepAssignmentField(receiverObject, value.name)) {
             return `Invalid assignment member at ${path}`;
           }
         }

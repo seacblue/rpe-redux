@@ -1,16 +1,16 @@
-/** Host-owned UI capabilities exposed to sandboxed Extensions and their scripts. */
+/** Host-owned UI capabilities exposed while a script runs. */
 import { createLateBound } from "../utils/lateBound.ts";
 import { ApiProtocolError } from "../contracts/result.ts";
 import type {
   ExtensionParameterInput,
   ExtensionParameterSchema,
   ExtensionParameterValue,
-} from "../scripts/parameters.ts";
+} from "./parameters.ts";
 
 /** Parameter value delivered to a script runner. */
 export type ParamValue = ExtensionParameterValue;
 
-/** Host UI surfaces an Extension may request. */
+/** Host UI surfaces a script may request. */
 export type ScriptUiCapability = "notice" | "confirm" | "progress" | "input" | "select" | "guide";
 
 export interface ScriptUiSource {

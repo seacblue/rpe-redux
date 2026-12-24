@@ -22,6 +22,7 @@ import {
   type Ref,
 } from "react";
 import { expressionRegistry } from "../../../../../core/scripts/expressionRegistry.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 import type { StepScopeBinding, StepValueType } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
@@ -250,19 +251,43 @@ export function ScriptEquationEditorPopup({
     () => expressionRegistry.snapshot().inlineVariables,
     () => expressionRegistry.snapshot().inlineVariables,
   );
+  const extendRevision = useSyncExternalStore(
+    extendFields.subscribe.bind(extendFields),
+    () => extendFields.getRevision(),
+    () => extendFields.getRevision(),
+  );
   const [caret, setCaret] = useState(value.length);
   const [activeOption, setActiveOption] = useState({ key: "", index: 0 });
   const [dismissedCompletionKey, setDismissedCompletionKey] = useState<string | null>(null);
-  const completion = useMemo(
-    () =>
-      scriptFormulaCompletionAt(value, caret, {
-        variableTypes,
-        bindings,
-        variables,
-        parameterNames,
-      }),
-    [bindings, caret, parameterNames, value, variableTypes, variables],
-  );
+  const completion = useMemo(() => {
+    void extendRevision;
+    const registeredFields: Record<
+      "lines" | "notes" | "events",
+      { name: string; type: "number" | "string" }[]
+    > = { lines: [], notes: [], events: [] };
+    for (const definition of extendFields.list()) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(definition.field)) {
+        continue;
+      }
+      const family =
+        definition.objectKind === "note"
+          ? "notes"
+          : definition.objectKind === "event"
+            ? "events"
+            : "lines";
+      registeredFields[family].push({
+        name: definition.field,
+        type: definition.kind === "number" ? "number" : "string",
+      });
+    }
+    return scriptFormulaCompletionAt(value, caret, {
+      variableTypes,
+      bindings,
+      variables,
+      parameterNames,
+      registeredFields,
+    });
+  }, [bindings, caret, extendRevision, parameterNames, value, variableTypes, variables]);
   const visibleCompletion =
     completion && dismissedCompletionKey !== completion.key ? completion : null;
   const activeIndex =

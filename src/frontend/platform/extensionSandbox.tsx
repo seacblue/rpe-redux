@@ -29,7 +29,7 @@ import {
   recordExtensionCapability,
   registerExtensionCapabilities,
 } from "../../core/extensions/extensionApi.ts";
-import { grantScriptDefaultShortcuts } from "../../core/extensions/extensionRuntimeSupport.ts";
+import type { ExtensionUiContext } from "../../core/extensions/extensionUiContext.ts";
 import { projectExtensionEventPayload } from "../../core/extensions/capabilityGate.ts";
 import {
   requireExtensionCapability,
@@ -56,12 +56,6 @@ import { getLanguage, t } from "../../i18n/index.ts";
 import { errorMessage } from "../../core/utils/errors.ts";
 import { ApiProtocolError } from "../../core/contracts/result.ts";
 import { normalizeApiError } from "../../core/api/support.ts";
-import type {
-  ExtensionScriptDefinition,
-  ExtensionScriptStep,
-  ScriptUiContext,
-} from "../../core/extensions/scripts.ts";
-import type { ExtensionParameterSchema } from "../../core/scripts/parameters.ts";
 import type { ExtensionText } from "../../core/scripts/i18n.ts";
 import type { ExtensionSoundRequest } from "../../core/extensions/extensionAudio.ts";
 import type { ExpressionRegistration } from "../../core/scripts/expressionRegistry.ts";
@@ -242,7 +236,6 @@ interface SandboxPayload {
   translations?: unknown;
   language?: string;
   version?: string;
-  runId?: number;
   params?: unknown;
   surfaceId?: string;
   definition?: Record<string, unknown>;
@@ -1387,7 +1380,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
   const owner = input.manifest.id;
   const granted = new Set<ExtensionCapability>(input.manifest.capabilities ?? []);
   registerExtensionCapabilities(owner, granted);
-  const pending = new Map<number, PendingRequest>();
   const pendingHooks = new Map<number, PendingHookRequest>();
   const pendingCallbacks = new Map<number, PendingRequest>();
   const disposers = new Map<string, () => void>();
@@ -1493,10 +1485,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       durationMs: 0,
       truncated: false,
     });
-    for (const request of pending.values()) {
-      request.reject(new Error("Extension sandbox was disposed"));
-    }
-    pending.clear();
     for (const request of pendingHooks.values()) {
       request.reject(new Error("Extension sandbox was disposed"));
     }
@@ -1542,26 +1530,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     loadReject?.(new Error("Extension sandbox was disposed"));
     loadResolve = null;
     loadReject = null;
-  };
-
-  /** Asks the sandbox to run one registered script and awaits its result. */
-  const runScript = async (runId: number, params: unknown): Promise<void> => {
-    const requestId = nextId++;
-    const result = await new Promise<{ ok?: boolean; error?: string }>((resolve, reject) => {
-      pending.set(requestId, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-      });
-      send({
-        type: "script-run",
-        runId,
-        requestId,
-        params: cloneForSandbox(params),
-      });
-    });
-    if (!result || result.ok !== true) {
-      throw new ApiProtocolError("invalid_request", result?.error || "Extension script failed");
-    }
   };
 
   /** Invoke one sandbox hook callback and await its JSON result. */
@@ -2294,11 +2262,11 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
       case "ui.confirm":
         return input.context.ui.confirm(args[0] as ExtensionText);
       case "ui.input":
-        return input.context.ui.input(args[0] as Parameters<ScriptUiContext["input"]>[0]);
+        return input.context.ui.input(args[0] as Parameters<ExtensionUiContext["input"]>[0]);
       case "ui.select":
-        return input.context.ui.select(args[0] as Parameters<ScriptUiContext["select"]>[0]);
+        return input.context.ui.select(args[0] as Parameters<ExtensionUiContext["select"]>[0]);
       case "ui.guide":
-        return input.context.ui.guide(args[0] as Parameters<ScriptUiContext["guide"]>[0]);
+        return input.context.ui.guide(args[0] as Parameters<ExtensionUiContext["guide"]>[0]);
       case "ui.progress": {
         const handle = input.context.ui.progress(
           args[0] as ExtensionText,
@@ -2471,58 +2439,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         disposers.set(
           localId,
           input.context.ui.registerSidebar(
-            payload.definition as unknown as Parameters<ScriptUiContext["registerSidebar"]>[0],
+            payload.definition as unknown as Parameters<ExtensionUiContext["registerSidebar"]>[0],
           ),
         );
-        return undefined;
-      }
-      case "scripts.register": {
-        const localId = String(args[0]);
-        const metadata = args[1] as {
-          id?: unknown;
-          label?: unknown;
-          description?: unknown;
-          icon?: unknown;
-          defaultShortcuts?: unknown;
-          parameters?: unknown;
-          steps?: unknown;
-          runId?: unknown;
-        };
-        if (!metadata || typeof metadata.id !== "string" || !metadata.id.trim()) {
-          throw new ApiProtocolError("invalid_request", "Extension script id must be non-empty");
-        }
-        const defaultShortcuts = Array.isArray(metadata.defaultShortcuts)
-          ? (metadata.defaultShortcuts as ExtensionScriptDefinition["defaultShortcuts"])
-          : undefined;
-        const allowedShortcuts = grantScriptDefaultShortcuts(
-          owner,
-          metadata.id,
-          defaultShortcuts,
-          granted,
-        );
-        const definition: ExtensionScriptDefinition = {
-          id: metadata.id,
-          label: metadata.label as string,
-          ...(metadata.description === undefined
-            ? {}
-            : { description: metadata.description as string }),
-          ...(typeof metadata.icon === "string" ? { icon: metadata.icon } : {}),
-          ...(allowedShortcuts ? { defaultShortcuts: allowedShortcuts } : {}),
-          ...(metadata.parameters
-            ? { parameters: metadata.parameters as ExtensionParameterSchema }
-            : {}),
-          ...(Array.isArray(metadata.steps)
-            ? { steps: metadata.steps as readonly ExtensionScriptStep[] }
-            : {}),
-          ...(typeof metadata.runId === "number"
-            ? {
-                run: async (scriptContext) => {
-                  await runScript(metadata.runId as number, scriptContext.params);
-                },
-              }
-            : {}),
-        };
-        disposers.set(localId, input.context.scripts.register(definition));
         return undefined;
       }
       case "expressions.register": {
@@ -2804,7 +2723,7 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     if (method.startsWith("timers.")) {
       return "timers";
     }
-    if (method === "scripts.register" || method === "expressions.register") {
+    if (method === "expressions.register") {
       return "scripts";
     }
     if (method === "events.on") {
@@ -2951,18 +2870,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
             typeof message.error === "string" ? message.error : "Extension activation failed",
           ),
         );
-      }
-      return;
-    }
-    if (message.type === "script-result") {
-      const requestId = Number(message.requestId);
-      const request = pending.get(requestId);
-      if (request) {
-        pending.delete(requestId);
-        request.resolve({
-          ok: message.ok === true,
-          error: typeof message.error === "string" ? message.error : undefined,
-        });
       }
       return;
     }

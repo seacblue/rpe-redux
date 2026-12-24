@@ -88,6 +88,7 @@ const SCRIPT_DIAGNOSTIC_RUNTIME_KEYS = [
   "divisionByZero",
   "moduloByZero",
   "unknownParameter",
+  "unknownProcedure",
   "unknownVariable",
   "invalidHandle",
   "readOnly",

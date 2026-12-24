@@ -1,5 +1,5 @@
 /**
- * Persistent run records for parameterized extension scripts.
+ * Persistent run records for standalone scripts.
  *
  * Like undo history, the list is a JSON string in the settings preference
  * section. The records intentionally keep ids and values only; labels belong

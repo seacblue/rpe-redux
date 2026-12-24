@@ -2,21 +2,16 @@
 /* eslint-disable max-lines -- placement and connector routing share one canvas geometry contract. */
 export {
   deduplicateStepBindings,
+  findPathByStepId,
   insertStepAtTarget,
   insertionTargetAfter,
   insertionTargetsForStep,
+  stepAtPath,
+  updateListAtPath,
 } from "./scriptStepTreeModel.ts";
-import type { DropAnchor, ScriptChildListId } from "./scriptEditorTypes.ts";
+import type { DropAnchor, ScriptChildListId, StepPath } from "./scriptEditorTypes.ts";
 
 /** A location inside one of the public control-flow child lists. */
-export type ScriptStepPathPart = {
-  readonly childListId: string;
-  readonly index: number;
-};
-
-/** A path used only during one script-editor session. */
-export type ScriptStepPath = readonly ScriptStepPathPart[];
-
 /** A session-only insertion position; it is never serialized into a script. */
 export type InsertionTarget = {
   readonly listOwner: string | null;
@@ -738,7 +733,7 @@ export function connectorObstacleCount(
 /** Geometry for one visible insertion position in the native step graph. */
 export type DropSlotGeometry = {
   readonly listKey: string;
-  readonly pathPrefix: ScriptStepPath;
+  readonly pathPrefix: StepPath;
   readonly childListId: ScriptChildListId;
   readonly index: number;
   readonly rect: ClientRectLike;
@@ -757,7 +752,7 @@ export const DROP_LANE_RIGHT_REACH = 48;
 /** Vertical reach around an insertion boundary, independent of the Step height. */
 export const DROP_SLOT_VERTICAL_REACH = 18;
 
-function pathContains(outer: ScriptStepPath, inner: ScriptStepPath): boolean {
+function pathContains(outer: StepPath, inner: StepPath): boolean {
   return (
     outer.length <= inner.length &&
     outer.every(
@@ -772,7 +767,7 @@ export function chooseDropSlotGeometry(
   slots: readonly DropSlotGeometry[],
   clientX: number,
   clientY: number,
-  sourcePath: ScriptStepPath,
+  sourcePath: StepPath,
   excludedOwnerIds?: ReadonlySet<string>,
 ): DropSlotGeometry | null {
   const candidates = slots.flatMap((slot) => {

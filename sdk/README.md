@@ -25,7 +25,7 @@ Map the SDK entry and import types by name:
 import type { TrustedExtensionApi, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
 ```
 
-`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, a data-only package, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. A package registers as many scripts as it needs; data-only packages list them under `scripts` in the manifest.
+`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. Extensions are independent code packages; standalone scripts use their own folders and shortcut commands and are not registered through Extension manifests.
 
 ## First complete package
 

@@ -48,7 +48,7 @@ import type {
   RuntimeShaderUniforms,
   RuntimeShaderUniformValue,
   ShaderHandle,
-  ScriptUiContext,
+  ExtensionUiContext,
   SelectedEventRef,
   SelectedNoteRef,
   SandboxAnchoredSurfaceDefinition,
@@ -457,7 +457,7 @@ async function readAssets(): Promise<void> {
 }
 
 /** Surfaces accept arbitrary media, absolute buttons, and pointer placement. */
-declare const ui: ScriptUiContext;
+declare const ui: ExtensionUiContext;
 async function renderSurfaces(): Promise<void> {
   const placement: SandboxPlacement = {
     x: 0.5,

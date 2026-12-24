@@ -18,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -38,6 +39,7 @@ import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import { canEditScriptSteps } from "../../../../../core/scripts/scriptBlocks.ts";
 import { analyzeStepScopes, type ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 import { startMacroRecording } from "../../../../../core/edit/session/macroRecorder.ts";
 import { macroStepsToDeclarativeScript } from "../../../../../core/edit/session/macroToScript.ts";
 
@@ -90,6 +92,15 @@ import type {
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
 import { childListsOf, onlyChildListId } from "./scriptChildLists.ts";
+import {
+  appendRecordedProcedure,
+  createProcedureStep,
+  normalizeRootSteps,
+  procedureChoices,
+  renameProcedureStep,
+} from "./scriptProcedures.ts";
+import { tRaw } from "../../../../../i18n/index.ts";
+import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
 import { connectorAnchor } from "./scriptFlowBlocks.tsx";
 import { forEachSourceIsInvalid } from "./scriptFlowNodes.tsx";
 import { ScriptWorkbenchCanvas } from "./ScriptWorkbenchCanvas.tsx";
@@ -343,7 +354,7 @@ export function ScriptBlockEditor({
 }: ScriptBlockEditorProps) {
   void unusedLanguage;
   const runtime = useEditorRuntime();
-  const normalizedSteps = steps;
+  const normalizedSteps = normalizeRootSteps(steps);
   const [currentStepEditor, setCurrentStepEditor] = useState<CurrentStepEditor | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [canvasTransform, setCanvasTransform] = useState<CanvasTransform>({
@@ -434,13 +445,6 @@ export function ScriptBlockEditor({
   const hasFittedNonEmptyRef = useRef(false);
   const hasUserTransformedRef = useRef(false);
   const lastViewportSizeRef = useRef({ width: 0, height: 0 });
-  const macroInsertionRef = useRef<{
-    readonly steps: readonly ExtensionScriptStep[];
-    readonly target: InsertionTarget;
-  }>({
-    steps: normalizedSteps,
-    target: { listOwner: null, childListId: "root", index: normalizedSteps.length },
-  });
   const idForStep = useCallback(
     (step: ExtensionScriptStep): string => {
       const objectStep = step as object;
@@ -820,36 +824,72 @@ export function ScriptBlockEditor({
         childListId: picked.childListId,
         index: picked.index,
       }
-    : (activeTargets[0] ?? { listOwner: null, childListId: "root", index: steps.length });
+    : (activeTargets[0] ?? { listOwner: null, childListId: "root", index: workingSteps.length });
 
-  macroInsertionRef.current = { steps: workingSteps, target: insertionTarget };
+  const commitSteps = useCallback(
+    (nextSteps: readonly ExtensionScriptStep[]) => {
+      const normalized = normalizeRootSteps(nextSteps);
+      onChange?.(normalized);
+    },
+    [onChange],
+  );
 
   const beginMacroRecording = useCallback(() => {
-    if (readOnly || !runtime || !startMacroRecording()) {
+    if (readOnly || !runtime) {
       return;
     }
-    const targetState = macroInsertionRef.current;
+    if (editorDirtyRef.current) {
+      showToast({
+        message: tRaw("workspace.scripts.studio.recording.finishEditFirst"),
+        level: "warning",
+      });
+      return;
+    }
+    if (!startMacroRecording()) {
+      return;
+    }
+    const procedure = createProcedureStep(procedureChoices(workingSteps), (code) =>
+      tRaw("workspace.scripts.studio.procedure.defaultName", { code }),
+    );
     setMacroScriptInsertionContext({
       scriptId,
-      insert(recorded) {
+      insert(recorded, currentSteps) {
         const converted = macroStepsToDeclarativeScript(recorded);
-        let nextSteps = targetState.steps;
-        let target = targetState.target;
-        for (const step of converted.steps) {
-          nextSteps = insertStepAtTarget(nextSteps, target, step, idForStep);
-          target = { ...target, index: target.index + 1 };
+        const baseSteps = currentSteps ?? workingSteps;
+        if (converted.steps.length === 0) {
+          return {
+            steps: baseSteps,
+            skippedCount: converted.skipped.length,
+            insertedCount: 0,
+          };
         }
-        return { steps: nextSteps, skippedCount: converted.skipped.length };
+        const nextSteps = appendRecordedProcedure(baseSteps, {
+          ...procedure,
+          steps: converted.steps,
+        });
+        return {
+          steps: nextSteps,
+          skippedCount: converted.skipped.length,
+          insertedCount: converted.steps.length,
+        };
       },
     });
     collapseWorkspaceMode(runtime);
-  }, [idForStep, readOnly, runtime, scriptId]);
+  }, [readOnly, runtime, scriptId, workingSteps]);
 
   // Keep the committed tree stable during drag. The target slot is represented
   // by a line; the actual tree mutation happens only on pointer-up.
   const renderedSteps = workingSteps;
 
-  const compileEnvironment = useMemo(() => compileEnvironmentForEditor(parameters), [parameters]);
+  const extendFieldsRevision = useSyncExternalStore(
+    extendFields.subscribe.bind(extendFields),
+    () => extendFields.getRevision(),
+    () => extendFields.getRevision(),
+  );
+  const compileEnvironment = useMemo(() => {
+    void extendFieldsRevision;
+    return compileEnvironmentForEditor(parameters);
+  }, [parameters, extendFieldsRevision]);
   const parameterNames = useMemo(() => Object.keys(parameters?.parameters ?? {}), [parameters]);
   const scopeInfo = useMemo(() => analyzeStepScopes(workingSteps), [workingSteps]);
   const compilerResult = useMemo(() => {
@@ -1072,6 +1112,18 @@ export function ScriptBlockEditor({
     },
     [editorVisible, readOnly],
   );
+
+  const createProcedure = useCallback(() => {
+    if (readOnly) {
+      return;
+    }
+    guardUnsavedChanges(() => {
+      const procedure = createProcedureStep(procedureChoices(workingSteps), (code) =>
+        tRaw("workspace.scripts.studio.procedure.defaultName", { code }),
+      );
+      commitSteps([...workingSteps, procedure]);
+    });
+  }, [commitSteps, guardUnsavedChanges, readOnly, workingSteps]);
 
   const handleKeepEditing = useCallback(() => {
     setPendingDiscardAction(null);
@@ -1717,7 +1769,7 @@ export function ScriptBlockEditor({
           pointerId: gesture.pointerId,
         });
       }
-      onChange?.(nextSteps);
+      commitSteps(nextSteps);
     } else {
       publishFlowInteraction({
         kind: "cancel",
@@ -1958,6 +2010,12 @@ export function ScriptBlockEditor({
     draggingIds,
     dropTarget,
     dropPreview,
+    procedureChoices: procedureChoices(workingSteps),
+    onRenameProcedure: (id, name) => {
+      if (!readOnly) {
+        commitSteps(renameProcedureStep(workingSteps, id, name));
+      }
+    },
     idForStep,
     onBlockClick,
     onBlockPointerDown,
@@ -2052,11 +2110,8 @@ export function ScriptBlockEditor({
     }
     const performInsert = () => {
       const normalizedStep = deduplicateStepBindings(workingSteps, step);
-      const nextSteps = insertStepAtTarget(
-        workingSteps,
-        insertionTarget,
-        normalizedStep,
-        idForStep,
+      const nextSteps = normalizeRootSteps(
+        insertStepAtTarget(workingSteps, insertionTarget, normalizedStep, idForStep),
       );
       const stepId = idForStep(normalizedStep);
       const insertedPath = findPathByStepId(nextSteps, stepId, idForStep);
@@ -2080,7 +2135,7 @@ export function ScriptBlockEditor({
         source: step.op,
         target: `${insertionTarget.listOwner ?? "root"}:${insertionTarget.index}`,
       });
-      onChange?.(nextSteps);
+      commitSteps(nextSteps);
       editorDirtyRef.current = false;
       onDirtyChange?.(false);
       setPaletteOpen(false);
@@ -2148,7 +2203,7 @@ export function ScriptBlockEditor({
       if (stepId) {
         stepIdRegistry.set(next.step, stepId);
       }
-      onChange?.(next.steps);
+      commitSteps(next.steps);
     }
     closePanel();
   };
@@ -2190,7 +2245,7 @@ export function ScriptBlockEditor({
       )
       .reduce((current, path) => removeStepAtPath(current, path), workingSteps);
     if (paths.length > 0) {
-      onChange?.(next);
+      commitSteps(next);
     }
     closePanel();
     setSelectedIds(new Set());
@@ -2276,6 +2331,8 @@ export function ScriptBlockEditor({
 
   return (
     <ScriptWorkbenchCanvas
+      key={scriptId}
+      scriptId={scriptId}
       steps={renderedSteps}
       readOnly={readOnly}
       existingPath={existingPath}
@@ -2345,6 +2402,7 @@ export function ScriptBlockEditor({
       onTogglePalette={() => setPaletteOpen((open) => !open)}
       onDeleteSelection={deleteSelection}
       onStartMacroRecording={beginMacroRecording}
+      onCreateProcedure={createProcedure}
       onEditorKeyDown={onEditorKeyDown}
     />
   );

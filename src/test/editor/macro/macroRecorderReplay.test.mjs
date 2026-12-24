@@ -98,11 +98,14 @@ test("records serializable payloads across real note, selection, event, and tran
 
   stopMacroRecording();
   const recorded = getMacroRecorderSnapshot().steps;
-  assert.equal(recorded.length, 5);
+  assert.equal(recorded.length, 3);
   assert.deepEqual(
     recorded.map((step) => step.payload?.kind),
-    ["notes.create", "notes.move", "events.create", "lines.create", "notes.update"],
+    ["notes.create", "events.create", "lines.create"],
   );
+  assert.deepEqual(recorded[0].payload.notes[0].startTime, [2, 1, 2]);
+  assert.equal(recorded[0].payload.notes[0].positionX, 160);
+  assert.equal(recorded[0].payload.notes[0].speed, 1.75);
   for (const step of recorded) {
     assert.equal(step.replayable, true);
     assert.deepEqual(JSON.parse(JSON.stringify(step.payload)), step.payload);
@@ -250,7 +253,7 @@ test("replays multiple recorded steps with beatOffset in a single atomic undoabl
   stopMacroRecording();
 
   const recordedSteps = getMacroRecorderSnapshot().steps;
-  assert.equal(recordedSteps.length, 4);
+  assert.equal(recordedSteps.length, 3);
 
   const targetSession = makeSessionWithSeedChart("replay-target");
   const initialFingerprint = chartFingerprint(targetSession.chart);
@@ -258,7 +261,7 @@ test("replays multiple recorded steps with beatOffset in a single atomic undoabl
 
   const outcome = replayMacro(recordedSteps, targetSession, { beatOffset: 1 });
   assert.equal(outcome.ok, true);
-  assert.equal(outcome.appliedSteps, 4);
+  assert.equal(outcome.appliedSteps, 3);
   assert.equal(outcome.skippedSteps, 0);
 
   // Exactly ONE history entry must be pushed for the entire multi-step replay

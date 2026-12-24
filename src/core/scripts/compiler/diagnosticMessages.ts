@@ -45,8 +45,11 @@ const STATEMENT_BRANCH_ROLES: ReadonlySet<string> = new Set(["then", "otherwise"
  */
 export function splitDiagnosticNodePath(node: NodePath): DiagnosticLocation {
   let cursor = 0;
-  if (typeof node[0] === "number") {
+  if (typeof node[0] === "string" && node[0].startsWith("procedure:")) {
     cursor = 1;
+  }
+  if (typeof node[cursor] === "number") {
+    cursor += 1;
     while (
       cursor + 1 < node.length &&
       typeof node[cursor] === "string" &&
@@ -134,6 +137,7 @@ export type ScriptRuntimeErrorCode =
   | "stalePlan"
   | "targetNotFound"
   | "invalidEventValue"
+  | "unknownProcedure"
   | "unavailable"
   | "generic";
 
@@ -157,6 +161,7 @@ export function classifyRuntimeError(
     "stalePlan",
     "targetNotFound",
     "invalidEventValue",
+    "unknownProcedure",
     "unavailable",
     "generic",
   ]);

@@ -21,7 +21,7 @@ export interface Binding {
   readonly name: string;
   readonly type: Type;
   /** Parameters are bound for the whole file and may not be redefined. */
-  readonly bindTo: "parameter" | "variable" | "binding" | "loopVariable" | "constant";
+  readonly bindTo: "parameter" | "variable" | "binding" | "constant";
   /** Set when a `define` or loop header created the binding. */
   readonly declaredAt: NodePath | undefined;
   /** Set when a later `set` wrote a value compatible with the declared type. */
@@ -59,8 +59,7 @@ export interface Scope {
 }
 
 /** Why a scope is unavailable. */
-export type UnavailableReason =
-  "loop.source" | "loop.condition" | "repeat.count" | "for.range" | "branch.condition";
+export type UnavailableReason = "loop.source" | "repeat.count" | "branch.condition";
 
 /** The root scope, carrying only the file parameters. */
 export function createRootScope(parameters: ReadonlyMap<string, Type>): Scope {

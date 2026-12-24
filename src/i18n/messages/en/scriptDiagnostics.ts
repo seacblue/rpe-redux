@@ -38,6 +38,8 @@ export default {
   "scriptDiagnostics.code.schema.missingField": 'Missing required field "{name}" for "{object}".',
   "scriptDiagnostics.code.loop.bindingShadowed":
     "Loop variable shadows an existing binding in an enclosing scope.",
+  "scriptDiagnostics.code.goto.unknownTarget":
+    'Unknown target procedure "{target}"; goto can only enter yellow procedures.',
 
   "scriptDiagnostics.runtime.timeout": "The script timed out before completing.",
   "scriptDiagnostics.runtime.cancelled": "The script run was cancelled.",
@@ -58,6 +60,7 @@ export default {
     "The chart changed after this script plan was prepared. Preview and try again.",
   "scriptDiagnostics.runtime.targetNotFound": "The target chart object could not be found.",
   "scriptDiagnostics.runtime.invalidEventValue": "The event value is invalid for this event type.",
+  "scriptDiagnostics.runtime.unknownProcedure": "The procedure to enter could not be found.",
   "scriptDiagnostics.runtime.unavailable": "The editor runtime is unavailable.",
   "scriptDiagnostics.runtime.generic": "The script could not be completed.",
 

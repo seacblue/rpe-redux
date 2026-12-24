@@ -121,10 +121,10 @@
 .redux-script-node-palette {
   display: grid;
   width: min(18rem, calc(100vw - var(--space-6)));
-  max-height: min(28rem, 60vh);
-  gap: var(--space-2);
+  max-height: min(28rem, 50vh);
+  gap: 0;
   overflow: auto;
-  padding: var(--space-2);
+  padding: var(--space-1-5);
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
@@ -134,12 +134,12 @@
 .redux-script-node-palette-group,
 .redux-script-node-list {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
 }
 
 .redux-script-node-palette-group {
   align-content: start;
-  padding-block-start: var(--space-3);
+  padding-block-start: 0;
 }
 
 .redux-script-node-palette-group:first-child {
@@ -156,10 +156,25 @@
   left: var(--space-3);
 }
 
+.redux-script-node-palette-category-heading {
+  .redux-compact-section-heading();
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  padding-inline: var(--space-2-5);
+  font-size: var(--type-heading);
+  text-align: start;
+}
+
+.redux-script-node-palette-category-heading::after {
+  .redux-compact-section-heading-rule();
+  left: var(--space-2-5);
+}
+
 .redux-script-node-palette-item {
   display: flex;
   width: 100%;
-  min-height: var(--control-height);
+  min-height: var(--control-height-compact);
   align-items: center;
   justify-content: flex-start;
   min-width: 0;
@@ -174,6 +189,18 @@
 .redux-script-node-palette-item:hover:not(:disabled),
 .redux-script-node-palette-item:focus-visible {
   background: var(--surface-hover);
+}
+
+.redux-app-root .redux-script-node-palette .redux-script-node-palette-item,
+.redux-app-root .redux-script-node-palette .redux-script-node-palette-category-toggle,
+.redux-app-root .redux-script-action-library .redux-script-node-palette-item {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.redux-script-node-palette-items {
+  display: grid;
+  gap: 0;
 }
 
 .redux-script-schema-value-slot {

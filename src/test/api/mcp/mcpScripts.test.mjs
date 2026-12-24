@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
-import { clearTemporaryScripts } from "../../../core/extensions/scripts.ts";
+import { clearTemporaryScripts } from "../../../core/scripts/scriptRegistry.ts";
 import { collaborationRoom, EMPTY_COLLABORATION_STATE } from "../../../core/collaboration/ui.ts";
 
 const documentState = () => ({
@@ -68,7 +68,7 @@ test("MCP registers declarative temporary scripts and rejects program or run", a
   const key = registered.value.script.key;
   const listed = await adapter.handle({ method: "scripts.list" });
   const entry = listed.value.scripts.find((script) => script.key === key);
-  assert.equal(entry.owner, "mcp.temporary");
+  assert.equal(entry.id, "mcp.temporary.temp-notice");
   assert.equal("program" in entry, false);
 
   const run = await adapter.handle({

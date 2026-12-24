@@ -134,6 +134,7 @@ export const NOTE_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   writable("visibleTime", NUMBER, NUMBER),
   writable("alpha", NUMBER, NUMBER),
   writable("color", COLOR, COLOR, [STRING]),
+  writable("hitSound", STRING, STRING),
   writable("startTime", BEAT, BEAT, [NUMBER]),
   writable("endTime", BEAT, BEAT, [NUMBER]),
 ]);
@@ -155,6 +156,8 @@ export const EVENT_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   writable("bezier", NUMBER, NUMBER, [BOOLEAN]),
   writable("bezierPoints", arrayOf(NUMBER), arrayOf(NUMBER)),
   writable("linkgroup", NUMBER, NUMBER),
+  writable("inst", NUMBER, NUMBER),
+  writable("font", STRING, STRING),
 ]);
 
 /** Fields of a judge line that are safe script read/write targets. */

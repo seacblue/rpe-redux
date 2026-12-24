@@ -330,44 +330,13 @@ test("a variable declared in one branch does not escape it", () => {
   assert.equal(result.diagnostics[0].params.name, "inner");
 });
 
-test("for and while demand numeric limits and a boolean condition", () => {
-  const ok = compile([
-    {
-      op: "for",
-      variable: "i",
-      from: number(0),
-      to: number(3),
-      step: undefined,
-      body: [assign(member(selectionNotes(), "alpha", 1), identifier("i", 1), 1)],
-      range: at(0),
-    },
-  ]);
-  assert.equal(ok.canExecute, true);
-
-  const badFrom = compile([
-    {
-      op: "for",
-      variable: "i",
-      from: text("0"),
-      to: number(3),
-      step: undefined,
-      body: [],
-      range: at(0),
-    },
-  ]);
-  assert.deepEqual(codes(badFrom.diagnostics), ["type.expectedNumber"]);
-
-  const badWhile = compile([{ op: "while", condition: number(0), body: [], range: at(0) }]);
-  assert.deepEqual(codes(badWhile.diagnostics), ["type.expectedBoolean"]);
-});
-
 test("an unknown type is allowed through a slot and recorded as dynamic", () => {
   const result = compile(
     [
       {
-        op: "while",
+        op: "if",
         condition: identifier("keepGoing"),
-        body: [],
+        then: [],
         range: at(0),
       },
       assign(member(selectionNotes(), "alpha", 1), identifier("value"), 1),
@@ -502,7 +471,7 @@ test("binary operators combine types instead of widening to value", () => {
 
   const comparison = compile([
     {
-      op: "while",
+      op: "if",
       condition: {
         kind: "binary",
         operator: "less",
@@ -510,7 +479,7 @@ test("binary operators combine types instead of widening to value", () => {
         right: number(1),
         range: at(0),
       },
-      body: [],
+      then: [],
       range: at(0),
     },
   ]);
@@ -518,7 +487,7 @@ test("binary operators combine types instead of widening to value", () => {
 
   const booleanArithmetic = compile([
     {
-      op: "while",
+      op: "if",
       condition: {
         kind: "binary",
         operator: "and",
@@ -526,7 +495,7 @@ test("binary operators combine types instead of widening to value", () => {
         right: { kind: "literal", literalKind: "boolean", value: true, range: at(1) },
         range: at(0),
       },
-      body: [],
+      then: [],
       range: at(0),
     },
   ]);
@@ -537,9 +506,9 @@ test("arithmetic keeps the beat type only when both operands are beats", () => {
   const arithmetic = (operator, left, right) =>
     compile([
       {
-        op: "while",
+        op: "if",
         condition: { kind: "literal", literalKind: "boolean", value: true, range: at(9) },
-        body: [
+        then: [
           assign(
             member(selectionNotes(), "alpha", 0),
             { kind: "binary", operator, left, right, range: at(0) },

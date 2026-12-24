@@ -121,6 +121,12 @@ export type BlockLayout = {
   readonly dropTarget: DropTarget | null;
   readonly dropPreview?: DropPreview | null;
   readonly insertionTarget?: InsertionTarget;
+  readonly procedureChoices?: readonly { readonly id: string; readonly name: string }[];
+  onRenameProcedure?(id: string, name: string): void;
+  onGroupPointerDown?(groupId: string, event: ReactPointerEvent<HTMLElement>): void;
+  onGroupPointerMove?(event: ReactPointerEvent<HTMLElement>): void;
+  onGroupPointerUp?(event: ReactPointerEvent<HTMLElement>): void;
+  onGroupPointerCancel?(event: ReactPointerEvent<HTMLElement>): void;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;
   onBlockClick(path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>): boolean;

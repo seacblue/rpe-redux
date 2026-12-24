@@ -322,7 +322,9 @@ export function statementsOf(
   steps: readonly ExtensionScriptStep[],
   resolveText: StepTextResolver,
 ): readonly Statement[] {
-  return steps.map((step) => statementOf(step, resolveText));
+  return steps
+    .filter((step) => step.op !== "procedure")
+    .map((step) => statementOf(step, resolveText));
 }
 
 /** Convert one step into a program statement. */
@@ -330,6 +332,10 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
   switch (step.op) {
     case "notice":
       return { op: "notice", message: resolveText(step.message), range: SYNTHETIC_RANGE };
+    case "goto":
+      return { op: "goto", target: step.target, range: SYNTHETIC_RANGE };
+    case "procedure":
+      throw new Error("Procedure declarations are not executable statements");
     case "assign":
       return {
         op: "assign",
@@ -374,28 +380,6 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
         op: "forEach",
         source: expressionOf(step.source, resolveText),
         binding: step.binding,
-        body: statementsOf(step.steps, resolveText),
-        range: SYNTHETIC_RANGE,
-      };
-    case "for":
-      return {
-        op: "for",
-        variable: step.variable,
-        from: expressionOf(step.from, resolveText),
-        to: expressionOf(step.to, resolveText),
-        step: step.step === undefined ? undefined : expressionOf(step.step, resolveText),
-        body: statementsOf(step.steps, resolveText),
-        range: SYNTHETIC_RANGE,
-      };
-    case "while":
-      return {
-        op: "while",
-        condition: expressionOf(step.condition, resolveText),
-        ...(typeof step.maxIterations === "number" &&
-        Number.isInteger(step.maxIterations) &&
-        step.maxIterations > 0
-          ? { maxIterations: step.maxIterations }
-          : {}),
         body: statementsOf(step.steps, resolveText),
         range: SYNTHETIC_RANGE,
       };
@@ -497,6 +481,20 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
         ...(step.as === undefined ? {} : { as: step.as }),
         range: SYNTHETIC_RANGE,
       };
+    case "batchEdit":
+      return {
+        op: "batchEdit",
+        target: expressionOf(step.target, resolveText),
+        recipe: step.recipe,
+        range: SYNTHETIC_RANGE,
+      };
+    case "cloneEvents":
+      return {
+        op: "cloneEvents",
+        target: expressionOf(step.target, resolveText),
+        recipe: step.recipe,
+        range: SYNTHETIC_RANGE,
+      };
     case "shaderEvent":
     case "effect":
       return {
@@ -543,9 +541,21 @@ export function programFromSteps(
 ): ScriptProgram {
   const resolveText =
     options.resolveText ?? ((text) => (typeof text === "string" ? text : text.key));
+  const procedures = steps.flatMap((step) =>
+    step.op === "procedure"
+      ? [
+          {
+            id: step.id,
+            name: step.name,
+            statements: statementsOf(step.steps, resolveText),
+          },
+        ]
+      : [],
+  );
   return Object.freeze({
     source: options.source ?? "",
     statements: statementsOf(steps, resolveText),
+    ...(procedures.length > 0 ? { procedures: Object.freeze(procedures) } : {}),
   });
 }
 
@@ -554,7 +564,15 @@ export function stepsFromProgram(
   program: ScriptProgram,
 ): readonly ExtensionScriptStep[] | undefined {
   try {
-    return program.statements.map((statement) => stepOf(statement));
+    return [
+      ...program.statements.map((statement) => stepOf(statement)),
+      ...(program.procedures ?? []).map((procedure) => ({
+        op: "procedure" as const,
+        id: procedure.id,
+        name: procedure.name ?? procedure.id,
+        steps: procedure.statements.map((statement) => stepOf(statement)),
+      })),
+    ];
   } catch {
     return undefined;
   }
@@ -565,6 +583,8 @@ function stepOf(statement: Statement): ExtensionScriptStep {
   switch (statement.op) {
     case "notice":
       return { op: "notice", message: statement.message };
+    case "goto":
+      return { op: "goto", target: statement.target };
     case "assign": {
       const target = valueOf(statement.target as Expression) as { readonly kind?: string };
       if (target.kind !== "member" && target.kind !== "index") {
@@ -598,24 +618,6 @@ function stepOf(statement: Statement): ExtensionScriptStep {
         op: "forEach",
         source: valueOf(statement.source),
         binding: statement.binding,
-        steps: statement.body.map(stepOf),
-      };
-    case "for":
-      return {
-        op: "for",
-        variable: statement.variable,
-        from: valueOf(statement.from),
-        to: valueOf(statement.to),
-        ...(statement.step === undefined ? {} : { step: valueOf(statement.step) }),
-        steps: statement.body.map(stepOf),
-      };
-    case "while":
-      return {
-        op: "while",
-        condition: valueOf(statement.condition),
-        ...(statement.maxIterations === undefined
-          ? {}
-          : { maxIterations: statement.maxIterations }),
         steps: statement.body.map(stepOf),
       };
     case "create":
@@ -696,6 +698,18 @@ function stepOf(statement: Statement): ExtensionScriptStep {
         ...(statement.name === undefined ? {} : { name: valueOf(statement.name) }),
         ...(statement.color === undefined ? {} : { color: valueOf(statement.color) }),
         ...(statement.as === undefined ? {} : { as: statement.as }),
+      };
+    case "batchEdit":
+      return {
+        op: "batchEdit",
+        target: valueOf(statement.target),
+        recipe: statement.recipe,
+      };
+    case "cloneEvents":
+      return {
+        op: "cloneEvents",
+        target: valueOf(statement.target),
+        recipe: statement.recipe,
       };
     case "shaderEvent":
     case "effect":

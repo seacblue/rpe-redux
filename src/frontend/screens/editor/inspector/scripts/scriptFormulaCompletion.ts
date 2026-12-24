@@ -7,7 +7,12 @@
  * UI owns filtering, icons, details, keyboard selection, and edit application.
  */
 import { METHOD_TABLE, OBJECT_PROPERTIES } from "../../../../../core/scripts/compiler/catalog.ts";
-import { describeType } from "../../../../../core/scripts/compiler/types.ts";
+import {
+  describeType,
+  NUMBER,
+  STRING,
+  type Type,
+} from "../../../../../core/scripts/compiler/types.ts";
 import {
   inferStepValueType,
   type StepScopeBinding,
@@ -50,6 +55,9 @@ export interface ScriptFormulaCompletionContext {
   readonly bindings: readonly StepScopeBinding[];
   readonly variables?: readonly string[];
   readonly parameterNames?: readonly string[];
+  readonly registeredFields?: Partial<
+    Record<"lines" | "notes" | "events", readonly { name: string; type: "number" | "string" }[]>
+  >;
 }
 
 const ORDERED_METHOD_NAMES: readonly string[] = Object.freeze(
@@ -223,17 +231,32 @@ function formatStepType(type: StepValueType | undefined): string | undefined {
   return undefined;
 }
 
-function fieldCandidates(type: StepValueType, query: string): ScriptCompletionCandidate[] {
+function fieldCandidates(
+  type: StepValueType,
+  query: string,
+  context: ScriptFormulaCompletionContext,
+): ScriptCompletionCandidate[] {
   if (type.kind !== "object") {
     return [];
   }
-  const entries =
+  const entries: { name: string; type?: Type }[] =
     type.name === "trigger"
       ? TRIGGER_FIELDS.map((name) => ({ name, type: undefined }))
       : (OBJECT_PROPERTIES.get(type.name) ?? []).map((entry) => ({
           name: entry.name,
           type: entry.type,
         }));
+  if (type.name === "lines" || type.name === "notes" || type.name === "events") {
+    const existing = new Set(entries.map((entry) => entry.name));
+    for (const registered of context.registeredFields?.[type.name] ?? []) {
+      if (!existing.has(registered.name)) {
+        entries.push({
+          name: registered.name,
+          type: registered.type === "number" ? NUMBER : STRING,
+        });
+      }
+    }
+  }
   return entries
     .filter((entry) => entry.name.toLowerCase().startsWith(query))
     .map((entry) => {
@@ -250,8 +273,12 @@ function fieldCandidates(type: StepValueType, query: string): ScriptCompletionCa
     });
 }
 
-function memberCandidates(type: StepValueType, query: string): ScriptCompletionCandidate[] {
-  const fields = fieldCandidates(type, query);
+function memberCandidates(
+  type: StepValueType,
+  query: string,
+  context: ScriptFormulaCompletionContext,
+): ScriptCompletionCandidate[] {
+  const fields = fieldCandidates(type, query, context);
   const methods = methodNamesForType(type)
     .filter((name) => name.toLowerCase().startsWith(query))
     .map((name): ScriptCompletionCandidate => ({
@@ -423,7 +450,7 @@ export function scriptFormulaCompletionAt(
       context.bindings.map((binding) => [binding.name, binding.object] as const),
     );
     const receiverType = inferStepValueType(receiver.value, context.variableTypes, bindingTypes);
-    candidates = memberCandidates(receiverType, query);
+    candidates = memberCandidates(receiverType, query, context);
   }
   if (candidates.length === 0) {
     return null;

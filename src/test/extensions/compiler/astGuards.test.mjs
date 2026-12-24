@@ -40,7 +40,7 @@ test("an unknown expression kind is refused by name", () => {
 });
 
 test("an unknown statement op is refused by name", () => {
-  for (const op of ["batch", "transaction", "select", "crud"]) {
+  for (const op of ["transaction", "select", "crud", "for", "while"]) {
     const result = checkStatement({ op, range: at(0) }, "0");
     assert.equal(reasonOf(result), "unknownKind", `${op} must be refused`);
   }

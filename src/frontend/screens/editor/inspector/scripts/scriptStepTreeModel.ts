@@ -1,11 +1,12 @@
 /** Pure script-tree path and insertion operations shared by the workbench. */
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
-import type { InsertionTarget, ScriptStepPath } from "./scriptEditorModel.ts";
+import type { InsertionTarget } from "./scriptEditorModel.ts";
+import type { StepPath } from "./scriptEditorTypes.ts";
 import { childListOf, childListsOf, replaceChildList } from "./scriptChildLists.ts";
 
-function stepAtPath(
+export function stepAtPath(
   steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
+  path: StepPath,
 ): ExtensionScriptStep | undefined {
   const [head, ...tail] = path;
   if (!head || head.childListId !== "root") {
@@ -24,9 +25,9 @@ function stepAtPath(
     : undefined;
 }
 
-function updateListAtPath(
+export function updateListAtPath(
   steps: readonly ExtensionScriptStep[],
-  pathPrefix: ScriptStepPath,
+  pathPrefix: StepPath,
   childListId: string,
   update: (list: readonly ExtensionScriptStep[]) => readonly ExtensionScriptStep[],
 ): readonly ExtensionScriptStep[] {
@@ -64,13 +65,13 @@ function updateListAtPath(
   return next;
 }
 
-function findPathByStepId(
+export function findPathByStepId(
   steps: readonly ExtensionScriptStep[],
   stepId: string,
   idForStep: (step: ExtensionScriptStep) => string,
-  pathPrefix: ScriptStepPath = [],
+  pathPrefix: StepPath = [],
   childListId = "root",
-): ScriptStepPath | null {
+): StepPath | null {
   for (const [index, step] of steps.entries()) {
     const path = [...pathPrefix, { childListId, index }] as const;
     if (idForStep(step) === stepId) {
@@ -89,7 +90,7 @@ function findPathByStepId(
 /** Resolve the list that owns a node so insertion never depends on stale indexes. */
 export function insertionTargetAfter(
   steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
+  path: StepPath,
   idForStep: (step: ExtensionScriptStep) => string,
 ): InsertionTarget {
   const last = path[path.length - 1];
@@ -105,7 +106,7 @@ export function insertionTargetAfter(
 /** Return the legal body slots exposed by a control-flow node. */
 export function insertionTargetsForStep(
   steps: readonly ExtensionScriptStep[],
-  path: ScriptStepPath,
+  path: StepPath,
   idForStep: (step: ExtensionScriptStep) => string,
 ): readonly InsertionTarget[] {
   const step = stepAtPath(steps, path);
@@ -135,22 +136,13 @@ function collectDeclaredStepNames(
       if (step.name.trim()) {
         target.add(step.name.trim());
       }
-    } else if (step.op === "for") {
-      if (step.variable.trim()) {
-        target.add(step.variable.trim());
-      }
     }
     if (step.op === "if") {
       collectDeclaredStepNames(step.then, target);
       if (step.else) {
         collectDeclaredStepNames(step.else, target);
       }
-    } else if (
-      step.op === "repeat" ||
-      step.op === "forEach" ||
-      step.op === "for" ||
-      step.op === "while"
-    ) {
+    } else if (step.op === "repeat" || step.op === "forEach") {
       collectDeclaredStepNames(step.steps, target);
     }
   }
@@ -207,7 +199,7 @@ function rewriteCollidingCreateBindings(
       ...(elseSteps !== undefined ? { else: elseSteps } : {}),
     };
   }
-  if (step.op === "repeat" || step.op === "forEach" || step.op === "for" || step.op === "while") {
+  if (step.op === "repeat" || step.op === "forEach") {
     let changed = false;
     const nextChildren = step.steps.map((child) => {
       const next = rewriteCollidingCreateBindings(child, used);

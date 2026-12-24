@@ -20,6 +20,186 @@
     transform var(--design-dur-enter) var(--design-ease-enter);
 }
 
+.redux-script-source-popover {
+  position: fixed;
+  z-index: var(--z-floating);
+  display: flex;
+  box-sizing: border-box;
+  width: 42rem;
+  height: 28rem;
+  max-width: calc(100vw - var(--space-8));
+  max-height: calc(100vh - var(--space-8));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-panel);
+  animation: redux-script-source-popover-enter var(--design-dur-enter) var(--design-ease-enter);
+}
+
+.redux-script-source-popover-header,
+.redux-script-source-popover-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--edge-divider);
+}
+
+.redux-script-source-popover-actions {
+  justify-content: flex-end;
+  border-block-end: 0;
+  border-block-start: 1px solid var(--edge-divider);
+}
+
+.redux-script-source-popover-heading {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.redux-script-source-popover-heading strong {
+  font-weight: 600;
+}
+
+.redux-script-source-popover-heading code {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+}
+
+.redux-script-source-code-editor {
+  position: relative;
+  min-height: 0;
+  margin: var(--space-2) var(--space-3);
+  flex: 1 1 auto;
+  overflow: hidden;
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.redux-script-source-code-scroll,
+.redux-script-source-editor {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+
+.redux-script-source-code-scroll {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.redux-script-source-line-numbers {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  width: 3rem;
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-2);
+  border-inline-end: 1px solid var(--edge-divider);
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.5;
+  text-align: end;
+  user-select: none;
+  pointer-events: none;
+}
+
+.redux-script-source-line-numbers > span {
+  display: block;
+  height: 1.5em;
+}
+
+.redux-script-source-highlight-host {
+  min-width: max-content;
+  min-height: max-content;
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(3rem + var(--space-5));
+  transform: translate(0, 0);
+  transform-origin: top left;
+  pointer-events: none;
+}
+
+.redux-script-source-highlight {
+  min-width: calc(100% - var(--space-6));
+  min-height: calc(100% - var(--space-6));
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.redux-script-source-editor {
+  min-height: 0;
+  margin: 0;
+  resize: none;
+  overflow: auto;
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(3rem + var(--space-5));
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.redux-script-source-editor:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.redux-script-source-editor::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.redux-script-source-token-comment {
+  color: var(--foreground-muted);
+  font-style: italic;
+}
+
+.redux-script-source-token-keyword {
+  color: var(--accent);
+}
+
+.redux-script-source-token-string,
+.redux-script-source-token-number {
+  color: var(--warning);
+}
+
+.redux-script-source-token-operator,
+.redux-script-source-token-punctuation {
+  color: var(--foreground-muted);
+}
+
+@keyframes redux-script-source-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .redux-script-floating-window.is-entered {
   opacity: 1;
   transform: scale(1);

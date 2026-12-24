@@ -23,8 +23,8 @@ import {
   runTypedProgramSnapshotAsync,
 } from "../../../core/scripts/compiler/index.ts";
 import { expressionRegistry } from "../../../core/scripts/expressionRegistry.ts";
-import { scriptRegistry } from "../../../core/extensions/scripts.ts";
-import { connectScriptUiHost } from "../../../core/extensions/scriptUi.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
+import { connectScriptUiHost } from "../../../core/scripts/scriptUi.ts";
 import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { getLanguage, setLanguage } from "../../../i18n/index.ts";
 
@@ -38,35 +38,7 @@ test("empty-body nested loops count every iteration against statementLimit and y
   normalizeChartObjectIds(chart);
   const session = new EditorSession(chart);
 
-  // 1) 2-level nested empty `for` loop (500 * 500 = 250,000 > 200,000 statements).
-  const nestedFor = {
-    name: "empty-nested-for",
-    source: "",
-    statements: [
-      {
-        op: "for",
-        binding: "i",
-        from: { kind: "literal", literalKind: "number", value: 0, range: { start: 0, end: 0 } },
-        to: { kind: "literal", literalKind: "number", value: 500, range: { start: 0, end: 0 } },
-        body: [
-          {
-            op: "for",
-            binding: "j",
-            from: { kind: "literal", literalKind: "number", value: 0, range: { start: 0, end: 0 } },
-            to: { kind: "literal", literalKind: "number", value: 500, range: { start: 0, end: 0 } },
-            body: [],
-            range: { start: 0, end: 0 },
-          },
-        ],
-        range: { start: 0, end: 0 },
-      },
-    ],
-  };
-  const syncFor = executeProgram(session, nestedFor, EMPTY_ENV);
-  assert.equal(syncFor.ok, false);
-  assert.equal(syncFor.code, "statementLimit");
-
-  // 2) 3-level nested empty `repeat` loop (70^3 = 343,000 > 200,000 statements).
+  // 1) 3-level nested empty `repeat` loop (70^3 = 343,000 > 200,000 statements).
   const nestedRepeat = {
     name: "empty-nested-repeat",
     source: "",
@@ -140,7 +112,7 @@ test("empty-body nested loops count every iteration against statementLimit and y
 
   // 4) Chunked async mode preempts empty-body loops on AbortSignal and timeoutMs.
   const controller = new AbortController();
-  const chunkedPromise = executeProgramAsync(session, nestedFor, EMPTY_ENV, {
+  const chunkedPromise = executeProgramAsync(session, nestedRepeat, EMPTY_ENV, {
     executionMode: "chunked",
     signal: controller.signal,
     limits: { statements: 5_000_000, chunkStatements: 500 },
@@ -436,43 +408,30 @@ test("scriptRegistry preserves compiler diagnostic params so error notices inter
       },
     ],
   });
-  const controller = new AbortController();
-  const disposeScript = scriptRegistry.register(
-    owner,
-    {
-      id: owner,
-      name: "Diagnostic Params Test",
-      version: "1.0.0",
-      minHostVersion: "1.0.0",
-      capabilities: ["chart.read", "selection.read", "ui.notice"],
-    },
-    {
-      id: "vanishing-method-script",
-      label: "Vanishing Method Script",
-      steps: [
-        {
-          op: "define",
-          name: "m",
-          value: {
-            kind: "method",
-            receiver: {
-              kind: "member",
-              receiver: { kind: "selection" },
-              name: "notes",
-            },
-            method: "vanishingMetric",
+  const scriptId = `test.vanishing.${Date.now()}`;
+  const disposeScript = scriptRegistry.register({
+    id: scriptId,
+    label: "Vanishing Method Script",
+    steps: [
+      {
+        op: "define",
+        name: "m",
+        value: {
+          kind: "method",
+          receiver: {
+            kind: "member",
+            receiver: { kind: "selection" },
+            name: "notes",
           },
+          method: "vanishingMetric",
         },
-      ],
-    },
-    controller.signal,
-    undefined,
-    () => ({}),
-  );
+      },
+    ],
+  });
   // Remove the Extension method before execution so runtime compilation emits `method.unknown` with params.
   disposeMethod();
   try {
-    const outcome = await scriptRegistry.run(`${owner}:vanishing-method-script`, undefined, {
+    const outcome = await scriptRegistry.run(scriptId, undefined, {
       interactive: false,
     });
     assert.equal(outcome.ok, false);

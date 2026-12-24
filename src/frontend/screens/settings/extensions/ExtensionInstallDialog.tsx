@@ -388,11 +388,7 @@ function ExtensionReview({
           <code>{resolved.commit.slice(0, 12)}</code>
         </dd>
         <dt>{t("settings.extensions.install.content")}</dt>
-        <dd>
-          {resolved.entryPath === null
-            ? t("settings.extensions.dataOnly.label")
-            : t("settings.extensions.install.codeContent")}
-        </dd>
+        <dd>{t("settings.extensions.install.codeContent")}</dd>
       </dl>
       <ExtensionConsent capabilities={manifest.capabilities ?? []} />
       <ul className="redux-extension-install-files">

@@ -20,9 +20,13 @@ export interface MacroScriptInsertionResult {
 /** A script destination that survives while the compact inspector is mounted. */
 export interface MacroScriptInsertionContext {
   readonly scriptId: string;
-  insert(steps: readonly MacroRecorderStep[]): {
+  insert(
+    steps: readonly MacroRecorderStep[],
+    currentSteps?: readonly ExtensionScriptStep[],
+  ): {
     readonly steps: readonly ExtensionScriptStep[];
     readonly skippedCount: number;
+    readonly insertedCount: number;
   };
 }
 

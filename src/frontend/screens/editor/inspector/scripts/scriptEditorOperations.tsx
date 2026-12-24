@@ -12,6 +12,7 @@ import { binaryExpression, unaryExpression } from "../../../../../core/scripts/s
 
 import { isChartObjectId, type ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import { type NoteType } from "../../../../../core/global/chart/chart.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 
 import {
   ASSIGNABLE_STEP_FIELDS,
@@ -42,7 +43,13 @@ import {
   fieldPathPart,
   type ExpressionOperation as ExpressionOperationModel,
 } from "./scriptExpressionEditorModel.ts";
-import { type InsertionTarget } from "./scriptEditorModel.ts";
+import {
+  findPathByStepId,
+  stepAtPath,
+  type InsertionTarget,
+  updateListAtPath,
+} from "./scriptEditorModel.ts";
+export { findPathByStepId, stepAtPath, updateListAtPath } from "./scriptEditorModel.ts";
 import {
   childListOf,
   childListsOf,
@@ -375,20 +382,6 @@ export function updateStepExpressionAtPath(
       typeof step.count === "number" ? step.count : (step.count as StepAssignmentValue);
     return { ...step, count: updateField(currentCount) as typeof step.count };
   }
-  if (step.op === "for") {
-    if (root === "from") {
-      return { ...step, from: updateField(step.from) };
-    }
-    if (root === "to") {
-      return { ...step, to: updateField(step.to) };
-    }
-    if (root === "step") {
-      return { ...step, step: updateField(step.step ?? 1) };
-    }
-  }
-  if (step.op === "while" && root === "condition") {
-    return { ...step, condition: updateField(step.condition) };
-  }
   if (step.op === "forEach" && root === "source") {
     return { ...step, source: updateField(step.source) };
   }
@@ -519,12 +512,6 @@ export function initialExpressionPath(step: ExtensionScriptStep): ExpressionPath
   }
   if (step.op === "repeat") {
     return ["count"];
-  }
-  if (step.op === "for") {
-    return ["from"];
-  }
-  if (step.op === "while") {
-    return ["condition"];
   }
   if (step.op === "forEach") {
     return ["source"];
@@ -727,7 +714,7 @@ export function editableAssignmentFields(
         : object === "events"
           ? eventFields
           : lineFields;
-  return [
+  const mapped = [
     ...builtInFields.map((name) => ({ name })),
     ...registered
       .filter(
@@ -739,6 +726,22 @@ export function editableAssignmentFields(
       )
       .map((field) => ({ name: field.name, extension: field.ref })),
   ];
+  if (object === "metadata") {
+    return mapped;
+  }
+  const objectKind = object === "notes" ? "note" : object === "events" ? "event" : "judgeLine";
+  const seen = new Set(mapped.map((field) => field.name));
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind === objectKind &&
+      /^[A-Za-z_][A-Za-z0-9_]*$/u.test(definition.field) &&
+      !seen.has(definition.field)
+    ) {
+      seen.add(definition.field);
+      mapped.push({ name: definition.field });
+    }
+  }
+  return mapped;
 }
 
 export function AssignmentFieldPicker({
@@ -754,6 +757,11 @@ export function AssignmentFieldPicker({
     expressionRegistry.subscribe,
     expressionRegistry.snapshot,
     expressionRegistry.snapshot,
+  );
+  useSyncExternalStore(
+    extendFields.subscribe.bind(extendFields),
+    () => extendFields.getRevision(),
+    () => extendFields.getRevision(),
   );
   const fields = editableAssignmentFields(step, object);
   const entityKey =
@@ -795,27 +803,6 @@ export function stepCollection(
   childListId: string,
 ): readonly ExtensionScriptStep[] | undefined {
   return childListOf(step, childListId);
-}
-
-export function stepAtPath(
-  steps: readonly ExtensionScriptStep[],
-  path: StepPath,
-): ExtensionScriptStep | undefined {
-  const [head, ...tail] = path;
-  if (!head || head.childListId !== "root") {
-    return undefined;
-  }
-  const step = steps[head.index];
-  if (!step || tail.length === 0) {
-    return step;
-  }
-  const children = stepCollection(step, tail[0].childListId);
-  return children
-    ? stepAtPath(
-        children,
-        tail.map((part, index) => (index === 0 ? { ...part, childListId: "root" } : part)),
-      )
-    : undefined;
 }
 
 export function replaceStepAtPath(
@@ -897,54 +884,6 @@ export function pathFromKey(value: string): StepPath {
       ? [{ childListId, index } satisfies StepPathPart]
       : [];
   });
-}
-
-export function replaceChildren(
-  step: ExtensionScriptStep,
-  childListId: string,
-  children: readonly ExtensionScriptStep[],
-): ExtensionScriptStep {
-  return replaceChildList(step, childListId, children);
-}
-
-export function updateListAtPath(
-  steps: readonly ExtensionScriptStep[],
-  pathPrefix: StepPath,
-  childListId: string,
-  update: (list: readonly ExtensionScriptStep[]) => readonly ExtensionScriptStep[],
-): readonly ExtensionScriptStep[] {
-  if (pathPrefix.length === 0) {
-    return childListId === "root" ? update(steps) : steps;
-  }
-  const [head, ...tail] = pathPrefix;
-  if (!head || head.index < 0 || head.index >= steps.length) {
-    return steps;
-  }
-  const current = steps[head.index];
-  if (tail.length === 0) {
-    const children = stepCollection(current, childListId);
-    if (!children) {
-      return steps;
-    }
-    const next = [...steps];
-    next[head.index] = replaceChildren(current, childListId, update(children));
-    return next;
-  }
-  const nestedChildListId = tail[0]?.childListId;
-  if (!nestedChildListId) {
-    return steps;
-  }
-  const children = stepCollection(current, nestedChildListId);
-  if (!children) {
-    return steps;
-  }
-  const next = [...steps];
-  next[head.index] = replaceChildren(
-    current,
-    nestedChildListId,
-    updateListAtPath(children, tail, childListId, update),
-  );
-  return next;
 }
 
 export function listAtPath(
@@ -1158,28 +1097,6 @@ export function moveStepsBetweenLists(
   return moveStepsByIds(steps, draggedIds, anchor, idFor);
 }
 
-export function findPathByStepId(
-  steps: readonly ExtensionScriptStep[],
-  stepId: string,
-  idForStep: (step: ExtensionScriptStep) => string,
-  pathPrefix: StepPath = [],
-  childListId = "root",
-): StepPath | null {
-  for (const [index, step] of steps.entries()) {
-    const path = [...pathPrefix, { childListId, index }] as const;
-    if (idForStep(step) === stepId) {
-      return path;
-    }
-    for (const childList of childListsOf(step)) {
-      const found = findPathByStepId(childList.steps, stepId, idForStep, path, childList.id);
-      if (found) {
-        return found;
-      }
-    }
-  }
-  return null;
-}
-
 /** Resolve the lexical scope at a node-palette insertion point. */
 export function scopeAtInsertionTarget(
   steps: readonly ExtensionScriptStep[],
@@ -1239,10 +1156,6 @@ export function scopeAtInsertionTarget(
           object: object ?? (owner.binding === "event" ? "events" : "notes"),
         });
       }
-    } else if (owner.op === "for") {
-      bindings.delete(owner.variable);
-      variables.add(owner.variable);
-      variableTypes.set(owner.variable, { kind: "primitive", name: "number" });
     }
   }
   for (const step of (list ?? []).slice(0, Math.max(0, target.index))) {

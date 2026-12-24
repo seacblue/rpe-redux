@@ -63,14 +63,14 @@ test("multi-line note and event panels use the same layout", () => {
   assert.deepEqual(viewport.panelLayout("events"), viewport.panelLayout("notes"));
 });
 
-test("timeline note scale follows the window size in the single-line layout", () => {
+test("timeline note scale follows the window size with a readable floor", () => {
   const originalWindow = globalThis.window;
   const { viewport } = fakeResponsiveViewport();
   globalThis.window = { innerWidth: 1440, innerHeight: 900 };
   try {
     const reference = viewport.renderNoteScale;
     globalThis.window = { innerWidth: 720, innerHeight: 450 };
-    assert.equal(viewport.renderNoteScale, reference / 2);
+    assert.equal(viewport.renderNoteScale, reference * 0.8);
     globalThis.window = { innerWidth: 1920, innerHeight: 1200 };
     assert.equal(viewport.renderNoteScale, reference * (4 / 3));
   } finally {
@@ -78,7 +78,7 @@ test("timeline note scale follows the window size in the single-line layout", ()
   }
 });
 
-test("merged horizontal-line notes use the same responsive scale", () => {
+test("merged horizontal-line notes keep the responsive readable floor", () => {
   const originalWindow = globalThis.window;
   const { viewport, eventsCanvas, session } = fakeResponsiveViewport();
   globalThis.window = { innerWidth: 1440, innerHeight: 900 };
@@ -89,7 +89,7 @@ test("merged horizontal-line notes use the same responsive scale", () => {
     eventsCanvas.clientWidth = 0;
     const reference = viewport.renderNoteScale;
     globalThis.window = { innerWidth: 720, innerHeight: 450 };
-    assert.equal(viewport.renderNoteScale, reference / 2);
+    assert.equal(viewport.renderNoteScale, reference * 0.8);
   } finally {
     globalThis.window = originalWindow;
   }

@@ -127,6 +127,6 @@ test("history travel keeps undo silent and resolves dynamic redo labels", () => 
   assert.deepEqual(messages, []);
   travel.travel("redo");
 
-  assert.equal(messages.at(-1), "已重做：By，增减");
+  assert.equal(messages.at(-1), "已重做：By");
   setLanguage("en");
 });

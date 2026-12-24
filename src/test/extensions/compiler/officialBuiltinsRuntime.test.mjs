@@ -19,11 +19,20 @@ import {
 import { programFromSteps } from "../../../core/scripts/stepProgram.ts";
 import { compileProgram, runProgram } from "../../../core/scripts/compiler/index.ts";
 
-const BUILTIN_ROOT = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
-const BUILTIN_MANIFEST = JSON.parse(
-  fs.readFileSync(new URL("manifest.json", BUILTIN_ROOT), "utf8"),
+const BUILTIN_ROOT = new URL("../../../assets/scripts/", import.meta.url);
+const BUILTIN_FOLDERS = fs
+  .readdirSync(BUILTIN_ROOT, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
+const BUILTIN_MANIFEST = {
+  scripts: BUILTIN_FOLDERS.map((folder) =>
+    JSON.parse(fs.readFileSync(new URL(`${folder}/script.json`, BUILTIN_ROOT), "utf8")),
+  ),
+};
+const BUILTIN_I18N = JSON.parse(
+  fs.readFileSync(new URL(`${BUILTIN_FOLDERS[0]}/i18n.json`, BUILTIN_ROOT), "utf8"),
 );
-const BUILTIN_I18N = JSON.parse(fs.readFileSync(new URL("i18n.json", BUILTIN_ROOT), "utf8"));
 
 const EMPTY_ENV = {
   declarations: { properties: [], methods: [] },

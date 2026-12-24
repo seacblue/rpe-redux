@@ -18,12 +18,11 @@ import type {
 } from "../../scripts/steps.ts";
 import type { MacroRecorderStep } from "./macroRecorder.ts";
 import type { MacroActionPayload, MacroBeat, MacroNoteSnapshot } from "./macroPayload.ts";
+import { extendFields } from "../../global/chart/extendFields.ts";
 
 const ZERO_BEAT: Beat = [0, 0, 1];
 const EPSILON = 1e-6;
-const SAFE_EVENT_ASSIGN_FIELDS = [
-  "startTime",
-  "endTime",
+const EVENT_NUMERIC_ASSIGN_FIELDS = [
   "easingType",
   "easingLeft",
   "easingRight",
@@ -41,7 +40,13 @@ const WRITABLE_LINE_SCRIPT_FIELDS = new Set([
   "isGif",
   "attachUI",
   "anchor",
+  "alphaControl",
+  "posControl",
+  "sizeControl",
+  "skewControl",
+  "yControl",
 ]);
+const SCRIPT_EXTEND_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 /** Options applied while translating a recording into script nodes. */
 export interface MacroToScriptOptions {
@@ -81,6 +86,31 @@ function channelsToHex(channels: readonly number[], includeAlpha = false): strin
       .padStart(2, "0"),
   );
   return `#${parts.join("")}`;
+}
+
+/** Maps a recorded polymorphic event value to a script literal for its track type. */
+function eventValueLiteral(eventType: string, value: unknown): StepAssignmentValue | undefined {
+  if (eventType === "colorEvents") {
+    if (Array.isArray(value) && value.length >= 3) {
+      return channelsToHex(value as number[], value.length >= 4);
+    }
+    return typeof value === "string" ? value : undefined;
+  }
+  if (eventType === "textEvents") {
+    return typeof value === "string"
+      ? value
+      : typeof value === "number" && Number.isFinite(value)
+        ? String(value)
+        : undefined;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return value.trim() !== "" && Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
 }
 
 function chartLineIdExpr(lineIndex: number): StepAssignmentValue {
@@ -130,16 +160,52 @@ function noteCreateFields(
   if (note.color && note.color.length >= 3) {
     fields.push({ field: "color", value: channelsToHex(note.color, note.color.length >= 4) });
   }
+  if (note.hitSound !== undefined) {
+    fields.push({ field: "hitSound", value: note.hitSound });
+  }
+  for (const definition of extendFields.list()) {
+    if (
+      definition.objectKind !== "note" ||
+      !SCRIPT_EXTEND_FIELD.test(definition.field) ||
+      note[definition.field] === undefined
+    ) {
+      continue;
+    }
+    fields.push({
+      field: definition.field,
+      value: note[definition.field] as StepAssignmentValue,
+    });
+  }
   return fields;
 }
 
 function lineFieldValue(key: string, value: unknown): StepAssignmentValue | undefined {
-  if (!WRITABLE_LINE_SCRIPT_FIELDS.has(key)) {
+  const extendDefinition = SCRIPT_EXTEND_FIELD.test(key)
+    ? extendFields.findByField(key, "judgeLine")
+    : null;
+  if (!WRITABLE_LINE_SCRIPT_FIELDS.has(key) && !extendDefinition) {
     return undefined;
+  }
+  if (extendDefinition?.kind === "number") {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+  if (extendDefinition?.kind === "text" || extendDefinition?.kind === "select") {
+    return typeof value === "string" ? value : undefined;
   }
   if (key === "anchor") {
     return Array.isArray(value) && value.every((entry) => typeof entry === "number")
       ? ([...value] as number[])
+      : undefined;
+  }
+  if (
+    key === "alphaControl" ||
+    key === "posControl" ||
+    key === "sizeControl" ||
+    key === "skewControl" ||
+    key === "yControl"
+  ) {
+    return typeof value === "string" || Array.isArray(value)
+      ? (value as StepAssignmentValue)
       : undefined;
   }
   if (key === "rotateWithFather" || key === "isGif") {
@@ -221,6 +287,27 @@ export function macroStepsToDeclarativeScript(
             value: channelsToHex(payload.patch.color, payload.patch.color.length >= 4),
           });
         }
+        if (payload.patch.hitSound !== undefined) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: noteRef, name: "hitSound" },
+            value: payload.patch.hitSound,
+          });
+        }
+        for (const definition of extendFields.list()) {
+          if (
+            definition.objectKind !== "note" ||
+            !SCRIPT_EXTEND_FIELD.test(definition.field) ||
+            payload.patch[definition.field] === undefined
+          ) {
+            continue;
+          }
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: noteRef, name: definition.field },
+            value: payload.patch[definition.field] as StepAssignmentValue,
+          });
+        }
         for (const field of ["startTime", "endTime"] as const) {
           if (payload.patch[field]) {
             assigns.push({
@@ -278,6 +365,18 @@ export function macroStepsToDeclarativeScript(
               },
             });
           }
+        }
+        if (payload.targetLineDelta) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: noteRef, name: "lineIndex" },
+            value: {
+              kind: "binary",
+              operator: "add",
+              left: { kind: "member", receiver: noteRef, name: "lineIndex" },
+              right: payload.targetLineDelta,
+            },
+          });
         }
         if (assigns.length === 0) {
           skipped.push({
@@ -371,19 +470,9 @@ export function macroStepsToDeclarativeScript(
             { field: "startTime", value: scriptBeat(event.startTime, beatOffset) },
             { field: "endTime", value: scriptBeat(event.endTime, beatOffset) },
           ];
-          if (
-            payload.eventType === "colorEvents" &&
-            Array.isArray(event.start) &&
-            Array.isArray(event.end)
-          ) {
-            fields.push({ field: "startValue", value: channelsToHex(event.start) });
-            fields.push({ field: "endValue", value: channelsToHex(event.end) });
-          } else if (typeof event.start === "number" && typeof event.end === "number") {
-            fields.push(
-              { field: "startValue", value: event.start },
-              { field: "endValue", value: event.end },
-            );
-          } else {
+          const startValue = eventValueLiteral(payload.eventType, event.start);
+          const endValue = eventValueLiteral(payload.eventType, event.end);
+          if (startValue === undefined || endValue === undefined) {
             skipped.push({
               historyId: step.historyId,
               label: step.label,
@@ -391,10 +480,37 @@ export function macroStepsToDeclarativeScript(
             });
             continue;
           }
-          for (const field of ["easingType", "easingLeft", "easingRight", "linkgroup"] as const) {
+          fields.push({ field: "startValue", value: startValue });
+          fields.push({ field: "endValue", value: endValue });
+          for (const field of EVENT_NUMERIC_ASSIGN_FIELDS) {
             if (event[field] !== undefined) {
               fields.push({ field, value: event[field] as number });
             }
+          }
+          if (event.bezier !== undefined) {
+            fields.push({ field: "bezier", value: event.bezier });
+          }
+          if (event.bezierPoints !== undefined) {
+            fields.push({ field: "bezierPoints", value: [...event.bezierPoints] });
+          }
+          if (event.inst !== undefined) {
+            fields.push({ field: "inst", value: event.inst });
+          }
+          if (event.font !== undefined) {
+            fields.push({ field: "font", value: event.font });
+          }
+          for (const definition of extendFields.list()) {
+            if (
+              definition.objectKind !== "event" ||
+              !SCRIPT_EXTEND_FIELD.test(definition.field) ||
+              event[definition.field] === undefined
+            ) {
+              continue;
+            }
+            fields.push({
+              field: definition.field,
+              value: event[definition.field] as StepAssignmentValue,
+            });
           }
           output.push({
             op: "create",
@@ -417,18 +533,80 @@ export function macroStepsToDeclarativeScript(
       case "events.update": {
         const eventRef: StepAssignmentValue = { kind: "identifier", name: "event" };
         const assigns: ExtensionScriptStep[] = [];
-        for (const field of SAFE_EVENT_ASSIGN_FIELDS) {
+        for (const field of ["startTime", "endTime"] as const) {
+          if (payload.patch[field] !== undefined) {
+            assigns.push({
+              op: "assign",
+              target: { kind: "member", receiver: eventRef, name: field },
+              value: scriptBeat(payload.patch[field] as MacroBeat, beatOffset),
+            });
+          }
+        }
+        for (const field of ["start", "end"] as const) {
+          const value = payload.patch[field];
+          if (value === undefined) {
+            continue;
+          }
+          const literal = eventValueLiteral(payload.eventType, value);
+          if (literal !== undefined) {
+            assigns.push({
+              op: "assign",
+              target: { kind: "member", receiver: eventRef, name: field },
+              value: literal,
+            });
+          }
+        }
+        for (const field of EVENT_NUMERIC_ASSIGN_FIELDS) {
           const value = payload.patch[field];
           if (value !== undefined) {
             assigns.push({
               op: "assign",
               target: { kind: "member", receiver: eventRef, name: field },
-              value:
-                field === "startTime" || field === "endTime"
-                  ? scriptBeat(value as MacroBeat, beatOffset)
-                  : (value as number),
+              value: value as number,
             });
           }
+        }
+        if (payload.patch.bezier !== undefined) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: eventRef, name: "bezier" },
+            value: payload.patch.bezier,
+          });
+        }
+        if (payload.patch.bezierPoints !== undefined) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: eventRef, name: "bezierPoints" },
+            value: [...payload.patch.bezierPoints],
+          });
+        }
+        if (payload.patch.inst !== undefined) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: eventRef, name: "inst" },
+            value: payload.patch.inst,
+          });
+        }
+        if (payload.patch.font !== undefined) {
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: eventRef, name: "font" },
+            value: payload.patch.font,
+          });
+        }
+        for (const definition of extendFields.list()) {
+          if (
+            definition.objectKind !== "event" ||
+            !SCRIPT_EXTEND_FIELD.test(definition.field) ||
+            payload.patch[definition.field] === undefined
+          ) {
+            continue;
+          }
+          assigns.push({
+            op: "assign",
+            target: { kind: "member", receiver: eventRef, name: definition.field },
+            value: payload.patch[definition.field] as StepAssignmentValue,
+          });
         }
         if (assigns.length === 0) {
           skipped.push({
@@ -459,10 +637,9 @@ export function macroStepsToDeclarativeScript(
       }
       case "lines.delete":
         output.push({
-          op: "forEach",
-          source: selectionCollectionExpr("lines"),
-          binding: "line",
-          steps: [{ op: "delete", object: "lines", id: objectIdExpr("line") }],
+          op: "delete",
+          object: "lines",
+          id: chartLineIdExpr(resolveLine(payload.lineIndex)),
         });
         return true;
       case "lines.update": {
@@ -489,13 +666,28 @@ export function macroStepsToDeclarativeScript(
         }
         return true;
       }
-      case "bpm.replace":
-        skipped.push({
-          historyId: step.historyId,
-          label: step.label,
-          reason: "BPM list replacement is not a declarative script node",
+      case "batch.edit":
+        output.push({
+          op: "batchEdit",
+          target: {
+            kind: "member",
+            receiver: { kind: "selection" },
+            name: payload.object,
+          },
+          recipe: payload.values,
         });
-        return false;
+        return true;
+      case "batch.clone":
+        output.push({
+          op: "cloneEvents",
+          target: {
+            kind: "member",
+            receiver: { kind: "selection" },
+            name: "events",
+          },
+          recipe: { ...payload.values, division: payload.division },
+        });
+        return true;
       case "transaction.batch": {
         let converted = false;
         for (const action of payload.actions) {

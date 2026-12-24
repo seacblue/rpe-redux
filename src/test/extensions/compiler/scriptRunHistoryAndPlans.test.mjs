@@ -5,7 +5,7 @@ import {
   appendScriptRun,
   scriptRunEntries,
   scriptRunEntriesForChart,
-} from "../../../core/extensions/scriptRunHistory.ts";
+} from "../../../core/scripts/scriptRunHistory.ts";
 import { values } from "../../../core/state/values.ts";
 
 test("scriptRunHistory stores extended metadata, truncates long fields, and filters by chartId", () => {

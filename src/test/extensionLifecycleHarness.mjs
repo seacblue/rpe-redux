@@ -7,7 +7,6 @@
  * returned to its pre-enable baseline rather than that a dispose callback ran.
  */
 import { connectExtensionUiHost } from "../core/extensions/extensionUi.ts";
-import { scriptRegistry } from "../core/extensions/scripts.ts";
 import { settingsRegistry } from "../core/settings/settings.ts";
 import { PREFERENCE_SECTIONS, readPreference } from "../core/state/preferences.ts";
 import { values as valueRegistry } from "../core/state/values.ts";
@@ -19,7 +18,6 @@ import { readExtensionOrder } from "../core/extensions/extensionRuntimeSupport.t
 
 /** Every capability the ledger fixture exercises. */
 export const LEDGER_CAPABILITIES = Object.freeze([
-  "scripts",
   "events",
   "settings",
   "storage",
@@ -260,16 +258,9 @@ export function installLedgerResources(redux, sandbox) {
   // Event fixtures must use the host allowlist; arbitrary names are refused.
   redux.events.on("document:opened", () => undefined);
   addCallback(sandbox);
-  redux.scripts.register({
-    id: "script",
-    label: "Ledger script",
-    defaultShortcuts: [{ key: "F7" }],
-    run: () => undefined,
-  });
   // Override both shortcut defaults so the shortcut section has persisted keys
   // in addition to the in-memory binding views.
   redux.values.getHandle(`shortcut:extension.${owner}.probe`).set(["F10"]);
-  redux.values.getHandle(`shortcut:extension.${owner}.script.script`).set(["F11"]);
   redux.styles.add(".extension-ledger-fixture { color: red; }");
   redux.timers.setInterval(() => undefined, 1000);
   sandbox.track(redux.ui.registerPanel({ id: "panel", component: () => null }));
@@ -412,11 +403,7 @@ export function ledgerSnapshot(owners, state) {
       .map((category) => category.id)
       .sort(),
     shortcuts,
-    scripts: scriptRegistry
-      .list()
-      .filter((script) => ownerSet.has(script.owner))
-      .map((script) => script.id)
-      .sort(),
+    scripts: [],
     values: Object.keys(valueRegistry.snapshot())
       .filter((id) => ownerSet.has(valueRegistry.ownerOf(id)))
       .sort(),

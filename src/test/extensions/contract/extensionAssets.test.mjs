@@ -1,6 +1,6 @@
 /** Verifies manifest asset paths, MIME mapping, data URLs, and validation. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   assetDataUrl,
@@ -9,10 +9,7 @@ import {
   isSafeAssetPath,
   manifestAssetNames,
 } from "../../../core/extensions/assets.ts";
-import {
-  validateManifest,
-  materializeManifest,
-} from "../../../core/extensions/extensionRuntimeSupport.ts";
+import { validateManifest } from "../../../core/extensions/extensionRuntimeSupport.ts";
 import { assetDigest, extensionFingerprint } from "../../../frontend/platform/extensionTrust.ts";
 
 const base = {
@@ -180,14 +177,4 @@ test("asset bytes participate in the package fingerprint", async () => {
   const withoutAssets = await extensionFingerprint("manifest", undefined, "entry");
   const withAssets = await extensionFingerprint("manifest", undefined, "entry", first);
   assert.notEqual(withoutAssets, withAssets);
-});
-
-test("a package directory ships every declared asset", () => {
-  const root = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
-  const manifest = JSON.parse(readFileSync(new URL("manifest.json", root), "utf8"));
-  const i18n = JSON.parse(readFileSync(new URL("i18n.json", root), "utf8"));
-  assert.equal(validateManifest(materializeManifest(manifest, i18n), "1.0.14"), null);
-  for (const relative of Object.values(manifest.assets ?? {})) {
-    assert.equal(existsSync(new URL(relative, root)), true);
-  }
 });

@@ -1,17 +1,16 @@
-/* eslint-disable max-lines -- manifest validation, persistence, and data-only definitions share one support module. */
+/* eslint-disable max-lines -- manifest validation and persistence share one support module. */
 /**
  * Persistence and manifest helpers behind the extension runtime.
  *
  * Provides scoped disposers, the stored extension order and state, the one-shot
  * safe-mode request, startup diagnostics, manifest materialisation and
- * validation, and data-only definitions.
+ * validation.
  */
 import {
   PREFERENCE_SECTIONS,
   type PreferenceSection,
   type PreferenceStore,
 } from "../state/preferences.ts";
-import { ApiProtocolError } from "../contracts/result.ts";
 import { isRecord } from "../utils/guards.ts";
 import { isVersionRange, satisfiesVersionRange } from "../utils/version.ts";
 import { t } from "../../i18n/index.ts";
@@ -21,11 +20,9 @@ import type {
   ExtensionOperationResult,
   ExtensionStatusSnapshot,
   TrustedExtensionManifest,
-  TrustedExtensionDefinition,
 } from "./extensionRuntime.ts";
 import type { ExtensionDisposer } from "./registry.ts";
 import type { ExtensionTranslations } from "../scripts/i18n.ts";
-import type { Shortcut } from "../shortcuts/types.ts";
 import {
   EXTENSION_CAPABILITIES,
   isExtensionCapability,
@@ -515,14 +512,7 @@ function warnManifestIssue(
   });
 }
 
-/**
- * Make the implicit `scripts` grant of a data-only package explicit.
- *
- * Older data-only manifests could omit `scripts`; the runtime still required it
- * at activation, so such a package validated and then failed. The host now adds
- * the grant and records a deprecation warning instead of rejecting the package.
- * Declaring `scripts` remains the documented form.
- */
+/** Normalize deprecated capability declarations before manifest validation. */
 function withImplicitCapabilities(manifest: TrustedExtensionManifest): TrustedExtensionManifest {
   const declared = Array.isArray(manifest.capabilities) ? manifest.capabilities : null;
   if (declared === null && manifest.capabilities !== undefined) {
@@ -531,20 +521,6 @@ function withImplicitCapabilities(manifest: TrustedExtensionManifest): TrustedEx
   }
   let capabilities: readonly ExtensionCapability[] = declared ?? [];
   let next = manifest;
-  if (
-    manifest.entry === undefined &&
-    hasDeclarativeScripts(manifest) &&
-    !capabilities.includes("scripts")
-  ) {
-    warnManifestIssue(
-      manifest,
-      "data-only-scripts",
-      "data-only package omits the implicit scripts capability; add it to capabilities",
-      { capability: "scripts" },
-    );
-    capabilities = Object.freeze([...capabilities, "scripts"]);
-    next = { ...next, capabilities };
-  }
   if (capabilities.includes("host.patch")) {
     warnManifestIssue(manifest, "host.patch", "host.patch is deprecated and grants no handle", {
       capability: "host.patch",
@@ -886,21 +862,11 @@ export function validateManifest(
   }
   const kind = (manifest as unknown as { kind?: unknown }).kind;
   if (kind !== undefined) {
-    if (kind !== "extension" && kind !== "mod" && kind !== "data-only" && kind !== "script") {
+    if (kind !== "extension" && kind !== "mod" && kind !== "script") {
       return {
         reason: `Extension kind is invalid: ${String(kind)}`,
         code: "invalidKind",
         value: String(kind),
-      };
-    }
-    if (
-      kind === "data-only" &&
-      (manifest.entry !== undefined || !hasDeclarativeScripts(manifest))
-    ) {
-      return {
-        reason: 'Extension kind "data-only" requires declarative scripts and no entry',
-        code: "kindMismatch",
-        value: kind,
       };
     }
     if (kind === "script" && manifest.entry === undefined) {
@@ -1066,140 +1032,4 @@ export function validateManifest(
     }
   }
   return null;
-}
-
-/** Capability prefixes a data-only package may not declare. */
-const DATA_ONLY_FORBIDDEN_CAPABILITIES = ["ui", "panel", "sidebar"];
-
-/**
- * Keep a script's default shortcuts only when the package declared `shortcuts`.
- *
- * Scripts historically registered their seed bindings without that grant; the
- * missing declaration is now ignored with a warning instead of silently
- * registering a global shortcut.
- */
-export function grantScriptDefaultShortcuts(
-  owner: string,
-  scriptId: string,
-  defaultShortcuts: readonly Shortcut[] | undefined,
-  granted: ReadonlySet<ExtensionCapability>,
-): readonly Shortcut[] | undefined {
-  if (!defaultShortcuts?.length) {
-    return undefined;
-  }
-  if (!granted.has("shortcuts")) {
-    console.warn(
-      "[redux.extensions] script defaultShortcuts ignored: shortcuts capability is not declared",
-      { extension: owner, script: scriptId, capability: "shortcuts" },
-    );
-    return undefined;
-  }
-  return defaultShortcuts;
-}
-
-/** Whether the manifest declares at least one data-only recipe. */
-export function hasDeclarativeScripts(manifest: TrustedExtensionManifest | undefined): boolean {
-  return Array.isArray(manifest?.scripts) && manifest.scripts.length > 0;
-}
-
-/** Whether the package ships recipes without an entry module. */
-export function isDataOnlyManifest(manifest: TrustedExtensionManifest): boolean {
-  return manifest.entry === undefined && hasDeclarativeScripts(manifest);
-}
-
-/**
- * Validate a data-only package.
- *
- * Recipes need unique local ids and at least one step, and the package may not
- * declare UI, panel, or sidebar capabilities. The host may explicitly allow
- * the safe `ui.notice` capability for a verified built-in package. Shortcut
- * metadata is still host-owned and may be declared when the package grants
- * `shortcuts`.
- */
-export function validateDataOnlyManifest(
-  manifest: TrustedExtensionManifest,
-  options: { readonly allowBuiltinNotice?: boolean } = {},
-): {
-  reason: string;
-  code: ExtensionOperationErrorCode;
-  value?: string;
-} | null {
-  if (!hasDeclarativeScripts(manifest)) {
-    return {
-      reason: "Extension entry must provide an activate function or declarative scripts",
-      code: "entryActivateRequired",
-    };
-  }
-  const seen = new Set<string>();
-  for (const script of manifest.scripts ?? []) {
-    if (
-      !script ||
-      typeof script !== "object" ||
-      typeof script.id !== "string" ||
-      !/^[a-z][a-z0-9._-]{0,63}$/.test(script.id) ||
-      seen.has(script.id) ||
-      !Array.isArray(script.steps) ||
-      script.steps.length === 0
-    ) {
-      return {
-        reason: "Declarative scripts need a unique local id and at least one step",
-        code: "entryActivateRequired",
-      };
-    }
-    seen.add(script.id);
-  }
-  const capabilities = Array.isArray(manifest.capabilities) ? manifest.capabilities : [];
-  const forbidden = capabilities.filter(
-    (capability): capability is string =>
-      typeof capability === "string" &&
-      DATA_ONLY_FORBIDDEN_CAPABILITIES.some((prefix) => {
-        if (options.allowBuiltinNotice && capability === "ui.notice") {
-          return false;
-        }
-        return capability === prefix || capability.startsWith(`${prefix}.`);
-      }),
-  );
-  if (forbidden.length > 0) {
-    return {
-      reason: `Data-only Extension capabilities are not allowed: ${forbidden.join(", ")}`,
-      code: "dataOnlyCapabilities",
-      value: forbidden.join(", "),
-    };
-  }
-  return null;
-}
-
-/** Build the synthetic definition that registers every declarative recipe. */
-export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedExtensionDefinition {
-  if (!hasDeclarativeScripts(manifest)) {
-    throw new ApiProtocolError(
-      "invalid_request",
-      "Data-only Extension must provide declarative scripts",
-    );
-  }
-  return {
-    manifest,
-    activate(redux) {
-      for (const script of manifest.scripts ?? []) {
-        const defaultShortcuts = grantScriptDefaultShortcuts(
-          manifest.id,
-          script.id,
-          script.defaultShortcuts,
-          new Set(manifest.capabilities ?? []),
-        );
-        const dispose = redux.scripts.register({
-          id: script.id,
-          label: redux.i18n.text(script.label ?? { key: `script.${script.id}.label` }),
-          description: redux.i18n.text(
-            script.description ?? { key: `script.${script.id}.description` },
-          ),
-          ...(defaultShortcuts === undefined ? {} : { defaultShortcuts }),
-          ...(script.shortcutScope === undefined ? {} : { shortcutScope: script.shortcutScope }),
-          parameters: script.parameters,
-          steps: script.steps,
-        });
-        redux.addCleanup(dispose);
-      }
-    },
-  };
 }

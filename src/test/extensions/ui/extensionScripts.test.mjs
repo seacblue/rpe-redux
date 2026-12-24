@@ -1,119 +1,34 @@
-/** Verifies data-only packages can register several declarative scripts. */
+/** Verifies standalone script folders register their shortcuts and execute whole programs. */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { redux } from "../../../core/api/index.ts";
 import { connectChartApi } from "../../../core/edit/chart/api.ts";
 import { connectSelectionApi } from "../../../core/edit/selection/api.ts";
 import { connectTransactionApi } from "../../../core/edit/transaction/service.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { SCRIPT_RUN_TIMEOUT_MS, scriptRegistry } from "../../../core/extensions/scripts.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
-import {
-  dataOnlyDefinition,
-  hasDeclarativeScripts,
-  materializeManifest,
-  validateDataOnlyManifest,
-  validateManifest,
-} from "../../../core/extensions/extensionRuntimeSupport.ts";
+import { registerBuiltinScripts } from "../../../core/scripts/builtinScripts.ts";
+import { scriptRegistry } from "../../../core/scripts/scriptRegistry.ts";
+import { validateStepProgram } from "../../../core/scripts/steps.ts";
+import { shortcutRegistry } from "../../../core/shortcuts/registry.ts";
 
-const manifest = {
-  kind: "extension",
-  id: "test.recipes",
-  name: "Recipes",
-  version: "1.0.0",
-  engines: { "rpe-redux": 1 },
-  capabilities: ["scripts"],
-  scripts: [
-    {
-      id: "first",
-      label: { key: "script.first.label" },
-      steps: [{ op: "notice", message: "first" }],
-    },
-    {
-      id: "second",
-      label: { key: "script.second.label" },
-      steps: [{ op: "notice", message: "second" }],
-    },
-  ],
-};
+const scriptsRoot = new URL("../../../assets/scripts/", import.meta.url);
 
-test("a data-only package registers every declared script", () => {
-  assert.equal(hasDeclarativeScripts(manifest), true);
-  assert.equal(validateDataOnlyManifest(manifest), null);
-  const registered = [];
-  const definition = dataOnlyDefinition(manifest);
-  definition.activate({
-    i18n: {
-      text: (value) => (typeof value === "string" ? value : value.key),
-    },
-    scripts: {
-      register: (script) => {
-        registered.push(script.id);
-        return () => {};
-      },
-    },
-    addCleanup: () => {},
-  });
-  assert.deepEqual(registered, ["first", "second"]);
-});
-
-test("duplicate or empty declarative scripts are rejected", () => {
-  const duplicate = {
-    ...manifest,
-    scripts: [manifest.scripts[0], { ...manifest.scripts[1], id: "first" }],
-  };
-  assert.equal(validateDataOnlyManifest(duplicate)?.code, "entryActivateRequired");
-
-  const empty = {
-    ...manifest,
-    scripts: [{ ...manifest.scripts[0], steps: [] }],
-  };
-  assert.equal(validateDataOnlyManifest(empty)?.code, "entryActivateRequired");
-});
-
-test("the official built-in package validates after the package cleanup", () => {
-  const id = "builtin.official";
-  const root = new URL(`../../../assets/extensions/${id}/`, import.meta.url);
-  const manifest = JSON.parse(fs.readFileSync(new URL("manifest.json", root), "utf8"));
-  const i18n = JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8"));
-  const materialized = materializeManifest(manifest, i18n);
-  const endsWithNotice = (steps) => {
-    const last = steps.at(-1);
-    if (!last) {
-      return false;
-    }
-    if (last.op === "if") {
-      return endsWithNotice(last.then ?? []) && endsWithNotice(last.else ?? []);
-    }
-    return last.op === "notice";
-  };
-  assert.equal(validateManifest(materialized, 1), null, id);
-  assert.equal(validateDataOnlyManifest(materialized)?.code, "dataOnlyCapabilities");
-  // The built-in catalogue ships declarative scripts, so it needs no entry module.
-  assert.equal(materialized.entry, undefined);
-  assert.equal(hasDeclarativeScripts(materialized), true);
-  assert.ok(materialized.capabilities.includes("ui.notice"));
-  assert.equal(
-    materialized.scripts.every((script) => endsWithNotice(script.steps)),
-    true,
-    "official built-in scripts must own their completion notice",
-  );
-});
-
-/** Build a minimal manifest the script registry and script context accept. */
-function manifestFor(owner) {
-  return {
-    kind: "extension",
-    id: owner,
-    name: owner,
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    capabilities: [],
-  };
+/** Load every shipped script folder from the source assets. */
+function builtinFolders() {
+  return fs
+    .readdirSync(scriptsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const root = new URL(`${entry.name}/`, scriptsRoot);
+      return {
+        manifest: JSON.parse(fs.readFileSync(new URL("script.json", root), "utf8")),
+        translations: JSON.parse(fs.readFileSync(new URL("i18n.json", root), "utf8")),
+      };
+    });
 }
 
-/** Bind the editor handles a code script needs while it builds its context. */
+/** Bind the editor handles a chart-mutating script needs. */
 function bindEditor() {
   const session = new EditorSession(createChart());
   const disconnects = [
@@ -121,146 +36,102 @@ function bindEditor() {
     connectSelectionApi({ session: () => session }),
     connectTransactionApi({ session: () => session }),
   ];
-  return () => {
-    for (const disconnect of disconnects.reverse()) {
-      disconnect();
-    }
+  return {
+    session,
+    dispose() {
+      for (const disconnect of disconnects.reverse()) {
+        disconnect();
+      }
+    },
   };
 }
 
-/** A process-unique owner id so tests never share registry entries. */
-function uniqueOwner(label) {
-  return `test.${label}.${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-test("a hanging script body reports scriptTimeout once and later runs still work", async () => {
-  assert.equal(SCRIPT_RUN_TIMEOUT_MS, 30_000);
-  const disconnect = bindEditor();
-  const owner = uniqueOwner("timeout");
-  const failures = [];
-  const signal = new AbortController().signal;
-  let entered = false;
-  const disposeHanging = scriptRegistry.register(
-    owner,
-    manifestFor(owner),
-    {
-      id: "hang",
-      label: "Hang",
-      async run() {
-        entered = true;
-        await new Promise(() => {});
-      },
-    },
-    signal,
-    undefined,
-    () => redux,
-    (error, action) => failures.push({ error, action }),
-  );
-  const disposeNormal = scriptRegistry.register(
-    owner,
-    manifestFor(owner),
-    { id: "ok", label: "Ok", run() {} },
-    signal,
-    undefined,
-    () => redux,
-  );
-  try {
-    const timedOut = await scriptRegistry.run(`${owner}:hang`, undefined, { timeoutMs: 25 });
-    assert.equal(entered, true);
-    assert.equal(timedOut.ok, false);
-    assert.match(timedOut.reason, /^scriptTimeout: /);
-    assert.equal(failures.length, 1, "a timeout must consume one failure record");
-    assert.equal(failures[0].action, "script.hang");
-    assert.equal(failures[0].error.code, "scriptTimeout");
-
-    // A long budget proves a successful run clears its timer: a leaked timer
-    // would keep the test process alive for a minute.
-    const normal = await scriptRegistry.run(`${owner}:ok`, undefined, { timeoutMs: 60_000 });
-    assert.deepEqual(normal, { ok: true });
-
-    const again = await scriptRegistry.run(`${owner}:hang`, undefined, { timeoutMs: 25 });
-    assert.equal(again.ok, false);
-    assert.match(again.reason, /^scriptTimeout: /);
-    assert.equal(failures.length, 2, "a later run must report its own failure");
-  } finally {
-    disposeNormal();
-    disposeHanging();
-    disconnect();
+test("every shipped script is its own folder with valid declarative steps", () => {
+  const folders = builtinFolders();
+  assert.equal(folders.length, 11);
+  for (const { manifest, translations } of folders) {
+    assert.equal(manifest.id.length > 0, true);
+    assert.equal(validateStepProgram(manifest.steps), null, manifest.id);
+    assert.ok(translations.en && translations.zh, manifest.id);
   }
 });
 
-test("aborting a package mid-run cancels without reporting a timeout", async () => {
-  const disconnect = bindEditor();
-  const owner = uniqueOwner("cancel");
-  const controller = new AbortController();
-  const failures = [];
-  let markStarted;
-  const started = new Promise((resolve) => {
-    markStarted = resolve;
-  });
-  const dispose = scriptRegistry.register(
-    owner,
-    manifestFor(owner),
-    {
-      id: "wait",
-      label: "Wait",
-      async run() {
-        markStarted();
-        await new Promise(() => {});
-      },
-    },
-    controller.signal,
-    undefined,
-    () => redux,
-    (error, action) => failures.push({ error, action }),
-  );
+test("built-in scripts register once and automatically own their shortcut commands", () => {
+  const dispose = registerBuiltinScripts(builtinFolders());
   try {
-    const pending = scriptRegistry.run(`${owner}:wait`, undefined, { timeoutMs: 60_000 });
-    await started;
-    controller.abort();
-    const result = await pending;
-    assert.equal(result.ok, false);
-    assert.match(result.reason, /cancelled/);
-    assert.doesNotMatch(result.reason, /scriptTimeout/);
-    assert.equal(failures.length, 0, "cancellation must not consume the failure budget");
+    const builtins = scriptRegistry.list().filter((script) => script.builtin === true);
+    assert.equal(builtins.length, 11);
+    const mirror = builtins.find((script) => script.id === "mirror-y");
+    assert.ok(mirror);
+    assert.equal(mirror.shortcutId, "scripts.mirror-y");
+    assert.deepEqual(mirror.defaultShortcuts, [{ key: "A" }]);
+    assert.deepEqual(shortcutRegistry.bindingsOf(mirror.shortcutId), [{ key: "A", modifiers: [] }]);
+    for (const script of builtins) {
+      assert.equal(shortcutRegistry.has(script.shortcutId), true, script.id);
+    }
   } finally {
     dispose();
-    disconnect();
+  }
+  assert.equal(
+    scriptRegistry.list().some((script) => script.builtin === true),
+    false,
+  );
+});
+
+test("duplicate ids and invalid steps are rejected before registration", () => {
+  const dispose = scriptRegistry.register({
+    id: "test.duplicate-script",
+    label: "Duplicate",
+    steps: [{ op: "notice", message: "hello" }],
+  });
+  try {
+    assert.throws(
+      () =>
+        scriptRegistry.register({
+          id: "test.duplicate-script",
+          label: "Duplicate",
+          steps: [{ op: "notice", message: "again" }],
+        }),
+      /already registered/,
+    );
+    assert.throws(
+      () =>
+        scriptRegistry.register({
+          id: "test.invalid-script",
+          label: "Invalid",
+          steps: [{ op: "for", variable: "i", from: 0, to: 1, steps: [] }],
+        }),
+      /cannot become a program/,
+    );
+  } finally {
+    dispose();
   }
 });
 
-test("concurrent declarative runs are serialized instead of rejecting a stale plan", async () => {
-  const disconnect = bindEditor();
-  const owner = uniqueOwner("concurrent");
-  const controller = new AbortController();
-  const completions = [];
-  const dispose = scriptRegistry.register(
-    owner,
-    {
-      ...manifestFor(owner),
-      capabilities: ["scripts", "chart.read", "chart.write"],
-    },
-    {
-      id: "write-bpm",
-      label: "Write BPM",
-      steps: Array.from({ length: 200 }, (_, index) => ({
-        op: "setBpm",
-        action: "add",
-        startTime: [index + 1, 0, 1],
-        bpm: 120 + (index % 10),
-      })),
-    },
-    controller.signal,
-    undefined,
-    () => redux,
-  );
+test("whole-script runs are serialized and update the chart through one commit boundary", async () => {
+  const editor = bindEditor();
+  const dispose = scriptRegistry.register({
+    id: "test.write-bpm-script",
+    label: "Write BPM",
+    steps: Array.from({ length: 200 }, (_, index) => ({
+      op: "setBpm",
+      action: "add",
+      startTime: [index + 1, 0, 1],
+      bpm: 120 + (index % 10),
+    })),
+  });
   try {
+    let completions = 0;
     const results = await Promise.all([
-      scriptRegistry.run(`${owner}:write-bpm`, undefined, {
-        onComplete: (summary) => completions.push(summary),
+      scriptRegistry.run("test.write-bpm-script", undefined, {
+        onComplete: () => {
+          completions += 1;
+        },
       }),
-      scriptRegistry.run(`${owner}:write-bpm`, undefined, {
-        onComplete: (summary) => completions.push(summary),
+      scriptRegistry.run("test.write-bpm-script", undefined, {
+        onComplete: () => {
+          completions += 1;
+        },
       }),
     ]);
     assert.deepEqual(
@@ -268,13 +139,9 @@ test("concurrent declarative runs are serialized instead of rejecting a stale pl
       [true, true],
       "back-to-back runs must both commit instead of exposing a stale-plan race",
     );
-    assert.equal(
-      completions.length,
-      2,
-      "each successful run must still publish completion feedback",
-    );
+    assert.equal(completions, 2);
   } finally {
     dispose();
-    disconnect();
+    editor.dispose();
   }
 });
