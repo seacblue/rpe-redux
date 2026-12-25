@@ -2,9 +2,9 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useRef, useState } from "react";
 
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { FlowDisclosure } from "./ScriptFlowDisclosure.tsx";
 
 /** Yellow procedure banner: the whole bar drags; double-click edits the name inline. */
 export function ScriptProcedureBanner({
@@ -49,18 +49,7 @@ export function ScriptProcedureBanner({
   };
   return (
     <div className="redux-script-procedure-banner-row">
-      <IconButton
-        icon={collapsed ? "chevronRight" : "chevronDown"}
-        size={14}
-        variant="plain"
-        className="redux-script-procedure-collapse"
-        aria-expanded={!collapsed}
-        label={t(collapsed ? "common.action.expand" : "common.action.collapse")}
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggleCollapsed();
-        }}
-      />
+      <FlowDisclosure collapsed={collapsed} onToggle={onToggleCollapsed} />
       <div
         className="redux-script-procedure-topbar"
         data-script-procedure-anchor={id}

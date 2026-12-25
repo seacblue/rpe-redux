@@ -10,8 +10,8 @@
 import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { FlowDisclosure } from "./ScriptFlowDisclosure.tsx";
 import { listKey, pathKey } from "./scriptEditorOperations.tsx";
 import type {
   BlockLayout,
@@ -85,7 +85,7 @@ function visualCategoryClass(step: NonProcedureStep): string {
 }
 
 /** Count all statements nested inside a step list for collapsed scope badges. */
-function countStepsInList(steps: readonly NonProcedureStep[]): number {
+export function countStepsInList(steps: readonly NonProcedureStep[]): number {
   let count = 0;
   for (const step of steps) {
     count += 1;
@@ -109,26 +109,6 @@ function isStepBeingDragged(stepId: string, layout: BlockLayout): boolean {
 /** Return true while a step is pressed but has not crossed the drag threshold. */
 function isStepBeingPressed(stepId: string, layout: BlockLayout): boolean {
   return layout.pressedId === stepId && !isStepBeingDragged(stepId, layout);
-}
-
-/** Render the session-only disclosure control for a scope step. */
-function ScopeDisclosure({ collapsed, onToggle }: { collapsed: boolean; onToggle(): void }) {
-  const { t } = useTranslation();
-  return (
-    <IconButton
-      icon={collapsed ? "chevronRight" : "chevronDown"}
-      size={14}
-      variant="plain"
-      className={`redux-script-scope-disclosure${collapsed ? " is-collapsed" : ""}`}
-      aria-expanded={!collapsed}
-      label={t(collapsed ? "common.action.expand" : "common.action.collapse")}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
-    />
-  );
 }
 
 /** Resolve the visible header card used as the visual connector anchor for a step. */
@@ -184,7 +164,12 @@ export function InsertionSlot({
       aria-hidden={!isDragging ? "true" : undefined}
     >
       {isDragTarget && (
-        <div className="redux-script-drop-line" data-script-drop-line="true" aria-hidden="true" />
+        <div
+          className="redux-script-drop-line"
+          data-script-drop-line="true"
+          aria-hidden="true"
+          style={layout.dropPreview ? { width: `${layout.dropPreview.width}px` } : undefined}
+        />
       )}
     </div>
   );
@@ -379,7 +364,7 @@ function ScriptBranchView({
                 {trailingRail && <StepConnector position="bottom" highlighted={railHighlighted} />}
               </>
             )}
-            <ScopeDisclosure collapsed={collapsed} onToggle={onToggle} />
+            <FlowDisclosure collapsed={collapsed} onToggle={onToggle} />
             <Button
               variant="plain"
               className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}`}
@@ -474,6 +459,9 @@ export function StepBlock({
   const expressionInvalid = layout.scopeExpressionInvalidIds.has(stepId);
   const expressionTypeInvalid = layout.expressionTypeInvalidIds.has(stepId);
   const stepDiagnostics = layout.diagnosticsByStepId?.get(stepId);
+  const invalidExpressionKeys = stepDiagnostics
+    ? new Set(stepDiagnostics.map((item) => item.location.expressionKey))
+    : undefined;
   const diagnosticTipTitle = invalid ? tRaw("workspace.scripts.studio.scope.error") : undefined;
   const diagnosticTipDesc =
     invalid && stepDiagnostics && stepDiagnostics.length > 0
@@ -580,7 +568,7 @@ export function StepBlock({
           </>
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
-          <ScopeDisclosure
+          <FlowDisclosure
             collapsed={primaryCollapsed}
             onToggle={() => {
               if (primaryChildListId) {
@@ -600,6 +588,7 @@ export function StepBlock({
             {stepSummary(step, tRaw, {
               scopeInvalid: invalid,
               expressionTypeInvalid,
+              invalidExpressionKeys,
               noticeText,
             })}
             {primaryCollapsed && primaryHiddenCount > 0 && (
@@ -662,7 +651,7 @@ export function StepBlock({
           />
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
-          <ScopeDisclosure collapsed={collapsed} onToggle={() => layout.onToggleScope(stepId)} />
+          <FlowDisclosure collapsed={collapsed} onToggle={() => layout.onToggleScope(stepId)} />
           <Button
             variant="plain"
             className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
@@ -675,6 +664,7 @@ export function StepBlock({
             {stepSummary(step, tRaw, {
               scopeInvalid: invalid,
               expressionTypeInvalid,
+              invalidExpressionKeys,
               noticeText,
             })}
             {collapsed && hiddenCount > 0 && (
@@ -745,6 +735,7 @@ export function StepBlock({
             scopeInvalid: invalid,
             targetInvalid,
             expressionInvalid,
+            invalidExpressionKeys,
             noticeText,
             gotoTargetLabel:
               step.op === "goto"
