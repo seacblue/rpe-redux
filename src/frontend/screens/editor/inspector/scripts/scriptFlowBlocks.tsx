@@ -106,6 +106,11 @@ function isStepBeingDragged(stepId: string, layout: BlockLayout): boolean {
   return layout.draggingId === stepId || (layout.draggingIds?.has(stepId) ?? false);
 }
 
+/** Return true while a step is pressed but has not crossed the drag threshold. */
+function isStepBeingPressed(stepId: string, layout: BlockLayout): boolean {
+  return layout.pressedId === stepId && !isStepBeingDragged(stepId, layout);
+}
+
 /** Render the session-only disclosure control for a scope step. */
 function ScopeDisclosure({ collapsed, onToggle }: { collapsed: boolean; onToggle(): void }) {
   const { t } = useTranslation();
@@ -177,7 +182,11 @@ export function InsertionSlot({
       data-script-drop-empty={empty ? "true" : undefined}
       data-script-drop-end={end ? "true" : undefined}
       aria-hidden={!isDragging ? "true" : undefined}
-    ></div>
+    >
+      {isDragTarget && (
+        <div className="redux-script-drop-line" data-script-drop-line="true" aria-hidden="true" />
+      )}
+    </div>
   );
 }
 
@@ -309,9 +318,9 @@ type ScriptBranch = {
 };
 
 /**
- * Render one child list of an If. The paired else list uses the same block
- * surface and disclosure as If itself; its connector follows the If's nesting
- * level because the two blocks are selected and removed as one unit.
+ * Render one child list of an If. Branch selection lights the connectors of
+ * its direct children; an active parent list separately lights the outer trunk
+ * that continues through this scope, without lighting nested children.
  */
 function ScriptBranchView({
   childListId,
@@ -347,10 +356,11 @@ function ScriptBranchView({
   onParentClick(event: ReactMouseEvent<HTMLElement>): void;
   continuationRail: boolean;
   trailingRail: boolean;
+  /** The outer trunk is active because this If belongs to a highlighted list. */
   railHighlighted: boolean;
 }) {
   const { t } = useTranslation();
-  const isNested = path.length > 0;
+  const isNested = path.length > 1;
   const hiddenCount = collapsed ? countStepsInList(steps) : 0;
   return (
     <section className="redux-script-branch" data-script-branch={childListId}>
@@ -476,9 +486,12 @@ export function StepBlock({
       ? layout.activeExpressionEditor.expressionPath[0]
       : undefined;
   const dragged = isStepBeingDragged(stepId, layout);
-  const blockClass = `${invalid ? " is-scope-invalid" : ""}${dragged ? " is-dragging" : ""}${suppressLeadingSurfaceRail ? " is-procedure-root-step" : ""}`;
-  const edit = (event: ReactMouseEvent<HTMLElement>) => {
-    const accepted = layout.onBlockClick(path, stepId, event);
+  const pressed = isStepBeingPressed(stepId, layout);
+  const blockClass = `${invalid ? " is-scope-invalid" : ""}${pressed ? " is-pressed" : ""}${dragged ? " is-dragging" : ""}${suppressLeadingSurfaceRail ? " is-procedure-root-step" : ""}`;
+  const edit = (event: ReactMouseEvent<HTMLElement>, branchId?: ScriptChildListId) => {
+    const targetBranchId =
+      branchId ?? (step.op === "if" ? (childListsOf(step)[0]?.id ?? undefined) : undefined);
+    const accepted = layout.onBlockClick(path, stepId, event, targetBranchId);
     if (accepted && stepNeedsEditor(step) && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       const anchor =
         event.target instanceof Element
@@ -546,7 +559,12 @@ export function StepBlock({
       label: index === 0 ? null : tRaw("workspace.scripts.studio.elseBranch"),
     }));
     const hasElse = branches.length > 1;
-    const railHighlighted = highlightConnector || selected;
+    const primaryBranchId = branches[0]?.childListId ?? null;
+    const selectedBranchId =
+      layout.selectedBranch?.stepId === stepId
+        ? layout.selectedBranch.childListId
+        : primaryBranchId;
+    const scopeHeaderSelected = selected && selectedBranchId === primaryBranchId;
     return (
       <div
         className={`redux-script-step-container redux-script-scope ${visualCategoryClass(step)}${blockClass}`}
@@ -555,9 +573,9 @@ export function StepBlock({
       >
         {isNested && showTopConnector && (
           <>
-            <StepConnector position="top" highlighted={railHighlighted} />
+            <StepConnector position="top" highlighted={highlightConnector} />
             {!hasElse && (hasFollowingSibling || hasConnectorContinuation) && (
-              <StepConnector position="bottom" highlighted={railHighlighted} />
+              <StepConnector position="bottom" highlighted={highlightConnector} />
             )}
           </>
         )}
@@ -572,7 +590,7 @@ export function StepBlock({
           />
           <Button
             variant="plain"
-            className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${blockClass}`}
+            className={`redux-script-block redux-script-block-control redux-script-scope-header redux-script-flow-node redux-script-step-surface${scopeHeaderSelected ? " is-selected" : ""}${blockClass}`}
             data-active-expression-part={activeExpressionPart}
             aria-invalid={invalid || undefined}
             data-tip-title={diagnosticTipTitle}
@@ -592,7 +610,9 @@ export function StepBlock({
               </span>
             )}
           </Button>
-          {isNested && hasElse && <StepConnector position="bottom" highlighted={railHighlighted} />}
+          {isNested && hasElse && (
+            <StepConnector position="bottom" highlighted={highlightConnector} />
+          )}
         </div>
         {branches.map((branch, index) => (
           <ScriptBranchView
@@ -608,13 +628,13 @@ export function StepBlock({
             hasFollowingSibling={hasFollowingSibling || index < branches.length - 1}
             collapsed={layout.collapsedBranchIds.has(branchCollapseKey(stepId, branch.childListId))}
             onToggle={() => layout.onToggleBranch(stepId, branch.childListId)}
-            selected={selected}
-            onParentClick={edit}
+            selected={selected && selectedBranchId === branch.childListId}
+            onParentClick={(event) => edit(event, branch.childListId)}
             continuationRail={isNested && hasElse && index === 0}
             trailingRail={
               isNested && hasElse && index > 0 && (hasFollowingSibling || hasConnectorContinuation)
             }
-            railHighlighted={railHighlighted}
+            railHighlighted={highlightConnector}
           />
         ))}
       </div>
@@ -636,7 +656,9 @@ export function StepBlock({
           <StepConnectorPair
             showTop={showTopConnector}
             showBottom={hasFollowingSibling || hasConnectorContinuation}
-            highlighted={highlightConnector || selected}
+            highlighted={highlightConnector}
+            highlightTop={highlightConnector}
+            highlightBottom={highlightConnector}
           />
         )}
         <div className="redux-script-block-row redux-script-scope-header-row">
@@ -694,7 +716,9 @@ export function StepBlock({
         <StepConnectorPair
           showTop={showTopConnector}
           showBottom={hasFollowingSibling || hasConnectorContinuation}
-          highlighted={highlightConnector || selected}
+          highlighted={highlightConnector}
+          highlightTop={highlightConnector}
+          highlightBottom={highlightConnector}
         />
       )}
       <div
@@ -710,7 +734,7 @@ export function StepBlock({
       >
         <Button
           variant="plain"
-          className={`redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${invalid ? " is-scope-invalid" : ""}`}
+          className={`redux-script-flow-node redux-script-step-surface${selected ? " is-selected" : ""}${pressed ? " is-pressed" : ""}${invalid ? " is-scope-invalid" : ""}`}
           aria-invalid={invalid || undefined}
           data-script-goto-target={step.op === "goto" ? step.target : undefined}
           data-tip-title={diagnosticTipTitle}

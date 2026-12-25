@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
+import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExpressionPaletteGroup, ExpressionPaletteItem } from "./expressionPaletteModel.ts";
 import {
@@ -140,9 +141,23 @@ export function ExpressionPalette({
   includeRecent = true,
   onSelect,
 }: ExpressionPaletteProps) {
+  const { t } = useTranslation();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [search, setSearch] = useState("");
   const recentItems = useExpressionPaletteRecentItems(groups);
   const visibleGroups = groups.filter(hasVisibleItems);
+  const allItems = new Map<string, ExpressionPaletteItem>();
+  collectItems(groups, allItems);
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const searchResults = normalizedSearch
+    ? [...allItems.values()]
+        .filter((item) =>
+          [item.label, item.title, item.description]
+            .filter((value): value is string => Boolean(value))
+            .some((value) => value.toLocaleLowerCase().includes(normalizedSearch)),
+        )
+        .sort((left, right) => left.label.localeCompare(right.label))
+    : [];
 
   const renderGroup = (group: ExpressionPaletteGroup, depth: number) => {
     const open = overrides.get(group.id) ?? group.defaultOpen ?? depth > 0;
@@ -196,10 +211,33 @@ export function ExpressionPalette({
       role="group"
       aria-label={ariaLabel}
     >
-      {includeRecent && recentItems.length > 0 && (
-        <ExpressionRecentGroup items={recentItems} onSelect={onSelect} />
+      <Input
+        className="redux-expression-palette-search"
+        value={search}
+        placeholder={t("workspace.scripts.studio.expression.palette.searchPlaceholder" as never)}
+        aria-label={t("workspace.scripts.studio.expression.palette.searchLabel" as never)}
+        onChange={(event) => setSearch(event.currentTarget.value)}
+      />
+      {normalizedSearch ? (
+        searchResults.length > 0 ? (
+          <div className="redux-expression-palette-search-results">
+            {searchResults.map((item) => (
+              <ExpressionPaletteChip key={item.id} item={item} onSelect={onSelect} />
+            ))}
+          </div>
+        ) : (
+          <p className="redux-expression-palette-empty">
+            {t("workspace.scripts.studio.expression.palette.noMatches" as never)}
+          </p>
+        )
+      ) : (
+        <>
+          {includeRecent && recentItems.length > 0 && (
+            <ExpressionRecentGroup items={recentItems} onSelect={onSelect} />
+          )}
+          {visibleGroups.map((group) => renderGroup(group, 0))}
+        </>
       )}
-      {visibleGroups.map((group) => renderGroup(group, 0))}
     </div>
   );
 }

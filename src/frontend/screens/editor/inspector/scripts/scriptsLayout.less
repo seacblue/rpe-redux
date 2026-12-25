@@ -276,7 +276,7 @@
   pointer-events: none;
 }
 
-.redux-script-connector-layer path {
+.redux-script-connector-layer > path {
   fill: none;
   stroke: color-mix(in srgb, var(--accent) 72%, var(--foreground));
   stroke-width: 1.5px;
@@ -287,6 +287,24 @@
   animation: redux-script-connector-flow 900ms linear infinite;
 }
 
+.redux-script-connector-mask {
+  mask-type: alpha;
+}
+
+.redux-script-connector-mask-path {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 4px;
+  stroke-linecap: butt;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  animation: redux-script-connector-reveal var(--design-dur-enter) var(--design-ease-enter) both;
+}
+
+.redux-script-connector-layer.is-closing .redux-script-connector-mask-path {
+  animation-name: redux-script-connector-retract;
+}
+
 @keyframes redux-script-connector-flow {
   from {
     stroke-dashoffset: 14;
@@ -294,5 +312,25 @@
 
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes redux-script-connector-reveal {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes redux-script-connector-retract {
+  from {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: 1;
   }
 }

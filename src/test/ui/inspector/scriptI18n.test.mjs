@@ -459,7 +459,6 @@ test("text editor hides generated keys and offers no completion pressure", async
     assert.equal(nameInput.getAttribute("placeholder"), updated.name);
     assert.equal(descriptionInput.getAttribute("placeholder"), "源语言描述");
     assert.equal(noticeInput.getAttribute("placeholder"), "源语言提示");
-    assert.equal(dom.container.querySelector("textarea"), null, "all fields stay fixed height");
     assert.equal(dom.container.textContent.includes("留空的文案"), false);
 
     await dom.act(async () => {

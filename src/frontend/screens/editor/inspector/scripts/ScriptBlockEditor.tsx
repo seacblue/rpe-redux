@@ -80,6 +80,7 @@ import {
 } from "./scriptEditorOperations.tsx";
 import type {
   ActiveExpressionEditor,
+  ActiveScriptBranch,
   BlockLayout,
   CurrentStepEditor,
   DropAnchor,
@@ -88,6 +89,7 @@ import type {
   EntityTargetCandidatesByEntity,
   ExpressionPath,
   NativeDropTarget,
+  ScriptChildListId,
   StepPath,
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
@@ -107,9 +109,6 @@ import { ScriptWorkbenchCanvas } from "./ScriptWorkbenchCanvas.tsx";
 import { setMacroScriptInsertionContext } from "./macroScriptBridge.ts";
 import { collapseWorkspaceMode } from "../../workspace/container/workspaceModeActions.ts";
 import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
-
-// Developer comparison switch: set false to compare the compact line-only preview.
-const ENABLE_SCRIPT_DRAG_GHOST = true;
 
 const FLOW_ZOOM_WHEEL_SENSITIVITY = 0.001;
 const FLOW_ZOOM_RESPONSE = 0.018;
@@ -292,19 +291,6 @@ function paintCanvasTransform(surface: HTMLElement | null, transform: CanvasTran
   surface.style.transform = `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`;
 }
 
-/** Preserve the pointer's relative position when a rendered element becomes a canvas child. */
-function pointerOffsetInLayout(
-  pointer: number,
-  edge: number,
-  renderedSize: number,
-  layoutSize: number,
-): number {
-  if (renderedSize <= 0 || layoutSize <= 0) {
-    return 0;
-  }
-  return ((pointer - edge) / renderedSize) * layoutSize;
-}
-
 /** Props for the interactive script block flow editor. */
 export interface ScriptBlockEditorProps {
   readonly scriptId: string;
@@ -367,13 +353,11 @@ export function ScriptBlockEditor({
     readonly height: number;
   }>({ width: 0, height: 0 });
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectedBranch, setSelectedBranch] = useState<ActiveScriptBranch | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [pressedId, setPressedId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [draggingIds, setDraggingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [dragGhostStep, setDragGhostStep] = useState<ExtensionScriptStep | null>(null);
-  const [dragGhostWidth, setDragGhostWidth] = useState<number | null>(null);
-  const [dragGhostHeight, setDragGhostHeight] = useState<number | null>(null);
-  const [dragGhostSource, setDragGhostSource] = useState<HTMLElement | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [collapsedScopeIds, setCollapsedScopeIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -423,16 +407,11 @@ export function ScriptBlockEditor({
     dragging: boolean;
     sourcePath: StepPath;
     selectedIds: ReadonlySet<string>;
-    ghostWidth: number;
-    ghostHeight: number;
-    ghostOffsetX: number;
-    ghostOffsetY: number;
     captureTarget: HTMLElement;
   } | null>(null);
   const dragOriginStepsRef = useRef<readonly ExtensionScriptStep[] | null>(null);
   const dropTargetRef = useRef<NativeDropTarget | null>(null);
   const dragPointerRef = useRef({ x: 0, y: 0 });
-  const dragGhostFrameRef = useRef<number | null>(null);
   const dragMoveFrameRef = useRef<number | null>(null);
   const nativePointerMoveRef = useRef<(event: PointerEvent) => void>(() => undefined);
   const nativePointerUpRef = useRef<(event: PointerEvent) => void>(() => undefined);
@@ -762,9 +741,6 @@ export function ScriptBlockEditor({
       if (dragMoveFrameRef.current !== null) {
         window.cancelAnimationFrame(dragMoveFrameRef.current);
       }
-      if (dragGhostFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragGhostFrameRef.current);
-      }
       canvasZoomFrameRef.current = null;
       canvasZoomLastFrameTimeRef.current = null;
     };
@@ -777,18 +753,11 @@ export function ScriptBlockEditor({
     blockGesture.current = null;
     dragOriginStepsRef.current = null;
     dropTargetRef.current = null;
-    setDragGhostStep(null);
-    setDragGhostWidth(null);
-    setDragGhostHeight(null);
-    setDragGhostSource(null);
     setDropTarget(null);
     setDropPreview(null);
+    setPressedId(null);
     setDraggingId(null);
     setDraggingIds(new Set());
-    if (dragGhostFrameRef.current !== null) {
-      window.cancelAnimationFrame(dragGhostFrameRef.current);
-      dragGhostFrameRef.current = null;
-    }
     if (dragMoveFrameRef.current !== null) {
       window.cancelAnimationFrame(dragMoveFrameRef.current);
       dragMoveFrameRef.current = null;
@@ -877,8 +846,8 @@ export function ScriptBlockEditor({
     collapseWorkspaceMode(runtime);
   }, [readOnly, runtime, scriptId, workingSteps]);
 
-  // Keep the committed tree stable during drag. The target slot is represented
-  // by a line; the actual tree mutation happens only on pointer-up.
+  // Keep the committed tree stable during drag. Only the target line previews
+  // the insertion while the source stays translucent in its original space.
   const renderedSteps = workingSteps;
 
   const extendFieldsRevision = useSyncExternalStore(
@@ -1404,11 +1373,17 @@ export function ScriptBlockEditor({
     [existingPath, idForStep, onDirtyChange, workingSteps],
   );
 
-  const onBlockClick = (path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>) => {
+  const onBlockClick = (
+    path: StepPath,
+    stepId: string,
+    event: ReactMouseEvent<HTMLElement>,
+    branchId?: ScriptChildListId,
+  ) => {
     if (suppressClickId.current === stepId) {
       suppressClickId.current = null;
       return false;
     }
+    setSelectedBranch(branchId ? { stepId, childListId: branchId } : null);
     const modifier = event.shiftKey || event.ctrlKey || event.metaKey;
     const anchorEl =
       event.target instanceof Element
@@ -1429,7 +1404,7 @@ export function ScriptBlockEditor({
       const ctrlOrMeta = event.ctrlKey || event.metaKey;
       guardUnsavedChanges(() => {
         if (!modifier && sameOpenStep) {
-          closePanel();
+          requestSoftCloseEditor();
           return;
         }
         if (modifier) {
@@ -1477,7 +1452,7 @@ export function ScriptBlockEditor({
 
     if (!modifier && sameOpenStep) {
       if (!clickedExpressionAnchor) {
-        closePanel();
+        requestSoftCloseEditor();
         return false;
       }
       setSelectedIds(new Set([stepId]));
@@ -1595,36 +1570,6 @@ export function ScriptBlockEditor({
     return target;
   };
 
-  const updateDragGhostPosition = useCallback(() => {
-    const surface = flowSurfaceRef.current;
-    const ghost = surface?.querySelector<HTMLElement>("[data-script-drag-ghost]");
-    if (!surface || !ghost) {
-      return;
-    }
-    const surfaceRect = surface.getBoundingClientRect();
-    const renderedScale =
-      surface.offsetWidth > 0
-        ? surfaceRect.width / surface.offsetWidth
-        : canvasTransformRef.current.scale;
-    const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
-    const gesture = blockGesture.current;
-    const x =
-      (dragPointerRef.current.x - surfaceRect.left) / safeScale - (gesture?.ghostOffsetX ?? 0);
-    const y =
-      (dragPointerRef.current.y - surfaceRect.top) / safeScale - (gesture?.ghostOffsetY ?? 0);
-    ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  }, []);
-
-  const scheduleDragGhostPosition = useCallback(() => {
-    if (dragGhostFrameRef.current !== null) {
-      return;
-    }
-    dragGhostFrameRef.current = window.requestAnimationFrame(() => {
-      dragGhostFrameRef.current = null;
-      updateDragGhostPosition();
-    });
-  }, [updateDragGhostPosition]);
-
   const onBlockPointerDown = (stepId: string, event: ReactPointerEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("input, select, textarea, a")) {
       return;
@@ -1641,22 +1586,15 @@ export function ScriptBlockEditor({
     if (!sourcePath) {
       return;
     }
-    const ghostSource = event.currentTarget.classList.contains("redux-script-step-container")
-      ? event.currentTarget
-      : connectorAnchor(event.currentTarget);
-    const ghostRect = ghostSource.getBoundingClientRect();
-    const surface = flowSurfaceRef.current;
-    const renderedScale =
-      surface && surface.offsetWidth > 0
-        ? surface.getBoundingClientRect().width / surface.offsetWidth
-        : canvasTransformRef.current.scale;
-    const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
     const captureTarget =
       event.target.closest<HTMLElement>(".redux-script-step-surface") ?? event.currentTarget;
     dragPointerRef.current = { x: event.clientX, y: event.clientY };
     captureTarget.setPointerCapture(event.pointerId);
     dragOriginStepsRef.current = normalizedSteps;
-    setDragGhostSource(ghostSource);
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      setSelectedIds(selectedIds.has(stepId) ? new Set(selectedIds) : new Set([stepId]));
+    }
+    setPressedId(stepId);
     blockGesture.current = {
       kind: "move",
       pointerId: event.pointerId,
@@ -1666,20 +1604,6 @@ export function ScriptBlockEditor({
       dragging: false,
       sourcePath,
       selectedIds: selectedIds.has(stepId) ? new Set(selectedIds) : new Set([stepId]),
-      ghostWidth: ghostRect.width / safeScale,
-      ghostHeight: ghostRect.height / safeScale,
-      ghostOffsetX: pointerOffsetInLayout(
-        event.clientX,
-        ghostRect.left,
-        ghostRect.width,
-        ghostRect.width / safeScale,
-      ),
-      ghostOffsetY: pointerOffsetInLayout(
-        event.clientY,
-        ghostRect.top,
-        ghostRect.height,
-        ghostRect.height / safeScale,
-      ),
       captureTarget,
     };
   };
@@ -1692,12 +1616,13 @@ export function ScriptBlockEditor({
     if (event.button !== 0 || readOnly) {
       return;
     }
-    const rect = event.currentTarget.getBoundingClientRect();
     const stepId = idForStep(step);
     dragPointerRef.current = { x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
     dragOriginStepsRef.current = normalizedSteps;
-    setDragGhostSource(null);
+    setSelectedIds(new Set());
+    setSelectedBranch(null);
+    setPressedId(stepId);
     blockGesture.current = {
       kind: "insert",
       pointerId: event.pointerId,
@@ -1708,10 +1633,6 @@ export function ScriptBlockEditor({
       dragging: false,
       sourcePath: [{ childListId: "root", index: -1 }],
       selectedIds: new Set(),
-      ghostWidth: rect.width,
-      ghostHeight: rect.height,
-      ghostOffsetX: pointerOffsetInLayout(event.clientX, rect.left, rect.width, rect.width),
-      ghostOffsetY: pointerOffsetInLayout(event.clientY, rect.top, rect.height, rect.height),
       captureTarget: event.currentTarget,
     };
   };
@@ -1869,7 +1790,6 @@ export function ScriptBlockEditor({
     }
 
     resolveDropAt(dragPointerRef.current.x, dragPointerRef.current.y, gesture.sourcePath);
-    updateDragGhostPosition();
     if (needsAnotherFrame && dragMoveFrameRef.current === null) {
       dragMoveFrameRef.current = window.requestAnimationFrame(processDragFrame);
     }
@@ -1898,20 +1818,13 @@ export function ScriptBlockEditor({
     if (!gesture.dragging) {
       if (editorVisible && !readOnly && editorDirtyRef.current) {
         clearActiveDragState();
-        guardUnsavedChanges(() => closePanel());
+        guardUnsavedChanges(() => requestSoftCloseEditor());
         return;
       }
       gesture.dragging = true;
       suppressClickId.current = gesture.nodeId;
       setDraggingId(gesture.nodeId);
       setDraggingIds(gesture.kind === "move" ? new Set(gesture.selectedIds) : new Set());
-      setDragGhostStep(
-        gesture.kind === "insert"
-          ? (gesture.step ?? null)
-          : (stepAtPath(normalizedSteps, gesture.sourcePath) ?? null),
-      );
-      setDragGhostWidth(gesture.ghostWidth);
-      setDragGhostHeight(gesture.ghostHeight);
       dropTargetRef.current = null;
       setDropTarget(null);
       setDropPreview(null);
@@ -1954,12 +1867,6 @@ export function ScriptBlockEditor({
   nativePointerCancelRef.current = cancelNativeDrag;
 
   useEffect(() => {
-    if (dragGhostStep && draggingId) {
-      scheduleDragGhostPosition();
-    }
-  }, [dragGhostStep, draggingId, canvasTransform.scale, dropTarget, scheduleDragGhostPosition]);
-
-  useEffect(() => {
     const onPointerMove = (event: PointerEvent) => nativePointerMoveRef.current(event);
     const onPointerUp = (event: PointerEvent) => nativePointerUpRef.current(event);
     const onPointerCancel = (event: PointerEvent) => nativePointerCancelRef.current(event);
@@ -1980,6 +1887,7 @@ export function ScriptBlockEditor({
     expressionTypeInvalidIds,
     diagnosticsByStepId,
     activeExpressionEditor,
+    selectedBranch,
     selectedIds,
     collapsedScopeIds,
     collapsedBranchIds,
@@ -2008,6 +1916,7 @@ export function ScriptBlockEditor({
     },
     draggingId,
     draggingIds,
+    pressedId,
     dropTarget,
     dropPreview,
     procedureChoices: procedureChoices(workingSteps),
@@ -2096,6 +2005,7 @@ export function ScriptBlockEditor({
       editorContainerRef.current?.focus({ preventScroll: true });
       setPaletteOpen(false);
       setSelectedIds(new Set());
+      setSelectedBranch(null);
       if (editorVisible) {
         guardUnsavedChanges(() => requestSoftCloseEditor());
       }
@@ -2140,6 +2050,7 @@ export function ScriptBlockEditor({
       onDirtyChange?.(false);
       setPaletteOpen(false);
       setSelectedIds(new Set([editorId]));
+      setSelectedBranch(null);
       setActiveId(editorId);
       setCurrentStepEditor(editorPath ? { stepId: editorId, stepPath: editorPath } : null);
       setEditorPosition(null);
@@ -2205,7 +2116,7 @@ export function ScriptBlockEditor({
       }
       commitSteps(next.steps);
     }
-    closePanel();
+    requestSoftCloseEditor();
   };
 
   const onExpressionFocus = (path: ExpressionPath) => {
@@ -2249,6 +2160,7 @@ export function ScriptBlockEditor({
     }
     closePanel();
     setSelectedIds(new Set());
+    setSelectedBranch(null);
   };
 
   const onEditorKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -2293,6 +2205,7 @@ export function ScriptBlockEditor({
         event.preventDefault();
         event.stopPropagation();
         setSelectedIds(new Set());
+        setSelectedBranch(null);
         return;
       }
     }
@@ -2335,12 +2248,9 @@ export function ScriptBlockEditor({
       scriptId={scriptId}
       steps={renderedSteps}
       readOnly={readOnly}
-      existingPath={existingPath}
+      existingPath={pressedId === null && draggingId === null ? existingPath : null}
       layout={blockLayout}
       canvasTransform={canvasTransform}
-      draggingId={draggingId}
-      draggingCount={Math.max(1, draggingIds.size)}
-      dragGhostHeight={dragGhostHeight}
       editorKey={currentStepEditor?.stepId ?? "script-editor"}
       currentStep={currentStep}
       activeBindings={activeBindings}
@@ -2360,9 +2270,6 @@ export function ScriptBlockEditor({
       variableTypes={activeScope?.variableTypes ?? new Map()}
       validObjectIds={validObjectIds}
       connectorPath={connectorPath}
-      dragGhostStep={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostStep : null}
-      dragGhostWidth={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostWidth : null}
-      dragGhostSource={ENABLE_SCRIPT_DRAG_GHOST ? dragGhostSource : null}
       editorPosition={editorPosition}
       editorDragging={editorDragging}
       actionHost={actionHost}
@@ -2386,7 +2293,7 @@ export function ScriptBlockEditor({
       onExpressionFocus={onExpressionFocus}
       onPositionChange={handleEditorPositionChange}
       onDraggingChange={setEditorDragging}
-      onCloseEditor={() => guardUnsavedChanges(closePanel)}
+      onCloseEditor={() => guardUnsavedChanges(requestSoftCloseEditor)}
       editorClosing={editorClosing}
       onEditorCloseAnimationEnd={closePanel}
       onApplyEditor={applyPanel}

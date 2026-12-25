@@ -23,15 +23,21 @@ export function StepConnectorPair({
   showTop = true,
   showBottom,
   highlighted = false,
+  highlightTop = highlighted,
+  highlightBottom = highlighted,
 }: {
   showTop?: boolean;
   showBottom: boolean;
   highlighted?: boolean;
+  /** Override the incoming segment without changing the outgoing segment. */
+  highlightTop?: boolean;
+  /** Override the outgoing segment without changing the incoming segment. */
+  highlightBottom?: boolean;
 }) {
   return (
     <>
-      {showTop && <StepConnector position="top" highlighted={highlighted} />}
-      {showBottom && <StepConnector position="bottom" highlighted={highlighted} />}
+      {showTop && <StepConnector position="top" highlighted={highlightTop} />}
+      {showBottom && <StepConnector position="bottom" highlighted={highlightBottom} />}
     </>
   );
 }

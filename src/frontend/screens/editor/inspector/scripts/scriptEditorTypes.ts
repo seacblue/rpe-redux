@@ -36,6 +36,12 @@ export type StepPath = readonly StepPathPart[];
 /** Opaque identifier for one ordered child list exposed by a Step. */
 export type ScriptChildListId = string;
 
+/** The branch header currently selected inside one If Step. */
+export type ActiveScriptBranch = {
+  readonly stepId: string;
+  readonly childListId: ScriptChildListId;
+};
+
 /** The address of one expression inside a step. */
 export type ExpressionPath = ExpressionPathModel;
 
@@ -113,9 +119,13 @@ export type BlockLayout = {
   readonly expressionTypeInvalidIds: ReadonlySet<string>;
   readonly diagnosticsByStepId?: ReadonlyMap<string, readonly FormattedScriptDiagnostic[]>;
   readonly activeExpressionEditor: ActiveExpressionEditor | null;
+  /** Selected If branch header; null when the current selection is not a branch. */
+  readonly selectedBranch: ActiveScriptBranch | null;
   readonly selectedIds: ReadonlySet<string>;
   readonly collapsedScopeIds: ReadonlySet<string>;
   readonly collapsedBranchIds: ReadonlySet<string>;
+  /** Step whose pointer is currently armed, before the drag threshold is crossed. */
+  readonly pressedId: string | null;
   readonly draggingId: string | null;
   readonly draggingIds?: ReadonlySet<string>;
   readonly dropTarget: DropTarget | null;
@@ -129,7 +139,12 @@ export type BlockLayout = {
   onGroupPointerCancel?(event: ReactPointerEvent<HTMLElement>): void;
   idForPath?(path: StepPath): string | undefined;
   idForStep(step: ExtensionScriptStep): string;
-  onBlockClick(path: StepPath, stepId: string, event: ReactMouseEvent<HTMLElement>): boolean;
+  onBlockClick(
+    path: StepPath,
+    stepId: string,
+    event: ReactMouseEvent<HTMLElement>,
+    branchId?: ScriptChildListId,
+  ): boolean;
   onBlockPointerDown(stepId: string, event: ReactPointerEvent<HTMLElement>): void;
   onToggleScope(stepId: string): void;
   onToggleBranch(stepId: string, childListId: ScriptChildListId): void;

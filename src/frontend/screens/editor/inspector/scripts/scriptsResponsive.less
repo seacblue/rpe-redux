@@ -38,6 +38,9 @@
   .redux-script-library-edit,
   .redux-script-package-row,
   .redux-script-row,
+  .redux-script-flow-group,
+  .redux-script-main-flow-topbar,
+  .redux-script-procedure-topbar,
   .redux-script-step-surface,
   .redux-script-flow-node,
   .redux-script-insertion-slot,
@@ -56,7 +59,8 @@
     transition: none;
   }
 
-  .redux-script-connector-layer path,
+  .redux-script-connector-layer > path,
+  .redux-script-connector-mask-path,
   .reduxScriptExpressionFxConnector path {
     animation: none;
     stroke-dashoffset: 0;

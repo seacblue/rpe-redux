@@ -129,11 +129,11 @@
 
 .redux-script-i18n-language-name {
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: var(--type-label);
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--line-body);
+  white-space: normal;
 }
 
 .redux-script-i18n-language-block.is-active .redux-script-i18n-language-name {
@@ -141,10 +141,11 @@
 }
 
 .redux-script-i18n-source-tag {
+  overflow-wrap: anywhere;
   color: var(--foreground-muted);
   font-size: var(--type-micro);
   line-height: var(--line-body);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .redux-script-i18n-language-block.is-active .redux-script-i18n-source-tag {
@@ -231,7 +232,7 @@
 .redux-script-i18n-field {
   display: grid;
   grid-template-columns: minmax(4.5rem, 6rem) minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: var(--space-3);
   min-width: 0;
   padding: var(--space-2-5) var(--space-4);
@@ -243,9 +244,10 @@
 }
 
 .redux-script-i18n-field-label {
-  align-self: center;
+  align-self: start;
   margin: 0;
   padding: 0;
+  padding-block-start: var(--space-1-5);
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   font-weight: 500;
@@ -263,6 +265,14 @@
 .redux-script-i18n-notice-table .redux-input {
   width: 100%;
   box-sizing: border-box;
+}
+
+.redux-script-i18n-field .redux-field-textarea,
+.redux-script-i18n-notice-table .redux-field-textarea {
+  min-height: 0;
+  overflow-y: auto;
+  resize: none;
+  overflow-wrap: anywhere;
 }
 
 .redux-script-i18n-field-error {
@@ -299,17 +309,16 @@
 
 .redux-script-i18n-notice-table td {
   padding: var(--space-2-5) var(--space-4);
-  vertical-align: middle;
+  vertical-align: top;
 }
 
-.redux-script-i18n-source-text {
-  display: block;
-  overflow: hidden;
+.redux-script-i18n-source-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--foreground);
   font-size: var(--type-body);
   line-height: var(--line-body);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 48rem) {

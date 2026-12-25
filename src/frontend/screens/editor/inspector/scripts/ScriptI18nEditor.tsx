@@ -1,5 +1,5 @@
 /** Lightweight per-script text and language editor; keys stay hidden for user scripts. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { LANGUAGES, LANGUAGE_NAMES, type Language } from "../../../../../i18n/index.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { ExtensionTranslations } from "../../../../../core/scripts/i18n.ts";
@@ -8,6 +8,7 @@ import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Card } from "../../../../../design/components/card/Card.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { Textarea } from "../../../../../design/components/input/Textarea.tsx";
 import {
   displayScriptText,
   rawScriptText,
@@ -35,7 +36,7 @@ function languageMonogram(language: Language): string {
   return language === "zh" ? "中" : "EN";
 }
 
-/** One fixed-height field committed on blur. Rows show a label; table cells use only an aria label. */
+/** One multiline-capable field committed on blur. Rows show a label; table cells use only an aria label. */
 function I18nTextField({
   id,
   label,
@@ -45,6 +46,8 @@ function I18nTextField({
   readOnly,
   required = false,
   row = false,
+  multiline = false,
+  fixedTextareaHeight,
   onChange,
 }: {
   readonly id: string;
@@ -55,6 +58,8 @@ function I18nTextField({
   readonly readOnly: boolean;
   readonly required?: boolean;
   readonly row?: boolean;
+  readonly multiline?: boolean;
+  readonly fixedTextareaHeight?: number;
   readonly onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -81,20 +86,30 @@ function I18nTextField({
     }
   };
 
-  const input = (
+  const commonProps = {
+    id,
+    value: draft,
+    placeholder,
+    disabled: readOnly,
+    "aria-label": row ? undefined : ariaLabel,
+    "aria-invalid": invalid || undefined,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setDraft(event.currentTarget.value),
+    onFocus: () => {
+      focusedRef.current = true;
+    },
+    onBlur: commit,
+  };
+  const input = multiline ? (
+    <Textarea
+      {...commonProps}
+      rows={fixedTextareaHeight === undefined ? 3 : 1}
+      style={fixedTextareaHeight === undefined ? undefined : { height: `${fixedTextareaHeight}px` }}
+    />
+  ) : (
     <Input
-      id={id}
-      value={draft}
-      placeholder={placeholder}
-      disabled={readOnly}
-      aria-label={row ? undefined : ariaLabel}
-      aria-invalid={invalid || undefined}
+      {...commonProps}
       textAlign="left"
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onFocus={() => {
-        focusedRef.current = true;
-      }}
-      onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -120,6 +135,81 @@ function I18nTextField({
         ) : null}
       </span>
     </label>
+  );
+}
+
+/** Render one translated Notice row with equal source and target heights. */
+function I18nNoticeTargetRow({
+  scriptId,
+  noticeKey,
+  index,
+  sourceLanguage,
+  targetLanguage,
+  sourceText,
+  value,
+  placeholder,
+  editable,
+  messageLabel,
+  onChange,
+}: {
+  readonly scriptId: string;
+  readonly noticeKey: string;
+  readonly index: number;
+  readonly sourceLanguage: Language;
+  readonly targetLanguage: Language;
+  readonly sourceText: string;
+  readonly value: string;
+  readonly placeholder?: string;
+  readonly editable: boolean;
+  readonly messageLabel: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const sourceRef = useRef<HTMLDivElement | null>(null);
+  const [sourceHeight, setSourceHeight] = useState<number | undefined>();
+
+  useLayoutEffect(() => {
+    const source = sourceRef.current;
+    if (!source) {
+      return;
+    }
+    const measure = (): void => {
+      const nextHeight = Math.ceil(source.getBoundingClientRect().height);
+      setSourceHeight((current) => (current === nextHeight ? current : nextHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(source);
+    return () => observer.disconnect();
+  }, [sourceText]);
+
+  const sourceLabel = `${LANGUAGE_NAMES[sourceLanguage]} ${messageLabel} ${index + 1}`;
+  const targetLabel = `${LANGUAGE_NAMES[targetLanguage]} ${messageLabel} ${index + 1}`;
+  return (
+    <tr>
+      <td>
+        <div
+          ref={sourceRef}
+          className="redux-script-i18n-source-copy"
+          aria-label={sourceLabel}
+          title={sourceText || undefined}
+        >
+          {sourceText || "—"}
+        </div>
+      </td>
+      <td>
+        <I18nTextField
+          id={`${scriptId}-i18n-${noticeKey}`}
+          label={messageLabel}
+          ariaLabel={targetLabel}
+          value={value}
+          placeholder={placeholder}
+          readOnly={!editable}
+          multiline
+          fixedTextareaHeight={sourceHeight}
+          onChange={onChange}
+        />
+      </td>
+    </tr>
   );
 }
 
@@ -295,6 +385,7 @@ export function ScriptI18nEditor({
                   }
                   readOnly={!editable}
                   row
+                  multiline
                   onChange={(text) => commit(effectiveDescriptionKey, text)}
                 />
               ) : null}
@@ -314,43 +405,40 @@ export function ScriptI18nEditor({
                 <tbody>
                   {notices.map((notice, index) => {
                     const sourceText = sourceTextOf(notice.key);
+                    const messageLabel = t("workspace.scripts.i18n.message" as never);
+                    if (targetView) {
+                      return (
+                        <I18nNoticeTargetRow
+                          key={notice.key}
+                          scriptId={scriptId}
+                          noticeKey={notice.key}
+                          index={index}
+                          sourceLanguage={sourceLanguage}
+                          targetLanguage={activeLanguage}
+                          sourceText={sourceText}
+                          value={textOf(notice.key)}
+                          placeholder={sourceText || undefined}
+                          editable={editable}
+                          messageLabel={messageLabel}
+                          onChange={(text) => commit(notice.key, text)}
+                        />
+                      );
+                    }
                     return (
                       <tr key={notice.key}>
                         <td>
-                          {targetView ? (
-                            <span
-                              className="redux-script-i18n-source-text"
-                              title={sourceText || undefined}
-                            >
-                              {sourceText || "—"}
-                            </span>
-                          ) : (
-                            <I18nTextField
-                              key={`${scriptId}:${activeLanguage}:${notice.key}`}
-                              id={`${scriptId}-i18n-${notice.key}`}
-                              label={t("workspace.scripts.i18n.message" as never)}
-                              ariaLabel={`${t("workspace.scripts.i18n.message" as never)} ${index + 1}`}
-                              value={textOf(notice.key)}
-                              placeholder={fallbackOf(notice.key)}
-                              readOnly={!editable}
-                              onChange={(text) => commit(notice.key, text)}
-                            />
-                          )}
+                          <I18nTextField
+                            key={`${scriptId}:${activeLanguage}:${notice.key}`}
+                            id={`${scriptId}-i18n-${notice.key}`}
+                            label={messageLabel}
+                            ariaLabel={`${messageLabel} ${index + 1}`}
+                            value={textOf(notice.key)}
+                            placeholder={fallbackOf(notice.key)}
+                            readOnly={!editable}
+                            multiline
+                            onChange={(text) => commit(notice.key, text)}
+                          />
                         </td>
-                        {targetView ? (
-                          <td>
-                            <I18nTextField
-                              key={`${scriptId}:${activeLanguage}:${notice.key}`}
-                              id={`${scriptId}-i18n-${notice.key}`}
-                              label={t("workspace.scripts.i18n.message" as never)}
-                              ariaLabel={`${t("workspace.scripts.i18n.message" as never)} ${index + 1}`}
-                              value={textOf(notice.key)}
-                              placeholder={sourceText || undefined}
-                              readOnly={!editable}
-                              onChange={(text) => commit(notice.key, text)}
-                            />
-                          </td>
-                        ) : null}
                       </tr>
                     );
                   })}

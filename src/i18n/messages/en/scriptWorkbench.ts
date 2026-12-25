@@ -756,6 +756,10 @@ export default {
   "workspace.scripts.studio.expression.palette.recent": "Recently used",
   "workspace.scripts.studio.expression.palette.scope": "Variables & parameters",
   "workspace.scripts.studio.expression.palette.context": "Context constants",
+  "workspace.scripts.studio.expression.palette.searchLabel": "Search expression references",
+  "workspace.scripts.studio.expression.palette.searchPlaceholder":
+    "Search variables, fields, or methods…",
+  "workspace.scripts.studio.expression.palette.noMatches": "No matching expression references.",
   "workspace.scripts.studio.expression.completion.label": "Method and value suggestions",
   "workspace.scripts.studio.expression.completion.kind.method": "Method",
   "workspace.scripts.studio.expression.completion.kind.function": "Function",
