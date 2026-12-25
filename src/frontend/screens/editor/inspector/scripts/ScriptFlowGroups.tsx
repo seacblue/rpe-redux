@@ -2,9 +2,13 @@
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
+import { useTranslation } from "../../../../../i18n/react.ts";
+import { FlowDisclosure } from "./ScriptFlowDisclosure.tsx";
 import type { BlockLayout, ExpressionPath, StepPath } from "./scriptEditorTypes.ts";
-import { StepBlock, StepList } from "./scriptFlowBlocks.tsx";
+import { countStepsInList, StepBlock, StepList } from "./scriptFlowBlocks.tsx";
 import type { ScriptRootFlows } from "./scriptProcedures.ts";
+
+const MAIN_FLOW_COLLAPSE_ID = "main-flow";
 
 /** Render the main root tree and each independent procedure root. */
 export function ScriptFlowGroups({
@@ -40,6 +44,9 @@ export function ScriptFlowGroups({
   onGroupPointerUp(event: ReactPointerEvent<HTMLElement>): void;
   onGroupPointerCancel(event: ReactPointerEvent<HTMLElement>): void;
 }) {
+  const { t } = useTranslation();
+  const mainCollapsed = layout.collapsedScopeIds.has(MAIN_FLOW_COLLAPSE_ID);
+  const mainHiddenCount = mainCollapsed ? countStepsInList(mainSteps) : 0;
   const groupState = (groupId: string): string =>
     `${selectedGroupId === groupId ? " is-selected" : ""}${pressedGroupId === groupId ? " is-pressed" : ""}${draggingGroupId === groupId ? " is-dragging" : ""}`;
   const groupData = (groupId: string) => ({
@@ -62,25 +69,44 @@ export function ScriptFlowGroups({
         data-script-flow-group="main"
         style={groupStyle("main")}
       >
-        <div
-          className="redux-script-main-flow-topbar"
-          data-script-main-flow-anchor="true"
-          role="group"
-          aria-label={mainFlowLabel}
-          {...groupPointerHandlers("main")}
-        >
-          <span className="redux-script-banner-grip" aria-hidden="true">
-            ⋮⋮
-          </span>
-          <strong>{mainFlowLabel}</strong>
+        <div className="redux-script-main-flow-banner-row">
+          <FlowDisclosure
+            collapsed={mainCollapsed}
+            onToggle={() => layout.onToggleScope(MAIN_FLOW_COLLAPSE_ID)}
+          />
+          <div
+            className="redux-script-main-flow-topbar"
+            data-script-main-flow-anchor="true"
+            role="group"
+            aria-label={mainFlowLabel}
+            {...groupPointerHandlers("main")}
+          >
+            <span className="redux-script-banner-grip" aria-hidden="true">
+              ⋮⋮
+            </span>
+            <strong>{mainFlowLabel}</strong>
+            {mainCollapsed && mainHiddenCount > 0 && (
+              <span className="redux-script-collapse-badge">
+                {t("workspace.scripts.studio.collapse.summary" as never, {
+                  count: mainHiddenCount,
+                })}
+              </span>
+            )}
+          </div>
         </div>
-        <StepList
-          steps={mainSteps}
-          readOnly={readOnly}
-          selectedPath={selectedPath}
-          layout={layout}
-          onEdit={onEdit}
-        />
+        <div
+          className={`redux-script-main-flow-body redux-script-collapsible-body${mainCollapsed ? " is-collapsed" : ""}`}
+          aria-hidden={mainCollapsed}
+          inert={mainCollapsed || undefined}
+        >
+          <StepList
+            steps={mainSteps}
+            readOnly={readOnly}
+            selectedPath={selectedPath}
+            layout={layout}
+            onEdit={onEdit}
+          />
+        </div>
       </div>
       {procedureEntries.length > 0 && (
         <div className="redux-script-procedure-lane">

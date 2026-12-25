@@ -407,6 +407,7 @@ export function ScriptBlockEditor({
     dragging: boolean;
     sourcePath: StepPath;
     selectedIds: ReadonlySet<string>;
+    previewWidth: number;
     captureTarget: HTMLElement;
   } | null>(null);
   const dragOriginStepsRef = useRef<readonly ExtensionScriptStep[] | null>(null);
@@ -1514,10 +1515,12 @@ export function ScriptBlockEditor({
         ? surfaceRect.width / surface.offsetWidth
         : canvasTransformRef.current.scale;
     const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
+    const laneWidth = Math.max(0, slot.laneRight - slot.rect.left) / safeScale;
+    const previewWidth = blockGesture.current?.previewWidth ?? 0;
     return {
       left: (slot.rect.left - surfaceRect.left) / safeScale,
       top: (slot.rect.top - surfaceRect.top) / safeScale,
-      width: Math.max(0, slot.laneRight - slot.rect.left) / safeScale,
+      width: previewWidth > 0 ? Math.min(previewWidth, laneWidth) : laneWidth,
     };
   };
 
@@ -1594,6 +1597,23 @@ export function ScriptBlockEditor({
     if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
       setSelectedIds(selectedIds.has(stepId) ? new Set(selectedIds) : new Set([stepId]));
     }
+    const selectedForDrag = selectedIds.has(stepId) ? new Set(selectedIds) : new Set([stepId]);
+    const surface = flowSurfaceRef.current;
+    let previewWidth = 0;
+    if (surface) {
+      const surfaceRect = surface.getBoundingClientRect();
+      const scale =
+        surface.offsetWidth > 0
+          ? surfaceRect.width / surface.offsetWidth
+          : canvasTransformRef.current.scale;
+      const roots = stepRootElements(surface);
+      for (const id of selectedForDrag) {
+        previewWidth = Math.max(
+          previewWidth,
+          (roots.get(id)?.getBoundingClientRect().width ?? 0) / Math.max(scale, 0.01),
+        );
+      }
+    }
     setPressedId(stepId);
     blockGesture.current = {
       kind: "move",
@@ -1603,7 +1623,8 @@ export function ScriptBlockEditor({
       startY: event.clientY,
       dragging: false,
       sourcePath,
-      selectedIds: selectedIds.has(stepId) ? new Set(selectedIds) : new Set([stepId]),
+      selectedIds: selectedForDrag,
+      previewWidth,
       captureTarget,
     };
   };
@@ -1616,6 +1637,8 @@ export function ScriptBlockEditor({
     if (event.button !== 0 || readOnly) {
       return;
     }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scale = Math.max(canvasTransformRef.current.scale, 0.01);
     const stepId = idForStep(step);
     dragPointerRef.current = { x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -1633,6 +1656,7 @@ export function ScriptBlockEditor({
       dragging: false,
       sourcePath: [{ childListId: "root", index: -1 }],
       selectedIds: new Set(),
+      previewWidth: rect.width / scale,
       captureTarget: event.currentTarget,
     };
   };

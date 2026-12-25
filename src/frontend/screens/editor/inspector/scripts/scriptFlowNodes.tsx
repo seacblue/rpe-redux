@@ -77,6 +77,7 @@ export function assignmentNodeSummary(
   tRaw: (key: string) => string,
   targetInvalid: boolean,
   valueInvalid: boolean,
+  invalidExpressionKeys?: ReadonlySet<string>,
 ): ReactNode {
   const targetExpression = step.target;
   const variable = assignmentVariable(step);
@@ -88,7 +89,7 @@ export function assignmentNodeSummary(
       <span>{tRaw("workspace.scripts.studio.assign.prefix")}</span>
       {summarySpace}
       <span
-        className={`redux-script-assignment-expression redux-script-assignment-expression-target${targetInvalid ? " is-scope-invalid" : ""}`}
+        className={`redux-script-assignment-expression redux-script-assignment-expression-target${targetInvalid && !invalidExpressionKeys ? " is-scope-invalid" : ""}`}
         data-expression-anchor="target"
         data-tip-title={targetInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
         data-tip-desc={targetInvalid ? tRaw("workspace.scripts.studio.scope.invalid") : undefined}
@@ -99,6 +100,8 @@ export function assignmentNodeSummary(
             variable={variable}
             memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            invalidExpressionKeys={invalidExpressionKeys}
+            path={["target"]}
           />
         ) : (
           <span className="redux-script-summary-muted">?</span>
@@ -108,7 +111,7 @@ export function assignmentNodeSummary(
       <span>{tRaw("workspace.scripts.studio.assign.propertyTo")}</span>
       {summarySpace}
       <span
-        className={`redux-script-assignment-expression redux-script-assignment-expression-value${valueInvalid ? " is-scope-invalid" : ""}`}
+        className={`redux-script-assignment-expression redux-script-assignment-expression-value${valueInvalid && !invalidExpressionKeys ? " is-scope-invalid" : ""}`}
         data-expression-anchor="value"
         data-tip-title={valueInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
         data-tip-desc={valueInvalid ? tRaw("workspace.scripts.studio.scope.invalid") : undefined}
@@ -130,6 +133,8 @@ export function assignmentNodeSummary(
             variable={variable}
             memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            invalidExpressionKeys={invalidExpressionKeys}
+            path={["value"]}
           />
         )}
       </span>
@@ -141,6 +146,7 @@ export function assignmentNodeSummary(
 export function forEachSourceLabel(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   tRaw: (key: string) => string,
+  invalidExpressionKeys?: ReadonlySet<string>,
 ): ReactNode {
   return (
     <ExpressionPreview
@@ -148,6 +154,8 @@ export function forEachSourceLabel(
       variable="note"
       memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
       propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+      invalidExpressionKeys={invalidExpressionKeys}
+      path={["source"]}
     />
   );
 }
@@ -185,6 +193,7 @@ function fieldLabel(field: string): string {
 function batchEditSummary(
   step: Extract<ExtensionScriptStep, { op: "batchEdit" }>,
   tRaw: (key: string) => string,
+  invalidExpressionKeys?: ReadonlySet<string>,
 ): ReactNode {
   return (
     <SummaryGroup>
@@ -196,6 +205,8 @@ function batchEditSummary(
           variable="note"
           memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
           propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+          invalidExpressionKeys={invalidExpressionKeys}
+          path={["target"]}
         />
       </code>
       {summarySpace}
@@ -249,14 +260,15 @@ export function forEachSummary(
   step: Extract<ExtensionScriptStep, { op: "forEach" }>,
   tRaw: (key: string) => string,
   sourceInvalid = false,
+  invalidExpressionKeys?: ReadonlySet<string>,
 ): ReactNode {
-  const sourceLabel = forEachSourceLabel(step, tRaw);
+  const sourceLabel = forEachSourceLabel(step, tRaw, invalidExpressionKeys);
   return (
     <SummaryGroup>
       <span>{tRaw("workspace.scripts.studio.forEachPrefix")}</span>
       {summarySpace}
       <span
-        className={sourceInvalid ? "is-scope-invalid" : undefined}
+        className={sourceInvalid && !invalidExpressionKeys ? "is-scope-invalid" : undefined}
         data-expression-anchor="source"
         aria-invalid={sourceInvalid}
         data-tip-title={sourceInvalid ? tRaw("workspace.scripts.studio.scope.error") : undefined}
@@ -285,6 +297,7 @@ export function nodeSummary(
   expressionTypeInvalid = false,
   gotoTargetLabel?: string,
   resolveNoticeText?: (text: ExtensionText) => string,
+  invalidExpressionKeys?: ReadonlySet<string>,
 ): ReactNode {
   // Captured before the switch below narrows `step` to never, so the fallback keeps
   // naming an operation a future step grows without waiting for an exhaustive branch.
@@ -312,7 +325,7 @@ export function nodeSummary(
     );
   }
   if (step.op === "assign") {
-    return assignmentNodeSummary(step, tRaw, scopeInvalid, scopeInvalid);
+    return assignmentNodeSummary(step, tRaw, scopeInvalid, scopeInvalid, invalidExpressionKeys);
   }
   if (step.op === "if") {
     return (
@@ -321,7 +334,14 @@ export function nodeSummary(
         {summarySpace}
         {step.when !== undefined ? (
           <code className="redux-script-code-label" translate="no">
-            {expressionToSource(step.when)}
+            <ExpressionPreview
+              value={step.when}
+              variable="note"
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+              invalidExpressionKeys={invalidExpressionKeys}
+              path={["condition"]}
+            />
           </code>
         ) : (
           <span className="redux-script-summary-muted">
@@ -345,10 +365,10 @@ export function nodeSummary(
     );
   }
   if (step.op === "forEach") {
-    return forEachSummary(step, tRaw, expressionTypeInvalid);
+    return forEachSummary(step, tRaw, expressionTypeInvalid, invalidExpressionKeys);
   }
   if (step.op === "batchEdit") {
-    return batchEditSummary(step, tRaw);
+    return batchEditSummary(step, tRaw, invalidExpressionKeys);
   }
   if (step.op === "cloneEvents") {
     return cloneEventsSummary(step, tRaw);
@@ -390,6 +410,8 @@ export function nodeSummary(
             variable="note"
             memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            invalidExpressionKeys={invalidExpressionKeys}
+            path={["value"]}
           />
         </code>
       </SummaryGroup>
@@ -435,6 +457,8 @@ export function nodeSummary(
               variable={entityVariable}
               memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
               propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+              invalidExpressionKeys={invalidExpressionKeys}
+              path={["id"]}
             />
           </code>
         </SummaryGroup>
@@ -456,6 +480,8 @@ export function nodeSummary(
             variable={entityVariable}
             memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
             propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+            invalidExpressionKeys={invalidExpressionKeys}
+            path={["id"]}
           />
         </code>
         {visibleFields.length > 0 ? (
@@ -474,6 +500,8 @@ export function nodeSummary(
                     variable={entityVariable}
                     memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
                     propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+                    invalidExpressionKeys={invalidExpressionKeys}
+                    path={["fields", idx, "value"]}
                   />
                 </span>
               ))}
@@ -506,6 +534,7 @@ export function stepSummary(
     expressionTypeInvalid?: boolean;
     gotoTargetLabel?: string;
     noticeText?: (text: ExtensionText) => string;
+    invalidExpressionKeys?: ReadonlySet<string>;
   } = {},
 ): ReactNode {
   if (step.op === "assign") {
@@ -514,6 +543,7 @@ export function stepSummary(
       tRaw,
       options.targetInvalid ?? options.scopeInvalid ?? false,
       options.expressionInvalid ?? false,
+      options.invalidExpressionKeys,
     );
   }
   return nodeSummary(
@@ -523,5 +553,6 @@ export function stepSummary(
     options.expressionTypeInvalid ?? false,
     options.gotoTargetLabel,
     options.noticeText,
+    options.invalidExpressionKeys,
   );
 }

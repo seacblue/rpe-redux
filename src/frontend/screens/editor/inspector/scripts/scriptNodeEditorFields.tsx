@@ -6,6 +6,7 @@
  */
 
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -431,42 +432,54 @@ export function ExpressionPreview({
   variable,
   memberJoinLabel,
   propertySuffixLabel,
+  invalidExpressionKeys,
+  path = [],
 }: {
   value: StepAssignmentValue;
   variable: Variable;
   memberJoinLabel: string;
   propertySuffixLabel: string;
+  /** Compiler expression-path keys that should underline their exact token. */
+  invalidExpressionKeys?: ReadonlySet<string>;
+  /** Compiler path of this value, rooted at the current step. */
+  path?: readonly (string | number)[];
 }): ReactNode {
-  const token = (className: string, text: string) => (
-    <span className={`redux-script-token-${className}`} translate="no">
+  const invalidHere = invalidExpressionKeys?.has(path.join("/")) ?? false;
+  const token = (className: string, text: string, invalid = false) => (
+    <span
+      className={`redux-script-token-${className}${invalid ? " is-expression-invalid" : ""}`}
+      translate="no"
+    >
       {text}
     </span>
   );
   const punctuation = (text: string) => token("punctuation", text);
   const operator = (text: string) => token("operator", text);
-  const child = (next: StepAssignmentValue): ReactNode => (
+  const child = (next: StepAssignmentValue, segment: string | number): ReactNode => (
     <ExpressionPreview
       value={next}
       variable={variable}
       memberJoinLabel={memberJoinLabel}
       propertySuffixLabel={propertySuffixLabel}
+      invalidExpressionKeys={invalidExpressionKeys}
+      path={[...path, segment]}
     />
   );
   const kind = valueKind(value);
   if (isBeatValue(value)) {
-    return token("literal", `[${value.join(", ")}]`);
+    return token("literal", `[${value.join(", ")}]`, invalidHere);
   }
   if (kind === "literal-number") {
-    return token("literal", String(value));
+    return token("literal", String(value), invalidHere);
   }
   if (kind === "literal-boolean") {
-    return token("literal", String(value));
+    return token("literal", String(value), invalidHere);
   }
   if (kind === "literal-string") {
-    return token("literal", JSON.stringify(value));
+    return token("literal", JSON.stringify(value), invalidHere);
   }
   if (kind === "numberList" && isRecord(value) && Array.isArray(value.items)) {
-    return token("literal", `[${value.items.join(", ")}]`);
+    return token("literal", `[${value.items.join(", ")}]`, invalidHere);
   }
   if (
     isRecord(value) &&
@@ -475,44 +488,87 @@ export function ExpressionPreview({
       value.literalKind === "numberList") &&
     Array.isArray(value.value)
   ) {
-    return token("literal", `[${value.value.join(", ")}]`);
+    return token("literal", `[${value.value.join(", ")}]`, invalidHere);
   }
   if (kind === "literal-beat" && Array.isArray(value)) {
-    return token("literal", `[${value.join(", ")}]`);
+    return token("literal", `[${value.join(", ")}]`, invalidHere);
   }
   if (kind === "parameter") {
     const name = isRecord(value) ? String(value.parameter ?? value.expression ?? "") : "";
-    return token("parameter", `params.${name}`);
+    return token("parameter", `params.${name}`, invalidHere);
   }
   if (kind === "chart") {
-    return token("inline-variable", kind);
+    return token("inline-variable", kind, invalidHere);
   }
   if (kind === "selection" || kind === "metadata") {
-    return token("constant", kind);
+    return token("constant", kind, invalidHere);
   }
   if (kind === "variable") {
-    return token("variable", isRecord(value) ? String(value.name ?? "") : "");
+    return token("variable", isRecord(value) ? String(value.name ?? "") : "", invalidHere);
   }
   if (kind === "binding" || kind === "identifier") {
-    return token("binding", isRecord(value) ? String(value.name ?? "") : "");
+    return token("binding", isRecord(value) ? String(value.name ?? "") : "", invalidHere);
   }
   if (kind === "target" && isRecord(value) && isRecord(value.target)) {
     const ref = value.target as SemanticTargetRef;
     return token(
       ref.mode === "param" ? "parameter" : ref.mode === "selection" ? "constant" : "binding",
       formatSemanticTargetToken(ref),
+      invalidHere,
     );
   }
   if (kind === "inlineVariable") {
-    return token("variable", isRecord(value) ? String(value.name ?? "") : "");
+    return token("variable", isRecord(value) ? String(value.name ?? "") : "", invalidHere);
   }
   if (kind === "member" && isRecord(value)) {
     return (
       <>
-        {child(value.receiver as StepAssignmentValue)}
+        {child(value.receiver as StepAssignmentValue, "receiver")}
         {punctuation(memberJoinLabel)}
-        {token("field", String(value.name ?? ""))}
+        {token("field", String(value.name ?? ""), invalidHere)}
         {punctuation(propertySuffixLabel)}
+      </>
+    );
+  }
+  if (kind === "index" && isRecord(value)) {
+    return (
+      <>
+        {child(value.receiver as StepAssignmentValue, "receiver")}
+        {punctuation("[")}
+        {child(value.index as StepAssignmentValue, "index")}
+        {punctuation("]")}
+      </>
+    );
+  }
+  if (kind === "method" && isRecord(value)) {
+    const args = Array.isArray(value.args) ? (value.args as StepAssignmentValue[]) : [];
+    const legacyField = typeof value.field === "string" ? value.field : undefined;
+    const receiver = value.receiver as StepAssignmentValue;
+    return (
+      <>
+        {typeof receiver === "number" ? (
+          <>
+            {punctuation("(")}
+            {child(receiver, "receiver")}
+            {punctuation(")")}
+          </>
+        ) : (
+          child(receiver, "receiver")
+        )}
+        {punctuation(".")}
+        {token("function", String(value.method ?? ""), invalidHere)}
+        {punctuation("(")}
+        {args.length > 0
+          ? args.map((argument, index) => (
+              <Fragment key={index}>
+                {index > 0 ? punctuation(", ") : null}
+                {child(argument, `arg${index}`)}
+              </Fragment>
+            ))
+          : legacyField
+            ? token("literal", JSON.stringify(legacyField))
+            : null}
+        {punctuation(")")}
       </>
     );
   }
@@ -522,7 +578,7 @@ export function ExpressionPreview({
       <>
         {operator(unary)}
         {punctuation("(")}
-        {child(value.value as StepAssignmentValue)}
+        {child(value.value as StepAssignmentValue, "operand")}
         {punctuation(")")}
       </>
     );
@@ -546,9 +602,9 @@ export function ExpressionPreview({
     return (
       <>
         {punctuation("(")}
-        {child(value.left as StepAssignmentValue)}
+        {child(value.left as StepAssignmentValue, "left")}
         {operator(` ${symbols[String(value.operator)] ?? "?"} `)}
-        {child(value.right as StepAssignmentValue)}
+        {child(value.right as StepAssignmentValue, "right")}
         {punctuation(")")}
       </>
     );
@@ -557,11 +613,11 @@ export function ExpressionPreview({
     return (
       <>
         {punctuation("(")}
-        {child(value.condition as StepAssignmentValue)}
+        {child(value.condition as StepAssignmentValue, "condition")}
         {operator(" ? ")}
-        {child(value.whenTrue as StepAssignmentValue)}
+        {child(value.whenTrue as StepAssignmentValue, "whenTrue")}
         {operator(" : ")}
-        {child(value.whenFalse as StepAssignmentValue)}
+        {child(value.whenFalse as StepAssignmentValue, "whenFalse")}
         {punctuation(")")}
       </>
     );
@@ -576,7 +632,7 @@ export function ExpressionPreview({
       <>
         {token("function", "addBeat")}
         {punctuation("(")}
-        {child(value.value as StepAssignmentValue)}
+        {child(value.value as StepAssignmentValue, "value")}
         {punctuation(", ")}
         {token("literal", String(value.numerator))}
         {punctuation(", ")}
@@ -585,5 +641,5 @@ export function ExpressionPreview({
       </>
     );
   }
-  return token("plain", expressionToSource(value, variable));
+  return token("plain", expressionToSource(value, variable), invalidHere);
 }

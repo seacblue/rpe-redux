@@ -79,9 +79,6 @@
   outline: 1px solid var(--accent);
   outline-offset: var(--space-1);
   border-radius: var(--radius-control);
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 // Pointer capture starts on press, but movement only begins after the drag
@@ -141,6 +138,7 @@
   width: max-content;
 }
 
+.redux-script-main-flow-banner-row,
 .redux-script-procedure-banner-row {
   position: relative;
   display: block;
@@ -210,8 +208,6 @@
   outline: 1px solid color-mix(in srgb, var(--accent) 74%, var(--warning));
   outline-offset: var(--space-1);
   border-radius: var(--radius-control);
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
   box-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
@@ -223,47 +219,6 @@
     color-mix(in srgb, var(--warning) 72%, var(--accent))
   );
   box-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-.redux-app-root
-  .redux-script-procedure-banner-row
-  .redux-script-procedure-collapse.redux-icon-button {
-  position: absolute;
-  z-index: 2;
-  top: 50%;
-  right: calc(100% + var(--space-1));
-  transform: translateY(-50%);
-  flex: none;
-  width: var(--space-5);
-  min-width: var(--space-5);
-  height: var(--space-5);
-  min-height: var(--space-5);
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--design-dur-disclosure-hide) var(--design-ease-exit)
-      var(--design-delay-disclosure-hide),
-    transform var(--design-dur-disclosure-hide) var(--design-ease-exit)
-      var(--design-delay-disclosure-hide);
-}
-
-.redux-script-procedure-block:hover .redux-script-procedure-collapse.redux-icon-button,
-.redux-script-procedure-collapse.redux-icon-button:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  transition:
-    opacity var(--design-dur-disclosure) var(--design-ease-enter),
-    transform var(--design-dur-disclosure) var(--design-ease-enter);
-}
-
-.redux-app-root
-  .redux-script-procedure-banner-row
-  .redux-script-procedure-collapse.redux-icon-button:hover:not(:disabled) {
-  color: inherit;
-  background: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 
 .redux-script-goto-links {
@@ -314,7 +269,9 @@
   gap: 0;
 }
 
-.redux-script-scope-header-row::before {
+.redux-script-scope-header-row::before,
+.redux-script-main-flow-banner-row::before,
+.redux-script-procedure-banner-row::before {
   position: absolute;
   z-index: 0;
   inset-block-start: 0;
@@ -357,7 +314,11 @@
 .redux-script-scope-disclosure.is-collapsed,
 .redux-script-scope-disclosure[aria-expanded="false"],
 .redux-script-scope-header-row:hover > .redux-script-scope-disclosure,
-.redux-script-scope-header-row:focus-within > .redux-script-scope-disclosure {
+.redux-script-scope-header-row:focus-within > .redux-script-scope-disclosure,
+.redux-script-main-flow-banner-row:hover > .redux-script-scope-disclosure,
+.redux-script-main-flow-banner-row:focus-within > .redux-script-scope-disclosure,
+.redux-script-procedure-banner-row:hover > .redux-script-scope-disclosure,
+.redux-script-procedure-banner-row:focus-within > .redux-script-scope-disclosure {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(-50%) translateX(0);
@@ -724,6 +685,14 @@
 
 .redux-script-summary-group .is-scope-invalid {
   color: var(--danger);
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: var(--space-1);
+}
+
+.redux-script-summary-group .is-expression-invalid {
   text-decoration-line: underline;
   text-decoration-style: wavy;
   text-decoration-color: var(--danger);
