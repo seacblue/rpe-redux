@@ -40,6 +40,8 @@
   min-height: var(--space-5);
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-control);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
   color: var(--on-accent);
   font-size: var(--type-caption);
   line-height: var(--line-body);
@@ -67,6 +69,7 @@
   gap: 0;
   width: max-content;
   transform-origin: top left;
+  transition: filter var(--design-dur-tint) var(--design-ease-move);
 }
 
 // The group frame makes a banner click legible even when no child Step is open.
@@ -76,6 +79,8 @@
   outline: 1px solid var(--accent);
   outline-offset: var(--space-1);
   border-radius: var(--radius-control);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
@@ -99,12 +104,17 @@
 }
 
 .redux-script-flow-group.is-dragging {
-  filter: drop-shadow(0 0 var(--space-1) color-mix(in srgb, var(--accent) 28%, transparent));
+  filter: drop-shadow(
+    0 var(--space-2) var(--space-3) color-mix(in srgb, var(--accent) 34%, transparent)
+  );
 }
 
 .redux-script-main-flow-topbar {
   margin-block-end: 0;
   background: var(--danger);
+  transition:
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    box-shadow var(--design-dur-tint) var(--design-ease-move);
 }
 
 .redux-script-main-flow-topbar > strong {
@@ -200,6 +210,8 @@
   outline: 1px solid color-mix(in srgb, var(--accent) 74%, var(--warning));
   outline-offset: var(--space-1);
   border-radius: var(--radius-control);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
   box-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
@@ -477,16 +489,16 @@
   transition: border-color var(--design-dur-overlay) var(--design-ease-move);
 }
 
-// A selected scope lights its own connector plus the connectors of the direct
-// steps in its body. StepList marks that single layer while rendering, so a new
-// nested construct gets the same treatment without a selector per block kind.
+// A highlighted connector belongs to one list layer. Branch selection lights
+// direct-child connectors, while an active outer list lights only the trunk
+// that continues through a child scope.
 .redux-script-tree-connector.is-highlighted {
   --redux-script-tree-connector-color: var(--accent);
 }
 
-// The paired If/Else rail hands off from the If header to the then body, then
-// to the Else elbow and its body. Each piece stays inside the branch it spans,
-// so the old scope-wide bottom segment never draws through the Else elbow.
+// The paired If/Else rail stays split by the branch it spans. The then piece
+// covers the then body and the else piece covers the else body; outer-list
+// highlighting can light each piece without leaking into the other branch.
 .redux-script-tree-connector-continuation {
   inset-block-start: 0;
   inset-block-end: 0;
@@ -573,6 +585,8 @@
   box-sizing: border-box;
   min-width: 0;
   border-radius: var(--radius-control);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 .redux-script-block,
@@ -604,7 +618,11 @@
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
-  transition: none;
+  transition:
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    border-color var(--design-dur-tint) var(--design-ease-move),
+    box-shadow var(--design-dur-tint) var(--design-ease-move),
+    transform var(--design-dur-tint) var(--design-ease-move);
 }
 
 .redux-script-step-surface.is-procedure-root-step {
@@ -824,18 +842,47 @@
   background: transparent;
 }
 
+// A pressed Step answers before the drag threshold is crossed. The small lift
+// is intentionally local to the surface, so the list geometry stays stable.
+.redux-script-step-surface.is-pressed,
+.redux-script-block-row.is-pressed > .redux-script-block > .redux-script-step-surface {
+  position: relative;
+  z-index: 1;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 66%, transparent),
+    0 var(--space-1) var(--space-2) color-mix(in srgb, var(--accent) 18%, transparent);
+  transform: translateY(calc(var(--space-1) * -0.25));
+}
+
 // The single preview line is positioned from the same slot geometry used for
 // hit-testing, so its start, height, and right reach match the active lane.
 .redux-script-drop-line {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
-  z-index: var(--z-floating);
-  height: var(--space-1);
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--accent) 16%, transparent);
+  z-index: calc(var(--z-floating) + 2);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: calc(var(--space-1) / 2);
+  background: repeating-linear-gradient(
+    to right,
+    var(--warning) 0 var(--space-2),
+    transparent var(--space-2) var(--space-4)
+  );
+  opacity: 0.88;
   pointer-events: none;
+}
+
+.redux-script-drop-line::before {
+  position: absolute;
+  inset-inline-start: calc(var(--space-2) * -1);
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: 50%;
+  background: var(--warning);
+  content: "";
 }
 
 .redux-script-insertion-slot[data-script-drop-end="true"] {
@@ -848,7 +895,7 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: calc(var(--space-4) / -2);
-  border-inline-start: 1px solid var(--accent);
+  border-inline-start: 1px solid var(--warning);
   content: "";
   pointer-events: none;
 }
@@ -866,56 +913,14 @@
   line-height: var(--line-body);
 }
 
-// Keep the dragged Step's row space so every layout box stays fixed for the
-// whole gesture. Visibility removes the original while the overlay ghost is the
-// only visible copy.
+// Keep the dragged rows in place and show them as translucent while the target
+// line alone previews where the move will land.
 .redux-script-step-list > .redux-script-block-row.is-dragging,
 .redux-script-step-list > .redux-script-step-container.is-dragging,
 .redux-script-step-children > .redux-script-step-list > .redux-script-block-row.is-dragging,
 .redux-script-step-children > .redux-script-step-list > .redux-script-step-container.is-dragging {
-  visibility: hidden;
+  opacity: 0.4;
   pointer-events: none;
-}
-
-.redux-script-drag-overlay {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  z-index: var(--z-floating);
-  pointer-events: none;
-}
-
-.redux-script-drag-ghost {
-  opacity: 0.65;
-  transform-origin: top left;
-}
-
-.redux-script-drag-ghost-content {
-  width: 100%;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.redux-script-drag-ghost :is(.redux-script-step-surface, .redux-script-flow-node) {
-  border-inline-start: 2px solid var(--redux-script-step-border-color, var(--edge-control));
-}
-
-.redux-script-drag-multi-badge {
-  position: absolute;
-  inset-block-start: calc(var(--space-2) * -1);
-  inset-inline-end: calc(var(--space-2) * -1);
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--action-foreground-resting, var(--on-accent));
-  font-size: var(--type-micro);
-  font-weight: 600;
-  line-height: var(--line-body);
-  white-space: nowrap;
 }
 
 // This intent layer floats over the compact tree; it never reserves layout space.

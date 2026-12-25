@@ -461,26 +461,14 @@ export function ExpressionReferences({
     }
   };
   const paletteGroups: ExpressionPaletteGroup[] = [];
-  const scopeGroups = ["variables", "parameters", "bindings", "inline-variables"].flatMap(
-    (groupId): ExpressionPaletteGroup[] => {
-      const group = groupById.get(groupId);
-      if (!group || group.items.length === 0) {
-        return [];
-      }
-      return [
-        {
-          id: `reference-group:${group.id}`,
-          label: group.label,
-          items: group.items.map(toPaletteItem),
-        },
-      ];
-    },
+  const scopeItems = ["variables", "parameters", "bindings", "inline-variables"].flatMap(
+    (groupId) => groupById.get(groupId)?.items ?? [],
   );
-  if (scopeGroups.length > 0) {
+  if (scopeItems.length > 0) {
     paletteGroups.push({
       id: "reference-family:scope",
       label: t("workspace.scripts.studio.expression.palette.scope" as never),
-      groups: scopeGroups,
+      items: scopeItems.map(toPaletteItem),
     });
   }
   const contextItems = ["selection", "chart", "metadata", "trigger"].flatMap(

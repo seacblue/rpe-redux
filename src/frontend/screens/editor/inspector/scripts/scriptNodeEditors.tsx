@@ -1545,6 +1545,7 @@ export function StepEditorSurface({
                     diagnostics={activeStepDiagnostics}
                     readOnly={readOnly}
                     compact
+                    compactTextMode="formula"
                     advanced
                     expressionPath={["when"]}
                     onValidityChange={(valid, error) =>
@@ -1557,6 +1558,7 @@ export function StepEditorSurface({
                 <FieldRow
                   layout="inline"
                   density="compact"
+                  className="redux-script-if-else-toggle"
                   label={t("workspace.scripts.studio.editor.enableElse" as never)}
                   disabled={readOnly}
                   control={(id) => (

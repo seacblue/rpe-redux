@@ -7,7 +7,7 @@
  * the interaction model.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -39,7 +39,6 @@ import type {
   StepPath,
   StepValidationFeedback,
 } from "./scriptEditorTypes.ts";
-import { ScriptDragGhost } from "./scriptFlowNodes.tsx";
 import {
   flowGroupOffset,
   loadFlowGroupOffsets,
@@ -76,9 +75,6 @@ export type ScriptWorkbenchCanvasProps = {
   readonly existingPath: StepPath | null;
   readonly layout: BlockLayout;
   readonly canvasTransform: CanvasTransform;
-  readonly draggingId: string | null;
-  readonly draggingCount?: number;
-  readonly dragGhostHeight: number | null;
   readonly editorKey: string;
   readonly currentStep?: ExtensionScriptStep;
   readonly activeBindings: readonly StepScopeBinding[];
@@ -102,9 +98,6 @@ export type ScriptWorkbenchCanvasProps = {
   readonly viewportBounds?: { readonly width: number; readonly height: number };
   readonly validObjectIds?: ReadonlySet<ChartObjectId>;
   readonly connectorPath: string | null;
-  readonly dragGhostStep: ExtensionScriptStep | null;
-  readonly dragGhostWidth: number | null;
-  readonly dragGhostSource: HTMLElement | null;
   readonly editorPosition: EmbeddedEditorPosition | null;
   readonly editorDragging: boolean;
   readonly editorClosing: boolean;
@@ -152,9 +145,6 @@ export function ScriptWorkbenchCanvas({
   existingPath,
   layout,
   canvasTransform,
-  draggingId,
-  draggingCount = 1,
-  dragGhostHeight,
   editorKey,
   currentStep,
   activeBindings,
@@ -174,9 +164,6 @@ export function ScriptWorkbenchCanvas({
   viewportBounds,
   validObjectIds,
   connectorPath,
-  dragGhostStep,
-  dragGhostWidth,
-  dragGhostSource,
   editorPosition,
   editorDragging,
   editorClosing,
@@ -215,6 +202,7 @@ export function ScriptWorkbenchCanvas({
   onEditorKeyDown,
 }: ScriptWorkbenchCanvasProps) {
   const { t } = useTranslation();
+  const connectorMaskId = `redux-script-connector-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [activeParameter, setActiveParameter] = useState<{
     readonly index: number;
     readonly name: string;
@@ -619,29 +607,32 @@ export function ScriptWorkbenchCanvas({
             </svg>
           )}
           {connectorPath && (
-            <svg className="redux-script-connector-layer" aria-hidden="true" focusable="false">
-              <path d={connectorPath} />
-            </svg>
-          )}
-          {dragGhostStep && draggingId && dragGhostWidth !== null && (
-            <ScriptDragGhost
-              step={dragGhostStep}
-              width={dragGhostWidth}
-              height={dragGhostHeight ?? 0}
-              sourceElement={dragGhostSource}
-              dragCount={draggingCount}
-            />
-          )}
-          {layout.dropPreview && (
-            <div
-              className="redux-script-drop-line"
-              data-script-drop-line="true"
+            <svg
+              key={`connector-${editorKey}`}
+              className={`redux-script-connector-layer${editorClosing ? " is-closing" : ""}`}
               aria-hidden="true"
-              style={{
-                transform: `translate3d(${layout.dropPreview.left}px, ${layout.dropPreview.top}px, 0)`,
-                width: `${layout.dropPreview.width}px`,
-              }}
-            />
+              focusable="false"
+            >
+              <defs>
+                <mask
+                  id={connectorMaskId}
+                  className="redux-script-connector-mask"
+                  maskUnits="userSpaceOnUse"
+                  maskContentUnits="userSpaceOnUse"
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                >
+                  <path
+                    className="redux-script-connector-mask-path"
+                    d={connectorPath}
+                    pathLength={1}
+                  />
+                </mask>
+              </defs>
+              <path d={connectorPath} mask={`url(#${connectorMaskId})`} />
+            </svg>
           )}
           <div className="redux-script-flow-editor-layer">
             {currentStep && editorPosition && (

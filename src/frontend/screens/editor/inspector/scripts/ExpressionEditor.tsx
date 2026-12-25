@@ -177,6 +177,8 @@ export interface ExpressionEditorProps {
   advanced?: boolean;
   /** Render a compact inline formula input paired with the pop-out FX popup. */
   compact?: boolean;
+  /** Choose whether compact input text uses friendly labels or the authored formula syntax. */
+  compactTextMode?: "friendly" | "formula";
   /** Open with a separate draft and commit it back via an explicit Apply button. */
   floating?: {
     readonly label: string;
@@ -215,6 +217,7 @@ export function ExpressionEditor({
   mode = "value",
   floating,
   compact = false,
+  compactTextMode = "friendly",
   advanced = true,
   expectedType,
   parameterNames = [],
@@ -299,9 +302,11 @@ export function ExpressionEditor({
       floating
         ? canonicalFormula
         : compact
-          ? formatExpressionText(value, textLabels)
+          ? compactTextMode === "formula"
+            ? canonicalFormula
+            : formatExpressionText(value, textLabels)
           : canonicalFormula,
-    [canonicalFormula, compact, floating, textLabels, value],
+    [canonicalFormula, compact, compactTextMode, floating, textLabels, value],
   );
 
   const [textEdit, setTextEdit] = useState<{
@@ -329,7 +334,7 @@ export function ExpressionEditor({
     if (textEdit.text.trim() === "" && isEmptyExpression(fxValue)) {
       return null;
     }
-    const useLocalizedJoin = compact && !floating && !fxOpen;
+    const useLocalizedJoin = compact && compactTextMode === "friendly" && !floating && !fxOpen;
     const parsed = parseEditableScriptFormulaWithError(
       textEdit.text,
       useLocalizedJoin ? memberJoinLabel : "",
@@ -344,6 +349,7 @@ export function ExpressionEditor({
     });
   }, [
     compact,
+    compactTextMode,
     floating,
     formulaParseOptions,
     fxOpen,

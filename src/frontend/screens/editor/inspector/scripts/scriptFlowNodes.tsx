@@ -6,7 +6,7 @@
  * state has exactly one owner.
  */
 
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode } from "react";
 import { expressionToSource } from "../../../../../core/scripts/scriptBlocks.ts";
 import type { StatementRecord } from "../../../../../core/scripts/compiler/ir.ts";
 
@@ -22,13 +22,8 @@ import type {
   StepScopeInfo,
 } from "../../../../../core/scripts/steps.ts";
 import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
-import { Button } from "../../../../../design/components/button/Button.tsx";
-
-import { useTranslation } from "../../../../../i18n/react.ts";
-
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
 import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
-import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 
 /** Keep every compact node summary as one inline text run with real spaces. */
 export function SummaryGroup({ children }: { children: ReactNode }) {
@@ -38,18 +33,22 @@ export function SummaryGroup({ children }: { children: ReactNode }) {
 const summarySpace = " ";
 
 export function conditionSummary(condition: StepCondition, tRaw: (key: string) => string): string {
-  const entity = tRaw(
-    condition.kind === "lines"
-      ? "workspace.scripts.studio.entity.lines"
-      : condition.kind === "notes"
-        ? "workspace.scripts.studio.entity.notes"
-        : "workspace.scripts.studio.entity.events",
-  );
-  const countComparison =
-    condition.test === "count"
-      ? ` ${tRaw(`workspace.scripts.studio.condition.operator.${condition.operator ?? "greater"}`)} ${expressionToSource(condition.value ?? 0)}`
-      : "";
-  return `${tRaw(`workspace.scripts.studio.condition.source.${condition.source}`)} · ${entity} · ${tRaw(`workspace.scripts.studio.condition.test.${condition.test}`)}${countComparison}`;
+  void tRaw;
+  return expressionToSource({
+    kind: "binary",
+    operator: condition.operator ?? "greater",
+    left: {
+      kind: "method",
+      method: "count",
+      receiver: {
+        kind: "member",
+        receiver: { kind: condition.source },
+        name: condition.kind,
+      },
+      args: [],
+    },
+    right: condition.value ?? 0,
+  });
 }
 
 /** Format an RGBA literal as a CSS-compatible hexadecimal color for the flow summary. */
@@ -322,12 +321,7 @@ export function nodeSummary(
         {summarySpace}
         {step.when !== undefined ? (
           <code className="redux-script-code-label" translate="no">
-            <ExpressionPreview
-              value={step.when}
-              variable="note"
-              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
-              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
-            />
+            {expressionToSource(step.when)}
           </code>
         ) : (
           <span className="redux-script-summary-muted">
@@ -529,115 +523,5 @@ export function stepSummary(
     options.expressionTypeInvalid ?? false,
     options.gotoTargetLabel,
     options.noticeText,
-  );
-}
-
-/** Render the translucent preview that follows the pointer during a native step drag. */
-export function ScriptDragGhost({
-  step,
-  width,
-  height,
-  sourceElement,
-  dragCount = 1,
-}: {
-  step: ExtensionScriptStep;
-  width: number;
-  height: number;
-  sourceElement: HTMLElement | null;
-  dragCount?: number;
-}) {
-  const { t, tRaw } = useTranslation();
-  const cloneHost = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const host = cloneHost.current;
-    if (!host) {
-      return;
-    }
-    if (!sourceElement) {
-      return;
-    }
-    host.replaceChildren();
-    const clone = sourceElement.cloneNode(true) as HTMLElement;
-    clone.classList.remove("is-dragging");
-    // Keep the clone on the source node's single-line geometry. The canvas
-    // transform already supplies the rendered scale; a second max-width rule
-    // here would reflow text and make a one-line source look like two rows.
-    clone.style.width = "100%";
-    clone.style.maxWidth = "none";
-    clone.style.boxSizing = "border-box";
-    clone
-      .querySelectorAll<HTMLElement>(".redux-script-step-surface, .redux-script-flow-node")
-      .forEach((element) => {
-        element.style.maxWidth = "none";
-        element.style.width = "max-content";
-        element.style.whiteSpace = "nowrap";
-      });
-    clone.querySelectorAll<HTMLElement>(".redux-script-summary-group").forEach((element) => {
-      // Keep the original inline text layout so authored spaces remain visible.
-      element.style.display = "inline";
-      element.style.whiteSpace = "nowrap";
-    });
-    clone.querySelectorAll<HTMLElement>("[data-script-step-id]").forEach((element) => {
-      element.removeAttribute("data-script-step-id");
-    });
-    clone.querySelectorAll<HTMLElement>(".is-dragging").forEach((element) => {
-      element.classList.remove("is-dragging");
-    });
-    host.appendChild(clone);
-    return () => {
-      host.replaceChildren();
-    };
-  }, [sourceElement]);
-  return (
-    <div
-      className="redux-script-drag-overlay redux-script-drag-ghost"
-      data-script-drag-ghost
-      aria-hidden="true"
-      style={{
-        width: `${width}px`,
-        minHeight: `${height}px`,
-      }}
-    >
-      <div className="redux-script-drag-ghost-content" ref={cloneHost}>
-        {!sourceElement && <StepVisual step={step} tRaw={tRaw} />}
-      </div>
-      {dragCount > 1 && (
-        <span className="redux-script-drag-multi-badge">
-          {t("workspace.scripts.studio.drag.multiBadge" as never, { count: dragCount })}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Render the shared compact card used by both a live step and its drag ghost. */
-export function StepVisual({
-  step,
-  tRaw,
-  scopeInvalid = false,
-  className = "",
-}: {
-  step: ExtensionScriptStep;
-  tRaw: (key: string) => string;
-  scopeInvalid?: boolean;
-  className?: string;
-}) {
-  const i18n = useScriptI18nEditor();
-  return (
-    <div
-      className={`redux-script-block ${className}${scopeInvalid ? " is-scope-invalid" : ""}`}
-      data-step-visual-root="true"
-    >
-      <Button variant="plain" className="redux-script-flow-node">
-        {nodeSummary(
-          step,
-          tRaw,
-          scopeInvalid,
-          false,
-          undefined,
-          (text) => i18n?.resolveText(text) ?? (typeof text === "string" ? text : text.key),
-        )}
-      </Button>
-    </div>
   );
 }
