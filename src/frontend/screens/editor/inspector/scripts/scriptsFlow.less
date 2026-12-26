@@ -69,7 +69,6 @@
   gap: 0;
   width: max-content;
   transform-origin: top left;
-  transition: filter var(--design-dur-tint) var(--design-ease-move);
 }
 
 // The group frame makes a banner click legible even when no child Step is open.
@@ -98,12 +97,6 @@
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 72%, transparent),
     0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
-}
-
-.redux-script-flow-group.is-dragging {
-  filter: drop-shadow(
-    0 var(--space-2) var(--space-3) color-mix(in srgb, var(--accent) 34%, transparent)
-  );
 }
 
 .redux-script-main-flow-topbar {
@@ -457,6 +450,22 @@
   --redux-script-tree-connector-color: var(--accent);
 }
 
+.redux-script-step-list.is-drop-target .redux-script-tree-connector.is-highlighted,
+.redux-script-branch.is-drop-target .redux-script-tree-connector.is-highlighted {
+  --redux-script-tree-connector-color: var(--warning);
+  border-inline-start-width: 2px;
+}
+
+.redux-script-step-list.is-drop-target .redux-script-tree-connector-top.is-highlighted,
+.redux-script-branch.is-drop-target .redux-script-tree-connector-top.is-highlighted {
+  border-block-end-width: 2px;
+}
+
+.redux-script-step-list.is-drop-target .redux-script-tree-connector-bottom.is-highlighted,
+.redux-script-branch.is-drop-target .redux-script-tree-connector-bottom.is-highlighted {
+  border-block-start-width: 2px;
+}
+
 // The paired If/Else rail stays split by the branch it spans. The then piece
 // covers the then body and the else piece covers the else body; outer-list
 // highlighting can light each piece without leaking into the other branch.
@@ -697,7 +706,8 @@
   text-decoration-style: wavy;
   text-decoration-color: var(--danger);
   text-decoration-thickness: 1px;
-  text-underline-offset: var(--space-1);
+  text-decoration-skip-ink: none;
+  text-underline-offset: var(--space-0-5);
 }
 
 .redux-script-summary-group {
@@ -825,48 +835,36 @@
 }
 
 // The single preview line is positioned from the same slot geometry used for
-// hit-testing, so its start, height, and right reach match the active lane.
+// hit-testing; its width matches the dragged content inside the target lane.
 .redux-script-drop-line {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  z-index: calc(var(--z-floating) + 2);
+  z-index: var(--z-performance-hud);
   display: flex;
   align-items: center;
   width: 100%;
-  height: calc(var(--space-1) / 2);
+  height: calc(var(--space-1) * 0.75);
   background: repeating-linear-gradient(
     to right,
-    var(--warning) 0 var(--space-2),
-    transparent var(--space-2) var(--space-4)
+    var(--warning) 0 var(--space-1-5),
+    transparent var(--space-1-5) calc(var(--space-1-5) + var(--space-1))
   );
-  opacity: 0.88;
+  opacity: 1;
   pointer-events: none;
 }
 
 .redux-script-drop-line::before {
   position: absolute;
-  inset-inline-start: calc(var(--space-2) * -1);
-  width: var(--space-1-5);
-  height: var(--space-1-5);
-  border-radius: 50%;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  width: 1px;
+  height: var(--space-3);
+  transform: translateY(-50%);
   background: var(--warning);
   content: "";
 }
 
 .redux-script-insertion-slot[data-script-drop-end="true"] {
   display: block;
-}
-
-// The target slot also carries the hierarchy rail while a dragged step is being
-// positioned. It follows the target list instead of reserving a fake source row.
-.redux-script-step-list.is-nested > .redux-script-insertion-slot.is-drag-target::after {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: calc(var(--space-4) / -2);
-  border-inline-start: 1px solid var(--warning);
-  content: "";
-  pointer-events: none;
 }
 
 .redux-script-empty-body-hint,

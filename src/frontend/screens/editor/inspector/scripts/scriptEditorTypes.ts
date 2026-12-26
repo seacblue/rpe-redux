@@ -116,6 +116,7 @@ export type BlockLayout = {
   readonly scopeInvalidIds: ReadonlySet<string>;
   readonly scopeTargetInvalidIds: ReadonlySet<string>;
   readonly scopeExpressionInvalidIds: ReadonlySet<string>;
+  readonly setNameInvalidIds: ReadonlySet<string>;
   readonly expressionTypeInvalidIds: ReadonlySet<string>;
   readonly diagnosticsByStepId?: ReadonlyMap<string, readonly FormattedScriptDiagnostic[]>;
   readonly activeExpressionEditor: ActiveExpressionEditor | null;

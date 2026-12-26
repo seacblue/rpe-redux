@@ -2,6 +2,7 @@
 
 import {
   chooseDropSlotGeometry,
+  DROP_LANE_ROOT_LEFT_REACH,
   DROP_LANE_RIGHT_REACH,
   type DropSlotGeometry,
 } from "./scriptEditorModel.ts";
@@ -70,6 +71,20 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
       continue;
     }
     const listOwnerAttr = element.dataset.scriptOwnerId ?? "";
+    const firstRow = element.querySelector<HTMLElement>(
+      ":scope > .redux-script-block-row, :scope > .redux-script-step-container",
+    );
+    const firstConnector = firstRow?.querySelector<HTMLElement>(
+      ":scope > .redux-script-tree-connector-top",
+    );
+    const firstRowRect = firstRow?.getBoundingClientRect();
+    const firstConnectorRect = firstConnector?.getBoundingClientRect();
+    const laneLeft =
+      firstRowRect && firstConnectorRect
+        ? firstConnectorRect.left
+        : pathPrefix.length === 0
+          ? listRect.left - DROP_LANE_ROOT_LEFT_REACH
+          : listRect.left;
     for (const slot of element.querySelectorAll<HTMLElement>("[data-script-drop-slot]")) {
       if (slot.dataset.scriptDropList !== listKey || isInsideCollapsedScope(slot)) {
         continue;
@@ -124,6 +139,7 @@ export function readDropSlotGeometry(surface: HTMLElement): DropSlotGeometry[] {
         childListId,
         index,
         rect,
+        laneLeft,
         depth: pathPrefix.length,
         empty: isEmpty,
         end: isEnd,
