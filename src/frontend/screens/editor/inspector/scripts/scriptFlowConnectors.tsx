@@ -47,14 +47,20 @@ export function EmptyBodyRow({
   message,
   showBottom,
   highlighted = false,
+  highlightTop = highlighted,
 }: {
   message: string;
   showBottom: boolean;
   highlighted?: boolean;
+  highlightTop?: boolean;
 }) {
   return (
     <div className="redux-script-block-row redux-script-empty-body-row is-category-flow">
-      <StepConnectorPair showBottom={showBottom} highlighted={highlighted} />
+      <StepConnectorPair
+        showBottom={showBottom}
+        highlighted={highlighted}
+        highlightTop={highlightTop}
+      />
       <span className="redux-script-empty-body-hint">{message}</span>
     </div>
   );

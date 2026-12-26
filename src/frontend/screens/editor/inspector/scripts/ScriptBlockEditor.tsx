@@ -783,6 +783,13 @@ export function ScriptBlockEditor({
 
   const workingSteps = normalizedSteps;
   const existingPath = currentStepEditor?.stepPath ?? null;
+  const flowSelectedPath = useMemo(() => {
+    if (selectedIds.size !== 1) {
+      return existingPath;
+    }
+    const selectedId = [...selectedIds][0];
+    return findPathByStepId(workingSteps, selectedId, idForStep) ?? existingPath;
+  }, [existingPath, idForStep, selectedIds, workingSteps]);
   const currentStep = existingPath ? stepAtPath(workingSteps, existingPath) : undefined;
   const activeTargets = existingPath
     ? insertionTargetsForStep(workingSteps, existingPath, idForStep)
@@ -897,6 +904,19 @@ export function ScriptBlockEditor({
     }
     return map;
   }, [compilerResult, idForStep]);
+
+  const setNameInvalidIds = useMemo(() => {
+    const invalid = new Set<string>();
+    for (const [step, info] of scopeInfo.entries()) {
+      if (
+        step.op === "set" &&
+        info.issues.some((issue) => issue.kind === "variable" && issue.name === step.name)
+      ) {
+        invalid.add(idForStep(step));
+      }
+    }
+    return invalid;
+  }, [idForStep, scopeInfo]);
 
   const legacyScopeInvalidIds = useMemo(
     () =>
@@ -1515,12 +1535,33 @@ export function ScriptBlockEditor({
         ? surfaceRect.width / surface.offsetWidth
         : canvasTransformRef.current.scale;
     const safeScale = Number.isFinite(renderedScale) && renderedScale > 0 ? renderedScale : 1;
+    const targetList = Array.from(
+      surface.querySelectorAll<HTMLElement>("[data-script-drop-list]"),
+    ).find((candidate) => candidate.dataset.scriptDropList === slot.listKey);
+    const firstRow = targetList?.querySelector<HTMLElement>(
+      ":scope > .redux-script-block-row, :scope > .redux-script-step-container",
+    );
+    const firstConnector = firstRow?.querySelector<HTMLElement>(
+      ":scope > .redux-script-tree-connector-top",
+    );
+    const firstRowRect = firstRow?.getBoundingClientRect();
+    const firstConnectorRect = firstConnector?.getBoundingClientRect();
+    const connectorInset =
+      firstRowRect && firstConnectorRect
+        ? Math.max(0, firstRowRect.left - firstConnectorRect.left) / safeScale
+        : 0;
+    // Keep the preview between the rail and the card, close to the card edge:
+    // only 25% of that gap remains between the line and the step surface.
+    const dropLineInset = connectorInset * 0.25;
     const laneWidth = Math.max(0, slot.laneRight - slot.rect.left) / safeScale;
     const previewWidth = blockGesture.current?.previewWidth ?? 0;
     return {
-      left: (slot.rect.left - surfaceRect.left) / safeScale,
+      left: (slot.rect.left - surfaceRect.left) / safeScale - dropLineInset,
       top: (slot.rect.top - surfaceRect.top) / safeScale,
-      width: previewWidth > 0 ? Math.min(previewWidth, laneWidth) : laneWidth,
+      width:
+        previewWidth > 0
+          ? Math.min(previewWidth + dropLineInset, laneWidth + dropLineInset)
+          : laneWidth + dropLineInset,
     };
   };
 
@@ -1908,6 +1949,7 @@ export function ScriptBlockEditor({
     scopeInvalidIds,
     scopeTargetInvalidIds,
     scopeExpressionInvalidIds,
+    setNameInvalidIds,
     expressionTypeInvalidIds,
     diagnosticsByStepId,
     activeExpressionEditor,
@@ -2272,7 +2314,7 @@ export function ScriptBlockEditor({
       scriptId={scriptId}
       steps={renderedSteps}
       readOnly={readOnly}
-      existingPath={pressedId === null && draggingId === null ? existingPath : null}
+      existingPath={flowSelectedPath}
       layout={blockLayout}
       canvasTransform={canvasTransform}
       editorKey={currentStepEditor?.stepId ?? "script-editor"}

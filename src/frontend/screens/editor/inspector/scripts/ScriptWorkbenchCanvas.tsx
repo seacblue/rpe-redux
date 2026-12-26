@@ -376,6 +376,10 @@ export function ScriptWorkbenchCanvas({
   };
   const flowGroupLayout: BlockLayout = {
     ...layout,
+    onBlockPointerDown: (stepId, event) => {
+      setSelectedGroupId(null);
+      layout.onBlockPointerDown(stepId, event);
+    },
     onGroupPointerDown: beginGroupPointerDrag,
     onGroupPointerMove: moveGroupPointerDrag,
     onGroupPointerUp: endGroupPointerDrag,
@@ -576,6 +580,18 @@ export function ScriptWorkbenchCanvas({
             onGroupPointerUp={endGroupPointerDrag}
             onGroupPointerCancel={endGroupPointerDrag}
           />
+          {layout.dropPreview && (
+            <div
+              className="redux-script-drop-line"
+              data-script-drop-line="true"
+              aria-hidden="true"
+              style={{
+                left: layout.dropPreview.left,
+                top: layout.dropPreview.top,
+                width: layout.dropPreview.width,
+              }}
+            />
+          )}
           {gotoLinks.length > 0 && (
             <svg
               className="redux-script-goto-links"

@@ -745,12 +745,16 @@ export type DropSlotGeometry = {
   readonly anchor?: DropAnchor;
   /** Shared right edge of every drop lane in the current flow, in viewport pixels. */
   readonly laneRight: number;
+  /** Left edge of the owning layer lane, including its connector rail. */
+  readonly laneLeft: number;
 };
 
 /** Horizontal slack past the widest visible list that still accepts a drop. */
 export const DROP_LANE_RIGHT_REACH = 48;
+/** Reserved blank space before the root layer that still belongs to layer 0. */
+export const DROP_LANE_ROOT_LEFT_REACH = 120;
 /** Vertical reach around an insertion boundary, independent of the Step height. */
-export const DROP_SLOT_VERTICAL_REACH = 18;
+export const DROP_SLOT_VERTICAL_REACH = 30;
 
 function pathContains(outer: StepPath, inner: StepPath): boolean {
   return (
@@ -784,7 +788,7 @@ export function chooseDropSlotGeometry(
     }
     // X selects the nesting level: the indentation edge of a list is the
     // left boundary of its lane, and the lane extends across the flow.
-    if (clientX < slot.rect.left || clientX > slot.laneRight) {
+    if (clientX < slot.laneLeft || clientX > slot.laneRight) {
       return [];
     }
     const top = slot.rect.top;

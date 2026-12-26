@@ -298,6 +298,7 @@ export function nodeSummary(
   gotoTargetLabel?: string,
   resolveNoticeText?: (text: ExtensionText) => string,
   invalidExpressionKeys?: ReadonlySet<string>,
+  setNameInvalid = false,
 ): ReactNode {
   // Captured before the switch below narrows `step` to never, so the fallback keeps
   // naming an operation a future step grows without waiting for an exhaustive branch.
@@ -404,7 +405,8 @@ export function nodeSummary(
         </span>
         {summarySpace}
         <code className="redux-script-code-label" translate="no">
-          {step.name} ={" "}
+          <span className={setNameInvalid ? "is-expression-invalid" : undefined}>{step.name}</span>{" "}
+          ={" "}
           <ExpressionPreview
             value={step.value}
             variable="note"
@@ -535,6 +537,7 @@ export function stepSummary(
     gotoTargetLabel?: string;
     noticeText?: (text: ExtensionText) => string;
     invalidExpressionKeys?: ReadonlySet<string>;
+    setNameInvalid?: boolean;
   } = {},
 ): ReactNode {
   if (step.op === "assign") {
@@ -554,5 +557,6 @@ export function stepSummary(
     options.gotoTargetLabel,
     options.noticeText,
     options.invalidExpressionKeys,
+    options.setNameInvalid,
   );
 }

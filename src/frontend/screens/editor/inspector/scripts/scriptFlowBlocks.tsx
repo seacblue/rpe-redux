@@ -26,6 +26,7 @@ import { EmptyBodyRow, StepConnector, StepConnectorPair } from "./scriptFlowConn
 import { ScriptProcedureBanner } from "./ScriptProcedureBanner.tsx";
 import { useScriptI18nEditor } from "./scriptI18nContext.ts";
 import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
+import { isTargetList } from "./scriptTreeHighlightModel.ts";
 
 /** Return whether a Step has user-editable computed inputs worth opening. */
 export function stepNeedsEditor(step: ExtensionScriptStep): boolean {
@@ -162,16 +163,7 @@ export function InsertionSlot({
       data-script-drop-empty={empty ? "true" : undefined}
       data-script-drop-end={end ? "true" : undefined}
       aria-hidden={!isDragging ? "true" : undefined}
-    >
-      {isDragTarget && (
-        <div
-          className="redux-script-drop-line"
-          data-script-drop-line="true"
-          aria-hidden="true"
-          style={layout.dropPreview ? { width: `${layout.dropPreview.width}px` } : undefined}
-        />
-      )}
-    </div>
+    />
   );
 }
 
@@ -209,6 +201,11 @@ export function StepList({
   const isDragging = layout.draggingId !== null;
   const isNested = pathPrefix.length > 0;
   const currentListKey = listKey(pathPrefix, childListId);
+  const dropTargetHere = isDragging && isTargetList(layout.dropTarget, pathPrefix, childListId);
+  // A target list owns the complete connector mask for this level: every
+  // sibling and every segment in the list, never just one insertion slot.
+  const targetLevelHighlight = dropTargetHere;
+  const activeConnectorHighlight = highlightConnectors || targetLevelHighlight;
   const resolvedOwnerId =
     ownerStepId !== undefined
       ? ownerStepId
@@ -221,17 +218,14 @@ export function StepList({
   const firstVisible = visibleEntries[0];
   const lastVisible = visibleEntries.at(-1);
   const isEmptyList = steps.length === 0;
-  const nextVisibleIdByIndex: Array<string | null> = new Array(steps.length).fill(null);
-  let visibleCursor = 0;
+  const nextSiblingIdByIndex: Array<string | null> = new Array(steps.length).fill(null);
   for (let index = 0; index < steps.length; index += 1) {
-    while (visibleCursor < visibleEntries.length && visibleEntries[visibleCursor].index <= index) {
-      visibleCursor += 1;
-    }
-    nextVisibleIdByIndex[index] = visibleEntries[visibleCursor]?.stepId ?? null;
+    nextSiblingIdByIndex[index] =
+      index < steps.length - 1 ? layout.idForStep(steps[index + 1]) : null;
   }
   return (
     <div
-      className={`redux-script-step-list redux-script-block-list${isNested ? " is-nested" : ""}${isDragging ? " is-dragging" : ""}`}
+      className={`redux-script-step-list redux-script-block-list${isNested ? " is-nested" : ""}${isDragging ? " is-dragging" : ""}${dropTargetHere ? " is-drop-target" : ""}`}
       data-script-drop-list={currentListKey}
       data-script-drop-path={pathKey(pathPrefix)}
       data-script-drop-child-list-id={childListId}
@@ -252,15 +246,15 @@ export function StepList({
         <EmptyBodyRow
           message={tRaw("workspace.scripts.studio.emptyBranch")}
           showBottom={continueLastConnector}
-          highlighted={highlightConnectors}
+          highlighted={activeConnectorHighlight || dropTargetHere}
         />
       )}
       {steps.map((step, index) => {
         const path = [...pathPrefix, { childListId, index }] as const;
         const stepId = layout.idForStep(step);
-        const nextVisibleId = nextVisibleIdByIndex[index] ?? null;
-        const anchorStepId = nextVisibleId ?? lastVisible?.stepId ?? null;
-        const anchorPosition = nextVisibleId ? "before" : lastVisible ? "after" : "start";
+        const nextSiblingId = nextSiblingIdByIndex[index] ?? null;
+        const anchorStepId = nextSiblingId ?? lastVisible?.stepId ?? null;
+        const anchorPosition = nextSiblingId ? "before" : lastVisible ? "after" : "start";
         const isLastStep = index === steps.length - 1;
         return (
           <Fragment key={stepId}>
@@ -273,10 +267,10 @@ export function StepList({
               onEdit={onEdit}
               layout={layout}
               scopePath={scopePath}
-              highlightConnector={highlightConnectors}
+              highlightConnector={activeConnectorHighlight}
               showTopConnector={!(suppressFirstConnector && firstVisible?.index === index)}
               suppressLeadingSurfaceRail={suppressFirstConnector && firstVisible?.index === index}
-              hasFollowingSibling={nextVisibleId !== null}
+              hasFollowingSibling={nextSiblingId !== null}
               hasConnectorContinuation={continueLastConnector && isLastStep}
             />
             <InsertionSlot
@@ -347,12 +341,18 @@ function ScriptBranchView({
   const { t } = useTranslation();
   const isNested = path.length > 1;
   const hiddenCount = collapsed ? countStepsInList(steps) : 0;
+  const dropTargetHere =
+    layout.draggingId !== null && isTargetList(layout.dropTarget, path, childListId);
+  const activeRailHighlight = railHighlighted;
   return (
-    <section className="redux-script-branch" data-script-branch={childListId}>
+    <section
+      className={`redux-script-branch${dropTargetHere ? " is-drop-target" : ""}`}
+      data-script-branch={childListId}
+    >
       <div className="redux-script-branch-body">
         {continuationRail && (
           <span
-            className={`redux-script-tree-connector redux-script-tree-connector-continuation${railHighlighted ? " is-highlighted" : ""}`}
+            className={`redux-script-tree-connector redux-script-tree-connector-continuation${activeRailHighlight ? " is-highlighted" : ""}`}
             aria-hidden="true"
           />
         )}
@@ -360,8 +360,10 @@ function ScriptBranchView({
           <div className="redux-script-block-row redux-script-scope-header-row">
             {isNested && (
               <>
-                <StepConnector position="top" highlighted={railHighlighted} />
-                {trailingRail && <StepConnector position="bottom" highlighted={railHighlighted} />}
+                <StepConnector position="top" highlighted={activeRailHighlight} />
+                {trailingRail && (
+                  <StepConnector position="bottom" highlighted={activeRailHighlight} />
+                )}
               </>
             )}
             <FlowDisclosure collapsed={collapsed} onToggle={onToggle} />
@@ -389,7 +391,7 @@ function ScriptBranchView({
         >
           {trailingRail && (
             <span
-              className={`redux-script-tree-connector redux-script-tree-connector-continuation${railHighlighted ? " is-highlighted" : ""}`}
+              className={`redux-script-tree-connector redux-script-tree-connector-continuation${activeRailHighlight ? " is-highlighted" : ""}`}
               aria-hidden="true"
             />
           )}
@@ -457,6 +459,7 @@ export function StepBlock({
   const invalid = layout.scopeInvalidIds.has(stepId);
   const targetInvalid = layout.scopeTargetInvalidIds.has(stepId);
   const expressionInvalid = layout.scopeExpressionInvalidIds.has(stepId);
+  const setNameInvalid = layout.setNameInvalidIds.has(stepId);
   const expressionTypeInvalid = layout.expressionTypeInvalidIds.has(stepId);
   const stepDiagnostics = layout.diagnosticsByStepId?.get(stepId);
   const invalidExpressionKeys = stepDiagnostics
@@ -475,6 +478,7 @@ export function StepBlock({
       : undefined;
   const dragged = isStepBeingDragged(stepId, layout);
   const pressed = isStepBeingPressed(stepId, layout);
+  const showBottomConnector = hasFollowingSibling || hasConnectorContinuation;
   const blockClass = `${invalid ? " is-scope-invalid" : ""}${pressed ? " is-pressed" : ""}${dragged ? " is-dragging" : ""}${suppressLeadingSurfaceRail ? " is-procedure-root-step" : ""}`;
   const edit = (event: ReactMouseEvent<HTMLElement>, branchId?: ScriptChildListId) => {
     const targetBranchId =
@@ -562,7 +566,7 @@ export function StepBlock({
         {isNested && showTopConnector && (
           <>
             <StepConnector position="top" highlighted={highlightConnector} />
-            {!hasElse && (hasFollowingSibling || hasConnectorContinuation) && (
+            {!hasElse && showBottomConnector && (
               <StepConnector position="bottom" highlighted={highlightConnector} />
             )}
           </>
@@ -644,7 +648,7 @@ export function StepBlock({
         {isNested && (
           <StepConnectorPair
             showTop={showTopConnector}
-            showBottom={hasFollowingSibling || hasConnectorContinuation}
+            showBottom={showBottomConnector}
             highlighted={highlightConnector}
             highlightTop={highlightConnector}
             highlightBottom={highlightConnector}
@@ -705,7 +709,7 @@ export function StepBlock({
       {isNested && (
         <StepConnectorPair
           showTop={showTopConnector}
-          showBottom={hasFollowingSibling || hasConnectorContinuation}
+          showBottom={showBottomConnector}
           highlighted={highlightConnector}
           highlightTop={highlightConnector}
           highlightBottom={highlightConnector}
@@ -736,6 +740,7 @@ export function StepBlock({
             targetInvalid,
             expressionInvalid,
             invalidExpressionKeys,
+            setNameInvalid,
             noticeText,
             gotoTargetLabel:
               step.op === "goto"
