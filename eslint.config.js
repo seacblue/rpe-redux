@@ -92,7 +92,9 @@ export default [
   {
     files: ["**/*.{js,mjs,cjs,ts,tsx}"],
     languageOptions: {
-      ecmaVersion: 2024,
+      // Keep parsed syntax at the same ES2022 baseline as tsconfig and Vite;
+      // newer runtime APIs are rejected explicitly below.
+      ecmaVersion: 2022,
       sourceType: "module",
       globals: { ...globals.browser, ...globals.node },
     },
@@ -121,6 +123,34 @@ export default [
       eqeqeq: ["warn", "smart"],
       "prefer-const": "warn",
       "object-shorthand": ["warn", "properties"],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.property.name='toSorted']",
+          message:
+            "Do not use Array.prototype.toSorted(); copy the array and call sort() for WebKitGTK compatibility.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='toReversed']",
+          message:
+            "Do not use Array.prototype.toReversed(); copy and reverse the array for WebKitGTK compatibility.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='toSpliced']",
+          message:
+            "Do not use Array.prototype.toSpliced(); copy and splice the array for WebKitGTK compatibility.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='findLast']",
+          message:
+            "Do not use Array.prototype.findLast(); use a reverse loop for WebKitGTK compatibility.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='findLastIndex']",
+          message:
+            "Do not use Array.prototype.findLastIndex(); use a reverse loop for WebKitGTK compatibility.",
+        },
+      ],
     },
   },
   {

@@ -758,7 +758,9 @@ export function previewMultiEdit(
       groupChanges.push(change);
     });
     if (field === "order") {
-      const ordered = groupChanges.toSorted(
+      // Keep the source order immutable without requiring ES2023 Array#toSorted,
+      // which is unavailable in the WebKitGTK versions shipped by some Linux hosts.
+      const ordered = [...groupChanges].sort(
         (left, right) => (left.priority ?? 0) - (right.priority ?? 0),
       );
       groupChanges.forEach((change, index) => {
