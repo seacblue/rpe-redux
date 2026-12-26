@@ -596,7 +596,7 @@ export default defineConfig({
   // set `REDUX_SOURCEMAP=1`; a release or plain web build skips the source-map
   // pass and the extra files.
   build: {
-    target: "es2022",
+    target: "es2020",
     sourcemap: process.env.REDUX_SOURCEMAP === "1",
     rolldownOptions: {
       // The HTML merges every module script it contains into one entry. The boot

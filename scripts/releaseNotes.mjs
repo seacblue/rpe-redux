@@ -219,7 +219,13 @@ function creditBullets(content, contributors, language) {
     return content;
   }
   const lines = content.split(/\r?\n/u);
-  const last = lines.findLastIndex((line) => line.trimStart().startsWith("- "));
+  let last = -1;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    if (lines[index].trimStart().startsWith("- ")) {
+      last = index;
+      break;
+    }
+  }
   if (last < 0) {
     return content;
   }

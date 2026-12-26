@@ -38,7 +38,9 @@ export function controlLineOffset(delta: number, events = false): number {
 
 /** X anchor for scaling: earliest, latest, or the selection's centre. */
 export function selectionScaleAnchor(snapshot: SelectionSnapshot, anchorMode = 0): number | null {
-  const ordered = snapshot.notes.toSorted((left, right) =>
+  // Copy before sorting so the editor does not depend on ES2023 Array#toSorted,
+  // which is unavailable in the WebKitGTK versions shipped by some Linux hosts.
+  const ordered = [...snapshot.notes].sort((left, right) =>
     compareBeats(left.note.startTime, right.note.startTime),
   );
   if (!ordered.length) {
@@ -106,7 +108,7 @@ export function controlSelection(
     });
   }
   if (kind === "note-scale") {
-    const ordered = snapshot.notes.toSorted((left, right) =>
+    const ordered = [...snapshot.notes].sort((left, right) =>
       compareBeats(left.note.startTime, right.note.startTime),
     );
     const minimum = ordered.reduce(
