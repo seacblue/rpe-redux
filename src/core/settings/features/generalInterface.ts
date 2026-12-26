@@ -1,7 +1,7 @@
 /**
  * General → Interface rows.
  *
- * The interface theme and the playback frame-rate cap shape the application
+ * The interface theme, motion preference and playback frame-rate cap shape the application
  * rather than the chart, so they belong beside language on General → Interface.
  */
 import { settingsRegistry } from "../settings.ts";
@@ -16,6 +16,19 @@ const InterfaceSettings: SettingDefinition[] = [
     keywords: "settings.keywords.appearance-skin",
     control: "custom",
     default: "dark",
+  },
+  {
+    key: "animation-duration-scale",
+    navigation: "general.interface",
+    group: "settings.group.interface",
+    label: "settings.field.animation-duration-scale.label",
+    keywords: "settings.keywords.animation-duration-scale",
+    control: "range",
+    default: 1,
+    min: 0,
+    max: 1.2,
+    step: 0.05,
+    unit: "settings.unit.layout-scale",
   },
   {
     key: "render-fps",

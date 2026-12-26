@@ -4,6 +4,7 @@
  * Rows follow osu!'s timing screen: selecting one shows its attributes in the
  * inspector beside the list. The inspector also owns the BPM auto-detect entry.
  */
+import { uiScrollBehavior } from "../../../../../design/patterns/motion.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -83,7 +84,7 @@ export function GlobalTimingWorkspace() {
     const rowRect = row.getBoundingClientRect();
     const top =
       list.scrollTop + rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2;
-    list.scrollTo({ top: Math.max(0, top), behavior: playing ? "smooth" : "auto" });
+    list.scrollTo({ top: Math.max(0, top), behavior: playing ? uiScrollBehavior : "auto" });
   }, [selected, playing, entries.length]);
 
   // While the transport runs, follow the last timing point it has passed. The

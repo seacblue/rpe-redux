@@ -7,6 +7,7 @@
  * horizontal axis or move into a "more" menu while the audio console stays its
  * own button and anchored popover.
  */
+import { uiScrollBehavior } from "../../../design/patterns/motion.ts";
 import {
   useCallback,
   useEffect,
@@ -415,7 +416,7 @@ export function SidebarTopBarNav({
     }
     list.scrollBy({
       left: direction * Math.max(160, list.clientWidth * 0.75),
-      behavior: "smooth",
+      behavior: uiScrollBehavior,
     });
   };
 

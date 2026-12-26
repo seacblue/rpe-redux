@@ -15,6 +15,7 @@
  * window's stacking context and blurred by it. The app root stays the mount
  * point because the design sheets scope native controls to that subtree.
  */
+import { motionScale } from "../../patterns/motion.ts";
 import {
   useCallback,
   useEffect,
@@ -291,13 +292,10 @@ function closeModal(dialog: HTMLDialogElement, value?: string) {
     setModalScrimSnapshot({ state: "closing", layer: 0 });
   }
   const state = installedState(dialog);
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const configured = Number.parseFloat(
-    getComputedStyle(dialog).getPropertyValue("--design-dur-exit"),
-  );
-  const duration = reduced ? 0 : Number.isFinite(configured) && configured > 0 ? configured : 160;
+  // The computed transition already includes the theme and interface multipliers.
+  const duration = Number.parseFloat(getComputedStyle(dialog).transitionDuration) * 1000;
   const done = (event: TransitionEvent) => {
-    if (event.target === dialog && event.propertyName === "opacity") {
+    if (event.target === dialog && event.propertyName === "transform") {
       dialog.removeEventListener("transitionend", done);
       if (dialog.dataset.closing === "true") {
         finishClose(dialog, value);
@@ -311,7 +309,7 @@ function closeModal(dialog: HTMLDialogElement, value?: string) {
       dialog.removeEventListener("transitionend", done);
       finishClose(dialog, value);
     },
-    duration ? duration + 80 : 0,
+    duration + 80 * motionScale,
   );
 }
 

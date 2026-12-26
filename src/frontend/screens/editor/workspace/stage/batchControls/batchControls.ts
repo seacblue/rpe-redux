@@ -4,6 +4,7 @@
  * event balls are the only way to move or resize selected events. Selection math
  * lives in core/edit; this class owns the overlay state and pointer mapping.
  */
+import { motionScale } from "../../../../../../design/patterns/motion.ts";
 import type { TimelineArea } from "../../../../../../core/edit/timeline/types.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import type { SelectionSnapshot } from "../../../../../../core/edit/selection/snapshot.ts";
@@ -713,7 +714,7 @@ export class BatchControls {
         offset: index / 60,
       };
     });
-    active.button.animate(frames, { duration: 1600 });
+    active.button.animate(frames, { duration: 1600 * motionScale });
   }
 
   cancel(preservePointerCapture = false): void {

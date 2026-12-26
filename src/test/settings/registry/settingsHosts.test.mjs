@@ -28,6 +28,21 @@ function withHost(desktop, run) {
   }
 }
 
+test("both hosts offer the animation duration slider beside the interface theme", () => {
+  for (const desktop of [false, true]) {
+    withHost(desktop, () => {
+      const fields = settingsFields("general.interface");
+      const motion = fields.find((field) => field.key === "animation-duration-scale");
+      assert.equal(motion?.control, "range");
+      assert.equal(motion.default, 1);
+      assert.equal(motion.min, 0);
+      assert.equal(motion.max, 1.2);
+      assert.equal(motion.step, 0.05);
+      assert.equal(motion.group, fields.find((field) => field.key === "appearance-skin")?.group);
+    });
+  }
+});
+
 test("built-in window rows are visible only on the desktop host", () => {
   withHost(false, () => {
     const fields = settingsFields("general.interface");

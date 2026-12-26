@@ -7,7 +7,7 @@
 :root {
   --chrome-panel-surface: var(--surface-raised);
   --chrome-panel-shadow: none;
-  --chrome-motion-speed: 1;
+  --chrome-motion-speed: calc(var(--theme-motion-speed, 1) * var(--motion-scale, 1));
   --chrome-motion-level: 1;
   --theme-backdrop-blur: 0px;
   // Windows 10/11 caption buttons are 46 logical pixels wide. The platform
@@ -270,11 +270,11 @@
 
 // ------------------------------------------------------------------- motion
 :root[data-chrome-speed="slow"] {
-  --chrome-motion-speed: 1.25;
+  --theme-motion-speed: 1.25;
 }
 
 :root[data-chrome-speed="fast"] {
-  --chrome-motion-speed: 0.75;
+  --theme-motion-speed: 0.75;
 }
 
 :root[data-chrome-motion="expressive"] {
@@ -371,6 +371,28 @@
 
 :root[data-chrome-motion="none"] .redux-app-root :is(.redux-button, .redux-icon-button):hover {
   transform: none;
+}
+
+// Finish exits and cross-fades in place so their end handlers still run.
+// The explicit duration also covers effects with their own clock, including
+// theme previews, ambient artwork and scrolling labels.
+:root[data-reduce-motion] {
+  .redux-app-root.redux-app-root {
+    *,
+    *::before,
+    *::after {
+      transition: none;
+      animation-duration: 0s;
+      animation-delay: 0s;
+      animation-iteration-count: 1;
+    }
+  }
+
+  &[data-chrome-hover="lift"]
+    .redux-app-root
+    :is(.redux-button, .redux-icon-button):not(:disabled):hover {
+    transform: none;
+  }
 }
 
 // A theme can add entrances and ambient animation, so the accessibility

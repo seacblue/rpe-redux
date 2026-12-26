@@ -5,6 +5,7 @@
  * controls when the rows no longer fit. Both rows remain one synchronized
  * scrolling surface; the controls are only the gesture affordance.
  */
+import { uiScrollBehavior } from "../../../design/patterns/motion.ts";
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { IconButton } from "../../../design/components/button/IconButton.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
@@ -54,7 +55,7 @@ function scrollToolbarRows(root: HTMLElement | null, offset: number): void {
   const maxScroll = Math.max(0, ...lines.map((line) => line.scrollWidth - line.clientWidth));
   const target = Math.max(0, Math.min(maxScroll, current + offset));
   lines.forEach((line) => {
-    line.scrollTo({ left: target, behavior: "smooth" });
+    line.scrollTo({ left: target, behavior: uiScrollBehavior });
   });
 }
 

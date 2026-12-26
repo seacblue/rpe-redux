@@ -31,6 +31,18 @@ function withLanguage(language, run) {
   }
 }
 
+test("motion keywords find the duration slider in each language", () => {
+  const key = "animation-duration-scale";
+  withLanguage("zh", () => {
+    assert.ok(searchSettings("减少动画效果").some((field) => field.key === key));
+    assert.ok(searchSettings("动效").some((field) => field.key === key));
+  });
+  withLanguage("en", () => {
+    assert.ok(searchSettings("reduce motion").some((field) => field.key === key));
+    assert.ok(searchSettings("disable animations").some((field) => field.key === key));
+  });
+});
+
 test("setting keywords match alternate zoom and stretch terms without appearing in the row", () => {
   const key = "timeline-stretch-bar-enabled";
   withLanguage("zh", () => {

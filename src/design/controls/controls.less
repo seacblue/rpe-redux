@@ -1025,6 +1025,14 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
     animation: none;
   }
 
+  .static-validation-feedback();
+}
+
+:root[data-reduce-motion] {
+  .static-validation-feedback();
+}
+
+.static-validation-feedback() {
   .redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
     animation: none;
     border-color: var(--danger);

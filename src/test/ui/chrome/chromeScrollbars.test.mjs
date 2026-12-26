@@ -29,7 +29,7 @@ test("the toolbar rows stay synchronized behind the chevrons", () => {
   assert.match(controlsSource, /calculateSharedScrollCompensation/u);
   assert.match(controlsSource, /synchronizeToolbarScrollPosition/u);
   assert.match(controlsSource, /scrollToolbarRows\(toolbarRef\.current/u);
-  assert.match(controlsSource, /scrollTo\(\{ left: target, behavior: "smooth" \}\)/u);
+  assert.match(controlsSource, /scrollTo\(\{ left: target, behavior: uiScrollBehavior \}\)/u);
   assert.match(toolbarSource, /data-toolbar-overflow=/u);
   assert.match(toolbarStyles, /overflow-x: auto;/u);
   assert.match(toolbarStyles, /scrollbar-width: none;/u);
@@ -90,7 +90,7 @@ test("rail overflow adds smooth top and bottom chevrons with edge fades", () => 
   assert.match(sidebarScrollSource, /icon="chevronDown"/u);
   assert.match(sidebarScrollSource, /chrome\.sidebar\.scrollStart/u);
   assert.match(sidebarScrollSource, /chrome\.sidebar\.scrollEnd/u);
-  assert.match(sidebarScrollSource, /behavior: "smooth"/u);
+  assert.match(sidebarScrollSource, /behavior: uiScrollBehavior,/u);
   assert.match(sidebarScrollSource, /data-sidebar-scroll-start=/u);
   assert.match(sidebarScrollSource, /data-sidebar-scroll-end=/u);
   assert.match(sidebarStyles, /redux-sidebar-scroll-affordance/u);
