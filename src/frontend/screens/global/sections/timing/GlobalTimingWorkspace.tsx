@@ -84,7 +84,7 @@ export function GlobalTimingWorkspace() {
     const rowRect = row.getBoundingClientRect();
     const top =
       list.scrollTop + rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2;
-    list.scrollTo({ top: Math.max(0, top), behavior: playing ? uiScrollBehavior() : "auto" });
+    list.scrollTo({ top: Math.max(0, top), behavior: playing ? uiScrollBehavior : "auto" });
   }, [selected, playing, entries.length]);
 
   // While the transport runs, follow the last timing point it has passed. The

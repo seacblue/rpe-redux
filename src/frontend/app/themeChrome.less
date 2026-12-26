@@ -7,7 +7,7 @@
 :root {
   --chrome-panel-surface: var(--surface-raised);
   --chrome-panel-shadow: none;
-  --chrome-motion-speed: 1;
+  --chrome-motion-speed: calc(var(--theme-motion-speed, 1) * var(--motion-scale, 1));
   --chrome-motion-level: 1;
   --theme-backdrop-blur: 0px;
   // Windows 10/11 caption buttons are 46 logical pixels wide. The platform
@@ -270,11 +270,11 @@
 
 // ------------------------------------------------------------------- motion
 :root[data-chrome-speed="slow"] {
-  --chrome-motion-speed: 1.25;
+  --theme-motion-speed: 1.25;
 }
 
 :root[data-chrome-speed="fast"] {
-  --chrome-motion-speed: 0.75;
+  --theme-motion-speed: 0.75;
 }
 
 :root[data-chrome-motion="expressive"] {
@@ -377,8 +377,6 @@
 // The explicit duration also covers effects with their own clock, including
 // theme previews, ambient artwork and scrolling labels.
 :root[data-reduce-motion] {
-  --chrome-motion-level: 0;
-
   .redux-app-root.redux-app-root {
     *,
     *::before,

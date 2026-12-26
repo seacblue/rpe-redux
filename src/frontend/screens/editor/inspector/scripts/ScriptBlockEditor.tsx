@@ -11,7 +11,7 @@
  */
 /* eslint-disable max-lines, react-hooks/refs, react-hooks/immutability */
 
-import { prefersReducedMotion } from "../../../../../design/patterns/motion.ts";
+import { motionScale } from "../../../../../design/patterns/motion.ts";
 import {
   useCallback,
   useEffect,
@@ -1078,16 +1078,12 @@ export function ScriptBlockEditor({
       window.clearTimeout(closeFallbackTimerRef.current);
       closeFallbackTimerRef.current = null;
     }
-    if (prefersReducedMotion()) {
-      closePanel();
-      return;
-    }
     setEditorClosing(true);
     setActiveExpressionEditor(null);
     closeFallbackTimerRef.current = window.setTimeout(() => {
       closeFallbackTimerRef.current = null;
       closePanel();
-    }, SOFT_CLOSE_FALLBACK_MS);
+    }, SOFT_CLOSE_FALLBACK_MS * motionScale);
   }, [closePanel, currentStepEditor]);
 
   const guardUnsavedChanges = useCallback(

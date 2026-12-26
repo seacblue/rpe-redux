@@ -6,10 +6,10 @@
 
 **新增**
 
-- 在「设置 → 通用 → 界面」中开启「减少动画效果」，可减少界面过渡和滚动动画，不影响谱面播放。
+- 在「设置 → 通用 → 界面」中可将动画时长调至原来的 0～1.2 倍。设为 0 可关闭界面动效，不影响谱面播放。
 
 ### English
 
 **Added**
 
-- Turn on Reduce motion in Settings → General → Interface to reduce transitions and scrolling animations without affecting chart playback.
+- Adjust the animation duration scale from 0× to 1.2× in Settings → General → Interface. Set it to 0× to turn off interface motion without affecting chart playback.

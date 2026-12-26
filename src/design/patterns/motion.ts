@@ -1,14 +1,28 @@
-/** Shared motion policy for scripted interface effects and scrolling. */
+/** One duration multiplier for interface animations, timers and theme styles. */
 
-/** Either the application or the operating system can request reduced motion. */
-export function prefersReducedMotion(): boolean {
-  return (
-    globalThis.document?.documentElement?.hasAttribute("data-reduce-motion") ||
-    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
+/** Live multiplier for durations in milliseconds. Read it when starting an effect. */
+export let motionScale = 1;
 
-/** Choose the scroll behavior for a user interface that normally scrolls smoothly. */
-export function uiScrollBehavior(): ScrollBehavior {
-  return prefersReducedMotion() ? "instant" : "smooth";
+/** Native scrolling exposes a behavior instead of a configurable duration. */
+export let uiScrollBehavior: ScrollBehavior = "smooth";
+
+/** Apply the validated slider value and track system overrides while the shell is mounted. */
+export function bindMotionScale(scale: number): () => void {
+  const root = document.documentElement;
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const apply = () => {
+    motionScale = media.matches ? 0 : scale;
+    uiScrollBehavior = motionScale === 0 ? "instant" : "smooth";
+    root.style.setProperty("--motion-scale", String(motionScale));
+    root.toggleAttribute("data-reduce-motion", motionScale === 0);
+  };
+  apply();
+  media.addEventListener("change", apply);
+  return () => {
+    media.removeEventListener("change", apply);
+    root.style.removeProperty("--motion-scale");
+    root.removeAttribute("data-reduce-motion");
+    motionScale = 1;
+    uiScrollBehavior = "smooth";
+  };
 }

@@ -116,7 +116,7 @@ The recipe controls presentation only. It selects host-owned surfaces and motion
 
 `titlebar.density` was a height rhythm control and is now ignored; the host owns the title-row height.
 
-**Settings → General → Interface → Reduce motion** and the system preference `prefers-reduced-motion: reduce` each override theme motion. Turning the setting off keeps the system preference in effect. A recipe with `level: "none"` can also disable theme motion. These choices leave chart playback unchanged.
+**Settings → General → Interface → Animation duration scale** multiplies theme durations by 0× to 1.2× (default 1×). The shell publishes the same multiplier as `--motion-scale` for CSS and `motionScale` for scripted effects. At 0×, transitions settle immediately and native scrolling is instant. The system preference `prefers-reduced-motion: reduce` sets the effective multiplier to zero while preserving the slider value. A recipe with `level: "none"` can also disable theme motion. Chart playback is independent.
 
 ## Declarative UI
 

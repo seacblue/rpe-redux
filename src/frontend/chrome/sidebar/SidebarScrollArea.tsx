@@ -130,7 +130,7 @@ export function SidebarScrollArea({ contentRef, children }: SidebarScrollAreaPro
     }
     content.scrollBy({
       top: direction * Math.max(160, content.clientHeight * 0.75),
-      behavior: uiScrollBehavior(),
+      behavior: uiScrollBehavior,
     });
   };
 

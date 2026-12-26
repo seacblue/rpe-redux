@@ -28,13 +28,16 @@ function withHost(desktop, run) {
   }
 }
 
-test("both hosts offer an opt-in motion toggle beside the interface theme", () => {
+test("both hosts offer the animation duration slider beside the interface theme", () => {
   for (const desktop of [false, true]) {
     withHost(desktop, () => {
       const fields = settingsFields("general.interface");
-      const motion = fields.find((field) => field.key === "reduce-motion");
-      assert.equal(motion?.control, "toggle");
-      assert.equal(motion.default, false);
+      const motion = fields.find((field) => field.key === "animation-duration-scale");
+      assert.equal(motion?.control, "range");
+      assert.equal(motion.default, 1);
+      assert.equal(motion.min, 0);
+      assert.equal(motion.max, 1.2);
+      assert.equal(motion.step, 0.05);
       assert.equal(motion.group, fields.find((field) => field.key === "appearance-skin")?.group);
     });
   }

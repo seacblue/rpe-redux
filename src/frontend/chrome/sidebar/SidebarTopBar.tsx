@@ -416,7 +416,7 @@ export function SidebarTopBarNav({
     }
     list.scrollBy({
       left: direction * Math.max(160, list.clientWidth * 0.75),
-      behavior: uiScrollBehavior(),
+      behavior: uiScrollBehavior,
     });
   };
 

@@ -8,6 +8,7 @@
  */
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useSetting } from "../screens/settings/useSetting.ts";
+import { bindMotionScale } from "../../design/patterns/motion.ts";
 import { Shell } from "./Shell.tsx";
 import { EditorBackdrop } from "./EditorBackdrop.tsx";
 import { useTooltipHost, setShortcutLookup } from "../../design/patterns/TooltipHost.tsx";
@@ -94,12 +95,8 @@ export interface EditorShellProps {
 
 /** Editor shell mounted inside the lazy chunk's editor session provider. */
 export function EditorShell(props: EditorShellProps) {
-  const reduceMotion = useSetting("reduce-motion", false);
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.toggleAttribute("data-reduce-motion", reduceMotion);
-    return () => root.removeAttribute("data-reduce-motion");
-  }, [reduceMotion]);
+  const scale = Number(useSetting("animation-duration-scale", "1"));
+  useLayoutEffect(() => bindMotionScale(scale), [scale]);
 
   return (
     <EditorSessionProvider>

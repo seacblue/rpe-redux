@@ -6,7 +6,7 @@
  * manual close always asks the provider to abort the in-flight operation and
  * clear transfer buffers.
  */
-import { prefersReducedMotion } from "../../../../../design/patterns/motion.ts";
+import { motionScale } from "../../../../../design/patterns/motion.ts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { Progress } from "../../../../../design/components/progress/Progress.tsx";
@@ -123,23 +123,24 @@ function useSmoothRatio(target: number, active: boolean): number {
   const [value, setValue] = useState(target);
   const current = useRef(target);
   useEffect(() => {
-    if (!active || prefersReducedMotion()) {
+    if (!active) {
       current.current = target;
       const frame = requestAnimationFrame(() => setValue(target));
       return () => cancelAnimationFrame(frame);
     }
     const start = current.current;
-    const boundedTarget = active ? Math.max(target, start) : target;
+    const boundedTarget = Math.max(target, start);
     if (Math.abs(boundedTarget - start) < 0.001) {
       current.current = boundedTarget;
       setValue(boundedTarget);
       return;
     }
-    const duration = 500;
+    // One millisecond keeps the divisor positive and settles on the next frame at zero scale.
+    const duration = Math.max(1, 500 * motionScale);
     const started = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      const elapsed = Math.min(1, (now - started) / duration);
+      const elapsed = Math.min(1, Math.max(1, now - started) / duration);
       const eased = 1 - Math.pow(1 - elapsed, 3);
       const next = start + (boundedTarget - start) * eased;
       current.current = next;

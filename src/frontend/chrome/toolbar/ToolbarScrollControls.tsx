@@ -55,7 +55,7 @@ function scrollToolbarRows(root: HTMLElement | null, offset: number): void {
   const maxScroll = Math.max(0, ...lines.map((line) => line.scrollWidth - line.clientWidth));
   const target = Math.max(0, Math.min(maxScroll, current + offset));
   lines.forEach((line) => {
-    line.scrollTo({ left: target, behavior: uiScrollBehavior() });
+    line.scrollTo({ left: target, behavior: uiScrollBehavior });
   });
 }
 
