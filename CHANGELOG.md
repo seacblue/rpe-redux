@@ -6,88 +6,62 @@ Inside either language section the notes may use inline annotations: `@name` cre
 
 Contributor credits are generated from the Changesets. A Changeset names them in a language-neutral `### Contributors` block, and one without that block credits the human author of the pull request that added it; bots, maintainers, and logins the note already names are left out. The release closes the change's last bullet with the names and ends each language section with a contributor category (`贡献者` / `Contributors`).
 
-## 1.0.24
+## 1.0.25
 
 ### 中文
 
-**新增**
-
-- 新增「RPE 经典」暗色主题：近黑外壳、浅色输入框、金色强调，并带有配套的经典布局和背景。主题选择器会显示预览图，主题也可以自带字体和输入框配色；原来的亮色主题已移除，内置主题中文名统一为「经典」和「RPE 经典」。
-- 主题现在能调整更多界面布局：可以把工具栏改成左侧导航、侧栏改成顶部横排，让检查器浮动或停靠，或把进度条单独放到工具栏下方。也支持区域装饰、可拖动主题部件、扩展主题和布局预设，以及更多的声明式状态栏、工具栏组件。
-- 节拍线设置新增独立的「网格颜色预设」：「经典」保留每个细分的不同颜色；「RPE 经典」的整拍线为红色，其余网格线全部是同一种绿色。网格配色不再跟随皮肤，单独修改某行颜色仍可覆盖预设，切换或重置预设会恢复预设配色。
-- 界面设置新增「隐藏侧边栏」和「显示进度条波形」。波形默认关闭，关闭时进度条和纵向拉伸轨道使用同一高度。
-- 首次启动改为三步「快速设置」：基本参数、常用主题、网格颜色。主题和网格配色都带预览卡片，选好即可保存。
-- 更新后的「新版本内容」分页介绍 RPE 经典主题和网格颜色预设，底部使用和首次引导相同的上一步/下一步按钮，标题栏仍可打开完整更新日志。
-- 脚本工作台新增「定义参数」：支持数值、文本、布尔、颜色、选项、表达式语境、判定线和拍数；定义随本地脚本保存，步骤可按参数名引用。
-- 支持录制谱面编辑操作生成脚本，并可以逐步查看、导入导出 JSON 和重新回放。
-- 扩展可以通过 `audio.play` 播放音效，需要声明相应能力；桌面宠物改用宿主音效反馈。
-
 **改进**
 
-- 工具栏的扩展脚本下拉框改用新的设计组件 `SplitSelect`，删除原先的自定义弹层。标准下拉框和贴图选择器也统一支持前置图标或缩略图、底部操作区和内容缩放；扩展的声明式下拉框同样可以使用图标、图片和选项预览图。
-- 下拉框以及颜色、步进弹层现在使用同一套展开和收起动画，关闭时会淡出后再消失。缩小后的工具栏和脚本画布中的下拉框会跟随周围内容缩放，不再显得过大。
-- 脚本画布按作用域显示子步骤，参数定义固定在流程开头；拖拽插入更稳定，文件夹整行都能点击展开。
-- 步骤和表达式编辑器随画布平移缩放；拖动浮窗更跟手，移动一级浮窗不会再改变表达式窗口的尺寸。表达式面板按功能分组，并提供简洁的悬停说明。
-- 脚本作用域的连线高亮会平滑淡出，流动虚线显示在卡片后面。
-- 安装扩展时，申请的权限会按顺序列出，点击一次「添加」就能完成安装、启用并批准全部权限。
-- **破坏性变更**：谱面读取和 `hitTest.queryAt` 改为异步，调用这些接口的扩展、脚本和自动化需要用 `await`。异步读取会丢弃已过期的结果，避免旧数据覆盖新状态。
-- 精简设置页：AI 接入面板只保留接入说明和「复制 MCP 配置」，去掉权限开关、JSON 预览和提示词预览；界面尺寸、事件、多线和其它设置项的长说明也被移除。设置路径中的箭头统一为 `>`。
+- 明确 AI 的脚本使用边界：一次性操作优先直接编辑，脚本用于复用或人工审查。
+- 谱面内容删除由「允许 AI 删除谱面内容」设置控制；设置、快捷键、已保存脚本、扩展/插件和谱面文件保持在 AI 修改范围之外。
+- 更新官方脚本，分离插件与脚本，优化脚本编辑器逻辑，新增基础 i18n 功能。
+- 删除遗留的 workspace 分层 shader 注册表、事务写入路径和预览分支；预览现在只由运行时 shader pass 与运行时音符字段驱动。
+- 脚本流程中的所有流程（包括主流程和 Procedure）现在都可以折叠，主流程折叠后显示已折叠步数；主流程与 Procedure 复用普通作用域相同的左侧折叠箭头、悬停反馈和可点击区域。
+- 脚本拖拽的暖橙短虚线落点现在匹配被拖内容的实际宽度（多选取最宽项，并限制在目标列表内），不再铺满整条可落地区域。
+- 脚本作用域错误改为按编译器表达式路径精确标记具体变量 token（例如左值 receiver 或右值子表达式中的变量），只在该变量下显示红色波浪线，不再标记整段表达式。
+- 优化脚本编辑体验：脚本国际化名称与多行翻译描述不再截断，支持按语言逐项编辑；表达式引用面板可直接搜索并在扁平结果中选择引用，同时整理了引用区滚动条。
+- 统一脚本流程外观：主流程、Procedure 横幅和堆叠节点使用左侧直角；编辑卡片虚线连接会从节点端向卡片端展开与收回。
+- 改进脚本拖拽反馈：拖动时源节点保持原位并变为半透明，落点只用暖橙色短虚线标出，并给拖拽阴影加入过渡。
+- 重做脚本流程拖拽反馈：目标层会高亮该层全部 sibling 的完整连接段，拖动源节点保留原位占位与真实兄弟连接关系。
+- 落点虚线现在对齐目标 step 的层级间距，左端使用短竖线标记，并为根层 `layer 0` 在最左侧预留可命中的空白区域。
+
+**新增**
+
+- 新增扩展运行时着色器 API（`redux.shader` / `preview.shader`）：可注册临时全屏 GLSL pass、动态更新 uniform、启用或停用，并在扩展停用后自动清理。
+- 运行时 pass 支持通用语义层遮罩（`chart.note.hold/drag/tap/flick`）与按所有者隔离的运行时音符字段；字段只能由所属扩展写入，不可由用户、谱面事务或其他扩展修改，并在扩展停用时清理。
 
 **修复**
 
-- 恢复 RPE 经典的主题过渡和弹层动画，不再瞬间切换。
-- 判定线属性里的「贴图」选择器会跟随主题的输入框样式；在 RPE 经典下显示为浅色输入框和黑色文字。
-- 切换判定线时，「类型」开关的选中背景不再闪烁。
-- 切换「跟随父线旋转」等属性时，检查器不会跳回顶部；单栏和上下分栏的属性面板都会保留滚动位置。
-- 修正横向网格和纵向网格的开关名称及快捷键，使其和实际控制的网格一致。
-- 切换编辑器背景图后会立即生效，不再出现黑边；工具栏、检查器、侧栏和底栏的背景描边也一并调整，检查器多余的边线已移除。
-- 按住 `Z` 拖动 Hold 时，头部用来调整起点、身体用来整体移动、尾部用来调整终点，细小的端点也更容易抓取。选中单个 Hold 后，在 Hold 外按住 `Z` 点击会把对应的头或尾移到指针所在拍。
-- 设置窗口不再记住上一次的分类，也不会再把分类写入 URL；每次打开都从第一个设置页开始，加载时也不会抖动。
-- 导入器遇到无法识别的文件时会弹出 Toast 提示文件类型不受支持，不再静默结束；普通 RPE ZIP 仍保留后备导入路径。
-- 欢迎页活跃度热力图修正了星期标签，并隐藏了未来日期的格子。
-- 修复设置等模态对话框中颜色选择器被盖住、无法选色的问题。颜色板现在显示在对话框上层，并按对话框的可用宽度调整，选色、拖动和应用都能正常使用。
-- 修复脚本步骤插入位置不一致、文件夹只能点箭头展开，以及表达式浮窗拖动跳动、层级和宽度异常的问题。
-- 官方内置脚本执行完成后会重新显示完成提示，连续执行时也不会再出现计划冲突。
-- 修复扩展沙箱在读取已声明的 PNG、WebP 等资源时使用了错误的 RPC 命名空间的问题。
+- 选中整个脚本流程时只保留一条四角统一圆角的选中边框，去掉内侧的淡色阴影边线。
+- 修正脚本流程选中高亮与连接线归属：`如果`、`否则` 与循环只高亮所属层的连接段，普通节点不再带亮父层或整条竖线。
+- 修正嵌套层、根层和最左侧 rail 的拖放命中范围，避免鼠标向左拖动时丢失目标层级。
+- 时间轴节拍线和播放头改为按设备像素覆盖率绘制，修复非整数缩放比例下细线在滚动和播放时粗细、亮度闪烁的问题。
 
 ### English
 
-**Added**
-
-- Add the new RPE Classic dark theme: near-black chrome, light input fields, and gold accents, with a matching classic layout and background. The theme picker now shows preview thumbnails, and themes can supply their own fonts and field colors. The old light theme has been removed; the built-in names are now Classic and RPE Classic.
-- Themes can arrange more of the interface: use a left-hand toolbar rail, a top sidebar bar, a docked or floating inspector, or a detached progress bar below the toolbar. Region decorations, draggable theme parts, extension themes and layout presets, and more declarative status bar and toolbar pieces are also available.
-- Add an independent Grid color preset to beat-line settings. Classic keeps a different color for each subdivision; RPE Classic uses red whole-beat lines and one identical green for every other grid line. The preset no longer follows the skin; per-row color overrides still work, and changing or resetting the preset restores its colors.
-- Add Hide sidebar and Show progress-bar waveform to interface settings. The waveform is off by default; when off, the progress bar and the vertical stretch track share one height.
-- First-run setup now has three Quick setup steps: basic parameters, theme, and grid colors. Theme and grid choices use preview cards and are saved when picked.
-- The post-update What's new dialog presents RPE Classic and grid color presets as pages, using the same Back/Next buttons as first-run setup. The full changelog remains available from the title bar.
-- Script workbench adds Define parameter for number, text, boolean, color, options, expression scope, judge line, and beat values. Definitions are stored with the local script, and steps reference them by name.
-- Record chart-editing actions into a script, inspect it step by step, import or export it as JSON, and replay it.
-- Extensions can play sounds through the capability-gated `audio.play` API; the desktop pet now uses host audio feedback.
-
 **Improvements**
 
-- Rebuilt the toolbar's Extension script dropdown on the new `SplitSelect` component and removed its custom popup. Standard dropdowns and the texture picker now share support for a leading icon or thumbnail, a footer action, and content scaling. Extension-declared selects can also use icons, images, and option previews.
-- Dropdowns, color pickers, and stepper popups now use the same open/close motion, fading out before they disappear. Dropdowns in smaller toolbars and the script canvas scale with their surroundings instead of looking oversized.
-- The script flow shows child steps by scope and pins parameter definitions at the top. Drag-and-drop insertion is steady, and the whole folder row expands or collapses.
-- Step and expression editors move and zoom with the canvas. Floating windows follow the pointer more reliably, and moving a primary editor no longer resizes its expression window. The expression palette is grouped by purpose and has concise hover help.
-- Script scope connector highlights fade smoothly, and the moving dashes sit behind the cards.
-- Extension installation lists requested permissions in order. One Add click installs, enables, and approves them all.
-- **Breaking change**: chart reads and `hitTest.queryAt` are now asynchronous, so extensions, scripts, and automation calling them must use `await`. Async reads discard stale results so old data cannot overwrite newer state.
-- Simplified the Settings page: the AI access panel keeps only the setup text and Copy MCP config, without permission switches, JSON previews, or prompt previews. Long descriptions for interface sizes, events, multi-line settings, and more were removed. Settings paths now use `>` for arrows.
+- Clarified AI script boundaries: use direct editing for one-off actions and scripts for reuse or human review.
+- Gate chart-content deletion behind the explicit setting; keep Settings, shortcuts, saved scripts, extensions/plugins, and chart files outside the AI editing surface.
+- Updated the official scripts, separated plugins from scripts, refined the script editor, and added basic i18n support.
+- Removed the legacy workspace layered-shader registry, transaction write path, and preview branches. The preview is now driven only by runtime shader passes and runtime note fields.
+- Every script flow, including the main flow and procedures, can now be collapsed. The main flow shows its hidden-step count, and main and procedure banners reuse the same left disclosure control, hover feedback, and hit target as scope headers.
+- Amber dashed drag-target hints now match the dragged content width (the widest selected item, capped to the target lane) instead of spanning the whole drop area.
+- Script scope errors now underline only the exact offending variable token (such as an lvalue receiver or a variable in a nested rvalue expression) with a red wavy line instead of marking the whole expression.
+- Improved script authoring: script i18n names and multiline translated descriptions no longer truncate, languages can be edited individually, and expression references can be searched and inserted from a flat result list with a cleaner scrollbar.
+- Unified script flow styling: main-flow and procedure banners and stacked nodes use square left corners, and the editor-card connector draws and retracts from the node end to the card end.
+- Improved script drag feedback: the original node stays in place and turns translucent while only a thin amber dashed line marks the destination, and drag shadows now transition smoothly.
+- Reworked script-flow drag feedback so the target layer highlights every sibling's complete connector segments while the dragged source keeps its original placeholder and sibling connections.
+- Aligned the dashed drop preview with the target step's layer gap, added a short vertical marker at its left edge, and reserved a drop area to the far left of root `layer 0`.
+
+**Added**
+
+- Added the Extension runtime shader API (`redux.shader` / `preview.shader`): transient full-screen GLSL passes with live uniform updates, enables/disables, and automatic cleanup on package deactivation.
+- Runtime passes support generic semantic layer masks (`chart.note.hold/drag/tap/flick`) and owner-scoped runtime note fields. Only the owning Extension can write these fields; users, chart transactions, and other packages cannot modify them, and they are cleared on deactivation.
 
 **Fixes**
 
-- Restored RPE Classic transitions and popup animations instead of switching instantly.
-- The Texture selector in judge-line properties now follows the theme's input style, with a light field and black text under RPE Classic.
-- Switching judge lines no longer flashes the selected type toggle.
-- Toggling Rotate with parent line and other properties no longer scrolls the inspector back to the top; single and split property panels both keep their scroll position.
-- Corrected the horizontal and vertical grid toggle names and shortcuts to match the grid they control.
-- Editor background images now update as soon as you switch them and no longer leave black bars. Background-matched borders on the toolbar, inspector, sidebar, and footer were adjusted, and extra inspector edges were removed.
-- Holding Z while dragging a Hold now trims the start from the head, moves the whole note from the body, and trims the end from the tail, with thin handles that are easier to grab. With one Hold selected, holding Z and clicking outside a Hold moves its head or tail to the pointer's beat.
-- Settings no longer restores the last category from the URL; it always opens on the first page and no longer jitters while loading.
-- Importing an unrecognized file now shows a Toast saying the type is unsupported instead of failing silently. The regular RPE ZIP fallback remains available.
-- Fixed the weekday labels on the Welcome activity heatmap and hid cells for future dates.
-- Fixed the color picker being hidden behind modal dialogs such as Settings. The picker now renders in the dialog's top layer and fits the available width, so choosing, dragging, and applying colors work inside the dialog.
-- Fixed inconsistent step drop positions, folders opening only from the arrow, and jumping, layering, and sizing problems when dragging expression windows.
-- Official built-in scripts show their completion notice again, and back-to-back runs no longer hit stale plan conflicts.
-- Fixed the Extension sandbox using the wrong RPC namespace when reading declared PNG, WebP, and other assets.
+- Selected script-flow frames now show a single rounded outline on all corners with the faint inner shadow border removed.
+- Fixed script-flow selection highlights and connector ownership so `if`, `else`, and loop scopes only highlight their own layer while ordinary nodes no longer light parent rails or full vertical lines.
+- Fixed nested, root, and far-left rail hit testing so dragging left no longer loses the intended target layer.
+- Draw timeline beat lines and playheads with device-pixel coverage so thin lines keep steady weight and brightness while scrolling or playing at fractional display scales.
