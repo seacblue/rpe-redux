@@ -5,6 +5,7 @@
  * the update badge keeps it reachable across the window and lets the
  * panel animate from a stable anchor.
  */
+import { prefersReducedMotion } from "../../../design/patterns/motion.ts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { IconButton } from "../../../design/components/button/IconButton.tsx";
 import { EmptyState } from "../../../design/components/empty-state/EmptyState.tsx";
@@ -99,7 +100,7 @@ export function LongTaskControl() {
     }
     playTaskCompletionChime();
     const button = trigger.current;
-    if (button && !globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (button && !prefersReducedMotion()) {
       button.animate(
         [
           { transform: "scale(1)" },

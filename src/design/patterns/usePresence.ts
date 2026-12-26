@@ -6,6 +6,7 @@
  * This hook holds the element mounted for `duration` after `open` turns false,
  * and reports that it is closing so the surface can select its exit animation.
  */
+import { prefersReducedMotion } from "./motion.ts";
 import { useEffect, useState } from "react";
 
 /** Whether the surface is mounted, and whether it is currently leaving. */
@@ -34,10 +35,13 @@ export function usePresence(open: boolean, duration = 160): Presence {
       return undefined;
     }
     setClosing(true);
-    const timer = window.setTimeout(() => {
-      setMounted(false);
-      setClosing(false);
-    }, duration);
+    const timer = window.setTimeout(
+      () => {
+        setMounted(false);
+        setClosing(false);
+      },
+      prefersReducedMotion() ? 0 : duration,
+    );
     return () => window.clearTimeout(timer);
   }, [duration, mounted, open]);
 

@@ -42,6 +42,8 @@ export default {
   "settings.keywords.appearance-skin":
     "skin theme colour scheme color scheme palette dark light interface",
   "settings.keywords.realtime-alpha": "opacity transparency alpha overlay preview opacity ghost",
+  "settings.keywords.reduce-motion":
+    "reduced motion disable animations accessibility smooth scrolling",
   "settings.keywords.hover-guides-enabled":
     "guides grid lines alignment guides snap lines grid highlight",
   "settings.keywords.nearby-guides-only-enabled":

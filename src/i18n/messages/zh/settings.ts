@@ -342,6 +342,7 @@ export default {
   "settings.backup.importError": "导入备份失败：{message}",
 
   "settings.field.appearance-skin.label": "界面主题",
+  "settings.field.reduce-motion.label": "减少动画效果",
   "settings.field.realtime-alpha.label": "叠层预览不透明度",
   "settings.field.background-blur.label": "背景模糊",
   "settings.field.hitsound-tap.label": "Tap / Hold 打击音音量",

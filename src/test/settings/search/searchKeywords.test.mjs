@@ -31,6 +31,15 @@ function withLanguage(language, run) {
   }
 }
 
+test("motion keywords find the interface toggle in each language", () => {
+  withLanguage("zh", () => {
+    assert.ok(searchSettings("动效").some((field) => field.key === "reduce-motion"));
+  });
+  withLanguage("en", () => {
+    assert.ok(searchSettings("disable animations").some((field) => field.key === "reduce-motion"));
+  });
+});
+
 test("setting keywords match alternate zoom and stretch terms without appearing in the row", () => {
   const key = "timeline-stretch-bar-enabled";
   withLanguage("zh", () => {

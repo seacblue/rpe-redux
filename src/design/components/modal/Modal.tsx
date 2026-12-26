@@ -15,6 +15,7 @@
  * window's stacking context and blurred by it. The app root stays the mount
  * point because the design sheets scope native controls to that subtree.
  */
+import { prefersReducedMotion } from "../../patterns/motion.ts";
 import {
   useCallback,
   useEffect,
@@ -291,7 +292,7 @@ function closeModal(dialog: HTMLDialogElement, value?: string) {
     setModalScrimSnapshot({ state: "closing", layer: 0 });
   }
   const state = installedState(dialog);
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = prefersReducedMotion();
   const configured = Number.parseFloat(
     getComputedStyle(dialog).getPropertyValue("--design-dur-exit"),
   );

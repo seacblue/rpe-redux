@@ -38,7 +38,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+.static-progress() {
   .redux-progress-fill {
     transition: none;
   }
@@ -48,4 +48,12 @@
     animation: none;
     opacity: 0.45;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .static-progress();
+}
+
+:root[data-reduce-motion] {
+  .static-progress();
 }

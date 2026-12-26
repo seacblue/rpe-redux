@@ -28,6 +28,18 @@ function withHost(desktop, run) {
   }
 }
 
+test("both hosts offer an opt-in motion toggle beside the interface theme", () => {
+  for (const desktop of [false, true]) {
+    withHost(desktop, () => {
+      const fields = settingsFields("general.interface");
+      const motion = fields.find((field) => field.key === "reduce-motion");
+      assert.equal(motion?.control, "toggle");
+      assert.equal(motion.default, false);
+      assert.equal(motion.group, fields.find((field) => field.key === "appearance-skin")?.group);
+    });
+  }
+});
+
 test("built-in window rows are visible only on the desktop host", () => {
   withHost(false, () => {
     const fields = settingsFields("general.interface");

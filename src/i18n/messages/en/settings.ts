@@ -399,6 +399,7 @@ export default {
 
   // ------------------------------------------------------- appearance (8 rows)
   "settings.field.appearance-skin.label": "Interface theme",
+  "settings.field.reduce-motion.label": "Reduce motion",
   "settings.field.realtime-alpha.label": "Overlay preview opacity",
   // RPE migration writes these keys; the review list labels them even when the
   // current settings page presents the value through a newer key.

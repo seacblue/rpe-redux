@@ -8,6 +8,7 @@
  * swings and clicks from the live playback clock at the chart's current BPM.
  * The detector entry pins to the bottom of the pane in both modes.
  */
+import { prefersReducedMotion } from "../../../../../design/patterns/motion.ts";
 import type { ReactNode } from "react";
 import {
   chartWithBpmDraft,
@@ -295,7 +296,7 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
 
 /** A quick ring from the metronome pivot; the pendulum already carries the beat. */
 function beatPulse(node: SVGCircleElement | null): void {
-  if (!node || typeof node.animate !== "function") {
+  if (!node || typeof node.animate !== "function" || prefersReducedMotion()) {
     return;
   }
   node.animate(

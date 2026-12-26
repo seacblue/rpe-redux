@@ -33,6 +33,7 @@ export default {
   "settings.keywords.note-size": "音符大小 音符尺寸 预览缩放 音符放大 预览音符",
   "settings.keywords.timeline-note-size": "音符缩放 音符尺寸 音符大小 音符放大 时间轴音符",
   "settings.keywords.appearance-skin": "皮肤 主题 配色 样式 换肤 颜色方案 深色 浅色 界面",
+  "settings.keywords.reduce-motion": "动效 关闭动画 减弱动态效果 无障碍 平滑滚动",
   "settings.keywords.realtime-alpha": "透明度 不透明度 半透明 叠层 预览透明度 虚影",
   "settings.keywords.hover-guides-enabled": "辅助线 对齐线 参考线 网格线高亮 吸附线 网格高亮",
   "settings.keywords.nearby-guides-only-enabled": "辅助线 对齐线 参考线 网格线 附近辅助线 仅附近",

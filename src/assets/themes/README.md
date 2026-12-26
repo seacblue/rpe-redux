@@ -116,7 +116,7 @@ The recipe controls presentation only. It selects host-owned surfaces and motion
 
 `titlebar.density` was a height rhythm control and is now ignored; the host owns the title-row height.
 
-`prefers-reduced-motion: reduce` always wins: the shared duration tokens collapse and `reset.less` disables transitions and animations regardless of the recipe. A recipe with `level: "none"` applies the same suppression without requiring an OS preference.
+**Settings → General → Interface → Reduce motion** and the system preference `prefers-reduced-motion: reduce` each override theme motion. Turning the setting off keeps the system preference in effect. A recipe with `level: "none"` can also disable theme motion. These choices leave chart playback unchanged.
 
 ## Declarative UI
 

@@ -6,6 +6,7 @@
  * manual close always asks the provider to abort the in-flight operation and
  * clear transfer buffers.
  */
+import { prefersReducedMotion } from "../../../../../design/patterns/motion.ts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { Progress } from "../../../../../design/components/progress/Progress.tsx";
@@ -122,12 +123,7 @@ function useSmoothRatio(target: number, active: boolean): number {
   const [value, setValue] = useState(target);
   const current = useRef(target);
   useEffect(() => {
-    if (!active) {
-      current.current = target;
-      const frame = requestAnimationFrame(() => setValue(target));
-      return () => cancelAnimationFrame(frame);
-    }
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!active || prefersReducedMotion()) {
       current.current = target;
       const frame = requestAnimationFrame(() => setValue(target));
       return () => cancelAnimationFrame(frame);

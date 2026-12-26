@@ -116,7 +116,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 `titlebar.density` 原本控制标题行高度，现在会被忽略；标题行高度由宿主持有。
 
-`prefers-reduced-motion: reduce` 始终优先：共享时长 token 会收缩，`reset.less` 会禁用过渡与动画，无论配方写了什么。`level: "none"` 的配方不需要系统偏好也能得到同样的抑制。
+**设置 → 通用 → 界面 → 减少动画效果** 和系统偏好 `prefers-reduced-motion: reduce` 均优先于主题动效。关闭该选项后仍遵循系统偏好。主题也可通过 `level: "none"` 关闭主题动效。这些选项不影响谱面播放。
 
 ## 声明式 UI
 

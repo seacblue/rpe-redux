@@ -6,6 +6,7 @@
  * toolbar: they fade the content edge and step the rail smoothly only when
  * content is hidden above or below the viewport.
  */
+import { uiScrollBehavior } from "../../../design/patterns/motion.ts";
 import {
   useCallback,
   useEffect,
@@ -129,7 +130,7 @@ export function SidebarScrollArea({ contentRef, children }: SidebarScrollAreaPro
     }
     content.scrollBy({
       top: direction * Math.max(160, content.clientHeight * 0.75),
-      behavior: "smooth",
+      behavior: uiScrollBehavior(),
     });
   };
 
