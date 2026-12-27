@@ -2,13 +2,17 @@
  * Exchange-format contracts: Phigros official JSON and PhiEdit PEC convert into
  * the RPE chart shape, and the exporters keep the basic notes and line events.
  */
+/* eslint-disable max-lines -- format coverage and BPM-factor regression cases share one fixture file. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createLine, createNote } from "../../../core/global/chart/chart.ts";
 import { parseExternalChartText } from "../../../core/global/chart/formats/external.ts";
 import { serializeOfficialChart } from "../../../core/global/chart/formats/official.ts";
+import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { serializePecChart } from "../../../core/global/chart/formats/pec.ts";
 import { beatValue } from "../../../core/global/chart/timing/beat.ts";
+import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
+import { hitTimeline } from "../../../core/media/hitTimeline.ts";
 
 const OFFICIAL = {
   formatVersion: 3,
@@ -75,6 +79,51 @@ test("official JSON imports notes, coordinates, time and opacity", () => {
   assert.equal(beatValue(line.notes[1].endTime), 1.5);
   assert.equal(line.notes[2].positionX, -675);
   assert.equal(line.notes[4].above, 2);
+});
+
+test("official line BPM is preserved as a relative factor that scales its note timeline", () => {
+  const parsed = parseExternalChartText(
+    JSON.stringify({
+      formatVersion: 3,
+      offset: 0,
+      judgeLineList: [
+        {
+          bpm: 120,
+          notesAbove: [],
+          notesBelow: [],
+          speedEvents: [],
+          judgeLineMoveEvents: [],
+          judgeLineRotateEvents: [],
+          judgeLineDisappearEvents: [],
+        },
+        {
+          bpm: 240,
+          notesAbove: [{ type: 1, time: 32, holdTime: 0, positionX: 0, speed: 1 }],
+          notesBelow: [],
+          speedEvents: [],
+          judgeLineMoveEvents: [],
+          judgeLineRotateEvents: [],
+          judgeLineDisappearEvents: [],
+        },
+      ],
+    }),
+  ).chart;
+
+  const line = parsed.judgeLineList[1];
+  assert.equal(line.bpmfactor, 0.5);
+  assert.equal(beatValue(line.notes[0].startTime), 1);
+
+  const scene = new SceneRuntime();
+  scene.compile(parsed, new TempoMap(parsed.BPMList));
+  assert.equal(scene.lines[1].notes[0].start, 0.25);
+  assert.equal(hitTimeline(parsed, new TempoMap(parsed.BPMList))[0].time, 0.25);
+  assert.equal(JSON.parse(serializeOfficialChart(parsed).text).judgeLineList[1].bpm, 240);
+
+  const slowerLineChart = structuredClone(parsed);
+  slowerLineChart.judgeLineList[1].bpmfactor = 2;
+  const slowerScene = new SceneRuntime();
+  slowerScene.compile(slowerLineChart, new TempoMap(slowerLineChart.BPMList));
+  assert.equal(slowerScene.lines[1].notes[0].start, 1);
 });
 
 test("official formatVersion 1 decodes packed X/Y positions", () => {

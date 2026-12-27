@@ -8,6 +8,7 @@ import { isPlayableNoteRange, type Chart, type JudgeLine } from "../global/chart
 import type { TempoGrid } from "../global/chart/editing/editGrid.ts";
 import { isNoiseLine } from "../global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../global/chart/optionalFeatures.ts";
+import { tempoForBpmFactor } from "../global/chart/timing/tempo.ts";
 
 /** A chart-derived sound trigger in absolute seconds. */
 export interface HitTimelineEntry {
@@ -51,7 +52,7 @@ function offsetFor(offsets: number[] | HitSoundOffsetMap, noteType: number, soun
  * Build the sorted hit-sound triggers for a chart.
  *
  * Pass a `lineIndex` to include only that judge line. Offsets are added after the
- * chart's audio offset; every note uses the chart's global BPM grid. Fake notes
+ * chart's audio offset; each line maps its authored beats through its BPM factor. Fake notes
  * (`noteIsFake`), unplayable note ranges (`!isPlayableNoteRange`), and valid
  * version-2 noise lines (`isNoiseLine`) are skipped.
  */
@@ -86,6 +87,7 @@ export function hitTimeline(
     if (!notes) {
       continue;
     }
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (let noteSlot = 0; noteSlot < notes.length; noteSlot += 1) {
       if (!Object.hasOwn(notes, noteSlot)) {
         continue;
@@ -98,7 +100,9 @@ export function hitTimeline(
       const custom = noteHitSound(note);
       const sound = custom ? (custom === "hold" ? "tap" : custom) : defaultHitSound(noteType);
       const time =
-        tempo.seconds(note.startTime) + chartOffsetSeconds + offsetFor(offsets, noteType, sound);
+        lineTempo.seconds(note.startTime) +
+        chartOffsetSeconds +
+        offsetFor(offsets, noteType, sound);
       if (!Number.isFinite(time)) {
         continue;
       }

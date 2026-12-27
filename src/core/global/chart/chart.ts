@@ -223,11 +223,9 @@ export interface JudgeLine {
   Group?: number | string;
   Texture?: string;
   /**
-   * Hold hit-effect pulse-rate multiplier.
-   *
-   * It never scales chart time: notes, events and shader effects use the global
-   * `BPMList`. A value of 2 makes this line's Holds emit hit pulses twice as
-   * often; a missing or non-positive value behaves as 1.
+   * Relative line timing factor. The line BPM is the current chart BPM divided
+   * by this value, so notes and line events use the same scaled time axis. The
+   * value also controls Hold hit-effect pulse frequency.
    */
   bpmfactor?: number;
   father?: number | string | null;

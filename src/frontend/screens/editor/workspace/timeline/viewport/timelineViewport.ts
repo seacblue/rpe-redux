@@ -6,6 +6,7 @@
  * assembly supplies the session and receives invalidation through its receiver.
  */
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
+import { tempoForBpmFactor } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import type {
   TimelinePanelLayout,
@@ -87,8 +88,9 @@ export function beatsPerPixelAtOrigin(
   if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(origin)) {
     return Number.POSITIVE_INFINITY;
   }
-  const originSeconds = tempo.seconds(origin);
-  const nextBeat = tempo.beat(originSeconds + 1 / scale);
+  const localTempo = tempoForBpmFactor(tempo, factor);
+  const originSeconds = localTempo.seconds(origin);
+  const nextBeat = localTempo.beat(originSeconds + 1 / scale);
   const delta = nextBeat - origin;
   return Number.isFinite(delta) && delta > 0 ? delta : Number.POSITIVE_INFINITY;
 }
@@ -105,7 +107,8 @@ export function minimumTimelineBeatAtTop(
     ? Math.max(Number.EPSILON, scale)
     : TIMELINE_SCALE_DEFAULT;
   const span = Math.max(0, height - judgementOffset) / safeScale;
-  return tempo.beat(tempo.seconds(0) - span);
+  const localTempo = tempoForBpmFactor(tempo, factor);
+  return localTempo.beat(localTempo.seconds(0) - span);
 }
 
 /** Identifies the owner that is allowed to update the timeline origin. */
@@ -313,17 +316,12 @@ export class TimelineViewport {
     };
   }
 
-  /**
-   * Scale inputs for one area.
-   *
-   * `factor` is accepted for existing callers but no longer scales time; every
-   * line follows the chart's global BPM grid.
-   */
+  /** Scale inputs for one line's local BPM axis. */
   scaleConfig(factor = this.factor): TimelineScale {
-    void factor;
+    const safeFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
     return {
       origin: this.origin,
-      factor: 1,
+      factor: safeFactor,
       scale: this.scale,
       judgementOffset: this.judgementOffset,
     };
@@ -386,14 +384,11 @@ export class TimelineViewport {
       : beatsPerPixelAtOrigin(this.tempo, this.origin, this.scale, this.factor);
   }
 
-  /**
-   * Retained time-scale accessor.
-   *
-   * Every line now shares the chart's global BPM grid, so this is always 1.
-   * Kept as a getter so existing scale/geometry callers keep a single seam.
-   */
+  /** BPM factor of the currently selected line. */
   get factor(): number {
-    return 1;
+    const line = this.getSession().chart.judgeLineList?.[this.getSession().lineIndex];
+    const factor = Number(line?.bpmfactor ?? 1);
+    return Number.isFinite(factor) && factor > 0 ? factor : 1;
   }
 
   /** Height of the canvas that currently paints the active area. */

@@ -12,6 +12,7 @@ import { EVENT_TYPES } from "../chart.ts";
 import type { JudgeLine, JudgeLineNote, LineEventLayer } from "../chart.ts";
 import { isDenseBeat } from "../timing/beat.ts";
 import type { TempoSource } from "../timing/events.ts";
+import { tempoForBpmFactor } from "../timing/tempo.ts";
 
 /** True when a value carries the beat pair the overview timeline needs. */
 function isOverviewTimedItem(value: unknown): value is OverviewTimedItem {
@@ -175,10 +176,11 @@ export class LineOverviewIndex {
     layer: number | undefined = undefined,
     extended = false,
   ) {
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     const timing = <TItem extends OverviewTimedItem>(item: TItem): OverviewEntry<TItem> => ({
       item,
-      start: tempo.seconds(item.startTime),
-      end: tempo.seconds(item.endTime),
+      start: lineTempo.seconds(item.startTime),
+      end: lineTempo.seconds(item.endTime),
       channel: 0,
       layer: 0,
     });
@@ -188,7 +190,7 @@ export class LineOverviewIndex {
       if (!Object.hasOwn(rawNotes, noteIndex)) {
         continue;
       }
-      const entry = overviewNoteEntry(rawNotes[noteIndex], tempo);
+      const entry = overviewNoteEntry(rawNotes[noteIndex], lineTempo);
       if (entry) {
         notes.push(entry);
       }

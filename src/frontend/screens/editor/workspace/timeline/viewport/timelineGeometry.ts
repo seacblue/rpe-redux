@@ -48,26 +48,16 @@ export function eventColumnBounds(
   );
 }
 
-/**
- * Retained per-line accessor.
- *
- * Every line shares the chart's global BPM grid, so the time factor is always 1.
- * The argument stays for existing callers.
- */
+/** Return the selected line's BPM relative to the chart BPMList. */
 export function factorForLine(this: TimelineViewportReceiver, lineIndex: number): number {
-  void lineIndex;
-  return 1;
+  const line = this.getSession().chart.judgeLineList?.[lineIndex];
+  const factor = Number(line?.bpmfactor ?? 1);
+  return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
-/**
- * The factor that places a note on the visible time axis.
- *
- * Solo, merged and multi-line panels all share the chart's global grid, so this
- * is always 1; the helper stays as the one seam the drag and paint paths call.
- */
+/** Return the selected line's BPM factor for note placement. */
 export function noteFactorForLine(this: TimelineViewportReceiver, lineIndex: number): number {
-  void lineIndex;
-  return 1;
+  return factorForLine.call(this, lineIndex);
 }
 
 /** Shared vertical projection for one factor, height, and area. */
@@ -81,7 +71,7 @@ function verticalAt(
   return coreGeometry.verticalAtLineBeat(
     beat,
     height,
-    { ...receiver.scaleConfig(), scale: receiver.scaleForArea(area) },
+    { ...receiver.scaleConfig(factor), scale: receiver.scaleForArea(area) },
     factor,
     receiver.tempo,
   );

@@ -34,6 +34,7 @@ import { noteAlpha, noteIsFake } from "../optionalFeatures.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { renderDetailedProfileEnabled } from "../../../diagnostics/renderMetrics.ts";
 import { contentFingerprint } from "../chartContentHash.ts";
+import { tempoForBpmFactor } from "../timing/tempo.ts";
 import type { JudgeLine, JudgeLineEvent, JudgeLineNote, LineEventValue } from "../chart.ts";
 import type { ControlPoint } from "../chart.ts";
 import type { Chart } from "../chart.ts";
@@ -52,13 +53,7 @@ export const DEFAULT_LINE_COLOR = [237, 236, 176] as const;
 const CHANNELS = ["moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"] as const;
 const CHANNEL_COUNT = CHANNELS.length;
 
-/**
- * Read the line's Hold hit-effect rate from `bpmfactor`.
- *
- * `bpmfactor` is not a chart time scale. Notes, events, shader effects and the
- * playhead always follow the global `BPMList`; only a Hold's repeated hit pulse
- * on this line uses this multiplier. A missing or non-positive value reads as 1.
- */
+/** Read a line's positive BPM factor, defaulting malformed values to 1. */
 export function holdHitRateOf(line: { bpmfactor?: number } | undefined): number {
   const value = Number(line?.bpmfactor ?? 1);
   return Number.isFinite(value) && value > 0 ? value : 1;
@@ -451,13 +446,11 @@ export class LineRuntime {
   declare line: JudgeLine;
   declare tempo: TempoSource;
   /**
-   * Multiplier for this line's Hold hit-effect pulse rate.
-   *
-   * The authored `bpmfactor` only changes how often a Hold on this line emits a
-   * hit pulse. It is not a time scale: notes, events and shader effects always
-   * use the chart's global BPM grid.
+   * Multiplier for this line's Hold hit-effect pulse rate and local time scale.
    */
   declare holdHitRate: number;
+  /** The chart-wide source used to rebuild this runtime when the line changes. */
+  declare baseTempo: TempoSource;
   declare tracks: Record<
     "moveXEvents" | "moveYEvents" | "rotateEvents" | "alphaEvents",
     EventTrack[]
@@ -553,7 +546,8 @@ export class LineRuntime {
     defaultLineColor: readonly number[] = DEFAULT_LINE_COLOR,
   ) {
     this.line = line;
-    this.tempo = tempo;
+    this.baseTempo = tempo;
+    this.tempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     this.holdHitRate = holdHitRateOf(line);
     this.tracks = Object.fromEntries(
       (["moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"] as const).map((type) => [
@@ -722,6 +716,9 @@ export class LineRuntime {
 
   /** Rebuild only note state and indexes while reusing the compiled event tracks. */
   withLine(line: JudgeLine, hint?: NoteChangeHint): LineRuntime {
+    if (line.bpmfactor !== this.line.bpmfactor) {
+      return new LineRuntime(line, this.baseTempo);
+    }
     const next = Object.create(LineRuntime.prototype) as LineRuntime;
     Object.assign(next, this);
     next.line = line;

@@ -9,7 +9,8 @@
 import type { Chart, JudgeLine, JudgeLineNote } from "../chart.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { isDenseBeat } from "../timing/beat.ts";
-import type { TempoMap } from "../timing/tempo.ts";
+import type { TempoSource } from "../timing/tempo.ts";
+import { tempoForBpmFactor } from "../timing/tempo.ts";
 import { RPE_NOTE_TO_OFFICIAL, RPE_NOTE_TO_PEC } from "./common.ts";
 
 /** One own valid judge line together with its original chart slot index. */
@@ -116,7 +117,7 @@ export function resolveRpeNoteType(rawType: unknown): number | null {
  */
 export function noteTimeSpan(
   note: JudgeLineNote | null | undefined,
-  tempo: TempoMap,
+  tempo: TempoSource,
 ): { start: number; end: number } | null {
   if (!note || typeof note !== "object") {
     return null;
@@ -149,7 +150,7 @@ export function noteTimeSpan(
 /** Visit every playable note span on a non-noise line, skipping sparse holes. */
 export function forEachNoteSpan(
   line: JudgeLine,
-  tempo: TempoMap,
+  tempo: TempoSource,
   visit: (span: { start: number; end: number }) => void,
 ): void {
   if (isNoiseLine(line) || !Array.isArray(line.notes)) {
@@ -167,17 +168,18 @@ export function forEachNoteSpan(
 }
 
 /** Maximum chart time in seconds across every event layer and playable note. */
-export function chartSeconds(entries: readonly IndexedJudgeLine[], tempo: TempoMap): number {
+export function chartSeconds(entries: readonly IndexedJudgeLine[], tempo: TempoSource): number {
   let maximum = 0;
   for (const { line } of entries) {
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (const layer of [...(line.eventLayers ?? []), line.extended]) {
       for (const events of Object.values(layer ?? {})) {
         for (const event of events ?? []) {
-          maximum = Math.max(maximum, tempo.seconds(event.endTime));
+          maximum = Math.max(maximum, lineTempo.seconds(event.endTime));
         }
       }
     }
-    forEachNoteSpan(line, tempo, (span) => {
+    forEachNoteSpan(line, lineTempo, (span) => {
       maximum = Math.max(maximum, span.end);
     });
   }

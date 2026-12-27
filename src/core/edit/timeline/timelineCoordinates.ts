@@ -4,16 +4,17 @@
  * Panel geometry decides which columns are visible, and every time or position
  * conversion goes through the same scale so drawing, hit testing and editing
  * agree on where a beat or a note sits. Snapping always runs on the chart side
- * of the conversion. All lines share the chart's global BPM grid; a line's
- * `bpmfactor` only changes its Hold hit-effect pulses and never this mapping.
+ * of the conversion. A line's local beat axis is mapped through its relative
+ * `bpmfactor` against the chart's global BPM grid.
  */
 import { beatValue, type Beat } from "../../global/chart/timing/beat.ts";
+import { tempoForBpmFactor } from "../../global/chart/timing/tempo.ts";
 import { snapPosition, snapTime, type TempoGrid } from "../../global/chart/editing/editGrid.ts";
 
-/** One line's time scale is the chart's global grid; `factor` is accepted and ignored. */
+/** One line's local time scale relative to the chart's global grid. */
 export interface TimelineScale {
   origin: number;
-  /** Retained for callers that still pass a line factor; it never scales time. */
+  /** Relative BPM factor used to resolve this line's authored beats. */
   factor?: number;
   scale: number;
   judgementOffset: number;
@@ -45,9 +46,10 @@ export function createVerticalBeatProjection(
   scale: TimelineScale,
   tempo: TempoGrid,
 ): VerticalBeatProjection {
-  const originSeconds = tempo.seconds(scale.origin);
+  const localTempo = tempoForBpmFactor(tempo, scale.factor ?? 1);
+  const originSeconds = localTempo.seconds(scale.origin);
   return (beat) =>
-    height - scale.judgementOffset - (tempo.seconds(beat) - originSeconds) * scale.scale;
+    height - scale.judgementOffset - (localTempo.seconds(beat) - originSeconds) * scale.scale;
 }
 
 /**
@@ -284,8 +286,9 @@ export function timeAt(
   scale: TimelineScale,
   tempo: TempoGrid,
 ): number {
+  const localTempo = tempoForBpmFactor(tempo, scale.factor ?? 1);
   return (
-    tempo.seconds(scale.origin) + (viewHeight - scale.judgementOffset - vertical) / scale.scale
+    localTempo.seconds(scale.origin) + (viewHeight - scale.judgementOffset - vertical) / scale.scale
   );
 }
 
@@ -296,7 +299,8 @@ export function beatAt(
   scale: TimelineScale,
   tempo: TempoGrid,
 ): number {
-  return tempo.beat(timeAt(vertical, viewHeight, scale, tempo));
+  const localTempo = tempoForBpmFactor(tempo, scale.factor ?? 1);
+  return localTempo.beat(timeAt(vertical, viewHeight, scale, tempo));
 }
 
 /** Beat at a canvas row after snapping, as the exact reduced triple. */
@@ -307,7 +311,8 @@ export function snappedBeatTriple(
   division: number,
   tempo: TempoGrid,
 ): Beat {
-  return snapTime(timeAt(vertical, viewHeight, scale, tempo), division, tempo);
+  const localTempo = tempoForBpmFactor(tempo, scale.factor ?? 1);
+  return snapTime(timeAt(vertical, viewHeight, scale, tempo), division, localTempo);
 }
 
 /** Beat at a canvas row after snapping to the division grid. */
@@ -331,11 +336,13 @@ export function verticalAtBeat(
   return (
     height -
     scale.judgementOffset -
-    (tempo.seconds(beat) - tempo.seconds(scale.origin)) * scale.scale
+    (tempoForBpmFactor(tempo, scale.factor ?? 1).seconds(beat) -
+      tempoForBpmFactor(tempo, scale.factor ?? 1).seconds(scale.origin)) *
+      scale.scale
   );
 }
 
-/** Canvas row at a beat for a line; every line shares the global BPM grid. */
+/** Canvas row at a beat on a line's BPM-scaled local timeline. */
 export function verticalAtLineBeat(
   beat: number,
   height: number,
@@ -343,9 +350,7 @@ export function verticalAtLineBeat(
   lineFactor: number,
   tempo: TempoGrid,
 ): number {
-  // `lineFactor` stays in the signature for existing callers; time is global.
-  void lineFactor;
-  return verticalAtBeat(beat, height, scale, tempo);
+  return verticalAtBeat(beat, height, { ...scale, factor: lineFactor }, tempo);
 }
 
 /** Restores the world-space start point of a marquee from its cached values. */
@@ -364,7 +369,10 @@ export function rectangleStartPoint(
     y:
       seconds === undefined
         ? y
-        : height - scale.judgementOffset - (seconds - tempo.seconds(scale.origin)) * scale.scale,
+        : height -
+          scale.judgementOffset -
+          (seconds - tempoForBpmFactor(tempo, scale.factor ?? 1).seconds(scale.origin)) *
+            scale.scale,
   };
 }
 
@@ -381,8 +389,13 @@ export function rectangleBeatRange(
   const start = startSeconds ?? timeAt(startY, height, scale, tempo);
   const current =
     currentSeconds ??
-    tempo.seconds(scale.origin) + (height - scale.judgementOffset - currentY) / scale.scale;
-  return [tempo.beat(Math.min(start, current)) - 1e-8, tempo.beat(Math.max(start, current)) + 1e-8];
+    tempoForBpmFactor(tempo, scale.factor ?? 1).seconds(scale.origin) +
+      (height - scale.judgementOffset - currentY) / scale.scale;
+  const localTempo = tempoForBpmFactor(tempo, scale.factor ?? 1);
+  return [
+    localTempo.beat(Math.min(start, current)) - 1e-8,
+    localTempo.beat(Math.max(start, current)) + 1e-8,
+  ];
 }
 
 /**

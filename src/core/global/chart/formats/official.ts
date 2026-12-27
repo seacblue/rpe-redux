@@ -21,7 +21,7 @@ import { judgeLineTraits } from "../line/lineTraits.ts";
 import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
 import { beatValue } from "../timing/beat.ts";
-import { TempoMap } from "../timing/tempo.ts";
+import { TempoMap, tempoForBpmFactor, type TempoSource } from "../timing/tempo.ts";
 import { isRecord } from "../../../utils/guards.ts";
 import {
   OFFICIAL_NOTE_TO_RPE,
@@ -145,9 +145,9 @@ function decodeVersionOne(value: number): { x: number; y: number } {
   return { x, y: (rawY < 0 ? rawY + 1000 : rawY) / 520 };
 }
 
-/** Convert one official time value into an RPE beat at the selected base BPM. */
-function officialTimeToBeat(time: number, lineBpm: number, baseBpm: number): number {
-  return (time * baseBpm) / (OFFICIAL_UNITS_PER_BEAT * lineBpm);
+/** Convert one official time value into the line's authored beat axis. */
+function officialTimeToBeat(time: number): number {
+  return time / OFFICIAL_UNITS_PER_BEAT;
 }
 
 /** Detect whether a chart stores note X as -9..9 or as 0..18. */
@@ -225,7 +225,7 @@ function parseLine(
   warnings: WarningLog,
 ): PendingLine {
   const bpm = positiveNumber(raw.bpm, baseBpm);
-  const toBeat = (time: number): number => officialTimeToBeat(time, bpm, baseBpm);
+  const toBeat = (time: number): number => officialTimeToBeat(time);
   const layer = emptyLayer();
 
   for (const entry of Array.isArray(raw.judgeLineMoveEvents) ? raw.judgeLineMoveEvents : []) {
@@ -317,8 +317,14 @@ function fillFallback(events: JudgeLineEvent[], value: number, endBeat: number):
 }
 
 /** Complete a pending line once the chart end is known. */
-function finishLine(pending: PendingLine, index: number, endBeat: number): JudgeLine {
+function finishLine(
+  pending: PendingLine,
+  index: number,
+  endBeat: number,
+  baseBpm: number,
+): JudgeLine {
   const line = makeLine(`Line ${index + 1}`, index, pending.layer);
+  line.bpmfactor = baseBpm / pending.bpm;
   line.eventLayers![0] = {
     moveXEvents: fillFallback(pending.layer.moveXEvents ?? [], 0, endBeat),
     moveYEvents: fillFallback(pending.layer.moveYEvents ?? [], 0, endBeat),
@@ -366,7 +372,7 @@ export function parseOfficialChart(
       endBeat = Math.max(endBeat, beatValue(note.endTime));
     }
   }
-  const lines = pending.map((line, index) => finishLine(line, index, endBeat));
+  const lines = pending.map((line, index) => finishLine(line, index, endBeat, baseBpm));
   const chart = makeChart(
     metadata,
     baseBpm,
@@ -449,7 +455,7 @@ function pushFrame(
 /** Collect the sample times used by the exporter, in official time units. */
 function sampleTimes(
   entries: readonly IndexedJudgeLine[],
-  tempo: TempoMap,
+  tempo: TempoSource,
   baseBpm: number,
   maxUnits: number,
 ): number[] {
@@ -465,15 +471,16 @@ function sampleTimes(
     }
   };
   for (const { line } of entries) {
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (const layer of [...(line.eventLayers ?? []), line.extended]) {
       for (const events of Object.values(layer ?? {})) {
         for (const event of events ?? []) {
-          add(tempo.seconds(event.startTime));
-          add(tempo.seconds(event.endTime));
+          add(lineTempo.seconds(event.startTime));
+          add(lineTempo.seconds(event.endTime));
         }
       }
     }
-    forEachNoteSpan(line, tempo, (span) => {
+    forEachNoteSpan(line, lineTempo, (span) => {
       add(span.start);
       if (span.end > span.start) {
         add(span.end);
@@ -582,6 +589,7 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
     const notesAbove: OfficialNote[] = [];
     const notesBelow: OfficialNote[] = [];
     const notes = Array.isArray(line.notes) ? line.notes : [];
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
       if (!Object.hasOwn(notes, noteIndex)) {
         continue;
@@ -599,7 +607,7 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
         warnings.add("Fake notes were skipped because the official format has no fake flag.");
         continue;
       }
-      const span = noteTimeSpan(note, tempo);
+      const span = noteTimeSpan(note, lineTempo);
       if (!span) {
         continue;
       }
@@ -626,7 +634,7 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
       (noteIsAbove(note) ? notesAbove : notesBelow).push(official);
     }
     return {
-      bpm: roundNumber(baseBpm, 6),
+      bpm: roundNumber(baseBpm / (line.bpmfactor ?? 1), 6),
       notesAbove,
       notesBelow,
       speedEvents: builder.speed.result(),

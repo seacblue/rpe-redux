@@ -14,11 +14,13 @@
 import { isPlayableNoteRange, type JudgeLineNote } from "../chart.ts";
 import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import type { TempoSource } from "../timing/events.ts";
+import { tempoForBpmFactor } from "../timing/tempo.ts";
 
 /** Structural shape of one judge line accepted by simultaneous-note queries. */
 export interface SimultaneousLineInput<T extends JudgeLineNote = JudgeLineNote> {
   readonly id?: string;
   readonly notes?: readonly T[];
+  readonly bpmfactor?: number;
   readonly _reduxNoiseLine?: unknown;
 }
 
@@ -66,12 +68,13 @@ export function simultaneousNotes<T extends JudgeLineNote>(
     if (!notes) {
       continue;
     }
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
       if (!Object.hasOwn(notes, noteIndex)) {
         continue;
       }
       const note = notes[noteIndex];
-      const time = noteTimeMicros(note, tempo);
+      const time = noteTimeMicros(note, lineTempo);
       if (time === null) {
         continue;
       }
@@ -88,6 +91,7 @@ export function simultaneousNotes<T extends JudgeLineNote>(
 interface CachedLineTimes<T extends JudgeLineNote> {
   notes: readonly T[] | undefined;
   length: number;
+  factor: number;
   entries: Array<[T, number]>;
 }
 
@@ -159,7 +163,16 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
       const cached = bucket && slot < bucket.length ? bucket[slot] : undefined;
       const notes = Array.isArray(line.notes) ? line.notes : undefined;
       const notesLength = notes?.length ?? 0;
-      if (cached && cached.notes === notes && cached.length === notesLength) {
+      const factor =
+        Number.isFinite(Number(line.bpmfactor)) && Number(line.bpmfactor) > 0
+          ? Number(line.bpmfactor)
+          : 1;
+      if (
+        cached &&
+        cached.notes === notes &&
+        cached.length === notesLength &&
+        cached.factor === factor
+      ) {
         continue;
       }
       if (cached && notes && appendsTo(cached.notes, cached.length, notes)) {
@@ -171,14 +184,14 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
             continue;
           }
           const note = notes[index];
-          const time = noteTimeMicros(note, tempo);
+          const time = noteTimeMicros(note, tempoForBpmFactor(tempo, factor));
           if (time === null) {
             continue;
           }
           entries.push([note, time]);
           this.add(note, time);
         }
-        bucket![slot] = { notes, length: notesLength, entries };
+        bucket![slot] = { notes, length: notesLength, factor, entries };
         continue;
       }
       if (cached) {
@@ -191,7 +204,7 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
             continue;
           }
           const note = notes[index];
-          const time = noteTimeMicros(note, tempo);
+          const time = noteTimeMicros(note, tempoForBpmFactor(tempo, factor));
           if (time === null) {
             continue;
           }
@@ -200,9 +213,9 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
         }
       }
       if (bucket) {
-        bucket[slot] = { notes, length: notesLength, entries };
+        bucket[slot] = { notes, length: notesLength, factor, entries };
       } else {
-        this.lines.set(key, [{ notes, length: notesLength, entries }]);
+        this.lines.set(key, [{ notes, length: notesLength, factor, entries }]);
       }
     }
     for (const [key, bucket] of this.lines) {
