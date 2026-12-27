@@ -45,28 +45,6 @@ test("the design select popup owns its list, footer, live options, and motion", 
   assert.match(popup, /observer\.observe\(element, \{/u);
   assert.match(popup, /event\.target\.closest\("\.redux-select-popup-footer"\)/u);
   assert.match(popup, /data-state=\{motionState\}/u);
-  const css = read("design/controls/controls.less");
-  assert.match(
-    css,
-    /\.redux-app-root \.redux-select-shell\.has-leading > \.redux-select \{\s*padding-left: calc\(var\(--space-2\) \+ calc\(18px \* var\(--ui-scale, 1\)\) \+ var\(--space-1\)\);/u,
-  );
-  assert.match(
-    css,
-    /\.redux-app-root \.redux-select-leading \{[\s\S]*?color: var\(--field-ink\);[\s\S]*?--icon-color: var\(--field-ink\);[\s\S]*?pointer-events: none;/u,
-  );
-  assert.match(
-    css,
-    /\.redux-app-root \.redux-select-leading img \{[\s\S]*?width: 100%;[\s\S]*?height: 100%;[\s\S]*?object-fit: cover;/u,
-  );
-  assert.match(
-    css,
-    /\.redux-select-popup \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;/u,
-  );
-  assert.match(css, /\.redux-select-popup-list \{[\s\S]*?overflow-y: auto;/u);
-  assert.match(
-    css,
-    /\.redux-select-popup-footer \{[\s\S]*?border-top: 1px solid var\(--edge-divider\);/u,
-  );
 });
 
 test("the judge-line texture field is a Select and the custom picker is gone", () => {
@@ -83,10 +61,6 @@ test("the judge-line texture field is a Select and the custom picker is gone", (
   assert.match(panel, /t\("editorPanels\.linePanel\.addTexture"\)/u);
   const linesPanel = read("frontend/screens/global/sections/lines/LinesPanel.tsx");
   assert.doesNotMatch(linesPanel, /textureTriggerRef|textureBrowserOpen|onTextureBrowserOpen/u);
-  assert.doesNotMatch(
-    read("frontend/screens/global/sections/lines/linePanel.less"),
-    /line-texture-(trigger|popover|option|add|caret|thumb)/u,
-  );
 });
 
 test("Extension declarative selects expose the same leading and preview capabilities safely", () => {

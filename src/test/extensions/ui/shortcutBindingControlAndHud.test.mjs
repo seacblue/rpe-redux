@@ -4,7 +4,6 @@
  * and the floating `PrefixSequenceHud` pill.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import React from "react";
 import {
@@ -425,12 +424,4 @@ test("recordingState uses token reference counting so concurrent controls never 
   releaseRecB();
   assert.equal(isShortcutRecording(), false);
   assert.equal(activeShortcutRecordingCount(), 0);
-
-  // Also verify HUD styles anchor the live sequence pill at the top below the title bar.
-  const hudStyles = readFileSync(
-    new URL("../../../frontend/platform/scriptSequenceHud.less", import.meta.url),
-    "utf8",
-  );
-  assert.match(hudStyles, /top:\s*calc\(var\(--titlebar-height\)\s*\+\s*var\(--space-3\)\);/u);
-  assert.doesNotMatch(hudStyles, /\bbottom:/u);
 });

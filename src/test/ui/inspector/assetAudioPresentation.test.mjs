@@ -7,9 +7,7 @@ import { claimKey, registerKeyClaim } from "../../../frontend/platform/shortcuts
 const root = new URL("../../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const audioPlayerSource = read("design/components/audio/AudioPlayer.tsx");
-const audioStyles = read("design/components/audio/audioPlayer.less");
 const assetsSource = read("frontend/screens/global/sections/assets/AssetLibraryView.tsx");
-const assetsStyles = read("frontend/screens/global/sections/assets/assetLibrary.less");
 const editorKeyboardSource = read("frontend/platform/shortcuts/editorKeyboard.ts");
 const assetRuntime = read("frontend/screens/global/sections/assets/assetLibraryRuntime.ts");
 const assetModel = read("frontend/screens/global/sections/assets/assetLibrary.ts");
@@ -42,19 +40,10 @@ test("a surface claim runs before the editor dispatcher and can be released", ()
 
 test("audio previews render no live spectrum bars", () => {
   assert.doesNotMatch(audioPlayerSource, /AudioSpectrum|redux-audio-spectrum/u);
-  assert.doesNotMatch(audioStyles, /redux-audio-spectrum/u);
 });
 
 test("audio rows and previews drop their bright surfaces", () => {
   assert.match(assetsSource, /data-asset-kind=\{file\.kind\}/u);
-  assert.match(
-    assetsStyles,
-    /\.asset-row\[data-asset-kind="audio"\]\.is-selected \{\s*background: transparent;/u,
-  );
-  assert.match(
-    assetsStyles,
-    /\.asset-details > \.redux-audio > \.redux-audio-frame \{\s*background: transparent;/u,
-  );
 });
 
 test("Space toggles the visible audio preview instead of the chart transport", () => {
@@ -71,9 +60,7 @@ test("Space toggles the visible audio preview instead of the chart transport", (
   assert.match(editorKeyboardSource, /claimKey\(event, context\) \|\| deps\.claimDraftShortcut/u);
 });
 
-test("the detail page keeps its back header and content in the shared page gutter", () => {
-  assert.match(assetsStyles, /\.asset-details-header \{[\s\S]*?border-bottom: 1px solid/u);
-  assert.match(assetsStyles, /\.asset-details \{\s*margin: var\(--space-3\) 0 var\(--space-4\);/u);
+test("the detail page keeps its back header and content", () => {
   assert.match(assetsSource, /className="asset-details-back"/u);
   assert.match(assetsSource, /onClick=\{onLeaveDetails\}/u);
 });

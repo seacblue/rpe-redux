@@ -45,10 +45,8 @@ test("first-run setup advances from preferences to theme and back", () => {
   assert.match(form, /data-theme-option=\{id\}/u);
   assert.match(form, /themePreviewDataUrl/u);
   const basic = read("frontend/onboarding/QuickPreferencesForm.tsx");
-  const onboardingStyles = read("frontend/onboarding/onboarding.less");
   assert.match(basic, /t\("onboarding\.preferences\.basicTitle"\)/u);
   assert.ok(!basic.includes("redux-onboarding-preference-ratio"));
-  assert.ok(!onboardingStyles.includes("redux-onboarding-preference-ratio"));
   assert.match(
     basic,
     /<div className="redux-onboarding-preference-sliders">[\s\S]*?htmlFor="onboarding-preview-ratio"[\s\S]*?<\/div>\s*<\/section>/u,

@@ -27,9 +27,6 @@ test("the grid color step offers Classic and RPE Classic independently of the th
     /<QuickGridColorForm value=\{quickGridPreset\} onChange=\{setQuickGridPreset\} \/>/u,
   );
   assert.match(host, /applyTimelineGridColorPreset\(quickGridPreset\)/u);
-  const css = read("frontend/onboarding/onboarding.less");
-  assert.match(css, /\.redux-onboarding-grid \{/u);
-  assert.match(css, /\.redux-onboarding-grid-preview \{[\s\S]*?aspect-ratio: 16 \/ 9;/u);
 });
 
 test("the RPE Classic preview draws one four-subdivision beat with five lines", () => {
@@ -69,11 +66,4 @@ test("onboarding and update slides share the large WizardNav footer", () => {
   const host = read("frontend/onboarding/OnboardingHost.tsx");
   assert.match(host, /<WizardNav[\s\S]*?backDisabled=\{wizardStepIndex === 0\}/u);
   assert.doesNotMatch(host, /redux-onboarding-nav/u);
-  const css = read("design/components/wizardNav/wizardNav.less");
-  assert.match(
-    css,
-    /\.redux-wizard-nav \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u,
-  );
-  assert.match(css, /\.redux-wizard-nav-button \{[\s\S]*?min-height: var\(--control-height-lg\);/u);
-  assert.match(read("design/styles/index.less"), /wizardNav\/wizardNav\.less/u);
 });

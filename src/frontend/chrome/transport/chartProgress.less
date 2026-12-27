@@ -257,9 +257,10 @@
   top: 50%;
   left: var(--stretch-ratio, 50%);
   box-sizing: border-box;
-  // Smaller than the track it sits in, and scaled with the region like the rail.
-  width: calc(12px * var(--ui-scale));
-  height: calc(12px * var(--ui-scale));
+  // A larger fixed-size target stays legible even when the rail becomes narrow;
+  // only the shell's content scale changes the authored size.
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
   transform: translate(-50%, -50%);
   border: 1px solid var(--input-border-focus);
   border-radius: 50%;

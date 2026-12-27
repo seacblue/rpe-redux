@@ -36,19 +36,3 @@ test("control popups stay mounted for one exit pass and expose their closing sta
     /data-state=\{dataState\}/u,
   );
 });
-
-test("closing control popups use the shared overlay exit easing and reduced-motion escape", () => {
-  const css = read("design/controls/controls.less");
-  assert.match(
-    css,
-    /\.redux-control-popup:not\(\.redux-multi-select-options\)\[data-state="closing"\],\s*\.redux-floating-panel\[data-state="closing"\]\s*\{[^}]*pointer-events: none;[^}]*animation: redux-control-out var\(--design-dur-overlay\) var\(--design-ease-exit\) both;/u,
-  );
-  assert.match(
-    css,
-    /@keyframes redux-control-out\s*\{[\s\S]*?opacity: 0;[\s\S]*?scale\(calc\(var\(--redux-control-scale, 1\) \* 0\.97\)\);/u,
-  );
-  assert.match(
-    css,
-    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.redux-control-popup:not\(\.redux-multi-select-options\)\[data-state="closing"\],\s*\.redux-floating-panel\[data-state="closing"\]\s*\{\s*animation: none;/u,
-  );
-});

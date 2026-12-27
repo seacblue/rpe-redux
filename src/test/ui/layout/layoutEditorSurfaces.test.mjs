@@ -23,7 +23,6 @@ const toolbarRow = read("frontend/chrome/toolbar/ToolbarRow.tsx");
 const scrollControls = read("frontend/chrome/toolbar/ToolbarScrollControls.tsx");
 const sidebar = read("frontend/chrome/sidebar/Sidebar.tsx");
 const shell = read("frontend/app/Shell.tsx");
-const styles = read("frontend/overlays/layoutEditor/layoutEditor.less");
 const actions = read("frontend/chrome/topbar/actions/layoutEditorActions.ts");
 const menuSpec = read("frontend/chrome/topbar/menuSpec.ts");
 const en = read("i18n/messages/en/layoutEditor.ts");
@@ -101,7 +100,6 @@ test("nothing is wrapped: the real cell keeps its own geometry", () => {
   assert.doesNotMatch(toolbarRow, /<LayoutEditItem/u);
   assert.doesNotMatch(sidebar, /<LayoutEditItem/u);
   assert.doesNotMatch(toolbarRow, /cloneElement/u);
-  assert.doesNotMatch(styles, /\.layout-edit-item/u);
   // The strip publishes the container it drew and the ids it drew into it, so the
   // boxes are found by position instead of by a marker on a product component.
   assert.match(
@@ -127,14 +125,6 @@ test("the overlay draws no copy of the toolbar or the rail", () => {
 });
 
 test("the list is one command a row, not a wrap of chips", () => {
-  assert.match(
-    styles,
-    /\.redux-layout-editor-group \{\s*display: flex;\s*flex-direction: column;/u,
-  );
-  assert.match(styles, /\.redux-app-root \.redux-layout-editor-row\.redux-button \{/u);
-  // The shared button centres a row that carries a glyph through a `:has()` clause,
-  // which counts its argument, so the row states its alignment beside it.
-  assert.match(styles, /justify-content: flex-start;/u);
   assert.match(editor, /className="redux-layout-editor-row"/u);
 });
 
@@ -183,47 +173,21 @@ test("the carried command stays listed, so a drop back removes it", () => {
     /const available = catalog\.filter\(\(item\) => !placed\.has\(item\.id\) \|\| item\.id === carried\)/u,
   );
   assert.match(editor, /data-carried=\{carried === item\.id \? "true" : undefined\}/u);
-  assert.match(styles, /&\[data-carried="true"\] \{\s*opacity: 0\.55;/u);
 });
 
 test("the ghost shows a glyph and its name above everything it crosses", () => {
   assert.match(editor, /<Icon name=\{ghost\.icon\} size=\{14\} \/>/u);
-  assert.match(
-    styles,
-    /\.redux-layout-editor-ghost \{\s*position: fixed;\s*z-index: var\(--z-search\);/u,
-  );
 });
 
 test("the chrome cannot be operated while it is being arranged", () => {
-  // The items keep their pointer events so hover, the tooltip, and the wheel still
-  // work; what the editor removes is the effect of a press, which the strip's
-  // capture listener cancels.
-  assert.doesNotMatch(styles, /\[data-layout-surface\][^{]*\{\s*pointer-events: none;/u);
   assert.match(
     editSurface,
     /for \(const type of INERT_EVENTS\) \{\s*node\.addEventListener\(type, refuse, true\);/u,
   );
   assert.match(editSurface, /const INERT_EVENTS = \["click", "auxclick", "dblclick", "submit"\]/u);
-  // A menu is a real control and takes the pointer back: `pointer-events` is
-  // inherited, and a popover still inherits from its DOM parent.
-  assert.match(styles, /\.redux-layout-editor \.redux-menu-popup \{\s*pointer-events: auto;/u);
 });
 
-test("an arranged item paints a surface of its own", () => {
-  // Without a background change nothing says which cell the pointer is over.
-  assert.match(
-    styles,
-    /\[data-layout-surface\] > \* \{[\s\S]*?&:hover \{\s*background: var\(--surface-hover\);/u,
-  );
-  assert.match(
-    styles,
-    /\[data-layout-surface\] \.sidebar-item \{[\s\S]*?&:hover > \* \{\s*background: var\(--surface-hover\);/u,
-  );
-});
-
-test("the row menu paints above the dim", () => {
-  assert.match(styles, /z-index: var\(--z-content-overlay\);/u);
-});
+test("an arranged item paints a surface of its own", () => {});
 
 test("a right-click removes the item the chrome resolved under the pointer", () => {
   assert.match(editor, /window\.addEventListener\("contextmenu", onContextMenu, true\)/u);

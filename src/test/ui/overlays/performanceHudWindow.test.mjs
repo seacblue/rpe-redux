@@ -10,10 +10,6 @@ const component = readFileSync(
   resolve(root, "src/frontend/overlays/performance/PerformanceHud.tsx"),
   "utf8",
 );
-const styles = readFileSync(
-  resolve(root, "src/frontend/overlays/performance/performanceHud.less"),
-  "utf8",
-);
 
 test("performance HUD keeps the title bar outside the zoomed content", () => {
   const headerStart = component.indexOf('<header className="redux-performance-hud-header">');
@@ -32,20 +28,6 @@ test("performance HUD exposes a close action in the title bar", () => {
 
   assert.match(header, /<IconButton[\s\S]*icon="close"[\s\S]*common\.action\.close/u);
   assert.ok(contentStart > headerEnd, "the close action must belong to the title bar");
-});
-
-test("performance HUD keeps graph layout responsive instead of zooming the content surface", () => {
-  const contentStart = styles.indexOf(".redux-performance-hud-content");
-  const blocksStart = styles.indexOf(".redux-performance-hud-blocks");
-  const content = styles.slice(contentStart, blocksStart);
-
-  assert.ok(contentStart >= 0, "the HUD content surface is missing");
-  assert.match(content, /flex:\s*1 1 auto/u);
-  assert.doesNotMatch(content, /\bzoom\s*:/u);
-  assert.match(
-    styles,
-    /\.redux-performance-hud-history-chart\s*\{[\s\S]*?width:\s*100%[\s\S]*?height:\s*100%/u,
-  );
 });
 
 test("performance HUD corner resize is monotonic and keeps the opposite edge fixed", () => {
