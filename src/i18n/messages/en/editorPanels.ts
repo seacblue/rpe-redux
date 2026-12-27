@@ -413,15 +413,30 @@ export default {
     "Bézier editing is off in Settings. This event keeps its Bézier curve; enable Bézier curves to edit it.",
 
   "editorPanels.inspector.event.stickNext": "Stick to the next event",
+  "editorPanels.inspector.event.stickNextShort": "Next",
+  "editorPanels.inspector.event.stickNextTooltip": "Stick to the next event",
+  "editorPanels.inspector.event.stickNextHint":
+    "Connect the current event to the next one so the two changes stay continuous",
   "editorPanels.inspector.event.stickPrevious": "Stick to the previous event",
+  "editorPanels.inspector.event.stickPreviousShort": "Prev",
+  "editorPanels.inspector.event.stickPreviousTooltip": "Stick to the previous event",
+  "editorPanels.inspector.event.stickPreviousHint":
+    "Connect the current event to the previous one so the two changes stay continuous",
   "editorPanels.inspector.event.cutEvent": "Cut event",
-  "editorPanels.inspector.event.cutHint": "Long-press for a one-off cut multiplier",
+  "editorPanels.inspector.event.cutShort": "Cut",
+  "editorPanels.inspector.event.cutTooltip": "Cut event by multiplier",
+  "editorPanels.inspector.event.cutHint":
+    "Split the event into segments using the current multiplier; long-press to set a one-off multiplier",
   "editorPanels.inspector.event.cutDensityTitle": "Cut multiplier",
   "editorPanels.inspector.event.cutDensityDescription": "Multiple of the current beat-line count.",
   "editorPanels.inspector.event.cutDensityLabel": "Multiplier",
   "editorPanels.inspector.event.cutDensityInvalid":
     "Cut multiplier must be an integer of at least 1 and at most 16.",
   "editorPanels.inspector.event.swap": "Swap start and end",
+  "editorPanels.inspector.event.swapShort": "Swap",
+  "editorPanels.inspector.event.swapTooltip": "Swap event start and end",
+  "editorPanels.inspector.event.swapHint":
+    "Swap the current event's start and end values to reverse its direction of change",
   "editorPanels.inspector.event.swapLabel": "Swap the event's start and end",
   "editorPanels.inspector.event.tools": "Event tools",
 
@@ -647,6 +662,48 @@ export default {
   "editorPanels.multiEdit.history": "Batch edit history",
   "editorPanels.multiEdit.historyPrevious": "Previous batch edit",
   "editorPanels.multiEdit.historyNext": "Next batch edit",
+  "editorPanels.multiEdit.tools": "Multi-edit tools",
+  "editorPanels.multiEdit.tools.tangent": "Tangent",
+  "editorPanels.multiEdit.tools.tangentShort": "Tangent",
+  "editorPanels.multiEdit.tools.tangentTooltip": "Generate event tangent",
+  "editorPanels.multiEdit.tools.tangentHint":
+    "Generate a tangent reference from the selected events' direction of change",
+  "editorPanels.multiEdit.tools.trace": "Trace Event Speed",
+  "editorPanels.multiEdit.tools.traceShort": "Trace Event Speed",
+  "editorPanels.multiEdit.tools.traceTooltip": "Trace event speed",
+  "editorPanels.multiEdit.tools.traceHint":
+    "Select one moveX or moveY event and one speed event, then infer the speed event from the displacement event",
+  "editorPanels.multiEdit.tools.fit": "Fit",
+  "editorPanels.multiEdit.tools.fitShort": "Fit",
+  "editorPanels.multiEdit.tools.fitTooltip": "Fit event curve",
+  "editorPanels.multiEdit.tools.fitHint":
+    "Fit a continuous change curve from the selected events' start and end values",
+  "editorPanels.multiEdit.tools.bond": "Stick to previous event",
+  "editorPanels.multiEdit.tools.bondShort": "Stick",
+  "editorPanels.multiEdit.tools.bondTooltip": "Stick to previous event",
+  "editorPanels.multiEdit.tools.bondHint":
+    "Connect the selected event to the previous one so the two changes stay continuous",
+  "editorPanels.multiEdit.tools.unavailable": "The {tool} tool is not connected to multi-edit yet",
+  "editorPanels.multiEdit.tools.fitCommit": "Fit multi-edit events",
+  "editorPanels.multiEdit.tools.fitApplied": "Fitted {count} events and filled {bridges} gaps",
+  "editorPanels.multiEdit.tools.tangentCommit": "Apply multi-edit tangents",
+  "editorPanels.multiEdit.tools.tangentApplied":
+    "Updated tangent angles on {count} rotation events",
+  "editorPanels.multiEdit.tools.tangentRequiresRotation": "Select at least one rotation event",
+  "editorPanels.multiEdit.tools.tangentNoMotion":
+    "No usable X/Y motion was found near the selected rotation events",
+  "editorPanels.multiEdit.tools.traceCommit": "Apply multi-edit speed trace",
+  "editorPanels.multiEdit.tools.traceApplied": "Derived the selected speed from displacement",
+  "editorPanels.multiEdit.tools.traceRequiresPair":
+    "Select exactly one X/Y movement event and one speed event",
+  "editorPanels.multiEdit.tools.traceRequiresMovement": "Select exactly one moveX or moveY event",
+  "editorPanels.multiEdit.tools.traceRequiresSpeed": "Select exactly one speed event",
+  "editorPanels.multiEdit.tools.traceRequiresSingleLine":
+    "Trace requires both events to be on the same line",
+  "editorPanels.multiEdit.tools.traceRequiresSingleLayer":
+    "Trace requires both events to be on the same layer",
+  "editorPanels.multiEdit.tools.traceNoMotion":
+    "The selected displacement has no usable speed change",
   "editorPanels.multiEdit.mode": "Multi-event mode",
   "editorPanels.multiEdit.mode.edit": "Edit",
   "editorPanels.multiEdit.mode.clone": "Clone",
@@ -869,6 +926,8 @@ export default {
   "editorPanels.sampling.empty":
     "Select an event to sample its start and end values from the workspace.",
   "editorPanels.sampling.entry": "Sample start and end",
+  "editorPanels.sampling.entryShort": "Sample",
+  "editorPanels.sampling.entryTooltip": "Sample event start and end",
   "editorPanels.sampling.entryHint":
     "Drag in the workspace to pick the start and end values, then choose easing",
   "editorPanels.sampling.target": "Line {line}, {axis}, start/end values",

@@ -59,6 +59,7 @@ import { BeatField } from "../beat/BeatField.tsx";
 import { eventTypeLabel } from "../events/eventTypeLabel.ts";
 import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
 import { loadHistoryIndex } from "./historyNavigation.ts";
+import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 type Option = readonly [string | number, string];
 
@@ -83,6 +84,7 @@ interface MultiEditFormProps {
   onChange(value: MultiEditFormValues): void;
   onHistory(index: number): void;
   onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
 }
 
 /**
@@ -198,6 +200,7 @@ export function MultiEditForm({
   onChange,
   onHistory,
   onApply,
+  onToolAction,
 }: MultiEditFormProps) {
   const noteFieldRevision = useSyncExternalStore(
     extendFields.subscribe.bind(extendFields),
@@ -643,51 +646,54 @@ export function MultiEditForm({
           {resultMessage}
         </InlineAlert>
       )}
-      <div className="batch-dock">
-        <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
-          <IconButton
-            icon="chevronLeft"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyPrevious")}
-            disabled={!canLoadPrevious}
-            onClick={() => loadHistory(activeIndex - 1)}
-          />
-          <span className="batch-history-position" aria-live="polite">
-            {`${historyPosition}/${currentIndex + 1}`}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyNext")}
-            disabled={!canLoadNext}
-            onClick={() => loadHistory(activeIndex + 1)}
-          />
-        </div>
-        <div className="batch-apply redux-footer-bar">
-          <div className="redux-footer-actions">
-            <Button
-              type="button"
-              variant="solid"
-              data-validation-state={eventFieldInvalid || resultError ? "incomplete" : undefined}
-              onClick={(event) => {
-                if (reportApplyFailure(event.currentTarget)) {
-                  return;
-                }
-                const error = onApply();
-                if (error) {
-                  reportValidationIssues(event.currentTarget, [
-                    {
-                      control: controlForResult(error),
-                      message: error,
-                    },
-                  ]);
-                }
-              }}
-            >
-              {t("editorPanels.multiEdit.apply")}
-            </Button>
+      <div className="multi-edit-footer">
+        <MultiEditToolDock onAction={onToolAction} />
+        <div className="batch-dock">
+          <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
+            <IconButton
+              icon="chevronLeft"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyPrevious")}
+              disabled={!canLoadPrevious}
+              onClick={() => loadHistory(activeIndex - 1)}
+            />
+            <span className="batch-history-position" aria-live="polite">
+              {`${historyPosition}/${currentIndex + 1}`}
+            </span>
+            <IconButton
+              icon="chevronRight"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyNext")}
+              disabled={!canLoadNext}
+              onClick={() => loadHistory(activeIndex + 1)}
+            />
+          </div>
+          <div className="batch-apply redux-footer-bar">
+            <div className="redux-footer-actions">
+              <Button
+                type="button"
+                variant="solid"
+                data-validation-state={eventFieldInvalid || resultError ? "incomplete" : undefined}
+                onClick={(event) => {
+                  if (reportApplyFailure(event.currentTarget)) {
+                    return;
+                  }
+                  const error = onApply();
+                  if (error) {
+                    reportValidationIssues(event.currentTarget, [
+                      {
+                        control: controlForResult(error),
+                        message: error,
+                      },
+                    ]);
+                  }
+                }}
+              >
+                {t("editorPanels.multiEdit.apply")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

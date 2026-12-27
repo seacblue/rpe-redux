@@ -1,20 +1,20 @@
 /**
  * The floating tool dock of the selected-event form.
  *
- * Sampling, stick-to-next, cut, and swap act on the event as a whole, so they
- * leave the field column and sit on one floating surface pinned to the bottom of
- * the inspector page. Every cell is an icon-only button divided by a hairline;
- * the name of each tool reaches the user through the shared tooltip broker
- * instead of a label that would widen the dock.
+ * Sampling, stick-to-next, stick-to-previous, cut, and swap act on the event as
+ * a whole, so they leave the field column and sit on one floating surface pinned
+ * to the bottom of the inspector page. Cells stay pure text with compact
+ * two-character labels divided by hairlines; complete action names stay in the
+ * shared tooltip and accessible name. A narrow dock scrolls horizontally so no
+ * cell ever drops its text.
  *
- * The dock owns the icon markup, the cut long-press gesture, and its multiplier
- * prompt. The chart edits stay with the event editor commands, and every refusal
- * is reported through the caller's error and notification channels.
+ * The dock owns only presentation; the cut long-press gesture, multiplier
+ * prompt, chart edits, and refusal reporting remain with their owners.
  */
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Divider } from "../../../../../design/components/divider/Divider.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { FloatingToolButton } from "../../../../../design/components/floatingToolDock/FloatingToolButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
@@ -26,6 +26,7 @@ import type { TempoGrid } from "../../../../../core/global/chart/editing/editGri
 import { startSamplingForEvent } from "../../sampling/samplingSession.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { rememberCutDensity, runEventTool } from "./eventTools.ts";
+import { FloatingToolDock } from "../../../../../design/components/floatingToolDock/FloatingToolDock.tsx";
 
 /** Hold time after which the cut button opens the one-off multiplier prompt. */
 const CUT_LONG_PRESS_MS = 500;
@@ -52,7 +53,7 @@ export interface EventToolDockProps {
   reportError: (error: unknown) => void;
 }
 
-/** Renders the event tools as icon cells on one floating bottom-docked bar. */
+/** Renders the event tools as pure-text cells on one floating bottom-docked bar. */
 export function EventToolDock({
   session,
   tempo,
@@ -142,10 +143,9 @@ export function EventToolDock({
     cells.push({
       id: "sample",
       button: (
-        <IconButton
-          icon="pipette"
-          size={18}
-          label={t("editorPanels.sampling.entry")}
+        <FloatingToolButton
+          label={t("editorPanels.sampling.entryShort")}
+          description={t("editorPanels.sampling.entryTooltip")}
           data-tip-desc={t("editorPanels.sampling.entryHint")}
           onClick={() =>
             startSamplingForEvent(session, {
@@ -163,10 +163,10 @@ export function EventToolDock({
   cells.push({
     id: "stick",
     button: (
-      <IconButton
-        icon="stickNext"
-        size={18}
-        label={t("editorPanels.inspector.event.stickNext")}
+      <FloatingToolButton
+        label={t("editorPanels.inspector.event.stickNextShort")}
+        description={t("editorPanels.inspector.event.stickNextTooltip")}
+        data-tip-desc={t("editorPanels.inspector.event.stickNextHint")}
         onClick={() => runEventTool(session, tempo, "stickNext", notify, currentBeat())}
       />
     ),
@@ -174,10 +174,10 @@ export function EventToolDock({
   cells.push({
     id: "stickPrevious",
     button: (
-      <IconButton
-        icon="stickPrevious"
-        size={18}
-        label={t("editorPanels.inspector.event.stickPrevious")}
+      <FloatingToolButton
+        label={t("editorPanels.inspector.event.stickPreviousShort")}
+        description={t("editorPanels.inspector.event.stickPreviousTooltip")}
+        data-tip-desc={t("editorPanels.inspector.event.stickPreviousHint")}
         onClick={() => runEventTool(session, tempo, "stickPrevious", notify, currentBeat())}
       />
     ),
@@ -185,11 +185,10 @@ export function EventToolDock({
   cells.push({
     id: "cut",
     button: (
-      <IconButton
+      <FloatingToolButton
         ref={setCutAnchor}
-        icon="eventCut"
-        size={18}
-        label={t("editorPanels.inspector.event.cutEvent")}
+        label={t("editorPanels.inspector.event.cutShort")}
+        description={t("editorPanels.inspector.event.cutTooltip")}
         disabled={!canCutEvent(eventType, event)}
         data-tip-desc={t("editorPanels.inspector.event.cutHint")}
         onPointerDown={beginPress}
@@ -209,10 +208,10 @@ export function EventToolDock({
   cells.push({
     id: "swap",
     button: (
-      <IconButton
-        icon="eventSwap"
-        size={18}
-        label={t("editorPanels.inspector.event.swap")}
+      <FloatingToolButton
+        label={t("editorPanels.inspector.event.swapShort")}
+        description={t("editorPanels.inspector.event.swapTooltip")}
+        data-tip-desc={t("editorPanels.inspector.event.swapHint")}
         onClick={swapValues}
       />
     ),
@@ -220,10 +219,9 @@ export function EventToolDock({
 
   return (
     <>
-      <div
+      <FloatingToolDock
         className="event-tool-dock"
-        role="toolbar"
-        aria-label={t("editorPanels.inspector.event.tools")}
+        ariaLabel={t("editorPanels.inspector.event.tools")}
       >
         {cells.map((cell, index) => (
           <Fragment key={cell.id}>
@@ -231,7 +229,7 @@ export function EventToolDock({
             {cell.button}
           </Fragment>
         ))}
-      </div>
+      </FloatingToolDock>
       <Popconfirm
         open={cutOpen}
         anchor={cutAnchor}

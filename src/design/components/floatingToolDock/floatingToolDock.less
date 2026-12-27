@@ -1,0 +1,59 @@
+// Shared frame geometry and text-only cells for Inspector tool docks.
+//
+// The dock is a sibling of the Inspector footer, never a child of its flex row.
+// That keeps its width, height, and bottom offset identical across single and
+// multi-selection surfaces.
+
+.design-floating-tool-dock {
+  position: sticky;
+  bottom: var(--inspector-gutter);
+  z-index: var(--z-content-overlay);
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  width: calc(100% - (2 * var(--space-3)));
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: auto var(--space-3) 0;
+  padding: var(--space-0-5) var(--space-1);
+  border: 1px solid var(--edge-emphasis);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: var(--shadow-panel);
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  font-size: var(--type-label);
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.design-floating-tool-dock .design-floating-tool-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: max-content;
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  white-space: nowrap;
+}
+
+.design-floating-tool-button .design-floating-tool-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.design-floating-tool-dock > .redux-divider-y {
+  height: var(--space-5);
+  margin: 0;
+}

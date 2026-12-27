@@ -20,6 +20,7 @@ import {
   type MultiEditFormValues,
 } from "./MultiEditForm.tsx";
 import { EventCloneForm, type EventCloneFormHandle } from "./EventCloneForm.tsx";
+import type { MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 /** The two faces of the event multi-edit pane. */
 export type MultiEditMode = "edit" | "clone";
@@ -51,6 +52,7 @@ interface MultiEditPaneProps {
   onChange(value: MultiEditFormValues | CloneParameters): void;
   onHistory(index: number, mode: MultiEditMode): void;
   onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
   onModeChange(mode: MultiEditMode): void;
 }
 
@@ -68,6 +70,7 @@ export function MultiEditPane({
   onChange,
   onHistory,
   onApply,
+  onToolAction,
   onModeChange,
 }: MultiEditPaneProps) {
   const [mode, setMode] = useState<MultiEditMode>("edit");
@@ -168,6 +171,7 @@ export function MultiEditPane({
           onChange={(value) => onChange(value)}
           onHistory={(index) => onHistory(index, "edit")}
           onApply={onApply}
+          onToolAction={onToolAction}
         />
       </div>
       {kind === "events" && (
@@ -183,6 +187,7 @@ export function MultiEditPane({
             onChange={(value) => onChange(value)}
             onHistory={(index) => onHistory(index, "clone")}
             onApply={onApply}
+            onToolAction={onToolAction}
           />
         </div>
       )}

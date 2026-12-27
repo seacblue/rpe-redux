@@ -26,6 +26,7 @@ import {
   type CloneParameters,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
 import { loadHistoryIndex } from "./historyNavigation.ts";
+import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 /** Localized short name for each channel section. */
 const CHANNEL_LABEL_KEYS: Readonly<Record<CloneChannelType, MessageKey>> = {
@@ -58,6 +59,7 @@ interface EventCloneFormProps {
   onChange(value: CloneParameters): void;
   onHistory(index: number): void;
   onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
 }
 
 /** One labelled clone text field. */
@@ -106,6 +108,7 @@ export function EventCloneForm({
   onChange,
   onHistory,
   onApply,
+  onToolAction,
 }: EventCloneFormProps) {
   const [values, setValues] = useState<CloneParameters>(() => structuredClone(initialValues));
   const [selectedTypes, setSelectedTypes] = useState<string[]>(() => [...availableEventTypes]);
@@ -311,69 +314,72 @@ export function EventCloneForm({
           {resultMessage}
         </InlineAlert>
       )}
-      <div className="batch-dock">
-        <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
-          <IconButton
-            icon="chevronLeft"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyPrevious")}
-            disabled={!canLoadPrevious}
-            onClick={() => loadHistory(activeIndex - 1)}
-          />
-          <span className="batch-history-position" aria-live="polite">
-            {`${historyPosition}/${currentIndex + 1}`}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyNext")}
-            disabled={!canLoadNext}
-            onClick={() => loadHistory(activeIndex + 1)}
-          />
-        </div>
-        <div className="batch-apply redux-footer-bar">
-          <div className="redux-footer-actions">
-            <Button type="button" variant="ghost" onClick={reset}>
-              {t("editorPanels.multiEdit.clone.reset")}
-            </Button>
-            <Button
-              type="button"
-              variant="solid"
-              disabled={applyDisabled}
-              data-validation-state={resultError ? "incomplete" : undefined}
-              onClick={(event) => {
-                if (resultError) {
+      <div className="multi-edit-footer">
+        <MultiEditToolDock onAction={onToolAction} />
+        <div className="batch-dock">
+          <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
+            <IconButton
+              icon="chevronLeft"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyPrevious")}
+              disabled={!canLoadPrevious}
+              onClick={() => loadHistory(activeIndex - 1)}
+            />
+            <span className="batch-history-position" aria-live="polite">
+              {`${historyPosition}/${currentIndex + 1}`}
+            </span>
+            <IconButton
+              icon="chevronRight"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyNext")}
+              disabled={!canLoadNext}
+              onClick={() => loadHistory(activeIndex + 1)}
+            />
+          </div>
+          <div className="batch-apply redux-footer-bar">
+            <div className="redux-footer-actions">
+              <Button type="button" variant="ghost" onClick={reset}>
+                {t("editorPanels.multiEdit.clone.reset")}
+              </Button>
+              <Button
+                type="button"
+                variant="solid"
+                disabled={applyDisabled}
+                data-validation-state={resultError ? "incomplete" : undefined}
+                onClick={(event) => {
+                  if (resultError) {
+                    const control =
+                      resultMessage === t("editor.commands.multiEdit.clone.error.targets")
+                        ? targetsInput.current
+                        : resultMessage === t("editor.commands.multiEdit.clone.error.increment")
+                          ? incrementInput.current
+                          : null;
+                    reportValidationIssues(event.currentTarget, [
+                      {
+                        control,
+                        message: resultMessage,
+                      },
+                    ]);
+                    return;
+                  }
+                  const error = onApply();
+                  if (!error) {
+                    return;
+                  }
                   const control =
-                    resultMessage === t("editor.commands.multiEdit.clone.error.targets")
+                    error === t("editor.commands.multiEdit.clone.error.targets")
                       ? targetsInput.current
-                      : resultMessage === t("editor.commands.multiEdit.clone.error.increment")
+                      : error === t("editor.commands.multiEdit.clone.error.increment")
                         ? incrementInput.current
                         : null;
-                  reportValidationIssues(event.currentTarget, [
-                    {
-                      control,
-                      message: resultMessage,
-                    },
-                  ]);
-                  return;
-                }
-                const error = onApply();
-                if (!error) {
-                  return;
-                }
-                const control =
-                  error === t("editor.commands.multiEdit.clone.error.targets")
-                    ? targetsInput.current
-                    : error === t("editor.commands.multiEdit.clone.error.increment")
-                      ? incrementInput.current
-                      : null;
-                reportValidationIssues(event.currentTarget, [{ control, message: error }]);
-              }}
-            >
-              {t("editorPanels.multiEdit.clone.apply")}
-            </Button>
+                  reportValidationIssues(event.currentTarget, [{ control, message: error }]);
+                }}
+              >
+                {t("editorPanels.multiEdit.clone.apply")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

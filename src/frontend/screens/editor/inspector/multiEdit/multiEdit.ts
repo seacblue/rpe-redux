@@ -15,6 +15,19 @@ import type { SelectionSnapshot } from "../../../../../core/edit/selection/snaps
 import { commitSelectionEdit } from "../../../../../core/edit/selection/edits.ts";
 import { previewMultiEdit, sameBatchItem } from "../../../../../core/edit/multiEdit/plan.ts";
 import { eventTypesForSelection } from "../../../../../core/edit/multiEdit/eventTargets.ts";
+import { stickSelectedEvents } from "../../../../../core/edit/events/eventTools.ts";
+import { eventKey, eventListAt } from "../../../../../core/edit/events/eventTracks.ts";
+import { commitEventListsByLine } from "../../../../../core/edit/events/eventEdits.ts";
+import { fitEventList } from "../../../../../core/edit/events/eventFit.ts";
+import {
+  replaceSelectedTangentEvents,
+  tangentRotationEvents,
+} from "../../../../../core/edit/events/eventTangent.ts";
+import {
+  replaceSelectedTraceEvents,
+  selectTracePair,
+  traceMovementToSpeed,
+} from "../../../../../core/edit/events/eventTrace.ts";
 import { previewEventClone } from "../../../../../core/edit/multiEdit/clone.ts";
 import { EVENT_BATCH_FIELDS } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import type {
@@ -22,6 +35,7 @@ import type {
   MultiEditResult,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
+import { TempoMap } from "../../../../../core/global/chart/timing/tempo.ts";
 import { freshRandomSeed } from "../../../../../core/utils/random.ts";
 import type {
   Chart,
@@ -49,6 +63,7 @@ import { PREFERENCE_SECTIONS, preferenceStorage } from "../../../../../core/stat
 import { t } from "../../../../../i18n/index.ts";
 import type { MultiEditFormValues } from "./MultiEditForm.tsx";
 import type { MultiEditMode, MultiEditPaneHandle } from "./MultiEditPane.tsx";
+import type { MultiEditToolAction } from "./MultiEditToolDock.tsx";
 import type { MultiEditState } from "./model.ts";
 import type { EditorFeedback } from "../../workspace/runtime/session/feedback.ts";
 import { eventColumnForTrack } from "../../workspace/timeline/events/eventColumns.ts";
@@ -95,6 +110,9 @@ type MultiEditTimeline = Pick<
     | "eventBarWidth"
   >;
 };
+
+/** Default value tolerance shared by the first multi-edit fit action. */
+const MULTI_EDIT_FIT_TOLERANCE = 1;
 
 /** Batch-edit panel model for the inspector. */
 export class MultiEditPanel {
@@ -173,6 +191,255 @@ export class MultiEditPanel {
   private clearSelectionSnapshot(): void {
     this.selectionSnapshot = this.selectionSnapshotSignature = undefined;
     this.selectionSnapshotRevision = undefined;
+  }
+
+  /** Runs a multi-edit dock action and never leaves a button silently inert. */
+  private handleToolAction(action: MultiEditToolAction): void {
+    if (action === "bond") {
+      const { changed } = stickSelectedEvents(this.getSession(), "previous");
+      this.notify(
+        changed
+          ? t("editorPanels.inspector.eventTools.stick", { changed })
+          : t("editorPanels.inspector.eventTools.nothing"),
+        changed ? "success" : "warning",
+      );
+      this.invalidate();
+      return;
+    }
+    if (action === "fit") {
+      this.fitSelectedEvents();
+      return;
+    }
+    if (action === "tangent") {
+      this.tangentSelectedEvents();
+      return;
+    }
+    if (action === "trace") {
+      this.traceSelectedEvents();
+      return;
+    }
+    this.notify(t("editorPanels.multiEdit.tools.unavailable", { tool: action }), "warning");
+  }
+
+  /** Fits each selected numeric event track and commits all touched lines once. */
+  private fitSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const grouped = new Map<number, Map<string, SelectionSnapshot["events"]>>();
+    for (const entry of snapshot.events) {
+      const byType = grouped.get(entry.lineIndex) ?? new Map();
+      const entries = byType.get(entry.type) ?? [];
+      entries.push(entry);
+      byType.set(entry.type, entries);
+      grouped.set(entry.lineIndex, byType);
+    }
+    if (!grouped.size) {
+      this.notify(t("editorPanels.inspector.eventTools.nothing"), "warning");
+      return;
+    }
+    const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
+    const selectionByLine = new Map<number, Set<string>>();
+    let fitted = 0;
+    let bridges = 0;
+    try {
+      for (const [lineIndex, byType] of grouped) {
+        const updates = new Map<string, JudgeLineEvent[]>();
+        const selectedKeys = new Set<string>();
+        for (const [type, entries] of byType) {
+          const selectedIndexes = new Set(entries.map((entry) => entry.index));
+          const fittedResult = fitEventList({
+            lineIndex,
+            eventType: type,
+            layer: session.eventLayer,
+            events: entries.map((entry) => entry.event),
+            tolerance: MULTI_EDIT_FIT_TOLERANCE,
+          });
+          const track = eventListAt(session, lineIndex, type).filter(
+            (_event, index) => !selectedIndexes.has(index),
+          );
+          track.push(...fittedResult.events);
+          track.sort((left, right) => beatValue(left.startTime) - beatValue(right.startTime));
+          updates.set(type, track);
+          fitted += fittedResult.events.length;
+          bridges += fittedResult.bridgeCount;
+          for (const event of fittedResult.events) {
+            const index = track.indexOf(event);
+            if (index >= 0) {
+              selectedKeys.add(eventKey(type, index));
+            }
+          }
+        }
+        updatesByLine.set(lineIndex, updates);
+        selectionByLine.set(lineIndex, selectedKeys);
+      }
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.fitCommit"),
+        updatesByLine,
+        selectionByLine,
+      );
+      this.notify(
+        t("editorPanels.multiEdit.tools.fitApplied", { count: fitted, bridges }),
+        "success",
+      );
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
+  }
+
+  /** Computes tangent angles for selected rotation events and commits one edit. */
+  private tangentSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const grouped = new Map<number, SelectionSnapshot["events"]>();
+    for (const entry of snapshot.events) {
+      if (entry.type !== "rotateEvents") {
+        continue;
+      }
+      const entries = grouped.get(entry.lineIndex) ?? [];
+      entries.push(entry);
+      grouped.set(entry.lineIndex, entries);
+    }
+    if (!grouped.size) {
+      this.notify(t("editorPanels.multiEdit.tools.tangentRequiresRotation"), "warning");
+      return;
+    }
+    const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
+    const selectionByLine = new Map<number, Set<string>>();
+    let changed = 0;
+    let skipped = 0;
+    for (const [lineIndex, entries] of grouped) {
+      const rotationTrack = eventListAt(session, lineIndex, "rotateEvents");
+      const result = tangentRotationEvents({
+        lineIndex,
+        layer: session.eventLayer,
+        selectedRotationEvents: entries.map((entry) => entry.event),
+        rotationTrack,
+        moveXEvents: eventListAt(session, lineIndex, "moveXEvents"),
+        moveYEvents: eventListAt(session, lineIndex, "moveYEvents"),
+      });
+      changed += result.changed;
+      skipped += result.skipped;
+      updatesByLine.set(
+        lineIndex,
+        new Map([
+          [
+            "rotateEvents",
+            replaceSelectedTangentEvents(
+              rotationTrack,
+              entries.map((entry) => entry.event),
+              result.events,
+            ),
+          ],
+        ]),
+      );
+      selectionByLine.set(
+        lineIndex,
+        new Set(entries.map((entry) => eventKey("rotateEvents", entry.index))),
+      );
+    }
+    if (!changed) {
+      this.notify(
+        skipped
+          ? t("editorPanels.multiEdit.tools.tangentNoMotion")
+          : t("editorPanels.multiEdit.tools.tangentRequiresRotation"),
+        "warning",
+      );
+      return;
+    }
+    try {
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.tangentCommit"),
+        updatesByLine,
+        selectionByLine,
+      );
+      this.notify(t("editorPanels.multiEdit.tools.tangentApplied", { count: changed }), "success");
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
+  }
+
+  /** Derives one selected speed event from one selected X/Y movement event. */
+  private traceSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const entries = snapshot.events.map((entry) => ({
+      ...entry,
+      layer: snapshot.eventLayer,
+    }));
+    let pair;
+    try {
+      pair = selectTracePair(entries);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      const message =
+        code === "eventTrace.selection.line"
+          ? t("editorPanels.multiEdit.tools.traceRequiresSingleLine")
+          : code === "eventTrace.selection.layer"
+            ? t("editorPanels.multiEdit.tools.traceRequiresSingleLayer")
+            : code === "eventTrace.selection.movement"
+              ? t("editorPanels.multiEdit.tools.traceRequiresMovement")
+              : code === "eventTrace.selection.speed"
+                ? t("editorPanels.multiEdit.tools.traceRequiresSpeed")
+                : t("editorPanels.multiEdit.tools.traceRequiresPair");
+      this.notify(message, "warning");
+      return;
+    }
+
+    const speedTrack = eventListAt(session, pair.lineIndex, "speedEvents");
+    const tempo = new TempoMap(session.chart.BPMList);
+    let result;
+    try {
+      result = traceMovementToSpeed({
+        lineIndex: pair.lineIndex,
+        layer: pair.layer,
+        axis: pair.axis,
+        movementEvent: pair.movement.event,
+        speedEvent: pair.speed.event,
+        secondsAt: (beat) => tempo.seconds(beat),
+      });
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+      return;
+    }
+    if (!result.changed) {
+      this.notify(t("editorPanels.multiEdit.tools.traceNoMotion"), "warning");
+      return;
+    }
+
+    try {
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.traceCommit"),
+        new Map([
+          [
+            pair.lineIndex,
+            new Map([
+              [
+                "speedEvents",
+                replaceSelectedTraceEvents(speedTrack, [pair.speed.event], [result.event]),
+              ],
+            ]),
+          ],
+        ]),
+        new Map([
+          [
+            pair.lineIndex,
+            new Set([
+              eventKey(pair.movement.type, pair.movement.index),
+              eventKey(pair.speed.type, pair.speed.index),
+            ]),
+          ],
+        ]),
+      );
+      this.notify(t("editorPanels.multiEdit.tools.traceApplied"), "success");
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
   }
 
   /** Opens the form for notes or events and installs its live bindings. */
@@ -414,6 +681,7 @@ export class MultiEditPanel {
           this.clearSelectionSnapshot();
           this.refresh();
         },
+        onToolAction: (action) => this.handleToolAction(action),
       });
       flushSync(() =>
         this.state.set({

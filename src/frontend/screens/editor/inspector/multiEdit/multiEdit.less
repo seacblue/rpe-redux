@@ -17,6 +17,34 @@
   min-width: 0;
 }
 
+// Multi-edit owns its bottom tools outside the scrolling field list. The page
+// scrollport stays fixed while only the active form's rows consume wheel space.
+.inspector-pane[data-panel="multi"] .inspector-page-scroll {
+  overflow: hidden;
+}
+
+.inspector-pane[data-panel="multi"] .inspector-page-content,
+.inspector-pane[data-panel="multi"] .multi-edit-pane,
+.inspector-pane[data-panel="multi"] .multi-edit-face:not([hidden]),
+.inspector-pane[data-panel="multi"] .multi-edit-form {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.inspector-pane[data-panel="multi"] .inspector-page-content {
+  height: 100%;
+}
+
+.inspector-pane[data-panel="multi"] .multi-edit-form {
+  overflow: hidden;
+}
+
+.inspector-pane[data-panel="multi"] .multi-edit-form > .redux-field-rows {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
 // The footer spans the full page width, including the content gutters, and
 // sits on the bottom edge. Its image layer reads the editor-window background
 // settings published by the backdrop; the opaque surface fallback keeps the
@@ -37,6 +65,56 @@
   isolation: isolate;
   border-top: 1px solid var(--edge-divider);
   background: var(--surface);
+}
+
+// The tool dock and the history/apply row form one footer unit. The unit owns
+// the auto top margin; the inner batch dock must never absorb the free space.
+.multi-edit-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-content-overlay);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: auto;
+  background: transparent;
+}
+
+.inspector-pane[data-panel="multi"] .inspector-page-content {
+  padding-bottom: 0;
+}
+
+.multi-edit-footer .design-floating-tool-dock {
+  position: static;
+  bottom: auto;
+  width: calc(100% - (2 * var(--space-3)));
+  margin: 0 var(--space-3) var(--space-1);
+  color: var(--foreground);
+}
+
+.multi-edit-footer .design-floating-tool-dock .design-floating-tool-button:not(:disabled) {
+  color: var(--foreground);
+  opacity: 1;
+}
+
+.multi-edit-footer
+  .design-floating-tool-dock
+  .design-floating-tool-button:not(:disabled)
+  .design-floating-tool-label {
+  color: inherit;
+}
+
+.multi-edit-footer .batch-dock {
+  position: static;
+  bottom: auto;
+  margin: 0 calc(-1 * var(--inspector-gutter));
+  padding: var(--space-1) var(--inspector-gutter) var(--space-2);
+  background: transparent;
+}
+
+.multi-edit-footer .batch-dock::before,
+.multi-edit-footer .batch-dock::after {
+  display: none;
 }
 
 .batch-dock::before {
@@ -114,6 +192,33 @@
 
 .multi-edit-mode .redux-segmented-option {
   flex: 1;
+}
+
+// Multi-edit is an active editing surface, so its available fields and tools
+// keep the same foreground contrast as the single-event inspector. Preserve
+// the shared muted treatment for rows or controls that are actually disabled.
+.inspector-pane[data-panel="multi"] .multi-edit-pane {
+  color: var(--foreground);
+}
+
+.inspector-pane[data-panel="multi"]
+  .multi-edit-pane
+  .redux-field-row:not([data-disabled="true"]):not(
+    :has(:is(input, select, textarea, button):disabled)
+  )
+  .redux-field-label {
+  color: var(--foreground);
+}
+
+.inspector-pane[data-panel="multi"]
+  .multi-edit-pane
+  .redux-field-control
+  :is(input, select, textarea, button):not(:disabled) {
+  color: var(--foreground);
+}
+
+.inspector-pane[data-panel="multi"] .multi-edit-footer .design-floating-tool-dock {
+  color: var(--foreground);
 }
 
 // Field blocks and channels share one vertical rhythm; the channel heading

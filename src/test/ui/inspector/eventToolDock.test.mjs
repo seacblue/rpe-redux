@@ -1,10 +1,11 @@
 /**
  * Rendering contract of the event tool dock.
  *
- * The dock replaced four text buttons with icon cells, so the checks pin the
- * shape the labels moved into: one toolbar, one cell per available tool, one
- * divider between neighbouring cells, an accessible name and a tooltip title on
- * every cell, and no visible text label left on the bar.
+ * The dock presents one short text label per tool. The checks pin the current
+ * contract: one toolbar, one cell per available tool, one divider between
+ * neighbouring cells, a short visible label, and the complete accessible name
+ * and tooltip title on every cell. No icon is rendered as a fallback; a narrow
+ * dock keeps its complete labels and owns horizontal overflow instead.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -89,43 +90,57 @@ function render({
   );
 }
 
-test("the dock is one toolbar with five icon cells split by four dividers", () => {
+test("the dock is one toolbar with five text cells split by four dividers", () => {
   const markup = render();
   assert.equal(count(markup, 'role="toolbar"'), 1);
   assert.ok(markup.includes(`aria-label="${t("editorPanels.inspector.event.tools")}"`));
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 5);
+  assert.equal(count(markup, "design-floating-tool-button"), 5);
   assert.equal(count(markup, "redux-divider-y"), 4);
 });
 
-test("every cell carries its tooltip title instead of a visible label", () => {
+test("every cell shows a short label while keeping its complete tooltip and accessible name", () => {
   const markup = render();
-  const labels = [
-    t("editorPanels.sampling.entry"),
-    t("editorPanels.inspector.event.stickNext"),
-    t("editorPanels.inspector.event.stickPrevious"),
-    t("editorPanels.inspector.event.cutEvent"),
-    t("editorPanels.inspector.event.swap"),
+  const tools = [
+    ["editorPanels.sampling.entryShort", "editorPanels.sampling.entryTooltip"],
+    [
+      "editorPanels.inspector.event.stickNextShort",
+      "editorPanels.inspector.event.stickNextTooltip",
+    ],
+    [
+      "editorPanels.inspector.event.stickPreviousShort",
+      "editorPanels.inspector.event.stickPreviousTooltip",
+    ],
+    ["editorPanels.inspector.event.cutShort", "editorPanels.inspector.event.cutTooltip"],
+    ["editorPanels.inspector.event.swapShort", "editorPanels.inspector.event.swapTooltip"],
   ];
-  for (const label of labels) {
+  for (const [shortKey, fullKey] of tools) {
+    const label = t(fullKey);
     assert.ok(markup.includes(`aria-label="${label}"`), `${label} names its cell`);
     assert.ok(markup.includes(`data-tip-title="${label}"`), `${label} is the hover tip`);
+    assert.ok(
+      markup.includes(`<span class="design-floating-tool-label">${t(shortKey)}</span>`),
+      `${label} has its own short visible label`,
+    );
   }
   assert.ok(markup.includes(`data-tip-desc="${t("editorPanels.sampling.entryHint")}"`));
   assert.ok(markup.includes(`data-tip-desc="${t("editorPanels.inspector.event.cutHint")}"`));
-  assert.ok(!markup.includes("redux-button-label"), "no cell paints its label");
+  assert.equal(count(markup, "redux-icon-button"), 0, "the icon-only button surface is not used");
+  assert.equal(count(markup, "redux-icon"), 0, "no glyph or icon fallback is rendered");
+  assert.equal(count(markup, "design-floating-tool-label"), 5);
 });
 
 test("a track without a sampler drops its cell and one divider", () => {
   const markup = render({ samplingSupported: false, eventType: "colorEvents" });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 4);
+  assert.equal(count(markup, "design-floating-tool-button"), 4);
   assert.equal(count(markup, "redux-divider-y"), 3);
   assert.ok(!markup.includes(t("editorPanels.sampling.entry")));
+  assert.ok(!markup.includes(t("editorPanels.sampling.entryShort")));
 });
 
 test("an event that cannot be cut still shows the cut cell, disabled", () => {
   const unsplittable = { ...cuttableEvent, endTime: [0, 0, 1] };
   const markup = render({ event: unsplittable });
-  assert.equal(count(markup, "redux-icon-button redux-icon-button-"), 5);
+  assert.equal(count(markup, "design-floating-tool-button"), 5);
   const cutButton = markup.match(/<button[^>]*aria-label="[^"]*"[^>]*>/u) ?? [];
   assert.ok(cutButton.length > 0);
   assert.equal(count(markup, "disabled"), 1);
