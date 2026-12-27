@@ -15,8 +15,7 @@ import {
   clampMultiLineWindowWidth,
   MULTI_LINE_WINDOW_WIDTH_DEFAULT,
   multiLineWidthRatio,
-  noteScaleForTimelineRatio,
-  TIMELINE_NOTE_REFERENCE_RATIO,
+  TIMELINE_NOTE_BASE_SCALE,
 } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import {
   clampTimelineScale,
@@ -34,7 +33,7 @@ import type { TimelineViewportReceiver } from "./timelineViewportReceiver.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
 import { syncMultiLineChrome as publishMultiLineChrome } from "../multiLine/multiLineChrome.ts";
 import { multiLinePanelScale, multiLineScale } from "../multiLine/multiLinePresentation.ts";
-import { viewportLayoutScale } from "../../../../../app/layout/layoutScale.ts";
+import { LAYOUT_REFERENCE_WIDTH } from "../../../../../app/layout/layoutScale.ts";
 
 type ViewportSettings = Pick<
   ReturnType<typeof readEditorDisplaySettings>["timeline"],
@@ -50,12 +49,32 @@ type ViewportSettings = Pick<
   | "judgementOffset"
 >;
 
-/** Return the shared window factor used by every responsive editor surface. */
-function currentViewportScale(): number {
-  if (typeof window === "undefined") {
-    return 1;
+type TimelineCanvasBounds = Pick<HTMLCanvasElement, "clientWidth"> & {
+  getBoundingClientRect?: () => { left: number; right: number; width: number };
+};
+
+/** Return the visible union width of the note and event timeline canvases. */
+export function timelineSurfaceWidth(
+  notesCanvas: TimelineCanvasBounds,
+  eventsCanvas: TimelineCanvasBounds,
+): number {
+  const canvases = [notesCanvas, eventsCanvas];
+  const rectangles = canvases
+    .map((canvas) => canvas.getBoundingClientRect?.())
+    .filter(
+      (rectangle): rectangle is { left: number; right: number; width: number } =>
+        rectangle !== undefined &&
+        Number.isFinite(rectangle.left) &&
+        Number.isFinite(rectangle.right),
+    );
+  if (rectangles.length > 0) {
+    const left = Math.min(...rectangles.map((rectangle) => rectangle.left));
+    const right = Math.max(...rectangles.map((rectangle) => rectangle.right));
+    if (right > left) {
+      return right - left;
+    }
   }
-  return viewportLayoutScale(window.innerWidth, window.innerHeight);
+  return canvases.reduce((width, canvas) => width + Math.max(0, canvas.clientWidth), 0);
 }
 
 /** Return the local beat delta represented by one pixel at a timeline origin. */
@@ -424,15 +443,9 @@ export class TimelineViewport {
     return minimum === -Infinity ? 0 : minimum;
   }
 
-  /** Note scale adapted to the timeline width, with 50% as the authored reference. */
+  /** Note scale adapted to the actual timeline canvas width and vertical zoom. */
   get renderNoteScale(): number {
     const session = this.getSession();
-    const eventsVisible = this.eventsCanvas.clientWidth > 0;
-    const timelineRatio = eventsVisible
-      ? TIMELINE_NOTE_REFERENCE_RATIO
-      : session.multiLineActive && session.multiLineMode === "notes" && !session.multiLineMerge
-        ? 1
-        : this.exclusiveRatio;
     const panelScale =
       session.notesMode === "multi"
         ? multiLinePanelScale(
@@ -442,7 +455,10 @@ export class TimelineViewport {
           )
         : 1;
     return (
-      noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale * currentViewportScale()
+      this.noteScale *
+      (timelineSurfaceWidth(this.notesCanvas, this.eventsCanvas) / LAYOUT_REFERENCE_WIDTH) *
+      panelScale *
+      TIMELINE_NOTE_BASE_SCALE
     );
   }
 

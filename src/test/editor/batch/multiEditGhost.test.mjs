@@ -64,6 +64,32 @@ test("hiding the multi-edit panel drops its preview result", () => {
   assert.ok(invalidations > before, "hide requests an immediate repaint");
 });
 
+test("selection sync skips batch planning while preview is disabled", () => {
+  const session = new EditorSession(createChart());
+  session.focus = "events";
+  session.chart.judgeLineList = [createLine("L0")];
+  session.chart.judgeLineList[0].eventLayers[0].moveXEvents = [createEvent(10, 20, 0, 1)];
+  session.eventSelection = new Set(["moveXEvents:0"]);
+  const panel = previewPanel(session, "events", () => ({
+    mode: "edit",
+    field: "both",
+    eventTypes: ["moveXEvents"],
+    eventApplicationMode: "per-line",
+  }));
+  panel.form = {
+    isPreviewEnabled: () => false,
+    setAvailableEventTypes() {},
+  };
+  let refreshes = 0;
+  panel.refresh = () => {
+    refreshes += 1;
+  };
+
+  panel.sync();
+
+  assert.equal(refreshes, 0, "selection publication must not build a hidden batch preview");
+});
+
 test("a multi-line line increment previews each event only on its new line", () => {
   const chart = createChart();
   chart.judgeLineList = [createLine("L0"), createLine("L1"), createLine("L2")];

@@ -7,6 +7,7 @@
  */
 import {
   rectangleSelection,
+  beginRectangleSelection,
   sweepSelection,
   rectangleStart,
   rectangleTimes,
@@ -29,6 +30,7 @@ import { drawShaderEvents } from "../events/eventOverlayDrawing.ts";
 /** The satellite implementations installed on `Timeline.prototype`. */
 export const timelineMethods = {
   rectangleSelection,
+  beginRectangleSelection,
   sweepSelection,
   rectangleStart,
   rectangleTimes,

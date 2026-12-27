@@ -137,7 +137,10 @@ interface PropertiesRenderContext {
   multiLineActive: boolean;
   multiLineMode: string;
   language: string;
-  entries: NoteCaptureEntry[];
+  selectionProjectionRevision: number;
+  focusLineIndex: number | null;
+  focusIndex: number | null;
+  focusNote: JudgeLineNote | undefined;
   hitSoundNames: string[];
   noteFieldRevision: number;
 }
@@ -180,19 +183,6 @@ function currentDraftSelection(session: EditorSession): SelectionSnapshot | null
   return notes.length ? { ...saved, chart: session.chart, notes } : null;
 }
 
-/** Compares two note selections by line, index, and note identity. */
-function sameEntries(left: NoteCaptureEntry[], right: NoteCaptureEntry[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (entry, index) =>
-        entry.lineIndex === right[index]?.lineIndex &&
-        entry.index === right[index]?.index &&
-        entry.note === right[index]?.note,
-    )
-  );
-}
-
 /** Compares project hit-sound names without making asset-map order observable. */
 function sameNames(left: string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((name, index) => name === right[index]);
@@ -221,6 +211,44 @@ function selectedNoteEntries(session: EditorSession): NoteCaptureEntry[] {
       ? { ...entry, note: preview.note }
       : entry,
   );
+}
+
+/** Resolve only the first note and count for the inspector header. */
+function selectedNoteSummary(session: EditorSession): { entry?: NoteCaptureEntry; count: number } {
+  const preview = timelineDragPreview();
+  const withPreview = (entry: NoteCaptureEntry | undefined) =>
+    preview?.kind === "note" &&
+    entry &&
+    entry.lineIndex === preview.lineIndex &&
+    entry.index === preview.index
+      ? { ...entry, note: preview.note }
+      : entry;
+  if (session.multiLineActive && session.multiLineMode === "notes") {
+    let count = 0;
+    let first: NoteCaptureEntry | undefined;
+    for (const [lineIndex, indices] of session.multiLineSelection) {
+      count += indices.size;
+      if (first) {
+        continue;
+      }
+      for (const index of indices) {
+        const note = session.chart.judgeLineList?.[lineIndex]?.notes?.[index];
+        if (note) {
+          first = { lineIndex, index, note };
+          break;
+        }
+      }
+    }
+    return { entry: withPreview(first), count };
+  }
+  const count = session.selection.size;
+  for (const index of session.selection) {
+    const note = session.notes[index];
+    if (note) {
+      return { entry: withPreview({ lineIndex: session.lineIndex, index, note }), count };
+    }
+  }
+  return { count };
 }
 
 /** Applies a note transform through the active selection edit path. */
@@ -265,10 +293,13 @@ export function renderProperties(
   if (session.noteDraftActive && !forceRefresh) {
     return;
   }
-  const entries = selectedNoteEntries(session);
   const language = getLanguage();
   const previous = renderContexts.get(state);
   const hitSoundNames = [...hitSoundOptions.names()];
+  const summary = selectedNoteSummary(session);
+  const focusLineIndex = summary.entry?.lineIndex ?? null;
+  const focusIndex = summary.entry?.index ?? null;
+  const focusNote = summary.entry?.note;
   if (
     previous &&
     previous.chart === session.chart &&
@@ -278,7 +309,10 @@ export function renderProperties(
     previous.multiLineActive === session.multiLineActive &&
     previous.multiLineMode === session.multiLineMode &&
     previous.language === language &&
-    sameEntries(previous.entries, entries) &&
+    previous.selectionProjectionRevision === session.selectionProjectionRevision &&
+    previous.focusLineIndex === focusLineIndex &&
+    previous.focusIndex === focusIndex &&
+    previous.focusNote === focusNote &&
     sameNames(previous.hitSoundNames, hitSoundNames) &&
     previous.noteFieldRevision === extendFields.getRevision()
   ) {
@@ -292,12 +326,15 @@ export function renderProperties(
     multiLineActive: session.multiLineActive,
     multiLineMode: session.multiLineMode,
     language,
-    entries,
+    selectionProjectionRevision: session.selectionProjectionRevision,
+    focusLineIndex,
+    focusIndex,
+    focusNote,
     hitSoundNames,
     noteFieldRevision: extendFields.getRevision(),
   });
-  state.selectedCount.set(entries.length);
-  const selectedEntry = entries[0];
+  state.selectedCount.set(summary.count);
+  const selectedEntry = summary.entry;
   const selectedLineIndex = selectedEntry?.lineIndex ?? session.lineIndex;
   const note = selectedEntry?.note;
   const fields: NotePropertyField[] = [];

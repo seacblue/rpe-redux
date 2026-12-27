@@ -88,6 +88,25 @@ test("timeline marquee keeps its fill when dragged in reverse", () => {
   ]);
 });
 
+test("timeline marquee can cross from the events canvas into the notes canvas", () => {
+  const context = contextSpy();
+  drawMarqueeRectangle(
+    context,
+    { left: 300, top: 136 },
+    { left: 0, top: 136 },
+    { x: 100, y: 20 },
+    { x: -220, y: 80 },
+    "events",
+    palette,
+  );
+
+  assert.deepEqual(context.calls, [
+    ["fill", 80, 20, 320, 60],
+    ["dash", [6, 4]],
+    ["stroke", 80, 20, 320, 60],
+  ]);
+});
+
 test("preview marquee normalizes reverse drags and aligns its dashed border", () => {
   const context = contextSpy();
   drawMarqueeRectangle(

@@ -5,8 +5,7 @@
  * leaves mutation to event editor commands. Rendering belongs to the paired
  * React views; this file is the presenter/model adapter.
  */
-import { selectedEvents } from "../../../../../core/edit/events/eventEdits.ts";
-import { eventListAt } from "../../../../../core/edit/events/eventTracks.ts";
+import { eventListAt, parseEventKey } from "../../../../../core/edit/events/eventTracks.ts";
 import { timelineDragPreview } from "../../../../../core/edit/timeline/dragPreviewState.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import type { TempoGrid } from "../../../../../core/global/chart/editing/editGrid.ts";
@@ -50,36 +49,51 @@ export function loadEventInspectorView(): Promise<ComponentType<EventInspectorVi
   return eventViewLoad;
 }
 
-/** Collects the selected events from the single-line or multi-line selection. */
-function inspectorEntries(session: EditorSession): InspectorEventEntry[] {
-  const entries: InspectorEventEntry[] =
-    session.multiLineActive && session.multiLineMode === "events"
-      ? [...(session.multiEventSelection ?? new Map())]
-          .flatMap(([lineIndex, keys]) =>
-            [...keys].map((key) => {
-              const [type, indexText] = String(key).split(":");
-              const index = Number(indexText);
-              return {
-                type,
-                index,
-                lineIndex,
-                event: eventListAt(session, lineIndex, type)?.[index],
-              };
-            }),
-          )
-          .filter((entry) => entry.event)
-      : selectedEvents(session);
+/** Resolve only the first event and count for the inspector header. */
+function inspectorSummary(session: EditorSession): { entry?: InspectorEventEntry; count: number } {
   const preview = timelineDragPreview();
-  if (preview?.kind !== "event") {
-    return entries;
-  }
-  return entries.map((entry) =>
+  const withPreview = (entry: InspectorEventEntry | undefined) =>
+    preview?.kind === "event" &&
+    entry &&
     (entry.lineIndex ?? session.lineIndex) === preview.lineIndex &&
     entry.type === preview.type &&
     entry.index === preview.index
       ? { ...entry, event: preview.event }
-      : entry,
-  );
+      : entry;
+  if (session.multiLineActive && session.multiLineMode === "events") {
+    let count = 0;
+    let first: InspectorEventEntry | undefined;
+    for (const [lineIndex, keys] of session.multiEventSelection) {
+      count += keys.size;
+      if (first) {
+        continue;
+      }
+      for (const key of keys) {
+        const parsed = parseEventKey(key);
+        if (!parsed) {
+          continue;
+        }
+        const event = eventListAt(session, lineIndex, parsed.type)?.[parsed.index];
+        if (event) {
+          first = { ...parsed, lineIndex, event };
+          break;
+        }
+      }
+    }
+    return { entry: withPreview(first), count };
+  }
+  const count = session.eventSelection.size;
+  for (const key of session.eventSelection) {
+    const parsed = parseEventKey(key);
+    if (!parsed) {
+      continue;
+    }
+    const event = eventListAt(session, session.lineIndex, parsed.type)?.[parsed.index];
+    if (event) {
+      return { entry: withPreview({ ...parsed, event }), count };
+    }
+  }
+  return { count };
 }
 
 /** Inputs that determine the published event inspector rows. */
@@ -91,26 +105,12 @@ interface EventRenderContext {
   multiLineActive: boolean;
   multiLineMode: string;
   language: string;
-  entries: InspectorEventEntry[];
+  selectionProjectionRevision: number;
   shaderAssets: string;
 }
 
 /** The last published context per inspector state; see `noteInspector.ts`. */
 const renderContexts = new WeakMap<EventInspectorState, EventRenderContext>();
-
-/** Compares two selections by type, index, line, and event identity. */
-function sameEntries(left: InspectorEventEntry[], right: InspectorEventEntry[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (entry, index) =>
-        entry.type === right[index]?.type &&
-        entry.index === right[index]?.index &&
-        entry.lineIndex === right[index]?.lineIndex &&
-        entry.event === right[index]?.event,
-    )
-  );
-}
 
 /** Publishes the event or shader inspector for the current selection. */
 export function renderEventInspector(
@@ -123,7 +123,6 @@ export function renderEventInspector(
   timeline: Pick<Timeline, "setPreview" | "changed">,
   state: EventInspectorState,
 ): void {
-  const entries = inspectorEntries(session);
   const language = getLanguage();
   const shaderAssets = [...currentDocumentAssetNames()]
     .filter((name) => Boolean(shaderAssetPath(name)))
@@ -140,10 +139,11 @@ export function renderEventInspector(
     previous.multiLineMode === session.multiLineMode &&
     previous.language === language &&
     previous.shaderAssets === shaderAssets &&
-    sameEntries(previous.entries, entries)
+    previous.selectionProjectionRevision === session.selectionProjectionRevision
   ) {
     return;
   }
+  const summary = inspectorSummary(session);
   renderContexts.set(state, {
     chart: session.chart,
     lineIndex: session.lineIndex,
@@ -152,11 +152,11 @@ export function renderEventInspector(
     multiLineActive: session.multiLineActive,
     multiLineMode: session.multiLineMode,
     language,
-    entries,
+    selectionProjectionRevision: session.selectionProjectionRevision,
     shaderAssets,
   });
-  const entry = entries[0];
-  state.selectedCount.set(entries.length);
+  const entry = summary.entry;
+  state.selectedCount.set(summary.count);
   if (!entry) {
     // No selected event means the empty state, which the panel frame renders
     // itself. Clearing here keeps the view module out of headless publications.

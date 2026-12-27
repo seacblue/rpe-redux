@@ -4,7 +4,7 @@
  * stable; this hook restores its last user scroll offset before paint whenever
  * a revision replaces the content.
  */
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 /** Attach the returned ref to an inspector scroll element. */
 export function useRetainedInspectorScroll<T extends HTMLElement>(): RefObject<T | null> {
@@ -12,18 +12,27 @@ export function useRetainedInspectorScroll<T extends HTMLElement>(): RefObject<T
   const retained = useRef(0);
   const initialized = useRef(false);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const element = elementRef.current;
     if (!element) {
       return undefined;
     }
-    retained.current = element.scrollTop;
-    initialized.current = true;
+    let attached = false;
     const track = () => {
       retained.current = element.scrollTop;
     };
-    element.addEventListener("scroll", track, { passive: true });
-    return () => element.removeEventListener("scroll", track);
+    const timer = window.setTimeout(() => {
+      retained.current = element.scrollTop;
+      initialized.current = true;
+      element.addEventListener("scroll", track, { passive: true });
+      attached = true;
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      if (attached) {
+        element.removeEventListener("scroll", track);
+      }
+    };
   }, []);
 
   useLayoutEffect(() => {

@@ -67,13 +67,17 @@ function lineFingerprint(line: unknown): string {
   return digest;
 }
 
+/** Warm nested copy-on-write containers through a shallow line shell. */
+function warmLineFingerprint(line: unknown): string {
+  if (!line || typeof line !== "object" || Array.isArray(line)) {
+    return lineFingerprint(line);
+  }
+  return lineContentFingerprint({ ...(line as Record<string, unknown>) });
+}
+
 /** Async line fingerprint that yields after the current slice budget. */
 async function lineFingerprintAsync(line: unknown, state: { deadline: number }): Promise<string> {
-  const cached = line && typeof line === "object" ? lineCache.get(line) : undefined;
-  if (cached) {
-    return cached;
-  }
-  const digest = lineFingerprint(line);
+  const digest = warmLineFingerprint(line);
   if (performance.now() >= state.deadline) {
     await yieldToHost();
     state.deadline = performance.now() + 6;
@@ -119,7 +123,18 @@ export function warmChartFingerprintAsync(chart: Chart): Promise<string> {
   }
   const document = registeredChartDocument(chart);
   if (document) {
-    return Promise.resolve(document.fingerprint());
+    const digest = document.fingerprint();
+    const work = (async () => {
+      const state = { deadline: performance.now() + 6 };
+      for (const line of chart.judgeLineList ?? []) {
+        await lineFingerprintAsync(line, state);
+      }
+      return digest;
+    })().finally(() => {
+      warmPromises.delete(chart);
+    });
+    warmPromises.set(chart, work);
+    return work;
   }
   const seeded = wholeChartCache.get(chart);
   const work = (async () => {

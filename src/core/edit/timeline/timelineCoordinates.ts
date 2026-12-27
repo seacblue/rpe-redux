@@ -142,6 +142,9 @@ export interface TimelinePanelLayout {
 /** The authored note size represents a timeline occupying half the workspace. */
 export const TIMELINE_NOTE_REFERENCE_RATIO = 0.5;
 
+/** The authored timeline note geometry is intentionally 2x the raw width baseline. */
+export const TIMELINE_NOTE_BASE_SCALE = 2;
+
 /** Scale an authored note size by the timeline width relative to its 50% reference. */
 export function noteScaleForTimelineRatio(noteScale: number, timelineRatio: number): number {
   const safeScale = Number.isFinite(noteScale) ? Math.max(0, noteScale) : 0;

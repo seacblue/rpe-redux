@@ -88,6 +88,7 @@ function EditingCanvas({
       onPointerDown={(event) => bindings?.pointerDown(event.nativeEvent)}
       onPointerUp={(event) => bindings?.pointerUp(event.nativeEvent)}
       onPointerCancel={() => bindings?.pointerCancel()}
+      onLostPointerCapture={() => bindings?.pointerCancel()}
     />
   );
 }

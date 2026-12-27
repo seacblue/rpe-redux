@@ -5,6 +5,7 @@ import { BatchControls } from "../../stage/batchControls/batchControls.ts";
 import { LayerButtons } from "../../timeline/layers/layerButtons.ts";
 import { ScrubberSpectrum } from "../../../../../chrome/transport/scrubberSpectrum.ts";
 import { SelectionOverlay } from "../../timeline/selection/selectionOverlay.ts";
+import { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 import { Timeline } from "../../timeline/surface/timeline.ts";
 import { TimelineMarkers } from "../../../../../chrome/transport/TimelineMarkers.tsx";
 import { TimelineOverview } from "../../timeline/overview/timelineOverview.ts";
@@ -29,6 +30,10 @@ import type { EditorUiState } from "../composition/editorUiState.ts";
 import type { TimelineSurface } from "../composition/editorSurfaces.ts";
 import type { ResourceScope } from "../../../../../../core/utils/resourceScope.ts";
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
+import {
+  attachWorkspaceInputDispatcher,
+  type WorkspaceInputDispatcher,
+} from "../input/workspaceInputDispatcher.ts";
 
 /** Interaction resources that share the mounted timeline instance. */
 export interface TimelineRuntime {
@@ -44,6 +49,7 @@ export interface TimelineRuntime {
   readonly selectionOverlay: SelectionOverlay;
   readonly lineSwitcher: ReturnType<typeof createLineSwitcher>;
   readonly selectionClipboard: ReturnType<typeof createSelectionClipboard>;
+  readonly inputDispatcher: WorkspaceInputDispatcher;
 }
 
 const TimelineRuntimeContext = createContext<TimelineRuntime | null>(null);
@@ -180,6 +186,7 @@ export function createTimelineRuntime(options: {
   hasDocument(): boolean;
 }): TimelineRuntime {
   const getSession = () => options.session.current;
+  const workspaceSelection = new WorkspaceSelectionManager();
   const timeline = new Timeline(
     options.shell.notes,
     options.shell.noteBatch,
@@ -205,6 +212,7 @@ export function createTimelineRuntime(options: {
     options.shell.notesCue,
     options.shell.beatRuler,
     options.shell.eventOverlayBatch,
+    workspaceSelection,
   );
   options.scope.add(() => timeline.dispose());
 
@@ -283,10 +291,16 @@ export function createTimelineRuntime(options: {
   options.scope.add(() => batchControls.dispose());
 
   const selectionOverlay = new SelectionOverlay(
-    options.shell.stage,
     options.shell.selectionOverlay,
     options.shell.selectionOverlayBatch,
     timeline,
+    workspaceSelection,
+    options.scope,
+  );
+  const inputDispatcher = attachWorkspaceInputDispatcher(
+    options.shell.stage,
+    timeline,
+    workspaceSelection,
     options.scope,
   );
   const lineSwitcher = createLineSwitcher(
@@ -351,5 +365,6 @@ export function createTimelineRuntime(options: {
     selectionOverlay,
     lineSwitcher,
     selectionClipboard,
+    inputDispatcher,
   };
 }

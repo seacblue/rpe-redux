@@ -14,7 +14,6 @@ import type {
 import type { NoteOverlapRanks } from "../../../../../../core/edit/timeline/noteOverlap.ts";
 import type { TimelineNoteHitTestReceiver } from "../drawing/timelineReceiver.ts";
 import { noteOverlapRotation } from "./noteRotation.ts";
-import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 
 /** Refresh one line's cached note index from the chart. */
 export function refreshIndex(
@@ -126,12 +125,8 @@ export function hit(
   position: TimelinePoint,
 ): TimelineNoteEntry | undefined {
   const lineIndices = hitLineIndices.call(this, position);
-  const visibleStarted = pointerTimingStart();
   const entries = lineIndices.flatMap((lineIndex) => this.visible(lineIndex));
-  pointerTimingEnd(visibleStarted, "hitVisibleQuery");
-  const overlapStarted = pointerTimingStart();
   const rotations = noteRotations.call(this, lineIndices);
-  pointerTimingEnd(overlapStarted, "hitOverlapRanks");
   return hitTimelineNote(entries, position, {
     horizontal: (note, lineIndex) => this.viewport.noteHorizontal(note.positionX, lineIndex),
     width: (note) => this.viewport.noteWidth(note),

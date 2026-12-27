@@ -65,10 +65,6 @@ import {
   readEditorRefreshRate,
 } from "../../../../settings/editorDisplaySettings.ts";
 import { bindTimelineNavigation } from "../../timeline/interaction/timelineNavigation.ts";
-import { stageWheelAction } from "../../timeline/interaction/stageWheelOwnership.ts";
-import { freeCameraState } from "../../stage/freeCamera/freeCamera.ts";
-import { curvePreviewMode } from "../../../curveEvents/mode.ts";
-import { samplingSession } from "../../../sampling/samplingSession.ts";
 import {
   TimelineZoomAnimator,
   timelineZoomFactor,
@@ -491,6 +487,7 @@ export function createEditorAssembly(
     selectionOverlay,
     lineSwitcher,
     selectionClipboard,
+    inputDispatcher,
   } = timelineRuntime;
   const temporalAnalysis = createTemporalAnalysisHost({
     preview: realtimePreview,
@@ -786,32 +783,12 @@ export function createEditorAssembly(
     zoomVertical: zoomTimelineVertically,
     multiLineScroll: scrollMultiLineHorizontally,
   });
+  inputDispatcher.setWheelHandler((event) => timelineNavigation.wheel(event));
   // The preview and overview are under the timeline's stage, while progress is
   // a separate toolbar surface. Keep one wheel command so all three surfaces
   // seek the same transport and use the same inversion/acceleration settings.
   // A visible camera surface owns the gesture even if its overlay did not stop
   // propagation, so curve, free-camera, and sampling wheels never reach it.
-  scope.listen(
-    surfaces.timeline.stage,
-    "wheel",
-    (event) => {
-      const target = event.target;
-      if (target === surfaces.timeline.notes || target === surfaces.timeline.events) {
-        return;
-      }
-      const action = stageWheelAction({
-        freeCamera: freeCameraState.get().active,
-        curvePreview: curvePreviewMode.get(),
-        sampling: Boolean(samplingSession.get().target),
-        defaultPrevented: event.defaultPrevented,
-      });
-      if (action === "camera") {
-        return;
-      }
-      timelineNavigation.wheel(event);
-    },
-    { passive: false },
-  );
   scope.listen(
     surfaces.transport.scrubberWrap,
     "wheel",
@@ -1293,6 +1270,7 @@ export function createEditorAssembly(
       lineJump: handleLineJump,
       lineJumpToken: lineJumpDigitToken,
       cancelTimelineZoom: () => zoomAnimator.cancel(),
+      inputDispatcher,
     },
     timeline: {
       timeline,

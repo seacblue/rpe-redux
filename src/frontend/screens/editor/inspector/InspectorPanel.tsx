@@ -24,7 +24,15 @@
  * play an exit first. Only the collapse control morphs, because it keeps the
  * same page and only changes its size.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { mergeRefs } from "../../../platform/mergeRefs.ts";
 import { onboardingAnchorRef } from "../../../onboarding/anchors.ts";
@@ -39,6 +47,7 @@ import {
   closeInspector,
   inspectorPanels,
   openInspector,
+  type InspectorPanelDefinition,
 } from "./controller.ts";
 import {
   CLOSE_INSPECTOR_EVENT,
@@ -109,6 +118,65 @@ type InspectorModePhase = "compact" | "opening" | "expanded" | "closing";
 
 /** The two paths the split faces travel along between the compact and task layouts. */
 type InspectorGeometry = "blend" | "joined";
+
+const visitedInspectorPanes = new WeakMap<object, Set<string>>();
+
+function visitedPaneIds(runtime: object): Set<string> {
+  let visited = visitedInspectorPanes.get(runtime);
+  if (!visited) {
+    visited = new Set();
+    visitedInspectorPanes.set(runtime, visited);
+  }
+  return visited;
+}
+
+/** Keeps hidden panes mounted after first use without rendering them on unrelated updates. */
+const InspectorPaneSlot = memo(
+  function InspectorPaneSlot({
+    id,
+    Panel,
+    layout,
+    locked,
+    hidden,
+    mounted,
+  }: {
+    id: string;
+    Panel: ComponentType;
+    layout: InspectorPanelDefinition["layout"];
+    locked: boolean;
+    hidden: boolean;
+    mounted: boolean;
+  }) {
+    return (
+      <div
+        ref={onboardingAnchorRef(`inspector-panel-${id}`)}
+        data-panel={id}
+        className="inspector-pane"
+        data-readonly={locked ? "true" : undefined}
+        inert={locked || undefined}
+        aria-disabled={locked || undefined}
+        hidden={hidden}
+      >
+        {mounted &&
+          (layout === "split" || layout === "custom" ? (
+            <Panel />
+          ) : (
+            <InspectorPage>
+              <Panel />
+            </InspectorPage>
+          ))}
+      </div>
+    );
+  },
+  (previous, next) =>
+    previous.hidden &&
+    next.hidden &&
+    previous.id === next.id &&
+    previous.Panel === next.Panel &&
+    previous.layout === next.layout &&
+    previous.locked === next.locked &&
+    previous.mounted === next.mounted,
+);
 
 /**
  * Reads one phase progress number off the frame.
@@ -504,6 +572,10 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
   // The mode keeps its page visible even if another pane becomes active behind
   // the expanded surface; that page is the one the mode record names.
   const shownPane = modeSurface && modeDefinition ? modeDefinition.id : activePane;
+  const visitedPanes = runtime ? visitedPaneIds(runtime) : null;
+  if (visitedPanes && activeDrawerPane === null && shownPane !== "") {
+    visitedPanes.add(shownPane);
+  }
   const navigationEntry = availableItems.find((item) => item.panelId === activePane);
   const modeLabel = modeSurface ? modeDefinition?.label : undefined;
   const modeIcon = modeSurface ? modeDefinition?.icon : undefined;
@@ -702,25 +774,17 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
           panels.map(({ id, component: Panel, editsChart, layout }) => {
             const locked = readOnly && editsChart === true;
             const isActivePanel = shownPane === id;
+            const mounted = isActivePanel || Boolean(visitedPanes?.has(id));
             return (
-              <div
+              <InspectorPaneSlot
                 key={id}
-                ref={onboardingAnchorRef(`inspector-panel-${id}`)}
-                data-panel={id}
-                className="inspector-pane"
-                data-readonly={locked ? "true" : undefined}
-                inert={locked || undefined}
-                aria-disabled={locked || undefined}
+                id={id}
+                Panel={Panel}
+                layout={layout}
+                locked={locked}
                 hidden={activeDrawerPane !== null || !isActivePanel}
-              >
-                {layout === "split" || layout === "custom" ? (
-                  <Panel />
-                ) : (
-                  <InspectorPage>
-                    <Panel />
-                  </InspectorPage>
-                )}
-              </div>
+                mounted={mounted}
+              />
             );
           })}
         {!modeSurface && activeDrawerPane && (

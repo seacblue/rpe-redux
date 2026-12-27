@@ -66,6 +66,8 @@ type FrameTimeline = Pick<
 > & {
   renderRevision: number;
   selectionOverlayRevision: number;
+  rectangleSelection?: Timeline["rectangleSelection"];
+  sweepSelection?: Timeline["sweepSelection"];
   drawPlayhead(playBeat: number): void;
   gestures: Pick<
     Timeline["gestures"],
@@ -81,6 +83,20 @@ type FrameTimeline = Pick<
     | "visiblePanelRange"
   >;
 };
+
+/** Return whether a timeline gesture requires a continuous editor frame loop. */
+export function timelineInteractionActive(
+  timeline: Pick<FrameTimeline, "rectangleSelection" | "sweepSelection" | "gestures">,
+): boolean {
+  const rectangle = timeline.rectangleSelection?.();
+  return Boolean(
+    timeline.gestures.drag ||
+    timeline.gestures.eventInteraction.drag ||
+    (rectangle && !rectangle.drag.awaitingEndpoint) ||
+    timeline.sweepSelection?.() ||
+    timeline.gestures.previewMarquee,
+  );
+}
 
 /** Services one editor frame paints through. */
 export interface FrameDrawingOptions {
@@ -128,15 +144,14 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
     /** Whether a panel owns the frame even without a drag. */
     active: () => Boolean(runtime.trajectoryPanel.active),
     /** Whether a gesture or panel currently needs continuous frames. */
-    interacting: () =>
-      Boolean(
-        runtime.timeline.gestures.drag ||
-        runtime.timeline.gestures.eventInteraction.drag ||
-        runtime.timeline.gestures.previewMarquee ||
+    interacting: () => {
+      return Boolean(
+        timelineInteractionActive(runtime.timeline) ||
         runtime.batchControls.active ||
         runtime.trajectoryPanel.active ||
         runtime.lineSwitcher.active,
-      ),
+      );
+    },
     /**
      * Paints the frame at `frameSeconds` and returns the playhead beat.
      *
@@ -177,10 +192,8 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       runtime.timeline.gestures.previewRefresh?.();
       const selectionMs = performance.now() - selectionStarted;
       const selectionOverlayActive = Boolean(
-        runtime.timeline.gestures.drag?.kind === "rectangle" ||
-        runtime.timeline.gestures.eventInteraction.drag?.kind === "rectangle" ||
-        runtime.timeline.gestures.drag?.kind === "sweep" ||
-        runtime.timeline.gestures.eventInteraction.drag?.kind === "sweep" ||
+        runtime.timeline.rectangleSelection?.() ||
+        runtime.timeline.sweepSelection?.() ||
         runtime.timeline.gestures.previewMarquee,
       );
       runtime.realtimePreview.duration = runtime.audio.duration;

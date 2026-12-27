@@ -24,25 +24,7 @@ import type { EventInteractionHandle } from "../drawing/canvas.ts";
 import type { Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 
 const EMPTY_EVENT_RECTS: readonly TimelineEventRect[] = [];
-
-/** Start an optional pointer phase sample without adding work to normal input. */
-export function pointerTimingStart(): number | null {
-  const global = globalThis as typeof globalThis & {
-    __reduxTimelinePointerTimingProbe?: (stage: string, durationMs: number) => void;
-  };
-  return global.__reduxTimelinePointerTimingProbe ? performance.now() : null;
-}
-
-/** Publish one optional pointer phase sample for browser benchmark diagnostics. */
-export function pointerTimingEnd(started: number | null, stage: string): void {
-  if (started === null) {
-    return;
-  }
-  const global = globalThis as typeof globalThis & {
-    __reduxTimelinePointerTimingProbe?: (stage: string, durationMs: number) => void;
-  };
-  global.__reduxTimelinePointerTimingProbe?.(stage, performance.now() - started);
-}
+const SWEEP_BUCKET_WIDTH = 128;
 
 /** The note or event row under the pointer in an open overlap picker. */
 export interface TimelineOverlapHover {
@@ -117,6 +99,8 @@ export class TimelineGestures {
   private selectionHistoryChart: EditorSession["chart"] | null = null;
   private eventRectIndexSource: TimelineEventRect[] | null = null;
   private readonly eventRectIndex = new Map<number, TimelineEventRect[]>();
+  private eventRectSweepIndexSource: TimelineEventRect[] | null = null;
+  private readonly eventRectSweepIndex = new Map<number, TimelineEventRect[]>();
   private eventRectCursor = 0;
 
   /** The active event layer; the live session is its only owner. */
@@ -172,11 +156,52 @@ export class TimelineGestures {
     return this.eventRectIndex.get(multiLine ? lineIndex : -1) ?? EMPTY_EVENT_RECTS;
   }
 
+  /** Return event rectangles in the horizontal buckets crossed by a sweep. */
+  eventRectsForSweep(
+    sweep: { startX: number; endX: number },
+    scroll: number,
+  ): readonly TimelineEventRect[] {
+    if (this.eventRectSweepIndexSource !== this.eventRects) {
+      this.eventRectSweepIndexSource = this.eventRects;
+      this.eventRectSweepIndex.clear();
+      for (const rectangle of this.eventRects) {
+        const first = Math.floor(rectangle.x / SWEEP_BUCKET_WIDTH);
+        const last = Math.floor((rectangle.x + rectangle.width) / SWEEP_BUCKET_WIDTH);
+        for (let bucket = first; bucket <= last; bucket += 1) {
+          const bucketRects = this.eventRectSweepIndex.get(bucket);
+          if (bucketRects) {
+            bucketRects.push(rectangle);
+          } else {
+            this.eventRectSweepIndex.set(bucket, [rectangle]);
+          }
+        }
+      }
+    }
+    const left = Math.min(sweep.startX, sweep.endX) - scroll;
+    const right = Math.max(sweep.startX, sweep.endX) - scroll;
+    const first = Math.floor(left / SWEEP_BUCKET_WIDTH);
+    const last = Math.floor(right / SWEEP_BUCKET_WIDTH);
+    const candidates: TimelineEventRect[] = [];
+    const seen = new Set<TimelineEventRect>();
+    for (let bucket = first; bucket <= last; bucket += 1) {
+      for (const rectangle of this.eventRectSweepIndex.get(bucket) ?? EMPTY_EVENT_RECTS) {
+        if (seen.has(rectangle)) {
+          continue;
+        }
+        seen.add(rectangle);
+        candidates.push(rectangle);
+      }
+    }
+    return candidates;
+  }
+
   /** Start a paint pass that reuses the previous frame's event rectangles. */
   beginEventRectFrame(): void {
     this.eventRectCursor = 0;
     this.eventRectIndexSource = null;
     this.eventRectIndex.clear();
+    this.eventRectSweepIndexSource = null;
+    this.eventRectSweepIndex.clear();
   }
 
   /** Store one projected event rectangle without allocating when its slot exists. */
@@ -211,6 +236,8 @@ export class TimelineGestures {
     this.eventRects.length = this.eventRectCursor;
     this.eventRectIndexSource = null;
     this.eventRectIndex.clear();
+    this.eventRectSweepIndexSource = null;
+    this.eventRectSweepIndex.clear();
   }
 
   /** Create gestures around the active event-interaction handle and live session. */
@@ -239,9 +266,7 @@ export class TimelineGestures {
   /** Capture the selection baseline a drag will restore on commit. */
   beginSelectionHistory(session: EditorSession): void {
     session.beginSelectionNotificationBatch();
-    const started = pointerTimingStart();
     this.selectionHistoryBaseline = session.selectionState();
-    pointerTimingEnd(started, "historySnapshot");
     this.selectionHistorySession = session;
     this.selectionHistoryChart = session.chart;
   }

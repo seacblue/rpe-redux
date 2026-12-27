@@ -746,6 +746,8 @@ function multiLineEventHits(
 export interface EventSweepGeometry {
   rectangles: readonly TimelineEventRect[];
   scroll: number;
+  /** Optional broad-phase query for rectangles intersecting the sweep's x span. */
+  rectanglesForSweep?: (sweep: SelectionSweep, scroll: number) => readonly TimelineEventRect[];
 }
 
 /** Adds or removes event bars touched by a freehand timeline segment. */
@@ -757,7 +759,10 @@ export function selectEventsAlongSegment(
   let dirty = false;
   let matched = false;
   const multi = session.multiLineActive && session.multiLineMode === "events";
-  for (const hit of geometry.rectangles) {
+  const rectangles = geometry.rectanglesForSweep
+    ? geometry.rectanglesForSweep(sweep, geometry.scroll)
+    : geometry.rectangles;
+  for (const hit of rectangles) {
     const lineIndex = hit.lineIndex ?? session.lineIndex;
     if (multi && !session.targetLineIndices.includes(lineIndex)) {
       continue;

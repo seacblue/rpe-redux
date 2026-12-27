@@ -46,6 +46,59 @@ test("paused preview repaints after a selection notification", () => {
   assert.equal(result.work.preview, true);
 });
 
+test("event-only selection keeps the preview note map stable", () => {
+  const session = {
+    selectionProjectionRevision: 0,
+    lineIndex: 0,
+    focus: "events",
+    selection: new Set(),
+    eventSelection: new Set(),
+    multiEventSelection: new Map(),
+    multiLineActive: false,
+    multiLineMode: "events",
+    multiLineSelection: new Map(),
+  };
+
+  const firstSelection = previewSelectionForFrame(session);
+  session.eventSelection.add("moveXEvents:0");
+  session.selectionProjectionRevision += 1;
+
+  assert.strictEqual(previewSelectionForFrame(session), firstSelection);
+
+  session.focus = "notes";
+  session.selection.add(0);
+  session.selectionProjectionRevision += 1;
+
+  assert.notStrictEqual(previewSelectionForFrame(session), firstSelection);
+});
+
+test("selection-only invalidation does not force an unchanged preview", () => {
+  const scheduler = new EditorRenderScheduler();
+  const chart = {};
+  const selection = new Map([[0, new Set()]]);
+  const request = {
+    now: 0,
+    seconds: 0,
+    playing: false,
+    previewVisible: true,
+    contentRefreshRate: 144,
+    timelineRevision: 1,
+    viewportOrigin: 0,
+    previewChart: chart,
+    previewRevision: 0,
+    previewContentRevision: 0,
+    previewSession: null,
+    previewSelection: selection,
+    authoringRegionVisible: true,
+  };
+  scheduler.tick(request, { paint() {} });
+
+  const result = scheduler.tick({ ...request, now: 1, force: true }, { paint() {} });
+
+  assert.equal(result.work.timeline, true);
+  assert.equal(result.work.preview, false);
+});
+
 test("active preview marquee bypasses the preview content rate limit", () => {
   const scheduler = new EditorRenderScheduler();
   const request = {
@@ -173,7 +226,7 @@ test("selection overlay invalidation does not repaint timeline content", () => {
 
   const unchanged = scheduler.tick({ ...request, now: 2, selectionOverlayRevision: 2 }, adapter);
   assert.equal(unchanged.work.timeline, false);
-  assert.equal(unchanged.work.selectionOverlay, false);
+  assert.equal(unchanged.work.selectionOverlay, true);
 
   const finished = scheduler.tick(
     { ...request, now: 3, selectionOverlayRevision: 2, selectionOverlayActive: false },

@@ -141,17 +141,19 @@ export class EditorRenderScheduler {
     }
     if (request.force) {
       this.forcedTimeline = true;
-      const timelineOnlyInvalidation =
-        request.timelineRevision !== this.committed.timelineRevision &&
-        request.previewChart === this.committed.previewChart &&
-        request.previewRevision === this.committed.previewRevision &&
-        request.previewContentRevision === this.committed.previewContentRevision &&
-        request.previewSession === this.committed.previewSession &&
-        request.previewSelection === this.committed.previewSelection &&
-        request.previewAnimationActive !== true &&
-        request.authoringRegionVisible === this.committed.authoringRegionVisible &&
-        request.seconds === this.committed.seconds;
-      if (request.previewVisible && !timelineOnlyInvalidation) {
+      const previewInputsChanged =
+        request.previewChart !== this.committed.previewChart ||
+        request.previewRevision !== this.committed.previewRevision ||
+        request.previewContentRevision !== this.committed.previewContentRevision ||
+        request.previewSession !== this.committed.previewSession ||
+        request.previewSelection !== this.committed.previewSelection ||
+        request.authoringRegionVisible !== this.committed.authoringRegionVisible ||
+        request.seconds !== this.committed.seconds;
+      const previewInteractionActive =
+        request.previewMarqueeActive === true ||
+        request.previewSelectionActive === true ||
+        request.previewAnimationActive === true;
+      if (request.previewVisible && (previewInputsChanged || previewInteractionActive)) {
         this.forcedPreview = true;
       }
     }
@@ -303,9 +305,9 @@ export class EditorRenderScheduler {
       // lower preview rate must never make the timeline feel throttled.
       timeline: timelinePending,
       selectionOverlay:
+        selectionOverlayActive ||
         selectionOverlayRevision !== this.committed.selectionOverlayRevision ||
-        selectionOverlayActive !== this.committed.selectionOverlayActive ||
-        (timelinePending && selectionOverlayActive),
+        selectionOverlayActive !== this.committed.selectionOverlayActive,
       playhead: playheadPending,
       preview: previewPending && contentDue,
       previewInvalidated,

@@ -13,81 +13,36 @@ import { TimelineOverlayRenderDevice } from "../../../canvas/timelineOverlayRend
 import { type Timeline } from "../surface/timeline.ts";
 import { marqueeRectangleCommands, selectionSweepCommands } from "./selectionOverlayDrawing.ts";
 import { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
-import {
-  finishCapturedSelectionGesture,
-  isShiftTimelineSelectionEndpoint,
-  isTimelineSelectionEndpoint,
-} from "./selectionGestureCompletion.ts";
+import type { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 
 /** Marquee rectangle drawn above the timeline using only its public state. */
 export class SelectionOverlay {
   timeline: Timeline;
   canvas: HTMLCanvasElement;
+  private readonly workspaceSelection: WorkspaceSelectionManager;
   private readonly graph = new RenderGraph();
   private readonly device: TimelineOverlayRenderDevice;
 
   /** Attach marquee listeners and mark the timeline as overlay-driven. */
   constructor(
-    stage: HTMLElement,
     canvas: HTMLCanvasElement,
     gpuCanvas: HTMLCanvasElement,
     timeline: Timeline,
+    workspaceSelection: WorkspaceSelectionManager,
     scope: ResourceScope,
   ) {
     this.timeline = timeline;
     this.canvas = canvas;
     this.device = new TimelineOverlayRenderDevice(canvas, new TimelineOverlayBatch(gpuCanvas));
+    this.workspaceSelection = workspaceSelection;
     scope.add(() => this.graph.dispose([this.device]));
-    scope.listen(
-      window,
-      "pointermove",
-      (event: PointerEvent) => {
-        timeline.updateRectangle(event);
-        timeline.updateSweep(event);
-      },
-      true,
-    );
-    const finishWindowDrag = (event: PointerEvent) => {
-      if (!isTimelineSelectionEndpoint(event.target, timeline)) {
-        return;
-      }
-      if (finishCapturedSelectionGesture(timeline, event)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-    };
-    scope.listen(window, "pointerup", finishWindowDrag, true);
-    scope.listen(window, "pointercancel", finishWindowDrag, true);
-    scope.listen(
-      stage,
-      "pointerdown",
-      (event) => {
-        const active = timeline.rectangleSelection() || timeline.sweepSelection();
-        if (!active || !isTimelineSelectionEndpoint(event.target, timeline)) {
-          return;
-        }
-        // The first Shift+click leaves a rectangle alive for a second corner.
-        // Ordinary clicks must not accidentally settle it or start another
-        // timeline gesture on top of the pending one.
-        if (!isShiftTimelineSelectionEndpoint(event, timeline)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          return;
-        }
-        if (finishCapturedSelectionGesture(timeline, event)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-      },
-      true,
-    );
   }
 
   /** Paint or clear the marquee above the timeline canvases. */
   draw(): void {
     const previewMarquee = this.timeline.gestures.previewMarquee;
-    const selection = this.timeline.rectangleSelection();
-    const sweep = this.timeline.sweepSelection();
+    const selection = this.workspaceSelection.rectangle();
+    const sweep = this.workspaceSelection.sweep();
     const palette = this.timeline.cache.palette() ?? readCanvasPalette();
     const noteColor = selectionColor("timeline-note-marquee-color", palette.selectionNotesStroke);
     const eventColor = selectionColor(

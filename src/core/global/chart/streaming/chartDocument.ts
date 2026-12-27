@@ -352,20 +352,33 @@ export class ChartDocument {
       return;
     }
     this.pendingFingerprintSlots.delete(index);
-    if (seed.digest && !slot.summary.digest) {
-      const summary = { ...slot.summary, digest: seed.digest, childDigests: seed.childDigests };
-      slot.summary = summary;
-      if (isPlaceholderLine(this.lines[index])) {
-        placeholderSummaries.set(this.lines[index], summary);
+    if (seed.digest) {
+      const needsChildDigests =
+        seed.childDigests !== undefined && slot.summary.childDigests === undefined;
+      const needsDigest = !slot.summary.digest;
+      let summary = slot.summary;
+      if (needsDigest || needsChildDigests) {
+        summary = {
+          ...slot.summary,
+          ...(needsDigest ? { digest: seed.digest } : {}),
+          ...(seed.childDigests !== undefined ? { childDigests: seed.childDigests } : {}),
+        };
+        slot.summary = summary;
+        if (isPlaceholderLine(this.lines[index])) {
+          placeholderSummaries.set(this.lines[index], summary);
+        }
+        const indexedLines = this.index?.lines as ChartLineSummary[] | undefined;
+        if (indexedLines) {
+          indexedLines[index] = summary;
+        }
+        this.fingerprintCache = null;
       }
-      const indexedLines = this.index?.lines as ChartLineSummary[] | undefined;
-      if (indexedLines) {
-        indexedLines[index] = summary;
+      if (slot.line && slot.state !== "dirty" && seed.childDigests !== undefined) {
+        // A digest-only summary may already have been installed by another source;
+        // still seed the materialized line so its next copy-on-write edit can reuse
+        // unchanged child containers.
+        primeLineContentFingerprint(slot.line, summary.digest || seed.digest, seed.childDigests);
       }
-      if (slot.line && slot.state !== "dirty") {
-        primeLineContentFingerprint(slot.line, seed.digest, seed.childDigests);
-      }
-      this.fingerprintCache = null;
     }
     if (!this.pendingFingerprintSlots.size) {
       this.completeFingerprintHydration();
@@ -430,7 +443,7 @@ export class ChartDocument {
     }
   }
 
-  /** Ensure a bounded set of lines, using a small worker pool. */
+  /** Ensure a bounded set of lines, using a pool unless progress needs fairness. */
   async ensureLines(
     indices: readonly number[],
     signal?: AbortSignal,
@@ -438,7 +451,12 @@ export class ChartDocument {
   ): Promise<void> {
     const queue = [...new Set(indices)].filter((index) => !this.slots[index]?.line);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(8, queue.length) }, async () => {
+    // A progress callback is used by interactive materialization. One producer
+    // keeps each synchronous JSON parse bounded to one line before its callback
+    // can yield; the no-progress path keeps the faster pool used by saves and
+    // background preparation.
+    const workerCount = onLine ? 1 : Math.min(8, queue.length);
+    const workers = Array.from({ length: workerCount }, async () => {
       while (cursor < queue.length) {
         const index = queue[cursor++];
         if (index !== undefined) {
@@ -754,12 +772,11 @@ export class ChartDocument {
           completedNotes += summary?.noteCount ?? 0;
           completedEvents += summary?.eventCount ?? 0;
           report();
-          // Parsing and normalizing a large chart is synchronous per line. A
-          // bounded host yield keeps the loading surface, input, and paint
-          // responsive without slowing the no-progress path used by saves.
-          if (completedLines % 32 === 0) {
-            await yieldToHost();
-          }
+          // Parsing and normalizing a chart line is synchronous. Interactive
+          // materialization yields after every line so one large chart cannot
+          // monopolize input or paint; the no-progress path used by saves keeps
+          // its faster worker pool and does not take this branch.
+          await yieldToHost();
         });
         // Already-loaded lines were not part of ensureLines' queue. Report a
         // complete state explicitly so retries and cached opens cannot stall

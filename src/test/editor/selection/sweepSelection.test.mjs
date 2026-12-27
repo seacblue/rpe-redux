@@ -105,6 +105,19 @@ test("an event sweep remembers the last event hit by the gesture", () => {
   assert.deepEqual(session.eventSelectionAnchor, { lineIndex: 0, key: "moveXEvents:1" });
 });
 
+test("an event sweep queries only rectangles in its horizontal span", () => {
+  const gestures = new TimelineGestures({}, () => new EditorSession(createChart()));
+  gestures.eventRects = [
+    { x: 0, y: 0, width: 10, height: 10, type: "moveXEvents", index: 0 },
+    { x: 300, y: 0, width: 10, height: 10, type: "moveXEvents", index: 1 },
+  ];
+  const candidates = gestures.eventRectsForSweep({ startX: 4, endX: 8 }, 0);
+  assert.deepEqual(
+    candidates.map((rectangle) => rectangle.index),
+    [0],
+  );
+});
+
 test("right-click sweep suppresses the menu only after movement", () => {
   assert.equal(shouldSuppressTimelineContextMenu({ button: 2, moved: false }), false);
   assert.equal(shouldSuppressTimelineContextMenu({ button: 2, moved: true }), true);

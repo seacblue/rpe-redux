@@ -75,6 +75,7 @@ import {
   setProgressSeekHandler,
   type ProgressState,
 } from "../../../../../chrome/transport/chartProgressState.ts";
+import type { WorkspaceInputDispatcher } from "../input/workspaceInputDispatcher.ts";
 
 type CurveEditorBinding = {
   updatePanel(): void;
@@ -111,6 +112,7 @@ interface EditorBindingRuntime {
   lineJumpToken?: PrefixSequenceTokenReader;
   /** Cancel a pending timeline zoom before settings replace its scale. */
   cancelTimelineZoom?: () => void;
+  inputDispatcher: WorkspaceInputDispatcher;
 }
 
 interface EditorBindingTimeline {
@@ -340,6 +342,7 @@ export function bindEditorInteractions(groups: EditorBindingDependencies) {
     claimDraftShortcut: claimCurveDraftShortcut,
     getSession: deps.getSession,
     timeline: deps.timeline,
+    inputDispatcher: deps.inputDispatcher,
     eventInteraction: deps.eventInteraction,
     save: deps.save,
     travel: (direction) => historyTravel.travel(direction),

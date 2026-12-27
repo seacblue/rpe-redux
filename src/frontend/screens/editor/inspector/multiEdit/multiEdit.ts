@@ -773,6 +773,17 @@ export class MultiEditPanel {
       this.renderForm(this.kind);
       return;
     }
+    const previewEnabled = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;
+    if (!previewEnabled) {
+      this.result = null;
+      this.ghostChanges = undefined;
+      this.ghostRanges = undefined;
+      this.clearSelectionSnapshot();
+      this.syncHiddenEvents(undefined, false);
+      this.syncHiddenNotes(undefined, false);
+      this.form?.setReady?.(false);
+      return;
+    }
     const signature = this.selectionSignature();
     if (session.chart === this.chart && signature === this.signature) {
       return;
@@ -794,11 +805,18 @@ export class MultiEditPanel {
       session.multiLineActive && session.multiLineMode === "events"
         ? []
         : [...session.eventSelection];
+    const multiNotes =
+      session.multiLineActive && session.multiLineMode === "notes"
+        ? [...(session.multiLineSelection ?? new Map())]
+            .map(([line, values]) => `${line}:${[...values].sort((a, b) => a - b).join(",")}`)
+            .sort()
+            .join("|")
+        : "";
     const multiEvents = [...(session.multiEventSelection ?? new Map())]
       .map(([line, values]) => `${line}:${[...values].sort().join(",")}`)
       .sort()
       .join("|");
-    return `${session.lineIndex}:${this.timeline.viewport.division}:${[...session.selection]}:${currentEventSelection}:${multiEvents}`;
+    return `${session.lineIndex}:${this.timeline.viewport.division}:${[...session.selection]}:${currentEventSelection}:${multiNotes}:${multiEvents}`;
   }
 
   /**

@@ -226,6 +226,8 @@ export function createPausedFrameHarness({
   const timeline = {
     renderRevision: 0,
     selectionOverlayRevision: 0,
+    rectangleSelection: () => null,
+    sweepSelection: () => null,
     notesCanvas: { clientWidth: 800 },
     autoScroll() {},
     draw() {},
@@ -261,6 +263,7 @@ export function createPausedFrameHarness({
   };
   preview.invalidate = invalidate;
 
+  let overlayDraws = 0;
   const runFrame = createEditorFrameRunner({
     state,
     visibility: {
@@ -288,7 +291,11 @@ export function createPausedFrameHarness({
       batchControls: { active: false, sync() {}, follow() {} },
       lineSwitcher: { active: false },
       multiEdit: { drawTimeline() {} },
-      selectionOverlay: { draw() {} },
+      selectionOverlay: {
+        draw() {
+          overlayDraws += 1;
+        },
+      },
       timelineOverview: { draw() {} },
       renderTimelineMarkers() {},
       trajectoryPanel: { active: false, tick: () => null },
@@ -324,7 +331,17 @@ export function createPausedFrameHarness({
       scheduled.push({ continuous, hidden, playing });
     },
   });
-  return { state, session, audio, runFrame, scheduled, getWakes: () => wakes, invalidate };
+  return {
+    state,
+    session,
+    audio,
+    timeline,
+    runFrame,
+    scheduled,
+    getWakes: () => wakes,
+    getOverlayDraws: () => overlayDraws,
+    invalidate,
+  };
 }
 
 /**

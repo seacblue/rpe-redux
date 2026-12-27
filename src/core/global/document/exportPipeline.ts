@@ -7,7 +7,7 @@
  * that model. Warnings travel with the conversion result so the UI can ask for
  * confirmation before a lossy file is written.
  */
-import { type Chart } from "../chart/chart.ts";
+import { type Chart, type JudgeLine, type LineEventLayer } from "../chart/chart.ts";
 import { EVENT_TRACKS } from "../chart/chartVocabulary.ts";
 import { projectChartForExportWithWarnings } from "../chart/exportProjection.ts";
 import { serializeOfficialChart } from "../chart/formats/official.ts";
@@ -39,6 +39,51 @@ function nonEmptyEvents(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
+/** Return the loss warning for one unsupported non-empty track on a Phira line. */
+function phiraTrackWarning(
+  line: JudgeLine,
+  layer: Partial<LineEventLayer> & Record<string, unknown>,
+  type: (typeof EVENT_TRACKS)[number],
+): ExportWarning | null {
+  const texture =
+    typeof line.Texture === "string" ? line.Texture.replaceAll("\\\\", "/").split("/").at(-1) : "";
+  const unsupported =
+    PHIRA_UNSUPPORTED_TRACKS.has(type) ||
+    ((type === "textEvents" || type === "paintEvents") && texture !== "line.png") ||
+    (type === "textEvents" && nonEmptyEvents(layer.paintEvents));
+  if (!unsupported || !nonEmptyEvents(layer[type])) {
+    return null;
+  }
+  return {
+    code: `phira.loss.${type}`,
+    message: `Phira cannot preserve non-empty ${type} on this line; it will be omitted.`,
+  };
+}
+
+/** Inspect target-loss warnings from line metadata without cloning or projecting the chart. */
+export function phiraExportWarnings(chart: Chart): ExportWarning[] {
+  const warnings: ExportWarning[] = [];
+  for (const line of chart.judgeLineList ?? []) {
+    const layers = [...(line.eventLayers ?? []), line.extended];
+    for (const layer of layers) {
+      if (!layer) {
+        continue;
+      }
+      for (const type of EVENT_TRACKS) {
+        const warning = phiraTrackWarning(
+          line,
+          layer as Partial<LineEventLayer> & Record<string, unknown>,
+          type,
+        );
+        if (warning) {
+          warnings.push(warning);
+        }
+      }
+    }
+  }
+  return warnings;
+}
+
 export function projectChartForTarget(
   chart: Chart,
   target: ChartExportTarget,
@@ -49,26 +94,19 @@ export function projectChartForTarget(
     return { chart: next, warnings };
   }
   for (const line of next.judgeLineList ?? []) {
-    const texture =
-      typeof line.Texture === "string"
-        ? line.Texture.replaceAll("\\\\", "/").split("/").at(-1)
-        : "";
     const layers = [...(line.eventLayers ?? []), line.extended];
     for (const layer of layers) {
       if (!layer) {
         continue;
       }
       for (const type of EVENT_TRACKS) {
-        const events = layer[type];
-        const unsupported =
-          PHIRA_UNSUPPORTED_TRACKS.has(type) ||
-          ((type === "textEvents" || type === "paintEvents") && texture !== "line.png") ||
-          (type === "textEvents" && nonEmptyEvents(layer.paintEvents));
-        if (unsupported && nonEmptyEvents(events)) {
-          warnings.push({
-            code: `phira.loss.${type}`,
-            message: `Phira cannot preserve non-empty ${type} on this line; it will be omitted.`,
-          });
+        const warning = phiraTrackWarning(
+          line,
+          layer as Partial<LineEventLayer> & Record<string, unknown>,
+          type,
+        );
+        if (warning) {
+          warnings.push(warning);
           delete layer[type];
         }
       }

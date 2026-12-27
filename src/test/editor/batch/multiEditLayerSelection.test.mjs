@@ -1,7 +1,12 @@
 /** Multi-line batch edits retain selected events when the visible layer changes. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createChart, createEvent, createLine } from "../../../core/global/chart/chart.ts";
+import {
+  createChart,
+  createEvent,
+  createLine,
+  createNote,
+} from "../../../core/global/chart/chart.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { MultiEditPanel } from "../../../frontend/screens/editor/inspector/multiEdit/multiEdit.ts";
 import { hasVisibleBatchSelection } from "../../../frontend/screens/editor/workspace/stage/batchControls/batchControls.ts";
@@ -33,6 +38,25 @@ function sessionWithSingleLineSelectedEvent() {
   session.focus = "events";
   session.selectionMode = "single";
   session.eventSelection = new Set(["moveXEvents:0"]);
+  return session;
+}
+
+/** Build two judge lines with one selected note on each line. */
+function sessionWithSelectedNotes() {
+  const chart = createChart();
+  chart.judgeLineList = [createLine("L0"), createLine("L1")];
+  chart.judgeLineList[0].notes = [createNote(1, 1, 0), createNote(1, 2, 1)];
+  chart.judgeLineList[1].notes = [createNote(1, 3, 2), createNote(1, 4, 3)];
+  const session = new EditorSession(chart);
+  session.setMultiLineSelection([0, 1]);
+  session.setMultiLineMode("notes");
+  session.multiSelectionIntent = "notes";
+  session.multiLineSelection = new Map([
+    [0, new Set([0])],
+    [1, new Set([0])],
+  ]);
+  session.selection = new Set([0]);
+  session.selectionMode = "multi";
   return session;
 }
 
@@ -129,6 +153,24 @@ test("single-line event editing drops the saved selection after a new selection 
   panel.refresh();
 
   assert.equal(panel.result, null);
+});
+
+test("multi-line note selection changes invalidate the batch Inspector signature", () => {
+  const session = sessionWithSelectedNotes();
+  const panel = panelFor(session);
+  panel.kind = "notes";
+
+  const first = panel.selectionSignature();
+  session.multiLineSelection = new Map([
+    [0, new Set([0])],
+    [1, new Set([1])],
+  ]);
+
+  assert.notEqual(
+    panel.selectionSignature(),
+    first,
+    "changing a selected note on a non-active line must invalidate the batch preview",
+  );
 });
 
 test("each preview resamples disturbance while an apply reuses the preview", () => {

@@ -2,6 +2,7 @@
  * Tier 2 E2E consistency suite: boundary, corner, and negative test cases across
  * all 8 feature areas (A-H) and finalized requirements F1-F16.
  */
+/* eslint-disable max-lines -- the suite keeps the cross-area consistency cases together. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as chartMod from "../../../core/global/chart/chart.ts";
@@ -615,6 +616,23 @@ test("T2-F6 (F13): paused createEditorFrameRunner halts cleanly with zero loop",
     assert.deepEqual([h.state.paintedFrames, h.state.dirty], [2, false]);
     h.runFrame(48);
     assert.deepEqual([h.state.paintedFrames, h.state.dirty], [2, false]);
+  });
+});
+
+test("T2-F7: paused rectangle drag paints the selection overlay every frame", () => {
+  withDeferred15LinePreview(({ preview, tempo, nextChart: chart }) => {
+    const h = createPausedFrameHarness({ chart, tempo, preview });
+    h.timeline.rectangleSelection = () => ({ drag: { awaitingEndpoint: false } });
+
+    h.runFrame(16);
+    h.runFrame(32);
+    h.runFrame(48);
+
+    assert.equal(h.getOverlayDraws(), 3);
+    assert.deepEqual(
+      h.scheduled.slice(-3).map(({ continuous }) => continuous),
+      [true, true, true],
+    );
   });
 });
 

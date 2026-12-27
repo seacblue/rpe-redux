@@ -15,6 +15,7 @@ import type { TimelineLineBatch } from "../../../canvas/timelineLineBatch.ts";
 import type { TimelineSolidBatch } from "../../../canvas/timelineSolidBatch.ts";
 import type { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import type { TimelineGridRenderDevice } from "../../../canvas/timelineGridRenderDevice.ts";
+import type { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 
 /**
  * Structural seam shared by the Timeline class and its independently
@@ -27,6 +28,7 @@ import type { TimelineGridRenderDevice } from "../../../canvas/timelineGridRende
 export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   readonly viewport: TimelineViewport;
   readonly gestures: TimelineGestures;
+  readonly workspaceSelection: WorkspaceSelectionManager;
   readonly appearance: TimelineAppearance;
   readonly cache: TimelineCache;
   notesBackdrop: HTMLCanvasElement;
@@ -62,7 +64,6 @@ export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   /** Event ids another room member selected, drawn with the collaboration tint. */
   readonly remoteSelectedEventIds: ReadonlySet<string>;
   changed: () => void;
-  changedSelectionOverlay: () => void;
   eventTypes: string[];
 }
 
@@ -102,14 +103,16 @@ export type TimelineBeatRulerReceiver = Pick<
 /** The contract used while resolving a rectangle selection. */
 export type TimelineSelectionReceiver = Pick<
   TimelineRuntimeSurface,
+  | "workspaceSelection"
   | "appearance"
   | "changed"
-  | "changedSelectionOverlay"
   | "cache"
   | "eventTypes"
   | "eventsCanvas"
   | "finishRectangle"
+  | "beginRectangleSelection"
   | "getSession"
+  | "hit"
   | "gestures"
   | "notesCanvas"
   | "refreshIndex"
@@ -143,6 +146,8 @@ export type TimelineEventInteractionReceiver = Pick<
   | "eventTypes"
   | "changed"
   | "finishRectangle"
+  | "rectangleSelection"
+  | "sweepSelection"
   | "rectangleTimes"
   | "updateSweep"
 > & {

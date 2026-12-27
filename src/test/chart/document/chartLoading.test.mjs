@@ -22,8 +22,10 @@ import { extensionRegistry } from "../../../core/extensions/runtime.ts";
 import { beginLoading, loadingProgress } from "../../../core/global/document/loading.ts";
 import {
   chartFingerprint,
+  installChartRevisionSeed,
   warmChartFingerprintAsync,
 } from "../../../core/edit/document/chartRevision.ts";
+import { lineContentFingerprintParts } from "../../../core/global/chart/chartContentHash.ts";
 
 const encoder = new TextEncoder();
 
@@ -235,6 +237,29 @@ test("fingerprint is identical for the installed, streamed, and saved chart", as
   const exported = { ...structuredClone(source), META: { ...source.META, ReduxVersion: "1.0" } };
   stripReduxExportVersion(exported);
   assert.equal(chartFingerprint(exported), direct);
+});
+
+test("warming an installed revision seed visits nested line containers", async () => {
+  const source = sampleChart();
+  const installed = structuredClone(source);
+  installChartRevisionSeed(installed, {
+    lines: installed.judgeLineList.map((line) => lineContentFingerprintParts(line)),
+  });
+  const line = installed.judgeLineList[0];
+  const eventLayers = line.eventLayers;
+  let reads = 0;
+  Object.defineProperty(line, "eventLayers", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      reads += 1;
+      return eventLayers;
+    },
+  });
+
+  await warmChartFingerprintAsync(installed);
+
+  assert.ok(reads > 0, "warming must build nested copy-on-write seeds");
 });
 
 test("failed loading keeps the explanation, solution, and code as separate fields", () => {

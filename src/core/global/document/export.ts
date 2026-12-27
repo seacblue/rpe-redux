@@ -11,11 +11,13 @@ import {
   currentChartExportAdapter,
   exportStem,
   inspectExport,
+  phiraExportWarnings,
   type ChartExportFormat,
   type ChartExportTarget,
   type ExportWarning,
 } from "./exportPipeline.ts";
 import type { Chart } from "../chart/chart.ts";
+import { yieldToHost } from "../../utils/yieldToHost.ts";
 
 export type { ChartExportFormat, ChartExportTarget, ExportWarning } from "./exportPipeline.ts";
 
@@ -113,5 +115,63 @@ export function chartExportWarnings(
   format: ChartExportFormat,
   target: ChartExportTarget = "phira",
 ): readonly ExportWarning[] {
+  if (format === "pez") {
+    // PEZ warning inspection needs only target-loss metadata; projecting the
+    // complete editable chart here would clone and normalize every object just
+    // to return a warning list.
+    return target === "phira" ? phiraExportWarnings(chart) : [];
+  }
   return inspectExport({ model: chart, chartName, format, target }, currentChartExportAdapter);
+}
+
+/** Options for cooperative export-warning inspection. */
+export interface ChartExportWarningsOptions {
+  signal?: AbortSignal;
+}
+
+// Keep each metadata-only scan below one frame on dense charts. The scan is
+// cancellable, so smaller chunks trade a few host yields for responsive input.
+const WARNING_SCAN_LINES = 4;
+
+/**
+ * Inspect export warnings off the render path in bounded line chunks.
+ *
+ * PEZ inspection reads only per-line track metadata and yields between chunks.
+ * Other formats keep the existing artifact inspection path after yielding.
+ */
+export async function chartExportWarningsAsync(
+  chart: Chart,
+  chartName: string,
+  format: ChartExportFormat,
+  target: ChartExportTarget = "phira",
+  options: ChartExportWarningsOptions = {},
+): Promise<readonly ExportWarning[]> {
+  const { signal } = options;
+  const throwIfAborted = () => {
+    if (signal?.aborted) {
+      throw new DOMException("Export warning inspection was aborted", "AbortError");
+    }
+  };
+  if (format !== "pez") {
+    await yieldToHost();
+    throwIfAborted();
+    return chartExportWarnings(chart, chartName, format, target);
+  }
+  if (target !== "phira") {
+    await yieldToHost();
+    throwIfAborted();
+    return [];
+  }
+  const lines = chart.judgeLineList ?? [];
+  const warnings: ExportWarning[] = [];
+  for (let start = 0; start < lines.length; start += WARNING_SCAN_LINES) {
+    throwIfAborted();
+    const end = Math.min(lines.length, start + WARNING_SCAN_LINES);
+    warnings.push(...phiraExportWarnings({ ...chart, judgeLineList: lines.slice(start, end) }));
+    if (end < lines.length) {
+      await yieldToHost();
+    }
+  }
+  throwIfAborted();
+  return warnings;
 }

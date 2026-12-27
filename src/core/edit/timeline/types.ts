@@ -87,7 +87,9 @@ export interface MultiLineZoom {
 }
 
 interface DragCommon {
+  /** Pointer id and button that own this active gesture. */
   pointerId?: number;
+  button?: number;
   start: TimelinePoint;
   current: TimelinePoint;
   /** Layout geometry frozen for pointer drags that must survive a relayout. */
@@ -110,6 +112,8 @@ interface DragCommon {
 export interface MoveDrag extends DragCommon {
   kind: "move" | "startTime" | "endTime";
   anchor: number;
+  /** True until the pressed pointer crosses the drag threshold. */
+  armed?: boolean;
   originSeconds?: number;
   /** A selected target to collapse to when the press ends without movement. */
   clickSelection?: { lineIndex: number; index: number };
@@ -134,6 +138,8 @@ export interface RectangleDrag extends DragCommon {
   baselineNotes?: ReadonlyMap<number, ReadonlySet<number>>;
   /** Event selection that existed when a Shift/Ctrl marquee began. */
   baselineEvents?: ReadonlyMap<number, ReadonlySet<string>>;
+  /** True after the endpoint refresh has already applied the final rectangle. */
+  selectionApplied?: boolean;
 }
 
 /** A pointer path that adds to or removes from one timeline area. */

@@ -44,6 +44,10 @@ export function selectionMapForSession(session: EditorSession): Map<number, Set<
   if (cached && projectedRevision !== undefined && cachedRevision === projectedRevision) {
     return cached;
   }
+  if (cached && projectedRevision !== undefined && matchesSelection(session, cached)) {
+    selectionMapRevisionCache.set(session, projectedRevision);
+    return cached;
+  }
   if (cached && projectedRevision === undefined && matchesSelection(session, cached)) {
     return cached;
   }
