@@ -16,7 +16,11 @@ import {
   updateSweep,
   finishRectangle,
 } from "../selection/rectangleSelection.ts";
-import { cancelPlacement, autoScroll } from "../interaction/timelineInteraction.ts";
+import {
+  cancelPlacement,
+  autoScroll,
+  refreshDragPreview,
+} from "../interaction/timelineInteraction.ts";
 import { movedNote, move, down, up, quickPickAtCursor } from "../notes/noteInteraction.ts";
 import { refreshIndex, visible, hit } from "../notes/noteHitTest.ts";
 import { addAtCursor } from "../notes/noteInsertion.ts";
@@ -41,6 +45,7 @@ export const timelineMethods = {
   cancelPlacement,
   movedNote,
   autoScroll,
+  refreshDragPreview,
   refreshIndex,
   visible,
   hit,

@@ -8,6 +8,7 @@ import {
   setTimelineDragPreview,
   timelineDragPreview,
 } from "../../../core/edit/timeline/dragPreviewState.ts";
+import { previewChartForEventDrag } from "../../../core/edit/timeline/dragPreview.ts";
 import {
   clearEventDragPreview,
   eventEdgeDragFor,
@@ -68,4 +69,18 @@ test("an event edge preview follows the edge without changing the chart", () => 
   assert.equal(syncEventDragPreview(timeline, drag, [1, 0, 1]), false);
   assert.equal(clearEventDragPreview(), true);
   assert.equal(timelineDragPreview(), null);
+});
+
+test("an event edge drag publishes a transient chart without mutating the session", () => {
+  const chart = createChart();
+  chart.judgeLineList[0].eventLayers[0].moveXEvents = [createEvent(0, 1, 2, 4)];
+  const session = new EditorSession(chart);
+  session.focus = "events";
+  session.eventSelection = new Set(["moveXEvents:0"]);
+
+  const preview = previewChartForEventDrag(session, { kind: "startTime" }, [1, 0, 1]);
+
+  assert.ok(preview);
+  assert.equal(beatValue(preview.judgeLineList[0].eventLayers[0].moveXEvents[0].startTime), 3);
+  assert.equal(beatValue(chart.judgeLineList[0].eventLayers[0].moveXEvents[0].startTime), 2);
 });

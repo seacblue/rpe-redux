@@ -48,30 +48,12 @@ import {
   noteDragPoint,
   noteDragSeconds,
   noteDragWidth,
+  syncNoteDragPreview,
 } from "./noteDragGeometry.ts";
 import {
   pointerDragDisposition,
   pointerInteractionChanged,
 } from "../interaction/timelinePointerState.ts";
-
-/** Publish the live edge of a prekey Hold drag for the inspector. */
-function syncNoteDragPreview(
-  receiver: TimelineNoteInteractionReceiver,
-  session: EditorSession,
-): boolean {
-  const drag = receiver.gestures.drag;
-  const entry = drag?.prekey ? session.selectedNoteEntries()[0] : undefined;
-  if (!entry) {
-    return false;
-  }
-  return setTimelineDragPreview({
-    kind: "note",
-    lineIndex: entry.lineIndex,
-    index: entry.index,
-    // A prekey drag previews both the Hold edge time and its horizontal move.
-    note: receiver.movedNote(entry.note as TimelineNote),
-  });
-}
 
 /** Publish the live chart proposal used by the realtime preview during a note drag. */
 function syncNoteDragPreviewChart(

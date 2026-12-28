@@ -154,6 +154,49 @@ export function previewChartForNoteDrag(
   }).chart;
 }
 
+/** Build a transient chart for the selected event edges while a timeline drag is active. */
+export function previewChartForEventDrag(
+  session: EditorSession,
+  drag: Pick<TimelineEventDrag, "kind"> | null,
+  delta: Beat,
+): EditorSession["chart"] | null {
+  if (
+    !drag ||
+    !["move", "startTime", "endTime"].includes(drag.kind) ||
+    compareBeats(delta, ZERO_BEAT) === 0
+  ) {
+    return null;
+  }
+  const snapshot = captureSelection(session);
+  if (!snapshot.events.length) {
+    return null;
+  }
+  const change = (event: (typeof snapshot.events)[number]["event"]): typeof event => {
+    if (drag.kind === "startTime") {
+      const moved = addBeats(event.startTime, delta);
+      const startTime =
+        compareBeats(moved, ZERO_BEAT) < 0
+          ? ZERO_BEAT
+          : compareBeats(moved, event.endTime) > 0
+            ? normalizeBeat(event.endTime)
+            : normalizeBeat(moved);
+      return { ...event, startTime };
+    }
+    if (drag.kind === "endTime") {
+      const moved = addBeats(event.endTime, delta);
+      const endTime =
+        compareBeats(moved, event.startTime) < 0 ? event.startTime : normalizeBeat(moved);
+      return { ...event, endTime };
+    }
+    return {
+      ...event,
+      startTime: addBeats(event.startTime, delta),
+      endTime: addBeats(event.endTime, delta),
+    };
+  };
+  return editCapturedSelection(snapshot, { event: change }).chart;
+}
+
 /** How many beats an event drag has moved, snapped to the division grid. */
 export function eventDragDelta(
   drag: TimelineEventDrag | null,
@@ -177,8 +220,9 @@ export function eventDragDelta(
  *
  * An edge drag is anchored on the edge itself, but the pointer can start
  * anywhere inside the bar (the Z prekey) and must still place that edge under
- * the row it points at. Using the pointer's absolute time, not the distance it
- * travelled, keeps the moved anchor aligned with the cursor row.
+ * the row it points at. The pointer time is sampled from the live viewport, so
+ * it already includes playback scrolling and explicit edge auto-scroll; adding
+ * either again would move the edge past the pointer row.
  */
 export function eventEdgePointerDelta(
   drag: TimelineEventDrag | null,
@@ -194,9 +238,10 @@ export function eventEdgePointerDelta(
   ) {
     return ZERO_BEAT;
   }
+  const pointerSeconds = drag.currentSeconds;
   const targetBeat = context.snapY
-    ? snapTime(drag.currentSeconds, context.division, context.tempo)
-    : toBeat(context.tempo.beat(drag.currentSeconds));
+    ? snapTime(pointerSeconds, context.division, context.tempo)
+    : toBeat(context.tempo.beat(pointerSeconds));
   return subtractBeats(targetBeat, drag.anchor);
 }
 

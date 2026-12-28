@@ -634,19 +634,29 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     } = this.viewport.eventColumnBounds(channel, width);
     const horizontal = columnLeft;
     const events = layer[type] ?? EMPTY_EVENTS;
+    const selectedIndexes = selectedIndexesForChannel(
+      scratch.selectedIndexesBySelection,
+      session.eventSelection,
+      type,
+    );
+    const edgeDrag = this.gestures.eventInteraction.drag;
+    const edgeDelta =
+      edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
+        ? this.gestures.eventInteraction.delta()
+        : 0;
+    const dragCandidates =
+      edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
+        ? selectedIndexes
+        : undefined;
     const entries = this.cache.eventEntries(
       session.chart,
       events,
       eventBeatRange[0],
       eventBeatRange[1],
       this.viewport.gridCount,
+      dragCandidates,
     );
     const visibleEntries = hidden ? entries.filter((entry) => !hidden.has(entry.item)) : entries;
-    const selectedIndexes = selectedIndexesForChannel(
-      scratch.selectedIndexesBySelection,
-      session.eventSelection,
-      type,
-    );
     if (type === "paintEvents") {
       this.drawShaderEvents(context, visibleEntries, channel, width, height, selectedIndexes);
       drawEventHeaderBand(
@@ -676,11 +686,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     const drawCurves =
       this.appearance.eventCurvesEnabled !== false &&
       shouldDrawEventCurves(visibleEntries.length, height);
-    const edgeDrag = this.gestures.eventInteraction.drag;
-    const edgeDelta =
-      edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
-        ? this.gestures.eventInteraction.delta()
-        : 0;
     for (const entry of visibleEntries) {
       const selected = selectedIndexes.has(entry.index);
       const { start, end } = eventPreviewTimes(entry, selectedIndexes, edgeDrag, edgeDelta);
@@ -966,9 +971,6 @@ export function drawMultiLineEvents(
         : eventLayerOf(
             session.chart.judgeLineList?.[lineIndex]?.eventLayers?.[this.gestures.layer],
           );
-    const lineSelection =
-      session.multiEventSelection?.get(lineIndex) ??
-      (lineIndex === session.lineIndex ? session.eventSelection : EMPTY_SELECTION);
     eventTypes.forEach((type, channel) => {
       resetChannelScratch(scratch);
       context.globalAlpha = lineOpacity;
@@ -982,22 +984,14 @@ export function drawMultiLineEvents(
       const events = layer[type] ?? EMPTY_EVENTS;
       const display = this.cache.eventDisplay(session.chart, events);
       const { ranges } = display;
-      const entries = this.cache.eventEntries(
-        session.chart,
-        events,
-        eventBeatRange[0],
-        eventBeatRange[1],
-        this.viewport.gridCount,
-      );
-      const visibleEntries = hidden ? entries.filter((entry) => !hidden.has(entry.item)) : entries;
+      const lineSelection =
+        session.multiEventSelection?.get(lineIndex) ??
+        (lineIndex === session.lineIndex ? session.eventSelection : EMPTY_SELECTION);
       const selectedIndexes = selectedIndexesForChannel(
         scratch.selectedIndexesBySelection,
         lineSelection,
         type,
       );
-      const drawCurves =
-        this.appearance.eventCurvesEnabled !== false &&
-        shouldDrawEventCurves(visibleEntries.length, height);
       const edgeDrag =
         this.gestures.eventInteraction.drag?.lineIndex === lineIndex
           ? this.gestures.eventInteraction.drag
@@ -1006,6 +1000,22 @@ export function drawMultiLineEvents(
         edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
           ? this.gestures.eventInteraction.delta()
           : 0;
+      const dragCandidates =
+        edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
+          ? selectedIndexes
+          : undefined;
+      const entries = this.cache.eventEntries(
+        session.chart,
+        events,
+        eventBeatRange[0],
+        eventBeatRange[1],
+        this.viewport.gridCount,
+        dragCandidates,
+      );
+      const visibleEntries = hidden ? entries.filter((entry) => !hidden.has(entry.item)) : entries;
+      const drawCurves =
+        this.appearance.eventCurvesEnabled !== false &&
+        shouldDrawEventCurves(visibleEntries.length, height);
       for (const { index, item: event, start, end, invalid } of visibleEntries) {
         const selected = selectedIndexes.has(index);
         const preview = eventPreviewTimes(

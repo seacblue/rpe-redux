@@ -8,6 +8,7 @@ import {
   timelineEmptyPanPress,
 } from "../../../../../../core/edit/timeline/selection.ts";
 import {
+  previewChartForEventDrag,
   eventDragDelta,
   eventEdgePointerDelta,
 } from "../../../../../../core/edit/timeline/dragPreview.ts";
@@ -42,6 +43,7 @@ import {
   eventEdgeAt,
   eventEdgeDragFor,
   eventEdgePressDrag,
+  eventPointerSeconds,
   syncEventDragPreview,
 } from "./eventEdgeDrag.ts";
 import { drawPendingEvent } from "./eventOverlayDrawing.ts";
@@ -289,6 +291,7 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     event.preventDefault?.();
+    this.timeline.setPreviewChart(null);
     if (
       this.drag &&
       (this.drag.kind === "rectangle" || this.drag.kind === "sweep") &&
@@ -570,14 +573,13 @@ export class EventInteraction implements EventInteractionHandle {
       drag.currentWorldX =
         point.x + this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
       if (drag.startFactor !== undefined) {
-        drag.currentSeconds =
-          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
-          (this.timeline.viewport.viewHeight() -
-            (this.timeline.viewport.judgementOffset ?? 42) -
-            drag.current.y) /
-            this.timeline.viewport.scaleForArea("events");
+        drag.currentSeconds = eventPointerSeconds(this.timeline.viewport, drag, point.y);
       }
-      if (syncEventDragPreview(this.timeline, drag, this.beatDelta())) {
+      const delta = this.beatDelta();
+      this.timeline.setPreviewChart(
+        previewChartForEventDrag(this.timeline.getSession(), drag, delta),
+      );
+      if (syncEventDragPreview(this.timeline, drag, delta)) {
         this.timeline.getSession().notify("selection");
       }
       if (drag.kind === "multi-pan") {
@@ -665,17 +667,17 @@ export class EventInteraction implements EventInteractionHandle {
       current.current.x +
       this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
     if (current.startFactor !== undefined) {
-      current.currentSeconds =
-        this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
-        (this.timeline.viewport.viewHeight() -
-          (this.timeline.viewport.judgementOffset ?? 42) -
-          current.current.y) /
-          this.timeline.viewport.scaleForArea("events");
+      current.currentSeconds = eventPointerSeconds(
+        this.timeline.viewport,
+        current,
+        current.current.y,
+      );
     }
     const drag = current;
     const delta = this.beatDelta();
     this.drag = null;
     const session = this.timeline.getSession();
+    this.timeline.setPreviewChart(null);
     try {
       commitEventEdgeDrag(session, drag, delta);
     } catch (error) {
