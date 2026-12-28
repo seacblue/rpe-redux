@@ -39,6 +39,11 @@ const textExtensions = new Set([
   ".svg",
 ]);
 const skippedDirectories = new Set(["test", "backend"]);
+// Some visible Chinese labels are produced by Intl at runtime rather than
+// stored in source text. Keep those UI glyphs in the first face so a fresh
+// welcome page does not request a lazy slice for its own date labels.
+const runtimeUiText =
+  "年月日周星期昨天今天明天前天后天上周本周下周上个月这个月下个月去年今年明年刚刚秒分钟前小时前天前周前月前年前";
 
 /** Collect every text file the interface can draw, skipping binaries. */
 async function collectText() {
@@ -77,7 +82,7 @@ function distinctCjk(text) {
 }
 
 const texts = await collectText();
-const text = texts.join("\n");
+const text = [...texts, runtimeUiText].join("\n");
 
 let fullSize;
 try {

@@ -82,6 +82,7 @@ npm run build:docs           # Extension SDK documentation site
 npm run build:server         # target-specific Go sidecar
 npm run build:icons          # sync the dark reference theme icon manifest
 npm run build:font           # regenerate the CJK UI subset and lazy slices
+npm run check:font           # validate generated font ranges, files, and budgets
 npm run deps:check           # staged FFmpeg/Cloudflared status, offline
 npm run check                # types, lint, style, docs, icons, SDK, extensions, unit, and Go tests
 npm run check:native         # Rust formatting and compile check

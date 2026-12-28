@@ -22,7 +22,7 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 
 | Suite | Command | Covers | Needs |
 | --- | --- | --- | --- |
-| Source gate | `npm run check` | Types, lint, style rules, Less compile, docs links, icons, SDK, unit suite, Go tests | `npm ci` |
+| Source gate | `npm run check` | Types, lint, style rules, generated font ranges/budgets, Less compile, docs links, icons, SDK, unit suite, Go tests | `npm ci` |
 | Formatting gate | `npm run verify` | `check` plus Prettier over source and docs | `npm ci` |
 | Unit suite | `npm run test:unit` | `src/test/**/*.test.mjs` | Node.js 22.18+ |
 | Smoke suite | `npm run smoke` | Contract journeys and experience journeys against the packaged window | `npm run build -- --debug`; Windows |
@@ -52,6 +52,8 @@ npm run test:server
 ```
 
 `npm run verify` adds `prettier --check` over source, scripts, and all maintained Markdown, TypeScript, JavaScript, JSON, and HTML files. `npm run fix` applies ESLint and Prettier fixes to source, scripts, and maintained Markdown, TypeScript, JavaScript, JSON, and HTML files.
+
+`npm run check:font` validates the generated Source Han Sans UI face and lazy slices. It rejects missing or orphaned WOFF2 files, overlapping or uncoalesced `unicode-range` declarations, UI/lazy range overlap, and slices over 200 KiB.
 
 The style gate rejects raw colours, fonts, radii, and `!important`; take values from the design tokens. The docs gate rejects Han characters in English documents under `docs/` (only `*-zh.md` may contain Chinese), a missing local link target, and resurrecting `docs/agents/`. It scans `docs/` only: relative links in the root `README`, `AGENTS.md`, and `CONTRIBUTING` are not gated, and Prettier in `npm run verify` covers `docs/**/*.md`, not the root Markdown files.
 
