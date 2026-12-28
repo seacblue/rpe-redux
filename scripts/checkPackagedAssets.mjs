@@ -1,25 +1,39 @@
-/** Verify that Tauri's frontend output carries the current sandbox and built-in Extension files. */
+/** Verify that Tauri's frontend output carries the current sandbox and bundled Extension files. */
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
+const extensionRoot = "src/assets/extensions";
+
+/** Return every bundled Extension file, excluding the directory's documentation. */
+async function extensionFiles(directory) {
+  const entries = await readdir(join(root, directory), { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const path = `${directory}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...(await extensionFiles(path)));
+    } else if (entry.isFile() && path !== `${extensionRoot}/README.md`) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
 const pairs = [
   ["src/public/extension-sandbox.html", "dist/extension-sandbox.html"],
-  [
-    "src/assets/extensions/builtin.official/index.js",
-    "dist/extensions/builtin.official/index.js",
-  ],
-  [
-    "src/assets/extensions/builtin.official/manifest.json",
-    "dist/extensions/builtin.official/manifest.json",
-  ],
-  ["src/assets/extensions/builtin.official/i18n.json", "dist/extensions/builtin.official/i18n.json"],
+  ...(await extensionFiles(extensionRoot)).map((path) => [
+    path,
+    `dist/extensions/${path.slice(extensionRoot.length + 1)}`,
+  ]),
 ];
 
 /** Return a stable digest for one packaged asset. */
 async function digest(path) {
-  return createHash("sha256").update(await readFile(path)).digest("hex");
+  return createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
 }
 
 for (const [source, output] of pairs) {
@@ -40,4 +54,6 @@ for (const [source, output] of pairs) {
   }
 }
 
-console.log(`Verified ${pairs.length} packaged Extension assets.`);
+console.log(
+  `Verified ${pairs.length} packaged Extension ${pairs.length === 1 ? "asset" : "assets"}.`,
+);
