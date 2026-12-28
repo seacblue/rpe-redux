@@ -4,7 +4,6 @@
  * elements stay the value holders.
  */
 import { createValue } from "../../core/state/values.ts";
-import type { ReactNode } from "react";
 
 export interface PopupAnchor {
   left: number;
@@ -35,8 +34,6 @@ interface PopupBase {
 export interface SelectPopupState extends PopupBase {
   kind: "select";
   element: HTMLSelectElement;
-  /** Optional action area owned by the select and rendered below its options. */
-  footer?: ReactNode;
 }
 export interface ColorPopupState extends PopupBase {
   kind: "color";
@@ -154,7 +151,7 @@ export function editableSelect(select: HTMLSelectElement): boolean {
 }
 
 /** Opens the React popup while retaining the native select as its value owner. */
-export function openControlSelect(select: HTMLSelectElement, footer?: ReactNode): void {
+export function openControlSelect(select: HTMLSelectElement): void {
   const current = getPopup();
   if (current?.kind === "select" && current.element === select) {
     closeControlPopup();
@@ -166,7 +163,6 @@ export function openControlSelect(select: HTMLSelectElement, footer?: ReactNode)
     seq: openPopupSequence++,
     element: select,
     anchor: popupAnchorOf(select),
-    ...(footer === undefined ? {} : { footer }),
   });
 }
 

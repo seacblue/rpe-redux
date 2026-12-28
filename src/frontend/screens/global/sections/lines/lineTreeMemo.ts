@@ -15,6 +15,7 @@ export interface LineTreeMemoProps {
   folderGroup: number | null;
   collapsedGroups: ReadonlySet<string>;
   treeLayout: GlobalView;
+  onOpenDetail?: () => void;
 }
 
 /** Compare set contents without allocating a copy for a memoized tree render. */
@@ -59,6 +60,7 @@ export function lineTreePropsEqual(previous: LineTreeMemoProps, next: LineTreeMe
     sameSet(previous.selectedLineIds, next.selectedLineIds) &&
     previous.folderGroup === next.folderGroup &&
     sameSet(previous.collapsedGroups, next.collapsedGroups) &&
-    previous.treeLayout === next.treeLayout
+    previous.treeLayout === next.treeLayout &&
+    previous.onOpenDetail === next.onOpenDetail
   );
 }

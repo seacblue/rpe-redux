@@ -1,9 +1,11 @@
 /**
- * Judge-line page: the compact Inspector stack and its workspace mode.
+ * Judge-line page: the compact Inspector page and its workspace mode.
  *
  * The tree, selection, bulk fields, texture picker, and folder operations are
- * the same components in every frame. The expanded task is a geometry the same
- * split grows into, not a second page.
+ * the same components in every frame. The compact page swaps between the line
+ * list and one focused detail page; the expanded task grows that same mounted
+ * page into the wide panel and shows the list and detail columns together
+ * instead of mounting a second copy.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import {
@@ -86,10 +88,10 @@ function useLinePanelBinding(): LinePanelSnapshot | null {
   return linePanel;
 }
 
-/** The compact page: the tree above the selected line's properties. */
+/** The compact page: the line list, or the selected line/folder detail page. */
 function LinesInspectorPage() {
   useLinePanelBinding();
-  return <LinesPanel showTitle={false} variant="stacked" />;
+  return <LinesPanel />;
 }
 
 const mode: WorkspaceModeDefinition = {

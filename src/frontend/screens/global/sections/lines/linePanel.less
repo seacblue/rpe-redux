@@ -16,31 +16,132 @@
 }
 
 // The inspector wrapper is a flex column; the mounted line form must fill it so
-// the split's two faces can size against the available height.
+// the active page face can size against the available height.
 .inspector .line-panel {
   flex: 1 1 0;
   min-height: 0;
 }
 
-// Compact stack: the tree owns the upper face, the form the lower one. Neither
-// is a switch away from the other. The face content layer owns the inset, so the
-// tree and its pinned footer fill it without extra margins.
-.line-panel[data-variant="stacked"] .inspector-page-split-top {
+// One page, two faces. In the compact Inspector only one column is visible:
+// the list face gives the tree the only scroll region and keeps the add/delete
+// footer pinned below it, while the detail face swaps in for a line, folder, or
+// multi-selection. Expanded, the same two columns appear side by side.
+.line-panel-split {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.line-panel-list-column,
+.line-panel-detail-column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.line-panel[data-view="lines"] .line-panel-detail-column,
+.line-panel[data-view="properties"] .line-panel-list-column {
+  display: none;
+}
+
+.line-panel-list-column > .inspector-page > .inspector-page-scroll {
   overflow: hidden;
   scrollbar-gutter: auto;
 }
 
-.line-panel[data-variant="stacked"] .inspector-page-split-top .line-tree {
+.line-panel-list-column .inspector-page-content {
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.line-panel-list-column .line-tree {
   flex: 1 1 auto;
-  height: auto;
   max-height: none;
   min-height: 0;
   margin-right: calc(-1 * var(--inspector-gutter));
   padding: 0 var(--inspector-gutter) 0 0;
 }
 
-.line-panel[data-variant="stacked"] .inspector-page-split-top .line-tree-footer {
+.line-panel-list-column .line-tree-footer {
+  flex: none;
   margin: 0;
+}
+
+// The expanded workspace page keeps the list column at the compact content
+// width and gives every added pixel to the detail column on its right.
+.inspector[data-mode-surface="true"] .line-panel .line-panel-list-column,
+.inspector[data-mode-surface="true"] .line-panel .line-panel-detail-column {
+  display: flex;
+}
+
+.inspector[data-mode-surface="true"] .line-panel .line-panel-list-column {
+  flex: 0 0 calc(var(--inspector-compact-width, 400px) - var(--inspector-frame-border, 2px));
+}
+
+.inspector[data-mode-surface="true"] .line-panel .line-panel-detail-column {
+  flex: 1 1 0;
+  border-left: 1px solid var(--edge-divider);
+}
+
+// The list is already beside the detail in the expanded task, so its return
+// control belongs to the compact page only.
+.inspector[data-mode-surface="true"] .line-panel-detail-back {
+  display: none;
+}
+
+// The detail face: a return header with the line actions, then the property
+// sections.
+.line-panel-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.line-panel-detail-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--edge-divider);
+}
+
+.line-panel-detail-back {
+  flex: none;
+  border-radius: var(--radius-control);
+  color: var(--foreground-muted);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.line-panel-detail-back:hover:not(:disabled),
+.line-panel-detail-back:focus-visible {
+  background: var(--design-fill-hover);
+  color: var(--foreground);
+}
+
+.line-panel-detail-back:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+  color: var(--foreground);
+}
+
+.line-panel-detail-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 // The drawer gives the tree its own column, so the panel fills that column and
@@ -58,17 +159,6 @@
   flex: 0 0 auto;
   flex-direction: column;
   gap: var(--space-1);
-}
-
-.line-panel .line-panel-view-switch.is-block {
-  flex: none;
-  margin: 0;
-}
-
-.line-panel[data-view="lines"] .line-tree {
-  flex: 1 1 auto;
-  max-height: none;
-  min-height: 0;
 }
 
 .line-tree[data-layout="grid"] {

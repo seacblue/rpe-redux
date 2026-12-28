@@ -33,16 +33,11 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
    * accessible name.
    */
   leading?: ReactNode;
-  /**
-   * Optional action content pinned below the custom option list. Controls in
-   * this footer stay inside the popup and do not dismiss it on pointer press.
-   */
-  popupFooter?: ReactNode;
 }
 
 /** A native `<select>` that opens the design-system list while keeping its value. */
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  { className = "", textAlign = "left", title, leading, popupFooter, ...props },
+  { className = "", textAlign = "left", title, leading, ...props },
   ref,
 ) {
   const element = useRef<HTMLSelectElement>(null);
@@ -50,19 +45,16 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   const clearPressed = useRef<number | undefined>(undefined);
   const popup = useSyncExternalStore(subscribePopup, getPopup, getPopup);
   const expanded = popup?.kind === "select" && popup.element === element.current;
-  const openFromPointer = useCallback(
-    (select: HTMLSelectElement) => {
-      select.focus({ preventScroll: true });
-      pressed.current = true;
-      window.clearTimeout(clearPressed.current);
-      clearPressed.current = window.setTimeout(() => {
-        pressed.current = false;
-        clearPressed.current = undefined;
-      }, 1000);
-      openControlSelect(select, popupFooter);
-    },
-    [popupFooter],
-  );
+  const openFromPointer = useCallback((select: HTMLSelectElement) => {
+    select.focus({ preventScroll: true });
+    pressed.current = true;
+    window.clearTimeout(clearPressed.current);
+    clearPressed.current = window.setTimeout(() => {
+      pressed.current = false;
+      clearPressed.current = undefined;
+    }, 1000);
+    openControlSelect(select);
+  }, []);
   useImperativeHandle(ref, () => {
     const select = element.current;
     if (!select) {
@@ -140,7 +132,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           }
           if (getPopup()?.element !== select) {
             select.focus({ preventScroll: true });
-            openControlSelect(select, popupFooter);
+            openControlSelect(select);
           }
         }}
         onKeyDown={(event) => {
@@ -151,7 +143,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           }
           if (["Enter", " "].includes(event.key)) {
             event.preventDefault();
-            openControlSelect(select, popupFooter);
+            openControlSelect(select);
           }
         }}
       />

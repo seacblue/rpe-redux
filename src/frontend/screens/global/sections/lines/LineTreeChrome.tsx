@@ -18,16 +18,21 @@ import { readTimelineNoteMarqueeColors } from "../../../editor/canvas/palette.ts
 interface LineTreeFooterProps {
   deleteEnabled: boolean;
   selectedGroupHasLines: boolean;
+  /** Present while several lines are selected, so batch editing stays one press away. */
+  multiEditLabel?: string;
+  onEditSelection?(): void;
   onBeginCreatePress(event: ReactPointerEvent<HTMLButtonElement>, kind: "line" | "group"): void;
   onEndCreatePress(): void;
   onCreate(kind: "line" | "group", event: ReactMouseEvent<HTMLButtonElement>): void;
   onDelete(): void;
 }
 
-/** Add-line, add-group, and delete actions pinned under the list. */
+/** Add-line, add-group, delete, and multi-edit actions pinned under the list. */
 export function LineTreeFooter({
   deleteEnabled,
   selectedGroupHasLines,
+  multiEditLabel,
+  onEditSelection,
   onBeginCreatePress,
   onEndCreatePress,
   onCreate,
@@ -38,11 +43,18 @@ export function LineTreeFooter({
       ? "editorPanels.linePanel.deleteLabel"
       : "editorPanels.linePanel.deleteGroupLabel",
   );
+  const multiEdit = multiEditLabel && onEditSelection;
   return (
     <div className="line-tree-footer redux-footer-bar redux-footer-bar-compact">
+      {multiEdit && (
+        <Button type="button" variant="solid" block onClick={onEditSelection}>
+          <Icon name="sliders" size={14} />
+          <span className="redux-button-label">{multiEditLabel}</span>
+        </Button>
+      )}
       <Button
         type="button"
-        variant="solid"
+        variant={multiEdit ? "outlined" : "solid"}
         block
         data-tip-desc={t("editorPanels.linePanel.addLineHint")}
         onPointerDown={(event) => onBeginCreatePress(event, "line")}

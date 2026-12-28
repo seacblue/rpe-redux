@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createLine } from "../../../core/global/chart/chart.ts";
 import { deleteLine } from "../../../core/global/chart/line/lineEdits.ts";
-import { editorLineGroups, editorLineOptions } from "../../../core/edit/state/publishedValues.ts";
+import {
+  editorLineFolderGroup,
+  editorLineGroups,
+  editorLineOptions,
+  editorLineSelection,
+} from "../../../core/edit/state/publishedValues.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { ChartDocument } from "../../../core/global/chart/streaming/chartDocument.ts";
 import { publishEditorSessionSnapshots } from "../../../frontend/screens/editor/workspace/runtime/bridge/sessionSnapshots.ts";
@@ -57,4 +62,25 @@ test("toolbar line options follow paged chart commits", () => {
     { index: 0, name: "Second.Beta", group: "Second" },
     { index: 1, name: "Second.Gamma", group: "Second" },
   ]);
+});
+
+test("folder mode keeps the shared line selection empty when the session drops a multi-line set", () => {
+  const chart = createChart();
+  chart.judgeLineList = [createLine("One"), createLine("Two")];
+  const session = new EditorSession(chart);
+  try {
+    session.setMultiLineSelection([0, 1]);
+    publishEditorSessionSnapshots(session, 2);
+    assert.deepEqual([...editorLineSelection.get()], [0, 1]);
+
+    editorLineFolderGroup.set(0);
+    editorLineSelection.set(Object.freeze([]));
+    session.setMultiLineSelection([]);
+    publishEditorSessionSnapshots(session, 2);
+
+    assert.deepEqual([...editorLineSelection.get()], []);
+    assert.equal(editorLineFolderGroup.get(), 0);
+  } finally {
+    editorLineFolderGroup.set(null);
+  }
 });

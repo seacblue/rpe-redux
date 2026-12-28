@@ -1,4 +1,4 @@
-/** Design Select owns optional leading glyphs, option previews, and popup footer actions. */
+/** Design Select owns optional leading glyphs, option previews, and icon-led option rows. */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -7,18 +7,14 @@ const root = new URL("../../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const exists = (path) => existsSync(new URL(path, root));
 
-test("Select exposes leading and popupFooter slots without forwarding them to the native element", () => {
+test("Select exposes its leading slot without forwarding it to the native element", () => {
   const select = read("design/components/select/Select.tsx");
   assert.match(
     select,
     /export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement>/u,
   );
   assert.match(select, /leading\?: ReactNode;/u);
-  assert.match(select, /popupFooter\?: ReactNode;/u);
-  assert.match(
-    select,
-    /\{ className = "", textAlign = "left", title, leading, popupFooter, \.\.\.props \}/u,
-  );
+  assert.match(select, /\{ className = "", textAlign = "left", title, leading, \.\.\.props \}/u);
   assert.match(
     select,
     /const hasLeading = leading !== undefined && leading !== null && leading !== false;/u,
@@ -31,20 +27,21 @@ test("Select exposes leading and popupFooter slots without forwarding them to th
     select,
     /<span className="redux-select-leading" aria-hidden="true">\s*\{leading\}\s*<\/span>/u,
   );
-  assert.match(select, /openControlSelect\(select, popupFooter\)/u);
+  assert.match(select, /openControlSelect\(select\)/u);
+  assert.doesNotMatch(select, /popupFooter/u);
 });
 
-test("the design select popup owns its list, footer, live options, and motion", () => {
+test("the design select popup owns its list, option icons, live options, and motion", () => {
   const popup = read("design/controls/SelectPopup.tsx");
+  const controls = read("design/controls/controls.less");
   assert.match(popup, /className="redux-select-popup-list"[\s\S]*?role="listbox"/u);
-  assert.match(
-    popup,
-    /state\.footer !== undefined && \([\s\S]*?className="redux-select-popup-footer">\{state\.footer\}/u,
-  );
+  assert.doesNotMatch(popup, /state\.footer|redux-select-popup-footer/u);
+  assert.match(popup, /icon: option\.dataset\.selectIcon \?\? ""/u);
+  assert.match(popup, /className="redux-select-option-icon"/u);
   assert.match(popup, /new MutationObserver\(\(\) =>/u);
   assert.match(popup, /observer\.observe\(element, \{/u);
-  assert.match(popup, /event\.target\.closest\("\.redux-select-popup-footer"\)/u);
   assert.match(popup, /data-state=\{motionState\}/u);
+  assert.doesNotMatch(controls, /redux-select-popup-footer/u);
 });
 
 test("the judge-line texture field is a Select and the custom picker is gone", () => {
@@ -56,9 +53,16 @@ test("the judge-line texture field is a Select and the custom picker is gone", (
     panel,
     /<Select\s+id=\{textureId\}\s+value=\{sharedTexture \?\? MIXED_VALUE\}\s+leading=\{textureLeading\}/u,
   );
-  assert.match(panel, /popupFooter=\{/u);
+  assert.doesNotMatch(panel, /popupFooter/u);
+  assert.match(
+    panel,
+    /<option value=\{ADD_TEXTURE_VALUE\} data-select-icon="plus">\s*\{t\("editorPanels\.linePanel\.addTexture"\)\}\s*<\/option>/u,
+  );
+  assert.match(
+    panel,
+    /texture === ADD_TEXTURE_VALUE[\s\S]*?event\.currentTarget\.value = sharedTexture \?\? MIXED_VALUE;/u,
+  );
   assert.match(panel, /data-preview=\{texture\.url \|\| undefined\}/u);
-  assert.match(panel, /t\("editorPanels\.linePanel\.addTexture"\)/u);
   const linesPanel = read("frontend/screens/global/sections/lines/LinesPanel.tsx");
   assert.doesNotMatch(linesPanel, /textureTriggerRef|textureBrowserOpen|onTextureBrowserOpen/u);
 });

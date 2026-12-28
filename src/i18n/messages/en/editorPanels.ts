@@ -914,8 +914,11 @@ export default {
   "editorPanels.linePanel.combination": "Combination",
   "editorPanels.linePanel.selectLineHint": "Select a judge line to edit its properties.",
   "editorPanels.linePanel.properties": "Properties",
-  "editorPanels.linePanel.view.label": "Line inspector view",
-  "editorPanels.linePanel.view.lines": "Lines",
+  "editorPanels.linePanel.backToList": "Back to judge lines",
+  "editorPanels.linePanel.detailLineTitle": "Judge line: {index}",
+  "editorPanels.linePanel.detailFolderTitle": "Group: {name}",
+  "editorPanels.linePanel.detailSelectionTitle": "Judge lines: {indices}",
+  "editorPanels.linePanel.editSelected": "Edit {count} selected judge lines",
   "editorPanels.curvePreview.authoring.commitGenerate": "Generate curve events",
   "editorPanels.curvePreview.authoring.error.range": "The end beat must be after the start beat.",
   "editorPanels.curvePreview.authoring.error.occupied":
