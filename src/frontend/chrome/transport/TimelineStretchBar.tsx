@@ -2,12 +2,11 @@
  * The timeline's vertical stretch control under the transport scrubber.
  *
  * It shows the scale the editor publishes and writes through the chrome command
- * contract. The rail is drawn here while the native range input stays on top for
- * pointer, keyboard, and accessibility, so the circular thumb shares the rail's
- * exact edges.
+ * contract. The line slider primitive draws the rail and its vertical rule while
+ * keeping the native range on top for pointer, keyboard, and accessibility.
  */
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { SliderField } from "../../../design/components/slider/SliderField.tsx";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { LineSlider } from "../../../design/components/slider/LineSlider.tsx";
 import { editorScale, editorScaleLive } from "../../../core/edit/state/publishedValues.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { editorChromeCommands } from "../../contracts/editorCommands.ts";
@@ -26,7 +25,7 @@ function useStretchBarEnabled(): boolean {
 }
 
 /**
- * Draws the vertical stretch rail, its circular thumb, and the caption below it.
+ * Draws the vertical stretch rail, its line thumb, and the caption below it.
  *
  * Dragging applies the mapped scale immediately; releasing or leaving the rail
  * commits the value so only the finished gesture reaches preferences.
@@ -77,39 +76,25 @@ export function TimelineStretchBar() {
   };
   return (
     <div className="transport-stretch">
-      <div
+      <LineSlider
+        id="timeline-stretch"
         className="transport-stretch-rail"
-        style={{ "--stretch-ratio": `${ratio}%` } as CSSProperties}
-      >
-        <span className="transport-stretch-track" aria-hidden="true" />
-        <span className="transport-stretch-thumb" aria-hidden="true" />
-        <SliderField
-          id="timeline-stretch"
-          className="transport-stretch-input"
-          data-slider="range"
-          min={0}
-          max={STRETCH_BAR_MAX}
-          step={STRETCH_BAR_STEP}
-          value={ratio}
-          aria-label={label}
-          aria-valuetext={`${percent}%`}
-          // The rail keeps its caption from the label below; a tooltip here would
-          // repeat that caption over the control it describes.
-          onInput={(event) => apply(Number(event.currentTarget.value))}
-          onChange={(event) => {
-            const scale = stretchBarScale(Number(event.currentTarget.value));
-            editorScaleLive.set(String(scale));
-            editorChromeCommands()?.view.setTimelineScale(scale);
-            // A pointer released outside the captured control still ends the
-            // drag through the shared pointer-up fallback, which dispatches the
-            // final `change` without a React pointer-up event.
-            if (event.nativeEvent.type === "change") {
-              commit();
-            }
-          }}
-          onCommit={commit}
-        />
-      </div>
+        min={0}
+        max={STRETCH_BAR_MAX}
+        step={STRETCH_BAR_STEP}
+        value={ratio}
+        aria-label={label}
+        aria-valuetext={`${percent}%`}
+        // The rail keeps its caption from the label below; a tooltip here would
+        // repeat that caption over the control it describes.
+        onInput={(event) => apply(Number(event.currentTarget.value))}
+        onChange={(event) => {
+          const scale = stretchBarScale(Number(event.currentTarget.value));
+          editorScaleLive.set(String(scale));
+          editorChromeCommands()?.view.setTimelineScale(scale);
+        }}
+        onCommit={commit}
+      />
       <span className="transport-stretch-label">{label}</span>
     </div>
   );

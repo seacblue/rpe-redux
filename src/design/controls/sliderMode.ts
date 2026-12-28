@@ -52,14 +52,18 @@ function decimalsOf(step: string): number {
   return dot < 0 ? 0 : Math.min(3, text.length - dot - 1);
 }
 
-/** The fill's width as a percentage of the track, clamped to the track. */
-export function ratioOf(element: HTMLInputElement): number {
-  const { min, max } = rangeBounds(element);
-  const value = Number(element.value);
-  if (!Number.isFinite(value) || max <= min) {
+/** A value's position within its bounds as a clamped 0-1 rail ratio. */
+export function sliderRatio(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
     return 0;
   }
   return clamp01((value - min) / (max - min));
+}
+
+/** The fill's width as a percentage of the track, clamped to the track. */
+export function ratioOf(element: HTMLInputElement): number {
+  const { min, max } = rangeBounds(element);
+  return sliderRatio(Number(element.value), min, max);
 }
 
 /** The text a level bar prints for its current value. */

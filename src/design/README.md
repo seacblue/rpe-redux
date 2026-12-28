@@ -35,6 +35,7 @@ Canvas surfaces resolve the same roles through `canvasFont(role)` and `canvasTyp
 ## Fields and navigation
 
 - `FieldRow` is the one label/description/control/reset row. Settings, script parameters, inspector forms, and prompt fields use its `inline` or `split` layout instead of rebuilding the grid. A function `control` receives the control id and the generated description id.
+- `Slider` and `SliderField` draw the filled readout bar; `LineSlider` is the rail with a full-height position rule as its thumb, using `--playing-indicator` for the rule and keeping the native range as the pointer, keyboard, and accessibility surface. Use it for spatial markers such as the transport vertical stretch rail instead of building a circular thumb.
 - `FieldRows` owns the vertical rhythm of consecutive field rows. Pass `gap="none" | "compact" | "normal" | "roomy"` and optionally `divided`; a row inside the container carries no block margin, so a surface never re-derives spacing or patches it per screen.
 - `Segmented` paints its selected fill with one measured thumb that slides between options. The selected option keeps only its ink; do not add a second selected background.
 - `FieldRow` exposes its row geometry through `--field-row-*` variables. The inspector sets one default for every pane in `inspectorDesign.less`; a pane may choose a layout but must not redeclare the padding, gap, min-height, or margin. `check:style` rejects a feature-sheet declaration.

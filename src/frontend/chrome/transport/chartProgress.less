@@ -214,85 +214,8 @@
   text-align: center;
 }
 
-.transport-stretch-rail {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  height: calc(20px * var(--ui-scale));
-}
-
 .redux-status-card[data-equal-track-heights="true"] .transport-stretch {
   grid-template-rows: var(--transport-track-height) auto;
-}
-
-.redux-status-card[data-equal-track-heights="true"] .transport-stretch-rail {
-  height: var(--transport-track-height);
-}
-
-.transport-stretch-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  // The track is tall enough to hold the thumb inside it, so the ball reads as
-  // part of the rail instead of overhanging a hairline.
-  height: calc(14px * var(--ui-scale));
-  transform: translateY(-50%);
-  border: 1px solid var(--edge-control);
-  // The same radius the scrubber track above uses, so the two rails read as one
-  // family instead of one of them being a one-off value.
-  border-radius: var(--radius-control);
-  background: var(--input-surface-disabled);
-  pointer-events: none;
-}
-
-.redux-status-card[data-equal-track-heights="true"] .transport-stretch-track {
-  top: 0;
-  height: 100%;
-  transform: none;
-}
-
-.transport-stretch-thumb {
-  position: absolute;
-  top: 50%;
-  left: var(--stretch-ratio, 50%);
-  box-sizing: border-box;
-  // A larger fixed-size target stays legible even when the rail becomes narrow;
-  // only the shell's content scale changes the authored size.
-  width: calc(18px * var(--ui-scale));
-  height: calc(18px * var(--ui-scale));
-  transform: translate(-50%, -50%);
-  border: 1px solid var(--input-border-focus);
-  border-radius: 50%;
-  background: var(--foreground);
-  pointer-events: none;
-}
-
-.transport-stretch-rail .redux-setting-range {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  z-index: 2;
-}
-
-.redux-app-root .transport-stretch-rail .transport-stretch-input[data-redux-slider="range"] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.transport-stretch-rail:has(.transport-stretch-input:focus-visible) .transport-stretch-thumb {
-  .focus-ring(2px);
 }
 
 .transport .transport-clock {

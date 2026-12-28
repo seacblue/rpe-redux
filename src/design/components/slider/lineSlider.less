@@ -1,0 +1,80 @@
+// Line slider primitive: a rounded rail whose thumb is a vertical position
+// rule. The native range stays on top as a transparent interaction surface, so
+// the rail and rule are presentation only and keep the full rail as hit area.
+
+.redux-line-slider {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: calc(20px * var(--ui-scale, 1));
+}
+
+.redux-line-slider-track {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--edge-control);
+  border-radius: var(--radius-control);
+  background: var(--input-surface-disabled);
+  pointer-events: none;
+}
+
+.redux-line-slider-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  // The rule is inset by its own half-width at both ends, exactly like the
+  // scrubber playhead, so the rounded rail never clips it.
+  left: clamp(
+    0px,
+    calc(var(--redux-line-ratio, 0%) - 2px * var(--ui-scale, 1)),
+    calc(100% - 4px * var(--ui-scale, 1))
+  );
+  width: calc(4px * var(--ui-scale, 1));
+  border-radius: var(--design-radius-micro);
+  background: var(--playing-indicator);
+  pointer-events: none;
+  transition: box-shadow var(--design-dur-tint) ease;
+}
+
+.redux-line-slider:hover .redux-line-slider-thumb,
+.redux-line-slider:has(.redux-line-slider-input:active) .redux-line-slider-thumb,
+.redux-line-slider:has(.redux-line-slider-input:focus-visible) .redux-line-slider-thumb {
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+    color-mix(in srgb, var(--playing-indicator) 24%, transparent);
+}
+
+.redux-line-slider:has(.redux-line-slider-input:focus-visible) .redux-line-slider-track {
+  .focus-ring(2px);
+}
+
+.redux-app-root .redux-line-slider > .redux-line-slider-input[type="range"] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  cursor: var(--app-cursor-pointer);
+}
+
+// The native thumb is invisible, but its width still defines the range's
+// pointer travel. Match it to the drawn rule so a click or drag lands on the
+// value whose rule sits under the pointer.
+.redux-app-root .redux-line-slider > .redux-line-slider-input[type="range"]::-webkit-slider-thumb {
+  width: calc(4px * var(--ui-scale, 1));
+  height: 100%;
+  margin-top: 0;
+}
+
+.redux-app-root .redux-line-slider > .redux-line-slider-input[type="range"]::-moz-range-thumb {
+  width: calc(4px * var(--ui-scale, 1));
+  height: 100%;
+}

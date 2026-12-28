@@ -6,6 +6,7 @@
  */
 import type { ChangeEventHandler, InputHTMLAttributes, Ref } from "react";
 import { Slider } from "./Slider.tsx";
+import { SLIDER_COMMIT_KEYS } from "./sliderCommit.ts";
 
 export interface SliderFieldProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -30,18 +31,6 @@ export interface SliderFieldProps extends Omit<
   onCommit?: (value: number) => void;
   [key: `data-${string}`]: unknown;
 }
-
-/** Keys that finish a keyboard adjustment when released. */
-const COMMIT_KEYS = new Set([
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-]);
 
 /** Wraps the shared slider with a readable value label. */
 export function SliderField({
@@ -85,7 +74,7 @@ export function SliderField({
         }}
         onKeyUp={(event) => {
           onKeyUp?.(event);
-          if (!event.defaultPrevented && COMMIT_KEYS.has(event.key)) {
+          if (!event.defaultPrevented && SLIDER_COMMIT_KEYS.has(event.key)) {
             onCommit?.(Number(event.currentTarget.value));
           }
         }}
