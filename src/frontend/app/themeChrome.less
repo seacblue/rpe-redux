@@ -85,14 +85,18 @@
 }
 
 :root[data-chrome-material="flat"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="flat"]
-  .redux-app-root
-  .workbench-inspector
-  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="flat"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="flat"] .redux-app-root .shell-body > footer {
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-chrome-material="flat"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]) {
+  background: transparent;
   box-shadow: none;
 }
 
@@ -123,7 +127,7 @@
 // excluded from this rule.
 .redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
   background: transparent;
-  border-color: transparent;
+  border-left-color: var(--edge-divider);
 }
 
 // The expanded page covers the inert workspace below it. Keep that cover
