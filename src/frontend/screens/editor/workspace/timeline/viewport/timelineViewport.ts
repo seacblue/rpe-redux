@@ -34,7 +34,7 @@ import type { TimelineViewportReceiver } from "./timelineViewportReceiver.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
 import { syncMultiLineChrome as publishMultiLineChrome } from "../multiLine/multiLineChrome.ts";
 import { multiLinePanelScale, multiLineScale } from "../multiLine/multiLinePresentation.ts";
-import { LAYOUT_REFERENCE_WIDTH } from "../../../../../app/layout/layoutScale.ts";
+import { LAYOUT_REFERENCE_WIDTH } from "../../../../../../core/shell/layoutProportions.ts";
 
 type ViewportSettings = Pick<
   ReturnType<typeof readEditorDisplaySettings>["timeline"],

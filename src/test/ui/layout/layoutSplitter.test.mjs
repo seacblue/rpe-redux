@@ -9,30 +9,26 @@ const splitterSource = read("design/components/splitter/Splitter.tsx");
 const workbenchSource = read("frontend/app/Workbench.tsx");
 const shellSource = read("frontend/app/Shell.tsx");
 
-test("a display scale change reaches the layout without a window resize", () => {
+test("the viewport feeds the layout without any hidden display factor", () => {
   const hook = read("frontend/app/layout/useLayoutProportions.ts");
-  assert.match(hook, /window\.matchMedia\(`\(resolution: \$\{window\.devicePixelRatio\}dppx\)`\)/u);
-  assert.match(hook, /media\.addEventListener\("change", onResolutionChange\);/u);
+  const tokens = read("design/styles/tokens.less");
+  assert.match(hook, /window\.addEventListener\("resize", listener\);/u);
   assert.match(
     hook,
-    /style\.setProperty\(\s*`--layout-\$\{id\}-content-scale`,\s*formatScale\(regionScale\(region, Number\(stored\), display, hostContentScale\)\),\s*\);/u,
+    /style\.setProperty\(\s*`--layout-\$\{id\}-content-scale`,\s*formatScale\(regionScale\(region, Number\(stored\), viewport\)\),\s*\);/u,
   );
+  assert.doesNotMatch(hook, /devicePixelRatio|hostLayoutScale|viewportLayoutScale/u);
+  assert.doesNotMatch(tokens, /--layout-display-scale|--layout-density/u);
 });
 
-test("the host and the window size feed the published factor", () => {
-  const scale = read("frontend/app/layout/layoutScale.ts");
+test("the toolbar and the progress card read their own stored scales", () => {
+  const toolbar = read("frontend/chrome/toolbar/Toolbar.tsx");
   const hook = read("frontend/app/layout/useLayoutProportions.ts");
-  assert.match(scale, /export const LAYOUT_HOST_SCALE = 1\.25;/u);
-  assert.match(scale, /export function hostLayoutScale\(\): number \{/u);
-  assert.match(scale, /return LAYOUT_HOST_SCALE;/u);
-  assert.match(hook, /hostScale: hostLayoutScale\(\),/u);
-  assert.match(hook, /viewportScale: viewportLayoutScale\(width, height\),/u);
-});
-
-test("the toolbar publishes the progress region content scale", () => {
+  assert.match(toolbar, /useLayoutRegion\("progress", viewport\)/u);
+  assert.doesNotMatch(toolbar, /hostContentScale|toolbarSeam/u);
   assert.match(
-    read("frontend/chrome/toolbar/Toolbar.tsx"),
-    /useLayoutRegion\("progress", viewport, toolbarSeam\.contentScale\)/u,
+    hook,
+    /export function useLayoutRegion\(\s*id: LayoutRegionId,\s*viewport: LayoutViewport,\s*\): LayoutRegionController/u,
   );
 });
 

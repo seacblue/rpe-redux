@@ -38,35 +38,26 @@
   // -------------------------------------------------------- panel sizes
   // A region's box is its authored size times one scale, and that same scale is
   // the factor its contents grow by, so a panel never gains empty space around
-  // fixed-size contents. A fresh profile reads 1 everywhere, which paints the
-  // authored density at any window size: a larger display gives its extra pixels
-  // to the workspace instead of inflating every button around it. The title bar
-  // stays a fixed caption row because it also hosts the window controls.
-  // The region's painted content factor is its stored scale times the display's
-  // density, the host factor, and the continuous window factor. React republishes
-  // the factor after clamping it to the viewport, so the box and everything drawn
-  // inside it read the same number. `--layout-display-scale` is 1 on an ordinary
-  // desktop display; `--layout-density` remains the raw pixel ratio.
-  --layout-density: 1;
-  --layout-display-scale: var(--layout-density);
+  // fixed-size contents. A fresh profile reads 1 (100%) everywhere, which paints
+  // the authored desktop size at any window size: a larger display gives its
+  // extra pixels to the workspace instead of inflating every button around it.
+  // The title bar stays a fixed caption row because it also hosts the window
+  // controls. React republishes the factor after applying a width panel's
+  // viewport ceiling, so the box and everything drawn inside it read one number.
   --layout-toolbar-scale: 1;
-  --layout-toolbar-content-scale: calc(var(--layout-toolbar-scale) * var(--layout-display-scale));
+  --layout-toolbar-content-scale: var(--layout-toolbar-scale);
   --layout-toolbar-height: calc(96px * var(--layout-toolbar-content-scale));
   --layout-statusbar-scale: 1;
-  --layout-statusbar-content-scale: calc(
-    var(--layout-statusbar-scale) * var(--layout-display-scale)
-  );
+  --layout-statusbar-content-scale: var(--layout-statusbar-scale);
   --layout-statusbar-height: calc(36px * var(--layout-statusbar-content-scale));
   --layout-inspector-scale: 1;
-  --layout-inspector-content-scale: calc(
-    var(--layout-inspector-scale) * var(--layout-display-scale)
-  );
+  --layout-inspector-content-scale: var(--layout-inspector-scale);
   --layout-inspector-width: min(calc(400px * var(--layout-inspector-content-scale)), 57vw);
   --layout-sidebar-scale: 1;
-  --layout-sidebar-content-scale: calc(var(--layout-sidebar-scale) * var(--layout-display-scale));
+  --layout-sidebar-content-scale: var(--layout-sidebar-scale);
   --layout-sidebar-width: calc(56px * var(--layout-sidebar-content-scale));
   --layout-progress-scale: 1;
-  --layout-progress-content-scale: calc(var(--layout-progress-scale) * var(--layout-display-scale));
+  --layout-progress-content-scale: var(--layout-progress-scale);
 
   --inspector-width: var(--layout-inspector-width);
   // The document drawer adds this list column beyond the resting inspector

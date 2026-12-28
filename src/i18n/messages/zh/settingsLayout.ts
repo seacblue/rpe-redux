@@ -1,7 +1,6 @@
 /** Simplified Chinese rows for the shell's panel sizes. */
 export default {
   "settings.group.layout": "版面尺寸",
-  "settings.unit.layout-scale": "倍",
   "settings.field.layout-toolbar-scale.label": "工具栏尺寸",
   "settings.field.layout-toolbar-scale.description":
     "缩放工具栏及其中的全部内容。也可以拖动工具栏下边缘调整，双击复位。",

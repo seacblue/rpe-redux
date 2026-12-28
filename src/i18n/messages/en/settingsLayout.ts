@@ -1,7 +1,6 @@
 /** English rows for the shell's panel sizes. */
 export default {
   "settings.group.layout": "Panel sizes",
-  "settings.unit.layout-scale": "×",
   "settings.field.layout-toolbar-scale.label": "Toolbar size",
   "settings.field.layout-toolbar-scale.description":
     "Scales the toolbar and everything drawn in it. Drag the toolbar's lower edge or double-click it to reset.",

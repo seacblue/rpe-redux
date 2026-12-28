@@ -82,10 +82,9 @@ export function Toolbar({
   const rows = Number(row1) + Number(row2);
   const ToolbarRows = SurfaceToolbarRows ?? DefaultToolbarRows;
   const viewport = useViewportSize();
-  // The transport card sits inside the toolbar and carries the toolbar's content
-  // scale, so its own floor follows that painted factor.
-  const toolbarSeam = useLayoutRegion("toolbar", viewport);
-  const progressSeam = useLayoutRegion("progress", viewport, toolbarSeam.contentScale);
+  // The transport card is a sibling region in the toolbar row; its percentage
+  // maps directly to its own authored width.
+  const progressSeam = useLayoutRegion("progress", viewport);
   const { t } = useTranslation();
   const themeUi = useThemeUi();
   const surface = useToolbarSurface();

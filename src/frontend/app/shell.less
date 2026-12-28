@@ -7,34 +7,32 @@
 // empty space. The mixin is called on the region itself because a custom property
 // resolves where it is declared.
 //
-// The published factor already includes the display density, the host factor,
-// the continuous window factor, and the viewport ceiling. The
-// `scale × display-scale` fallback covers the first frame before the React
-// binding publishes the clamped factor; leaving density out would leave that
-// share as empty track on a denser display.
-.region-content-scale(@scale, @content-scale) {
-  --ui-scale: var(@content-scale, calc(var(@scale, 1) * var(--layout-display-scale, 1)));
+// The factor is the stored scale, shown as a percentage in settings and reduced
+// only when a width panel meets its viewport ceiling. The token fallback covers
+// the first frame before the React binding republishes the clamped factor.
+.region-content-scale(@content-scale) {
+  --ui-scale: var(@content-scale, 1);
   .content-scale();
 }
 
 .shell-body > .redux-toolbar {
-  .region-content-scale(--layout-toolbar-scale, --layout-toolbar-content-scale);
+  .region-content-scale(--layout-toolbar-content-scale);
 }
 
 .shell-body > footer {
-  .region-content-scale(--layout-statusbar-scale, --layout-statusbar-content-scale);
+  .region-content-scale(--layout-statusbar-content-scale);
 }
 
 .shell-body > .redux-transport-dock {
-  .region-content-scale(--layout-toolbar-scale, --layout-toolbar-content-scale);
+  .region-content-scale(--layout-toolbar-content-scale);
 }
 
 .workbench-inspector > .inspector {
-  .region-content-scale(--layout-inspector-scale, --layout-inspector-content-scale);
+  .region-content-scale(--layout-inspector-content-scale);
 }
 
 .workbench-body > .sidebar {
-  .region-content-scale(--layout-sidebar-scale, --layout-sidebar-content-scale);
+  .region-content-scale(--layout-sidebar-content-scale);
 }
 
 .redux-app-root .workbench {

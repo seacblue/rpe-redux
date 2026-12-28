@@ -1,17 +1,16 @@
 /**
  * General → Interface rows for the shell's panel sizes.
  *
- * A row stores one scale factor rather than a pixel size or a window share, so a
- * profile keeps the same density at every resolution: the panel and everything
- * drawn inside it grow together, and a bigger window gives its extra room to the
- * canvas. The same definition drives the drag seam beside the workspace.
+ * A row stores one unitless scale factor, shown as a percentage: 100% is the
+ * authored desktop size. The panel and everything drawn inside it grow together,
+ * and a bigger window gives its extra room to the canvas. The same definition
+ * drives the drag seam beside the workspace.
  */
 import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition } from "../types.ts";
 import { LAYOUT_REGIONS, LAYOUT_SIDEBAR_HIDDEN_KEY } from "../../shell/layoutProportions.ts";
 
-// A hundredth keeps every default and minimum on the slider grid while giving
-// the user fine control over the compact end of each range.
+// One percentage point per slider step keeps every whole percent reachable.
 const STEP = 0.01;
 
 const LayoutSettings: SettingDefinition[] = [
@@ -35,7 +34,7 @@ const LayoutSettings: SettingDefinition[] = [
     min: LAYOUT_REGIONS.toolbar.minScale,
     max: LAYOUT_REGIONS.toolbar.maxScale,
     step: STEP,
-    unit: "settings.unit.layout-scale",
+    percentage: true,
   },
   {
     key: LAYOUT_REGIONS.statusbar.key,
@@ -48,7 +47,7 @@ const LayoutSettings: SettingDefinition[] = [
     min: LAYOUT_REGIONS.statusbar.minScale,
     max: LAYOUT_REGIONS.statusbar.maxScale,
     step: STEP,
-    unit: "settings.unit.layout-scale",
+    percentage: true,
   },
   {
     key: LAYOUT_REGIONS.inspector.key,
@@ -61,7 +60,7 @@ const LayoutSettings: SettingDefinition[] = [
     min: LAYOUT_REGIONS.inspector.minScale,
     max: LAYOUT_REGIONS.inspector.maxScale,
     step: STEP,
-    unit: "settings.unit.layout-scale",
+    percentage: true,
   },
   {
     key: LAYOUT_REGIONS.sidebar.key,
@@ -74,7 +73,7 @@ const LayoutSettings: SettingDefinition[] = [
     min: LAYOUT_REGIONS.sidebar.minScale,
     max: LAYOUT_REGIONS.sidebar.maxScale,
     step: STEP,
-    unit: "settings.unit.layout-scale",
+    percentage: true,
   },
   {
     key: LAYOUT_REGIONS.progress.key,
@@ -87,7 +86,7 @@ const LayoutSettings: SettingDefinition[] = [
     min: LAYOUT_REGIONS.progress.minScale,
     max: LAYOUT_REGIONS.progress.maxScale,
     step: STEP,
-    unit: "settings.unit.layout-scale",
+    percentage: true,
   },
 ];
 
