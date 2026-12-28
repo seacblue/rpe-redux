@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev:web",
     "devUrl": "http://127.0.0.1:4173",
-    "beforeBuildCommand": "node scripts/buildDocsSite.mjs && vite build",
+    "beforeBuildCommand": "node scripts/buildDocsSite.mjs && vite build && node scripts/checkPackagedAssets.mjs",
     "frontendDist": "../dist"
   },
   "app": {
