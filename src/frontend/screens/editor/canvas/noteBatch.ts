@@ -5,7 +5,7 @@
  */
 /* eslint-disable max-lines -- the batch keeps texture, instance, and context-loss ownership together. */
 import { canvasPixelRatio } from "./canvas2d.ts";
-import type { WebGlRenderBackend } from "./renderBackend.ts";
+import type { RenderSurfaceFrame, WebGlRenderBackend } from "./renderBackend.ts";
 import { tryCreateWebGl2Backend } from "./renderBackend.ts";
 import { createHoldLayoutScratch, holdLayoutInto, holdRenderRotation } from "./noteGeometry.ts";
 import {
@@ -40,6 +40,8 @@ const NOTE_SLOT_COUNT = NOTE_TYPE_SLOTS * 2;
 /** Resolved Hold textures and skin-specific cap ratios for the current skin. */
 interface HoldTextureSet {
   body: TextureDescriptor | null;
+  /** Cached repeat-marked body when the skin flag is set without the marker. */
+  repeatBody: TextureDescriptor | null | undefined;
   end: TextureDescriptor | null;
   head: TextureDescriptor | null | undefined;
   endRatio: number;
@@ -76,6 +78,15 @@ export class NoteBatch {
   private readonly diagnostics: NoteBatchDiagnostics;
   private readonly backend: WebGlRenderBackend | null;
   private readonly removeSharedLifecycle: (() => void) | null;
+  /**
+   * Whether the canvas backing store belongs to another owner.
+   *
+   * The preview shares one canvas and one GL context between this batch, the
+   * guide batch, and the shader pipeline. The shader pipeline sizes that
+   * surface, so resizing it here for the device pixel ratio would clear the
+   * frame and reallocate every shader texture on each pass.
+   */
+  private readonly sharedSurface: boolean;
   private get gl(): WebGL2RenderingContext | null {
     return this.backend?.gl as WebGL2RenderingContext | null;
   }
@@ -83,6 +94,8 @@ export class NoteBatch {
   private cornerBuffer: WebGLBuffer | null = null;
   private instanceBuffer: WebGLBuffer | null = null;
   private readonly textures = new Map<HTMLImageElement, WebGLTexture>();
+  /** REPEAT-wrapped variants for Hold bodies that tile their V axis. */
+  private readonly repeatTextures = new Map<HTMLImageElement, WebGLTexture>();
   private resolution: WebGLUniformLocation | null = null;
   private textureUniform: WebGLUniformLocation | null = null;
   private cornerLocation = -1;
@@ -132,7 +145,7 @@ export class NoteBatch {
   /** Whether the line groups contain a reusable static judge-line layer. */
   private retainedLineBatchValid = false;
   private active = false;
-  private prewarmQueue: HTMLImageElement[] = [];
+  private prewarmQueue: TextureDescriptor[] = [];
   private prewarmTimer: number | ReturnType<typeof setTimeout> | null = null;
   private prewarmIdle = false;
   private contextLost = false;
@@ -144,6 +157,7 @@ export class NoteBatch {
   ) {
     this.canvas = canvas;
     this.diagnostics = new NoteBatchDiagnostics(surface);
+    this.sharedSurface = sharedBackend !== null;
     this.backend =
       sharedBackend ??
       tryCreateWebGl2Backend(
@@ -174,7 +188,7 @@ export class NoteBatch {
       this.gl,
       this.contextLost,
       this.active,
-      this.textures.size,
+      this.textures.size + this.repeatTextures.size,
       this.prewarmQueue.length,
     );
   }
@@ -210,6 +224,7 @@ export class NoteBatch {
     this.tintLocation = -1;
     this.colorizeLocation = -1;
     this.textures.clear();
+    this.repeatTextures.clear();
     this.groups.clear();
     this.retainedLineBatchValid = false;
     this.clearDescriptorCaches();
@@ -230,6 +245,7 @@ export class NoteBatch {
     this.groups.clear();
     this.retainedLineBatchValid = false;
     this.textures.clear();
+    this.repeatTextures.clear();
     this.instanceBufferCapacity = 0;
     this.staticLineBufferCapacity = 0;
     this.staticLineGroups = null;
@@ -288,7 +304,12 @@ export class NoteBatch {
         vec4 texel = texture(u_texture, v_uv);
         float luminance = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
         vec3 selected = v_tint * (0.65 + 0.35 * luminance);
-        vec3 color = mix(texel.rgb * v_tint, selected, v_colorize);
+        // A negative value denotes the ordinary multiply-tint path; a
+        // non-negative value is the selected-note recolouring strength.
+        vec3 color =
+          v_colorize >= 0.0
+            ? mix(texel.rgb, selected, clamp(v_colorize, 0.0, 1.0))
+            : texel.rgb * v_tint;
         outColor = vec4(color, texel.a * v_alpha);
       }
     `,
@@ -350,14 +371,21 @@ export class NoteBatch {
     if (!this.gl || this.isContextLost()) {
       return;
     }
-    const seen = new Set<HTMLImageElement>();
-    /** Queue one texture source at most once per prewarm pass. */
+    const seenClamp = new WeakSet<HTMLImageElement>();
+    const seenRepeat = new WeakSet<HTMLImageElement>();
+    /** Queue one texture variant at most once per prewarm pass. */
     const enqueue = (descriptor: TextureDescriptor | null): void => {
-      if (!descriptor || seen.has(descriptor.source) || this.textures.has(descriptor.source)) {
+      if (!descriptor) {
+        return;
+      }
+      const repeat = descriptor.repeat === true;
+      const seen = repeat ? seenRepeat : seenClamp;
+      const cache = repeat ? this.repeatTextures : this.textures;
+      if (seen.has(descriptor.source) || cache.has(descriptor.source)) {
         return;
       }
       seen.add(descriptor.source);
-      this.prewarmQueue.push(descriptor.source);
+      this.prewarmQueue.push(descriptor);
     };
     for (const highlight of [false, true]) {
       for (const type of [1, 2, 3, 4]) {
@@ -379,9 +407,9 @@ export class NoteBatch {
     }
     const step = (): void => {
       this.prewarmTimer = null;
-      const source = this.prewarmQueue.shift();
-      if (source && this.gl && !this.isContextLost()) {
-        this.textureFor(source);
+      const descriptor = this.prewarmQueue.shift();
+      if (descriptor && this.gl && !this.isContextLost()) {
+        this.textureFor(descriptor);
       }
       this.schedulePrewarm();
     };
@@ -488,11 +516,10 @@ export class NoteBatch {
     const safeScale = Number.isFinite(pixelRatioScale)
       ? Math.max(0.5, Math.min(1, pixelRatioScale))
       : 1;
-    const backing = this.backend.resize(
-      { width, height },
-      Math.max(1, canvasPixelRatio() * safeScale),
-    );
-    if (!this.backend.begin(true)) {
+    const backing = this.sharedSurface
+      ? this.adoptSharedSurface(width, height)
+      : this.backend.resize({ width, height }, Math.max(1, canvasPixelRatio() * safeScale));
+    if (!backing || !this.backend.begin(true)) {
       this.active = false;
       this.reportState();
       this.retainedLineBatchValid = false;
@@ -521,6 +548,28 @@ export class NoteBatch {
     return preserveLines && this.groups.hasLineInstances();
   }
 
+  /**
+   * Take the size the shared canvas already has instead of resizing it.
+   *
+   * The shader pipeline owns this surface and sizes it to the logical preview
+   * rect. Resizing from here for the device pixel ratio would clear the frame
+   * and force the pipeline to reallocate every texture.
+   */
+  private adoptSharedSurface(width: number, height: number): RenderSurfaceFrame | null {
+    const backend = this.backend;
+    if (!backend) {
+      return null;
+    }
+    const frame = backend.adopt({ width, height });
+    if (!frame) {
+      return null;
+    }
+    if (!frame.width || !frame.height) {
+      return null;
+    }
+    return frame;
+  }
+
   /** Mark the current line instances as reusable for a later static frame. */
   retainLineBatch(): void {
     this.retainedLineBatchValid = this.active && this.groups.hasLineInstances();
@@ -546,7 +595,7 @@ export class NoteBatch {
     if (!descriptor) {
       return false;
     }
-    const height = (width * descriptor.useful.height) / descriptor.useful.width;
+    const height = (width * descriptor.bounds.height) / descriptor.bounds.width;
     return this.add(
       descriptor,
       centerX,
@@ -588,7 +637,7 @@ export class NoteBatch {
     if (!descriptor) {
       return false;
     }
-    const height = (width * descriptor.useful.height) / descriptor.useful.width;
+    const height = (width * descriptor.bounds.height) / descriptor.bounds.width;
     return this.add(
       descriptor,
       centerX,
@@ -638,6 +687,8 @@ export class NoteBatch {
    *
    * `drawBody` false paints the two caps only; an inverted Hold uses that to
    * match Phira, which rejects a Hold body whose longitudinal size is negative.
+   * `repeat` tiles the body with V coordinates above 1 against a repeat-wrapped
+   * texture, so the Hold stays in the batch.
    */
   addHold(
     skin: NoteBatchSkin | null,
@@ -653,6 +704,8 @@ export class NoteBatch {
     fallbackRotation = 0,
     capScale = 1,
     drawBody = true,
+    compact = false,
+    repeat = false,
   ): boolean {
     if (!this.active || this.isContextLost()) {
       return false;
@@ -668,7 +721,7 @@ export class NoteBatch {
       );
       textures.head = head;
     }
-    if ((drawBody && !body) || !end || (showHead && !head)) {
+    if ((drawBody && !body) || (showHead && !head)) {
       return false;
     }
     // A Hold with no visible body (speed zero, or a tail already at the line)
@@ -679,7 +732,7 @@ export class NoteBatch {
       ? holdRenderRotation(headX, headY, tailX, tailY, fallbackRotation)
       : fallbackRotation;
     if (showHead && textures.headRatio === undefined) {
-      textures.headRatio = head ? head.useful.height / head.useful.width : 0;
+      textures.headRatio = head ? head.bounds.height / head.bounds.width : 0;
     }
     const headLength = head ? width * (textures.headRatio ?? 0) * capScale : 0;
     const tailLength = width * textures.endRatio * capScale;
@@ -695,12 +748,23 @@ export class NoteBatch {
       tailLength,
       this.holdDirection,
     );
+    if (compact) {
+      layout.headCap.x += (this.holdDirection.x * headLength) / 2;
+      layout.headCap.y += (this.holdDirection.y * headLength) / 2;
+      layout.tailCap.x -= (this.holdDirection.x * tailLength) / 2;
+      layout.tailCap.y -= (this.holdDirection.y * tailLength) / 2;
+    }
     let bodyAdded = true;
     if (drawBody && body) {
+      const repeatBody =
+        repeat && body.repeat !== true ? (textures.repeatBody ??= { ...body, repeat: true }) : body;
+      const tileHeight = width * (body.bounds.height / body.bounds.width);
+      const bodyTiles = repeat || body.repeat === true;
+      const vRepeat = bodyTiles && tileHeight > 0 ? layout.bodyLength / tileHeight : 1;
       bodyAdded =
         layout.bodyLength <= 0.5 ||
         this.add(
-          body,
+          repeatBody,
           (layout.bodyHead.x + layout.bodyTail.x) / 2,
           (layout.bodyHead.y + layout.bodyTail.y) / 2,
           width,
@@ -711,6 +775,7 @@ export class NoteBatch {
           true,
           color,
           HOLD_PAINT_LAYER,
+          vRepeat,
         );
     }
     return (
@@ -825,7 +890,8 @@ export class NoteBatch {
       gl.enableVertexAttribArray(this.cornerLocation);
       gl.vertexAttribPointer(this.cornerLocation, 2, gl.FLOAT, false, 0, 0);
     }
-    const textureFor = (source: HTMLImageElement): WebGLTexture | null => this.textureFor(source);
+    const textureFor = (descriptor: TextureDescriptor): WebGLTexture | null =>
+      this.textureFor(descriptor);
     const emptyMetrics = {
       groupCount: 0,
       instanceCount: 0,
@@ -921,8 +987,12 @@ export class NoteBatch {
       for (const texture of this.textures.values()) {
         this.gl.deleteTexture(texture);
       }
+      for (const texture of this.repeatTextures.values()) {
+        this.gl.deleteTexture(texture);
+      }
     }
     this.textures.clear();
+    this.repeatTextures.clear();
     this.clear();
     this.groups.clear();
     this.retainedLineBatchValid = false;
@@ -969,8 +1039,12 @@ export class NoteBatch {
       for (const texture of this.textures.values()) {
         this.gl.deleteTexture(texture);
       }
+      for (const texture of this.repeatTextures.values()) {
+        this.gl.deleteTexture(texture);
+      }
     }
     this.textures.clear();
+    this.repeatTextures.clear();
   }
 
   /** Resolve one texture descriptor, caching misses until the skin changes. */
@@ -1009,9 +1083,10 @@ export class NoteBatch {
         `hold-body:${highlight ? 1 : 0}`,
         () => skin?.holdBodyTexture(highlight) ?? null,
       ),
+      repeatBody: undefined,
       end,
       head: undefined,
-      endRatio: end ? end.useful.height / end.useful.width : 0,
+      endRatio: end ? end.bounds.height / end.bounds.width : 0,
       headRatio: undefined,
     };
     this.holdDescriptorSets[slot] = result;
@@ -1051,6 +1126,7 @@ export class NoteBatch {
     flipV: boolean,
     color: NoteColor | null | undefined,
     layer: NotePaintLayer,
+    vRepeat = 1,
   ): boolean {
     const colorize = color?.mode === "selected";
     return this.writeInstance(
@@ -1064,6 +1140,7 @@ export class NoteBatch {
       alpha,
       flipV,
       color,
+      vRepeat,
     );
   }
 
@@ -1113,6 +1190,7 @@ export class NoteBatch {
     alpha: number,
     flipV: boolean,
     color: NoteColor | null | undefined,
+    vRepeat = 1,
   ): boolean {
     if (!this.active || this.isContextLost() || !width || !height) {
       return false;
@@ -1130,9 +1208,9 @@ export class NoteBatch {
       next.set(group.instances);
       group.instances = next;
     }
-    const usefulWidth = descriptor.useful.width;
-    const usefulHeight = descriptor.useful.height;
-    if (usefulWidth <= 0 || usefulHeight <= 0) {
+    const boundsWidth = descriptor.bounds.width;
+    const boundsHeight = descriptor.bounds.height;
+    if (boundsWidth <= 0 || boundsHeight <= 0) {
       return false;
     }
     const channels = color?.color;
@@ -1146,17 +1224,17 @@ export class NoteBatch {
         : null;
     // Keep this hot path allocation-free: the aligned quad is written directly
     // into the instance buffer for every note.
-    const scaleX = width / usefulWidth;
-    const scaleY = height / usefulHeight;
+    const scaleX = width / boundsWidth;
+    const scaleY = height / boundsHeight;
     const quadWidth = sourceWidth * scaleX;
     const quadHeight = sourceHeight * scaleY;
-    const centerOffsetY = -height / 2 - descriptor.useful.y * scaleY + quadHeight / 2;
-    const centerOffsetX = -width / 2 - descriptor.useful.x * scaleX + quadWidth / 2;
+    const centerOffsetY = -height / 2 - descriptor.bounds.y * scaleY + quadHeight / 2;
+    const centerOffsetX = -width / 2 - descriptor.bounds.x * scaleX + quadWidth / 2;
     const quadOffsetY = flipV && centerOffsetY !== 0 ? -centerOffsetY : centerOffsetY;
     const u0 = 0;
-    const v0 = flipV ? 1 : 0;
+    const v0 = flipV ? vRepeat : 0;
     const u1 = 1;
-    const v1 = flipV ? 0 : 1;
+    const v1 = flipV ? 0 : vRepeat;
     let rotationValues = this.rotationCache.get(rotation);
     if (!rotationValues) {
       rotationValues = [Math.cos(rotation), Math.sin(rotation)];
@@ -1185,17 +1263,23 @@ export class NoteBatch {
     group.instances[offset + 11] = tint ? Math.max(0, Math.min(255, tint[0] ?? 255)) / 255 : 1;
     group.instances[offset + 12] = tint ? Math.max(0, Math.min(255, tint[1] ?? 255)) / 255 : 1;
     group.instances[offset + 13] = tint ? Math.max(0, Math.min(255, tint[2] ?? 255)) / 255 : 1;
-    group.instances[offset + 14] = colorize ? 1 : 0;
+    // Keep selected instances in their foreground group even when alpha is 0;
+    // the shader uses this channel as recolouring strength, not note opacity.
+    group.instances[offset + 14] = colorize
+      ? Math.max(0, Math.min(1, tint && Number.isFinite(tint[3]) ? tint[3] : 1))
+      : -1;
     group.count += 1;
     return true;
   }
 
-  /** Return the cached GL texture for an image, uploading it on first use. */
-  private textureFor(source: HTMLImageElement): WebGLTexture | null {
+  /** Return the cached GL texture for a descriptor, uploading it on first use. */
+  private textureFor(descriptor: TextureDescriptor): WebGLTexture | null {
     if (!this.gl || this.isContextLost()) {
       return null;
     }
-    const cached = this.textures.get(source);
+    const { source, repeat } = descriptor;
+    const cache = repeat === true ? this.repeatTextures : this.textures;
+    const cached = cache.get(source);
     if (cached) {
       return cached;
     }
@@ -1206,6 +1290,10 @@ export class NoteBatch {
     }
     this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
     configureTextureSampling(this.gl);
+    if (repeat === true) {
+      this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.REPEAT);
+    }
+    this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, false);
     this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     this.gl.texImage2D(
       this.gl.TEXTURE_2D,
@@ -1215,7 +1303,7 @@ export class NoteBatch {
       this.gl.UNSIGNED_BYTE,
       source,
     );
-    this.textures.set(source, texture);
+    cache.set(source, texture);
     this.diagnostics.upload(true);
     this.reportState();
     return texture;

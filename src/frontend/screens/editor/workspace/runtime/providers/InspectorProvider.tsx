@@ -2,9 +2,20 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { t } from "../../../../../../i18n/index.ts";
 import type { AssetMap } from "../../../../../../core/global/document/types.ts";
-import { assetNames } from "../../../../../../core/global/document/resources.ts";
+import type { Chart } from "../../../../../../core/global/chart/chart.ts";
+import {
+  assetNames,
+  missingChartResources,
+} from "../../../../../../core/global/document/resources.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { EventIssueMonitor } from "../../../../../../core/edit/validation/eventIssueMonitor.ts";
+import {
+  readChartIssueScanOptions,
+  readChartIssuesEnabled,
+  readChartIssuesScanDelay,
+  subscribeChartIssueSettings,
+} from "../../../../../../core/edit/validation/chartIssueSettings.ts";
+import { ChartIssueWorkerClient } from "./chartIssueWorker.ts";
 import type { EditorSessionRuntime } from "./SessionProvider.tsx";
 import type { EditorTempoSource } from "../session/tempoSource.ts";
 import type { EditorUiState } from "../composition/editorUiState.ts";
@@ -18,6 +29,9 @@ import {
   closeInspector,
   bindInspectorLifecycle,
 } from "../../../inspector/controller.ts";
+import { flushBeatFieldScope } from "../../../inspector/beat/BeatField.tsx";
+import { clearNoteDraftSelection } from "../../../inspector/notes/noteInspector.ts";
+import { clearEventDraftSelection } from "../../../inspector/events/EventField.tsx";
 import {
   LinePanel,
   type LinePanelAsset,
@@ -31,6 +45,9 @@ import { createCurveEditor } from "../../../inspector/curveNotes/curveEditor.ts"
 import { viewControls } from "../commands/viewControls.ts";
 import type { EditorTimelineMode } from "../commands/viewControls.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
+import type { ChartIssue } from "../../../../../../core/edit/validation/chartIssueTypes.ts";
+import type { NoteHitSoundOptions } from "../../../inspector/notes/model.ts";
+import { AUDIO_EXTENSIONS } from "../../../../global/sections/assets/assetLibraryModel.ts";
 
 /** The document fields the inspector panes read and mutate. */
 export interface InspectorDocumentState {
@@ -48,6 +65,7 @@ export interface InspectorRuntime {
   readonly eventIssues: EventIssueMonitor;
   readonly linePanel: LinePanel;
   readonly assetLibrary: ReturnType<typeof createAssetLibraryRuntime>;
+  readonly hitSoundOptions: NoteHitSoundOptions;
   readonly curveEditor: ReturnType<typeof createCurveEditor>;
   readonly activatePane: (name: string) => void;
   readonly closePane: () => void;
@@ -94,26 +112,159 @@ export function createInspectorRuntime(options: {
   persistEditor(): void;
 }): InspectorRuntime {
   const getSession = () => options.session.current;
-  // The monitor follows the active session. It returns early while the chart
-  // object is unchanged, so selection-only notifications never scan the chart.
-  const eventIssues = new EventIssueMonitor();
+  // The monitor follows the active session, but the scan runs in a worker: a
+  // session notification only schedules one, and a burst of edits collapses
+  // into a single scan of the newest chart.
+  const issueWorker = new ChartIssueWorkerClient();
+  const eventIssues = new EventIssueMonitor((input) => issueWorker.scan(input));
   let issueSession: EditorSession | null = null;
-  const syncEventIssues = () => eventIssues.update(getSession().chart);
+  let issueTimer: number | null = null;
+  let issueSettings: (() => void) | null = null;
+  /** The full snapshot produced for the current paged document, if any. */
+  let issueSnapshot: { document: unknown; revision: number; chart: Chart } | null = null;
+  /**
+   * Return the chart a scan must read.
+   *
+   * A library document pages its lines: an unloaded line is a placeholder with
+   * empty notes and events, and its marker is a process-local Symbol that does
+   * not survive a worker post. Scanning the facade would therefore report a
+   * clean chart. A paged document is materialized per content revision, and the
+   * scan reads that snapshot until the document changes.
+   */
+  const issueChart = async (session: EditorSession): Promise<Chart> => {
+    const document = session.chartDocument;
+    if (!document) {
+      return session.chart;
+    }
+    const revision = session.contentRevision;
+    if (issueSnapshot?.document === document && issueSnapshot.revision === revision) {
+      return issueSnapshot.chart;
+    }
+    const chart = await document.materializeAll();
+    issueSnapshot = { document, revision, chart };
+    issueWorker.resetLines();
+    return chart;
+  };
+  const scanEventIssues = () => {
+    issueTimer = null;
+    // Switching the check off has to withdraw what it already published: the
+    // badge and the pane would otherwise keep showing a stale result.
+    if (!readChartIssuesEnabled()) {
+      eventIssues.clear();
+      return;
+    }
+    const session = issueSession;
+    if (!session) {
+      return;
+    }
+    const missingResourceIssues: ChartIssue[] =
+      readChartIssueScanOptions().checks["missing-resource"] === false
+        ? []
+        : missingChartResources(
+            session.chart,
+            options.document.assets,
+            options.document.chartName,
+          ).map((resource) => ({
+            kind: "missing-resource",
+            severity: "fatal",
+            target: "resource",
+            id: `missing-resource:${resource.name}`,
+            lineIndex: -1,
+            lineId: "",
+            lineName: "",
+            layer: -1,
+            extended: false,
+            track: "",
+            firstEventIndex: -1,
+            secondEventIndex: -1,
+            firstEventId: "",
+            secondEventId: "",
+            startTime: [0, 0, 1] as [number, number, number],
+            endTime: [0, 0, 1] as [number, number, number],
+            startSeconds: 0,
+            endSeconds: 0,
+            beat: 0,
+            endBeat: 0,
+            resourceName: resource.name,
+            resourceKind: resource.kind,
+          }));
+    eventIssues.setExternalIssues(missingResourceIssues);
+    const document = session.chartDocument;
+    if (!document) {
+      eventIssues.request({
+        chart: session.chart,
+        options: readChartIssueScanOptions(),
+      });
+      return;
+    }
+    // The issue scan needs the whole line graph. A streamed document may still
+    // be materializing while the session is installed, so wait for the next
+    // publication after the last line lands.
+    if (document.unloadedLineCount() > 0) {
+      return;
+    }
+    // A paged chart needs an async materialize step first; the request is
+    // dropped when the document moved on while the snapshot was built, because
+    // the newest notification already scheduled its own scan.
+    const revision = session.contentRevision;
+    void issueChart(session)
+      .then((chart) => {
+        if (
+          issueSession === session &&
+          session.chartDocument === document &&
+          session.contentRevision === revision &&
+          readChartIssuesEnabled()
+        ) {
+          eventIssues.request({ chart, options: readChartIssueScanOptions() });
+        }
+      })
+      .catch(() => undefined);
+  };
+  /** An edit settles before it is scanned, so a burst costs one scan. */
+  const scheduleEventIssues = () => {
+    if (issueTimer !== null) {
+      window.clearTimeout(issueTimer);
+    }
+    const delay = readChartIssuesScanDelay();
+    issueTimer = window.setTimeout(scanEventIssues, delay);
+  };
+  /**
+   * A settings change is not an edit: the author is looking at the result and
+   * expects the new threshold applied now, so the pending debounce is dropped
+   * instead of waited out.
+   */
+  const rescanEventIssues = () => {
+    if (issueTimer !== null) {
+      window.clearTimeout(issueTimer);
+      issueTimer = null;
+    }
+    scanEventIssues();
+  };
   const bindIssueSession = () => {
     const next = getSession();
     if (next === issueSession) {
       return;
     }
-    issueSession?.removeEventListener("change", syncEventIssues);
+    issueSession?.removeEventListener("change", scheduleEventIssues);
     issueSession = next;
-    issueSession.addEventListener("change", syncEventIssues);
-    syncEventIssues();
+    issueSession.addEventListener("change", scheduleEventIssues);
+    scanEventIssues();
   };
   bindIssueSession();
   options.scope.add(options.session.subscribe(bindIssueSession));
+  // A changed threshold or kind switch invalidates the published list, so the
+  // rescan starts at once instead of waiting for the edit debounce.
+  issueSettings = subscribeChartIssueSettings(rescanEventIssues);
   options.scope.add(() => {
-    issueSession?.removeEventListener("change", syncEventIssues);
+    issueSession?.removeEventListener("change", scheduleEventIssues);
     issueSession = null;
+    issueSettings?.();
+    issueSettings = null;
+    if (issueTimer !== null) {
+      window.clearTimeout(issueTimer);
+      issueTimer = null;
+    }
+    issueWorker.dispose();
   });
   const activatePane = (name: string) => {
     if (name) {
@@ -197,6 +348,25 @@ export function createInspectorRuntime(options: {
     notify: options.notify,
     renderSession: options.renderSession,
   });
+  const hitSoundOptions: NoteHitSoundOptions = {
+    names: () =>
+      [...assetNames(options.document.assets)]
+        .filter((name) => AUDIO_EXTENSIONS.test(name))
+        .sort((left, right) => left.localeCompare(right)),
+    add: async () => {
+      const files = await pickFiles({ accept: "audio/*" });
+      if (!files?.length) {
+        return null;
+      }
+      const before = new Set(options.document.assets.keys());
+      await assetLibrary.addFiles(files);
+      return (
+        [...options.document.assets.keys()].find(
+          (name) => !before.has(name) && AUDIO_EXTENSIONS.test(name),
+        ) ?? null
+      );
+    },
+  };
   addTexture = async () => {
     const files = await pickFiles({ accept: "image/*", multiple: true });
     if (!files?.length) {
@@ -228,6 +398,28 @@ export function createInspectorRuntime(options: {
   options.timeline.gestures.curvePickPoint = curveEditor.pickPoint;
   options.timeline.gestures.curveQuickPick = curveEditor.quickPick;
   options.timeline.gestures.curveGhost = curveEditor.ghost;
+  options.scope.add(
+    bindInspectorLifecycle("notes", {
+      onClose: () => {
+        const session = getSession();
+        flushBeatFieldScope("notes", () => {
+          session.noteDraftActive = false;
+        });
+        clearNoteDraftSelection(session);
+      },
+    }),
+  );
+  options.scope.add(
+    bindInspectorLifecycle("events", {
+      onClose: () => {
+        const session = getSession();
+        flushBeatFieldScope("events", () => {
+          session.liveEventEdit = false;
+        });
+        clearEventDraftSelection(session);
+      },
+    }),
+  );
   options.scope.add(() => closeInspector(options.ui.activeInspector));
   options.scope.add(bindInspectorLifecycle("multi", { onClose: () => multiEdit.hide() }));
   // Panes stay mounted while hidden, so leaving the curve pane must end its
@@ -248,6 +440,7 @@ export function createInspectorRuntime(options: {
     eventIssues,
     linePanel,
     assetLibrary,
+    hitSoundOptions,
     curveEditor,
     activatePane,
     closePane,

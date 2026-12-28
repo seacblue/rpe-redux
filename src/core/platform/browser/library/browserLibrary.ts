@@ -21,7 +21,12 @@ import {
   type LibraryProject,
   type LibraryProjectSummary,
   type LibraryRevision,
+  type LibraryRevisionPage,
   type LibraryRevisionSummary,
+  type LibrarySnapshot,
+  type LibrarySnapshotHistory,
+  type LibrarySnapshotInput,
+  type LibrarySnapshotSummary,
   type ListQuery,
   type OccupancyAcquireInput,
   type ProjectPatch,
@@ -52,6 +57,7 @@ export interface AppPackageSummary {
   id: string;
   name: string;
   fingerprint: string;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -64,7 +70,15 @@ export interface AppPackageRecord extends AppPackageSummary {
 function browserError(error: WorkerResponse["error"]): LocalLibraryError {
   const code = error?.code ?? "browser_library_error";
   const status =
-    code === "not_found" ? 404 : code === "revision_conflict" || code === "occupied" ? 409 : 400;
+    code === "snapshot_expired"
+      ? 410
+      : code === "snapshot_too_large"
+        ? 413
+        : code === "not_found"
+          ? 404
+          : code === "revision_conflict" || code === "occupied"
+            ? 409
+            : 400;
   return new LocalLibraryError(error?.message ?? "browser library request failed", {
     code,
     status,
@@ -606,10 +620,14 @@ export class BrowserLibrary extends LocalLibrary {
 
   override revisions(
     id: string,
-    { limit }: { limit?: number } = {},
+    {
+      limit,
+      offset,
+      snapshotToken,
+    }: { limit?: number; offset?: number; snapshotToken?: string } = {},
     _options: RequestOptions = {},
-  ): Promise<{ revisions: LibraryRevisionSummary[] }> {
-    return this.result("revisions", { id, limit });
+  ): Promise<LibraryRevisionPage> {
+    return this.result("revisions", { id, limit, offset, snapshotToken });
   }
 
   override createRevision(
@@ -636,6 +654,51 @@ export class BrowserLibrary extends LocalLibrary {
     _options: RequestOptions = {},
   ): Promise<{ deleted: boolean }> {
     return this.result("removeRevision", { id });
+  }
+
+  override snapshots(
+    id: string,
+    { limit }: { limit?: number } = {},
+    _options: RequestOptions = {},
+  ): Promise<LibrarySnapshotHistory> {
+    return this.result("snapshots", { id, limit });
+  }
+
+  override createSnapshot(
+    id: string,
+    input: LibrarySnapshotInput,
+    _options: RequestOptions = {},
+  ): Promise<{ snapshot: LibrarySnapshotSummary }> {
+    return this.result("createSnapshot", {
+      id,
+      chartJson: input.chartJson,
+      parentId: input.parentId,
+      reason: input.reason,
+      label: input.label,
+      advanceHead: input.advanceHead,
+      retain: input.retain,
+    });
+  }
+
+  override snapshot(
+    id: string,
+    _options: RequestOptions = {},
+  ): Promise<{ snapshot: LibrarySnapshot }> {
+    return this.result("snapshot", { id });
+  }
+
+  override removeSnapshot(
+    id: string,
+    _options: RequestOptions = {},
+  ): Promise<{ deleted: boolean }> {
+    return this.result("removeSnapshot", { id });
+  }
+
+  override restoreSnapshot(
+    id: string,
+    _options: RequestOptions = {},
+  ): Promise<{ snapshot: LibrarySnapshotSummary; project: LibraryProjectSummary }> {
+    return this.result("restoreSnapshot", { id });
   }
 
   override preferences(

@@ -22,6 +22,7 @@ import {
   completionTimesForEntries,
   mergeCompletionTimes,
 } from "../../../frontend/screens/editor/workspace/preview/scene/completionTimes.ts";
+import { scoreAt } from "../../../core/global/chart/runtime/gameScoring.ts";
 
 test("overview frames are reused only while every painted input matches", () => {
   const key = {
@@ -120,6 +121,37 @@ test("completion times are per-line sorted and merged without re-reading unchang
       tempo,
     ),
     [0, 3, 4],
+  );
+});
+
+test("completion times catch up when a paged line runtime appears", () => {
+  const cache = new CompletionTimesCache();
+  const tempo = {};
+  const note = {};
+  const source = [note];
+  const runtime = { notes: [{ note: { type: 1, isFake: 0 }, start: 2, end: 2 }] };
+
+  assert.deepEqual(cache.update([undefined], [source], tempo), []);
+  assert.deepEqual(
+    cache.update([runtime], [source], tempo),
+    [2],
+    "the same note array gains a runtime after a partial page compile",
+  );
+});
+
+test("Combo scores the merged completion times from every judge line", () => {
+  assert.deepEqual(
+    scoreAt(
+      mergeCompletionTimes([
+        [0.5, 1.5],
+        [1, 2],
+      ]),
+      2,
+    ),
+    {
+      combo: 3,
+      score: 750000,
+    },
   );
 });
 

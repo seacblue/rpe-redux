@@ -1,5 +1,7 @@
 /** Orchestrates one offline chart recording within the existing editor window. */
 import { TempoMap } from "../../../../../core/global/chart/timing/tempo.ts";
+import { registeredChartDocument } from "../../../../../core/global/chart/streaming/chartDocumentRegistry.ts";
+import { yieldToRenderer } from "../../../../../core/utils/yieldToRenderer.ts";
 import {
   beginDesktopRecording,
   recordingFormatSpec,
@@ -54,31 +56,6 @@ function checkCancelled(signal: AbortSignal): void {
   }
 }
 
-/**
- * Yield to the renderer without the timer clamp.
- *
- * A recording frame is already a complete unit of work, so this only gives the
- * UI a chance to paint the progress and service cancellation. `setTimeout(0)`
- * adds a several-millisecond delay per frame after the first few iterations.
- */
-function yieldToRenderer(): Promise<void> {
-  const scheduler = (
-    globalThis as typeof globalThis & { scheduler?: { yield?: () => Promise<void> } }
-  ).scheduler;
-  if (scheduler?.yield) {
-    return scheduler.yield();
-  }
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      channel.port2.close();
-      resolve();
-    };
-    channel.port2.postMessage(0);
-  });
-}
-
 /** Capture all mutable chart and appearance state synchronously at the click. */
 export function captureRecording(
   runtime: EditorRuntime,
@@ -114,13 +91,20 @@ export function captureRecording(
   ) {
     throw new Error("recording_invalid_options");
   }
-  const chart = structuredClone(runtime.session.chart);
-  const tempo = new TempoMap(chart.BPMList);
+  const source = runtime.session.chart;
+  // A paged document can hold placeholder lines whose notes are not loaded. A
+  // structured clone of that facade would silently record `notes: []`, so the
+  // snapshot materializes every line first, exactly like the save path.
+  const document = registeredChartDocument(source);
+  const chart = document
+    ? document.materializeAll().then((complete) => structuredClone(complete))
+    : Promise.resolve(structuredClone(source));
+  const tempo = new TempoMap(source.BPMList);
   const timeline = new RecordingTimeline({
     start: options.start,
     end: options.end,
     fps: options.fps,
-    chartOffsetMs: Number(chart.META.offset ?? 0),
+    chartOffsetMs: Number(source.META.offset ?? 0),
     speed: options.speed,
   });
   const preview = runtime.preview;
@@ -147,15 +131,17 @@ export function captureRecording(
     audioOnly
       ? Promise.resolve(null)
       : snapshotRecordingImages(runtime.providers.preview.images, signal),
-    captureRecordingAudio(
-      timeline,
-      chart,
-      tempo,
-      music,
-      runtime.providers.preview.hitSounds,
-      signal,
-      options.musicVolume,
-      options.effectsVolume,
+    chart.then((complete) =>
+      captureRecordingAudio(
+        timeline,
+        complete,
+        tempo,
+        music,
+        runtime.providers.preview.hitSounds,
+        signal,
+        options.musicVolume,
+        options.effectsVolume,
+      ),
     ),
   ]).then(([images, audio]) => {
     if (images.status === "rejected") {
@@ -181,7 +167,7 @@ export async function runRecording(
   progress: (stage: RecordingStage, fraction: number | null) => void,
   partialReady: (path: string) => void,
 ): Promise<void> {
-  const { chart, tempo, timeline, reference, music } = snapshot;
+  const { tempo, timeline, reference, music } = snapshot;
   let native: DesktopRecording | null = null;
   let renderer: RecordingRenderer | null = null;
   let encoder: RecordingVideoEncoder | null = null;
@@ -210,6 +196,8 @@ export async function runRecording(
     checkCancelled(signal);
     const captured = await snapshot.pending;
     images = captured[0];
+    checkCancelled(signal);
+    const chart = await snapshot.chart;
     checkCancelled(signal);
     native = await beginDesktopRecording({
       path: options.path,

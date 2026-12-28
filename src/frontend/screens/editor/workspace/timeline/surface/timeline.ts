@@ -14,7 +14,9 @@ import {
 } from "../interaction/timelineGestures.ts";
 import { TimelineAppearance } from "../drawing/timelineAppearance.ts";
 import { TimelineCache } from "../drawing/timelineCache.ts";
+import { setTimelineDragPreview } from "../../../../../../core/edit/timeline/dragPreviewState.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import type { JudgeLineEvent, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import { EventInteraction } from "../events/eventInteraction.ts";
 import { TimelineEventBatch } from "../events/timelineEventBatch.ts";
@@ -73,6 +75,13 @@ export class Timeline {
    * session to fake one.
    */
   getSession: () => EditorSession;
+  /**
+   * Events an active editor preview removes from its result. The event layer
+   * skips them visually while the preview is on; the chart itself is untouched.
+   */
+  hiddenEvents?: ReadonlySet<JudgeLineEvent>;
+  /** Notes an active editor preview replaces; the note layer skips them visually. */
+  hiddenNotes?: ReadonlySet<JudgeLineNote>;
 
   /**
    * Note ids selected by other room members, rendered with the collaboration tint.
@@ -290,6 +299,10 @@ export class Timeline {
             return;
           }
           this.gestures.drag = null;
+          this.gestures.previewChart = null;
+          if (setTimelineDragPreview(null)) {
+            this.getSession().notify("selection");
+          }
           this.gestures.finishSelectionHistory(this.getSession());
           this.changed();
         },
@@ -319,6 +332,10 @@ export class Timeline {
             return;
           }
           this.gestures.eventInteraction.drag = null;
+          this.gestures.previewChart = null;
+          if (setTimelineDragPreview(null)) {
+            this.getSession().notify("selection");
+          }
           this.gestures.finishSelectionHistory(this.getSession());
           this.changed();
         },
@@ -379,6 +396,12 @@ export class Timeline {
    */
   setPreview(preview: EditorSession | null): void {
     this.gestures.preview = preview;
+    this.gestures.previewChart = null;
+  }
+
+  /** Publish or clear a chart-only proposal for a direct note drag. */
+  setPreviewChart(previewChart: EditorSession["chart"] | null): void {
+    this.gestures.previewChart = previewChart;
   }
 
   /**
@@ -387,6 +410,11 @@ export class Timeline {
    */
   getPreviewSession(): EditorSession | null {
     return this.gestures.preview;
+  }
+
+  /** Return the chart proposed by a direct note drag, without replacing timeline state. */
+  getPreviewChart(): EditorSession["chart"] | null {
+    return this.gestures.previewChart;
   }
 
   /** Selectable storage tracks for the active line and layer mode. */

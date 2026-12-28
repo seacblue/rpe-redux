@@ -1,5 +1,5 @@
 /** Owns the frozen plugin facade for detached chart reads and stable object lookup. */
-import { getChartApi, type ChartApi } from "../edit/chart/api.ts";
+import { getChartApi, readAllChartItems, type ChartApi } from "../edit/chart/api.ts";
 import { apiCall, availabilityFor, unavailableResult } from "./support.ts";
 import type { ApiAvailability, ApiResult } from "./contract.ts";
 import type {
@@ -7,12 +7,18 @@ import type {
   ChartEventReadRef,
   ChartReadEvent,
   ChartReadLine,
+  ChartReadLineGroup,
   ChartReadMeta,
   ChartReadNote,
+  ChartReadTiming,
   ChartNoteReadRef,
+  ChartReadAllOptions,
+  ChartReadAllResult,
   ChartReadPage,
+  ChartReadPageIssue,
   ChartReadPageOptions,
   ChartReadState,
+  ChartReadRange,
   ChartReadSnapshot,
   ChartReadItem,
   ChartResourceReference,
@@ -35,14 +41,72 @@ export const chart = Object.freeze({
   state(): ApiResult<ChartReadState> {
     return withChart((api) => api.state());
   },
-  /** Read one collection as a page; stale cursors and fingerprints are reported. */
+  /** Return the authored note/event content bounds, not the media duration. */
+  range(): ApiResult<ChartReadRange> {
+    return withChart((api) => api.range());
+  },
+  /**
+   * Read one collection as a transparent page.
+   *
+   * Pass `offset` and `limit` to jump to any page, or `cursor` to continue the
+   * previous page. The result echoes the effective `offset` and `limit` and
+   * reports `total`, `hasMore`, and `nextCursor`; a chart edit invalidates both
+   * offsets that were pinned with `chartFingerprint` and any live cursor.
+   */
   read<Collection extends ChartReadCollection>(
     collection: Collection,
     options?: ChartReadPageOptions,
   ): ApiResult<ChartReadPage<ChartReadItem<Collection>>> {
     return withChart((api) => api.read(collection, options));
   },
-  /** A frozen, detached copy of the whole chart, or null when none is open. */
+  /**
+   * Read every item of one collection as one array.
+   *
+   * The host drains pages internally, so the caller never sees a cursor, page
+   * offset, or `hasMore` flag. A chart edit during the read fails the whole
+   * request with `stale_read`; retry against the new revision.
+   */
+  readAll<Collection extends ChartReadCollection>(
+    collection: Collection,
+    options?: ChartReadAllOptions,
+  ): ApiResult<readonly ChartReadItem<Collection>[]> {
+    const api = getChartApi();
+    if (!api) {
+      return unavailableResult<readonly ChartReadItem<Collection>[]>(
+        "No editor chart runtime connected",
+      );
+    }
+    const result: ChartReadAllResult<ChartReadItem<Collection>> = readAllChartItems(
+      (target, pageOptions) => api.read(target, pageOptions),
+      collection,
+      options,
+    );
+    if (result.status === "invalid_request") {
+      return {
+        ok: false,
+        error: {
+          code: "invalid_request",
+          message: `Chart read request was rejected: ${result.reason}`,
+        },
+      };
+    }
+    if (result.status === "stale_read") {
+      return {
+        ok: false,
+        error: {
+          code: "stale_read",
+          message: "Chart changed while reading; retry against the new revision",
+        },
+      };
+    }
+    return { ok: true, value: result.items };
+  },
+  /**
+   * A frozen, detached copy of the whole chart, or null when none is open.
+   *
+   * This materializes every line, note, and event. Prefer `read` for large
+   * charts and for anything that must cross the Extension bridge.
+   */
   snapshot(): ApiResult<ChartReadSnapshot | null> {
     return withChart((api) => api.snapshot());
   },
@@ -58,6 +122,10 @@ export const chart = Object.freeze({
   lines(): ApiResult<readonly ChartReadLine[]> {
     return withChart((api) => api.lines());
   },
+  /** Return named judge-line folders and their current line indices. */
+  lineGroups(): ApiResult<readonly ChartReadLineGroup[]> {
+    return withChart((api) => api.lineGroups());
+  },
   /** One judge line by id, or null when the id is unknown. */
   line(id: ChartObjectId): ApiResult<ChartReadLine | null> {
     return withChart((api) => api.line(id));
@@ -66,7 +134,14 @@ export const chart = Object.freeze({
   parentId(id: ChartObjectId): ApiResult<ChartObjectId | null> {
     return withChart((api) => api.parentId(id));
   },
-  /** Every note with its owning line and index. */
+  /**
+   * Every note with its owning line and index.
+   *
+   * This materializes the whole collection in one call. Use `read("notes")`
+   * when the chart may be large or the result crosses the Extension bridge.
+   *
+   * @deprecated Use `readAll("notes")`; this helper remains for compatibility.
+   */
   notes(): ApiResult<readonly ChartNoteReadRef[]> {
     return withChart((api) => api.notes());
   },
@@ -74,7 +149,14 @@ export const chart = Object.freeze({
   note(id: ChartObjectId): ApiResult<ChartNoteReadRef | null> {
     return withChart((api) => api.note(id));
   },
-  /** Every event with its line, track, layer, and index. */
+  /**
+   * Every event with its line, track, layer, and index.
+   *
+   * This materializes the whole collection in one call. Use `read("events")`
+   * when the chart may be large or the result crosses the Extension bridge.
+   *
+   * @deprecated Use `readAll("events")`; this helper remains for compatibility.
+   */
   events(): ApiResult<readonly ChartEventReadRef[]> {
     return withChart((api) => api.events());
   },
@@ -92,13 +174,19 @@ export type {
   ChartReadEvent,
   ChartReadItem,
   ChartReadLine,
+  ChartReadLineGroup,
   ChartReadMeta,
   ChartReadNote,
+  ChartReadTiming,
   ChartNoteReadRef,
+  ChartReadAllOptions,
+  ChartReadAllResult,
   ChartReadPage,
+  ChartReadPageIssue,
   ChartReadPageOptions,
   ChartReadSnapshot,
   ChartReadState,
+  ChartReadRange,
   ChartResourceReference,
 };
 export type { ChartObjectId } from "../global/chart/identity.ts";

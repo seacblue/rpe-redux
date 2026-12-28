@@ -16,6 +16,7 @@ import {
   prepareCanvas,
 } from "../../../canvas/canvas2d.ts";
 import { CANVAS_FONT_FAMILY, canvasFont, canvasTypePx } from "../../../canvas/text.ts";
+import { fitNumericText } from "../../../canvas/numericText.ts";
 import { extendedLabels, noiseTrackLabels, trackLabels } from "../drawing/canvas.ts";
 import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../../core/edit/events/eventTracks.ts";
@@ -25,16 +26,19 @@ import {
   gridBatchKey,
   strokeVerticalGrid,
 } from "../drawing/gridDrawing.ts";
-import { eventLayerOf } from "../../../../../../core/edit/timeline/model.ts";
+import { eventLayerOf, isHookedEvent } from "../../../../../../core/edit/timeline/model.ts";
 import { eventColumnBoundary } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import type {
   TimelineEventLayer,
   TimelineEventRect,
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { JudgeLineEvent } from "../../../../../../core/global/chart/chart.ts";
-import type { EventChain } from "../../../../../../core/edit/timeline/eventChains.ts";
+import type {
+  EventChain,
+  EventChainEntry,
+} from "../../../../../../core/edit/timeline/eventChains.ts";
 import type { TimelineEventDrawingReceiver } from "../drawing/timelineReceiver.ts";
-import { readCanvasPalette, type CanvasPalette } from "../../../canvas/palette.ts";
+import { readCanvasPalette, rgbChannels, type CanvasPalette } from "../../../canvas/palette.ts";
 import type { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import { multiLineLineOpacity } from "../multiLine/multiLinePresentation.ts";
 import { drawEventCurves, eventCurveStroke } from "./eventCurve.ts";
@@ -54,6 +58,7 @@ import {
 } from "./eventLabelLayout.ts";
 import { drawTrajectory } from "./eventOverlayDrawing.ts";
 import { drawEventText } from "./eventTextDrawing.ts";
+import { projectClipboardGhost } from "../clipboardGhost.ts";
 type EventBarRectangle = Pick<TimelineEventRect, "x" | "y" | "width" | "height">;
 
 interface EventCurveEntry {
@@ -66,6 +71,60 @@ interface EventCurveEntry {
 const EMPTY_EVENTS: readonly JudgeLineEvent[] = [];
 const EMPTY_SELECTION = new Set<string>();
 const EMPTY_SELECTED_INDEXES = new Set<number>();
+
+/** Draws clipboard events at the current paste target through the event skin. */
+function drawClipboardGhostEvents(
+  this: TimelineEventDrawingReceiver,
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): void {
+  const session = this.getSession();
+  const targetLine = this.gestures.cursorLineIndex ?? session.lineIndex;
+  const projection = projectClipboardGhost(this, targetLine);
+  if (!projection) {
+    return;
+  }
+  const eventTypes = this.viewport.eventTypesForLine(targetLine);
+  if (!eventTypes.length) {
+    return;
+  }
+  const verticalAt = createVerticalAtBeat(this, this.viewport.factorForLine(targetLine), height);
+  const multiLine = session.multiLineActive && session.multiLineMode === "events";
+  const panelWidth = multiLine ? this.viewport.panelWidth(width, "events") : width;
+  const panelOffset = multiLine
+    ? this.viewport.panelIndex(targetLine, "events") * this.viewport.panelStride(width, "events") -
+      this.viewport.multiLineViewportOffset(width, "events")
+    : 0;
+  context.save();
+  for (const [index, entry] of projection.events.entries()) {
+    if ((projection.eventLines?.[index] ?? targetLine) !== targetLine) {
+      continue;
+    }
+    const channel = eventTypes.indexOf(entry.type);
+    if (channel < 0) {
+      continue;
+    }
+    const column = this.viewport.eventColumnBounds(channel, panelWidth);
+    const top = verticalAt(beatValue(entry.event.endTime));
+    const bottom = verticalAt(beatValue(entry.event.startTime));
+    if (bottom < 23 || top > height) {
+      continue;
+    }
+    const rectangle = {
+      x: panelOffset + column.x,
+      y: Math.max(23, top),
+      width: column.width,
+      height: Math.max(2, Math.min(height, bottom) - Math.max(23, top)),
+    };
+    context.globalAlpha = eventBarOpacity(
+      this.appearance.eventOpacity,
+      this.appearance.clipboardGhostOpacity,
+    );
+    drawEventBar(this, context, rectangle, this.appearance.clipboardGhostOpacity);
+  }
+  context.restore();
+}
 
 /** Decode canonical event-selection keys once before scanning one track. */
 export function selectedEventIndexesForType(
@@ -102,6 +161,47 @@ export function eventBeatRangeForTypes(
   return [viewport.eventBeatAt(height, type), viewport.eventBeatAt(0, type)];
 }
 
+/** One event's previewed start and end beats while an edge drag moves it. */
+function eventPreviewTimes(
+  entry: { index: number; start: number; end: number },
+  selected: ReadonlySet<number>,
+  drag: { kind: string } | null,
+  delta: number,
+): { start: number; end: number } {
+  if (!drag || !delta || !selected.has(entry.index)) {
+    return { start: entry.start, end: entry.end };
+  }
+  if (drag.kind === "move") {
+    return { start: entry.start + delta, end: entry.end + delta };
+  }
+  if (drag.kind === "startTime") {
+    return { start: Math.min(entry.start + delta, entry.end), end: entry.end };
+  }
+  if (drag.kind === "endTime") {
+    return { start: entry.start, end: Math.max(entry.end + delta, entry.start) };
+  }
+  return { start: entry.start, end: entry.end };
+}
+
+/** Previewed start and end beats for one event-chain entry. */
+function chainPreviewTimes(
+  entry: EventChainEntry<JudgeLineEvent>,
+  selected: ReadonlySet<number>,
+  drag: { kind: string } | null,
+  delta: number,
+): { start: number; end: number } {
+  return eventPreviewTimes(
+    {
+      index: entry.index,
+      start: beatValue(entry.event.startTime),
+      end: beatValue(entry.event.endTime),
+    },
+    selected,
+    drag,
+    delta,
+  );
+}
+
 /** Format an event start/end value for the value labels. */
 function formatEventValue(value: unknown): string {
   if (typeof value === "number") {
@@ -111,6 +211,25 @@ function formatEventValue(value: unknown): string {
     return value.join(",");
   }
   return String(value ?? "");
+}
+
+/**
+ * Fit one numeric event label at its drawing font.
+ *
+ * Decimals are removed one at a time; a value that still does not fit is
+ * returned unchanged so the caller draws it at full width instead of scaling it.
+ */
+function fitEventValueText(
+  context: CanvasRenderingContext2D,
+  font: string,
+  text: string,
+  maxWidth: number,
+): string {
+  const previousFont = context.font;
+  context.font = font;
+  const fitted = fitNumericText(text, maxWidth, (value) => context.measureText(value).width);
+  context.font = previousFont;
+  return fitted;
 }
 
 /** One selected event's projected values, ready for the always-visible label pass. */
@@ -229,20 +348,18 @@ function drawSelectedEventValues(
     const bottom = Math.min(height - 5, value.bottom - 5);
     if (batch) {
       batch.addTextChip(
-        formatEventValue(value.end),
+        fitEventValueText(context, font, formatEventValue(value.end), availableWidth),
         centerX,
         top,
-        availableWidth,
         font,
         palette.foreground,
         palette.surface,
         opacity,
       );
       batch.addTextChip(
-        formatEventValue(value.start),
+        fitEventValueText(context, font, formatEventValue(value.start), availableWidth),
         centerX,
         bottom,
-        availableWidth,
         font,
         palette.foreground,
         palette.surface,
@@ -251,19 +368,17 @@ function drawSelectedEventValues(
       continue;
     }
     for (const [text, y] of [
-      [formatEventValue(value.end), top],
-      [formatEventValue(value.start), bottom],
+      [fitEventValueText(context, font, formatEventValue(value.end), availableWidth), top],
+      [fitEventValueText(context, font, formatEventValue(value.start), availableWidth), bottom],
     ] as const) {
       // Keep the chip tight to the printed value; a full-column bar would read
-      // as a second event bar behind every selected anchor.
-      const chipWidth = Math.min(
-        availableWidth,
-        Math.max(12, Math.ceil(context.measureText(text).width) + 8),
-      );
+      // as a second event bar behind every selected anchor. The chip may be
+      // wider than the column when the integer still does not fit.
+      const chipWidth = Math.max(12, Math.ceil(context.measureText(text).width) + 8);
       context.fillStyle = palette.surface;
       context.fillRect(centerX - chipWidth / 2, y - 11, chipWidth, 14);
       context.fillStyle = palette.foreground;
-      context.fillText(text, centerX, y, chipWidth - 6);
+      context.fillText(text, centerX, y);
     }
   }
   if (!batch) {
@@ -275,6 +390,10 @@ function drawSelectedEventValues(
 export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number): void {
   this.gestures.beginEventRectFrame();
   const palette = this.cache.palette() ?? readCanvasPalette();
+  const hidden = this.getPreviewSession?.() ? undefined : this.hiddenEvents;
+  const hookedTint = palette.eventHookedFill
+    ? (rgbChannels(palette.eventHookedFill) ?? undefined)
+    : undefined;
   const measurement = measureCanvas(this.eventsCanvas);
   const width = measurement.width;
   const height = measurement.height;
@@ -352,6 +471,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       this.eventsGridBatch.finish();
     }
     this.drawMultiLineGrid(context, width, height, playBeat, "events", FOREGROUND_GRID);
+    drawClipboardGhostEvents.call(this, context, width, height);
     if (repaintBatch) {
       this.drawMultiLineEvents(playBeat, backdrop.context);
     }
@@ -395,6 +515,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
   // and allocates the track list, so calling it from loop bounds multiplies work
   // across every event channel in the frame.
   const eventTypes = this.eventTypes;
+  drawClipboardGhostEvents.call(this, context, width, height);
   const eventTypeCount = eventTypes.length;
   const cached = this.cache.events(session.chart, indexKey, eventTypes, layer);
   const labels = noiseLineSettings(session.line) ? noiseTrackLabels() : trackLabels();
@@ -428,26 +549,25 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       eventBeatRange[1],
       this.viewport.gridCount,
     );
+    const visibleEntries = hidden ? entries.filter((entry) => !hidden.has(entry.item)) : entries;
     const selectedIndexes = selectedIndexesForChannel(
       scratch.selectedIndexesBySelection,
       session.eventSelection,
       type,
     );
     if (type === "paintEvents") {
-      this.drawShaderEvents(context, entries, channel, width, height, selectedIndexes);
+      this.drawShaderEvents(context, visibleEntries, channel, width, height, selectedIndexes);
       context.fillStyle = palette.headerSurface;
       context.fillRect(horizontal, 0, channelWidth, 23);
       overlayBatch?.addRect(horizontal, 0, channelWidth, 23, palette.headerSurface);
       const shaderLabel = t("editorPanels.timeline.shaderTrack");
       const shaderX = horizontal + channelWidth / 2;
-      const shaderWidth = Math.max(8, channelWidth - 8);
       drawEventText(
         context,
         overlayBatch,
         shaderLabel,
         shaderX,
         16,
-        shaderWidth,
         canvasFont("caption"),
         palette.foreground,
         "center",
@@ -456,26 +576,16 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     }
     const ranges = cached.ranges[channel];
     const drawCurves =
-      this.appearance.eventCurvesEnabled !== false && shouldDrawEventCurves(entries.length, height);
+      this.appearance.eventCurvesEnabled !== false &&
+      shouldDrawEventCurves(visibleEntries.length, height);
     const edgeDrag = this.gestures.eventInteraction.drag;
     const edgeDelta =
       edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
         ? this.gestures.eventInteraction.delta()
         : 0;
-    for (const entry of entries) {
+    for (const entry of visibleEntries) {
       const selected = selectedIndexes.has(entry.index);
-      let start = entry.start;
-      let end = entry.end;
-      if (edgeDelta && selected && edgeDrag) {
-        if (edgeDrag.kind === "move") {
-          start += edgeDelta;
-          end += edgeDelta;
-        } else if (edgeDrag.kind === "startTime") {
-          start = Math.min(start + edgeDelta, end);
-        } else {
-          end = Math.max(end + edgeDelta, start);
-        }
-      }
+      const { start, end } = eventPreviewTimes(entry, selectedIndexes, edgeDrag, edgeDelta);
       const vertical = verticalAt(end);
       const bottom = verticalAt(start);
       if (bottom < 0 || vertical > height) {
@@ -514,8 +624,11 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       ) {
         scratch.remoteSelectedRectangles.push(projected);
       }
+      // Hooked events tint the bar material with the theme's hooked colour, so
+      // they stay distinguishable from ordinary events without an extra border.
+      const hooked = isHookedEvent(entry.item);
       context.globalAlpha = eventBarOpacity(this.appearance.eventOpacity);
-      drawEventBar(this, context, projected);
+      drawEventBar(this, context, projected, 1, hooked ? hookedTint : undefined);
       if (cached.overlaps[channel].has(entry.index) || entry.invalid) {
         drawEventOverlapFilter(context, projected, palette);
       }
@@ -563,33 +676,47 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     const valueFont = `${valueFontSize}px ${CANVAS_FONT_FAMILY}`;
     if (type !== NOISE_ACTIVE_EVENTS && channelWidth >= valueThreshold) {
       const valueGroups = labelGroupsFromEntries(
-        entries,
+        visibleEntries,
         ranges,
         height,
         (group) => group.entries.some((entry) => selectedIndexes.has(entry.index)),
         (group) => ({
-          top: verticalAt(beatValue(group.entries.at(-1)!.event.endTime)),
-          bottom: verticalAt(beatValue(group.entries[0]!.event.startTime)),
+          top: verticalAt(
+            chainPreviewTimes(group.entries.at(-1)!, selectedIndexes, edgeDrag, edgeDelta).end,
+          ),
+          bottom: verticalAt(
+            chainPreviewTimes(group.entries[0]!, selectedIndexes, edgeDrag, edgeDelta).start,
+          ),
         }),
         scratch.labelScratch,
       );
       for (const group of valueGroups) {
-        const first = group.entries[0].event;
+        const firstEntry = group.entries[0];
+        const first = firstEntry.event;
         const lastEntry = group.entries.at(-1);
         if (!lastEntry) {
           continue;
         }
         scratch.labeledGroups.add(group);
         const last = lastEntry.event;
-        const top = verticalAt(beatValue(last.endTime));
-        const bottom = verticalAt(beatValue(first.startTime));
+        const top = verticalAt(
+          chainPreviewTimes(lastEntry, selectedIndexes, edgeDrag, edgeDelta).end,
+        );
+        const bottom = verticalAt(
+          chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
+        );
+        const valueMaxWidth = channelWidth - 12;
         drawEventText(
           context,
           overlayBatch,
-          formatEventValue(Number.isFinite(group.max) ? group.max : last.end),
+          fitEventValueText(
+            context,
+            valueFont,
+            formatEventValue(Number.isFinite(group.max) ? group.max : last.end),
+            valueMaxWidth,
+          ),
           horizontal + channelWidth / 2,
           Math.max(36, top + 13),
-          channelWidth - 12,
           valueFont,
           top < 23 ? palette.topValue : palette.foreground,
           "center",
@@ -598,10 +725,14 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
           drawEventText(
             context,
             overlayBatch,
-            formatEventValue(Number.isFinite(group.min) ? group.min : first.start),
+            fitEventValueText(
+              context,
+              valueFont,
+              formatEventValue(Number.isFinite(group.min) ? group.min : first.start),
+              valueMaxWidth,
+            ),
             horizontal + channelWidth / 2,
             Math.min(height - 5, bottom - 5),
-            channelWidth - 12,
             valueFont,
             bottom > height ? palette.bottomValue : palette.foreground,
             "center",
@@ -645,7 +776,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
         headerLabel,
         horizontal + channelWidth / 2,
         16,
-        Math.max(8, channelWidth - 8),
         canvasFont("caption"),
         palette.foreground,
         "center",
@@ -678,6 +808,10 @@ export function drawMultiLineEvents(
   const scratch = scratchFor(this);
   scratch.selectedIndexesBySelection.clear();
   const palette = this.cache.palette() ?? readCanvasPalette();
+  const hidden = this.getPreviewSession?.() ? undefined : this.hiddenEvents;
+  const hookedTint = palette.eventHookedFill
+    ? (rgbChannels(palette.eventHookedFill) ?? undefined)
+    : undefined;
   const session = this.getSession();
   const overlapSelectionSuppressed = this.gestures.overlapMenuOpen;
   const hasRemoteSelection = this.remoteSelectedEventIds.size > 0;
@@ -764,6 +898,7 @@ export function drawMultiLineEvents(
         eventBeatRange[1],
         this.viewport.gridCount,
       );
+      const visibleEntries = hidden ? entries.filter((entry) => !hidden.has(entry.item)) : entries;
       const selectedIndexes = selectedIndexesForChannel(
         scratch.selectedIndexesBySelection,
         lineSelection,
@@ -771,10 +906,25 @@ export function drawMultiLineEvents(
       );
       const drawCurves =
         this.appearance.eventCurvesEnabled !== false &&
-        shouldDrawEventCurves(entries.length, height);
-      for (const { index, item: event, start, end, invalid } of entries) {
-        const top = verticalAt(end);
-        const bottom = verticalAt(start);
+        shouldDrawEventCurves(visibleEntries.length, height);
+      const edgeDrag =
+        this.gestures.eventInteraction.drag?.lineIndex === lineIndex
+          ? this.gestures.eventInteraction.drag
+          : null;
+      const edgeDelta =
+        edgeDrag && ["move", "startTime", "endTime"].includes(edgeDrag.kind)
+          ? this.gestures.eventInteraction.delta()
+          : 0;
+      for (const { index, item: event, start, end, invalid } of visibleEntries) {
+        const selected = selectedIndexes.has(index);
+        const preview = eventPreviewTimes(
+          { index, start, end },
+          selectedIndexes,
+          edgeDrag,
+          edgeDelta,
+        );
+        const top = verticalAt(preview.end);
+        const bottom = verticalAt(preview.start);
         if (bottom < 23 || top > height) {
           continue;
         }
@@ -787,7 +937,6 @@ export function drawMultiLineEvents(
           type,
           lineIndex,
         );
-        const selected = selectedIndexes.has(index);
         // The hover check only decides the highlight while the overlap picker is open.
         const highlightSelection = overlapSelectionSuppressed
           ? this.gestures.isEventOverlapHovered(lineIndex, type, index)
@@ -813,8 +962,9 @@ export function drawMultiLineEvents(
         ) {
           scratch.remoteSelectedRectangles.push(projected);
         }
+        const hooked = isHookedEvent(event);
         context.globalAlpha = eventBarOpacity(this.appearance.eventOpacity, lineOpacity);
-        drawEventBar(this, context, projected, lineOpacity);
+        drawEventBar(this, context, projected, lineOpacity, hooked ? hookedTint : undefined);
         if (display.overlaps.has(index) || invalid) {
           drawEventOverlapFilter(context, projected, palette);
         }
@@ -874,36 +1024,49 @@ export function drawMultiLineEvents(
                 : 0;
       if (type !== "paintEvents" && valueFontSize > 0) {
         const valueGroups = labelGroupsFromEntries(
-          entries,
+          visibleEntries,
           ranges,
           height,
           (group) => group.entries.some((entry) => selectedIndexes.has(entry.index)),
           (group) => ({
-            top: verticalAt(beatValue(group.entries.at(-1)!.event.endTime)),
-            bottom: verticalAt(beatValue(group.entries[0]!.event.startTime)),
+            top: verticalAt(
+              chainPreviewTimes(group.entries.at(-1)!, selectedIndexes, edgeDrag, edgeDelta).end,
+            ),
+            bottom: verticalAt(
+              chainPreviewTimes(group.entries[0]!, selectedIndexes, edgeDrag, edgeDelta).start,
+            ),
           }),
           scratch.labelScratch,
         );
         const centerX = offset + channel * channelWidth + channelWidth / 2;
-        const maxWidth = Math.max(10, channelWidth - 8);
+        const valueMaxWidth = Math.max(10, channelWidth - 8);
         const font = `${valueFontSize}px ${CANVAS_FONT_FAMILY}`;
         for (const group of valueGroups) {
-          const first = group.entries[0].event;
+          const firstEntry = group.entries[0];
+          const first = firstEntry.event;
           const lastEntry = group.entries.at(-1);
           if (!lastEntry) {
             continue;
           }
           scratch.labeledGroups.add(group);
           const last = lastEntry.event;
-          const top = verticalAt(beatValue(last.endTime));
-          const bottom = verticalAt(beatValue(first.startTime));
+          const top = verticalAt(
+            chainPreviewTimes(lastEntry, selectedIndexes, edgeDrag, edgeDelta).end,
+          );
+          const bottom = verticalAt(
+            chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
+          );
           drawEventText(
             context,
             overlayBatch,
-            formatEventValue(Number.isFinite(group.max) ? group.max : last.end),
+            fitEventValueText(
+              context,
+              font,
+              formatEventValue(Number.isFinite(group.max) ? group.max : last.end),
+              valueMaxWidth,
+            ),
             centerX,
             Math.max(37, top + 13),
-            maxWidth,
             font,
             palette.foreground,
             "center",
@@ -913,10 +1076,14 @@ export function drawMultiLineEvents(
             drawEventText(
               context,
               overlayBatch,
-              formatEventValue(Number.isFinite(group.min) ? group.min : first.start),
+              fitEventValueText(
+                context,
+                font,
+                formatEventValue(Number.isFinite(group.min) ? group.min : first.start),
+                valueMaxWidth,
+              ),
               centerX,
               Math.min(height - 5, bottom - 5),
-              maxWidth,
               font,
               palette.foreground,
               "center",

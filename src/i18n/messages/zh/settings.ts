@@ -90,7 +90,7 @@ export default {
   "settings.field.editing-bezier-enabled.label": "贝塞尔曲线",
   "settings.field.editing-line-extended-enabled.label": "判定线扩展属性",
   "settings.field.editing-parent-lines-enabled.label": "父子线",
-  "settings.field.editing-line-bpmfactor-enabled.label": "BPM Factor",
+  "settings.field.editing-line-bpmfactor-enabled.label": "Hold 打击特效速率",
   "settings.field.editing-line-anchor-enabled.label": "锚点",
   "settings.editingAccess.aiUse": "AI 使用",
   "settings.editingAccess.visible": "显示",
@@ -162,17 +162,12 @@ export default {
   "settings.extensions.error.conflictEnabled": "这个扩展与已启用的扩展冲突：{value}。",
   "settings.extensions.error.dependentEnabled": "已启用的扩展依赖这个扩展：{value}。",
   "settings.extensions.installed.title": "扩展",
-  "settings.extensions.install.open": "从 GitHub 安装…",
+  "settings.extensions.install.github": "从 Github 安装",
   "settings.extensions.install.safeModeHint":
     "扩展安全模式已启用；请在不带安全模式参数的情况下重启后再安装扩展包。",
-  "settings.extensions.install.title": "从 GitHub 安装扩展",
-  "settings.extensions.install.description":
-    "粘贴 GitHub 仓库链接或 /tree/<ref>/<path> 链接。检查链接只会读取 manifest 和声明的包文件；在确认审阅结果前不会安装或执行任何内容。",
-  "settings.extensions.install.source": "GitHub 链接",
-  "settings.extensions.install.sourceDescription":
-    "如果仓库根目录只有一个 manifest.json，可以直接使用仓库链接；更大仓库中的包请使用 /tree/<ref>/<path> 链接。",
-  "settings.extensions.install.sourcePlaceholder":
-    "https://github.com/owner/repo/tree/main/extensions/example",
+  "settings.extensions.install.localArchive": "选择 ZIP",
+  "settings.extensions.install.localArchiveTitle": "选择扩展 ZIP 包",
+  "settings.extensions.install.source": "Github 链接",
   "settings.extensions.install.inspect": "检查扩展包",
   "settings.extensions.install.inspecting": "正在检查…",
   "settings.extensions.install.reviewTitle": "安装 {name}？",
@@ -342,7 +337,10 @@ export default {
   "settings.field.particle-effects-enabled.label": "渲染粒子效果",
   "settings.field.particle-effects-enabled.description":
     "播放预览时在每次打击处绘制皮肤打击动画与方形爆发粒子。",
-  "settings.field.note-size.label": "预览音符大小",
+  "settings.field.procedural-particle-effects-enabled.label": "渲染程序化打击粒子",
+  "settings.field.procedural-particle-effects-enabled.description":
+    "保留皮肤打击动画，但关闭程序生成的方形爆发粒子。",
+  "settings.field.note-size.label": "预览音符缩放",
   "settings.field.timeline-note-size.label": "时间轴音符大小",
   "settings.field.hit-effect-size.label": "打击效果大小",
   "settings.field.note-opacity.label": "音符不透明度",
@@ -362,6 +360,8 @@ export default {
   "settings.field.event-curves-enabled.description": "事件条达到宽度阈值后绘制缓动曲线。",
   "settings.field.event-opacity.label": "事件条不透明度",
   "settings.field.event-bar-width.label": "事件条宽度比例",
+  "settings.field.event-hooked-color.label": "钩定事件颜色",
+  "settings.field.event-hooked-color.description": "绘制首尾数值锁定的钩定事件条时使用的颜色。",
   "settings.field.scroll-speed.label": "滚轮跳转速度",
   "settings.field.timeline-exclusive-width.label": "独占时的时间轴宽度",
   "settings.field.timeline-stretch-bar-enabled.label": "显示纵向拉伸条",
@@ -386,9 +386,10 @@ export default {
   "settings.field.timeline-overview-strip-width.label": "概览条宽度",
   "settings.field.timeline-overview-strip-width.description": "时间轴两侧概览条的宽度。",
   "settings.field.timeline-hover-preview-enabled.label": "显示概览悬停预览",
-  "settings.field.note-overlap-threshold.label": "音符重叠提示距离",
-  "settings.field.note-overlap-threshold.description":
-    "同一拍上相距小于该值的音符视为重叠；0 关闭提示。",
+  "settings.field.note-nearby-merge-enabled.label": "音符过近时合并",
+  "settings.field.note-merge-distance.label": "音符合并距离",
+  "settings.field.note-merge-distance.description":
+    "将同一拍内相距小于该值的音符合并为一个视觉重叠组。",
   "settings.field.timeline-grid-color-1.label": "1/1 节拍线颜色",
   "settings.field.timeline-grid-color-2.label": "1/2 节拍线颜色",
   "settings.field.timeline-grid-color-3.label": "1/3 节拍线颜色",
@@ -417,6 +418,9 @@ export default {
   "settings.field.line-numbers.label": "显示判定线编号",
   "settings.field.line-arrows.label": "显示方向箭头",
   "settings.field.current-line-color.label": "当前判定线颜色",
+  "settings.field.multi-select-line-color.label": "多选判定线颜色",
+  "settings.field.multi-select-line-color.description":
+    "同时选中多条判定线时，除当前判定线外其他选中线使用的颜色。",
   "settings.field.merge-line-numbers.label": "合并相近且同向的编号",
   "settings.field.merge-line-numbers.description":
     "同向且重叠的判定线编号只绘制一次，减少密集预览中的文字。",
@@ -428,6 +432,18 @@ export default {
   "settings.field.audio-visual-lead.description":
     "画面相对声音提前的毫秒数。若鼓点听起来偏早，调大这个值。",
   "settings.unit.milliseconds": "毫秒",
+  "settings.unit.seconds": "秒",
+  "settings.unit.issues": "处",
+
+  // --------------------------------------------------------- 谱面问题（3 组）
+  "settings.group.issues": "谱面问题",
+  "settings.group.issuesScan": "后台检查",
+  "settings.group.issuesKinds": "检查类型",
+  "settings.group.issuesDensity": "同屏密度",
+  "settings.field.chart-issues-enabled.label": "检查谱面错误",
+  "settings.field.chart-issues-density-caution.label": "同屏音符上限",
+  "settings.field.chart-issues-density-caution.description":
+    "同一时刻同屏音符数超过该值时提示。依据目标模拟器能承受的密度调整。",
 
   "settings.field.volume.label": "音乐音量",
   "settings.field.background-volume.label": "后台音量",
@@ -445,7 +461,6 @@ export default {
   "settings.field.audio-analysis-width.label": "波形宽度",
   "settings.field.audio-analysis-curve.label": "波形增幅",
 
-  "settings.field.session-restore.label": "崩溃或更新后恢复谱面",
   "settings.field.autosave-enabled.label": "启用自动保存",
   "settings.field.autosave-seconds.label": "自动保存间隔",
   "settings.field.autosave-limit.label": "每谱保留备份数",
@@ -491,7 +506,7 @@ export default {
   "settings.search.helpKeywords": "帮助 更新 问卷调查 更新日志 上手 引导 教程 提示",
   "settings.search.aboutKeywords": "关于 版本 作者 权利 许可 致谢",
   "settings.search.developerKeywords":
-    "开发者 运行环境 版本 渠道 系统 显卡 目录 性能 HUD 音符边框 诊断包 日志",
+    "开发者 运行环境 版本 渠道 系统 显卡 目录 性能 HUD 音符边框 检测器 检测 F4 诊断包 日志",
   "settings.search.shortcutsKeywords": "快捷键 键位 绑定 键盘 鼠标 滚轮",
 
   "settings.action.close": "关闭设置",
@@ -614,6 +629,8 @@ export default {
   "settings.help.developer.copyFailed": "复制失败，请检查剪贴板权限",
   "settings.help.developer.performanceHud": "启用性能监测窗口",
   "settings.help.developer.performanceHudHint": "显示 FPS、绘制耗时、内存和渲染负载图。",
+  "settings.help.developer.detector": "启用开发检测器",
+  "settings.help.developer.detectorHint": "采集弃用、越界、无效和错误检测结果。按 F4 打开面板。",
   "settings.help.developer.noteBorders": "启用音符边框",
   "settings.help.developer.noteBordersHint":
     "在预览中绘制所有音符的红色边框；Hold 会显示头部、身体和尾部三段。点击边框变绿并显示参数。",
@@ -629,6 +646,10 @@ export default {
   "settings.startup.preparing": "正在准备工作区",
   "settings.startup.retry": "重新启动",
   "settings.startup.progress": "正在启动编辑器…",
+  "settings.startup.downloading": "正在下载 {downloaded} / {total}",
+  "settings.startup.downloadingSpeed": "正在下载 {downloaded} / {total} · {speed}",
+  "settings.startup.downloaded": "已下载 {downloaded}",
+  "settings.startup.downloadedSpeed": "已下载 {downloaded} · {speed}",
   "settings.startup.testWarning.title": "测试功能提示",
   "settings.startup.testWarning.description":
     "RPE Redux 仍在测试中，可能出现显示异常或偶尔不稳定；遇到问题请通过“帮助 > 问卷调查”反馈。",
@@ -696,10 +717,6 @@ export default {
   "settings.field.timeline-undo-jump.label": "撤销/重做后跳转到改动位置",
   "settings.field.timeline-undo-jump.description":
     "撤销或重做完成后，将播放头和视图移动到本次改动的时间位置。",
-  "settings.field.timeline-clipboard-range-bars-enabled.label": "在概览条显示剪贴板与粘贴范围",
-  "settings.field.timeline-clipboard-range-color.label": "剪贴板范围颜色",
-  "settings.field.timeline-paste-range-color.label": "粘贴范围颜色",
-  "settings.field.timeline-range-bar-opacity.label": "范围区域透明度",
-  "settings.field.timeline-range-bar-opacity.description":
-    "时间轴两侧概览条上剪贴板与粘贴范围的透明度。",
+  "settings.field.timeline-clipboard-ghost-enabled.label": "显示剪贴板虚影预览",
+  "settings.field.timeline-clipboard-ghost-opacity.label": "剪贴板虚影透明度",
 } as const;

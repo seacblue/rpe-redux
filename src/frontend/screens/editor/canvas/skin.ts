@@ -3,12 +3,14 @@
  * the preview and timeline. Skin selection and alignment rules live in core/media;
  * this class owns browser decoding, tinting, and URL lifetime.
  */
+/* eslint-disable max-lines -- decode, tint, note, and Hold rendering share one skin cache. */
 import { assetUrl } from "../../../../core/platform/assetUrl.ts";
 import { t } from "../../../../i18n/index.ts";
 import {
   alignedTexture,
   alignedTextureBox,
-  type UsefulRect,
+  highlightWidthScale,
+  type TextureBounds,
   NOTE_TEXTURES,
 } from "../../../../core/media/noteSkin.ts";
 import {
@@ -19,10 +21,19 @@ import {
 } from "../../../../core/media/noteSkins.ts";
 import { bundledNoteSkinUrl } from "../../../platform/noteSkinBridge.ts";
 import { toBlobPart } from "../../../../core/utils/bytes.ts";
-import { HIT_FRAME_COUNT } from "./hitFrame.ts";
+import { HIT_FRAME_COUNT, HIT_FX_DURATION_DEFAULT } from "./hitFrame.ts";
 import { holdLayout } from "./noteGeometry.ts";
 import { splitPhiraHitFx, splitPhiraHoldAtlas } from "./phiraAtlas.ts";
 import type { NoteColor, TextureDescriptor } from "./noteSpriteGroups.ts";
+
+/**
+ * The selected-line pointer sprite, published at the asset root.
+ *
+ * It is an application resource, not a note-skin slot: the marker identifies the
+ * selected judge line, so a skin pack cannot replace it and every chart reads it
+ * the same way.
+ */
+const LINE_POINTER_ASSET = "redux/chrome/line_pointer.png";
 
 /** Note type → normal texture name. */
 const names: Record<number, string> = { 1: "tap", 2: "hold_head", 3: "flick", 4: "drag" };
@@ -52,6 +63,13 @@ function isCustomTint(value: number[] | undefined): value is number[] {
   );
 }
 
+/** Resolve the simultaneous-note width multiplier from the decoded slots. */
+function highlightScaleOf(images: Map<string, HTMLImageElement>): number {
+  const base = images.get("tap");
+  const highlight = images.get("tap_highlight");
+  return highlightWidthScale(base?.naturalWidth ?? 0, highlight?.naturalWidth ?? 0);
+}
+
 /** Browser-side note skin cache and Canvas 2D renderer. */
 export class RpeSkin {
   images: Map<string, HTMLImageElement>;
@@ -60,8 +78,17 @@ export class RpeSkin {
   nextSourceId: number;
   invalidate: () => void;
   particleFrameCount = HIT_FRAME_COUNT;
+  /** Phira's simultaneous-note width multiplier from `click_mh` / `click`. */
+  highlightScale = 1;
+  /** Phira Hold and hit-effect switches resolved from the active package. */
+  holdKeepHead = false;
+  holdRepeat = false;
+  holdCompact = false;
+  hitFxDuration = HIT_FX_DURATION_DEFAULT;
+  hitFxScale = 1;
+  hitFxTinted = true;
+  hideParticles = false;
   private baseImages = new Map<string, HTMLImageElement>();
-  private useful = new Map<string, UsefulRect>();
   private urls: string[] = [];
   private generation = 0;
   private revision = 0;
@@ -69,7 +96,7 @@ export class RpeSkin {
   private activeId = DEFAULT_NOTE_SKIN;
   private readonly colorKeys = new WeakMap<
     number[],
-    { r: number; g: number; b: number; prefix: string; key: string; css: string }
+    { r: number; g: number; b: number; strength: number; prefix: string; key: string; css: string }
   >();
 
   /** Create the skin with a callback invoked after a new selection decodes. */
@@ -90,29 +117,29 @@ export class RpeSkin {
   cloneForRecording(): RpeSkin {
     const copy = new RpeSkin(() => {});
     copy.images = new Map(this.images);
-    copy.useful = new Map(this.useful);
     copy.activeId = this.activeId;
     copy.revision = this.revision;
     copy.particleFrameCount = this.particleFrameCount;
+    copy.highlightScale = this.highlightScale;
+    copy.holdKeepHead = this.holdKeepHead;
+    copy.holdRepeat = this.holdRepeat;
+    copy.holdCompact = this.holdCompact;
+    copy.hitFxDuration = this.hitFxDuration;
+    copy.hitFxScale = this.hitFxScale;
+    copy.hitFxTinted = this.hitFxTinted;
+    copy.hideParticles = this.hideParticles;
     return copy;
   }
 
   /** Decode the base chrome images, then apply the active note skin. */
   async load(): Promise<void> {
-    await Promise.all(
-      ["Pause", "Arrow2"].map(async (name) => {
-        const picture = new Image();
-        picture.src = assetUrl(`redux/Texture/${name}.png`);
-        try {
-          await picture.decode();
-          if (!this.disposed) {
-            this.images.set(name, picture);
-          }
-        } catch {
-          return;
-        }
-      }),
-    );
+    await Promise.all([
+      this.loadChrome("Pause", "redux/Texture/Pause.png"),
+      // The line pointer ships with the application rather than with a skin
+      // pack: it identifies a selected judge line, so every chart draws the
+      // same marker regardless of the active skin.
+      this.loadChrome("line_pointer", LINE_POINTER_ASSET),
+    ]);
     // The bundled line image is the base texture; a skin pack may replace it.
     const defaultLine = new Image();
     defaultLine.src = bundledNoteSkinUrl("line.png");
@@ -131,6 +158,20 @@ export class RpeSkin {
     await this.applySelection();
   }
 
+  /** Decode one application-owned bitmap, ignoring a missing file. */
+  private async loadChrome(name: string, path: string): Promise<void> {
+    const picture = new Image();
+    picture.src = assetUrl(path);
+    try {
+      await picture.decode();
+      if (!this.disposed) {
+        this.images.set(name, picture);
+      }
+    } catch {
+      // A missing chrome bitmap falls back to the renderer's drawn shape.
+    }
+  }
+
   /** Decode the selected skin pack and swap it in, keeping the old bitmaps on failure. */
   async applySelection(): Promise<void> {
     if (this.disposed) {
@@ -139,7 +180,6 @@ export class RpeSkin {
     const generation = ++this.generation;
     const id = activeNoteSkin();
     const images = new Map(this.baseImages);
-    const useful = new Map<string, UsefulRect>();
     const urls: string[] = [];
     let adopted = false;
     try {
@@ -147,13 +187,12 @@ export class RpeSkin {
       for (const name of NOTE_TEXTURES) {
         images.delete(name);
       }
-      const assets: { name: string; file: string; useful?: UsefulRect }[] = [
+      const assets: { name: string; file: string }[] = [
         ...(pack.manifest.judgeline?.line
           ? [
               {
                 name: "line",
                 file: pack.manifest.judgeline.line.file,
-                useful: pack.manifest.judgeline.line.useful,
               },
             ]
           : []),
@@ -164,7 +203,6 @@ export class RpeSkin {
           ([name, entry]) => ({
             name,
             file: entry.file,
-            useful: entry.useful,
           }),
         ),
         ...Object.entries(pack.manifest.particles ?? {}).map(([name, file]) => ({ name, file })),
@@ -197,39 +235,49 @@ export class RpeSkin {
         assets.map(async (entry) => {
           const image = await decodeFile(entry.file);
           images.set(entry.name, image);
-          if (entry.useful) {
-            useful.set(entry.name, entry.useful);
-          }
         }),
       );
       if (pack.manifest.phira) {
         const atlas = images.get("hold_body");
         const atlasMh = images.get("hold_body_highlight");
-        if (atlas && atlasMh) {
-          const [head, body, end] = await splitPhiraHoldAtlas(
+        /** Replace one atlas slot set with its split head, body, and end. */
+        const applyAtlas = async (
+          picture: HTMLImageElement,
+          heights: readonly [number, number],
+          headSlot: string,
+          bodySlot: string,
+          endSlot: string,
+        ): Promise<void> => {
+          const [head, body, end] = await splitPhiraHoldAtlas(picture, heights);
+          if (head) {
+            images.set(headSlot, head);
+          } else {
+            images.delete(headSlot);
+          }
+          images.set(bodySlot, body);
+          if (end) {
+            images.set(endSlot, end);
+          } else {
+            images.delete(endSlot);
+          }
+        };
+        if (atlas) {
+          await applyAtlas(
             atlas,
             pack.manifest.phira.info.holdAtlas,
-          );
-          const [headMh, bodyMh, endMh] = await splitPhiraHoldAtlas(
-            atlasMh,
-            pack.manifest.phira.info.holdAtlasMH,
-          );
-          images.set("hold_head", head);
-          images.set("hold_body", body);
-          images.set("hold_end", end);
-          images.set("hold_head_highlight", headMh);
-          images.set("hold_body_highlight", bodyMh);
-          images.set("hold_end_highlight", endMh);
-          for (const name of [
             "hold_head",
             "hold_body",
             "hold_end",
+          );
+        }
+        if (atlasMh) {
+          await applyAtlas(
+            atlasMh,
+            pack.manifest.phira.info.holdAtlasMH,
             "hold_head_highlight",
             "hold_body_highlight",
             "hold_end_highlight",
-          ]) {
-            useful.delete(name);
-          }
+          );
         }
         const hitFx = images.get("phira_hit_fx");
         if (hitFx) {
@@ -244,8 +292,16 @@ export class RpeSkin {
       this.urls.forEach((url) => URL.revokeObjectURL(url));
       this.urls = urls;
       this.images = images;
-      this.useful = useful;
       this.particleFrameCount = [...images.keys()].filter((name) => /^img-\d+$/.test(name)).length;
+      this.highlightScale = highlightScaleOf(images);
+      const phira = pack.manifest.phira?.info;
+      this.holdKeepHead = phira?.holdKeepHead === true;
+      this.holdRepeat = phira?.holdRepeat === true;
+      this.holdCompact = phira?.holdCompact === true;
+      this.hitFxDuration = phira?.hitFxDuration ?? HIT_FX_DURATION_DEFAULT;
+      this.hitFxScale = phira?.hitFxScale ?? 1;
+      this.hitFxTinted = phira?.hitFxTinted !== false;
+      this.hideParticles = phira?.hideParticles === true;
       this.activeId = id;
       this.clearTints();
       // The same RpeSkin instance survives a selection change; the revision is
@@ -270,30 +326,27 @@ export class RpeSkin {
     }
   }
 
-  /** The useful rectangle for a texture, defaulting to the whole picture. */
-  private bounds(name: string, picture: HTMLImageElement): UsefulRect {
-    // Preserve RPE's built-in measurements; imported packs explicitly normalize useful bounds.
-    return (
-      this.useful.get(name) ?? {
-        x: 0,
-        y: 0,
-        width: picture.naturalWidth,
-        height: picture.naturalHeight,
-      }
-    );
+  /** The complete PNG bounds used by every normalized skin texture. */
+  private bounds(_name: string, picture: HTMLImageElement): TextureBounds {
+    return {
+      x: 0,
+      y: 0,
+      width: picture.naturalWidth,
+      height: picture.naturalHeight,
+    };
   }
 
-  /** Descriptor for the default judge-line texture, aligned by its useful rect. */
+  /** Descriptor for the default judge-line texture, aligned by its PNG bounds. */
   lineTexture(): TextureDescriptor | null {
     const picture = this.images.get("line");
     if (!picture) {
       return null;
     }
     const rect = this.bounds("line", picture);
-    return rect.width > 0 && rect.height > 0 ? { source: picture, useful: rect } : null;
+    return rect.width > 0 && rect.height > 0 ? { source: picture, bounds: rect } : null;
   }
 
-  /** Draw one texture aligned by its useful rectangle into a logical box. */
+  /** Draw one texture aligned by its PNG bounds into a logical box. */
   drawAligned(
     context: CanvasRenderingContext2D,
     name: string,
@@ -323,13 +376,19 @@ export class RpeSkin {
     context.drawImage(source, box.x, box.y, box.width, box.height);
     return true;
   }
-  /** Draw the skin-owned event bar into the timeline event rectangle. */
+  /**
+   * Draw the skin-owned event bar into the timeline event rectangle.
+   *
+   * A hooked event passes the theme's hooked colour; the texture keeps its
+   * alpha and shape while the RGB channels are tinted, exactly like a note tint.
+   */
   eventBar(
     context: CanvasRenderingContext2D,
     centerX: number,
     centerY: number,
     width: number,
     height: number,
+    color?: number[],
   ): boolean {
     const name = this.images.has("event_hold")
       ? "event_hold"
@@ -340,6 +399,7 @@ export class RpeSkin {
     if (!picture || width <= 0 || height <= 0) {
       return false;
     }
+    const source = color ? (this.tinted(name, color) ?? picture) : picture;
     const box = alignedTextureBox(
       this.bounds(name, picture),
       picture.naturalWidth,
@@ -349,7 +409,7 @@ export class RpeSkin {
       width,
       height,
     );
-    context.drawImage(picture, box.x, box.y, box.width, box.height);
+    context.drawImage(source, box.x, box.y, box.width, box.height);
     return true;
   }
 
@@ -363,48 +423,61 @@ export class RpeSkin {
   }
 
   /** Return the skin-owned event texture for GPU batch renderers. */
-  eventBarTexture(): { source: HTMLImageElement; useful: UsefulRect } | null {
+  eventBarTexture(): { source: HTMLImageElement; bounds: TextureBounds } | null {
     const name = this.images.has("event_hold")
       ? "event_hold"
       : this.images.has("event_bar")
         ? "event_bar"
         : "hold_body";
     const source = this.images.get(name);
-    return source ? { source, useful: this.bounds(name, source) } : null;
+    return source ? { source, bounds: this.bounds(name, source) } : null;
+  }
+
+  /** Phira's simultaneous-note width multiplier. */
+  highlightWidthScale(): number {
+    return this.highlightScale;
   }
 
   /** Return an untinted note texture for the preview GPU batch. */
   noteTexture(
     type: number,
     highlight: boolean,
-  ): { source: HTMLImageElement; useful: UsefulRect } | null {
+  ): { source: HTMLImageElement; bounds: TextureBounds } | null {
     const name = highlight && this.images.has(highlights[type]) ? highlights[type] : names[type];
     const source = this.images.get(name);
-    return source ? { source, useful: this.bounds(name, source) } : null;
+    return source ? { source, bounds: this.bounds(name, source) } : null;
   }
 
   /** Return the hold body texture, preferring the highlighted variant. */
-  holdBodyTexture(highlight: boolean): { source: HTMLImageElement; useful: UsefulRect } | null {
+  holdBodyTexture(
+    highlight: boolean,
+  ): { source: HTMLImageElement; bounds: TextureBounds; repeat?: boolean } | null {
     const name =
       highlight && this.images.has("hold_body_highlight") ? "hold_body_highlight" : "hold_body";
     const source = this.images.get(name);
-    return source ? { source, useful: this.bounds(name, source) } : null;
+    return source
+      ? {
+          source,
+          bounds: this.bounds(name, source),
+          ...(this.holdRepeat ? { repeat: true } : {}),
+        }
+      : null;
   }
 
   /** Return the hold head texture, preferring the highlighted variant. */
-  holdHeadTexture(highlight: boolean): { source: HTMLImageElement; useful: UsefulRect } | null {
+  holdHeadTexture(highlight: boolean): { source: HTMLImageElement; bounds: TextureBounds } | null {
     const name =
       highlight && this.images.has("hold_head_highlight") ? "hold_head_highlight" : "hold_head";
     const source = this.images.get(name);
-    return source ? { source, useful: this.bounds(name, source) } : null;
+    return source ? { source, bounds: this.bounds(name, source) } : null;
   }
 
   /** Return the hold tail cap texture, preferring the highlighted variant. */
-  holdEndTexture(highlight: boolean): { source: HTMLImageElement; useful: UsefulRect } | null {
+  holdEndTexture(highlight: boolean): { source: HTMLImageElement; bounds: TextureBounds } | null {
     const name =
       highlight && this.images.has("hold_end_highlight") ? "hold_end_highlight" : "hold_end";
     const source = this.images.get(name);
-    return source ? { source, useful: this.bounds(name, source) } : null;
+    return source ? { source, bounds: this.bounds(name, source) } : null;
   }
   /** Release every generated tint canvas and reset source identity tracking. */
   private clearTints() {
@@ -425,7 +498,6 @@ export class RpeSkin {
     this.images.clear();
     this.particleFrameCount = 0;
     this.baseImages.clear();
-    this.useful.clear();
   }
   /** Filter a caller color down to a finite custom tint. */
   private color(color?: number[]): number[] | undefined {
@@ -458,20 +530,40 @@ export class RpeSkin {
     }
   }
 
-  /** Build the clamp, key, and CSS value for one tint plus its cache prefix. */
+  /** Build the clamp, key, CSS value, and optional selection strength for one tint. */
   private colorKey(
     prefix: string,
     color: number[],
-  ): { r: number; g: number; b: number; key: string; css: string } {
+    includeStrength = false,
+  ): { r: number; g: number; b: number; strength: number; key: string; css: string } {
     const r = Math.round(Math.max(0, Math.min(255, color[0] ?? 255)));
     const g = Math.round(Math.max(0, Math.min(255, color[1] ?? 255)));
     const b = Math.round(Math.max(0, Math.min(255, color[2] ?? 255)));
+    const strength = includeStrength
+      ? Math.max(0, Math.min(1, Number.isFinite(color[3]) ? color[3] : 1))
+      : 1;
+    const suffix = includeStrength ? `,${strength}` : "";
     const cached = this.colorKeys.get(color);
-    if (cached && cached.r === r && cached.g === g && cached.b === b && cached.prefix === prefix) {
+    if (
+      cached &&
+      cached.r === r &&
+      cached.g === g &&
+      cached.b === b &&
+      cached.strength === strength &&
+      cached.prefix === prefix
+    ) {
       return cached;
     }
     const css = `rgb(${r},${g},${b})`;
-    const entry = { r, g, b, prefix, key: `${prefix}${r},${g},${b}`, css };
+    const entry = {
+      r,
+      g,
+      b,
+      strength,
+      prefix,
+      key: `${prefix}${r},${g},${b}${suffix}`,
+      css,
+    };
     this.colorKeys.set(color, entry);
     return entry;
   }
@@ -527,7 +619,7 @@ export class RpeSkin {
     if (!picture) {
       return null;
     }
-    const { key, css } = this.colorKey(`colorized:${name}:`, color);
+    const { key, css, strength } = this.colorKey(`colorized:${name}:`, color, true);
     if (!this.tints.has(key)) {
       this.reserveTint(picture.naturalWidth, picture.naturalHeight);
       const canvas = document.createElement("canvas");
@@ -538,7 +630,10 @@ export class RpeSkin {
         return null;
       }
       context.drawImage(picture, 0, 0);
-      context.globalCompositeOperation = "source-in";
+      // Selection alpha controls recolouring strength while preserving the
+      // source texture's own alpha and luminance at low strengths.
+      context.globalCompositeOperation = "source-atop";
+      context.globalAlpha = strength;
       context.fillStyle = css;
       context.fillRect(0, 0, canvas.width, canvas.height);
       this.tints.set(key, canvas);
@@ -629,8 +724,7 @@ export class RpeSkin {
    * Draw a Hold texture mirrored on V about the logical centre.
    *
    * Hold art is authored head-down while `hold` draws along local +Y from head
-   * to tail. The mirror pivots on the logical centre because the useful
-   * rectangle may not be centred in the PNG.
+   * to tail. The mirror pivots on the logical centre of the cropped PNG.
    */
   private drawHoldTexture(
     context: CanvasRenderingContext2D,
@@ -651,7 +745,8 @@ export class RpeSkin {
    *
    * `rotation` is the line's angle; without it, the Hold is drawn head-up or
    * flipped when the tail is above the head. `drawBody` false paints the caps
-   * only, which is how a negative-length Hold matches Phira.
+   * only, which is how a negative-length Hold matches Phira. `compact` centres
+   * each cap on its anchor; `repeat` tiles the body at its intrinsic height.
    */
   hold(
     context: CanvasRenderingContext2D,
@@ -665,6 +760,8 @@ export class RpeSkin {
     rotation?: number,
     capScale = 1,
     drawBody = true,
+    compact = false,
+    repeat = false,
   ): boolean {
     const bodyName =
       highlight && this.images.has("hold_body_highlight") ? "hold_body_highlight" : "hold_body";
@@ -704,21 +801,49 @@ export class RpeSkin {
       showHead && headRect ? width * (headRect.height / headRect.width) * capScale : 0;
     const tailLength = endRect ? width * (endRect.height / endRect.width) * capScale : 0;
     const layout = holdLayout(0, 0, 0, span, headLength, tailLength, { x: 0, y: 1 });
+    if (compact) {
+      layout.headCap.y += headLength / 2;
+      layout.tailCap.y -= tailLength / 2;
+    }
     context.save();
     context.translate(horizontal, head);
     context.rotate(axisRotation);
     if (drawBody && body && bodyRect && span > 0) {
-      const bodyCenter = span / 2;
-      const bodyBox = alignedTextureBox(
-        bodyRect,
-        body.naturalWidth || body.width || bodyRect.width,
-        body.naturalHeight || body.height || bodyRect.height,
-        0,
-        bodyCenter,
-        width,
-        span,
-      );
-      this.drawHoldTexture(context, texture(bodyName, highlight), bodyBox, 0, bodyCenter);
+      const bodyTexture = texture(bodyName, highlight);
+      if (repeat) {
+        const tileHeight = width * (bodyRect.height / bodyRect.width);
+        if (tileHeight > 0) {
+          context.save();
+          context.beginPath();
+          context.rect(-width / 2, 0, width, span);
+          context.clip();
+          for (let top = span - tileHeight; top > -tileHeight; top -= tileHeight) {
+            const bodyBox = alignedTextureBox(
+              bodyRect,
+              body.naturalWidth || body.width || bodyRect.width,
+              body.naturalHeight || body.height || bodyRect.height,
+              0,
+              top + tileHeight / 2,
+              width,
+              tileHeight,
+            );
+            this.drawHoldTexture(context, bodyTexture, bodyBox, 0, top + tileHeight / 2);
+          }
+          context.restore();
+        }
+      } else {
+        const bodyCenter = span / 2;
+        const bodyBox = alignedTextureBox(
+          bodyRect,
+          body.naturalWidth || body.width || bodyRect.width,
+          body.naturalHeight || body.height || bodyRect.height,
+          0,
+          bodyCenter,
+          width,
+          span,
+        );
+        this.drawHoldTexture(context, bodyTexture, bodyBox, 0, bodyCenter);
+      }
     }
     if (end && layout.tailCapLength > 0) {
       const rect = this.bounds(endName, end);

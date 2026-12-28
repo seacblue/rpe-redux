@@ -47,7 +47,7 @@ test("default judge lines batch once and fall back to Canvas when disabled", () 
     };
     const lineDescriptor = {
       source: { naturalWidth: DEFAULT_LINE_WIDTH, naturalHeight: DEFAULT_LINE_HEIGHT },
-      useful: { x: 0, y: 0, width: DEFAULT_LINE_WIDTH, height: DEFAULT_LINE_HEIGHT },
+      bounds: { x: 0, y: 0, width: DEFAULT_LINE_WIDTH, height: DEFAULT_LINE_HEIGHT },
     };
     const addLineCalls = [];
     const surface = {
@@ -64,9 +64,10 @@ test("default judge lines batch once and fall back to Canvas when disabled", () 
       selectedLines: [],
       selectedLineSet: new Set(),
       selectedLineColor: [],
+      multiSelectLineColor: [],
       selectedNotes: new Map(),
       simultaneous: null,
-      noteSize: 175,
+      noteSize: 1,
       lineFrames: [],
       noteHitAreas: [],
       collectGeometry: false,
@@ -126,6 +127,29 @@ test("default judge lines batch once and fall back to Canvas when disabled", () 
       "restore",
       "restore",
     ]);
+
+    addLineCalls.length = 0;
+    surface.noteBatch.addLine = (...args) => {
+      addLineCalls.push(args);
+      return true;
+    };
+    surface.selectedLineSet = new Set([0, 1]);
+    surface.selectedLineColor = [0, 200, 0];
+    surface.multiSelectLineColor = [125, 200, 125];
+    frame.selectedLine = 0;
+    drawLinePasses(surface, frame);
+    assert.deepEqual(addLineCalls[0][7].color, [0, 200, 0]);
+
+    addLineCalls.length = 0;
+    frame.selectedLine = 1;
+    drawLinePasses(surface, frame);
+    assert.deepEqual(addLineCalls[0][7].color, [125, 200, 125]);
+
+    addLineCalls.length = 0;
+    surface.selectedLineSet = new Set([0]);
+    frame.selectedLine = 0;
+    drawLinePasses(surface, frame);
+    assert.deepEqual(addLineCalls[0][7].color, [0, 200, 0]);
   } finally {
     if (previousDocument === undefined) {
       delete globalThis.document;
@@ -149,7 +173,7 @@ test("line groups share reset and clear with the note layers", () => {
   const groups = new NoteSpriteGroups();
   const descriptor = {
     source: {},
-    useful: { x: 0, y: 0, width: 1, height: 1 },
+    bounds: { x: 0, y: 0, width: 1, height: 1 },
   };
   const line = groups.lineGroup(descriptor);
   const dynamicLine = groups.dynamicLineGroup(descriptor);

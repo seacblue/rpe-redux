@@ -4,18 +4,10 @@ import { createContext, useContext, type ReactNode } from "react";
 import { EXPORT_DOCUMENT_EVENT } from "../../../../../../core/shell/shellEventNames.ts";
 import { assetPath, resourceReferences } from "../../../../../../core/global/document/resources.ts";
 import type { LoadTask } from "../../../../../../core/global/document/loading.ts";
+import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { ChartDiagnostic } from "../../../../../../core/global/chart/diagnostics.ts";
-import {
-  createChart,
-  CURRENT_RPE_VERSION,
-  type Chart,
-} from "../../../../../../core/global/chart/chart.ts";
+import { createChart, type Chart } from "../../../../../../core/global/chart/chart.ts";
 import { createStarterChart } from "../../../../../../core/global/chart/starterChart.ts";
-import {
-  convertChartToCurrentVersion,
-  detectChartCompatibility,
-} from "../../../../../../core/global/chart/compatibility.ts";
-import { BUILD_APP_VERSION } from "../../../../../../core/platform/buildInfo.ts";
 import {
   bumpCollaborationAssetRevision,
   collaborationPendingAssets,
@@ -45,10 +37,8 @@ import { createDocumentRelease } from "../../document/lifecycle/release.ts";
 import { createSessionInstaller } from "../../document/lifecycle/sessionInstaller.ts";
 import { createDocumentPresentation } from "../../document/lifecycle/presentation.ts";
 import { createDocumentReplacer } from "../../document/lifecycle/replacer.ts";
-import {
-  createQueuedCandidateLoader,
-  type PreparedEditorCandidate,
-} from "../../document/lifecycle/queuedCandidateLoader.ts";
+import { createQueuedCandidateLoader } from "../../document/lifecycle/queuedCandidateLoader.ts";
+import { prepareEditorCandidate } from "../../document/lifecycle/candidatePreparation.ts";
 import { createDocumentSaver } from "../../document/save/saver.ts";
 import { editorProjectId } from "../../../../../../core/edit/state/publishedValues.ts";
 import { showToast } from "../../../../../../design/patterns/ToastHost.tsx";
@@ -65,6 +55,8 @@ import {
   type DocumentLeaseHandle,
 } from "../../document/open/documentLease.ts";
 import { localService } from "../../../../../../core/global/library/service.ts";
+import { openLibraryChartDocument } from "../../../../../../core/global/library/document.ts";
+import { libraryDocumentCandidate } from "../../document/open/libraryCandidate.ts";
 import { serverOrigin } from "../../../../../../core/global/library/client.ts";
 import { editorDocumentCoverUrl } from "../../../../../app/coverBackdropUrl.ts";
 import {
@@ -238,7 +230,7 @@ export function createDocumentRuntime(options: {
   renderSession(): void;
   scheduleRenderSession?(): void;
   resetSelectionView(): void;
-  resetEditClock(): void;
+  resetEditClock(initialSeconds?: number): void;
   /** Active seconds on the editor clock, used to accumulate charting time. */
   currentEditSeconds(): number;
   setHasDocument(value: boolean): void;
@@ -249,6 +241,8 @@ export function createDocumentRuntime(options: {
   renderTimelineMarkers(): void;
   chartSeconds(): number;
   offsetSeconds(): number;
+  /** Active tempo map for the preview scene prepared during an open. */
+  tempo(): TempoMap;
   waitForFirstRender(task: LoadTask): Promise<void>;
 }): DocumentRuntime {
   const getSession = () => options.session.current;
@@ -390,7 +384,7 @@ export function createDocumentRuntime(options: {
   };
 
   const loadMusic = createMusicLoader({
-    loadAudio: (bytes, name) => preview.audio.load(bytes, name),
+    loadAudio: (bytes, name, onDecoded) => preview.audio.load(bytes, name, { onDecoded }),
     pause: () => playback.playback.pause(),
     seek: (seconds) => playback.playback.seek(seconds),
     chartSeconds: options.chartSeconds,
@@ -403,7 +397,8 @@ export function createDocumentRuntime(options: {
     setAsset: (name, bytes) => getAssets().set(name, bytes),
     setProgressDuration: (duration) => setProgressDuration(options.ui.progress, duration),
     duration: () => preview.audio.duration,
-    queueSpectrum: timeline.scrubberSpectrumLoader.queue,
+    queueSpectrum: (source, immediate) =>
+      timeline.scrubberSpectrumLoader.queue(source, { immediate }),
     renderTimelineMarkers: options.renderTimelineMarkers,
     commitLabel: () => t("editor.app.commit.selectMusic"),
     onLoaded: () => {
@@ -442,6 +437,7 @@ export function createDocumentRuntime(options: {
     currentChart: () => getSession().chart,
     currentAssets: getAssets,
     currentChartName: getChartName,
+    currentLineIndex: () => getSession().lineIndex,
     resolveDesktopSong: (song, assets, name) =>
       options.documents?.assets?.url(assetPath(assets, song, name) ?? song),
     loadMusic,
@@ -454,11 +450,34 @@ export function createDocumentRuntime(options: {
     selectLine: (index) => getSession().selectLine(index),
     invalidate: options.invalidate,
     waitForFirstRender: options.waitForFirstRender,
+    preparePreview: async (task) => {
+      const session = getSession();
+      await preview.realtimePreview.prepareScene(
+        session.chart,
+        options.tempo(),
+        (completed, total) => task.update("render", completed, Math.max(total, 1)),
+      );
+    },
     reportError: options.reportError,
   });
   const documentLeases = createDocumentLeaseManager({
     library: async () => (await localService())?.library ?? null,
   });
+  /** Tries the two force-open cleanup levels in order, returning a new lease when possible. */
+  const forceAcquireDocumentLease = async (
+    result: Extract<Awaited<ReturnType<typeof documentLeases.tryAcquire>>, { status: "occupied" }>,
+    documentKey: string | null,
+    chartName: string,
+  ): Promise<DocumentLeaseHandle | null> => {
+    await documentLeases.clearFrontend(result.owner.id);
+    const afterFrontend = await documentLeases.tryAcquire(documentKey, chartName);
+    if (afterFrontend.status === "acquired") {
+      return afterFrontend.handle;
+    }
+    await documentLeases.clearBackend(result.documentKey);
+    const afterBackend = await documentLeases.tryAcquire(documentKey, chartName);
+    return afterBackend.status === "acquired" ? afterBackend.handle : null;
+  };
   /** Acquires cross-instance occupancy, prompting while the document is occupied. */
   const acquireDocumentLease = async (
     documentKey: string | null,
@@ -469,104 +488,28 @@ export function createDocumentRuntime(options: {
       if (result.status === "acquired") {
         return result.handle;
       }
-      const frontendPort =
-        result.owner.frontendPort && result.owner.frontendPort > 0
-          ? String(result.owner.frontendPort)
-          : t("workspace.document.occupancy.unknownPort");
-      const backendPort =
-        result.backendPort > 0
-          ? String(result.backendPort)
-          : t("workspace.document.occupancy.unknownPort");
-      const choice = await requestChoice<"frontend" | "backend" | "reconcile">({
+      const forceOpen = await requestConfirm({
         title: t("workspace.document.occupancy.title"),
         description: t("workspace.document.occupancy.description", {
           name: result.chartName,
         }),
-        detail: t("workspace.document.occupancy.detail", {
-          frontend: frontendPort,
-          backend: backendPort,
-        }),
-        entries: ["frontend", "backend", "reconcile"],
-        actionsClassName: "modal-actions-inline",
-        label: (entry) =>
-          entry === "frontend"
-            ? t("workspace.document.occupancy.frontend")
-            : entry === "backend"
-              ? t("workspace.document.occupancy.backend")
-              : t("workspace.document.occupancy.reconcile"),
+        label: t("workspace.document.occupancy.forceOpen"),
+        cancelLabel: t("workspace.document.occupancy.cancel"),
       });
-      if (!choice) {
+      if (!forceOpen) {
         return null;
       }
-      if (choice === "frontend") {
-        const cleared = await documentLeases.clearFrontend(result.owner.id);
-        if (!cleared) {
-          showToast(t("workspace.document.occupancy.clearFailed"), "warning");
-          return null;
-        }
-      } else if (choice === "backend") {
-        await documentLeases.clearBackend(result.documentKey);
-      } else {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          if (await documentLeases.reconcile(result.documentKey)) {
-            break;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
+      const forcedHandle = await forceAcquireDocumentLease(result, documentKey, chartName);
+      if (forcedHandle) {
+        return forcedHandle;
       }
+      showToast(t("workspace.document.occupancy.forceFailed"), "warning");
+      return null;
     }
   };
   /** Validates a candidate and offers conversion when the chart format needs it. */
-  const prepareCandidate = async (
-    candidate: EditorCandidate,
-    task?: LoadTask,
-  ): Promise<PreparedEditorCandidate | null> => {
-    const report = detectChartCompatibility(candidate.chart);
-    if (!report.requiresConversion) {
-      if (report.reduxVersionStatus !== "newer") {
-        return candidate;
-      }
-      const confirmed = await requestConfirm({
-        title: t("workspace.document.compatibility.newerTitle"),
-        description: t("workspace.document.compatibility.newerDescription", {
-          version: report.reduxVersion ?? "",
-          current: BUILD_APP_VERSION,
-        }),
-        label: t("workspace.document.compatibility.openAnyway"),
-        cancelLabel: t("workspace.document.compatibility.cancel"),
-      });
-      return confirmed ? candidate : null;
-    }
-    const confirmed = await requestConfirm({
-      title: t("workspace.document.compatibility.title"),
-      description:
-        report.rpeVersion === null
-          ? t("workspace.document.compatibility.descriptionUnknown")
-          : t("workspace.document.compatibility.description", { version: report.rpeVersion }),
-      detail: report.missingLineFields
-        ? t("workspace.document.compatibility.detail", {
-            version: CURRENT_RPE_VERSION,
-            count: report.missingLineFields,
-          })
-        : undefined,
-      label: t("workspace.document.compatibility.convert"),
-      cancelLabel: t("workspace.document.compatibility.cancel"),
-    });
-    if (!confirmed) {
-      return null;
-    }
-    const conversion = convertChartToCurrentVersion(candidate.chart, report, (completed, total) =>
-      task?.update("parse", completed, total),
-    );
-    return conversion
-      ? {
-          ...candidate,
-          chart: conversion.chart,
-          revisionSeed: undefined,
-          converted: conversion.converted,
-        }
-      : null;
-  };
+  const prepareCandidate = (candidate: EditorCandidate, task?: LoadTask) =>
+    prepareEditorCandidate(candidate, requestConfirm, task);
   // The saver is created after the loader because its helpers read the same
   // document state, and conversion saves only after replacement leaves the queue.
   const conversionSaver: { current: (() => Promise<unknown>) | null } = { current: null };
@@ -642,6 +585,8 @@ export function createDocumentRuntime(options: {
     currentLibraryProject: () => options.document.libraryProject,
     currentSourcePath: () => options.documents?.current?.path ?? null,
     currentAssetFolders: () => [...options.document.assetFolders],
+    currentEditSeconds: options.currentEditSeconds,
+    editSecondsDelta: localStats.pendingEditSeconds,
     setAssetDirty: (dirty) => {
       options.document.assetDirty = dirty;
     },
@@ -668,9 +613,9 @@ export function createDocumentRuntime(options: {
       if (result.storage === "library") {
         localStats.markSaved();
       }
-      // runSave publishes the saved fingerprint and rescans after the
-      // coordinator accepts the save; this callback only records the native
-      // write so the disk observer can recognize it.
+      // runSave publishes the post-write snapshot when the coordinator accepts
+      // the save; this callback records the native write so the watcher's
+      // debounced scan can classify its own event without a separate probe.
     },
   });
   /** Saves through the change coordinator, honoring the before-save hook. */
@@ -733,9 +678,9 @@ export function createDocumentRuntime(options: {
           return null;
         }
         const result = admitted.value ?? null;
-        if (!backup && result?.status === "saved") {
-          void diskObserver?.rescan();
-        }
+        // The save admission above already stores the post-write snapshot and
+        // onSaved registered it as a self-write, so the watcher's debounced
+        // scan recognizes this write without an extra probe here.
         if (!backup && result?.status === "saved" && extensionRegistry.hasEvent("document:saved")) {
           extensionRegistry.emitEvent("document:saved", {
             name: getChartName(),
@@ -1258,8 +1203,22 @@ export function createDocumentRuntime(options: {
       getAssets,
       getSession,
       getChartName,
+      libraryProjectId: () => options.document.libraryProject?.id ?? null,
       setLibraryProject: (project) => {
         assignLibraryProject(project);
+      },
+      reloadProject: async (projectId) => {
+        const found = await localService();
+        if (!found) {
+          throw new Error(t("editor.app.error.libraryServiceDown"));
+        }
+        const opened = await openLibraryChartDocument(found.library, projectId);
+        await loadCandidate(
+          libraryDocumentCandidate(opened.project, projectId, opened.chartDocument),
+          opened.assets,
+          undefined,
+          "restore",
+        );
       },
       renderSession: options.renderSession,
       notify: options.notify,

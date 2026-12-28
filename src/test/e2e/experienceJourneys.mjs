@@ -128,6 +128,7 @@ async function readState(runner) {
       document: { status: doc.status, name: doc.name, dirty: doc.dirty },
       notes: notes.ok ? notes.value : null,
       events: events.ok ? events.value.length : null,
+      lastEventInst: events.ok ? (events.value.at(-1)?.event.inst ?? 0) : null,
       selection: selection.ok ? selection.value : null,
       title: document.title,
     };
@@ -405,13 +406,13 @@ export async function experienceEventField(runner) {
   const eventCanvas = await boundsOf(runner, "#events");
   runner.assert(Boolean(eventCanvas), "the event timeline canvas is missing");
 
-  // R over the event field starts one event; the second R commits its range.
+  // Q over the event field starts one event; R completes its range without a hook.
   await hover(runner, {
     x: eventCanvas.centerX,
     y: eventCanvas.y + Math.round(eventCanvas.height * 0.4),
   });
   await settle(250);
-  await pressKey(runner, KEYS.event);
+  await pressKey(runner, KEYS.tap);
   await hover(runner, {
     x: eventCanvas.centerX,
     y: eventCanvas.y + Math.round(eventCanvas.height * 0.55),
@@ -425,6 +426,10 @@ export async function experienceEventField(runner) {
   );
   const placed = await readState(runner);
   runner.assert(placed.document.dirty === true, "placing an event should mark the chart unsaved");
+  runner.assert(
+    placed.lastEventInst === 0,
+    `Q-R event placement should finish unhooked: ${JSON.stringify(placed)}`,
+  );
   runner.assert(
     placed.selection?.focus === "events",
     `event placement must move focus to the event field: ${JSON.stringify(placed.selection)}`,
@@ -479,28 +484,23 @@ export async function experienceSettingsWindow(runner) {
   );
 
   // Bring the setting into view and toggle it with a real pointer click.
+  const autosaveToggle = "dialog.redux-settings[open] #autosave-enabled";
   await runner.evaluate(`(() => {
-    const input = document.querySelector('dialog.redux-settings[open] #session-restore');
+    const input = document.querySelector('${autosaveToggle}');
     input?.scrollIntoView({ block: 'center' });
     return Boolean(input);
   })()`);
   await settle(400);
-  const toggle = await boundsOf(runner, "dialog.redux-settings[open] #session-restore");
-  runner.assert(Boolean(toggle), "the session-restore setting is missing from the files page");
-  const before = await runner.evaluate(
-    "document.querySelector('dialog.redux-settings[open] #session-restore').checked",
-  );
+  const toggle = await boundsOf(runner, autosaveToggle);
+  runner.assert(Boolean(toggle), "the autosave setting is missing from the files page");
+  const before = await runner.evaluate(`document.querySelector('${autosaveToggle}').checked`);
   await clickPoint(runner, { x: toggle.centerX, y: toggle.centerY });
   await runner.waitFor("toggle setting", () =>
-    runner.evaluate(
-      `document.querySelector('dialog.redux-settings[open] #session-restore').checked !== ${before}`,
-    ),
+    runner.evaluate(`document.querySelector('${autosaveToggle}').checked !== ${before}`),
   );
-  const after = await runner.evaluate(
-    "document.querySelector('dialog.redux-settings[open] #session-restore').checked",
-  );
+  const after = await runner.evaluate(`document.querySelector('${autosaveToggle}').checked`);
   runner.assert(
-    (await runner.evaluate("window.redux.values.byId.get('session-restore')")) === after,
+    (await runner.evaluate("window.redux.values.byId.get('autosave-enabled')")) === after,
     "the settings checkbox and the stored value disagree",
   );
 
@@ -531,22 +531,18 @@ export async function experienceSettingsWindow(runner) {
     `${filesCategory}?.getAttribute('aria-current') === 'true'`,
   );
   await runner.waitFor("settings value persisted", () =>
-    runner.evaluate(
-      `document.querySelector('dialog.redux-settings[open] #session-restore')?.checked === ${after}`,
-    ),
+    runner.evaluate(`document.querySelector('${autosaveToggle}')?.checked === ${after}`),
   );
   await runner.evaluate(`(() => {
-    const input = document.querySelector('dialog.redux-settings[open] #session-restore');
+    const input = document.querySelector('${autosaveToggle}');
     input?.scrollIntoView({ block: 'center' });
     return Boolean(input);
   })()`);
   await settle(300);
-  const restore = await boundsOf(runner, "dialog.redux-settings[open] #session-restore");
+  const restore = await boundsOf(runner, autosaveToggle);
   await clickPoint(runner, { x: restore.centerX, y: restore.centerY });
   await runner.waitFor("restore setting", () =>
-    runner.evaluate(
-      `document.querySelector('dialog.redux-settings[open] #session-restore').checked === ${before}`,
-    ),
+    runner.evaluate(`document.querySelector('${autosaveToggle}').checked === ${before}`),
   );
   await clickExpression(
     runner,

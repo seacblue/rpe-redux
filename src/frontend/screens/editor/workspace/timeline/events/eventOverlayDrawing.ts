@@ -2,7 +2,7 @@
  * Draws the trajectory preview, the pending event placement, and shader event
  * bars in the event field.
  */
-import { beatValue } from "../../../../../../core/global/chart/timing/beat.ts";
+import { beatValue, maxBeat, minBeat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { eventKey } from "../../../../../../core/edit/events/eventTracks.ts";
 import { placedEvent } from "../../../../../../core/edit/events/eventCommands.ts";
 import { eventColumnBounds } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
@@ -20,7 +20,7 @@ import type {
   TimelineEventOverlayReceiver,
   TimelinePendingEventReceiver,
 } from "../drawing/timelineReceiver.ts";
-import { readCanvasPalette, selectionColor } from "../../../canvas/palette.ts";
+import { readCanvasPalette, rgbChannels, selectionColor } from "../../../canvas/palette.ts";
 import { CANVAS_FONT_FAMILY, canvasFont, canvasTypePx } from "../../../canvas/text.ts";
 import { multiLineLineOpacity } from "../multiLine/multiLinePresentation.ts";
 import { eventColumnForTrack } from "./eventColumns.ts";
@@ -201,7 +201,6 @@ function paintTrajectory(
     t("editorPanels.timeline.trajectoryTrack"),
     centreX,
     rectangle.y + 30,
-    Math.max(1, rectangle.width - 4),
     canvasFont("caption"),
     palette.inspectorMarker,
     "center",
@@ -311,24 +310,37 @@ export function drawPendingEvent(
     return;
   }
   const cursorBeat = this.gestures.eventCursor
-    ? this.viewport.eventBeatAt(this.gestures.eventCursor.y, pending.type, true)
+    ? this.viewport.eventBeatAtTriple(this.gestures.eventCursor.y, pending.type)
     : pending.beat;
   // The endpoint may be earlier than the start. Order the two anchors here so
   // the preview and the committed event share one span.
-  const startBeat = Math.min(pending.beat, cursorBeat);
-  const endBeat = Math.max(pending.beat, cursorBeat);
-  let valid = true;
+  const startBeat = minBeat(pending.beat, cursorBeat);
+  const endBeat = maxBeat(pending.beat, cursorBeat);
+  let valid: boolean;
   try {
-    placedEvent(session, pending.type, startBeat, endBeat, undefined, pending.lineIndex);
+    // A null result means the span was refused, which includes the identical
+    // anchors of an empty span; only a throw used to carry the overlap case.
+    valid =
+      placedEvent(
+        session,
+        pending.type,
+        startBeat,
+        endBeat,
+        undefined,
+        pending.lineIndex,
+        pending.inst ?? false,
+      ) !== null;
   } catch {
     valid = false;
   }
+  const startValue = beatValue(startBeat);
+  const endValue = beatValue(endBeat);
   const vertical =
     session.multiLineActive && session.multiLineMode === "events"
       ? (beat: number) => this.viewport.verticalForLine(beat, pendingLineIndex)
       : (beat: number) => this.viewport.eventVertical(beat, pending.type);
-  const top = Math.min(vertical(startBeat), vertical(endBeat));
-  const height = Math.max(2, Math.abs(vertical(startBeat) - vertical(endBeat)));
+  const top = Math.min(vertical(startValue), vertical(endValue));
+  const height = Math.max(2, Math.abs(vertical(startValue) - vertical(endValue)));
   const panelWidth = this.viewport.panelWidth(width, "events");
   const panelOffset =
     this.viewport.panelIndex(pendingLineIndex, "events") *
@@ -352,14 +364,19 @@ export function drawPendingEvent(
         )
       : 1;
   const previewLineOpacity = lineOpacity / 2;
+  const palette = this.cache.palette();
+  const hookedTint =
+    pending.inst && palette?.eventHookedFill
+      ? (rgbChannels(palette.eventHookedFill) ?? undefined)
+      : undefined;
   context.save();
   context.globalAlpha = eventBarOpacity(appearance.eventOpacity, previewLineOpacity);
-  drawEventBar(this, context, rectangle, previewLineOpacity);
+  drawEventBar(this, context, rectangle, previewLineOpacity, hookedTint);
   context.restore();
   if (!valid) {
     // Reuse the committed-event overlap tint so a rejected span keeps the
     // track's existing warning language.
-    drawEventOverlapFilter(context, rectangle, readCanvasPalette());
+    drawEventOverlapFilter(context, rectangle, palette ?? readCanvasPalette());
   }
 }
 
@@ -380,6 +397,10 @@ export function drawShaderEvents(
   const selectedEventColor = selectionColor("selected-event-color", "#00C800");
   const bounds = this.viewport.eventColumnBounds(channel, width);
   for (const entry of entries) {
+    // The multi-edit clone preview hides the paint events it will remove.
+    if (!this.getPreviewSession?.() && this.hiddenEvents?.has(entry.item)) {
+      continue;
+    }
     const placement = this.cache.shaderLane(entry.index);
     if (!placement) {
       continue;
@@ -426,13 +447,12 @@ export function drawShaderEvents(
     context.fillStyle = palette.eventShaderText;
     context.font = `${this.appearance.eventValueFontSize ?? canvasTypePx("body")}px ${CANVAS_FONT_FAMILY}`;
     context.textAlign = "center";
-    context.fillText(name, projected.x + projected.width / 2, top + 16, projected.width - 4);
+    context.fillText(name, projected.x + projected.width / 2, top + 16);
     if (projected.height > 40) {
       context.fillText(
         `#${entry.item.order ?? 0}${entry.item.global ? ", UI" : ""}`,
         projected.x + projected.width / 2,
         top + 33,
-        projected.width - 4,
       );
     }
     context.restore();

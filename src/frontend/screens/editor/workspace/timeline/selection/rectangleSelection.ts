@@ -26,6 +26,7 @@ import type {
 import type { TimelineSelectionReceiver } from "../drawing/timelineReceiver.ts";
 import { noteOverlapRotation } from "../notes/noteRotation.ts";
 import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
+import { clearEventSelectionAnchor } from "../../../../../../core/edit/selection/eventSelectionAnchor.ts";
 
 /** Returns whether the requested timeline area still contains a selection. */
 function hasAreaSelection(
@@ -327,7 +328,7 @@ function updateRectangleSeconds(receiver: TimelineSelectionReceiver, drag: Recta
     return;
   }
   drag.currentSeconds =
-    receiver.viewport.tempo.seconds(receiver.viewport.origin, drag.startFactor) +
+    receiver.viewport.tempo.seconds(receiver.viewport.origin) +
     (receiver.viewport.viewHeight() - receiver.viewport.judgementOffset - drag.current.y) /
       receiver.viewport.scaleForArea(drag.area ?? "notes");
 }
@@ -423,6 +424,11 @@ export function refreshRectangleSelection(this: TimelineSelectionReceiver): void
         right,
         bottom,
         top,
+        selectionDirection:
+          (selection.drag.currentWorldX ?? selection.drag.current.x) >=
+          (selection.drag.startWorldX ?? selection.drag.start.x)
+            ? "forward"
+            : "reverse",
         lineIndices: visibleSelectionLines(this, selection.area, width),
         append: selection.drag.append,
         remove: selection.drag.remove,
@@ -486,6 +492,7 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
       } else {
         session.eventSelection.clear();
         session.multiEventSelection.clear();
+        clearEventSelectionAnchor(session);
       }
       session.selectionMode = "none";
       session.notify();

@@ -29,6 +29,8 @@ npm run check          # the source gate before you report work
 
 The browser loop uses `.scratch/dev/data/` as its profile, so experiments do not touch the desktop library. Native file dialogs, OS file drops, update installation, Extension installation, and the collaboration tunnel still need the desktop window. Export and chart import have browser paths; use `npm run dev:desktop` when the change touches the native host.
 
+The developer section starts closed in every host, the browser loop included: build mode never grants developer mode, so `F3`, `F4`, `F12`, and the Developer settings page behave here exactly as they do in a packaged build. Open the section in the loop the way a user does — Settings → About, then activate the logo ten times.
+
 `npm run dev:web` runs Vite without the Go sidecar. With no injected development runtime the page selects the browser SQLite library in `src/core/platform/browser/library/` and keeps charts in OPFS. Use it for the static web edition; `npm run build:web` produces the same page for GitHub Pages, and `.github/workflows/pages.yml` deploys `dist/`.
 
 The app uses hash routes (`#/chart/<id>`), so static hosting never needs an SPA fallback. The web build still needs its served asset base: it defaults to `/`, and the Pages workflow passes the `configure-pages` base path to `REDUX_WEB_BASE` (empty for a user site or custom domain, `/repo` for a project site). Vite's development server serves the shell while the hash selects the destination.
@@ -73,11 +75,13 @@ npm run build                # release installer + staged portable folder
 npm run build -- --portable  # portable folder only
 npm run build -- --fast      # release-shaped smoke build with thin LTO
 npm run build -- --debug     # debug executable for smoke tests
+npm run build -- --without-bundled-tools  # skip the FFmpeg and Cloudflared downloads
 npm run build -- --help      # list the build modes
 npm run build:web            # frontend bundle only
 npm run build:docs           # Extension SDK documentation site
 npm run build:server         # target-specific Go sidecar
 npm run build:icons          # regenerate both theme icon packages
+npm run build:font           # regenerate the CJK UI subset and lazy slices
 npm run deps:check           # pinned and staged FFmpeg/Cloudflared versions, offline
 npm run check                # types, lint, style, docs, icons, SDK, extensions, unit, and Go tests
 npm run check:native         # Rust formatting and compile check
@@ -92,11 +96,17 @@ npm run dev:collab           # standalone collaboration room server
 
 `npm run check` is the gate; [Testing](testing.md) explains what each part covers, how to run a single test, and where fixtures live.
 
+### Builds without the bundled tools
+
+`--without-bundled-tools` skips the pinned FFmpeg and Cloudflare Tunnel downloads. It applies to `npm run build` and `npm run dev:desktop`, so work that does not touch chart export or public rooms does not wait for them. The application still starts; the affected features degrade with a warning notice instead of failing. Chart export reports that the build has no encoder, and hosting a room uses the LAN bridge instead of a Cloudflare tunnel. Release packaging always stages both tools: publish from a build without the flag.
+
 ### Changesets and release notes
 
 Every product pull request adds a `.changeset/*.md` file. The file declares the `rpe-redux` bump and contains both Chinese and English sections with the same category-and-list shape used by the root changelog. The PR workflow rejects a non-release pull request without a valid bilingual Changeset; the generated release-preparation pull request and a Dependabot pull request are the only exceptions, because the first consumes the pending files and the second changes nothing a reader would find in the notes.
 
-`npm run changeset` creates a file and `npm run check:changeset` validates the active ones. `npm run release:prepare` is the release path: it derives the next version from the pending bumps, writes it to `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`, rebuilds the single bilingual section of `CHANGELOG.md`, deletes the Changesets it consumed, and re-validates the result with the same checks the release workflow runs. `--version <version>` overrides the derived bump, `--dry-run` prints the plan without touching the tree, and `--allow-empty` releases a hand-written section when no Changeset is pending.
+`npm run changeset` creates a file and `npm run check:changeset` validates the active ones. `npm run release:prepare` is the release path: it derives the next version from the pending bumps, writes it to `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock`, rebuilds the single bilingual section of `CHANGELOG.md`, deletes the Changesets it consumed, and re-validates the result with the same checks the release workflow runs. `--version <version>` overrides the derived bump, `--dry-run` prints the plan without touching the tree, `--allow-empty` releases a hand-written section when no Changeset is pending, and `--offline` skips the contributor lookup.
+
+Every release credits its contributors. A Changeset may name them in a language-neutral `### Contributors` block with one `- @login` per line; an empty block opts the change out, and a Changeset without the block credits the human author of the pull request whose squash commit added the file plus every human `Co-authored-by` trailer on it. Bots, the repository maintainer, and a login the Changeset text already names are skipped. The lookup reads the pull request through the authenticated `gh` CLI, so the Release preparation workflow passes `GH_TOKEN`; without a token, or with `--offline`, the release warns and continues without that credit. The **Contributor credit** workflow comments the current credit, and a copy-ready Changeset template when the pull request has none, on every human pull request; it never edits contributor files. `npm run release:changelog` accepts the same `--offline` flag.
 
 The same preparation runs from the Actions tab. **Release preparation** takes the version (empty derives it), opens the `chore(release): prepare <version>` pull request with the version bump, the rebuilt changelog, and the consumed Changesets, and enables squash auto-merge. It never tags, publishes, or builds. A pull request opened with the default `GITHUB_TOKEN` cannot start the source checks; add a `RELEASE_PAT` secret so the workflow triggers them by itself.
 
@@ -177,7 +187,7 @@ npm run build -- --debug
 npm run smoke
 ```
 
-`npm run smoke` launches the debug application and runs the P0 scenarios in `src/test/e2e/`: API and Extension contract, document open/create/save, settings pages, and session restore. Feature-specific regression suites are not part of the default run; [Testing](testing.md) lists the groups and their commands. The harness drives WebView2 over CDP, so the smoke suite runs on Windows only; Linux acceptance is manual until a WebDriver harness exists.
+`npm run smoke` launches the debug application and runs the P0 scenarios in `src/test/e2e/`: API and Extension contract, document open/create/save, settings pages, and startup isolation. Feature-specific regression suites are not part of the default run; [Testing](testing.md) lists the groups and their commands. The harness drives WebView2 over CDP, so the smoke suite runs on Windows only; Linux acceptance is manual until a WebDriver harness exists.
 
 Source checks verify types, lint, unit behavior, and formatting. Inspect the running desktop app for input, rendering, playback, native dialogs, and other behavior that the browser loop cannot reach. `npm run build` is the full release build and belongs at the end of the task, not in the edit loop.
 
@@ -223,7 +233,8 @@ React owns layout and low-frequency state. Frame timestamps, pointer positions, 
 
 - **DevTools exist only in debug builds.** `npm run build -- --debug` produces an executable with F12 DevTools and element inspection; release builds answer DevTools with `unavailable:devtools`.
 - **Isolated profiles and CDP.** The debug executable accepts `--user-data-dir=<directory>` for a throwaway profile and `--remote-debugging-port=<port>` for the WebView2 debugging protocol. The smoke harness uses both; point a browser or CDP client at the printed port to inspect the live window.
-- **Performance monitor.** F3 opens it in ordinary builds. The developer settings page needs developer mode: the host flag, or ten activations of the About logo.
+- **Performance monitor.** F3 toggles it, and the same switch is on the developer settings page. The monitor is a developer surface: while the section is closed its switch refuses to move and the panel stays hidden, so a release host starts silent. Developer mode is the host flag, or ten activations of the About logo, and only then can the monitor be switched on or shown.
+- **Developer detector.** Enable it in Settings → Developer and press F4 to open the panel. It collects deprecated API calls, out-of-range values, invalid requests, and caught or uncaught errors; rows deduplicate by kind, source, and message, and the buffer keeps the newest 500. The deprecation registry is generated from `@deprecated` JSDoc under `src/core/api/` by `npm run generate:deprecations`; `npm run check` fails on a stale registry or on non-test source that calls a deprecated path. Add new boundary checks with `src/core/dev/checks.ts`, and call sites live in the API guard, the Extension bridge, `values.ts`, and the browser error capture.
 - **Environment summary.** The developer settings page lists the version, channel, Tauri, WebView2, Chromium, system, GPU, theme, language, data directory, and developer-mode source. Its copy button produces the same list as plain text for a bug report.
 - **Note borders.** Enable note borders in Settings → Developer to draw red outlines around preview notes; the outlines follow each note's rotation, and Holds show their painted head, body, and tail using the active skin's cap heights. Click a border to turn it green and show its authored parameters.
 - **Diagnostic bundle.** The developer settings page exports one zip with a sanitized environment, an input-free semantic action sequence, structured frontend/backend warnings and errors, runtime diagnostics, redacted log tails, extension inventory, chart health counters, playback texture/frame summaries, preview geometry, and renderer health counters; it never exports chart pixels or typed field contents. Renderer counters cover frame timings and render paths, WebGL/context state, shader failures, skin texture uploads, Canvas fallback reasons, texture-group quality, `bufferSubData`, and draw calls. Paths, raw chart metadata, and raw log payloads stay out of the bundle. Action and issue buffers are bounded to the newest session records.
@@ -231,6 +242,6 @@ React owns layout and low-frequency state. Frame timestamps, pointer positions, 
 
 ## Documentation
 
-Keep comments in English. Document the purpose and contract of a feature, not its historical detours. Update the relevant README or ownership document when a public contract or directory changes. When publishing, replace the section in `CHANGELOG.md`; the release workflow publishes that section as the GitHub release body, and the desktop changelog fetches that body and shows the section for the interface language. Release notes support `@name` attribution markers (bold and underlined in the app, never links) and `<red>text</red>` theme colour spans; the syntax is listed in `CHANGELOG.md`.
+Keep comments in English. Document the purpose and contract of a feature, not its historical detours. Update the relevant README or ownership document when a public contract or directory changes. When publishing, replace the section in `CHANGELOG.md`; the release workflow publishes that section as the GitHub release body, and the desktop changelog fetches that body and shows the section for the interface language. Release notes support `@name` attribution markers (bold and underlined in the app, never links), `<red>text</red>` theme colour spans, inline backtick code, and fenced multiline code blocks; the syntax is listed in `CHANGELOG.md`.
 
 The recurring frontend ownership and shared-primitive review is covered by [Repository rules](../AGENTS.md).

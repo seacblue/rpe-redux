@@ -20,6 +20,7 @@ import { createTimelineRuntime } from "../providers/TimelineProvider.tsx";
 import { createInspectorRuntime } from "../providers/InspectorProvider.tsx";
 import { createDocumentRuntime } from "../providers/DocumentProvider.tsx";
 import { openAssets as openDocumentAssets } from "../../document/lifecycle/service.ts";
+import { appendAutomaticSnapshot } from "../../document/save/snapshots.ts";
 import type { EditorSurfaces } from "./editorSurfaces.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
 import type { AssetMap } from "../../../../../../core/global/document/types.ts";
@@ -33,11 +34,13 @@ import { bindClipboardHistoryPersistence } from "../../../../../../core/edit/cli
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
 import { nudgeBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { createEditorHomeRuntime } from "../../../../welcome/editorHome.ts";
+import { CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
+import { pickFiles } from "../../../../../platform/filePicker.ts";
 import { connectPeImport } from "../../../../welcome/peImportService.ts";
 import { connectRpeImport } from "../../../../welcome/rpeImportService.ts";
 import { connectExternalImport } from "../../../../welcome/externalImportService.ts";
 import { bindWorkspaceNavigation } from "../commands/workspaceNavigation.ts";
-import { planAppClose } from "../commands/leaveEditor.ts";
+import { isSavedResult, planAppClose } from "../commands/leaveEditor.ts";
 import { collaborationRoomExit } from "../../collaboration/roomExit.ts";
 import {
   getEditorRegionSnapshot,
@@ -55,7 +58,6 @@ import { bindEditorWindowEvents } from "../../../../../platform/windowEvents.ts"
 import { preferences } from "../../../../../../core/state/preferences.ts";
 import { getDrawerState } from "../../../../../chrome/drawer/drawerPanes.ts";
 import { getWorkspaceModeState } from "../../container/workspaceModes.ts";
-import { createWorkspaceSessionRuntime } from "../../session/workspaceSessionRuntime.ts";
 import { bindCurveActions } from "../../../inspector/curveNotes/actions.ts";
 import { bindTrajectoryAction } from "../../../inspector/trajectory/actions.ts";
 import { bindAnalysisActions } from "../../../../settings/audio/analysisActions.ts";
@@ -106,7 +108,10 @@ import type { LibraryProjectRef } from "../../../../../../core/global/library/ty
 import { createEditorFrameRuntime } from "../frame/frameRuntime.ts";
 import { createEditorSessionRenderer } from "../bridge/sessionRenderer.ts";
 import { serializeChartOffThread } from "../../document/save/chartSerializeOffThread.ts";
-import { bindCurrentDocumentStore } from "../../../../../platform/documentStoreHandle.ts";
+import {
+  bindCurrentDocumentAssets,
+  bindCurrentDocumentStore,
+} from "../../../../../platform/documentStoreHandle.ts";
 import { bindEditorPlayback } from "../../preview/playback/playbackBindings.ts";
 import { bindEditorSelection } from "../bindings/selectionBindings.ts";
 import { createEditorFeedback } from "../session/feedback.ts";
@@ -365,6 +370,9 @@ export function createEditorAssembly(
     activatePane("");
   }
   const editClock = new EditorEditClock();
+  scope.listen(window, "blur", () => editClock.pause());
+  scope.listen(window, "focus", () => editClock.pause());
+  scope.listen(document, "visibilitychange", () => editClock.pause());
   const offsetSeconds = () => Number(session.current.chart.META.offset ?? 0) / 1000;
   /**
    * How far ahead of the audible position the picture is drawn.
@@ -494,7 +502,12 @@ export function createEditorAssembly(
     inspectorRuntime;
   batchControls.onCommit = () => multiEdit.clearPreview();
   scope.add(
-    bindClipboardHistoryPersistence(clipboardHistory, (message) => notify(message, "error")),
+    bindClipboardHistoryPersistence(clipboardHistory, (message) => notify(message, "error"), {
+      session: () => session.current,
+      invalidate,
+      onExternalClipboard: () =>
+        notify(t("editor.app.notice.clipboardHistoryReceived"), "info", 5000),
+    }),
   );
   scope.add(
     bindAnalysisActions({
@@ -523,6 +536,11 @@ export function createEditorAssembly(
             return libraryBackup(onProgress);
           },
         }),
+    // A library project also appends one node per automatic backup, so the
+    // restore dialog can return to any autosaved point. A native file has no
+    // project and returns null.
+    branch: (chart: Chart, editSeconds: number) =>
+      appendAutomaticSnapshot(documentState.libraryProject?.id ?? null, chart, editSeconds),
     assets: () => documentState.assets,
     setLastDraftDocument,
     notify,
@@ -535,6 +553,7 @@ export function createEditorAssembly(
   });
   const {
     chartSeconds,
+    drawnSeconds,
     currentBeat,
     playback,
     playbackMetrics,
@@ -566,15 +585,13 @@ export function createEditorAssembly(
     if (beat === null) {
       return false;
     }
-    const current = session.current;
-    const factor =
-      lineIndex === null ? 1 : (current.chart.judgeLineList?.[lineIndex]?.bpmfactor ?? 1);
-    const nextOffsetMs = alignedOffsetMs(audio.time, tempo.get().seconds(beat, factor));
+    const nextOffsetMs = alignedOffsetMs(audio.time, tempo.get().seconds(beat));
     // Disarm first: a refused commit must not leave the pick swallowing presses.
     disarmOffsetAlign(runtimeRef.current);
     if (nextOffsetMs === null) {
       return false;
     }
+    const current = session.current;
     try {
       current.commitChart(
         t("editorPanels.inspector.form.bpm.offsetCommit"),
@@ -628,13 +645,6 @@ export function createEditorAssembly(
     ui,
     densityBarsEnabled: () => values.byId.get<boolean>("timeline-density-bars-enabled"),
     hoverPreviewEnabled: () => values.byId.get<boolean>("timeline-hover-preview-enabled"),
-    clipboardRangesEnabled: () =>
-      values.byId.get<boolean>("timeline-clipboard-range-bars-enabled") === true,
-    rangeBarOpacity: () => {
-      const stored = values.byId.get<unknown>("timeline-range-bar-opacity");
-      const value = typeof stored === "number" ? stored : Number(stored);
-      return Number.isFinite(value) ? Math.max(0.02, Math.min(0.8, value)) : 0.18;
-    },
     visibility: { hasDocument, atHome },
   });
   // Alt+wheel writes the scale continuously; persisting it re-applies every
@@ -865,14 +875,18 @@ export function createEditorAssembly(
     }
     await home.open(projectId);
   };
-  /** Pick paths, import every one, and optionally open the single result. */
+  /** Pick files or paths, import every one, and optionally open the single result. */
   const chooseImport = async (openAfterImport: boolean): Promise<void> => {
-    if (!documents) {
-      notify(t("editor.app.notice.desktopEnvironment"), "warning");
-      return;
+    let imported: readonly string[];
+    if (documents) {
+      imported = await home.importPaths(await documents.chooseImportPaths());
+    } else {
+      const files = await pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true });
+      if (!files?.length) {
+        return;
+      }
+      imported = await home.importPickedFiles(files);
     }
-    const paths = await documents.chooseImportPaths();
-    const imported = await home.importPaths(paths);
     if (!openAfterImport || imported.length !== 1) {
       if (openAfterImport && imported.length > 1) {
         notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
@@ -987,6 +1001,7 @@ export function createEditorAssembly(
       reportError,
       notify,
       nudgeBeatInput,
+      hitSoundOptions: inspectorRuntime.hitSoundOptions,
     },
     selection: {
       layer: () => timeline.gestures.layer,
@@ -1057,6 +1072,7 @@ export function createEditorAssembly(
     applySessionSettings: () => sessionSettings.apply?.(),
     ui,
     document: documentState,
+    tempo: tempo.get,
     resources: {
       preview: {
         audio: previewRuntime.audio,
@@ -1094,7 +1110,7 @@ export function createEditorAssembly(
         closePane();
       }
     },
-    resetEditClock: () => editClock.reset(),
+    resetEditClock: (initialSeconds = 0) => editClock.setBaseline(initialSeconds),
     currentEditSeconds: () => editClock.seconds,
     setHasDocument,
     hasDocument,
@@ -1118,17 +1134,16 @@ export function createEditorAssembly(
     nextAssets: AssetMap,
     task?: LoadTask,
   ): Promise<void> {
+    bindCurrentDocumentAssets(nextAssets);
     return documentRuntime.loadCandidate(candidate, nextAssets, task);
   }
   /** Saves the live document into the library. */
   function save(): Promise<unknown> {
     return documentRuntime.save();
   }
-  /** Closes the document and clears its workspace-session record when accepted. */
+  /** Closes the document and returns the editor to the home screen. */
   function closeTheDocument(): void {
-    if (documentRuntime.closeDocument()) {
-      workspaceSession.clear();
-    }
+    documentRuntime.closeDocument();
   }
   scope.add(
     connectTransport({
@@ -1240,6 +1255,7 @@ export function createEditorAssembly(
       atHome,
       hasDocument,
       documentHidden: () => document.hidden,
+      windowFocused: () => document.hasFocus(),
     },
     clock: {
       audio,
@@ -1250,7 +1266,7 @@ export function createEditorAssembly(
       session: () => session.current,
       tempo: tempo.get,
       chartSeconds,
-      visualLeadSeconds: visualLead,
+      drawnSeconds,
       invalidate,
     },
     drawing: {
@@ -1262,6 +1278,7 @@ export function createEditorAssembly(
       multiEdit,
       selectionOverlay,
       timelineOverview,
+      renderTimelineMarkers,
       trajectoryPanel,
       audioAnalysis,
       realtimePreview,
@@ -1306,6 +1323,7 @@ export function createEditorAssembly(
     getTempo: tempo.get,
     reportError,
     onNudge: nudgeBeatInput,
+    hitSoundOptions: inspectorRuntime.hitSoundOptions,
   });
 
   timeline.gestures.eventPlacementType = timeline.eventTypes[0];
@@ -1348,11 +1366,9 @@ export function createEditorAssembly(
     if (answer === "save") {
       try {
         const result = await documentRuntime.save();
-        if (!result || result.status !== "saved") {
-          return false;
-        }
-        if (session.current.history.dirty || documentState.assetDirty) {
-          reportError(new Error(t("editor.app.error.stillUnsaved")));
+        // Once the explicit save finished, the confirmed quit must close the
+        // window instead of being held back by a dirty flag settling behind it.
+        if (!isSavedResult(result) && (session.current.history.dirty || documentState.assetDirty)) {
           return false;
         }
       } catch (failure) {
@@ -1396,42 +1412,21 @@ export function createEditorAssembly(
     metrics: playbackMetrics,
   });
   disposeSelection = bindEditorSelection(() => session.current, timeline, selectionClipboard);
-  const workspaceSession = createWorkspaceSessionRuntime({
-    documents,
-    hasDocument,
-    document: documentState,
-    session: () => session.current,
-    viewport: timeline.viewport,
-    chartSeconds,
-    activeInspector: ui.activeInspector,
-    getChartInfoExpanded,
-    seek: (seconds) => playback.seek(seconds),
-    loadCandidate: (candidate, assets) =>
-      documentRuntime.loadCandidate(candidate, assets, undefined, "restore"),
-    invalidate,
-    renderSession,
-  });
-  scope.add(workspaceSession.dispose);
-
   /**
    * Apply the address that was present before the first render.
    *
-   * A chart route replaces the last-session restore because the address is the
-   * explicit request. A settings-only route leaves the editor at home; every
-   * other boot keeps the existing reopen-last-document behavior. The settled
+   * Only an address opens a document at launch: a chart route opens that
+   * project, and every other launch keeps the editor at home. Nothing is
+   * reopened from the previous run, so a restart, a crash, a reload, and a hot
+   * reload all start on the library until the user opens a chart. The settled
    * flag lets the URL mirror wait until this work finishes.
    */
-  const restoreLastSession = async (): Promise<void> => {
+  const applyBootRoute = async (): Promise<void> => {
     try {
       const boot = getBootRoute();
       if (boot?.kind === "chart") {
         await openRouteProject(boot.projectId);
-        return;
       }
-      if (boot?.kind === "home" && boot.settings !== null) {
-        return;
-      }
-      await workspaceSession.restore();
     } finally {
       markBootSettled();
     }
@@ -1471,13 +1466,9 @@ export function createEditorAssembly(
         }
         // Keep the result in the library; the user can open it from the card.
       },
-      restoreLastSession,
+      applyBootRoute,
       markBootSettled,
-      persistSession: async () => {
-        // A normal close clears the record so the next launch starts empty; only
-        // periodic samples survive a crash or update restart.
-        workspaceSession.clear();
-        workspaceSession.dispose();
+      persistPreferences: async () => {
         await preferences.flush();
       },
       pendingSave: () => documentSaver.pending?.then(() => undefined) ?? null,
@@ -1488,7 +1479,7 @@ export function createEditorAssembly(
     });
   } else {
     bindBrowserLifecycle({
-      restoreLastSession,
+      applyBootRoute,
       reportError,
     });
   }

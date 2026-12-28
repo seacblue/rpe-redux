@@ -112,7 +112,7 @@ export default {
   "settings.field.editing-bezier-enabled.label": "Bézier curves",
   "settings.field.editing-line-extended-enabled.label": "Extended line properties",
   "settings.field.editing-parent-lines-enabled.label": "Parent and child lines",
-  "settings.field.editing-line-bpmfactor-enabled.label": "BPM Factor",
+  "settings.field.editing-line-bpmfactor-enabled.label": "Hold hit-effect rate",
   "settings.field.editing-line-anchor-enabled.label": "Anchor",
   "settings.editingAccess.aiUse": "AI access",
   "settings.editingAccess.visible": "Shown",
@@ -195,17 +195,12 @@ export default {
   "settings.extensions.error.dependentEnabled":
     "An enabled Extension depends on this Extension: {value}.",
   "settings.extensions.installed.title": "Extensions",
-  "settings.extensions.install.open": "Install from GitHub…",
+  "settings.extensions.install.github": "Install from GitHub",
   "settings.extensions.install.safeModeHint":
     "Extension safe mode is active; restart without the safe-mode flag before installing a package.",
-  "settings.extensions.install.title": "Install Extension from GitHub",
-  "settings.extensions.install.description":
-    "Paste a GitHub repository or a /tree/<ref>/<path> link. Inspecting the link reads the manifest and declared package files; nothing is installed or executed until you confirm the review.",
+  "settings.extensions.install.localArchive": "Choose ZIP",
+  "settings.extensions.install.localArchiveTitle": "Choose an Extension ZIP",
   "settings.extensions.install.source": "GitHub link",
-  "settings.extensions.install.sourceDescription":
-    "A repository root works when it contains one manifest.json. Use a /tree/<ref>/<path> link for a package inside a larger repository.",
-  "settings.extensions.install.sourcePlaceholder":
-    "https://github.com/owner/repo/tree/main/extensions/example",
   "settings.extensions.install.inspect": "Inspect package",
   "settings.extensions.install.inspecting": "Inspecting…",
   "settings.extensions.install.reviewTitle": "Install {name}?",
@@ -401,7 +396,10 @@ export default {
   "settings.field.particle-effects-enabled.label": "Render hit particles",
   "settings.field.particle-effects-enabled.description":
     "Draws the skin hit animation and its square burst at every hit during preview playback.",
-  "settings.field.note-size.label": "Preview note size",
+  "settings.field.procedural-particle-effects-enabled.label": "Render procedural hit particles",
+  "settings.field.procedural-particle-effects-enabled.description":
+    "Keeps the skin animation but hides the programmatically generated square burst.",
+  "settings.field.note-size.label": "Preview note scale",
   "settings.field.timeline-note-size.label": "Timeline note size",
   "settings.field.hit-effect-size.label": "Hit effect size",
   "settings.field.note-opacity.label": "Note opacity",
@@ -424,6 +422,9 @@ export default {
     "Draws easing curves once the event bar reaches the width threshold.",
   "settings.field.event-opacity.label": "Event bar opacity",
   "settings.field.event-bar-width.label": "Event bar width ratio",
+  "settings.field.event-hooked-color.label": "Hooked event colour",
+  "settings.field.event-hooked-color.description":
+    "Paints the bar of a hooked event whose start and end values are locked together.",
   // -------------------------------------------------------- timeline (5 rows)
   "settings.field.scroll-speed.label": "Wheel seek speed",
   "settings.field.timeline-exclusive-width.label": "Exclusive timeline width",
@@ -454,9 +455,10 @@ export default {
   "settings.field.timeline-overview-strip-width.description":
     "Width of the overview bars on both sides of the timeline.",
   "settings.field.timeline-hover-preview-enabled.label": "Show overview hover preview",
-  "settings.field.note-overlap-threshold.label": "Note overlap warning distance",
-  "settings.field.note-overlap-threshold.description":
-    "Mark same-beat notes closer than this many units as overlapping; 0 disables the warning.",
+  "settings.field.note-nearby-merge-enabled.label": "Merge nearby notes",
+  "settings.field.note-merge-distance.label": "Note merge distance",
+  "settings.field.note-merge-distance.description":
+    "Merge same-beat notes closer than this many units into one visual overlap stack.",
   "settings.field.timeline-grid-color-1.label": "1/1 beat-line color",
   "settings.field.timeline-grid-color-2.label": "1/2 beat-line color",
   "settings.field.timeline-grid-color-3.label": "1/3 beat-line color",
@@ -486,6 +488,9 @@ export default {
   "settings.field.line-numbers.label": "Show judgement-line numbers",
   "settings.field.line-arrows.label": "Show direction arrows",
   "settings.field.current-line-color.label": "Current judgement-line colour",
+  "settings.field.multi-select-line-color.label": "Multi-select judgement-line colour",
+  "settings.field.multi-select-line-color.description":
+    "Colour used for the other selected judgement lines; the current line keeps its own colour.",
   "settings.field.merge-line-numbers.label": "Merge nearby numbers pointing the same way",
   "settings.field.merge-line-numbers.description":
     "Draws overlapping same-direction line numbers once to reduce dense-preview clutter.",
@@ -497,6 +502,18 @@ export default {
   "settings.field.audio-visual-lead.description":
     "Milliseconds the picture is drawn ahead of the sound. Raise it if drum hits sound early.",
   "settings.unit.milliseconds": "ms",
+  "settings.unit.seconds": "s",
+  "settings.unit.issues": "issues",
+
+  // ------------------------------------------------------- chart issues (3 groups)
+  "settings.group.issues": "Chart issues",
+  "settings.group.issuesScan": "Background check",
+  "settings.group.issuesKinds": "Checked kinds",
+  "settings.group.issuesDensity": "On-screen density",
+  "settings.field.chart-issues-enabled.label": "Check chart issues",
+  "settings.field.chart-issues-density-caution.label": "On-screen note limit",
+  "settings.field.chart-issues-density-caution.description":
+    "The check reports a passage when more notes share the screen at once than this. Adjust it to what the target simulator can afford.",
 
   // ----------------------------------------------------------- audio (3 rows)
   "settings.field.volume.label": "Music volume",
@@ -516,8 +533,7 @@ export default {
   "settings.field.audio-analysis-width.label": "Waveform width",
   "settings.field.audio-analysis-curve.label": "Waveform emphasis",
 
-  // ----------------------------------------------------- files & saving (3 rows)
-  "settings.field.session-restore.label": "Recover the last chart after a crash or update",
+  // ----------------------------------------------------- files & saving (4 rows)
   "settings.field.autosave-enabled.label": "Enable autosave",
   "settings.field.autosave-seconds.label": "Autosave interval",
   "settings.field.autosave-limit.label": "Backups kept per chart",
@@ -572,7 +588,7 @@ export default {
     "help update survey changelog release onboarding guide walkthrough",
   "settings.search.aboutKeywords": "about version author rights licence license credits",
   "settings.search.developerKeywords":
-    "developer environment runtime version channel system GPU path performance HUD note borders diagnostic bundle logs",
+    "developer environment runtime version channel system GPU path performance HUD note borders detector findings F4 diagnostic bundle logs",
   "settings.search.shortcutsKeywords": "shortcut key binding hotkey keyboard mouse wheel",
 
   "settings.action.close": "Close settings",
@@ -696,6 +712,9 @@ export default {
   "settings.help.developer.performanceHud": "Enable performance monitor",
   "settings.help.developer.performanceHudHint":
     "Show FPS, draw time, memory and render-load graphs.",
+  "settings.help.developer.detector": "Enable developer detector",
+  "settings.help.developer.detectorHint":
+    "Collect deprecated, out-of-range, invalid and error findings. F4 opens the panel.",
   "settings.help.developer.noteBorders": "Enable note borders",
   "settings.help.developer.noteBordersHint":
     "Draw a red border around every preview note; a Hold shows head, body, and tail borders. Click a border to turn it green and show its parameters.",
@@ -718,6 +737,10 @@ export default {
   "settings.startup.preparing": "Preparing the workspace",
   "settings.startup.retry": "Start again",
   "settings.startup.progress": "Starting the editor…",
+  "settings.startup.downloading": "Downloading {downloaded} / {total}",
+  "settings.startup.downloadingSpeed": "Downloading {downloaded} / {total} · {speed}",
+  "settings.startup.downloaded": "Downloaded {downloaded}",
+  "settings.startup.downloadedSpeed": "Downloaded {downloaded} · {speed}",
   "settings.startup.testWarning.title": "Test feature notice",
   "settings.startup.testWarning.description":
     "RPE Redux is still in testing; you may see visual glitches or occasional instability. Report problems from Help > Survey.",
@@ -792,11 +815,6 @@ export default {
   "settings.field.timeline-undo-jump.label": "Jump to the changed time after undo or redo",
   "settings.field.timeline-undo-jump.description":
     "Moves the playhead and view to the edited time when an undo or redo step completes.",
-  "settings.field.timeline-clipboard-range-bars-enabled.label":
-    "Show clipboard and paste ranges on overview bars",
-  "settings.field.timeline-clipboard-range-color.label": "Clipboard range colour",
-  "settings.field.timeline-paste-range-color.label": "Paste range colour",
-  "settings.field.timeline-range-bar-opacity.label": "Range area opacity",
-  "settings.field.timeline-range-bar-opacity.description":
-    "Opacity of the clipboard and paste ranges on the timeline overview bars.",
+  "settings.field.timeline-clipboard-ghost-enabled.label": "Show clipboard ghost preview",
+  "settings.field.timeline-clipboard-ghost-opacity.label": "Clipboard ghost opacity",
 } as const;

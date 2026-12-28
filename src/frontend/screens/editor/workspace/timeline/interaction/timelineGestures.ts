@@ -9,6 +9,8 @@
  */
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import type { SelectionState } from "../../../../../../core/edit/session/selectionHistory.ts";
+import { setTimelineDragPreview } from "../../../../../../core/edit/timeline/dragPreviewState.ts";
+import type { OverlapPress } from "../../../../../../core/edit/timeline/overlapPress.ts";
 import { EXTENDED_EVENT_LAYER } from "../drawing/tracks.ts";
 import type {
   TimelinePoint,
@@ -19,6 +21,7 @@ import type {
   PendingHold,
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { EventInteractionHandle } from "../drawing/canvas.ts";
+import type { Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 
 const EMPTY_EVENT_RECTS: readonly TimelineEventRect[] = [];
 
@@ -57,6 +60,8 @@ export class TimelineGestures {
   cursor: TimelinePoint | null = null;
   eventCursor: TimelinePoint | null = null;
   drag: TimelineDrag | null = null;
+  /** The pending plain press that may open an overlap menu on release. */
+  overlapPress: OverlapPress | null = null;
   pendingHold: PendingHold | null = null;
   /**
    * The document a bulk drag is proposing, or null when no drag is previewing.
@@ -65,6 +70,8 @@ export class TimelineGestures {
    * means "a drag is previewing".
    */
   preview: EditorSession | null = null;
+  /** A chart-only proposal used by a direct single-note drag preview. */
+  previewChart: EditorSession["chart"] | null = null;
   clipboardPointer: TimelinePoint | null = null;
   hoverArea?: TimelineArea;
   cursorLineIndex?: number;
@@ -81,7 +88,7 @@ export class TimelineGestures {
   scaleAxis: number | null = null;
   scaleAxisLine: number | null = null;
   curvePick: ((note: TimelineNote, index: number, lineIndex: number) => unknown) | null = null;
-  curvePickPoint?: ((beat: number, positionX: number) => unknown) | null;
+  curvePickPoint?: ((beat: number | Beat, positionX: number) => unknown) | null;
   curveQuickPick: ((note: TimelineNote, index: number, lineIndex: number) => boolean) | null = null;
   curveGhost?: () => TimelineNote[];
   /**
@@ -292,7 +299,12 @@ export class TimelineGestures {
     this.pendingHold = null;
     this.eventInteraction.pending = null;
     this.drag = null;
+    this.overlapPress = null;
     this.eventInteraction.drag = null;
+    this.previewChart = null;
+    if (setTimelineDragPreview(null)) {
+      trackedSession?.notify("selection");
+    }
     this.previewCancel?.();
     this.previewMarquee = null;
     this.selectionHistoryBaseline = null;
@@ -332,6 +344,7 @@ export class TimelineGestures {
     this.eventRectIndexSource = null;
     this.eventRectIndex.clear();
     this.preview = null;
+    this.previewChart = null;
     this.previewMarquee = null;
     this.previewCancel?.();
     this.previewCancel = undefined;

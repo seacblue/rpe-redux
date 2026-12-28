@@ -1,5 +1,7 @@
 /** Draws note timelines, their multi-line panels, and the moving playhead. */
-import { noteAlpha } from "../../../../../../core/global/chart/optionalFeatures.ts";
+/* eslint-disable max-lines -- note layers and skin-backed clipboard ghosts share one draw order. */
+import { beatValue } from "../../../../../../core/global/chart/timing/beat.ts";
+import { sourceOverColor } from "../../../../../../core/utils/colors.ts";
 import {
   fallbackCanvasPixelRatio,
   measureCanvas,
@@ -41,6 +43,8 @@ import { selectedNoteIndices } from "./noteSelectionDrawing.ts";
 import { noteOverlapRotation } from "./noteRotation.ts";
 import { drawNoteLanes } from "./noteLaneDrawing.ts";
 import { drawNoteTimelineCues } from "./noteOffscreenCueDrawing.ts";
+import { projectClipboardGhost } from "../clipboardGhost.ts";
+import { NOTE_GHOST_FILTER } from "../../../canvas/noteGhostVisual.ts";
 
 interface MultiLineNoteScratch {
   readonly lineLabelCuller: TimelineLabelCuller;
@@ -84,6 +88,11 @@ interface NotePaintOptions {
   shear?: number;
   /** In-place rotation for one note of a same-beat overlap stack. */
   rotation?: number;
+}
+
+/** Convert authored alpha to the timeline opacity that keeps zero-alpha notes selectable. */
+function timelineNoteAlpha(note: TimelineNote): number {
+  return (51 + Number(note.alpha ?? 255) * 0.8) / 255;
 }
 
 /** Create a note projection that reuses the frame's origin lookup. */
@@ -136,7 +145,7 @@ export function drawNote(
   const { note, horizontal, vertical, endVertical, noteWidth, height } = options;
   const { palette } = options;
   const alpha =
-    noteAlpha(note) * (this.appearance.noteOpacity ?? 1) * (options.opacityMultiplier ?? 1);
+    timelineNoteAlpha(note) * (this.appearance.noteOpacity ?? 1) * (options.opacityMultiplier ?? 1);
   const shear = note.type === 2 ? 0 : (options.shear ?? 0);
   const rotation = note.type === 2 ? 0 : (options.rotation ?? 0);
   context.globalAlpha = alpha;
@@ -148,9 +157,9 @@ export function drawNote(
       ? remoteSelectionHighlightColor(palette)
       : null;
   const solidColor = selected
-    ? palette.selectionHighlightStroke
+    ? sourceOverColor(noteColor(palette, note.type), palette.selectionHighlightStroke)
     : remoteSelected
-      ? palette.remoteSelectionHighlight
+      ? sourceOverColor(noteColor(palette, note.type), palette.remoteSelectionHighlight)
       : noteColor(palette, note.type);
   context.fillStyle = solidColor;
   const tint = selectionTint ?? note.tint ?? note.color;
@@ -171,6 +180,10 @@ export function drawNote(
           alpha,
           noteColorStyle,
           undefined,
+          1,
+          true,
+          this.appearance.skin?.holdCompact === true,
+          this.appearance.skin?.holdRepeat === true,
         )
       : this.noteBatch.addHead(
           this.appearance.skin,
@@ -198,6 +211,10 @@ export function drawNote(
           true,
           noteColorStyle,
           undefined,
+          1,
+          true,
+          this.appearance.skin?.holdCompact === true,
+          this.appearance.skin?.holdRepeat === true,
         ) ?? false;
     } else if (shear !== 0 || rotation !== 0) {
       context.save();
@@ -273,6 +290,71 @@ export function drawNote(
   context.globalAlpha = 1;
 }
 
+/** Draws clipboard notes at the current paste target through the active skin. */
+function drawClipboardGhostNotes(
+  this: TimelineNoteDrawingReceiver,
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): void {
+  const session = this.getSession();
+  const targetLine = this.gestures.cursorLineIndex ?? session.lineIndex;
+  const projection = projectClipboardGhost(this, targetLine);
+  if (!projection) {
+    return;
+  }
+  const notes = projection.notes.filter(
+    (unused, index) => (projection.noteLines?.[index] ?? targetLine) === targetLine,
+  );
+  if (!notes.length) {
+    return;
+  }
+  const palette = this.cache.palette() ?? readCanvasPalette();
+  const { factor: noteFactor, project: verticalProjection } = noteProjectionFor(
+    this,
+    targetLine,
+    height,
+  );
+  const panelProjection = this.viewport.notePanelProjectionForLine(width, targetLine);
+  context.save();
+  context.filter = NOTE_GHOST_FILTER;
+  for (const sourceNote of notes) {
+    const note = checkedNote(sourceNote);
+    if (!isTimelineNoteRenderable(note)) {
+      continue;
+    }
+    const vertical = verticalProjection(
+      this.cache.tempoSeconds(this.viewport.tempo, beatValue(note.startTime), noteFactor),
+    );
+    const endVertical = verticalProjection(
+      this.cache.tempoSeconds(this.viewport.tempo, beatValue(note.endTime), noteFactor),
+    );
+    const noteWidth = this.viewport.noteWidth(note);
+    const renderedHorizontal = panelProjection.clamp(
+      panelProjection.horizontal(note.positionX),
+      noteWidth,
+    );
+    if (
+      renderedHorizontal == null ||
+      (Math.max(vertical, endVertical) < 0 && Math.min(vertical, endVertical) < 0) ||
+      (Math.min(vertical, endVertical) > height && Math.max(vertical, endVertical) > height)
+    ) {
+      continue;
+    }
+    drawNote.call(this, context, {
+      palette,
+      note,
+      horizontal: renderedHorizontal,
+      vertical,
+      endVertical,
+      noteWidth,
+      height,
+      opacityMultiplier: this.appearance.clipboardGhostOpacity,
+    });
+  }
+  context.restore();
+}
+
 /** Draw the note field for the current mode: grid, notes, ghosts, and multi-line chrome. */
 export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void {
   const session = this.getSession();
@@ -344,11 +426,13 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     this.drawMultiLineNotes(context, width, height);
   }
   this.drawCurveGhost(context);
+  drawClipboardGhostNotes.call(this, context, width, height);
   // Only the single-line pass paints here; the multi-line panels paint above.
   if (!multiNotes) {
     // Resolving the visible notes also refreshes this line's index, which the
     // prepared render data and paint-order query below read.
-    const visibleEntries = this.visible();
+    const hidden = this.getPreviewSession?.() ? undefined : this.hiddenNotes;
+    const visibleEntries = this.visible().filter((entry) => !hidden?.has(entry.item));
     const { factor: noteFactor, project: verticalProjection } = noteProjectionFor(
       this,
       session.lineIndex,
@@ -390,12 +474,15 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
           (left, right) => notePaintLayer(left.item.type) - notePaintLayer(right.item.type),
         )
       : this.cache.paintOrderedNotes(session.lineIndex, bottomBeat, topBeat);
+    const visiblePaintEntries = hidden
+      ? paintEntries.filter((entry) => !hidden.has(entry.item))
+      : paintEntries;
     const hasRemoteSelection = this.remoteSelectedNoteIds.size > 0;
     // One options object per pass: `drawNote` reads every field synchronously,
     // so reusing it keeps a dense line from allocating one object per note.
     let paintOptions: NotePaintOptions | undefined;
     // Holds paint before the note heads so a Hold body never covers one.
-    for (const entry of paintEntries) {
+    for (const entry of visiblePaintEntries) {
       const selected = session.selection.has(entry.index);
       // The hover check only decides the highlight while the overlap picker is open.
       const highlightSelected = overlapSelectionSuppressed
@@ -473,7 +560,7 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
     // The second click may land before the first; the committed Hold always
     // orders its anchors, so the preview must swap them the same way or its
     // head and tail caps would flip on commit.
-    const anchor = this.gestures.pendingHold.beat;
+    const anchor = beatValue(this.gestures.pendingHold.beat);
     const cursorBeat = this.viewport.snappedBeat(this.gestures.cursor.y);
     const startBeat = Math.min(anchor, cursorBeat);
     const endBeat = Math.max(anchor, cursorBeat);
@@ -489,6 +576,14 @@ export function draw(this: TimelineNoteDrawingReceiver, playBeat: number): void 
       head,
       tail,
       68 * this.viewport.renderNoteScale,
+      false,
+      true,
+      undefined,
+      undefined,
+      1,
+      true,
+      this.appearance.skin?.holdCompact === true,
+      this.appearance.skin?.holdRepeat === true,
     );
     if (!rendered && !this.appearance.skin) {
       context.fillRect(pendingHorizontal - 20, Math.min(head, tail), 40, Math.abs(tail - head));
@@ -681,8 +776,11 @@ export function drawMultiLineNotes(
     const draggingLine = this.gestures.drag?.lineIndex === lineIndex && !this.gestures.preview;
     // Paint layer first so Holds stay beneath note heads; author order keeps
     // the original index order inside one layer.
+    const hidden = this.getPreviewSession?.() ? undefined : this.hiddenNotes;
     const entries = this.cache.paintOrderedNotes(lineIndex, bottomBeat, topBeat);
-    for (const { index, item: sourceNote } of entries) {
+    for (const { index, item: sourceNote } of hidden
+      ? entries.filter((entry) => !hidden.has(entry.item))
+      : entries) {
       const selected = selectedSet.has(index);
       const moved = selected && draggingLine;
       const note = moved ? this.movedNote(sourceNote) : sourceNote;

@@ -2,22 +2,34 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { showProgressToast } from "../../../../../../design/patterns/ToastHost.tsx";
 import { AutoSaveClock } from "../../../../../../core/edit/session/autosave.ts";
-import { EditorPlayback } from "../../../../../../core/edit/playback/transport.ts";
+import {
+  EditorPlayback,
+  type PlaybackSeekReason,
+} from "../../../../../../core/edit/playback/transport.ts";
+import { createPictureClock } from "../../../../../../core/edit/playback/pictureClock.ts";
 import { PlaybackMetrics } from "../../../../../../core/edit/perf/playbackMetrics.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { idleScheduler } from "../../document/save/idleScheduler.ts";
 import type { AssetMap } from "../../../../../../core/global/document/types.ts";
 import type { TauriDocumentStore } from "../../../../../../core/platform/desktop/documentStore.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
-import { PAGED_PRELOAD_MAX_LINES } from "../../../../../../core/global/chart/streaming/chartStreamTypes.ts";
+import { withChartEditSeconds } from "../../../../../../core/global/chart/editTime.ts";
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { PreviewRuntime } from "./PreviewProvider.tsx";
 import type { EditorSessionRuntime } from "./SessionProvider.tsx";
 import type { TimelineRuntime } from "./TimelineProvider.tsx";
+import { updatePlaybackViewportOrigin } from "../frame/playbackOrigin.ts";
 
 /** Transport, playback clocks, metrics, and draft autosave for one editor mount. */
 export interface PlaybackRuntime {
   chartSeconds(): number;
+  /**
+   * Chart time the picture shows for an audible position.
+   *
+   * The frame clock and the seek report share this basis, so the playhead, the
+   * viewport origin, and the paused hold describe one instant.
+   */
+  drawnSeconds(audibleSeconds: number): number;
   currentBeat(): number;
   readonly playback: EditorPlayback;
   readonly playbackMetrics: PlaybackMetrics;
@@ -88,6 +100,17 @@ export function createPlaybackRuntime(options: {
   documents: TauriDocumentStore | null;
   /** Browser-host library backup; desktop uses the native recovery store. */
   backup?: (onProgress?: (value: number) => void) => Promise<unknown>;
+  /**
+   * Append one node to the open library project's snapshot tree.
+   *
+   * Returns null when the document has no library project, which is the case for
+   * a native file; that document keeps only its recovery draft.
+   */
+  branch?: (
+    chart: Chart,
+    editSeconds: number,
+    onProgress?: (value: number) => void,
+  ) => Promise<unknown>;
   assets(): AssetMap;
   setLastDraftDocument(chart: Chart): void;
   notify(message: string, severity?: string): void;
@@ -103,59 +126,50 @@ export function createPlaybackRuntime(options: {
   const { audio, hitSounds, realtimePreview } = options.preview;
   const chartSeconds = () => audio.time - options.offsetSeconds();
   /**
-   * Chart time as the picture draws it.
+   * The chart time the picture shows, with the display lead while the transport
+   * moves and the last drawn position while it is paused.
    *
-   * The visual clock leads the audible position by the display delay, and every
-   * playback frame publishes the viewport origin from that lead position. A seek
-   * has to publish the same basis, or the origin snaps back by the lead while the
-   * picture keeps it — one displaced frame at the moment playback stops.
+   * The frame clock and every seek report use this basis. A pause holds the
+   * playhead where the last frame drew it instead of dropping back by the lead;
+   * an explicit seek releases the hold so a paused seek reports the transport
+   * position itself, including zero at the start. A start establishes the lead
+   * while its first samples drain toward the speaker, so pressing play does not
+   * jump the picture forward before any sound is audible.
    */
-  const drawnChartSeconds = () => chartSeconds() + options.visualLeadSeconds();
-  let preloadAt = Number.NEGATIVE_INFINITY;
-  let preloadPending = false;
-  /** Keep the paged line window ahead of a seek or playback start. */
-  const preloadAround = (seconds: number): void => {
-    const document = options.session.current.chartDocument;
-    if (!document || preloadPending || Math.abs(seconds - preloadAt) < 4) {
-      return;
-    }
-    preloadAt = seconds;
-    preloadPending = true;
-    // A very dense window can exceed the preload cap; retry with a narrower
-    // window so playback still gets the nearest lines.
-    void document
-      .ensureTime(seconds, 30, { maxLines: PAGED_PRELOAD_MAX_LINES })
-      .catch(() => document.ensureTime(seconds, 10, { maxLines: PAGED_PRELOAD_MAX_LINES }))
-      .then(async () => {
-        await options.preview.hitSounds.prepare().catch(() => undefined);
-        options.session.current.notify();
-        options.invalidate();
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        preloadPending = false;
-      });
-  };
-  const currentBeat = () =>
-    options.tempo().beat(chartSeconds(), options.session.current.line?.bpmfactor ?? 1);
+  const picture = createPictureClock({
+    playing: () => audio.playing,
+    leadSeconds: options.visualLeadSeconds,
+    drainProgress: () => audio.outputDrainProgress,
+  });
+  const drawnChartSeconds = () => picture.seconds(chartSeconds());
+  const currentBeat = () => options.tempo().beat(chartSeconds());
   /**
    * Republish everything derived from the chart clock.
    *
    * A transport seek and an offset edit both move the chart position under the
    * playhead, so both need the same viewport, preview, preload, and repaint work.
-   * The transport position itself is the caller's business.
+   * A pause keeps the picture where it was drawn; a seek releases that hold and
+   * reports the transport position. The transport position itself is the caller's
+   * business.
    */
-  const publishSeek = () => {
-    options.timeline.viewport.setPlaybackActive(audio.playing || playback.pending);
-    options.timeline.viewport.setOrigin(
-      options.tempo().beat(drawnChartSeconds(), options.session.current.line?.bpmfactor ?? 1),
-      "seek",
+  const publishSeek = (reason: PlaybackSeekReason = "seek") => {
+    if (reason === "seek") {
+      picture.release();
+      realtimePreview.beginHitEffectSeek();
+      // A real seek starts a new hit-effect window. Pausing must keep the
+      // existing window so effects already on screen can finish on wall time.
+      realtimePreview.effectsSince = chartSeconds();
+    }
+    updatePlaybackViewportOrigin(
+      options.timeline.viewport,
+      options.tempo().beat(drawnChartSeconds()),
+      audio.playing,
+      playback.pending,
+      { publishWhilePaused: true },
     );
     // Seeking changes the time-dependent grid even when the viewport origin
     // rounds to the same beat as the previous frame.
     options.timeline.changed();
-    realtimePreview.effectsSince = chartSeconds();
-    preloadAround(chartSeconds());
     options.invalidate();
   };
   const playback = new EditorPlayback(audio, hitSounds, publishSeek, options.onPlaybackStateChange);
@@ -221,7 +235,6 @@ export function createPlaybackRuntime(options: {
       return;
     }
     const current = options.session.current;
-    const factor = current.line?.bpmfactor ?? 1;
     const offset = (current.chart.META.offset ?? 0) / 1000;
     const tempo = options.tempo();
     // Negative chart time is the pre-roll before beat zero. The viewport's
@@ -235,7 +248,7 @@ export function createPlaybackRuntime(options: {
     const chartEnd = options.preview.timelineActivity.duration;
     const chartAudioEnd = Number.isFinite(chartEnd) && chartEnd > 0 ? chartEnd + offset : 0;
     const maximum = Math.max(mediaEnd, chartAudioEnd) || Infinity;
-    const maximumBeat = Number.isFinite(maximum) ? tempo.beat(maximum - offset, factor) : Infinity;
+    const maximumBeat = Number.isFinite(maximum) ? tempo.beat(maximum - offset) : Infinity;
 
     if (audio.playing || playback.pending) {
       // The paused glide owns the playhead from here; the running transport's
@@ -256,7 +269,7 @@ export function createPlaybackRuntime(options: {
       wheelSeek = {
         current: audio.time,
         target: audio.time,
-        targetBeat: tempo.beat(audio.time - offset, factor),
+        targetBeat: tempo.beat(audio.time - offset),
         minimum,
         last: performance.now(),
         frame: null,
@@ -265,12 +278,9 @@ export function createPlaybackRuntime(options: {
     const state = wheelSeek;
     state.targetBeat = Math.min(
       maximumBeat,
-      Math.max(tempo.beat(minimum - offset, factor), state.targetBeat + deltaBeats),
+      Math.max(tempo.beat(minimum - offset), state.targetBeat + deltaBeats),
     );
-    state.target = Math.max(
-      minimum,
-      Math.min(maximum, tempo.seconds(state.targetBeat, factor) + offset),
-    );
+    state.target = Math.max(minimum, Math.min(maximum, tempo.seconds(state.targetBeat) + offset));
     state.minimum = minimum;
     if (state.frame === null) {
       state.frame = requestAnimationFrame(() => stepWheelSeek(state));
@@ -285,8 +295,7 @@ export function createPlaybackRuntime(options: {
     async () => {
       const current = options.session.current;
       const document = current.chart;
-      const snapshot = { ...document };
-      delete snapshot.chartTime;
+      const snapshot = withChartEditSeconds(document, current.editSeconds);
       const progress = showProgressToast(t("editor.app.notice.backupSaving"), "info");
       progress.setProgress(0.05);
       const onProgress = (value: number) => progress.setProgress(0.05 + value * 0.9);
@@ -303,6 +312,12 @@ export function createPlaybackRuntime(options: {
         } else {
           throw new Error(t("editor.app.notice.desktopOnlyBackup"));
         }
+        // A library project also keeps a branch tree, so a later restore can
+        // return to this point without depending on the recovery draft list.
+        // A native file has no project and skips this write. The node records the
+        // session's charting time so the backup list can show how much work it
+        // represents; it is the same figure a commit would add to the project.
+        await options.branch?.(snapshot as Chart, current.editSeconds, onProgress);
         if (current === options.session.current) {
           options.setLastDraftDocument(document);
           progress.finish(t("editor.app.notice.backupSaved"), "success");
@@ -329,8 +344,7 @@ export function createPlaybackRuntime(options: {
   function seekBeat(value: number, pause = true): void {
     cancelWheelSeek();
     playback.seek(
-      options.tempo().seconds(value, options.session.current.line?.bpmfactor ?? 1) +
-        (options.session.current.chart.META.offset ?? 0) / 1000,
+      options.tempo().seconds(value) + (options.session.current.chart.META.offset ?? 0) / 1000,
       pause,
     );
     options.invalidate();
@@ -343,7 +357,6 @@ export function createPlaybackRuntime(options: {
     options.timeline.viewport.setPlaybackActive(starting);
     if (starting) {
       realtimePreview.effectsSince = chartSeconds() - 0.001;
-      preloadAround(chartSeconds() + 10);
     }
     await playback.toggle(options.session.current.chart);
     options.timeline.viewport.setPlaybackActive(audio.playing || playback.pending);
@@ -352,13 +365,14 @@ export function createPlaybackRuntime(options: {
 
   return {
     chartSeconds,
+    drawnSeconds: (audibleSeconds: number) => picture.seconds(audibleSeconds),
     currentBeat,
     playback,
     playbackMetrics,
     autoSave,
     seekBeat,
     seekByBeats,
-    resync: publishSeek,
+    resync: () => publishSeek("seek"),
     togglePlayback,
     /** Stops the chase, cancels autosave, and pauses the transport. */
     dispose() {

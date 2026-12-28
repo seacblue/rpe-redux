@@ -14,8 +14,12 @@ import {
 } from "./viewport.ts";
 import type { PreviewViewport } from "./viewport.ts";
 import { PreviewCameraTracker, previewCameraView, type PreviewCamera } from "./previewCamera.ts";
-import { linePasses, type RenderPass } from "../drawing/previewLines.ts";
-import { PREVIEW_LOGICAL_SIZE } from "./constants.ts";
+import {
+  lineBatchable as chartLineBatchable,
+  linePasses,
+  type RenderPass,
+} from "../drawing/previewLines.ts";
+import { PHIRA_NOTE_SCALE_DEFAULT, PREVIEW_LOGICAL_SIZE } from "./constants.ts";
 import { lineGuides, type LineGuide } from "../drawing/guides.ts";
 import { readShaderSource } from "../../../../../platform/shaderSource.ts";
 import {
@@ -43,6 +47,7 @@ import type { Chart, JudgeLine, JudgeLineNote } from "../../../../../../core/glo
 import type { NoteEntry } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { SampledLineState } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
+import { yieldToHost } from "../../../../../../core/utils/yieldToHost.ts";
 import {
   eventTrackSamplingStats,
   resetEventTrackSamplingStats,
@@ -54,8 +59,8 @@ import type {
 } from "../../../../../../core/edit/hitTest/api.ts";
 import { PreviewGeometryCache, type PreviewGeometryKey } from "./previewGeometry.ts";
 import {
+  canReusePreviewFrame,
   sameLineSelection,
-  samePreviewFrameRequest,
   type PreviewFrameRequest,
 } from "./previewFrameRequest.ts";
 import { CompletionTimesCache } from "./completionTimes.ts";
@@ -76,6 +81,10 @@ import type {
 
 /** A shared empty texture table, used when the batch cannot paint. */
 const EMPTY_TEXTURES: NoteTextureTable = Object.freeze([]);
+/** Changed lines one live frame compiles before yielding to the next frame. */
+const SCENE_PATCH_MAX_LINES = 12;
+/** Notes plus events one live frame compiles before yielding to the next frame. */
+const SCENE_PATCH_MAX_OBJECTS = 6_000;
 
 interface RetainedLineBatchKey {
   readonly chart: Chart;
@@ -93,6 +102,7 @@ interface RetainedLineBatchKey {
   readonly lineScale: number;
   readonly selectedLineSet: ReadonlySet<number>;
   readonly selectedLineColor: readonly number[];
+  readonly multiSelectLineColor: readonly number[];
   readonly defaultLineColor: readonly number[];
   readonly skin: PreviewSkin | null | undefined;
   readonly skinRevision: number | undefined;
@@ -126,6 +136,7 @@ function sameRetainedLineBatchKey(
     previous.lineScale === next.lineScale &&
     previous.selectedLineSet === next.selectedLineSet &&
     previous.selectedLineColor === next.selectedLineColor &&
+    previous.multiSelectLineColor === next.multiSelectLineColor &&
     previous.defaultLineColor === next.defaultLineColor &&
     previous.skin === next.skin &&
     previous.skinRevision === next.skinRevision
@@ -156,6 +167,8 @@ export interface PreviewDrawOptions {
    * edits, such as a paged document facade. A change forces a scene recompile.
    */
   readonly documentRevision?: number;
+  /** Wall-clock seconds used by hit effects; chart time remains pauseable. */
+  readonly effectTime?: number;
 }
 
 /**
@@ -199,6 +212,8 @@ export class Preview {
   private drawCollectGeometry = false;
   // `declare` fields are assigned by the constructor or methods; this adds types only.
   declare canvas: HTMLCanvasElement;
+  /** Force the next draw to refresh scene-derived collections after an open. */
+  private sceneRefreshPending = false;
   declare scene: SceneRuntime;
   declare shaderRuntime: ShaderRuntime;
   declare shaderPipeline: ShaderPipeline;
@@ -237,6 +252,12 @@ export class Preview {
   /** Free camera is the only region on screen, so the underlay must be opaque. */
   declare forceOpaque: boolean;
   declare showHitEffects: boolean;
+  declare showHitParticles: boolean;
+  /** Generation for a real seek; active effects survive across generations. */
+  hitEffectEpoch = 0;
+  /** Reset token used when a document is replaced. */
+  hitEffectReset = 0;
+  private hitEffectsActive = false;
   /** Whether an authoring timeline is currently painted over this preview. */
   authoringRegionVisible = false;
   declare noteHitAreas: PreviewHitArea[];
@@ -268,12 +289,20 @@ export class Preview {
   selectedLineSet: ReadonlySet<number> = new Set();
   /** The colour used to tint selected judge lines. */
   declare selectedLineColor: readonly number[];
+  /** The colour used when more than one judge line is selected. */
+  declare multiSelectLineColor: readonly number[];
   declare invalidate?: (() => void) | null;
   declare images?: PreviewImages | null;
   declare skin?: PreviewSkin | null;
   declare aspectRatio?: number;
   declare viewDivisor?: number;
   declare duration?: number | null;
+  /**
+   * Fixed shader render-target size in device pixels, or null to size the
+   * target from the canvas's CSS measurement (the live-preview cost policy).
+   * Offscreen renders set this so shader passes run at the output resolution.
+   */
+  shaderTextureLimit: { width: number; height: number } | null = null;
   declare highlight?: boolean;
   declare showGameUI?: boolean;
   declare gameUiCornerCompression?: boolean;
@@ -341,6 +370,7 @@ export class Preview {
     this.lastFrame = null;
     this.staticGuideProjection = null;
     this.lastDocumentRevision = null;
+    this.sceneRefreshPending = false;
     this.scene.clear();
     this.chart = null;
     this.samplingFocus = null;
@@ -372,6 +402,8 @@ export class Preview {
     this.pendingFrame = null;
     this.lastVisibleNoteCount = 0;
     this.hitStateCache.clear();
+    this.hitEffectReset += 1;
+    this.hitEffectsActive = false;
     this.cameraTracker.reset();
     this.invalidateFrame();
     this.geometryCache.clear();
@@ -440,6 +472,16 @@ export class Preview {
   /** Changes whenever an external resource or document invalidates the preview. */
   get invalidationRevision(): number {
     return this.invalidationVersion;
+  }
+
+  /** Whether a previously spawned hit effect still needs animation frames. */
+  hasActiveHitEffects(): boolean {
+    return this.visible && this.hitEffectsActive;
+  }
+
+  /** Starts a new future-hit generation without interrupting active effects. */
+  beginHitEffectSeek(): void {
+    this.hitEffectEpoch += 1;
   }
 
   /** Upload skin textures and pre-tint hit frames while the editor is idle. */
@@ -528,6 +570,7 @@ export class Preview {
     this.defaultLineColor = [...colors.defaultLineColor];
     this.defaultParticleColor = [...colors.defaultParticleColor];
     this.selectedLineColor = [...colors.selectedLineColor];
+    this.multiSelectLineColor = [...colors.multiSelectLineColor];
     this.invalidate?.();
   }
 
@@ -687,9 +730,10 @@ export class Preview {
     this.shaderPipeline = new ShaderPipeline(() => this.invalidate?.(), this.shaderCanvas);
     this.shaderCompositeDevice = new ShaderCompositeRenderDevice(this.shaderPipeline);
     const sharedBackend = this.shaderPipeline.sharedBackend();
-    this.sharedNoteBatch = Boolean(
-      this.shaderCanvas && sharedBackend && this.shaderPipeline.webgl2,
-    );
+    // The shader framebuffer is not a reliable note surface on every host.
+    // Keep the dedicated note canvas so note and judge-line rendering cannot be
+    // lost behind an empty shader layer.
+    this.sharedNoteBatch = false;
     this.noteBatchCanvas =
       this.sharedNoteBatch && this.shaderCanvas
         ? this.shaderCanvas
@@ -727,11 +771,12 @@ export class Preview {
       );
     this.noteOpacity = 180 / 255;
     this.visible = false;
-    this.noteSize = 175;
-    this.lineScale = 1.4;
+    this.noteSize = PHIRA_NOTE_SCALE_DEFAULT;
+    this.lineScale = 1;
     this.defaultLineColor = [237, 236, 176];
     this.defaultParticleColor = [237, 236, 176];
     this.selectedLineColor = [];
+    this.multiSelectLineColor = [];
     this.selectedLines = [];
     this.backgroundEnabled = true;
     this.backgroundAlpha = 0.35;
@@ -742,6 +787,7 @@ export class Preview {
     this.opacity = 1;
     this.forceOpaque = false;
     this.showHitEffects = true;
+    this.showHitParticles = true;
     this.noteHitAreas = [];
     this.selectedNotes = new Map();
     this.soloLine = null;
@@ -807,13 +853,14 @@ export class Preview {
       state.lineColorChanged ||
       state.selectionChanged ||
       !this.cameraTracker.matches(this.camera) ||
-      !samePreviewFrameRequest(
+      !canReusePreviewFrame(
         this.lastDrawRequest,
         chart,
         tempo,
         seconds,
         selectedLine,
         selectedNotes,
+        this.hitEffectsActive,
       )
     ) {
       return false;
@@ -904,8 +951,13 @@ export class Preview {
       });
     if (!notesSame && !visualNoteArraysOnly) {
       this.simultaneous = this.simultaneousCache.update(chart, tempo);
-      this.completionTimes = this.completionTimesCache.update(this.scene.lines, noteSources, tempo);
     }
+    // A scene refresh can materialize another line without changing the chart's
+    // note-array identities. The completion cache must still observe every
+    // refresh so Combo includes runtimes that appeared after an earlier slice;
+    // CompletionTimesCache keeps unchanged lines lazy and does not walk them
+    // again.
+    this.completionTimes = this.completionTimesCache.update(this.scene.lines, noteSources, tempo);
     if (!orderSame) {
       this.passes = linePasses(sourceLines, this.scene.order);
     }
@@ -917,8 +969,8 @@ export class Preview {
   /**
    * Cache whether every painted line can share the default line texture batch.
    *
-   * Custom textures and text lines keep the Canvas path so their relative paint
-   * order is unchanged. The answer only changes with the chart or skin bitmap.
+   * Custom textures keep the Canvas path so their relative paint order is
+   * unchanged. The answer only changes with the chart or skin bitmap.
    */
   private updateLineBatch(chart: Chart, contentRevision: number | null): void {
     const skin = this.skin ?? null;
@@ -946,11 +998,7 @@ export class Preview {
     this.lineBatchSkin = skin;
     this.lineBatchRevision = revision;
     this.lineBatchContentRevision = contentRevision;
-    const lines = chart.judgeLineList ?? [];
-    this.lineBatchable = lines.every(
-      (line) =>
-        !line.extended?.textEvents?.length && (!line.Texture || line.Texture === "line.png"),
-    );
+    this.lineBatchable = chartLineBatchable(chart.judgeLineList ?? []);
   }
 
   /** Prepare the clipped preview canvas and paint its chart background. */
@@ -1136,6 +1184,7 @@ export class Preview {
       lineScale: this.lineScale,
       selectedLineSet: this.selectedLineSet,
       selectedLineColor: this.selectedLineColor,
+      multiSelectLineColor: this.multiSelectLineColor,
       defaultLineColor: this.defaultLineColor,
       skin: this.skin,
       skinRevision: this.lineBatchRevision,
@@ -1158,6 +1207,14 @@ export class Preview {
     this.noteHitAreas.length = 0;
     this.lineFrames.length = 0;
     const notesStarted = performance.now();
+    if (this.sharedNoteBatch && this.applyShaders && frame.shaderEffects.length > 0) {
+      this.shaderPipeline.prepareTarget(
+        this.shaderCanvas,
+        frame.width,
+        frame.height,
+        this.shaderTextureLimit ?? null,
+      );
+    }
     const nextRetainedLineKey = this.retainedLineKey(frame);
     const retainStaticLines =
       nextRetainedLineKey !== null &&
@@ -1197,9 +1254,7 @@ export class Preview {
     }
     const notesMs = performance.now() - notesStarted;
     const effectsStarted = performance.now();
-    if (this.showHitEffects) {
-      drawHitEffects(this, frame);
-    }
+    this.hitEffectsActive = this.showHitEffects ? drawHitEffects(this, frame) : false;
     const effectsMs = performance.now() - effectsStarted;
     const compositeStarted = performance.now();
     const shaderInputEligible =
@@ -1250,6 +1305,43 @@ export class Preview {
   }
 
   /**
+   * Build a complete scene before the first visible frame.
+   *
+   * Each call compiles one bounded slice and yields, so the loading surface can
+   * paint and report progress. The prepared scene is published only when every
+   * line is compiled; a half-built scene is never sampled.
+   */
+  async prepareScene(
+    chart: Chart,
+    tempo: TempoSource,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<void> {
+    const scene = new SceneRuntime();
+    for (;;) {
+      const result = scene.compileSlice(chart, tempo, this.defaultLineColor, {
+        maxObjects: SCENE_PATCH_MAX_OBJECTS,
+        maxLines: SCENE_PATCH_MAX_LINES,
+      });
+      onProgress?.(result.completedLines, result.totalLines);
+      if (result.done) {
+        break;
+      }
+      await yieldToHost();
+    }
+    // Publish the complete scene immediately. Waiting for the next draw to
+    // swap it left the live surface sampling the previous empty runtime when
+    // the first frame landed before the preview became visible.
+    this.scene = scene;
+    // Old sample slots belong to the previous runtime and may hold the frozen
+    // empty state; a fresh scene must start from a clean reusable target.
+    this.sampledStates.length = 0;
+    this.sceneRefreshPending = true;
+    this.lastFrame = null;
+    this.lastDrawRequest = null;
+    this.invalidate?.();
+  }
+
+  /**
    * Paints one preview frame, or returns early when the last frame matches.
    * `collectGeometry` forces hit geometry and `deferHeavyFrame` postpones
    * expensive repaints past the interaction frame.
@@ -1266,11 +1358,19 @@ export class Preview {
       return;
     }
     const drawStarted = performance.now();
+    const refreshScene = this.sceneRefreshPending;
+    this.sceneRefreshPending = false;
     const previousTempo = this.scene.tempo;
     const revisionChanged =
       options.documentRevision !== undefined &&
       this.lastDocumentRevision !== options.documentRevision;
-    const chartChanged = this.scene.chart !== chart || previousTempo !== tempo || revisionChanged;
+    const pendingSceneCompile = this.scene.hasDeferredCompile;
+    const chartChanged =
+      refreshScene ||
+      this.scene.chart !== chart ||
+      previousTempo !== tempo ||
+      revisionChanged ||
+      pendingSceneCompile;
     const tempoChanged = previousTempo !== tempo;
     const lineColorChanged =
       this.scene.defaultLineColor.length !== this.defaultLineColor.length ||
@@ -1369,8 +1469,17 @@ export class Preview {
         this.defaultLineColor,
         chartChanged ? options.changedLineIndexes : undefined,
         chartChanged ? options.noteChangeHints : undefined,
+        this.invalidate
+          ? { maxObjects: SCENE_PATCH_MAX_OBJECTS, maxLines: SCENE_PATCH_MAX_LINES }
+          : undefined,
       );
       sceneCompileMs = performance.now() - started;
+      if (this.scene.hasDeferredCompile) {
+        // A paged batch is larger than one frame's compile budget. Painting the
+        // slice now keeps the surface responsive; the next dirty frame compiles
+        // the next slice without waiting for another document revision.
+        this.invalidate?.();
+      }
     }
     if (chartChanged) {
       const started = performance.now();
@@ -1470,6 +1579,7 @@ export class Preview {
       scale,
       scaleX,
       scaleY,
+      effectTime: options.effectTime ?? performance.now() / 1000,
       viewport,
       shaderEffects,
       shaderSourceRevision: this.shaderSourceRevision,

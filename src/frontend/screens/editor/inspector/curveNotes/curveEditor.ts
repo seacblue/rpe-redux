@@ -9,8 +9,9 @@ import { flushSync } from "react-dom";
 import {
   beatCopy,
   compareBeats,
-  fromNumber,
   normalizeBeat,
+  toBeat,
+  type Beat,
 } from "../../../../../core/global/chart/timing/beat.ts";
 import { planCurveNotes } from "../../../../../core/global/chart/editing/curveNotes.ts";
 import { t } from "../../../../../i18n/index.ts";
@@ -264,11 +265,12 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
   }
 
   /**
-   * Starts or advances a quick pick from a Ctrl+clicked note.
+   * Starts or advances a quick pick from a note clicked with the configured
+   * configured curve-generation modifier.
    *
    * The first note is the start and puts the editor in end-pick mode; the next
-   * note completes the draft. A Ctrl+click after both anchors starts a new
-   * curve, so repeated Ctrl+clicks never merge two intended selections.
+   * note completes the draft. A configured-modifier click after both anchors
+   * starts a new curve, so repeated clicks never merge two intended selections.
    */
   function quickPick(note: TimelineNote, _index?: number, lineIndex?: number): boolean {
     if (!open) {
@@ -309,12 +311,12 @@ export function createCurveEditor(deps: CurveEditorDependencies) {
   }
 
   /** Pick an arbitrary grid point, independent of any existing note. */
-  function pickPoint(beat: number, positionX: number): boolean {
-    if (!anchorMode || !Number.isFinite(beat) || !Number.isFinite(positionX)) {
+  function pickPoint(beat: number | Beat, positionX: number): boolean {
+    if (!anchorMode || !Number.isFinite(positionX)) {
       return false;
     }
     return applyAnchor({
-      startTime: fromNumber(beat),
+      startTime: toBeat(beat),
       positionX,
       type: values.type,
     });

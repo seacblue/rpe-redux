@@ -27,10 +27,10 @@ import {
 } from "./chartStreamTypes.ts";
 
 /** Seconds for a beat tuple, or null when the tuple is malformed. */
-function secondsOf(value: unknown, tempo: TempoMap, factor: number): number | null {
+function secondsOf(value: unknown, tempo: TempoMap): number | null {
   try {
     const beat = Array.isArray(value) ? beatValue(value) : Number(value);
-    return Number.isFinite(beat) ? tempo.seconds(beat, factor) : null;
+    return Number.isFinite(beat) ? tempo.seconds(beat) : null;
   } catch {
     return null;
   }
@@ -98,13 +98,12 @@ function mergeIntervals(intervals: readonly [number, number][]): [number, number
   return merged;
 }
 
-/** Read the line's `bpmfactor` with the tempo map's own fallback rule. */
-function lineFactor(line: Record<string, unknown>): number {
-  const value = Number(line.bpmfactor ?? 1);
-  return Number.isFinite(value) && value > 0 ? value : 1;
-}
-
-/** Summarize one line without retaining any note or event object. */
+/**
+ * Summarize one line without retaining any note or event object.
+ *
+ * Every authored beat resolves through the chart's global `BPMList`. A line's
+ * `bpmfactor` is not a time scale, so it does not appear in these bounds.
+ */
 export function summarizeChartLine(
   line: unknown,
   index: number,
@@ -124,6 +123,7 @@ export function summarizeChartLine(
       byteLength,
       noteCount: 0,
       eventCount: 0,
+      speedEventCount: 0,
       startSeconds: null,
       endSeconds: null,
       digest,
@@ -134,10 +134,10 @@ export function summarizeChartLine(
     };
   }
 
-  const factor = lineFactor(line);
   const bounds = { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY, timed: false };
   const intervals: [number, number][] = [];
   let eventCount = 0;
+  let speedEventCount = 0;
   let hasAlphaEvents = false;
   let lastAlphaEnd: number | null = null;
   let lastAlphaEndValue = Number.NaN;
@@ -154,8 +154,8 @@ export function summarizeChartLine(
     if (!isChartObjectId(note.id)) {
       allIds = false;
     }
-    const start = secondsOf(note.startTime, tempo, factor);
-    const end = secondsOf(note.endTime, tempo, factor);
+    const start = secondsOf(note.startTime, tempo);
+    const end = secondsOf(note.endTime, tempo);
     extend(bounds, start);
     extend(bounds, end);
     const visibleTime = Number(note.visibleTime ?? 999999);
@@ -177,6 +177,9 @@ export function summarizeChartLine(
         continue;
       }
       eventCount += events.length;
+      if (type === "speedEvents") {
+        speedEventCount += events.length;
+      }
       if (type === "paintEvents" && events.length) {
         hasShader = true;
       }
@@ -187,8 +190,8 @@ export function summarizeChartLine(
         if (!isChartObjectId(event.id)) {
           allIds = false;
         }
-        const start = secondsOf(event.startTime, tempo, factor);
-        const end = secondsOf(event.endTime, tempo, factor);
+        const start = secondsOf(event.startTime, tempo);
+        const end = secondsOf(event.endTime, tempo);
         extend(bounds, start);
         extend(bounds, end);
         addInterval(intervals, start, end);
@@ -239,6 +242,7 @@ export function summarizeChartLine(
     byteLength,
     noteCount,
     eventCount,
+    speedEventCount,
     startSeconds,
     endSeconds,
     intervals: mergeIntervals(intervals),
@@ -271,10 +275,12 @@ export function summarizeChartLineIncremental(
     line.eventLayers === previousLine.eventLayers &&
     line.extended === previousLine.extended;
   let eventCount = previous.eventCount;
+  let speedEventCount = previous.speedEventCount ?? 0;
   let hasShader = (previous.flags & LINE_FLAG_SHADER) !== 0;
   if (!eventSourcesUnchanged) {
     const layers = [...(Array.isArray(line.eventLayers) ? line.eventLayers : []), line.extended];
     eventCount = 0;
+    speedEventCount = 0;
     hasShader = false;
     for (const layer of layers) {
       if (!isRecord(layer)) {
@@ -284,6 +290,9 @@ export function summarizeChartLineIncremental(
         const events = layer[type];
         if (Array.isArray(events)) {
           eventCount += events.length;
+          if (type === "speedEvents") {
+            speedEventCount += events.length;
+          }
           hasShader ||= type === "paintEvents" && events.length > 0;
         }
       }
@@ -306,6 +315,7 @@ export function summarizeChartLineIncremental(
     index,
     noteCount: notes.length,
     eventCount,
+    speedEventCount,
     startSeconds: null,
     endSeconds: null,
     intervals: undefined,

@@ -15,6 +15,7 @@ import { LANGUAGE_NAMES } from "../../../../i18n/index.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { isDesktop } from "../../../../core/platform/environment.ts";
 import { developerMode } from "../../../../core/platform/desktop/developer.ts";
+import { devDetectorEnabled } from "../../../../core/state/devDetector.ts";
 import { developerNoteBorders } from "../../../../core/state/developerNoteBorders.ts";
 import { developerReveal, isDeveloperRevealed } from "../../../../core/state/developerReveal.ts";
 import { getTheme } from "../../../../core/theme/themes.ts";
@@ -95,6 +96,11 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
     developerNoteBorders.subscribe,
     developerNoteBorders.get,
     developerNoteBorders.get,
+  );
+  const detectorEnabled = useSyncExternalStore(
+    devDetectorEnabled.subscribe,
+    devDetectorEnabled.get,
+    devDetectorEnabled.get,
   );
   const developerSource = useSyncExternalStore(
     subscribeDeveloperSource,
@@ -267,7 +273,6 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
         data-control="toggle"
         htmlFor="performance-hud-enabled"
         label={t("settings.help.developer.performanceHud")}
-        description={t("settings.help.developer.performanceHudHint")}
         control={
           <Input
             id="performance-hud-enabled"
@@ -280,9 +285,22 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
       <FieldRow
         className="redux-setting"
         data-control="toggle"
+        htmlFor="developer-detector"
+        label={t("settings.help.developer.detector")}
+        control={
+          <Input
+            id="developer-detector"
+            type="checkbox"
+            checked={detectorEnabled}
+            onChange={(event) => devDetectorEnabled.set(event.currentTarget.checked)}
+          />
+        }
+      />
+      <FieldRow
+        className="redux-setting"
+        data-control="toggle"
         htmlFor="developer-note-borders"
         label={t("settings.help.developer.noteBorders")}
-        description={t("settings.help.developer.noteBordersHint")}
         control={
           <Input
             id="developer-note-borders"
@@ -296,13 +314,6 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
         className="redux-setting"
         htmlFor="export-diagnostic-bundle"
         label={t("settings.help.developer.exportBundle")}
-        description={
-          isDesktop()
-            ? t("settings.help.developer.exportBundleHint")
-            : `${t("settings.help.developer.exportBundleHint")} ${t(
-                "settings.help.developer.exportBundleDesktopOnly",
-              )}`
-        }
         control={
           <Button
             id="export-diagnostic-bundle"

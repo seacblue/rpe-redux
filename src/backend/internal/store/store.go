@@ -52,7 +52,7 @@ const applicationID = 1380992338
 
 // schemaVersion is the library layout this build creates and expects. Older
 // databases are migrated additively; derived counts may be backfilled.
-const schemaVersion = 5
+const schemaVersion = 7
 
 // timeLayout is the canonical timestamp format (RFC3339, UTC).
 const timeLayout = time.RFC3339
@@ -260,6 +260,40 @@ CREATE TABLE IF NOT EXISTS revisions (
 );
 CREATE INDEX IF NOT EXISTS idx_revisions_project ON revisions(project_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS chart_snapshots (
+    id         TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    parent_id  TEXT REFERENCES chart_snapshots(id) ON DELETE SET NULL,
+    reason     TEXT NOT NULL DEFAULT 'auto',
+    label      TEXT NOT NULL DEFAULT '',
+    chart      TEXT NOT NULL DEFAULT '{}',
+    size       INTEGER NOT NULL DEFAULT 0,
+    chart_hash TEXT NOT NULL DEFAULT '',
+    note_count INTEGER NOT NULL DEFAULT 0,
+    event_count INTEGER NOT NULL DEFAULT 0,
+    edit_seconds INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chart_snapshots_project
+    ON chart_snapshots(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chart_snapshots_parent
+    ON chart_snapshots(parent_id);
+
+CREATE TABLE IF NOT EXISTS chart_snapshot_heads (
+    project_id  TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    snapshot_id TEXT REFERENCES chart_snapshots(id) ON DELETE SET NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chart_snapshot_assets (
+    snapshot_id TEXT NOT NULL REFERENCES chart_snapshots(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    hash        TEXT NOT NULL REFERENCES assets(hash),
+    PRIMARY KEY(snapshot_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_chart_snapshot_assets_hash
+    ON chart_snapshot_assets(hash);
+
 CREATE TABLE IF NOT EXISTS preferences (
     id         INTEGER PRIMARY KEY CHECK (id = 1),
     data       TEXT NOT NULL DEFAULT '{}',
@@ -315,6 +349,9 @@ CREATE INDEX IF NOT EXISTS idx_revision_assets_hash ON revision_assets(hash);`
 		return err
 	}
 	if err := s.ensureRevisionChartHashColumn(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureSnapshotEditSecondsColumn(ctx); err != nil {
 		return err
 	}
 	if err := s.ensureLibraryMeta(ctx); err != nil {
@@ -552,6 +589,17 @@ func (s *Store) ensureEditSecondsColumn(ctx context.Context) error {
 	return err
 }
 
+// ensureSnapshotEditSecondsColumn adds the charting time a backup was taken at.
+//
+// A backup records the project's edit time at that moment so the list can show
+// how long the chart had been worked on; rows written before this column existed
+// stay at zero rather than guessing a value.
+func (s *Store) ensureSnapshotEditSecondsColumn(ctx context.Context) error {
+	_, err := s.ensureTableColumn(ctx, "chart_snapshots", "edit_seconds",
+		`ALTER TABLE chart_snapshots ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
 // ensureProjectThumbnailColumn adds the generated welcome-page preview field.
 func (s *Store) ensureProjectThumbnailColumn(ctx context.Context) error {
 	_, err := s.ensureTableColumn(ctx, "projects", "thumbnail",
@@ -565,7 +613,7 @@ func (s *Store) ensureTableColumn(ctx context.Context, table, name, ddl string) 
 	// Table names are internal constants; rejecting anything else keeps the
 	// interpolated pragma argument from becoming a query injection point.
 	switch table {
-	case "assets", "projects", "revisions":
+	case "assets", "projects", "revisions", "chart_snapshots":
 	default:
 		return false, fmt.Errorf("unsupported table %q", table)
 	}
@@ -705,14 +753,6 @@ type chartMeta struct {
 	EventCount int
 }
 
-// chartEventTracks mirrors the chart vocabulary's event arrays counted for the
-// library summary.
-var chartEventTracks = []string{
-	"moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents", "speedEvents",
-	"scaleXEvents", "scaleYEvents", "colorEvents", "paintEvents", "textEvents",
-	"inclineEvents", "gifEvents",
-}
-
 // metaString tolerates numbers and other scalars in string-valued fields.
 func metaString(v any) string {
 	switch t := v.(type) {
@@ -756,58 +796,59 @@ func metaInt(v any) int {
 	return 0
 }
 
-// extractMeta reads searchable fields from a chart object, tolerating any shape.
-func extractMeta(chart json.RawMessage) chartMeta {
+// readChartMeta scans one chart source into the library's stored fields.
+//
+// The note total prefers the sum of every line's `notes` array and falls back to
+// `META.numOfNotes` when no line carried one, matching what the editor writes.
+func readChartMeta(chart json.RawMessage) (chartMeta, bool) {
 	var m chartMeta
 	if len(chart) == 0 {
-		return m
+		return m, false
 	}
-	var root map[string]any
-	if err := json.Unmarshal(chart, &root); err != nil {
-		return m
+	counts, err := scanChart(chart)
+	if err != nil {
+		return m, false
 	}
-	meta, _ := root["META"].(map[string]any)
-	lineList, _ := root["judgeLineList"].([]any)
+	m.EventCount = counts.events
+	if counts.sawNotes {
+		m.NoteCount = counts.notes
+	} else if counts.meta != nil {
+		m.NoteCount = metaInt(counts.meta["numOfNotes"])
+	}
+	if counts.meta != nil {
+		m.Charter = metaString(counts.meta["charter"])
+		m.Composer = metaString(counts.meta["composer"])
+		m.Level = metaString(counts.meta["level"])
+		m.Background = metaString(counts.meta["background"])
+		m.Song = metaString(counts.meta["song"])
+	}
+	return m, true
+}
 
-	sum := 0
-	eventCount := 0
-	found := false
-	for _, line := range lineList {
-		lm, ok := line.(map[string]any)
-		if !ok {
-			continue
-		}
-		if notes, ok := lm["notes"].([]any); ok {
-			found = true
-			sum += len(notes)
-		}
-		for _, track := range chartEventTracks {
-			if events, ok := lm[track].([]any); ok {
-				eventCount += len(events)
-			}
-		}
+// extractMeta reads searchable fields and totals from a chart object.
+//
+// It scans the source once instead of decoding the chart: the library stores
+// five strings and two counts, and a whole-document decode into `map[string]any`
+// costs seconds and hundreds of megabytes on a large chart. A chart that cannot
+// be scanned keeps whatever was already stored, so a damaged document never
+// rewrites the row's metadata with zeros.
+func extractMeta(chart json.RawMessage) chartMeta {
+	meta, ok := readChartMeta(chart)
+	if !ok {
+		return chartMeta{}
 	}
-	m.EventCount = eventCount
-	if found {
-		m.NoteCount = sum
-	} else if meta != nil {
-		m.NoteCount = metaInt(meta["numOfNotes"])
-	}
-	if meta != nil {
-		m.Charter = metaString(meta["charter"])
-		m.Composer = metaString(meta["composer"])
-		m.Level = metaString(meta["level"])
-		m.Background = metaString(meta["background"])
-		m.Song = metaString(meta["song"])
-	}
-	return m
+	return meta
 }
 
 // CountChartEvents returns the number of event objects in a chart document.
 // Backup restore uses it so a restored project carries a current count even
 // when the backup predates the stored field.
 func CountChartEvents(chart json.RawMessage) int {
-	return extractMeta(chart).EventCount
+	counts, err := scanChart(chart)
+	if err != nil {
+		return 0
+	}
+	return counts.events
 }
 
 // imageAssetPattern matches the formats the library can draw as a cover.
@@ -1784,8 +1825,9 @@ func gcAssets(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `
         DELETE FROM assets
         WHERE hash NOT IN (SELECT hash FROM project_assets)
-          AND hash NOT IN (SELECT hash FROM revision_assets)
-          AND (staged_at = '' OR staged_at < ?)`, cutoff); err != nil {
+        AND hash NOT IN (SELECT hash FROM revision_assets)
+        AND hash NOT IN (SELECT hash FROM chart_snapshot_assets)
+        AND (staged_at = '' OR staged_at < ?)`, cutoff); err != nil {
 		return fmt.Errorf("collect unused assets: %w", err)
 	}
 	return nil
@@ -1909,18 +1951,26 @@ func (s *Store) CreateRevision(ctx context.Context, in CreateRevisionInput) (*Re
 	return s.GetRevision(ctx, id)
 }
 
-// ListRevisions returns a project's snapshots, newest first.
-func (s *Store) ListRevisions(ctx context.Context, projectID string, limit int) ([]RevisionSummary, error) {
+// ListRevisions returns one page of a project's snapshots, newest first.
+func (s *Store) ListRevisions(
+	ctx context.Context,
+	projectID string,
+	limit int,
+	offset int,
+) ([]RevisionSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	if limit > 200 {
 		limit = 200
 	}
+	if offset < 0 {
+		offset = 0
+	}
 	rows, err := s.db.QueryContext(ctx, `
         SELECT id, project_id, label, created_at, size
         FROM revisions WHERE project_id = ?
-        ORDER BY created_at DESC, rowid DESC LIMIT ?`, projectID, limit)
+        ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`, projectID, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list revisions: %w", err)
 	}
@@ -1985,6 +2035,43 @@ func (s *Store) DeleteRevision(ctx context.Context, id string) error {
 		return fmt.Errorf("commit delete revision: %w", err)
 	}
 	return nil
+}
+
+// maxRevisionSnapshotRows bounds the summaries held by one consistent snapshot.
+const maxRevisionSnapshotRows = 10_000
+
+// ErrRevisionSnapshotTooLarge reports a project with more revisions than one
+// consistent in-memory snapshot may hold.
+var ErrRevisionSnapshotTooLarge = errors.New("revision snapshot is too large")
+
+// ListAllRevisions returns every summary for a project in page order. Callers
+// use it to materialize one consistent snapshot before serving pages.
+func (s *Store) ListAllRevisions(ctx context.Context, projectID string) ([]RevisionSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT id, project_id, label, created_at, size
+        FROM revisions WHERE project_id = ?
+        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+		projectID, maxRevisionSnapshotRows+1)
+	if err != nil {
+		return nil, fmt.Errorf("list all revisions: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]RevisionSummary, 0)
+	for rows.Next() {
+		var r RevisionSummary
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Label, &r.CreatedAt, &r.Size); err != nil {
+			return nil, fmt.Errorf("scan all revisions: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate all revisions: %w", err)
+	}
+	if len(out) > maxRevisionSnapshotRows {
+		return nil, ErrRevisionSnapshotTooLarge
+	}
+	return out, nil
 }
 
 // CountRevisions returns how many snapshots a project has.

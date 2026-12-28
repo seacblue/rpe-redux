@@ -3,6 +3,7 @@
  * satellite modules; the runtime supplies these fields to every method.
  */
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import type { JudgeLineEvent, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
 import type { TimelineAppearance } from "./timelineAppearance.ts";
 import type { TimelineCache } from "./timelineCache.ts";
 import type { TimelineGestures } from "../interaction/timelineGestures.ts";
@@ -49,6 +50,12 @@ export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   eventOverlayBatch: TimelineOverlayBatch;
   getSession: () => EditorSession;
   getPreviewSession(): EditorSession | null;
+  getPreviewChart(): EditorSession["chart"] | null;
+  setPreviewChart(previewChart: EditorSession["chart"] | null): void;
+  /** Events an active editor preview removes; the event layer skips them visually. */
+  hiddenEvents?: ReadonlySet<JudgeLineEvent>;
+  /** Notes an active editor preview replaces; the note layer skips them visually. */
+  hiddenNotes?: ReadonlySet<JudgeLineNote>;
   /** Note ids another room member selected, drawn with the collaboration tint. */
   readonly remoteSelectedNoteIds: ReadonlySet<string>;
   /** Event ids another room member selected, drawn with the collaboration tint. */
@@ -118,6 +125,69 @@ export type TimelineNoteInsertionReceiver = Pick<
   "changed" | "gestures" | "getSession" | "notesCanvas" | "viewport"
 >;
 
+/** The event pointer interaction contract: hit testing, placement, and edge drags. */
+export type TimelineEventInteractionReceiver = Pick<
+  TimelineRuntimeSurface,
+  | "appearance"
+  | "cache"
+  | "eventBatch"
+  | "eventsCanvas"
+  | "getSession"
+  | "eventTypes"
+  | "changed"
+  | "finishRectangle"
+  | "rectangleTimes"
+  | "updateSweep"
+> & {
+  gestures: Pick<
+    TimelineRuntimeSurface["gestures"],
+    | "eventRects"
+    | "eventRectsForLine"
+    | "eventCursor"
+    | "cursorLineIndex"
+    | "layer"
+    | "notify"
+    | "hoverArea"
+    | "clipboardPointer"
+    | "tool"
+    | "previewPick"
+    | "overlapHover"
+    | "overlapMenuOpen"
+    | "isEventOverlapHovered"
+    | "suppressNextContextMenu"
+  >;
+  viewport: Pick<
+    TimelineRuntimeSurface["viewport"],
+    | "eventTypesForLine"
+    | "eventBarWidth"
+    | "factorForLine"
+    | "lineIndexAt"
+    | "panelWidth"
+    | "panelIndex"
+    | "panelStride"
+    | "multiLineViewportOffset"
+    | "panMultiLine"
+    | "eventBeatAt"
+    | "eventBeatAtTriple"
+    | "gridCount"
+    | "point"
+    | "panelCount"
+    | "timeAt"
+    | "tempo"
+    | "origin"
+    | "viewHeight"
+    | "judgementOffset"
+    | "scale"
+    | "scaleForArea"
+    | "multiLineScroll"
+    | "eventColumnBounds"
+    | "eventInset"
+    | "verticalForLine"
+    | "eventVertical"
+    | "division"
+  >;
+};
+
 /** The note pointer interaction contract. */
 export type TimelineNoteInteractionReceiver = Pick<
   TimelineRuntimeSurface,
@@ -133,6 +203,7 @@ export type TimelineNoteInteractionReceiver = Pick<
   | "notesCanvas"
   | "rectangleTimes"
   | "refreshIndex"
+  | "setPreviewChart"
   | "updateSweep"
   | "viewport"
   | "visible"
@@ -150,6 +221,7 @@ export type TimelineNoteDrawingReceiver = Pick<
   | "drawMultiLineGrid"
   | "drawMultiLineNotes"
   | "eventTypes"
+  | "getPreviewSession"
   | "getSession"
   | "gestures"
   | "grid"
@@ -160,6 +232,7 @@ export type TimelineNoteDrawingReceiver = Pick<
   | "notesGridBatch"
   | "notesCanvas"
   | "notesCue"
+  | "hiddenNotes"
   | "remoteSelectedNoteIds"
   | "rectangleStart"
   | "viewport"
@@ -200,9 +273,11 @@ export type TimelineEventDrawingReceiver = Pick<
   | "eventsBackdrop"
   | "eventsGridBatch"
   | "eventsCanvas"
+  | "getPreviewSession"
   | "getSession"
   | "gestures"
   | "grid"
+  | "hiddenEvents"
   | "rectangleStart"
   | "remoteSelectedEventIds"
   | "viewport"
@@ -223,13 +298,14 @@ export type TimelineEventOverlayReceiver = Pick<
 /** The pending event preview contract: placement geometry plus the shared event-bar resources. */
 export type TimelinePendingEventReceiver = Pick<
   TimelineRuntimeSurface,
-  "appearance" | "eventBatch" | "getSession"
+  "appearance" | "cache" | "eventBatch" | "getSession"
 > & {
   readonly gestures: Pick<TimelineGestures, "eventCursor">;
   readonly viewport: Pick<
     TimelineViewport,
     | "eventBarWidth"
     | "eventBeatAt"
+    | "eventBeatAtTriple"
     | "eventInset"
     | "eventTypesForLine"
     | "eventVertical"

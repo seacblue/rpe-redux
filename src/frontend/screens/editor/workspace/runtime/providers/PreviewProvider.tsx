@@ -14,6 +14,7 @@ import { TimelineThumbnail } from "../../timeline/overview/timelineThumbnail.ts"
 import { createLineInfoController } from "../../stage/lineInfo/lineInfoController.ts";
 import { isDesktop } from "../../../../../../core/platform/environment.ts";
 import { values } from "../../../../../../core/state/values.ts";
+import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
 import { readCustomBackground } from "../../../../../platform/desktop/customBackground.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import {
@@ -37,6 +38,7 @@ import { freeCameraState } from "../../stage/freeCamera/freeCamera.ts";
 import { detailedNoiseRendering } from "../../../../../../core/edit/state/noiseRendering.ts";
 import { bindBackgroundVolume } from "../../../../../platform/backgroundVolume.ts";
 import { audioMixer } from "../../../../../../core/media/audioMixer.ts";
+import missingImageUrl from "../../../../../../core/media/missing-image.png?inline";
 
 /** Preview media, skin resources, and stage helpers for one editor mount. */
 export interface PreviewRuntime {
@@ -163,11 +165,34 @@ export function createPreviewRuntime(options: {
   const removeCurvePreviewBinding = curvePreviewMode.subscribe(() => refreshCurvePreview(true));
   // Underlay opacity follows which authoring regions share the stage. That is
   // not part of the chart/time frame request, so a region change must drop the
-  // cached preview frame and request a repaint at the same moment.
-  const removeRegionBinding = subscribeToEditorRegions(() => {
+  // cached preview frame, update visibility, and request a repaint at the same
+  // moment. The initial value matters: a preview that starts invisible never
+  // paints its note batch, even after the region changes later.
+  const refreshRegionVisibility = () => {
+    const showNotes = Boolean(displayValues.showNotes.get());
+    const showEvents = Boolean(displayValues.showEvents.get());
+    const showPreview = Boolean(displayValues.previewEnabled.get());
+    const authoringVisible = !curvePreviewMode.get() && (showNotes || showEvents);
+    const regionVisible = previewVisibleForRegions({
+      showNotes,
+      showEvents,
+      showPreview,
+      multiLineActive: false,
+      multiLineMode: "notes",
+      multiLineMerge: false,
+    });
+    realtimePreview.visible = curvePreviewMode.get() || regionVisible;
+    realtimePreview.forceOpaque =
+      freeCameraState.get().active || curvePreviewMode.get() || !authoringVisible;
     realtimePreview.invalidateFrame();
     options.invalidate();
-  });
+  };
+  const removeRegionBinding = subscribeToEditorRegions(refreshRegionVisibility);
+  const removeNotesVisibilityBinding = displayValues.showNotes.subscribe(refreshRegionVisibility);
+  const removeEventsVisibilityBinding = displayValues.showEvents.subscribe(refreshRegionVisibility);
+  const removePreviewVisibilityBinding =
+    displayValues.previewEnabled.subscribe(refreshRegionVisibility);
+  refreshRegionVisibility();
   // The underlay is the only visible layer in free camera. Every pan or zoom
   // step repaints the chart content, background, and frame outline.
   const initialFreeCamera = freeCameraState.get();
@@ -265,6 +290,7 @@ export function createPreviewRuntime(options: {
         ],
       });
     },
+    missingImageUrl,
   );
   const customBackground = values.getHandle<string | undefined>("custom-background");
   let customBackgroundRequest = 0;
@@ -303,6 +329,7 @@ export function createPreviewRuntime(options: {
           defaultLineColor: preview.defaultLineColor,
           defaultParticleColor: preview.defaultParticleColor,
           selectedLineColor: preview.selectedLineColor,
+          multiSelectLineColor: preview.multiSelectLineColor,
         };
       },
     },
@@ -324,10 +351,21 @@ export function createPreviewRuntime(options: {
       timeline.appearance.skin = skin;
       realtimePreview.skin = skin;
       realtimePreview.images = images;
-      void skin.load().then(() => realtimePreview.prewarm());
+      /** Repaint after a skin swap; prewarm alone leaves the note batch blank. */
+      const refreshPreviewLayers = () => {
+        realtimePreview.invalidateFrame();
+        options.invalidate();
+      };
+      void skin.load().then(() => {
+        realtimePreview.prewarm();
+        refreshPreviewLayers();
+      });
       scope.listen(window, NOTE_SKIN_EVENT, () => {
         hitSounds.invalidateSkinAudio();
-        void skin.applySelection().then(() => realtimePreview.prewarm());
+        void skin.applySelection().then(() => {
+          realtimePreview.prewarm();
+          refreshPreviewLayers();
+        });
       });
       document.fonts.load('35px "Source Han Sans CN"').then(options.invalidate);
     },
@@ -335,6 +373,9 @@ export function createPreviewRuntime(options: {
     dispose() {
       removeCurvePreviewBinding();
       removeRegionBinding();
+      removeNotesVisibilityBinding();
+      removeEventsVisibilityBinding();
+      removePreviewVisibilityBinding();
       removeFreeCameraBinding();
       removeNoiseBinding();
       removeBackgroundVolume();

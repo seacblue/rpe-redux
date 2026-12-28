@@ -3,8 +3,6 @@
  * dialogs, and aria text.
  */
 export default {
-  "design.beatInput.hint": "整数、小数或 0:1/4",
-
   // The three boxes a beat is typed into. The separators between them are the
   // format's own `:` and `/`, so the labels only name the parts.
   "design.beat.whole": "整数",
@@ -46,10 +44,6 @@ export default {
   // vocabulary; they are translated here only so a translation may relabel them.
   "design.easing.id": "缓动编号",
   "design.easing.editor": "贝塞尔编辑器",
-  "design.easing.control.x1": "x1",
-  "design.easing.control.y1": "y1",
-  "design.easing.control.x2": "x2",
-  "design.easing.control.y2": "y2",
   "design.easing.family": "主类型",
   "design.easing.direction": "方向",
   "design.easing.family.linear": "Linear",

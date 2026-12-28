@@ -9,6 +9,7 @@
 import type { Chart } from "../../global/chart/chart.ts";
 import type { EventLayerRef, SelectedEventRef } from "../selection/api.ts";
 import type { ContextMenuTarget, ToolbarActionRunner } from "../../shell/registries/toolbar.ts";
+import { eventListAt } from "../events/eventTracks.ts";
 
 /** One note selected by line and index. */
 export interface NoteSelectionRef {
@@ -139,8 +140,9 @@ export function noteTargetFromRefs(
   return { surface: "notes", noteIds, lineIndex, beat, chartSeconds };
 }
 
-/** Convert the session's `type:index` keys into typed event references. */
+/** Convert the session's `type:index` keys into id-addressed event references. */
 export function eventRefsFromSelection(
+  chart: Chart,
   selection: readonly EventSelectionKeyRef[],
   layer: EventLayerRef,
 ): SelectedEventRef[] {
@@ -151,7 +153,16 @@ export function eventRefsFromSelection(
     if (separator <= 0 || !eventType || !Number.isInteger(index) || index < 0) {
       return [];
     }
-    return [{ lineIndex, eventType, layer, index }];
+    const event = eventListAt(
+      { chart, lineIndex, eventLayer: layer === "extended" ? 0 : layer },
+      lineIndex,
+      eventType,
+      layer === "extended" ? 0 : layer,
+    )[index];
+    if (!event?.id) {
+      return [];
+    }
+    return [{ id: event.id, lineIndex, eventType, layer, index }];
   });
 }
 
@@ -172,17 +183,17 @@ export function eventTargetFromRefs(
  *
  * The marker surface is always reported; `markerId` is the marker's persistent
  * id and is absent only when the pointer did not resolve to a marker row or the
- * marker carries no id. A rename does not change this target.
+ * marker carries no id. The target's beat is the marker's own chart position.
  */
 export function markerTargetFromMarker(
-  marker: { id?: string; time: number; name: string } | undefined,
-  beat: number,
+  marker: { id?: string; beat: number; name: string } | undefined,
 ): ContextMenuTarget {
   const markerId = typeof marker?.id === "string" ? marker.id.trim() : "";
+  const beat = Number(marker?.beat);
   return {
     surface: "marker",
     ...(markerId ? { markerId } : {}),
-    beat,
+    beat: Number.isFinite(beat) && beat >= 0 ? beat : 0,
   };
 }
 

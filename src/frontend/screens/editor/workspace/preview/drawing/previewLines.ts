@@ -8,6 +8,7 @@ import { DEFAULT_LINE_HEIGHT, DEFAULT_LINE_WIDTH, previewNoteWidth } from "../sc
 import { noteSkewShear } from "../../../canvas/noteGeometry.ts";
 import { textureInViewport } from "./textureVisibility.ts";
 import { clamp01 } from "../../../../../../core/utils/numbers.ts";
+import { sourceOverColor } from "../../../../../../core/utils/colors.ts";
 import {
   noteColor,
   readCanvasPalette,
@@ -15,7 +16,7 @@ import {
   type CanvasPalette,
 } from "../../../canvas/palette.ts";
 import { noteIsAbove } from "../../../../../../core/global/chart/chart.ts";
-import { drawLine } from "./previewGuides.ts";
+import { drawLine, drawLineLyrics } from "./previewGuides.ts";
 import { preparedLineCache, type PreparedPreviewLine } from "./preparedLineCache.ts";
 import { passesForSampling } from "./previewPassOrder.ts";
 import type { JudgeLine, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
@@ -87,6 +88,30 @@ export type RenderPass =
   { kind: "line"; index: number; depth: number } | { kind: "hold" | "note"; depth: number };
 
 /**
+ * Whether every judge line can be painted by the shared default-texture batch.
+ *
+ * Only the texture decides it: a line carrying `line.png` draws the same quad
+ * the batch handles, while a custom image needs its own sprite. Lyric subtitles
+ * (`textEvents`) are painted by their own pass and say nothing about how the
+ * line is drawn, so they must not be part of this answer — the batch is the only
+ * renderer the shader path keeps visible, so routing one lined chart to the
+ * Canvas copy makes every judge line disappear behind the shader layer.
+ */
+export function lineBatchable(lines: readonly JudgeLine[]): boolean {
+  return lines.every((line) => !line.Texture || line.Texture === "line.png");
+}
+
+/** Returns whether a pass needs the Canvas transform around its paint call. */
+export function lineCanvasTransformNeeded(
+  kind: RenderPass["kind"],
+  drawnByBatch: boolean,
+  batchActive: boolean,
+  hasLyrics: boolean,
+): boolean {
+  return kind === "line" ? !drawnByBatch || hasLyrics : !batchActive;
+}
+
+/**
  * Depth-sorted draw order: judge lines by `zOrder`, then Holds, then note heads.
  *
  * The Hold pass runs before the note pass so the Canvas fallback paints Holds
@@ -148,6 +173,8 @@ export interface PreviewLineSurface extends PreviewTextureSurface {
   /** Membership index for the current multi-line selection. */
   selectedLineSet: ReadonlySet<number>;
   selectedLineColor: readonly number[];
+  /** Colour used for selected lines other than the current line. */
+  multiSelectLineColor: readonly number[];
   selectedNotes: PreviewNoteSelection;
   /** Transient highlight driven by the overlap picker's hovered row. */
   overlapHighlight: PreviewOverlapHighlight | null;
@@ -265,14 +292,14 @@ function appendPreviewNoteHitArea(
   const holdHeadTexture = isHold ? surface.skin?.holdHeadTexture(highlight) : null;
   const texture = isHold ? holdHeadTexture : surface.skin?.noteTexture(entry.note.type, highlight);
   const noteHeight = texture
-    ? (noteWidth * texture.useful.height) / texture.useful.width
+    ? (noteWidth * texture.bounds.height) / texture.bounds.width
     : Math.max(8, noteWidth * 0.25);
   const holdEndTexture = isHold ? surface.skin?.holdEndTexture(highlight) : null;
   const holdHeadLength = holdHeadTexture
-    ? (noteWidth * holdHeadTexture.useful.height * holdCapScale) / holdHeadTexture.useful.width
+    ? (noteWidth * holdHeadTexture.bounds.height * holdCapScale) / holdHeadTexture.bounds.width
     : 0;
   const holdTailLength = holdEndTexture
-    ? (noteWidth * holdEndTexture.useful.height * holdCapScale) / holdEndTexture.useful.width
+    ? (noteWidth * holdEndTexture.bounds.height * holdCapScale) / holdEndTexture.bounds.width
     : 0;
   surface.noteHitAreas.push({
     noteIndex: entry.noteIndex,
@@ -319,6 +346,7 @@ function previewNoteTintInto(
   target.color[0] = tint[0] ?? 255;
   target.color[1] = tint[1] ?? 255;
   target.color[2] = tint[2] ?? 255;
+  target.color[3] = tint[3] ?? 1;
   return target;
 }
 
@@ -368,6 +396,9 @@ function drawPreviewNoteEntry(
   // angle here would rotate them twice inside the already-rotated context.
   const invertedCapRotation = invertedHold ? (above ? Math.PI : 0) : null;
   const holdRotation = rotation + (above ? Math.PI : 0);
+  const showHead = position.showHead || (isHold && surface.skin?.holdKeepHead === true);
+  const holdCompact = isHold && surface.skin?.holdCompact === true;
+  const holdRepeat = isHold && surface.skin?.holdRepeat === true;
   if (surface.collectGeometry) {
     appendPreviewNoteHitArea(
       surface,
@@ -377,7 +408,7 @@ function drawPreviewNoteEntry(
       noteWidth,
       highlight,
       lineRotation,
-      position.showHead,
+      showHead,
       holdCapScale,
     );
   }
@@ -394,12 +425,14 @@ function drawPreviewNoteEntry(
         geometry.tailX,
         geometry.tailY,
         noteWidth,
-        position.showHead,
+        showHead,
         noteAlpha,
         noteColorStyle,
         holdRotation,
         holdCapScale,
         !invertedHold,
+        holdCompact,
+        holdRepeat,
       )
     : surface.noteBatch.addHeadSlotted(
         surface.noteTextures,
@@ -442,6 +475,8 @@ function drawPreviewNoteEntry(
     holdCapScale,
     invertedHold,
     invertedCapRotation,
+    holdCompact,
+    holdRepeat,
   );
   if (restoreBatchTransform) {
     context.restore();
@@ -473,13 +508,16 @@ function paintPreviewNoteFallback(
   holdCapScale: number,
   invertedHold: boolean,
   invertedCapRotation: number | null,
+  holdCompact: boolean,
+  holdRepeat: boolean,
 ): void {
+  const showHead = position.showHead || (noteType === 2 && surface.skin?.holdKeepHead === true);
   context.globalAlpha = alpha;
   const tint = noteColorStyle?.color;
   context.fillStyle = selected
-    ? palette.selectionHighlightStroke
+    ? sourceOverColor(noteColor(palette, noteType), palette.selectionHighlightStroke)
     : Array.isArray(tint)
-      ? `rgb(${tint.join(",")})`
+      ? `rgb(${tint.slice(0, 3).join(",")})`
       : noteColor(palette, noteType);
   let drawnHold = false;
   if (noteType === 2) {
@@ -496,11 +534,13 @@ function paintPreviewNoteFallback(
         -position.tail * scaleY,
         noteWidth,
         highlight,
-        position.showHead,
+        showHead,
         noteColorStyle,
         holdAxisRotation,
         holdCapScale,
         !invertedHold,
+        holdCompact,
+        holdRepeat,
       ) ?? false;
   }
   if (noteType === 2 && !drawnHold) {
@@ -517,7 +557,7 @@ function paintPreviewNoteFallback(
       );
     }
   }
-  if (position.showHead && !drawnHold) {
+  if (showHead && !drawnHold) {
     // Hold skins already isolate their own rotation. Only note heads need a
     // local transform, so do not pay for a save/restore on every hold body.
     context.save();
@@ -680,7 +720,7 @@ export function drawLinePasses(
   };
   // One tint holder for the whole pass: a dense frame would otherwise allocate a style
   // object and a colour array per visible note.
-  const noteTint: TintTarget = { mode: "tint", color: [255, 255, 255] };
+  const noteTint: TintTarget = { mode: "tint", color: [255, 255, 255, 1] };
   const selectionTint = selectionHighlightColor(palette);
   surface.noteHitAreas.length = 0;
   surface.lineFrames.length = 0;
@@ -769,6 +809,8 @@ export function drawLinePasses(
       const { rotation, cosine, sine } = prepared;
       let drawnByBatch = false;
       let effectiveLineColor: readonly number[] = state.color;
+      const canvasLyrics =
+        pass.kind === "line" && Boolean(runtime.line.extended?.textEvents?.length);
       if (pass.kind === "line") {
         stats.lines += 1;
         if (surface.collectGeometry) {
@@ -808,9 +850,13 @@ export function drawLinePasses(
           : samplingFocus
             ? samplingFocus.color
             : selected
-              ? surface.selectedLineColor
+              ? index === frame.selectedLine
+                ? surface.selectedLineColor
+                : surface.multiSelectLineColor.length >= 3
+                  ? surface.multiSelectLineColor
+                  : surface.selectedLineColor
               : state.color;
-        if (lineBatch && state.scaleX > 0 && state.scaleY > 0) {
+        if (lineBatch && !canvasLyrics && state.scaleX > 0 && state.scaleY > 0) {
           lineColorStyle.color[0] = effectiveLineColor[0] ?? 255;
           lineColorStyle.color[1] = effectiveLineColor[1] ?? 255;
           lineColorStyle.color[2] = effectiveLineColor[2] ?? 255;
@@ -828,15 +874,23 @@ export function drawLinePasses(
         }
       }
       // NoteBatch receives screen-space coordinates. Canvas needs the line
-      // transform only when it will paint the line or the fallback notes.
-      const usesCanvasLineTransform = pass.kind === "line" ? !drawnByBatch : !batchActive;
+      // transform for a fallback line and for lyrics beside a batched line.
+      const usesCanvasLineTransform = lineCanvasTransformNeeded(
+        pass.kind,
+        drawnByBatch,
+        batchActive,
+        canvasLyrics,
+      );
       if (usesCanvasLineTransform) {
         context.save();
         context.translate(lineCenterX, lineCenterY);
         context.rotate(rotation);
       }
       if (pass.kind === "line") {
-        if (!drawnByBatch) {
+        // A batch instance covers the line's skin quad but not its lyrics: a
+        // lined judge line paints only its subtitle text on the Canvas pass, so
+        // the text still has to run even when the quad came from the batch.
+        if (!drawnByBatch || canvasLyrics) {
           const canvasState =
             samplingAlpha === null && effectiveLineColor === state.color
               ? state
@@ -849,7 +903,11 @@ export function drawLinePasses(
                     effectiveLineColor[3] ?? 1,
                   ],
                 };
-          drawLine(surface, context, runtime.line, canvasState, scale);
+          if (canvasLyrics) {
+            drawLineLyrics(context, runtime.line, canvasState, scale);
+          } else {
+            drawLine(surface, context, runtime.line, canvasState, scale);
+          }
         }
       } else {
         const isHoldPass = pass.kind === "hold";
@@ -866,7 +924,11 @@ export function drawLinePasses(
           } else {
             stats.notes += 1;
           }
-          const noteWidth = previewNoteWidth(surface.noteSize) * scaleX * position.size;
+          const highlight = shouldHighlightPreviewNote(surface, entry);
+          const highlightScale =
+            highlight && surface.skin?.highlightWidthScale ? surface.skin.highlightWidthScale() : 1;
+          const noteWidth =
+            previewNoteWidth(surface.noteSize) * scaleX * position.size * highlightScale;
           const geometry = previewNoteScreenGeometry(
             noteGeometry,
             position,
@@ -891,7 +953,6 @@ export function drawLinePasses(
               hoveredNote.noteIndex === entry.noteIndex
             : entry.noteIndex !== undefined &&
               prepared.selectedNotes?.has(entry.noteIndex) === true;
-          const highlight = shouldHighlightPreviewNote(surface, entry);
           if (
             drawPreviewNoteEntry(
               surface,

@@ -7,8 +7,6 @@
  * would move the string twice.
  */
 export default {
-  "design.beatInput.hint": "Integer, decimal or 0:1/4",
-
   // The three boxes a beat is typed into. The separators between them are the
   // format's own `:` and `/`, so the labels only name the parts.
   "design.beat.whole": "Whole",
@@ -50,10 +48,6 @@ export default {
   // vocabulary; they are translated here only so a translation may relabel them.
   "design.easing.id": "Easing id",
   "design.easing.editor": "Bezier editor",
-  "design.easing.control.x1": "x1",
-  "design.easing.control.y1": "y1",
-  "design.easing.control.x2": "x2",
-  "design.easing.control.y2": "y2",
   "design.easing.family": "Easing type",
   "design.easing.direction": "Direction",
   "design.easing.family.linear": "Linear",

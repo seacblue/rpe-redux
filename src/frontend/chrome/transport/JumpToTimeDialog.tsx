@@ -9,14 +9,20 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { InlineAlert } from "../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
-import { BeatInput } from "../../../design/components/input/BeatInput.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
 import { Segmented } from "../../../design/components/segmented/Segmented.tsx";
-import { beatValue, parseBeat } from "../../../core/global/chart/timing/beat.ts";
+import {
+  formatBeat,
+  normalizeBeat,
+  parseBeat,
+  beatValue,
+  type Beat,
+} from "../../../core/global/chart/timing/beat.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { useEditorHostRuntime } from "../../contracts/editorHostReact.tsx";
+import { BeatField } from "../../screens/editor/inspector/beat/BeatField.tsx";
 import type { EditorHostRuntime } from "../../contracts/editorHost.ts";
 import { seekProgress } from "./chartProgressState.ts";
 import { closeMarkerDialog, getMarkerDialog, subscribeMarkerDialog } from "./markerDialogs.ts";
@@ -29,10 +35,23 @@ function chartOffset(runtime: EditorHostRuntime): number {
   return Number(runtime.getSession().chart.META.offset ?? 0) / 1000;
 }
 
-/** The active judge line's tempo factor, defaulting to normal speed. */
-function lineFactor(runtime: EditorHostRuntime): number {
-  const session = runtime.getSession();
-  return session.chart.judgeLineList?.[session.lineIndex]?.bpmfactor ?? 1;
+/**
+ * A beat for the field's three boxes.
+ *
+ * The dialog reads and writes its own text state: a beat typed as `3:1/2` in the
+ * time mode's single box, or the decimal the playhead prefills, becomes the three
+ * stored parts as soon as the boxes commit.
+ */
+function beatOfText(text: string): Beat {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return [0, 0, 1];
+  }
+  try {
+    return normalizeBeat(parseBeat(trimmed));
+  } catch {
+    return [0, 0, 1];
+  }
 }
 
 /** The transport's current position in chart seconds. */
@@ -50,13 +69,13 @@ function prefillValue(runtime: EditorHostRuntime | null, mode: JumpMode): string
     return seconds.toFixed(3);
   }
   const session = runtime.getSession();
-  return new TempoMap(session.chart.BPMList).beat(seconds, lineFactor(runtime)).toFixed(3);
+  return new TempoMap(session.chart.BPMList).beat(seconds).toFixed(3);
 }
 
 /** The progress card's jump-to-time dialog, mounted only while it is open. */
 export function JumpToTimeDialog() {
   const dialog = useSyncExternalStore(subscribeMarkerDialog, getMarkerDialog, getMarkerDialog);
-  return dialog === "jump" ? <JumpDialog onClose={closeMarkerDialog} /> : null;
+  return dialog?.kind === "jump" ? <JumpDialog onClose={closeMarkerDialog} /> : null;
 }
 
 /** The open dialog's editable state and submit path. */
@@ -101,8 +120,7 @@ function JumpDialog({ onClose }: { onClose(): void }) {
       try {
         const beat = beatValue(parseBeat(value));
         const session = runtime.getSession();
-        audioSeconds =
-          new TempoMap(session.chart.BPMList).seconds(beat, lineFactor(runtime)) + offset;
+        audioSeconds = new TempoMap(session.chart.BPMList).seconds(beat) + offset;
       } catch {
         setError(t("chrome.transport.jump.invalidBeat"));
         return;
@@ -145,21 +163,15 @@ function JumpDialog({ onClose }: { onClose(): void }) {
         label={mode === "time" ? t("chrome.transport.jump.time") : t("chrome.transport.jump.beat")}
         control={
           mode === "beat" ? (
-            <BeatInput
+            <BeatField
               id={fieldId}
-              ref={field}
+              value={beatOfText(value)}
               autoFocus
-              value={value}
-              onChange={(event) => {
-                setValue(event.currentTarget.value);
+              onCommit={(beat) => {
+                setValue(formatBeat(beat));
                 setError("");
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
+              onEnter={() => submit()}
             />
           ) : (
             <Input

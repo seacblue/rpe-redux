@@ -6,6 +6,7 @@
  * a project with no assets can still find its source file and repair resources.
  */
 import { localService } from "../../../core/global/library/service.ts";
+import { bindCurrentDocumentAssets } from "../../platform/documentStoreHandle.ts";
 import { t } from "../../../i18n/index.ts";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
 import { beginLoading, loadingProgress } from "../../../core/global/document/loading.ts";
@@ -18,11 +19,14 @@ import {
   confirmExportWarnings,
   showExportDialog,
 } from "../editor/workspace/document/export/exportPrompt.ts";
-import { openSettings } from "../settings/settingsWindowController.ts";
+import { openSettings, requestLocalPackageReview } from "../settings/settingsWindowController.ts";
 import type { AssetMap, EditorCandidate } from "../../../core/global/document/types.ts";
 import type { LibraryProjectRef } from "../../../core/global/library/types.ts";
 import type { Chart } from "../../../core/global/chart/chart.ts";
-import { libraryDocumentCandidate } from "../editor/workspace/document/open/libraryCandidate.ts";
+import {
+  libraryCandidate,
+  libraryDocumentCandidate,
+} from "../editor/workspace/document/open/libraryCandidate.ts";
 import {
   catalogIdFor,
   catalogPathFor,
@@ -54,6 +58,7 @@ import {
   type ExternalImportDeps,
 } from "./externalImport.ts";
 import { importLoadProgress, importWriteProgress, throwIfAborted } from "./importProgress.ts";
+import { importBrowserChartFiles } from "./browserImport.ts";
 
 /** Error raised when the local library service is unavailable. */
 function libraryMissing(): Error {
@@ -88,10 +93,12 @@ function dropName(item: DropClassification): string {
 }
 
 /**
- * Tell the user which package was detected and offer the owning settings page.
+ * Route a dropped Extension package into the ordinary review dialog.
  *
- * The classifier only routes; installation and validation stay on the page so
- * a dropped package cannot bypass the existing consent or package checks.
+ * The classifier only identifies the package; installation still reads the
+ * bytes, shows the capability consent, and writes the managed root through the
+ * same dialog the Install button uses. An invalid package opens nothing and
+ * explains why instead.
  */
 function offerPackageSettings(item: DropClassification, kind: "extension" | "skin"): void {
   const name = dropName(item);
@@ -102,18 +109,17 @@ function offerPackageSettings(item: DropClassification, kind: "extension" | "ski
     });
     return;
   }
+  if (kind === "extension") {
+    requestLocalPackageReview(item.path);
+    return;
+  }
   showToast({
-    message: t(
-      kind === "extension"
-        ? "workspace.welcome.drop.extensionDetected"
-        : "workspace.welcome.drop.skinDetected",
-      { name },
-    ),
+    message: t("workspace.welcome.drop.skinDetected", { name }),
     level: "info",
     actions: [
       {
         label: t("workspace.welcome.drop.openSettings"),
-        onSelect: () => openSettings(kind === "extension" ? "extensions" : "appearance.skin"),
+        onSelect: () => openSettings("appearance.skin"),
       },
     ],
   });
@@ -139,12 +145,25 @@ export function createEditorHomeRuntime(deps: {
       if (!found) {
         throw libraryMissing();
       }
-      const opened = await openLibraryChartDocument(found.library, id);
+      // The HTTP service streams chart lines; a host that keeps the whole
+      // chart in its own database (the browser library) returns the project
+      // directly instead of answering the frame endpoints.
+      const opened = found.library.supportsChartStream()
+        ? await openLibraryChartDocument(found.library, id).then((document) => ({
+            candidate: libraryDocumentCandidate(document.project, id, document.chartDocument),
+            assets: document.assets,
+            dispose: () => document.chartDocument.dispose?.(),
+          }))
+        : await openLibraryProject(found.library, id).then((project) => ({
+            candidate: libraryCandidate(project.project, id),
+            assets: project.assets,
+            dispose: () => undefined,
+          }));
       if (requestId !== latestOpenRequest) {
-        opened.chartDocument.dispose?.();
+        opened.dispose();
         return;
       }
-      await installOpenedProject(id, opened, task);
+      await installOpenedProject(id, opened.candidate, opened.assets, task);
       if (loadingProgress.getSnapshot()?.id === task.id) {
         loadingProgress.dismiss();
       }
@@ -160,11 +179,11 @@ export function createEditorHomeRuntime(deps: {
   /** Loads one already-read library project into the editor. */
   const installOpenedProject = async (
     id: string,
-    opened: Awaited<ReturnType<typeof openLibraryChartDocument>>,
+    candidate: EditorCandidate,
+    assets: AssetMap,
     task?: LoadTask,
   ): Promise<boolean> => {
-    const candidate = libraryDocumentCandidate(opened.project, id, opened.chartDocument);
-    if ([...(opened.assets.names?.() ?? [])].length === 0) {
+    if ([...(assets.names?.() ?? [])].length === 0) {
       try {
         await repairAssets(id, { chart: candidate.chart, name: candidate.name });
       } catch (error) {
@@ -174,7 +193,8 @@ export function createEditorHomeRuntime(deps: {
       }
     }
     await deps.documents?.close();
-    await deps.loadCandidate(candidate, opened.assets, task);
+    bindCurrentDocumentAssets(assets);
+    await deps.loadCandidate(candidate, assets, task);
     const current = loadingProgress.getSnapshot();
     if (task && current?.id === task.id && current.status === "loading") {
       task.complete();
@@ -460,6 +480,11 @@ export function createEditorHomeRuntime(deps: {
     },
     openImported,
     importFile,
+    importFiles: (files) =>
+      importBrowserChartFiles(files, {
+        reportError: deps.reportError,
+        refresh: refreshHome,
+      }),
     exportProject,
     reportError: deps.reportError,
     changed: (project: LibraryProjectSummary) => {

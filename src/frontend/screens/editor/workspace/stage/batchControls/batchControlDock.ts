@@ -26,22 +26,15 @@ export interface DockBounds {
 export interface DockViewport {
   readonly origin: number;
   readonly judgementOffset: number;
-  readonly tempo: { seconds(beat: number, factor: number): number };
+  readonly tempo: { seconds(beat: number): number };
   scaleForArea(area: TimelineArea): number;
-}
-
-/** Viewport state the current dock was computed for. */
-export interface DockScroll {
-  readonly origin: number;
-  readonly scale: number;
-  readonly pan: number;
 }
 
 /** Where the dock sits: a chart-time anchor plus its distance from the panel edge. */
 export interface DockAnchor {
-  /** Absolute time under the dock, in seconds on `factor`. */
+  /** Absolute time under the dock, in seconds on the chart's global BPM grid. */
   readonly seconds: number;
-  /** Per-line time factor used by `seconds`. */
+  /** Retained authoring factor; time never scales by it. */
   readonly factor: number;
   /** Horizontal distance from the selection's left panel edge. */
   readonly offsetX: number;
@@ -51,15 +44,23 @@ export interface DockAnchor {
 export interface DockGroup {
   /** Selection signature plus canvas size the dock was last placed for. */
   signature: string;
-  /** Published stage-relative position. */
-  left?: string;
-  top?: string;
   /** Line indices of the docked selection; the panel bounds derive from them. */
   lines?: number[];
   /** Content-relative position, so scroll, pan, and zoom keep the dock attached. */
   anchor?: DockAnchor;
-  /** Viewport scroll state the current dock was computed for. */
-  scroll?: DockScroll;
+  /** Last dock position inside the canvas, in CSS pixels. */
+  dockX?: number;
+  dockY?: number;
+  /** Stage-relative position last written to the element, to skip equal writes. */
+  appliedX?: number;
+  appliedY?: number;
+  /** Canvas size and panel bounds measured at the last structural refresh. */
+  width: number;
+  height: number;
+  bounds?: DockBounds;
+  /** Canvas origin relative to the stage, measured at the last structural refresh. */
+  originX: number;
+  originY: number;
 }
 
 /** One dock computation: the viewport plus the canvas it is measured against. */
@@ -97,21 +98,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Viewport scroll state that decides whether a docked ball has to move. */
-export function dockScroll(viewport: DockViewport, area: TimelineArea, pan: number): DockScroll {
-  return { origin: viewport.origin, scale: viewport.scaleForArea(area), pan };
-}
-
-/** True when the timeline content moved under a docked ball. */
-export function dockScrollChanged(previous: DockScroll | undefined, next: DockScroll): boolean {
-  return (
-    previous === undefined ||
-    previous.origin !== next.origin ||
-    previous.scale !== next.scale ||
-    previous.pan !== next.pan
-  );
-}
-
 /** Panel bounds covering `lines`; an empty list falls back to `fallbackLine`. */
 export function dockBoundsForLines(
   lines: readonly number[],
@@ -132,24 +118,22 @@ export function dockBoundsForLines(
 }
 
 /** Absolute time at one canvas row, using the timeline's own projection. */
-export function dockSecondsAtRow(input: DockInput, row: number, factor: number): number {
+export function dockSecondsAtRow(input: DockInput, row: number): number {
   const { viewport } = input;
   const scale = viewport.scaleForArea(input.area);
   if (!(scale > 0) || !Number.isFinite(scale)) {
-    return viewport.tempo.seconds(viewport.origin, factor);
+    return viewport.tempo.seconds(viewport.origin);
   }
   const offset = viewport.judgementOffset ?? DEFAULT_JUDGEMENT_OFFSET;
-  return viewport.tempo.seconds(viewport.origin, factor) + (input.height - offset - row) / scale;
+  return viewport.tempo.seconds(viewport.origin) + (input.height - offset - row) / scale;
 }
 
 /** Canvas row for one absolute time; the inverse of `dockSecondsAtRow`. */
-export function dockRowAtSeconds(input: DockInput, seconds: number, factor: number): number {
+export function dockRowAtSeconds(input: DockInput, seconds: number): number {
   const { viewport } = input;
   const scale = viewport.scaleForArea(input.area);
   const offset = viewport.judgementOffset ?? DEFAULT_JUDGEMENT_OFFSET;
-  return (
-    input.height - offset - (seconds - viewport.tempo.seconds(viewport.origin, factor)) * scale
-  );
+  return input.height - offset - (seconds - viewport.tempo.seconds(viewport.origin)) * scale;
 }
 
 /**
@@ -177,7 +161,7 @@ export function dockPlacement(
     input.height - DOCK_STACK_HEIGHT,
   );
   return {
-    anchor: { seconds: dockSecondsAtRow(input, y, factor), factor, offsetX: x - bounds.left },
+    anchor: { seconds: dockSecondsAtRow(input, y), factor, offsetX: x - bounds.left },
     x,
     y,
   };
@@ -192,9 +176,117 @@ export function dockPosition(
   return {
     x: clamp(bounds.left + anchor.offsetX, 8, input.width - DOCK_RIGHT_CLEARANCE),
     y: clamp(
-      dockRowAtSeconds(input, anchor.seconds, anchor.factor),
+      dockRowAtSeconds(input, anchor.seconds),
       DOCK_TOP_MIN,
       input.height - DOCK_STACK_HEIGHT,
     ),
   };
+}
+
+/**
+ * Write one group's measured dock position onto its element.
+ *
+ * The position is a composited transform rather than `left`/`top` so a dock that
+ * follows playback never triggers layout. Equal positions are skipped, which
+ * keeps an idle frame from touching the element at all.
+ */
+export function dockApply(element: HTMLElement, group: DockGroup, x: number, y: number): void {
+  group.dockX = x;
+  group.dockY = y;
+  const left = group.originX + x;
+  const top = group.originY + y;
+  if (group.appliedX === left && group.appliedY === top) {
+    return;
+  }
+  group.appliedX = left;
+  group.appliedY = top;
+  element.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+}
+
+/**
+ * Reproject one docked group against the viewport and write the result.
+ *
+ * Playback advances the viewport origin on every display frame while the dock is
+ * anchored to chart time, so this has to run per frame and cannot go through
+ * React state. Geometry comes from the last structural measurement.
+ */
+export function dockFollow(
+  element: HTMLElement,
+  group: DockGroup,
+  viewport: DockViewport,
+  area: TimelineArea,
+): void {
+  if (!group.anchor || !group.bounds) {
+    return;
+  }
+  const position = dockPosition(
+    { viewport, area, width: group.width, height: group.height },
+    group.anchor,
+    group.bounds,
+  );
+  dockApply(element, group, position.x, position.y);
+}
+
+/**
+ * Selection counts one area's dock is decided from.
+ *
+ * The multi-line maps live per line, so the flattened count is what a visibility
+ * rule can compare against the batch threshold.
+ */
+export function dockSelectionCounts(
+  area: TimelineArea,
+  session: {
+    multiLineSelection?: Map<number, Set<number>>;
+    multiEventSelection?: Map<number, Set<string>>;
+    multiLineActive: boolean;
+    multiLineMode: string;
+    multiSelectionIntent?: unknown;
+    selection: Set<number>;
+    eventSelection: Set<string>;
+  },
+): { selection: number; multiSelection: number; multiMode: boolean; multiIntent: boolean } {
+  const map = area === "notes" ? session.multiLineSelection : session.multiEventSelection;
+  let multiSelection = 0;
+  for (const values of map?.values() ?? []) {
+    multiSelection += values.size;
+  }
+  const multiMode =
+    session.multiLineActive &&
+    ((area === "notes" && session.multiLineMode === "notes") ||
+      (area === "events" && session.multiLineMode === "events"));
+  return {
+    // The capture path uses either the multi-line map or the active-line set,
+    // never both. Matching that choice prevents a retained map from making one
+    // ordinary selection look like a batch.
+    selection: multiMode
+      ? multiSelection
+      : area === "notes"
+        ? session.selection.size
+        : session.eventSelection.size,
+    multiSelection,
+    multiMode,
+    multiIntent: session.multiSelectionIntent === area,
+  };
+}
+
+/**
+ * Whether one area's group has a batch selection to show its balls for.
+ *
+ * A control ball is a batch-edit affordance, so one selected object never opens
+ * the dock. Multi-line selection maps are counted separately because the active
+ * line's ordinary selection can otherwise make one object look like two.
+ */
+export function dockVisible(
+  area: TimelineArea,
+  counts: {
+    selection: number;
+    multiSelection: number;
+    multiMode: boolean;
+    multiIntent: boolean;
+    notesMultiLine: boolean;
+  },
+): boolean {
+  const { selection, multiSelection, multiMode, notesMultiLine } = counts;
+  const batchSelection = multiMode ? multiSelection : selection;
+  return batchSelection >= 2 && (area !== "events" || !notesMultiLine);
 }

@@ -50,11 +50,6 @@ export default {
   "editor.recording.fps": "每秒帧数",
   "editor.recording.speed": "输出倍速",
   "editor.recording.outputDuration": "输出时长 {seconds} 秒",
-  "editor.recording.rangeInput": "输入方式",
-  "editor.recording.mode.beats": "拍数",
-  "editor.recording.mode.time": "时间",
-  "editor.recording.startBeat": "开始拍数",
-  "editor.recording.endBeat": "结束拍数",
   "editor.recording.startTime": "开始时间",
   "editor.recording.endTime": "结束时间",
   "editor.recording.invalidTime": "使用 1:23.456 或 83.456",
@@ -70,6 +65,7 @@ export default {
   "editor.recording.noMusic": "请先载入可解码的歌曲，再导出。",
   "editor.recording.changed": "导出过程中目标文件发生变化，请重新选择后重试。",
   "editor.recording.noEncoder": "无法启动内置编码器，请修复或重新安装应用。",
+  "editor.recording.noBundledEncoder": "此版本未内置编码器，无法导出谱面。",
   "editor.recording.encoderFailed": "编码器无法写入该格式，请尝试其他格式或缩短导出范围。",
   "editor.recording.animated": "当前环境无法解码这种图片格式用于视频导出。",
   "editor.recording.imageError": "无法准备谱面图片用于导出。",
@@ -105,6 +101,21 @@ export default {
     "{format} 无法完整保存当前谱面特性（{count} 条警告）。仍要继续导出吗？",
   "editor.dialogs.exportDialog.exportAnyway": "仍然导出",
   "editor.dialogs.exportDialog.export": "导出",
+
+  "editor.dialogs.restoreBackup.title": "恢复为备份",
+  "editor.dialogs.restoreBackup.loading": "正在读取备份…",
+  "editor.dialogs.restoreBackup.none":
+    "当前谱面还没有自动备份。编辑期间会按设置的间隔自动保存备份。",
+  "editor.dialogs.restoreBackup.counts": "{notes} 个音符，{events} 个事件",
+  "editor.dialogs.restoreBackup.workedFor": "已编辑 {time}",
+  "editor.dialogs.restoreBackup.workedForLabel": "编辑时长",
+  "editor.dialogs.restoreBackup.savedAt": "保存时间",
+  "editor.dialogs.restoreBackup.notes": "音符数",
+  "editor.dialogs.restoreBackup.events": "事件数",
+  "editor.dialogs.restoreBackup.confirmDescription":
+    "恢复 {time} 的备份将覆盖当前显示的谱面。当前谱面会保留为一条备份，之后可以再次恢复。",
+  "editor.dialogs.restoreBackup.failed": "备份恢复失败，谱面未被改动：{message}",
+  "editor.dialogs.restoreBackup.discard": "不保存",
 
   "editor.app.commit.changeLineTexture": "更改判定线贴图",
 
@@ -193,6 +204,7 @@ export default {
   "editor.app.notice.backupSaved": "自动备份已保存",
   "editor.app.notice.clipboardHistoryLoadFailed": "剪贴板历史读取失败：{message}",
   "editor.app.notice.clipboardHistorySaveFailed": "剪贴板历史保存失败：{message}",
+  "editor.app.notice.clipboardHistoryReceived": "已从其他 RPE Redux 实例或外部来源获取剪贴板内容。",
   "editor.app.notice.desktopEnvironment":
     "部分原生功能需要桌面版；浏览器中仍可使用谱面库和编辑器。",
   "editor.app.notice.desktopOnlyBackup": "仅桌面版支持自动备份",
@@ -205,7 +217,8 @@ export default {
   "editor.app.notice.nothingToRedo": "没有可重做的编辑",
   "editor.app.notice.nothingToUndo": "没有可撤销的编辑",
 
-  "editor.app.notice.travel": "{action}：{label}",
+  "editor.app.notice.undone": "已撤销：{label}",
+  "editor.app.notice.redone": "已重做：{label}",
   "editor.app.status.copiedObjects": "已复制 {count} 个物件",
 
   "editor.app.status.exported": "已导出：{name}",
@@ -262,6 +275,7 @@ export default {
   "editor.commands.eventTools.error.tooManyParts": "切割结果过多，请降低密度或分批切割",
   "editor.commands.eventTools.commitCut": "切割选中事件",
   "editor.commands.eventTools.commitStick": "粘合选中事件",
+  "editor.commands.eventTools.commitToggleHooked": "切换事件钩定状态",
   "editor.commands.lineCommands.error.invalidIndex": "判定线索引无效",
   "editor.commands.lineCommands.error.groupNotEmpty": "请先删除或移出该分组中的判定线。",
   "editor.commands.lineCommands.error.parentCycle": "父线关系会形成循环",
@@ -278,6 +292,9 @@ export default {
   "editor.commands.multiEdit.channel.line": "Line，移动到线",
   "editor.commands.multiEdit.channel.hitSound": "HitSound，打击音效",
   "editor.commands.multiEdit.channel.judgeArea": "judgeArea，判定宽度",
+  "editor.commands.multiEdit.channel.red": "Red，红色通道",
+  "editor.commands.multiEdit.channel.green": "Green，绿色通道",
+  "editor.commands.multiEdit.channel.blue": "Blue，蓝色通道",
   "editor.commands.multiEdit.eventField.both": "Both，首尾数值",
   "editor.commands.multiEdit.eventField.end": "End，结束值",
   "editor.commands.multiEdit.eventField.start": "Start，开始值",
@@ -308,6 +325,12 @@ export default {
     "首尾数值编辑适用于数值事件；颜色、文字、着色器可编辑时间或克隆",
   "editor.commands.multiEdit.error.unsupportedField": "当前物件不支持此数值属性",
   "editor.commands.multiEdit.error.noMatch": "没有匹配的选中物件",
+  "editor.commands.multiEdit.clone.error.targets": "请输入至少一个有效的目标线号",
+  "editor.commands.multiEdit.clone.error.noSelection": "请先选择要克隆的事件",
+  "editor.commands.multiEdit.clone.error.tooMany":
+    "本次克隆会创建 {count} 个物件，请减少目标线或选择",
+  "editor.commands.multiEdit.clone.error.noise": "噪域激活事件不能克隆",
+  "editor.commands.multiEdit.clone.error.increment": "时间增量不是有限数字",
   "editor.commands.multiEditParameters.error.storage":
     "批量参数无法写入本机存储，请检查可用空间；当前参数仍保留在本次会话。",
   "editor.commands.multiLineEdit.error.invalidRange": "线号范围无效：{range}",

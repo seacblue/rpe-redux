@@ -21,13 +21,18 @@ export interface FrameClockOptions {
   >;
   timeline: Pick<Timeline, "autoScroll">;
   lineSwitcher: { draw(timestamp: number): void };
-  editClock: Pick<EditorEditClock, "advance">;
+  editClock: Pick<EditorEditClock, "advance" | "seconds">;
   hitSounds: Pick<HitSounds, "tick">;
   session(): EditorSession;
   tempo(): TempoMap;
   chartSeconds(): number;
-  /** How far ahead of the audible position the picture must be drawn. */
-  visualLeadSeconds(): number;
+  /**
+   * Chart time to draw for the audible position of this frame.
+   *
+   * The playback runtime owns the display lead and the position a pause holds, so
+   * every frame and every seek report share one basis.
+   */
+  drawnSeconds(audibleSeconds: number): number;
   invalidate(): void;
 }
 
@@ -185,10 +190,13 @@ export function createFrameClock(options: FrameClockOptions, visibility: FrameVi
         runtime.timeline.autoScroll(elapsed);
       }
       updateMeasuredFrameRates(state, timestamp);
-      runtime.editClock.advance(
-        timestamp,
-        visibility.hasDocument() && !visibility.atHome() && !visibility.documentHidden(),
-      );
+      const editingForeground =
+        visibility.hasDocument() &&
+        !visibility.atHome() &&
+        !visibility.documentHidden() &&
+        visibility.windowFocused();
+      runtime.editClock.advance(timestamp, editingForeground);
+      runtime.session().editSeconds = runtime.editClock.seconds;
     },
     /** Stops playback at the media end and returns the session and its tempo map. */
     sample() {
@@ -212,11 +220,11 @@ export function createFrameClock(options: FrameClockOptions, visibility: FrameVi
     /**
      * Chart time to draw for this frame.
      *
-     * The clock reports the audible position, which is what the speakers have
-     * already emitted. A frame painted now is not visible until the compositor
-     * presents it, and by then the sound has moved on, so the picture has to lead
-     * by that display delay — otherwise it trails the sound by exactly that much.
+     * The visual clock reports the audible position, which is what the speakers
+     * have already emitted. The playback runtime turns that into the picture
+     * position: it adds the display lead while the transport moves and holds the
+     * last drawn position while it is paused.
      */
-    seconds: (timestamp: number) => visualClock.read(timestamp) + options.visualLeadSeconds(),
+    seconds: (timestamp: number) => options.drawnSeconds(visualClock.read(timestamp)),
   };
 }

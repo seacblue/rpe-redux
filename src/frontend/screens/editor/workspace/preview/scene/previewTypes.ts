@@ -60,8 +60,21 @@ export interface PreviewImages {
 export interface PreviewSkin extends NoteBatchSkin {
   images?: Map<string, CanvasImageSource>;
   particleFrameCount?: number;
+  /** Phira's simultaneous-note width multiplier from `click_mh` / `click`. */
+  highlightWidthScale?(): number;
+  /** Phira Hold and hit-effect switches resolved from the active package. */
+  holdKeepHead?: boolean;
+  holdRepeat?: boolean;
+  holdCompact?: boolean;
+  hitFxDuration?: number;
+  hitFxScale?: number;
+  /** Rotate the skin hit-effect sprite with the note side and line angle. */
+  hitFxRotate?: boolean;
+  hitFxTinted?: boolean;
+  hideParticles?: boolean;
   tinted(name: string, color: unknown): CanvasImageSource | null;
   tintedSource(name: string, source: unknown, color: unknown): CanvasImageSource | null;
+  colorized(name: string, color: unknown): CanvasImageSource | null;
   prewarmHitEffects?(color: number[]): void;
   drawAligned(
     context: CanvasRenderingContext2D,
@@ -93,25 +106,27 @@ export interface PreviewSkin extends NoteBatchSkin {
     rotation?: number,
     capScale?: number,
     drawBody?: boolean,
+    compact?: boolean,
+    repeat?: boolean,
   ): boolean;
   noteTexture(
     type: number,
     highlight: boolean,
   ): {
     source: HTMLImageElement;
-    useful: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
   } | null;
   holdBodyTexture(highlight: boolean): {
     source: HTMLImageElement;
-    useful: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
   } | null;
   holdHeadTexture(highlight: boolean): {
     source: HTMLImageElement;
-    useful: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
   } | null;
   holdEndTexture(highlight: boolean): {
     source: HTMLImageElement;
-    useful: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
   } | null;
 }
 
@@ -185,6 +200,8 @@ export interface PreviewFrame {
   /** Independent axis mapping from the 1350×900 logical box to the frame. */
   scaleX: number;
   scaleY: number;
+  /** Monotonic wall-clock time used only by effects that outlive a pause. */
+  effectTime: number;
   viewport: PreviewViewport;
   /** Shader effects sampled once for this frame and shared by composition passes. */
   shaderEffects: readonly PreviewShaderEffect[];
@@ -204,4 +221,5 @@ export interface PreviewColorSettings {
   defaultLineColor: readonly number[];
   defaultParticleColor: readonly number[];
   selectedLineColor: readonly number[];
+  multiSelectLineColor: readonly number[];
 }

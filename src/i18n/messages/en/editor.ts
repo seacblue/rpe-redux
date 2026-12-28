@@ -48,11 +48,6 @@ export default {
   "editor.recording.fps": "Frames per second",
   "editor.recording.speed": "Output speed",
   "editor.recording.outputDuration": "Output duration {seconds} s",
-  "editor.recording.rangeInput": "Input mode",
-  "editor.recording.mode.beats": "Beats",
-  "editor.recording.mode.time": "Time",
-  "editor.recording.startBeat": "Start beat",
-  "editor.recording.endBeat": "End beat",
   "editor.recording.startTime": "Start time",
   "editor.recording.endTime": "End time",
   "editor.recording.invalidTime": "Use 1:23.456 or 83.456",
@@ -69,6 +64,8 @@ export default {
   "editor.recording.changed": "The output file changed during export. Choose it again and retry.",
   "editor.recording.noEncoder":
     "The bundled encoder could not be started. Repair or reinstall the application.",
+  "editor.recording.noBundledEncoder":
+    "This build was created without the bundled encoder. Chart export is unavailable.",
   "editor.recording.encoderFailed":
     "The encoder could not write this format. Try another format or a shorter range.",
   "editor.recording.animated": "The image format cannot be decoded for video export.",
@@ -107,6 +104,22 @@ export default {
     "Exporting as {format} cannot preserve all chart features ({count} warning(s)). Continue anyway?",
   "editor.dialogs.exportDialog.exportAnyway": "Export anyway",
   "editor.dialogs.exportDialog.export": "Export",
+
+  "editor.dialogs.restoreBackup.title": "Restore a backup",
+  "editor.dialogs.restoreBackup.loading": "Reading backups…",
+  "editor.dialogs.restoreBackup.none":
+    "This chart has no automatic backups yet. They are saved while you edit, at the interval in Settings.",
+  "editor.dialogs.restoreBackup.counts": "{notes} notes, {events} events",
+  "editor.dialogs.restoreBackup.workedFor": "{time} of work",
+  "editor.dialogs.restoreBackup.workedForLabel": "Time edited",
+  "editor.dialogs.restoreBackup.savedAt": "Saved",
+  "editor.dialogs.restoreBackup.notes": "Notes",
+  "editor.dialogs.restoreBackup.events": "Events",
+  "editor.dialogs.restoreBackup.confirmDescription":
+    "Restoring the backup from {time} replaces the chart on screen. The current chart is kept as a backup you can restore again.",
+  "editor.dialogs.restoreBackup.failed":
+    "The backup could not be restored, so nothing was changed: {message}",
+  "editor.dialogs.restoreBackup.discard": "Don't save",
 
   "editor.app.commit.changeLineTexture": "Change judge line texture",
 
@@ -203,6 +216,8 @@ export default {
   "editor.app.notice.backupSaved": "Automatic backup saved",
   "editor.app.notice.clipboardHistoryLoadFailed": "Could not read the clipboard history: {message}",
   "editor.app.notice.clipboardHistorySaveFailed": "Could not save the clipboard history: {message}",
+  "editor.app.notice.clipboardHistoryReceived":
+    "Clipboard content was received from another RPE Redux instance or an external source.",
   "editor.app.notice.desktopEnvironment":
     "Some native features need the desktop application; the chart library and editor stay available in the browser.",
   "editor.app.notice.desktopOnlyBackup": "Automatic backup needs the desktop app",
@@ -216,7 +231,8 @@ export default {
   "editor.app.notice.nothingToRedo": "Nothing to redo",
   "editor.app.notice.nothingToUndo": "Nothing to undo",
 
-  "editor.app.notice.travel": "{action}: {label}",
+  "editor.app.notice.undone": "Undid: {label}",
+  "editor.app.notice.redone": "Redid: {label}",
   "editor.app.status.copiedObjects": "Copied {count} objects",
 
   "editor.app.status.exported": "Exported: {name}",
@@ -279,6 +295,7 @@ export default {
     "Too many cut pieces; lower the density or cut in batches.",
   "editor.commands.eventTools.commitCut": "Cut selected events",
   "editor.commands.eventTools.commitStick": "Stick selected events",
+  "editor.commands.eventTools.commitToggleHooked": "Toggle selected event hooks",
   "editor.commands.lineCommands.error.invalidIndex": "Invalid judge line index.",
   "editor.commands.lineCommands.error.groupNotEmpty":
     "Delete or move this group's judgement lines first.",
@@ -296,6 +313,9 @@ export default {
   "editor.commands.multiEdit.channel.line": "Line, move to line",
   "editor.commands.multiEdit.channel.hitSound": "HitSound, hit sound",
   "editor.commands.multiEdit.channel.judgeArea": "judgeArea, judge width",
+  "editor.commands.multiEdit.channel.red": "Red, red channel",
+  "editor.commands.multiEdit.channel.green": "Green, green channel",
+  "editor.commands.multiEdit.channel.blue": "Blue, blue channel",
   "editor.commands.multiEdit.eventField.both": "Both, start and end value",
   "editor.commands.multiEdit.eventField.end": "End, end value",
   "editor.commands.multiEdit.eventField.start": "Start, start value",
@@ -330,6 +350,12 @@ export default {
   "editor.commands.multiEdit.error.unsupportedField":
     "The current object does not support this numeric field.",
   "editor.commands.multiEdit.error.noMatch": "No selected object matches.",
+  "editor.commands.multiEdit.clone.error.targets": "Enter at least one valid target line.",
+  "editor.commands.multiEdit.clone.error.noSelection": "Select at least one event to clone.",
+  "editor.commands.multiEdit.clone.error.tooMany":
+    "Cloning would create {count} objects; reduce the target lines or selection.",
+  "editor.commands.multiEdit.clone.error.noise": "Noise activation events cannot be cloned.",
+  "editor.commands.multiEdit.clone.error.increment": "The time increment is not a finite number.",
   "editor.commands.multiEditParameters.error.storage":
     "Batch parameters could not be written to local storage; check the free space. They stay in this session.",
   "editor.commands.multiLineEdit.error.invalidRange": "Invalid line range: {range}",

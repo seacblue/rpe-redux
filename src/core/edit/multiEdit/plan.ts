@@ -6,8 +6,16 @@
  * the snapshot, parameters and seed.
  */
 import { t } from "../../../i18n/index.ts";
-import { beatValue, fromNumber } from "../../global/chart/timing/beat.ts";
-import { countScoringNotes } from "../../global/chart/chart.ts";
+import {
+  addBeatFraction,
+  addBeats,
+  beatValue,
+  fromNumber,
+  normalizeBeat,
+  toBeat,
+  type Beat,
+} from "../../global/chart/timing/beat.ts";
+import { countScoringNotes, HOOK_TAIL_FIELD, pinHookedEvent } from "../../global/chart/chart.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
 import type { ExpressionScope } from "../../utils/batchScript.ts";
 import { alignShaderParameters } from "../../global/chart/shader/shaderEvents.ts";
@@ -132,7 +140,7 @@ function writeField(item: BatchItem, field: string, value: number): void {
   if (field === "t1" || field === "t2") {
     item[field === "t1" ? "startTime" : "endTime"] = fromNumber(value);
   } else if (field === "duration") {
-    item.endTime = fromNumber(beatValue(item.startTime) + Math.max(0, value));
+    item.endTime = addBeats(item.startTime, toBeat(Math.max(0, value)));
   } else if (field === "both") {
     item.start = value;
     item.end = value;
@@ -150,7 +158,12 @@ function writeField(item: BatchItem, field: string, value: number): void {
   }
 }
 
-function validateChange(change: BatchChange, lineCount: number, snapshot: SelectionSnapshot): void {
+/** Validate one planned event or note change; the clone planner shares this gate. */
+export function validateChange(
+  change: BatchChange,
+  lineCount: number,
+  snapshot: SelectionSnapshot,
+): void {
   const { after, kind, type } = change;
   if (
     !Number.isInteger(change.lineIndex) ||
@@ -181,7 +194,7 @@ function validateChange(change: BatchChange, lineCount: number, snapshot: Select
       change.before.type !== 2 &&
       beatValue(after.endTime) === beatValue(after.startTime)
     ) {
-      after.endTime = fromNumber(beatValue(after.startTime) + 0.25);
+      after.endTime = addBeatFraction(after.startTime, 1, 4);
     }
   }
   if (kind === "notes" && after.type !== 2) {
@@ -194,14 +207,26 @@ function validateChange(change: BatchChange, lineCount: number, snapshot: Select
       after.endTime = [...after.startTime];
     }
   }
+  // A batch edit may target either value of a hooked event. Its tail stays
+  // locked to the head, so a tail the batch actually authored replaces the
+  // cache and the pair is pinned again; a batch that only moves the head keeps
+  // the tail cached before the edit. A batch that clears the hook gives up the
+  // cache instead of restoring it, because the batch wrote that tail on purpose.
+  if (kind === "events" && after.inst) {
+    change.after = pinHookedEvent(after as JudgeLineEvent, change.before as JudgeLineEvent);
+  } else if (kind === "events" && change.before.inst) {
+    delete after[HOOK_TAIL_FIELD];
+  }
+  // A hook whose pair this editor cannot pin — another tool wrote it unpaired —
+  // keeps its flag only while both values still match.
   if (
     kind === "events" &&
-    after.inst &&
-    JSON.stringify(after.start) !== JSON.stringify(after.end)
+    change.after.inst &&
+    JSON.stringify(change.after.start) !== JSON.stringify(change.after.end)
   ) {
-    after.inst = 0;
+    change.after.inst = 0;
   }
-  const inst = after.inst ?? 0;
+  const inst = change.after.inst ?? 0;
   if (kind === "events" && !(inst === 0 || inst === 1 || inst === false || inst === true)) {
     throw new Error(t("editor.commands.multiEdit.error.inst"));
   }
@@ -230,11 +255,19 @@ function validateChange(change: BatchChange, lineCount: number, snapshot: Select
   }
 }
 
-function assemble(
+/**
+ * Build the chart a plan describes and record the selection it leaves behind.
+ *
+ * The clone planner shares this assembler: `removeSource` drops the original
+ * selection, and `selectCopies` focuses the new copies so a clone commit behaves
+ * like a paste rather than like an edit.
+ */
+export function assemble(
   snapshot: SelectionSnapshot,
   changes: BatchChange[],
   kind: MultiEditKind,
   removeSource = false,
+  selectCopies = false,
 ): MultiEditResult {
   let chart = snapshot.chart;
   const selection = new Set<number>(
@@ -247,6 +280,20 @@ function assemble(
           .map((entry) => eventKey(entry.type, entry.index))
       : [],
   );
+  const multiEventSelection = new Map<number, Set<string>>();
+  // A plan that keeps its sources leaves them selected on every source line;
+  // copies add their own entries below. A removal starts from an empty map.
+  if (kind === "events" && !removeSource) {
+    for (const entry of snapshot.events) {
+      const lineIndex = Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex;
+      let lineSelection = multiEventSelection.get(lineIndex);
+      if (!lineSelection) {
+        lineSelection = new Set();
+        multiEventSelection.set(lineIndex, lineSelection);
+      }
+      lineSelection.add(eventKey(entry.type, entry.index));
+    }
+  }
   const sourceEventLines = new Set<number>(
     snapshot.events.map((entry) =>
       Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex,
@@ -329,10 +376,19 @@ function assemble(
       }
       const events = updates?.get(change.type) ?? [];
       if (change.copy) {
-        if (change.lineIndex === snapshot.lineIndex) {
-          eventSelection.add(eventKey(change.type, events.length));
-        }
+        const position = events.length;
         events.push(change.after as JudgeLineEvent);
+        if (change.lineIndex === snapshot.lineIndex) {
+          eventSelection.add(eventKey(change.type, position));
+        }
+        if (selectCopies) {
+          let lineSelection = multiEventSelection.get(change.lineIndex);
+          if (!lineSelection) {
+            lineSelection = new Set();
+            multiEventSelection.set(change.lineIndex, lineSelection);
+          }
+          lineSelection.add(eventKey(change.type, position));
+        }
       } else {
         events[change.index] = change.after as JudgeLineEvent;
       }
@@ -363,7 +419,6 @@ function assemble(
   // This chart is a UI preview. The commit path (`commitSelectionEdit`) owns
   // structural validation; validating here rebuilt and walked the whole large
   // chart every time multi-selection changed.
-  const multiEventSelection = new Map<number, Set<string>>();
   if (kind === "events" && !removeSource) {
     for (const change of changes) {
       if (!change.copy) {
@@ -447,7 +502,7 @@ export function previewMultiEdit(
         beatValue(left.before.startTime) - beatValue(right.before.startTime) ||
         left.index - right.index,
     );
-    let time = entries.length ? beatValue(entries[0].before.startTime) : 0;
+    let time: Beat = entries.length ? normalizeBeat(entries[0].before.startTime) : [0, 0, 1];
     const groupChanges: BatchChange[] = [];
     entries.forEach((entry, index) => {
       const sourceLine = Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex;
@@ -486,9 +541,10 @@ export function previewMultiEdit(
           after.end = batchOperation(after.end, value, operation);
         } else if (field === "duration" && kind === "events") {
           const duration = Math.max(0, batchOperation(scope.duration, value, operation));
-          after.startTime = fromNumber(time);
-          after.endTime = fromNumber(time + duration);
-          time += duration;
+          const durationBeat = toBeat(duration);
+          after.startTime = time;
+          after.endTime = addBeats(time, durationBeat);
+          time = addBeats(time, durationBeat);
         } else if (field === "order") {
           change.priority = batchOperation(scope.u, value, operation);
         } else {

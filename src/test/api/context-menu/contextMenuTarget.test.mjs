@@ -17,8 +17,25 @@ import {
 
 const chart = {
   judgeLineList: [
-    { notes: [{ id: "note-a" }, { id: "note-b" }, {}] },
-    { notes: [{ id: "note-c" }] },
+    {
+      notes: [{ id: "note-a" }, { id: "note-b" }, {}],
+      eventLayers: [
+        {},
+        {},
+        {
+          moveXEvents: [
+            { id: "event-move-0" },
+            { id: "event-move-1" },
+            { id: "event-move-2" },
+            { id: "event-move-3" },
+          ],
+        },
+      ],
+    },
+    {
+      notes: [{ id: "note-c" }],
+      eventLayers: [{}, {}, { alphaEvents: [{ id: "event-alpha-0" }] }],
+    },
   ],
 };
 
@@ -130,6 +147,7 @@ test("a plain right press in multi-line mode drops other panels", () => {
 
 test("event keys become typed references and one target", () => {
   const refs = eventRefsFromSelection(
+    chart,
     [
       { lineIndex: 0, key: "moveXEvents:3" },
       { lineIndex: 1, key: "alphaEvents:0" },
@@ -138,8 +156,8 @@ test("event keys become typed references and one target", () => {
     2,
   );
   assert.deepEqual(refs, [
-    { lineIndex: 0, eventType: "moveXEvents", layer: 2, index: 3 },
-    { lineIndex: 1, eventType: "alphaEvents", layer: 2, index: 0 },
+    { id: "event-move-3", lineIndex: 0, eventType: "moveXEvents", layer: 2, index: 3 },
+    { id: "event-alpha-0", lineIndex: 1, eventType: "alphaEvents", layer: 2, index: 0 },
   ]);
   assert.deepEqual(eventTargetFromRefs(refs, 4, 1.25), {
     surface: "events",
@@ -196,35 +214,35 @@ test("event selection replaces or appends like a left click", () => {
   );
 });
 
-test("marker targets keep the surface and use the persistent marker id", () => {
-  assert.deepEqual(markerTargetFromMarker({ id: "marker-a", time: 12.5, name: "Drop" }, 8), {
+test("marker targets keep the surface, the marker beat, and the persistent marker id", () => {
+  assert.deepEqual(markerTargetFromMarker({ id: "marker-a", beat: 12.5, name: "Drop" }), {
     surface: "marker",
     markerId: "marker-a",
-    beat: 8,
+    beat: 12.5,
   });
-  assert.deepEqual(markerTargetFromMarker({ time: 12.5, name: "Drop" }, 8), {
+  assert.deepEqual(markerTargetFromMarker({ beat: 12.5, name: "Drop" }), {
     surface: "marker",
-    beat: 8,
+    beat: 12.5,
   });
-  assert.deepEqual(markerTargetFromMarker(undefined, 0), { surface: "marker", beat: 0 });
+  assert.deepEqual(markerTargetFromMarker(undefined), { surface: "marker", beat: 0 });
 });
 
 test("renaming a marker keeps its id and the same context target", () => {
   const [marker] = readTimelineMarkers({
     markers: [
-      { time: 2, name: "Drop" },
-      { time: 2, name: "Drop" },
+      { beat: 2, name: "Drop" },
+      { beat: 2, name: "Drop" },
     ],
   });
-  const before = markerTargetFromMarker(marker, 4);
+  const before = markerTargetFromMarker(marker);
   const [renamed] = updateTimelineMarker([marker], marker.id, { name: "Renamed" });
-  const after = markerTargetFromMarker(renamed, 4);
+  const after = markerTargetFromMarker(renamed);
   assert.equal(renamed.id, marker.id);
   assert.deepEqual(after, before);
 });
 
 test("an action receives the menu target", () => {
-  const target = markerTargetFromMarker({ time: 1, name: "A" }, 2);
+  const target = markerTargetFromMarker({ beat: 1, name: "A" });
   let received;
   runContextMenuTarget((value) => {
     received = value;

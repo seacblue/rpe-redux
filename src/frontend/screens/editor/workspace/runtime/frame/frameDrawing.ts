@@ -14,7 +14,7 @@ import type { MultiEditPanel } from "../../../inspector/multiEdit/multiEdit.ts";
 import type { TrajectoryPanel } from "../../../inspector/trajectory/trajectoryPanel.ts";
 import type { AudioAnalysis } from "../../timeline/audioAnalysis/audioAnalysis.ts";
 import type { Preview } from "../../preview/scene/preview.ts";
-import { selectionMapForSession } from "../../preview/interaction/previewSelection.ts";
+import { previewSelectionForFrame } from "../../preview/interaction/previewSelectionMap.ts";
 import { EditorRenderScheduler, type RenderTiming } from "./renderScheduler.ts";
 import { freeCameraState } from "../../stage/freeCamera/freeCamera.ts";
 import { isPerformanceHudVisible } from "../../../../../overlays/performance/performanceHud.ts";
@@ -60,7 +60,10 @@ function reportFrameTiming(sample: Parameters<FrameTimingProbe>[0]): void {
   }
 }
 
-type FrameTimeline = Pick<Timeline, "draw" | "getSession" | "getPreviewSession" | "notesCanvas"> & {
+type FrameTimeline = Pick<
+  Timeline,
+  "draw" | "getSession" | "getPreviewSession" | "getPreviewChart" | "notesCanvas"
+> & {
   renderRevision: number;
   selectionOverlayRevision: number;
   drawPlayhead(playBeat: number): void;
@@ -85,16 +88,23 @@ export interface FrameDrawingOptions {
   /** True while a play request is still settling before audio reports playing. */
   playbackPending(): boolean;
   timeline: FrameTimeline;
-  batchControls: { active: unknown; sync(): void };
+  batchControls: { active: unknown; sync(): void; follow(): void };
   lineSwitcher: { active: boolean };
-  multiEdit: Pick<MultiEditPanel, "drawTimeline" | "previewChart">;
+  multiEdit: Pick<MultiEditPanel, "drawTimeline">;
   selectionOverlay: Pick<SelectionOverlay, "draw">;
   timelineOverview: Pick<TimelineOverview, "draw">;
+  /** Repositions transport markers and the timeline's bookmark rail after drawing. */
+  renderTimelineMarkers(): void;
   trajectoryPanel: Pick<TrajectoryPanel, "active" | "tick">;
   audioAnalysis: Pick<AudioAnalysis, "draw">;
   realtimePreview: Pick<
     Preview,
-    "duration" | "visible" | "draw" | "invalidationRevision" | "authoringRegionVisible"
+    | "duration"
+    | "visible"
+    | "draw"
+    | "invalidationRevision"
+    | "authoringRegionVisible"
+    | "hasActiveHitEffects"
   > &
     Parameters<TrajectoryPanel["tick"]>[3];
   offsetSeconds(): number;
@@ -143,8 +153,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       if (refreshHud) {
         runtime.batchControls.sync();
       }
-      const beat = tempo.beat(frameSeconds, session.line?.bpmfactor ?? 1);
-      session.editSeconds = Math.max(0, frameSeconds);
+      const beat = tempo.beat(frameSeconds);
       if (refreshHud) {
         runtime.updateLineInfo();
       }
@@ -154,6 +163,11 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
         runtime.audio.playing,
         runtime.playbackPending(),
       );
+      // The dock is anchored to chart time, so it has to be projected against the
+      // origin this frame publishes. Running it after the write above and outside
+      // the HUD cadence is what keeps them moving with the playhead instead of
+      // stair-stepping behind it.
+      runtime.batchControls.follow();
       const selectionStarted = performance.now();
       runtime.timeline.gestures.previewRefresh?.();
       const selectionMs = performance.now() - selectionStarted;
@@ -173,16 +187,19 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
         runtime.realtimePreview,
       );
       const cameraPreview = freeCameraState.get().active;
-      // One answer to "which chart is being previewed": the panel owns its own gate.
+      // Batch multi-edit ghosts stay on the timeline; direct note drags publish a
+      // chart-only proposal so the realtime preview can follow without replacing
+      // the live session.
       const viewChart =
-        trajectoryView?.chart ?? runtime.multiEdit.previewChart() ?? viewSession.chart;
+        trajectoryView?.chart ?? runtime.timeline.getPreviewChart() ?? viewSession.chart;
       const viewSeconds = trajectoryView?.seconds ?? frameSeconds;
       const previewChartChanged = viewChart !== previousPreviewChart;
       const previewSession = runtime.timeline.getPreviewSession();
-      const previewSelection = viewSession.selection;
+      const previewSelection = previewSelectionForFrame(viewSession);
       const previewSessionChanged = previewSession !== previousPreviewSession;
       const previewSelectionChanged = previewSelection !== previousPreviewSelection;
       const previewSecondsChanged = viewSeconds !== previousPreviewSeconds;
+      const previewAnimationActive = runtime.realtimePreview.hasActiveHitEffects();
       previousPreviewChart = viewChart;
       previousPreviewSession = previewSession;
       previousPreviewSelection = previewSelection;
@@ -204,6 +221,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
             runtime.realtimePreview.visible || Boolean(trajectoryView) || cameraPreview,
           contentRefreshRate,
           previewMarqueeActive: Boolean(runtime.timeline.gestures.previewMarquee),
+          previewSelectionActive: selectionOverlayActive,
           previewChart: viewChart,
           previewRevision: runtime.realtimePreview.invalidationRevision,
           previewContentRevision:
@@ -219,6 +237,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
           beatsPerPixel: runtime.timeline.viewport.beatsPerPixel(),
           previewSession,
           previewSelection,
+          previewAnimationActive,
           authoringRegionVisible: runtime.authoringRegionVisible(),
         },
         {
@@ -232,6 +251,9 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
             if (work.timeline) {
               const started = performance.now();
               runtime.timeline.draw(beat);
+              // The viewport may have scrolled or zoomed for this frame; keep
+              // the bookmark rail aligned with the field that was just painted.
+              runtime.renderTimelineMarkers();
               timelineDrawMs = performance.now() - started;
               // A batch drag owns the timeline proposal, so the inspector's
               // independent ghost layer is omitted while that preview is live.
@@ -270,7 +292,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
                 tempo,
                 viewSeconds,
                 viewSession.lineIndex,
-                selectionMapForSession(viewSession),
+                previewSelection,
                 {
                   deferHeavyFrame:
                     !runtime.audio.playing && previewHighDensity && !work.previewInvalidated,
@@ -285,6 +307,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
                   // edits, so the preview needs the content revision to repaint.
                   documentRevision:
                     viewChart === viewSession.chart ? viewSession.contentRevision : undefined,
+                  effectTime: request.now / 1000,
                 },
               );
               runtime.realtimePreview.visible = visible;

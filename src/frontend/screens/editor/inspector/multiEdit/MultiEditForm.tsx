@@ -6,6 +6,7 @@
  * messages stay local to the form.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
@@ -38,6 +39,8 @@ type Option = readonly [string | number, string];
 const MULTI_EDIT_EVENT_TYPES: readonly string[] = [...EVENT_TRACKS, NOISE_ACTIVE_EVENTS];
 
 export type MultiEditFormValues = BatchParameters & {
+  /** Discriminates the original form batch from the event clone draft. */
+  mode: "edit";
   eventApplicationMode: string;
   eventType: string;
 };
@@ -142,6 +145,7 @@ function Field({
           <BeatField
             id={id}
             value={beat}
+            preservePartsOnBlur
             onCommit={(next) => {
               onChange(formatBeat(next));
               return true;
@@ -182,6 +186,7 @@ export function MultiEditForm({
   const noteColorEnabled = useEditingFeature("noteColor");
   const noteHitSoundEnabled = useEditingFeature("noteHitSound");
   const [values, setValues] = useState<MultiEditFormValues>(() => ({
+    mode: "edit",
     ...defaultBatchParameters(kind),
     ...(noiseActivation ? { field: "t1" } : {}),
     eventApplicationMode: "per-line",
@@ -205,6 +210,7 @@ export function MultiEditForm({
       read: () => values,
       load: (next, options) => {
         const value = {
+          mode: "edit" as const,
           ...defaultBatchParameters(kind),
           eventApplicationMode: "per-line",
           eventType: eventTypes[0] ?? "",
@@ -261,12 +267,12 @@ export function MultiEditForm({
       : EVENT_BATCH_FIELDS.filter(([key]) =>
           noiseActivation ? ["t1", "t2"].includes(key) : key !== "linkgroup" || linkgroupEnabled,
         )
-  ).map(([key, label]) => [key, shortLabel(label)] as const);
+  ).map(([key, label]) => [key, shortLabel(t(label))] as const);
   const eventTypeOptions: readonly Option[] = MULTI_EDIT_EVENT_TYPES.map((type) => [
     type,
     eventTypeLabel(type),
   ]);
-  const operations = BATCH_OPERATIONS.map(([key, label]) => [key, shortLabel(label)] as const);
+  const operations = BATCH_OPERATIONS.map(([key, label]) => [key, shortLabel(t(label))] as const);
   const beatBounds = kind === "events" && (values.field === "t1" || values.field === "t2");
   const historyIndex = Number(historySelection);
   const selectedHistoryIndex =
@@ -363,7 +369,10 @@ export function MultiEditForm({
               field="result-ghost"
               label={t("editorPanels.multiEdit.previewToggle")}
               dirty={!previewEnabled}
-              onReset={() => setPreviewEnabled(true)}
+              onReset={() => {
+                flushSync(() => setPreviewEnabled(true));
+                onChange(values);
+              }}
             />
           }
           control={(id) => (
@@ -372,7 +381,10 @@ export function MultiEditForm({
               type="checkbox"
               checked={previewEnabled}
               onChange={(event) => {
-                setPreviewEnabled(event.currentTarget.checked);
+                const checked = event.currentTarget.checked;
+                // Commit the toggle before the panel reads the imperative handle;
+                // the same event must repaint the timeline's hidden sources.
+                flushSync(() => setPreviewEnabled(checked));
                 onChange(values);
               }}
             />
@@ -389,32 +401,34 @@ export function MultiEditForm({
           {resultMessage}
         </InlineAlert>
       )}
-      <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
-        <IconButton
-          icon="chevronLeft"
-          size="small"
-          className="batch-history-button"
-          label={t("editorPanels.multiEdit.historyPrevious")}
-          disabled={!canLoadPrevious}
-          onClick={() => loadHistory(activeIndex - 1)}
-        />
-        <span className="batch-history-position" aria-live="polite">
-          {`${historyPosition}/${currentIndex + 1}`}
-        </span>
-        <IconButton
-          icon="chevronRight"
-          size="small"
-          className="batch-history-button"
-          label={t("editorPanels.multiEdit.historyNext")}
-          disabled={!canLoadNext}
-          onClick={() => loadHistory(activeIndex + 1)}
-        />
-      </div>
-      <div className="batch-apply redux-footer-bar">
-        <div className="redux-footer-actions">
-          <Button type="button" variant="solid" onClick={onApply}>
-            {t("editorPanels.multiEdit.apply")}
-          </Button>
+      <div className="batch-dock">
+        <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
+          <IconButton
+            icon="chevronLeft"
+            size="small"
+            className="batch-history-button"
+            label={t("editorPanels.multiEdit.historyPrevious")}
+            disabled={!canLoadPrevious}
+            onClick={() => loadHistory(activeIndex - 1)}
+          />
+          <span className="batch-history-position" aria-live="polite">
+            {`${historyPosition}/${currentIndex + 1}`}
+          </span>
+          <IconButton
+            icon="chevronRight"
+            size="small"
+            className="batch-history-button"
+            label={t("editorPanels.multiEdit.historyNext")}
+            disabled={!canLoadNext}
+            onClick={() => loadHistory(activeIndex + 1)}
+          />
+        </div>
+        <div className="batch-apply redux-footer-bar">
+          <div className="redux-footer-actions">
+            <Button type="button" variant="solid" onClick={onApply}>
+              {t("editorPanels.multiEdit.apply")}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

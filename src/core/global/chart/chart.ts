@@ -8,7 +8,7 @@
  * of what a chart document contains.
  */
 import { t } from "../../../i18n/index.ts";
-import { fromNumber, type Beat } from "./timing/beat.ts";
+import { addBeatFraction, toBeat, type Beat } from "./timing/beat.ts";
 import type { EditableTrajectoryOptions } from "./trajectory/curveTrajectory.ts";
 import type { TrajectorySplitInput } from "./trajectory/trajectorySimplify.ts";
 import {
@@ -24,6 +24,7 @@ import { EVENT_TYPES, EVENT_TRACKS } from "./chartVocabulary.ts";
 import { containsCycle } from "./cycles.ts";
 import { assertChartStructure } from "./chartValidation.ts";
 import type { BlockArea } from "./noise/blockArea.ts";
+import { normalizeLineGroupNames } from "./line/lineGroups.ts";
 
 export {
   EVENT_TYPES,
@@ -81,6 +82,86 @@ export interface JudgeLineEvent {
   [extra: string]: unknown;
 }
 
+/**
+ * Whether an event is hooked.
+ *
+ * RPE writes `inst: 1` on a hooked event, which locks its value pair and leaves the
+ * span with no duration; older charts spell the same flag as a boolean.
+ */
+export function isHookedEvent(event: JudgeLineEvent | null | undefined): boolean {
+  return event?.inst === true || Number(event?.inst) === 1;
+}
+
+/** Field holding the tail value a hook replaced; export strips it. */
+export const HOOK_TAIL_FIELD = "_reduxHookTailEnd";
+
+/**
+ * Set an event's hook flag.
+ *
+ * A hook pins the rendered tail to the head, so `end` always equals `start` and
+ * every renderer reads the pinned pair. The tail the hook replaces is kept in
+ * the editor-only `HOOK_TAIL_FIELD` cache, which unhooking writes back. Editing
+ * the head while hooked deliberately leaves the cache alone, so unhooking
+ * restores the tail the event had before the head moved.
+ *
+ * Hooking always rewrites the cache from the current tail, so a cache left on an
+ * unhooked event — a cut part, or a pasted copy — can never restore a value that
+ * was not authored. Returning the same object when the flag already matches
+ * keeps a repeated toggle out of the undo history.
+ */
+export function setEventHooked(event: JudgeLineEvent, hooked: boolean): JudgeLineEvent {
+  if (hooked === isHookedEvent(event)) {
+    return event;
+  }
+  const next: JudgeLineEvent = { ...event };
+  if (hooked) {
+    next[HOOK_TAIL_FIELD] = structuredClone(event.end);
+    next.end = structuredClone(event.start);
+    next.inst = 1;
+    return next;
+  }
+  const cached = event[HOOK_TAIL_FIELD];
+  delete next[HOOK_TAIL_FIELD];
+  if (cached !== undefined) {
+    next.end = structuredClone(cached) as LineEventValue;
+  }
+  next.inst = 0;
+  return next;
+}
+
+/**
+ * Re-apply a hook's pinned pair after an edit touched either value.
+ *
+ * A hooked event renders `start` on both anchors, so an edit that reaches the
+ * head through a generic path must leave the pair pinned. An edit that moves
+ * the tail away from the head authored a new tail, which replaces the cache so
+ * the unhook restores that value. Passing the event before the edit is what
+ * separates the two: a pair the edit left equal is a head edit.
+ *
+ * A hooked event whose pair was already unpaired is left alone: another tool
+ * wrote that pair, and this editor did not choose it.
+ */
+export function pinHookedEvent(event: JudgeLineEvent, previous?: JudgeLineEvent): JudgeLineEvent {
+  if (!isHookedEvent(event)) {
+    return event;
+  }
+  if (previous && JSON.stringify(previous.end) !== JSON.stringify(previous.start)) {
+    return event;
+  }
+  const pinnedPair = JSON.stringify(event.end) === JSON.stringify(event.start);
+  if (pinnedPair) {
+    return event;
+  }
+  const authoredTail =
+    previous !== undefined && JSON.stringify(previous.end) !== JSON.stringify(event.end);
+  const next: JudgeLineEvent = { ...event };
+  if (authoredTail) {
+    next[HOOK_TAIL_FIELD] = structuredClone(event.end);
+  }
+  next.end = structuredClone(event.start);
+  return next;
+}
+
 export interface JudgeLineNote {
   id?: ChartObjectId;
   type: number;
@@ -131,6 +212,13 @@ export interface JudgeLine {
   Name?: string;
   Group?: number | string;
   Texture?: string;
+  /**
+   * Hold hit-effect pulse-rate multiplier.
+   *
+   * It never scales chart time: notes, events and shader effects use the global
+   * `BPMList`. A value of 2 makes this line's Holds emit hit pulses twice as
+   * often; a missing or non-positive value behaves as 1.
+   */
   bpmfactor?: number;
   father?: number | string | null;
   rotateWithFather?: boolean;
@@ -192,8 +280,10 @@ export interface BpmEntry {
 export interface Chart {
   META: ChartMeta;
   BPMList: BpmEntry[];
+  /** Total active editing time carried by native RPE charts, in seconds. */
+  chartTime?: number;
   judgeLineGroup?: string[];
-  /** RPE-compatible persisted line expression used by multi-line editing. */
+  /** RPE-compatible persisted line expression used by multi-line editing; `all` selects every line. */
   multiLineString?: string;
   judgeLineList?: JudgeLine[];
   /** Noise areas, stored in RPE coordinates and beats. */
@@ -233,17 +323,24 @@ export function lineParentIndex(father: unknown): number {
   return father === undefined || father === null || father === "" ? NO_LINE_PARENT : Number(father);
 }
 
-/** Create one event with start/end values and beat triples. */
+/**
+ * Create one event with start/end values and beat triples.
+ *
+ * A number is quantized once; a triple is stored verbatim and the default end
+ * beat is one exact beat after the start.
+ */
 export function createEvent(
   start: LineEventValue = 0,
   end: LineEventValue = start,
-  startBeat = 0,
-  endBeat = startBeat + 1,
+  startBeat: number | readonly number[] = 0,
+  endBeat?: number | readonly number[],
 ): JudgeLineEvent {
+  const startTime = toBeat(startBeat);
+  const endTime = endBeat === undefined ? addBeatFraction(startTime, 1, 1) : toBeat(endBeat);
   return {
     id: createChartObjectId(),
-    startTime: fromNumber(startBeat),
-    endTime: fromNumber(endBeat),
+    startTime,
+    endTime,
     start,
     end,
     easingType: 1,
@@ -305,18 +402,31 @@ export function createChart(): Chart {
   };
 }
 
-/** Create a note with the requested type, X position and beat range. */
+/**
+ * Create a note with the requested type, X position and beat range.
+ *
+ * A number is quantized over the default resolution; a beat triple is stored
+ * verbatim, which keeps a grid placement exact even when its denominator does
+ * not divide that resolution.
+ */
 export function createNote(
   type: number,
-  beat: number,
+  beat: number | readonly number[],
   positionX: number,
-  endBeat = beat + 1,
+  endBeat?: number | readonly number[],
 ): JudgeLineNote {
+  const startTime = toBeat(beat);
+  const endTime =
+    type !== 2
+      ? startTime
+      : endBeat === undefined
+        ? addBeatFraction(startTime, 1, 1)
+        : toBeat(endBeat);
   return {
     id: createChartObjectId(),
     type,
-    startTime: fromNumber(beat),
-    endTime: fromNumber(type === 2 ? endBeat : beat),
+    startTime,
+    endTime,
     positionX,
     above: 1,
     isFake: 0,
@@ -769,6 +879,7 @@ export function normalizeChartObjectIds(
   if (normalizedCharts.has(chart)) {
     return chart;
   }
+  normalizeLineGroupNames(chart);
   if (
     previous &&
     normalizeChartObjectIdsIncremental(chart, previous, factory, changedLineIndexes)
@@ -795,6 +906,7 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
   if (normalizedCharts.has(chart)) {
     return chart;
   }
+  normalizeLineGroupNames(chart);
   const assign = createChartIdentityAssigner(createChartIdentityFactory());
   let lastYield = performance.now();
   const yieldIfNeeded = async (): Promise<void> => {

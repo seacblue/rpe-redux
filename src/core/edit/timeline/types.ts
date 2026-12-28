@@ -54,7 +54,8 @@ export interface NoteIndex {
 }
 
 export interface PendingHold {
-  beat: number;
+  /** Exact beat of the first click, so the finished Hold keeps its grid value. */
+  beat: Beat;
   positionX: number;
   lineIndex: number;
 }
@@ -82,6 +83,8 @@ interface DragCommon {
   lastSelectionKey?: string;
   startFactor?: number;
   lineIndex?: number;
+  /** A Z-prekey edge press, which commits even when the pointer never moves. */
+  prekey?: boolean;
 }
 
 export interface MoveDrag extends DragCommon {
@@ -131,6 +134,7 @@ export type TimelineDrag = MoveDrag | PanDrag | RectangleDrag | SweepDrag;
 export interface EventMoveDrag extends DragCommon {
   kind: "move" | "startTime" | "endTime";
   type?: string;
+  index?: number;
   anchor?: number[];
   originSeconds?: number;
 }

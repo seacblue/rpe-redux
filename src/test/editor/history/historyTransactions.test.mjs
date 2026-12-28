@@ -88,6 +88,35 @@ test("an over-limit transaction remains undoable and reports its own committed e
   assert.equal(session.chart.META.name, "changed");
 });
 
+test("chart changes emit commit, undo, and redo reasons", () => {
+  const session = new EditorSession(createChart());
+  const changes = [];
+  const dispose = extensionRegistry.onEvent("chart:changed", (payload) => changes.push(payload));
+  try {
+    const result = applyChartTransaction(session, {
+      label: "rename chart",
+      metadata: { name: "changed" },
+    });
+    assert.equal(result.status, "committed");
+    assert.equal(session.travel("undo"), true);
+    assert.equal(session.travel("redo"), true);
+
+    assert.deepEqual(
+      changes.map((payload) => payload.reason),
+      ["commit", "undo", "redo"],
+    );
+    assert.deepEqual(
+      changes.map((payload) => payload.label),
+      ["rename chart", "rename chart", "rename chart"],
+    );
+    assert.equal(typeof changes[0].chartFingerprint, "string");
+    assert.notEqual(changes[0].chartFingerprint, changes[1].chartFingerprint);
+    assert.equal(changes[0].chartFingerprint, changes[2].chartFingerprint);
+  } finally {
+    dispose();
+  }
+});
+
 test("a cyclic chart still fingerprints instead of overflowing the stack", async () => {
   const { warmChartFingerprintAsync } =
     await import("../../../core/edit/document/chartRevision.ts");
@@ -143,6 +172,41 @@ test("lines.insert appends a line and later operations can target it by index", 
   assert.equal(line.Name, "Added");
   assert.equal(line.bpmfactor, 2);
   assert.equal(line.notes.length, 1);
+});
+
+test("lineGroups creates a folder and assigns lines by name in one transaction", () => {
+  const session = new EditorSession(createChart());
+  const result = applyChartTransaction(session, {
+    label: "make lead folder",
+    lineGroups: {
+      create: [{ name: " Lead, " }],
+      assign: [{ group: "Lead", lineIndices: [0] }],
+    },
+  });
+  assert.equal(result.status, "committed");
+  assert.deepEqual(session.chart.judgeLineGroup, ["Default", "Lead"]);
+  assert.equal(session.chart.judgeLineList[0].Group, 1);
+  assert.equal(session.history.undoStack.at(-1).label, "make lead folder");
+});
+
+test("lineGroups rejects an ambiguous double assignment without partial writes", () => {
+  const session = new EditorSession(createChart());
+  const before = session.chart;
+  const result = applyChartTransaction(session, {
+    lineGroups: {
+      create: [{ name: "Lead" }],
+      assign: [
+        { group: "Lead", lineIndices: [0] },
+        { group: 0, lineIndices: [0] },
+      ],
+    },
+  });
+  assert.equal(result.status, "rejected");
+  assert.ok(result.issues.some((entry) => entry.code === "lineGroup.assign.conflict"));
+  assert.equal(session.chart, before);
+  assert.deepEqual(session.chart.judgeLineGroup, ["Default"]);
+  assert.equal(session.chart.judgeLineList[0].Group, 0);
+  assert.equal(session.history.undoStack.length, 0);
 });
 
 test("timing.bpmList replaces the tempo map and sorts points by beat", () => {

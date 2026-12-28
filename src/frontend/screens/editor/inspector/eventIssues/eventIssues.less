@@ -1,7 +1,66 @@
-// Chart issue rows: compact metadata with one locate action that appears only
-// while the row is hovered or contains keyboard focus.
+// Chart issue rows: a filter bar with the type filter, then one compact metadata
+// row per issue with a locate action revealed on hover or keyboard focus.
 .event-issues-panel {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+// When the filter hides every row, the empty state floats over the inspector
+// body: that element is the positioned ancestor and is exactly the pane area
+// below the status bar. Letting the float resolve against it means the state
+// centers on the same box every other pane's empty state does, with no height
+// math. It carries no background and ignores pointers, so the toolbar stays
+// visible and clickable underneath.
+.event-issues-panel[data-empty="true"] > .redux-empty-state {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+// The toolbar keeps its own row and paints above the floating empty state.
+.event-issues-panel[data-empty="true"] > .event-issue-filter-bar {
+  position: relative;
+  z-index: 1;
+}
+
+.event-issue-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-1) 0;
+}
+
+.event-issue-filter-summary {
+  .meta-text();
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The two counts keep the row colour of their own severity, so the summary reads
+// as "broken" plus "may struggle" rather than one undifferentiated total.
+.event-issue-summary-error {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-issue-summary-fatal {
+  color: var(--danger-fatal);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-issue-summary-warning {
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-issue-filter {
+  position: relative;
+  display: flex;
+  flex: none;
 }
 
 .event-issues-list {
@@ -17,8 +76,29 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
   cursor: var(--app-cursor-default);
+  transition: background-color var(--design-dur-tint) ease;
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+
+  // A broken range or an overlap breaks playback, so it reads as an error. A
+  // density estimate is advice about a target renderer and stays a yellow hint.
+  &[data-severity="error"] .event-issue-title {
+    color: var(--danger);
+  }
+
+  &[data-severity="fatal"] .event-issue-title {
+    color: var(--danger-fatal);
+  }
+
+  &[data-severity="warning"] .event-issue-title {
+    color: var(--warning);
+  }
 }
 
 .event-issue-main {

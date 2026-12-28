@@ -5,7 +5,7 @@ import {
   inheritValueContentFingerprint,
   markValueContentFingerprintDirty,
 } from "../../global/chart/chartContentHash.ts";
-import { warmChartFingerprintAsync } from "../document/chartRevision.ts";
+import { chartFingerprint, warmChartFingerprintAsync } from "../document/chartRevision.ts";
 import type { ChartDocument } from "../../global/chart/streaming/chartDocument.ts";
 import {
   History,
@@ -42,6 +42,7 @@ import {
 } from "../../global/chart/noise/noiseLine.ts";
 import { lineNoiseConflicts } from "../../global/chart/noise/lineNoiseConflicts.ts";
 import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
+import { MULTI_LINE_ALL_KEYWORD } from "../../global/chart/line/lineGroups.ts";
 import { assertNoNewNegativeBeatRanges } from "../../global/chart/chartValidation.ts";
 import type { NoteChangeHint } from "../../global/chart/runtime/noteChangeHints.ts";
 import { lineSelectionGroups, parseLineSelectionInput } from "../state/lineSelectionInput.ts";
@@ -61,6 +62,12 @@ import {
 export interface PlacementStats {
   notes: number;
   events: number;
+}
+
+/** Identifies the event most recently added by a selection gesture. */
+export interface EventSelectionAnchor {
+  lineIndex: number;
+  key: string;
 }
 
 /** Collect stable note and event ids from one line into the supplied sets. */
@@ -191,8 +198,11 @@ function persistedLineSelection(chart: Chart): PersistedLineSelection {
   return { tokens, lines: resolveLineSelection(tokens, available, groups) };
 }
 
-/** Write one numeric token in the colon-range syntax native RPE charts read. */
+/** Write one persisted token in the syntax native RPE charts read. */
 function persistedTokenText(token: LineSelectionToken): string[] {
+  if (token.kind === "all") {
+    return [MULTI_LINE_ALL_KEYWORD];
+  }
   if (token.kind === "line") {
     return [String(token.line)];
   }
@@ -303,6 +313,8 @@ export class EditorSession extends EventTarget {
   clipboard: JudgeLineNote[];
   clipboardNoteLines: number[];
   eventSelection: Set<string>;
+  /** Event most recently added by a freehand, marquee, or click selection. */
+  eventSelectionAnchor: EventSelectionAnchor | null;
   eventClipboard: ClippedEvent[];
   eventClipboardLines: number[];
   /** Source layer of each clipped event; empty for older clipboard entries. */
@@ -422,6 +434,7 @@ export class EditorSession extends EventTarget {
     this.clipboard = [];
     this.clipboardNoteLines = [];
     this.eventSelection = new Set();
+    this.eventSelectionAnchor = null;
     this.eventClipboard = [];
     this.eventClipboardLines = [];
     this.eventClipboardLayers = [];
@@ -954,8 +967,16 @@ export class EditorSession extends EventTarget {
       this.notify();
       return false;
     }
+    const changedLineIndexes = this.changedLineIndexes(
+      this.chart,
+      before.chart,
+      options.changedLineIndexes,
+    );
     try {
-      assertNoNewNegativeBeatRanges(this.chart, before.chart);
+      // Only lines this commit replaced can introduce a negative beat. Walking
+      // every untouched line would make a one-note CRUD edit scale with the
+      // whole chart.
+      assertNoNewNegativeBeatRanges(this.chart, before.chart, changedLineIndexes);
     } catch {
       this.notify();
       return false;
@@ -980,12 +1001,13 @@ export class EditorSession extends EventTarget {
         return false;
       }
     }
-    const afterSelection = options.afterSelection ?? this.selectionState();
-    const changedLineIndexes = this.changedLineIndexes(
-      this.chart,
-      before.chart,
-      options.changedLineIndexes,
-    );
+    const currentSelection = this.selectionState();
+    const lineCountChanged =
+      (this.chart.judgeLineList?.length ?? 0) !== (before.chart.judgeLineList?.length ?? 0);
+    const remappedSelection = lineCountChanged
+      ? remapSelection(this.chart, before.chart, currentSelection)
+      : null;
+    const afterSelection = options.afterSelection ?? remappedSelection ?? currentSelection;
     // A transaction has already checked its revisions before entering this
     // boundary. Extension hooks may replace the chart, so only reuse those
     // tokens when no hook can invalidate the planned fingerprint.
@@ -1042,6 +1064,8 @@ export class EditorSession extends EventTarget {
           : { notes: 0, events: 0 });
       if (options.afterSelection) {
         restoreSelection(this, options.afterSelection);
+      } else if (remappedSelection) {
+        restoreSelection(this, remappedSelection);
       }
       const entry = this.history.undoStack.at(-1);
       if (entry) {
@@ -1066,6 +1090,13 @@ export class EditorSession extends EventTarget {
       extensionRegistry.emitHook("session:after-commit", {
         label: before.label,
         chart: structuredClone(this.chart),
+      });
+    }
+    if (committed) {
+      extensionRegistry.emitEvent("chart:changed", {
+        label: before.label,
+        chartFingerprint: chartFingerprint(this.chart),
+        reason: remote ? "external" : "commit",
       });
     }
     this.notify();
@@ -1336,6 +1367,11 @@ export class EditorSession extends EventTarget {
     );
     this.lastEditBeatRange = command.beatRange ?? null;
     this.notify();
+    extensionRegistry.emitEvent("chart:changed", {
+      label: command.label,
+      chartFingerprint: chartFingerprint(this.chart),
+      reason: direction,
+    });
     return true;
   }
 

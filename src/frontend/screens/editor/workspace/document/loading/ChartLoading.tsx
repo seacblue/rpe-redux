@@ -2,6 +2,10 @@
  * The chart-loading overlay: progress and stage text, or the error that stopped
  * the load. It subscribes to the core loading snapshot; the document lifecycle
  * decides when a load starts and ends.
+ *
+ * The overlay reports no transfer size or rate: a chart usually opens from local
+ * disk, so Resource Timing bytes would describe the same machine reading its own
+ * files. Network transfer belongs to the startup splash, not to this surface.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { loadingProgress } from "../../../../../../core/global/document/loading.ts";

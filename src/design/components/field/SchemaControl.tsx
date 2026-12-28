@@ -6,15 +6,13 @@
  * one place instead of once per form.
  */
 import { useState, type ReactNode } from "react";
-import { BeatInput } from "../input/BeatInput.tsx";
 import { ColorField } from "../input/ColorField.tsx";
 import { Input } from "../input/Input.tsx";
 import { Textarea } from "../input/Textarea.tsx";
 import { Select } from "../select/Select.tsx";
 import { SliderField } from "../slider/SliderField.tsx";
 
-export type SchemaControlKind =
-  "text" | "number" | "range" | "toggle" | "select" | "color" | "beat";
+export type SchemaControlKind = "text" | "number" | "range" | "toggle" | "select" | "color";
 
 export interface SchemaControlOption {
   value: string;
@@ -40,6 +38,8 @@ export interface SchemaControlProps {
   options?: readonly SchemaControlOption[];
   /** A leading disabled option, used by schemas that require an explicit pick. */
   emptyOption?: string;
+  /** Optional native completion values for single-line text fields. */
+  suggestions?: readonly string[];
   /** Optional control placed after the value, such as a line-allocation action. */
   trailing?: ReactNode;
   autoFocus?: boolean;
@@ -70,6 +70,7 @@ export function SchemaControl({
   maxLength,
   options,
   emptyOption,
+  suggestions,
   trailing,
   autoFocus,
   disabled,
@@ -189,18 +190,6 @@ export function SchemaControl({
         />
       );
       break;
-    case "beat":
-      control = (
-        <BeatInput
-          id={id}
-          value={textValue}
-          disabled={disabled}
-          autoFocus={autoFocus}
-          onChange={commit}
-          {...described}
-        />
-      );
-      break;
     case "text":
       control = multiline ? (
         <Textarea
@@ -217,19 +206,29 @@ export function SchemaControl({
           {...described}
         />
       ) : (
-        <Input
-          id={id}
-          type="text"
-          value={textValue}
-          placeholder={placeholder}
-          maxLength={maxLength}
-          disabled={disabled}
-          autoFocus={autoFocus}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={commit}
-          {...described}
-        />
+        <>
+          <Input
+            id={id}
+            type="text"
+            value={textValue}
+            placeholder={placeholder}
+            maxLength={maxLength}
+            disabled={disabled}
+            autoFocus={autoFocus}
+            spellCheck={false}
+            autoComplete="off"
+            list={suggestions?.length ? `${id}-suggestions` : undefined}
+            onChange={commit}
+            {...described}
+          />
+          {suggestions?.length ? (
+            <datalist id={`${id}-suggestions`}>
+              {suggestions.map((suggestion) => (
+                <option key={suggestion} value={suggestion} />
+              ))}
+            </datalist>
+          ) : null}
+        </>
       );
       break;
   }

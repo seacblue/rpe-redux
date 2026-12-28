@@ -5,6 +5,7 @@
 //! the selected destination is published only after a successful exit and
 //! remains protected against concurrent edits.
 
+use crate::app::bundled_tools::encoder_path;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,7 +22,7 @@ use std::{
 };
 use tauri::{
     ipc::{InvokeBody, Request},
-    AppHandle, Manager, State,
+    AppHandle, State,
 };
 use tempfile::{Builder, NamedTempFile};
 use uuid::Uuid;
@@ -30,12 +31,6 @@ type Result<T> = std::result::Result<T, String>;
 // Leaves room for the session id and a 4K PNG fallback frame; platform-encoded
 // H.264 access units are much smaller.
 const MAX_CHUNK: usize = 64 * 1024 * 1024;
-/// Bundled encoder file name for the host platform.
-const ENCODER_FILE: &str = if cfg!(windows) {
-    "ffmpeg.exe"
-} else {
-    "ffmpeg"
-};
 
 /// Active recording sessions, shared by the IPC commands.
 #[derive(Default)]
@@ -133,6 +128,13 @@ impl RecordingFormat {
     /// Containers that can copy an already encoded H.264 stream.
     fn copies_h264(self) -> bool {
         matches!(self, Self::Mp4 | Self::Mkv | Self::Mov)
+    }
+}
+
+impl VideoInput {
+    /// H.264 encoders may emit one codec-configuration chunk beside the frames.
+    fn allows_extra_chunk(self) -> bool {
+        matches!(self, Self::H264)
     }
 }
 
@@ -274,36 +276,14 @@ fn check_active(session: &Session) -> Result<()> {
     }
 }
 
-/// Locate only the FFmpeg binary shipped with the application. Development
-/// builds use the staged resource directory when there is no installed bundle.
+/// Locate only the FFmpeg binary shipped with the application.
+///
+/// A build made without the pinned download has no encoder; the surface reports
+/// that as an unavailable feature instead of failing at an unrelated step.
 fn bundled_encoder(app: &AppHandle) -> Result<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(resources) = app.path().resource_dir() {
-        candidates.push(
-            resources
-                .join("resources")
-                .join("ffmpeg")
-                .join(ENCODER_FILE),
-        );
-    }
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(parent) = executable.parent() {
-            candidates.push(parent.join("resources").join("ffmpeg").join(ENCODER_FILE));
-        }
-    }
-    if cfg!(debug_assertions) {
-        candidates.push(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("resources")
-                .join("ffmpeg")
-                .join(ENCODER_FILE),
-        );
-    }
-    let encoder = candidates
-        .into_iter()
-        .find(|path| path.is_file())
-        .ok_or("recording_encoder_missing")?;
-    crate::storage::ensure_executable(&encoder).map_err(|_| "recording_encoder_missing")?;
+    let encoder = encoder_path(app).ok_or("recording_encoder_missing")?;
+    crate::storage::ensure_executable(&encoder)
+        .map_err(|_| "recording_encoder_missing".to_string())?;
     Ok(encoder)
 }
 
@@ -597,6 +577,12 @@ fn encoder_command(
         if let Some(filter) = atempo_filter(speed) {
             command.args(["-filter:a", &filter]);
         }
+        if !format.audio_only() {
+            // Atempo is approximate, so the compressed soundtrack can outlast
+            // the frame stream by a few samples. Stop at the shorter stream
+            // instead of leaving a tail of audio-only video time.
+            command.args(["-shortest"]);
+        }
     }
     match format {
         RecordingFormat::Mp4 | RecordingFormat::Mkv | RecordingFormat::Mov => {
@@ -732,7 +718,8 @@ pub async fn recording_frame(host: State<'_, RecordingHost>, request: Request<'_
             return Err("recording_invalid_frame".into());
         }
         let mut count = entry.written_frames.lock().map_err(err)?;
-        if *count >= entry.frame_count {
+        let limit = entry.frame_count + u32::from(entry.video_input.allows_extra_chunk());
+        if *count >= limit {
             return Err("recording_too_many_frames".into());
         }
         entry
@@ -819,9 +806,15 @@ pub async fn recording_finish(host: State<'_, RecordingHost>, id: String) -> Res
     let entry = session(&host, &id)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
         check_active(&entry)?;
-        if !entry.format.audio_only()
-            && *entry.written_frames.lock().map_err(err)? != entry.frame_count
-        {
+        let written = *entry.written_frames.lock().map_err(err)?;
+        // PNG writes exactly one image per frame. H.264 chunks are encoded
+        // access units and may include one configuration chunk, so require at
+        // least every frame without rejecting a valid stream that ends higher.
+        let complete = match entry.video_input {
+            VideoInput::Png => written == entry.frame_count,
+            VideoInput::H264 => written >= entry.frame_count,
+        };
+        if !entry.format.audio_only() && !complete {
             return Err("recording_incomplete_frames".into());
         }
         if *entry.audio_bytes.lock().map_err(err)? != entry.expected_audio_bytes {
@@ -949,7 +942,19 @@ mod destination_tests {
 #[cfg(test)]
 mod streaming_tests {
     use super::*;
+    use crate::app::bundled_tools::FFMPEG_FILE;
     use std::{thread, time::Instant};
+
+    /// The staged encoder, or `None` when this build was made without the tool.
+    ///
+    /// A build that skips the pinned download has no encoder to exercise, so the
+    /// encoder-backed tests report a skip instead of failing on a missing file.
+    fn staged_encoder() -> Option<PathBuf> {
+        let encoder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources/ffmpeg")
+            .join(FFMPEG_FILE);
+        encoder.is_file().then_some(encoder)
+    }
 
     /// A player can keep the partial file open without preventing final publication.
     #[cfg(windows)]
@@ -986,13 +991,10 @@ mod streaming_tests {
     /// fragments must decode at nonsequential timestamps while encoding continues.
     #[test]
     fn fragments_are_readable_and_seekable_before_encoder_finishes() {
-        let encoder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("resources/ffmpeg")
-            .join(ENCODER_FILE);
-        assert!(
-            encoder.is_file(),
-            "stage the bundled FFmpeg before running this test"
-        );
+        let Some(encoder) = staged_encoder() else {
+            eprintln!("skipping: the bundled FFmpeg is not staged");
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let audio = dir.path().join("audio.raw");
         let output = dir.path().join("partial.mp4");
@@ -1128,9 +1130,10 @@ mod streaming_tests {
     /// layout without a second video encode.
     #[test]
     fn encoded_h264_stream_is_muxed_without_reencoding() {
-        let encoder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("resources/ffmpeg")
-            .join(ENCODER_FILE);
+        let Some(encoder) = staged_encoder() else {
+            eprintln!("skipping: the bundled FFmpeg is not staged");
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let video = dir.path().join("video.h264");
         let audio = dir.path().join("audio.raw");
@@ -1249,6 +1252,7 @@ mod format_tests {
         assert!(has_pair(&args, "-c:a", "aac"));
         assert!(has_pair(&args, "-f", "matroska"));
         assert!(has_pair(&args, "-map", "0:v:0"));
+        assert!(args.contains(&"-shortest".to_owned()));
         assert!(args.contains(&"output.mkv".to_owned()));
     }
 
@@ -1337,6 +1341,7 @@ mod format_tests {
         assert!(args.contains(&"-an".to_owned()));
         assert!(has_pair(&args, "-f", "gif"));
         assert!(!args.contains(&"aac".to_owned()));
+        assert!(!args.contains(&"-shortest".to_owned()));
     }
 
     #[test]

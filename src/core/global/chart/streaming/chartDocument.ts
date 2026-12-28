@@ -13,13 +13,13 @@ import {
   combineContentFingerprint,
   headerContentFingerprint,
   lineContentFingerprint,
-  lineContentFingerprintParts,
   primeLineContentFingerprint,
 } from "../chartContentHash.ts";
 import { summarizeChartLine, summarizeChartLineIncremental } from "./chartLineSummary.ts";
 import { stringifyChartValue } from "./chartSerialize.ts";
 import { registerChartDocument } from "./chartDocumentRegistry.ts";
 import { yieldToHost } from "../../../utils/yieldToHost.ts";
+import { createWorkBudget, yieldToRenderer } from "../../../utils/yieldToRenderer.ts";
 import type { ChartLineRevisionSeed } from "../chartRevisionSeed.ts";
 import type { ChartValueDigestGroup } from "../chartContentHash.ts";
 import {
@@ -34,6 +34,17 @@ import {
 /** Marker attached to a not-yet-loaded line in a paged chart facade. */
 const LINE_PLACEHOLDER = Symbol("chart-line-placeholder");
 let nextPendingFingerprintId = 1;
+
+/**
+ * Longest uninterrupted stretch of the serialization loop, in milliseconds.
+ *
+ * The editor draws at the display rate, so a slice must leave most of a frame for
+ * the frame that follows it. Four milliseconds keeps the write behind the renderer
+ * instead of in front of it, including on a 120 Hz display where a frame is 8 ms.
+ */
+const SERIALIZE_SLICE_MS = 4;
+/** Lines per slice before yielding even when each line is cheap. */
+const SERIALIZE_SLICE_LINES = 16;
 
 /** True when a line is a paged facade placeholder rather than chart content. */
 export function isPlaceholderLine(line: unknown): boolean {
@@ -169,6 +180,15 @@ export class ChartDocument {
   readonly chart: Chart;
   /** Optional release hook for a worker or source owned by the opener. */
   dispose?: () => void;
+  /**
+   * Start deferred background line-digest hydration.
+   *
+   * Browser openers publish this once the paged document exists. The open
+   * starts the pool before textures and audio, then waits for it before the
+   * first frame so the editor opens writable. Hosts whose index already carries
+   * digests leave it unset.
+   */
+  startFingerprintHydration?: () => void;
   private readonly lines: JudgeLine[];
   private readonly slots: LineSlot[];
   private tempo: TempoMap;
@@ -296,6 +316,23 @@ export class ChartDocument {
   }
 
   /**
+   * Seed the aggregate content fingerprint with a value the caller already
+   * computed from this exact content.
+   *
+   * A transaction plan computes the post-edit fingerprint while it is already
+   * walking the changed lines. Storing it here keeps the next history or
+   * coordinator read from mapping every slot again.
+   */
+  cacheFingerprint(value: string): void {
+    // While hydration is pending, the public value is a process-local token;
+    // never let a caller seed it over the eventual semantic digest.
+    if (!this.fingerprintReadyState) {
+      return;
+    }
+    this.fingerprintCache = value;
+  }
+
+  /**
    * Install one background-computed line digest without materializing siblings.
    *
    * The producer emits at most one seed per line, so an out-of-range or
@@ -349,6 +386,17 @@ export class ChartDocument {
       }
     }
     return indices;
+  }
+
+  /** Count lines that still need a provider read. */
+  unloadedLineCount(): number {
+    let count = 0;
+    for (const slot of this.slots) {
+      if (!slot.line) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   /** Ensure one line is materialized and return it. */
@@ -751,10 +799,16 @@ export class ChartDocument {
    * Clean lines reuse their raw source text when available; dirty lines are
    * serialized from the materialized object. The output is semantically equal
    * to `serializeChart` but does not build one whole-chart string.
+   *
+   * The loop is cut into slices of roughly one frame. A backup runs inside the
+   * frame loop, and writing a large chart without ever returning to the event loop
+   * drops frames; yielding between slices keeps each uninterrupted stretch short
+   * while the total cost stays the same.
    */
   async serialize(sink: (chunk: string) => Promise<void> | void): Promise<void> {
     const header = headerValues(this.header);
     const keys = Object.keys(header);
+    const budget = createWorkBudget(SERIALIZE_SLICE_MS, SERIALIZE_SLICE_LINES);
     await sink("{");
     for (let index = 0; index < keys.length; index++) {
       const key = keys[index];
@@ -771,15 +825,19 @@ export class ChartDocument {
       }
       if (slot.state === "dirty" && slot.line) {
         await sink(stringifyChartValue(slot.line));
-        continue;
+      } else {
+        // Clean lines are copied from the source without parsing or assigning
+        // ids; the index already validated their structure when it was built.
+        const source = slot.raw ?? (await this.provider.readLine(index));
+        if (source === undefined) {
+          throw new Error(`Missing chart line ${index}`);
+        }
+        await sink(typeof source === "string" ? source : source.raw);
       }
-      // Clean lines are copied from the source without parsing or assigning
-      // ids; the index already validated their structure when it was built.
-      const source = slot.raw ?? (await this.provider.readLine(index));
-      if (source === undefined) {
-        throw new Error(`Missing chart line ${index}`);
+      if (budget.exhausted()) {
+        await yieldToRenderer();
+        budget.reset();
       }
-      await sink(typeof source === "string" ? source : source.raw);
     }
     await sink("]}");
   }
@@ -802,6 +860,12 @@ export class ChartDocument {
     if (!isRecord(value)) {
       slot.state = "invalid";
       throw new Error(`Invalid chart line ${index}`);
+    }
+    // An edit, undo, or remote snapshot can install this slot while the
+    // provider read is in flight. The newer object owns the line now; installing
+    // the parsed source would silently replace it.
+    if (slot.line) {
+      return slot.line;
     }
     if (slot.summary.flags & LINE_FLAG_INVALID) {
       slot.state = "invalid";
@@ -828,17 +892,11 @@ export class ChartDocument {
         }
       }
     }
-    // Stream workers publish the semantic line seed asynchronously. Do not
-    // hash the entire line a second time while materializing it: that would
-    // walk every note/event on the UI thread before the worker seed arrives.
-    // A local provider still computes value digests when no deferred seed is
-    // available, while a worker read keeps the materialization path parse-only.
-    const valueDigests =
-      typeof source === "string"
-        ? this.fingerprintReadyState
-          ? lineContentFingerprintParts(line, { includeValueDigests: true }).valueDigests
-          : undefined
-        : source.valueDigests;
+    // A worker read carries the semantic line seed produced off the UI thread.
+    // A plain string has no deferred seed; the index digest already identifies
+    // the clean line, so do not walk every note and event just to prime a
+    // copy-on-write cache that an edit can build on demand.
+    const valueDigests = typeof source === "string" ? undefined : source.valueDigests;
     this.installLine(index, line, "loaded", raw, valueDigests);
     this.evict();
     return line;

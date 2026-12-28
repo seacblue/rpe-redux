@@ -6,6 +6,7 @@
  * viewport receiver.
  */
 import * as coreGeometry from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
+import type { Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import {
   type TimelineArea,
   type TimelineNote,
@@ -45,21 +46,26 @@ export function eventColumnBounds(
   );
 }
 
-/** The beat multiplier declared by one line. */
+/**
+ * Retained per-line accessor.
+ *
+ * Every line shares the chart's global BPM grid, so the time factor is always 1.
+ * The argument stays for existing callers.
+ */
 export function factorForLine(this: TimelineViewportReceiver, lineIndex: number): number {
-  return this.getSession().chart.judgeLineList?.[lineIndex]?.bpmfactor ?? 1;
+  void lineIndex;
+  return 1;
 }
 
 /**
  * The factor that places a note on the visible time axis.
  *
- * Each solo/non-merged panel owns its line factor. Merged note mode draws every
- * selected line into one panel, so all of them have to share the active line's
- * factor; otherwise notes drift away from the one grid as the view scrolls.
+ * Solo, merged and multi-line panels all share the chart's global grid, so this
+ * is always 1; the helper stays as the one seam the drag and paint paths call.
  */
 export function noteFactorForLine(this: TimelineViewportReceiver, lineIndex: number): number {
-  const session = this.getSession();
-  return session.notesMode === "multi_merged" ? this.factor : this.factorForLine(lineIndex);
+  void lineIndex;
+  return 1;
 }
 
 /** Shared vertical projection for one factor, height, and area. */
@@ -325,6 +331,17 @@ export function beatAt(this: TimelineViewportReceiver, vertical: number): number
   );
 }
 
+/** Beat at a canvas y coordinate, snapped to the current division, as an exact triple. */
+export function snappedBeatTriple(this: TimelineViewportReceiver, vertical: number): Beat {
+  return coreGeometry.snappedBeatTriple(
+    vertical,
+    this.viewHeight(),
+    { ...this.scaleConfig(), scale: this.scaleForArea(this.getSession().multiLineMode) },
+    this.division,
+    this.tempo,
+  );
+}
+
 /** Beat at a canvas y coordinate, snapped to the current division. */
 export function snappedBeat(this: TimelineViewportReceiver, vertical: number): number {
   return coreGeometry.snappedBeat(
@@ -356,6 +373,22 @@ export function eventVertical(this: TimelineViewportReceiver, beat: number, type
     beat,
     this.viewHeight(),
     { ...this.scaleConfig(), scale: this.scaleForArea("events") },
+    this.tempo,
+  );
+}
+
+/** Event beat at a canvas y coordinate, snapped, as an exact triple. */
+export function eventBeatAtTriple(
+  this: TimelineViewportReceiver,
+  vertical: number,
+  type: string,
+): Beat {
+  const factor = this.factor;
+  return coreGeometry.snappedBeatTriple(
+    vertical,
+    this.viewHeight(),
+    { ...this.scaleConfig(factor), scale: this.scaleForArea("events") },
+    this.division,
     this.tempo,
   );
 }
@@ -498,9 +531,11 @@ export type TimelineGeometryModule = {
   panelHorizontal: typeof panelHorizontal;
   timeAt: typeof timeAt;
   beatAt: typeof beatAt;
+  snappedBeatTriple: typeof snappedBeatTriple;
   snappedBeat: typeof snappedBeat;
   vertical: typeof vertical;
   eventVertical: typeof eventVertical;
+  eventBeatAtTriple: typeof eventBeatAtTriple;
   eventBeatAt: typeof eventBeatAt;
   horizontal: typeof horizontal;
   noteInset: typeof noteInset;

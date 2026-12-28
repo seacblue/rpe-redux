@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { measureCanvas } from "../../../frontend/screens/editor/canvas/canvas2d.ts";
+import { WebGlRenderBackend } from "../../../frontend/screens/editor/canvas/renderBackend.ts";
+import { PreviewGuideBatch } from "../../../frontend/screens/editor/workspace/preview/render/previewGuideBatch.ts";
 import { NoteBatch } from "../../../frontend/screens/editor/canvas/noteBatch.ts";
 import { notePaintLayer } from "../../../frontend/screens/editor/canvas/noteSpriteGroups.ts";
 import { TimelineLineBatch } from "../../../frontend/screens/editor/canvas/timelineLineBatch.ts";
@@ -38,6 +40,7 @@ function fakeWebGLCanvas() {
     bufferAllocations: [],
     drawSources: [],
     blendSeparates: [],
+    texParameters: [],
   };
   const textureSources = new Map();
   let pendingTexture = null;
@@ -59,6 +62,7 @@ function fakeWebGLCanvas() {
       TEXTURE_WRAP_T: 12,
       LINEAR: 13,
       CLAMP_TO_EDGE: 14,
+      REPEAT: 24,
       BLEND: 15,
       SRC_ALPHA: 16,
       ONE_MINUS_SRC_ALPHA: 17,
@@ -100,6 +104,9 @@ function fakeWebGLCanvas() {
         if (typeof size === "number") {
           calls.bufferAllocations.push(size);
         }
+      },
+      texParameteri: (_target, parameter, value) => {
+        calls.texParameters.push([parameter, value]);
       },
       blendFuncSeparate: (...args) => {
         calls.blendSeparates.push(args);
@@ -161,14 +168,14 @@ const textureSource = {
 };
 const descriptor = {
   source: textureSource,
-  useful: { x: 0, y: 0, width: 8, height: 8 },
+  bounds: { x: 0, y: 0, width: 8, height: 8 },
 };
 
 /** A texture descriptor whose source carries a label for draw-order assertions. */
 function labeledDescriptor(label) {
   return {
     source: { label, naturalWidth: 8, naturalHeight: 8, width: 8, height: 8 },
-    useful: { x: 0, y: 0, width: 8, height: 8 },
+    bounds: { x: 0, y: 0, width: 8, height: 8 },
   };
 }
 
@@ -185,8 +192,21 @@ test("GPU event bars carry the per-line opacity alongside the global alpha", () 
   assert.equal(batch.add({ x: 1, y: 2, width: 10, height: 20 }, 0.5), true);
   assert.equal(batch.alpha, 0.8);
   assert.equal(batch.instances[8], 0.5);
+  assert.deepEqual(Array.from(batch.instances.slice(9, 12)), [1, 1, 1]);
   batch.finish();
   assert.equal(calls.draws, 1);
+});
+
+test("GPU event bars normalize the hooked tint into the instance buffer", () => {
+  const { canvas } = fakeWebGLCanvas();
+  const batch = new TimelineEventBatch(canvas);
+  const skin = { eventBarTexture: () => descriptor };
+  assert.equal(batch.begin(100, 100, skin, 1), true);
+  assert.equal(batch.add({ x: 1, y: 2, width: 10, height: 20 }, 0.5, [98, 217, 255]), true);
+  const tint = Array.from(batch.instances.slice(9, 12));
+  assert.ok(Math.abs(tint[0] - 98 / 255) < 1e-6);
+  assert.ok(Math.abs(tint[1] - 217 / 255) < 1e-6);
+  assert.equal(tint[2], 1);
 });
 
 test("GPU event buffers reuse stable capacity without changing packed uploads", () => {
@@ -205,7 +225,7 @@ test("GPU event buffers reuse stable capacity without changing packed uploads", 
   assert.equal(calls.bufferAllocations.length, 1);
   assert.equal(calls.uploads.length, 2);
   assert.notDeepEqual(calls.uploads[1], firstUpload);
-  assert.deepEqual(calls.uploads[1].slice(8), [0.25]);
+  assert.deepEqual(calls.uploads[1].slice(8), [0.25, 1, 1, 1]);
 });
 
 test("timeline line and solid buffers reuse stable capacity", () => {
@@ -346,6 +366,35 @@ test("event-bar opacity matches between the canvas fallback and the batch", () =
   };
   drawEventBar(receiver, {}, { x: 0, y: 0, width: 4, height: 8 }, 0.5);
   assert.deepEqual(calls, [0.5]);
+});
+
+test("a hooked event tint reaches the GPU batch and the canvas skin", () => {
+  const tint = [98, 216, 242];
+  const batched = [];
+  const painted = [];
+  const skin = {
+    eventBar(_context, _centerX, _centerY, _width, _height, color) {
+      painted.push(color);
+      return true;
+    },
+  };
+  const receiver = {
+    eventBatch: {
+      add(_rectangle, alpha, color) {
+        batched.push([alpha, color]);
+        return true;
+      },
+    },
+    appearance: { skin },
+  };
+
+  drawEventBar(receiver, {}, { x: 0, y: 0, width: 4, height: 8 }, 0.5, tint);
+  assert.deepEqual(batched, [[0.5, tint]]);
+  assert.deepEqual(painted, []);
+
+  const fallback = { eventBatch: { add: () => false }, appearance: { skin } };
+  drawEventBar(fallback, {}, { x: 0, y: 0, width: 4, height: 8 }, 0.5, tint);
+  assert.deepEqual(painted, [tint]);
 });
 
 test("Hold fallback keeps the body and head alpha identical", () => {
@@ -530,9 +579,10 @@ test("active note batches skip line transforms while fallback notes restore them
       selectedLines: [],
       selectedLineSet: new Set(),
       selectedLineColor: [],
+      multiSelectLineColor: [],
       selectedNotes: new Map(),
       simultaneous: null,
-      noteSize: 175,
+      noteSize: 1,
       lineFrames: [],
       noteHitAreas: [],
       collectGeometry: false,
@@ -590,8 +640,28 @@ test("selected note instances render after ordinary instances", () => {
   batch.finish();
 
   assert.equal(calls.uploads.length, 1);
-  assert.equal(calls.uploads[0][14], 0);
+  assert.equal(calls.uploads[0][14], -1);
   assert.equal(calls.uploads[0][15 + 14], 1);
+});
+
+test("selected note alpha becomes recolouring strength", () => {
+  const { canvas, calls } = fakeWebGLCanvas();
+  const batch = new NoteBatch(canvas);
+  const skin = {
+    noteTexture: () => descriptor,
+    holdBodyTexture: () => descriptor,
+    holdHeadTexture: () => descriptor,
+    holdEndTexture: () => descriptor,
+  };
+
+  batch.begin(100, 100, skin);
+  batch.addHead(skin, 1, false, 50, 50, 8, 0, 0, 1, {
+    mode: "selected",
+    color: [213, 255, 213, 0x33 / 0xff],
+  });
+  batch.finish();
+
+  assert.ok(Math.abs(calls.uploads[0][14] - 0x33 / 0xff) < 1e-6);
 });
 
 test("adaptive note density keeps logical size while lowering only the GPU backing store", () => {
@@ -726,6 +796,68 @@ test("negative-length Hold caps keep the line frame and upright UVs", () => {
   }
 });
 
+test("Hold compact centres caps on their anchors", () => {
+  const { canvas, calls } = fakeWebGLCanvas();
+  const skin = {
+    noteTexture: () => descriptor,
+    holdBodyTexture: () => descriptor,
+    holdEndTexture: () => descriptor,
+    holdHeadTexture: () => descriptor,
+  };
+  /** Queue one Hold with a known vertical span and return its instance data. */
+  const instances = (compact) => {
+    const batch = new NoteBatch(canvas);
+    batch.begin(100, 100, skin);
+    assert.equal(
+      batch.addHold(skin, false, 50, 100, 50, 40, 8, true, 1, null, 0, 1, true, compact),
+      true,
+    );
+    batch.finish();
+    return calls.uploads.at(-1);
+  };
+
+  const ordinary = instances(false);
+  const compact = instances(true);
+  // Body, tail cap, and head cap share one texture group. Each instance starts
+  // with its centre; the cap centres move inward by half a cap when compact.
+  assert.equal(ordinary[1], 70, "ordinary body centre");
+  assert.equal(ordinary[16], 36, "ordinary tail cap sits outside the tail");
+  assert.equal(ordinary[31], 104, "ordinary head cap sits outside the head");
+  assert.equal(compact[16], 40, "compact tail cap sits on the tail anchor");
+  assert.equal(compact[31], 100, "compact head cap sits on the head anchor");
+});
+
+test("Hold repeat stays batched with a repeat-wrapped body texture", () => {
+  const { canvas, calls } = fakeWebGLCanvas();
+  const skin = {
+    noteTexture: () => descriptor,
+    holdBodyTexture: () => descriptor,
+    holdEndTexture: () => descriptor,
+    holdHeadTexture: () => descriptor,
+  };
+  const batch = new NoteBatch(canvas);
+  batch.begin(100, 100, skin);
+  assert.equal(
+    batch.addHold(skin, false, 50, 100, 50, 40, 8, true, 1, null, 0, 1, true, false, true),
+    true,
+  );
+  batch.finish();
+
+  // The upload packs the repeat body and the clamp-wrapped caps together. The
+  // body V range is the tile count; the cap instances keep the single V range.
+  const instances = calls.uploads[0];
+  assert.equal(instances.length, 45, "body plus both caps");
+  assert.equal(instances[7], 7.5, "body V starts at the tile count");
+  assert.equal(instances[9], 0, "body V ends at zero after the flip");
+  assert.equal(instances[22], 1, "tail cap keeps a single V tile");
+  assert.equal(instances[37], 1, "head cap keeps a single V tile");
+  assert.equal(calls.draws, 2, "repeat body and clamp caps are separate groups");
+  assert.ok(
+    calls.texParameters.some(([parameter, value]) => parameter === 12 && value === 24),
+    "the body texture is REPEAT-wrapped on V",
+  );
+});
+
 test("Holds keep the low paint layer for every Tap, Drag, and Flick head", () => {
   assert.equal(notePaintLayer(2), 0);
   for (const headType of [1, 3, 4]) {
@@ -781,7 +913,7 @@ test("authored green tint stays in multiply mode while selected green uses recol
   batch.addHead(skin, 1, false, 40, 40, 8, 0, 0, 1, { mode: "selected", color: [0, 200, 0] });
   batch.finish();
   assert.equal(calls.uploads.length, 1);
-  assert.equal(calls.uploads[0][14], 0);
+  assert.equal(calls.uploads[0][14], -1);
   assert.equal(calls.uploads[0][15 + 14], 1);
   assert.equal(calls.uploads[0][12], calls.uploads[0][15 + 12]);
 });
@@ -865,4 +997,87 @@ test("a paused viewport seek repaints the timeline after wheel movement settles"
 
   assert.equal(settled.work.timeline, true);
   assert.equal(settled.work.playhead, true);
+});
+
+test("a paused preview keeps repainting while a hit effect is active", () => {
+  const scheduler = new EditorRenderScheduler();
+  const request = {
+    now: 0,
+    seconds: 2,
+    playing: false,
+    previewVisible: true,
+    contentRefreshRate: 144,
+    timelineRevision: 1,
+    viewportOrigin: 0,
+    previewChart: {},
+    previewRevision: 0,
+    previewSession: null,
+    previewSelection: null,
+    previewAnimationActive: true,
+    authoringRegionVisible: false,
+  };
+  const adapter = { paint() {} };
+
+  const first = scheduler.tick(request, adapter);
+  assert.equal(first.work.preview, true);
+  const active = scheduler.tick({ ...request, now: 16 }, adapter);
+  assert.equal(active.work.preview, true);
+  const finished = scheduler.tick({ ...request, now: 32, previewAnimationActive: false }, adapter);
+  assert.equal(finished.work.preview, false);
+});
+
+/** A guide packet carrying one selected-line pointer and no labels. */
+function pointerPacket(source, { rotation = 0, offset = 0 } = {}) {
+  return {
+    atlas: { getCanvas: () => null, getRevision: () => 0 },
+    glyphs: [],
+    arrows: [{ x: 40, y: 50, rotation, offset, size: 22.5, color: "#00c800", source }],
+    groupCount: 1,
+    visibleGroupCount: 1,
+    textCacheHits: 0,
+    textCacheMisses: 0,
+  };
+}
+
+test("the GPU guide batch draws the selected-line pointer", () => {
+  const { canvas, calls } = fakeWebGLCanvas();
+  const backend = new WebGlRenderBackend(canvas);
+  const batch = new PreviewGuideBatch(canvas, backend);
+  const source = { naturalWidth: 256, naturalHeight: 256, width: 256, height: 256 };
+
+  const stats = batch.render(pointerPacket(source), 100, 100);
+
+  // The pointer used to disappear on this path because the sprite was missing
+  // and `ensureArrowTexture(null)` bailed out without submitting a draw.
+  assert.ok(stats, "the batch reports a submission");
+  assert.equal(calls.draws, 1, "one instanced draw carries the pointer");
+  assert.equal(calls.drawSources[0], source, "the pointer sprite is the drawn texture");
+  batch.dispose();
+});
+
+test("the GPU pointer keeps the Canvas2D anchor, extent, rotation, and stand-off", () => {
+  const { canvas, calls } = fakeWebGLCanvas();
+  const backend = new WebGlRenderBackend(canvas);
+  const batch = new PreviewGuideBatch(canvas, backend);
+  const source = { naturalWidth: 256, naturalHeight: 256, width: 256, height: 256 };
+
+  batch.render(pointerPacket(source), 100, 100);
+  batch.render(pointerPacket(source, { rotation: 90, offset: 5.625 }), 100, 100);
+
+  const first = calls.uploads[0];
+  // Instance layout: centre, size, rotation, then the UV rectangle. The sprite
+  // is anchored at its centre and spans twice the marker height, matching the
+  // `drawImage` box the Canvas2D path uses.
+  assert.deepEqual(first.slice(0, 5), [40, 50, 45, 45, 0]);
+  const second = calls.uploads[1];
+  // Instances are packed as float32, so the angle compares within its precision.
+  assert.ok(Math.abs(second[4] - Math.PI / 2) < 1e-6, "the GPU pointer rotates with its line");
+  // A 90° line's normal is +X, so the stand-off moves the quad along X while the
+  // Canvas2D `translate(0, -offset)` does the same in its local frame.
+  assert.ok(Math.abs(second[0] - 45.625) < 1e-4, "the stand-off moves along the normal");
+  assert.ok(Math.abs(second[1] - 50) < 1e-4, "the stand-off does not slide across the line");
+  // Sampling runs top-left to bottom-right: the sprite is already top-down, so
+  // flipping V here would mirror the marker.
+  assert.deepEqual(second.slice(5, 9), [0, 0, 1, 1]);
+  batch.dispose();
 });

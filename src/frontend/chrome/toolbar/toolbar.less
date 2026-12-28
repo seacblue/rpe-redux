@@ -11,14 +11,10 @@
 // The toolbar frame keeps one height in every mode. Global and design only fill
 // one row, but the frame stays put so switching modes never resizes the shell.
 .redux-toolbar {
-  // The card's width is its authored 480px times the progress scale, floored so a
-  // row of readouts still fits and capped by the window so the card never crowds
-  // the commands out of their own row.
-  --chrome-progress-width: clamp(
-    calc(312px * var(--ui-scale)),
-    calc(480px * var(--layout-progress-scale, 1)),
-    50vw
-  );
+  // The card's width is its authored 480px times the painted content factor,
+  // which already includes the display density and the card's content floor. The
+  // window cap keeps the card from crowding the commands out of their own row.
+  --chrome-progress-width: min(calc(480px * var(--layout-progress-content-scale, 1)), 50vw);
   // The docked progress card owns an inline margin on both sides. The trailing
   // column therefore reserves the card plus both margins; sizing the column from
   // the same inset is what keeps the card's trailing edge inside the frame at
@@ -62,8 +58,11 @@
   align-content: stretch;
   height: 100%;
   min-width: 0;
-  // The two rows share the frame's inner height, so this is the only gap between
-  // them. It scales with the region like every other inset in the row.
+  // The two rows are separated by one explicit gap rather than by whatever slack
+  // the frame happens to have left, so the row rhythm stays readable at every
+  // scale. `--layout-toolbar-height` reserves this gap in its authored size. The
+  // padding is the frame's own inset above the first row and below the second.
+  row-gap: var(--space-1-5);
   padding: calc(2px * var(--ui-scale)) 0;
 }
 
@@ -172,6 +171,88 @@
 
 .redux-toolbar-line::-webkit-scrollbar {
   display: none;
+}
+
+// The row remains horizontally scrollable instead of shrinking or clipping an
+// action. These affordances span both toolbar rows at their seams and appear
+// only while a row has content beyond the visible edge.
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance {
+  --toolbar-hover-translucent: color-mix(in srgb, var(--foreground) 50%, transparent);
+  --toolbar-hover-ink: var(--foreground);
+  position: absolute;
+  z-index: var(--z-content-overlay);
+  inset-block: 0;
+  width: calc(var(--tool-cell) + var(--space-2));
+  min-width: calc(var(--tool-cell) + var(--space-2));
+  height: auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--design-dur-tint) var(--design-ease-move),
+    color var(--design-dur-tint) var(--design-ease-move);
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--design-dur-tint) var(--design-ease-move);
+}
+
+// IconButton's preset is a square control. The seam affordance is a full
+// toolbar-height hit area instead, so it keeps the shared icon but fills the
+// whole edge between the two rows.
+.redux-app-root .redux-toolbar .redux-icon-button.redux-toolbar-scroll-affordance {
+  width: calc(var(--tool-cell) + var(--space-2));
+  min-width: calc(var(--tool-cell) + var(--space-2));
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-start {
+  left: 0;
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-start::before {
+  background: linear-gradient(to right, var(--toolbar-hover-translucent) 0%, transparent 100%);
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-end {
+  right: var(--chrome-progress-column);
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-end::before {
+  background: linear-gradient(to right, transparent 0%, var(--toolbar-hover-translucent) 100%);
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:hover:not(:disabled) {
+  color: var(--toolbar-hover-ink);
+  --icon-color: var(--toolbar-hover-ink);
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .redux-toolbar-slot {
@@ -308,13 +389,6 @@
 .redux-app-root .redux-app-shell[data-at-home="true"] .redux-status-card,
 .redux-app-root .redux-status-card[hidden] {
   display: none;
-}
-
-@media (max-width: 1100px) {
-  .redux-app-root .redux-toolbar {
-    --chrome-progress-width: clamp(252px, 38vw, 480px);
-    grid-template-columns: minmax(0, 1fr) var(--chrome-progress-column);
-  }
 }
 
 // The transport button swaps its two glyphs on the playing flag instead of the

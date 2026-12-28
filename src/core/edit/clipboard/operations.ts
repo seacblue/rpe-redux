@@ -7,14 +7,14 @@
  */
 import { t } from "../../../i18n/index.ts";
 import type { EditorShortcutDefinition } from "../shortcuts/declarations.ts";
-import { countScoringNotes } from "../../global/chart/chart.ts";
+import { countScoringNotes, HOOK_TAIL_FIELD } from "../../global/chart/chart.ts";
 import { createChartObjectId } from "../../global/chart/identity.ts";
 import {
   beatValue,
   compareBeats,
-  fromNumber,
   normalizeBeat,
   subtractBeats,
+  toBeat,
   type Beat,
 } from "../../global/chart/timing/beat.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
@@ -40,6 +40,8 @@ export interface ClipboardOptions {
   mirror?: boolean;
   keepTime?: boolean;
   targetLineIndex?: number;
+  /** Keep source identities when projecting a visual-only clipboard preview. */
+  preview?: boolean;
 }
 
 /** A beat interval covered by clipboard content or one paste. */
@@ -354,7 +356,7 @@ export function clipboardBeatRange(session: EditorSession): ClipboardBeatRange |
 export function projectClipboard(
   session: EditorSession,
   beat: number | Beat,
-  { mirror = false, keepTime = false, targetLineIndex }: ClipboardOptions = {},
+  { mirror = false, keepTime = false, targetLineIndex, preview = false }: ClipboardOptions = {},
 ): ClipboardProjection {
   const lineCount = session.chart?.judgeLineList?.length ?? 0;
   const noteLines = session.clipboard.map((unused, index) =>
@@ -418,7 +420,7 @@ export function projectClipboard(
   }
   // The caller may still hand over a continuous coordinate; the subtraction of
   // the clipboard anchor is exact from here on.
-  const targetBeat = typeof beat === "number" ? fromNumber(beat) : normalizeBeat(beat);
+  const targetBeat = toBeat(beat);
   const delta = keepTime ? ([0, 0, 1] as Beat) : subtractBeats(targetBeat, earliest);
   const shifted = compareBeats(delta, [0, 0, 1]) !== 0;
   const sourceLines = [...noteLines, ...eventLines];
@@ -440,7 +442,7 @@ export function projectClipboard(
   // edits (an Extension transform, a transaction update) hit the source object.
   const notes = session.clipboard.map((note) => ({
     ...shiftedTime(note, delta),
-    id: createChartObjectId(),
+    ...(preview ? {} : { id: createChartObjectId() }),
     positionX: Number(note.positionX) * (mirror ? -1 : 1),
   }));
   const events = eventEntries.map(({ type, event }) => {
@@ -448,7 +450,9 @@ export function projectClipboard(
     if (type === "paintEvents" && shifted && session.shaderAutoAlign !== false) {
       next = alignShaderParameters(next);
     }
-    next = { ...next, id: createChartObjectId() };
+    if (!preview) {
+      next = { ...next, id: createChartObjectId() };
+    }
     if (
       mirror &&
       MIRROR_EVENT_TYPES.has(type) &&
@@ -456,6 +460,12 @@ export function projectClipboard(
       typeof next.end === "number"
     ) {
       next = { ...next, start: -next.start, end: -next.end };
+      // A mirrored hook restores its cached tail into the same sign rule, so the
+      // value paste leaves behind matches the mirrored head.
+      const tail = next[HOOK_TAIL_FIELD];
+      if (typeof tail === "number") {
+        next[HOOK_TAIL_FIELD] = -tail;
+      }
     }
     return { type, event: next };
   });

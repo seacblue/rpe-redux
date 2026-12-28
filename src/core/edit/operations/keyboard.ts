@@ -7,6 +7,11 @@
  */
 import { eventKey, eventList } from "../events/eventTracks.ts";
 import {
+  stickSelectedEvents,
+  toggleSelectedEventsHooked,
+  type EventStickDirection,
+} from "../events/eventTools.ts";
+import {
   clearSelection,
   scaleSelection,
   shiftEventEdge,
@@ -19,7 +24,10 @@ import type { EditorSession } from "../session/session.ts";
 import type { TimelineArea } from "../timeline/types.ts";
 import { isSystemCancelKey } from "../../shortcuts/keyMatching.ts";
 import type { ShortcutEventLike } from "../../shortcuts/types.ts";
+import type { Beat } from "../../global/chart/timing/beat.ts";
 import { recordDiagnosticAction } from "../../diagnostics/interactionLog.ts";
+import { values } from "../../state/values.ts";
+import { EDITING_FEATURE_KEYS } from "../../settings/editingFeatureKeys.ts";
 
 export interface KeyboardActionEvent extends ShortcutEventLike {
   key: string;
@@ -29,8 +37,13 @@ export interface KeyboardActionEvent extends ShortcutEventLike {
 }
 
 interface EventKeyboardTarget {
-  pending: { type: string; beat: number } | null;
-  place(type?: string | null, beat?: number, easing?: number | null, instant?: boolean): boolean;
+  pending: { type: string; beat: Beat } | null;
+  place(
+    type?: string | null,
+    beat?: number | Beat,
+    easing?: number | null,
+    instant?: boolean,
+  ): boolean;
 }
 
 interface KeyboardTimeline {
@@ -38,6 +51,8 @@ interface KeyboardTimeline {
   gridCount: number;
   eventTypes: string[];
   eventInteraction: Pick<EventKeyboardTarget, "pending">;
+  /** Picks the note under the live timeline cursor for quick curve generation. */
+  quickPickAtCursor(): boolean;
   addAtCursor(type: number): boolean;
   cancelPlacement(): void;
 }
@@ -92,6 +107,12 @@ const PAGE_KEYS: Record<string, string> = {
   "selection.nudge.down": "ArrowDown",
 };
 
+/** Stick actions and the neighbour each one joins. */
+const STICK_ACTIONS: Record<string, EventStickDirection> = {
+  "selection.event.stick.next": "next",
+  "selection.event.stick.previous": "previous",
+};
+
 /** Resolve placement to the timeline currently under the pointer when known. */
 export function resolveEditorShortcutArea(
   eventTargetArea: TimelineArea | undefined,
@@ -110,6 +131,18 @@ const EVENT_LAYER_ACTIONS: Record<string, number> = {
   "event.layer.3": 3,
   "event.layer.4": MAX_BASE_EVENT_LAYERS,
 };
+
+/** Whether a shortcut may enter one of the optional event layers. */
+export function eventLayerShortcutEnabled(layer: number): boolean {
+  if (layer === 0) {
+    return true;
+  }
+  const key =
+    layer === MAX_BASE_EVENT_LAYERS
+      ? EDITING_FEATURE_KEYS.extendedEvents
+      : EDITING_FEATURE_KEYS.eventLayers;
+  return !values.byId.has(key) || values.byId.get<boolean>(key);
+}
 
 export interface EditorKeyboardActionDependencies {
   /**
@@ -195,6 +228,7 @@ export async function runEditorKeyboardAction(
         "note.place.tap",
         "workspace.multiLine.toggle",
         "workspace.multiLine.switchMode",
+        "editor.curve.quickPick",
       ].includes(action)
     ) {
       recordDiagnosticAction(action, "shortcut", "ignored", surface);
@@ -209,6 +243,10 @@ export async function runEditorKeyboardAction(
       }
     } else if (PAGE_KEYS[action]) {
       nudgeSelection(session, PAGE_KEYS[action], timeline.division, timeline.gridCount);
+    } else if (Object.hasOwn(STICK_ACTIONS, action)) {
+      stickSelectedEvents(session, STICK_ACTIONS[action]);
+    } else if (action === "selection.event.toggleHooked") {
+      toggleSelectedEventsHooked(session);
     } else if (action === "selection.scale.narrower") {
       scaleSelection(session, 0.95);
     } else if (action === "selection.scale.wider") {
@@ -265,7 +303,10 @@ export async function runEditorKeyboardAction(
     } else if (action === "edit.copy.allLayers") {
       deps.copySelectionAllLayers();
     } else if (Object.hasOwn(EVENT_LAYER_ACTIONS, action)) {
-      deps.selectEventLayer(EVENT_LAYER_ACTIONS[action]);
+      const layer = EVENT_LAYER_ACTIONS[action];
+      if (eventLayerShortcutEnabled(layer)) {
+        deps.selectEventLayer(layer);
+      }
     } else if (action === "edit.cut") {
       deps.cutSelection();
     } else if (
@@ -358,6 +399,8 @@ export async function runEditorKeyboardAction(
       handled = timeline.addAtCursor(NOTE_TYPE_BY_ACTION[action]);
     } else if (action === "editor.curve.delete") {
       deps.deleteCurveSelection();
+    } else if (action === "editor.curve.quickPick") {
+      handled = timeline.quickPickAtCursor();
     } else if (action === "edit.delete") {
       deps.deleteSelection();
     } else if (action === "navigation.line.previous" || action === "navigation.line.next") {

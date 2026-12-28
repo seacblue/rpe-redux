@@ -1,8 +1,12 @@
 /** Verify visual playback interpolation without changing the authoritative audio clock. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createVisualPlaybackClock } from "../../../frontend/screens/editor/workspace/runtime/frame/frameClock.ts";
+import {
+  createFrameClock,
+  createVisualPlaybackClock,
+} from "../../../frontend/screens/editor/workspace/runtime/frame/frameClock.ts";
 import { DISPLAY_LEAD_SECONDS, visualLeadSeconds } from "../../../core/media/outputLatency.ts";
+import { createPictureClock } from "../../../core/edit/playback/pictureClock.ts";
 
 /** A transport stub whose `awaitingOutput` the test controls. */
 function createAudio(initial) {
@@ -10,7 +14,7 @@ function createAudio(initial) {
 }
 
 test("visual playback clock fills coarse audio samples", () => {
-  const audio = createAudio();
+  const audio = { ...createAudio(), update() {} };
   const clock = createVisualPlaybackClock({
     audio,
     chartSeconds: () => audio.time - 0.1,
@@ -93,4 +97,98 @@ test("the visual lead stays inside a correction-sized range", () => {
   // A missing or unusable setting falls back to the calibrated default.
   assert.ok(Math.abs(visualLeadSeconds(Number.NaN) - DISPLAY_LEAD_SECONDS) < 1e-12);
   assert.ok(Math.abs(visualLeadSeconds(undefined) - DISPLAY_LEAD_SECONDS) < 1e-12);
+});
+
+test("the frame clock keeps the drawn picture when playback stops", () => {
+  // The picture clock owns the display lead and the paused hold; the frame clock
+  // hands it the interpolated audible position. A seek before playback reports the
+  // transport position, a playing frame leads it, and a pause keeps the last drawn
+  // frame instead of dropping back by the lead.
+  const audio = createAudio({ playing: false, time: 0 });
+  const picture = createPictureClock({
+    playing: () => audio.playing,
+    leadSeconds: () => DISPLAY_LEAD_SECONDS,
+    drainProgress: () => 1,
+  });
+  const clock = createFrameClock(
+    {
+      audio,
+      timeline: { autoScroll() {} },
+      lineSwitcher: { draw() {} },
+      editClock: { advance() {}, seconds: 0 },
+      hitSounds: { tick() {} },
+      session: () => ({}),
+      tempo: () => ({ points: [{ beat: 0, secondsPerBeat: 0.5 }] }),
+      chartSeconds: () => audio.time,
+      drawnSeconds: (seconds) => picture.seconds(seconds),
+      invalidate() {},
+    },
+    {
+      atHome: () => false,
+      hasDocument: () => true,
+      documentHidden: () => false,
+      windowFocused: () => true,
+    },
+  );
+
+  assert.equal(clock.seconds(0), 0);
+
+  audio.playing = true;
+  audio.time = 3;
+  const drawn = 3 + DISPLAY_LEAD_SECONDS;
+  assert.ok(Math.abs(clock.seconds(1000) - drawn) < 1e-12);
+
+  audio.playing = false;
+  audio.time = 3.01;
+  assert.ok(Math.abs(clock.seconds(1016) - drawn) < 1e-12);
+
+  picture.release();
+  assert.equal(clock.seconds(1032), 3.01);
+});
+
+test("the frame clock marks only a focused document as active editing", () => {
+  const audio = { ...createAudio(), update() {} };
+  let focused = true;
+  const active = [];
+  const session = {};
+  const clock = createFrameClock(
+    {
+      audio,
+      timeline: { autoScroll() {} },
+      lineSwitcher: { draw() {} },
+      editClock: {
+        seconds: 0,
+        advance(_timestamp, value) {
+          active.push(value);
+        },
+      },
+      hitSounds: { tick() {} },
+      session: () => session,
+      tempo: () => ({ points: [{ beat: 0, secondsPerBeat: 0.5 }] }),
+      chartSeconds: () => 0,
+      drawnSeconds: (seconds) => seconds,
+      invalidate() {},
+    },
+    {
+      atHome: () => false,
+      hasDocument: () => true,
+      documentHidden: () => false,
+      windowFocused: () => focused,
+    },
+  );
+  const state = {
+    lastTick: 0,
+    frameSampleStart: 0,
+    frameSampleCount: 0,
+    frameSampleCallbacks: 0,
+    measuredFps: 0,
+    measuredPaintFps: 0,
+    animationCallbacks: 0,
+  };
+
+  clock.advance(100, state, false);
+  focused = false;
+  clock.advance(200, state, false);
+
+  assert.deepEqual(active, [true, false]);
 });

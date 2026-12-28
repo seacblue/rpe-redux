@@ -9,12 +9,7 @@
  * timeline's view shape is here.
  */
 
-import type {
-  JudgeLineEvent,
-  JudgeLineNote,
-  LineEventLayer,
-  LineEventValue,
-} from "../../global/chart/chart.ts";
+import type { JudgeLineNote, LineEventLayer, LineEventValue } from "../../global/chart/chart.ts";
 import { beatValue, isOrderedBeatRange } from "../../global/chart/timing/beat.ts";
 import type { TimelineEventLayer, TimelineNote } from "./types.ts";
 
@@ -30,7 +25,7 @@ export interface TimelineRenderRange {
  *
  * Positive ranges keep their exact endpoints. A zero-length or reversed range
  * starts at the stored start beat and receives one horizontal-grid division;
- * the caller can use `invalid` to apply the chart-error filter.
+ * `invalid` marks it, so the chart-error filter draws it as rejected.
  */
 export function timelineRenderRange(
   startTime: readonly number[],
@@ -117,7 +112,6 @@ export function eventValueNumber(value: LineEventValue): number {
   return typeof value === "number" ? value : Number.NaN;
 }
 
-/** An instant event (`inst`) has no duration, so its track draws one edge. */
-export function isHookedEvent(event: JudgeLineEvent | null | undefined): boolean {
-  return event?.inst === true || Number(event?.inst) === 1;
-}
+// The hooked flag is chart data, so the predicate lives beside `JudgeLineEvent`
+// and is re-exported here for the timeline's own readers.
+export { isHookedEvent } from "../../global/chart/chart.ts";

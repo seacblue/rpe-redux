@@ -38,6 +38,19 @@ struct LaunchOptions {
 const BROWSER_ARGUMENTS: &str =
     "--autoplay-policy=no-user-gesture-required --force-high-performance-gpu";
 
+/// Whether a main-window event is the point at which its state is persisted.
+fn should_save_window_state(event: &tauri::WindowEvent) -> bool {
+    matches!(event, tauri::WindowEvent::CloseRequested { .. })
+}
+
+/// Whether a main-window event should close the companion diagnostics window.
+fn is_main_window_close_event(event: &tauri::WindowEvent) -> bool {
+    matches!(
+        event,
+        tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+    )
+}
+
 /// Build the WebView2 arguments while keeping the GPU policy on every launch.
 fn browser_arguments(remote_debugging_port: Option<u16>) -> String {
     match remote_debugging_port {
@@ -115,6 +128,7 @@ fn main() {
             services::server::write_runtime_port,
             services::tunnel::start_collab_tunnel,
             services::tunnel::stop_collab_tunnel,
+            app::bundled_tools::bundled_tool_status,
             services::lan::start_lan_bridge,
             services::lan::stop_lan_bridge,
             services::session::claim_collab_session,
@@ -170,6 +184,8 @@ fn main() {
             startup_files,
             assets::extensions::list_extensions,
             assets::extensions::read_extension_entry,
+            assets::extensions::read_extension_asset,
+            assets::extensions::read_extension_package,
             assets::extensions::install_extension,
             assets::extensions::remove_extension,
             assets::extensions::extension_watchdog_heartbeat,
@@ -255,8 +271,14 @@ fn main() {
             assets::extensions::start_watchdog(app.handle().clone());
             Ok(())
         })
-        .register_uri_scheme_protocol("redux", |context, request| {
-            media_response(context.app_handle(), request)
+        // The synchronous protocol hook runs on the WebView's thread. Media
+        // requests read files, so hand each one to the blocking pool and answer
+        // through the responder instead of freezing input while it reads.
+        .register_asynchronous_uri_scheme_protocol("redux", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(media_response(&app, request));
+            });
         })
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             // The extension sandbox shares the `main` webview label with the
@@ -274,14 +296,12 @@ fn main() {
 
     app.run(|handle, event| match event {
         tauri::RunEvent::WindowEvent { label, event, .. }
-            if label == "main"
-                && matches!(
-                    event,
-                    tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
-                ) =>
+            if label == "main" && is_main_window_close_event(&event) =>
         {
-            if let Some(window) = handle.get_webview_window("main") {
-                app::window_state::save(handle, &window);
+            if should_save_window_state(&event) {
+                if let Some(window) = handle.get_webview_window("main") {
+                    app::window_state::save(handle, &window);
+                }
             }
             diagnostics::performance_hud::close_companion(handle);
         }
@@ -298,7 +318,12 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::browser_arguments;
+    use super::{browser_arguments, should_save_window_state};
+
+    #[test]
+    fn destroyed_window_event_does_not_save_state_again() {
+        assert!(!should_save_window_state(&tauri::WindowEvent::Destroyed));
+    }
 
     #[test]
     fn browser_arguments_request_the_high_performance_gpu() {

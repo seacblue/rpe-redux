@@ -241,11 +241,24 @@ export function clearSelection(session: EditorSession): boolean {
   return true;
 }
 
+/** Stable ids for the pointer selection gestures shared by the editor surfaces. */
+export const SELECTION_SHORTCUT_IDS = Object.freeze({
+  note: "selection.note",
+  event: "selection.event",
+  line: "selection.line",
+  sweepAdd: "selection.sweep.add",
+  sweepRemove: "selection.sweep.remove",
+  toggle: "selection.toggle",
+  marquee: "selection.marquee",
+  marqueeRemove: "selection.marquee.remove",
+});
+
 /**
- * Select-all and the page keys move the selection this module edits.
+ * Select-all and the movement/stick keys act on the selection this module edits.
  *
- * `nudgeSelection` is the implementation, and the arrow keys it uses are absent
- * whenever nothing is selected — that is where the two contexts come from.
+ * `nudgeSelection` is the implementation of the arrow keys, and `stickSelectedEvents`
+ * is what the G/B pair runs; the hook toggle follows the same selected-event
+ * context. These event actions are absent whenever nothing is selected.
  */
 export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
   {
@@ -256,21 +269,80 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     defaults: [{ key: "A", modifiers: ["CTRL"] }],
   },
   {
-    id: "selection.sweep.add",
+    id: SELECTION_SHORTCUT_IDS.note,
+    category: "editor.selection",
+    title: "shortcuts.editor.selectNote",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0" }],
+    shared: true,
+    passive: true,
+    enabledFor: (context) => context.area === "notes",
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.event,
+    category: "editor.selection",
+    title: "shortcuts.editor.selectEvent",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0" }],
+    shared: true,
+    passive: true,
+    enabledFor: (context) => context.area === "events",
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.line,
+    category: "editor.selection",
+    title: "shortcuts.editor.selectLine",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0" }],
+    shared: true,
+    passive: true,
+    enabledFor: (context) => context.surface === "preview",
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.sweepAdd,
     category: "editor.selection",
     title: "shortcuts.editor.sweepSelect",
     scope: "editor",
     defaults: [{ key: "MOUSE0" }],
+    shared: true,
     surface: "timeline",
     passive: true,
   },
   {
-    id: "selection.sweep.remove",
+    id: SELECTION_SHORTCUT_IDS.sweepRemove,
     category: "editor.selection",
     title: "shortcuts.editor.sweepDeselect",
     scope: "editor",
     defaults: [{ key: "MOUSE2" }],
+    shared: true,
     surface: "timeline",
+    passive: true,
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.toggle,
+    category: "editor.selection",
+    title: "shortcuts.editor.toggleSelectionItem",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0", modifiers: ["CTRL"] }],
+    shared: true,
+    passive: true,
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.marquee,
+    category: "editor.selection",
+    title: "shortcuts.editor.marqueeSelect",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0", modifiers: ["SHIFT"] }],
+    shared: true,
+    passive: true,
+  },
+  {
+    id: SELECTION_SHORTCUT_IDS.marqueeRemove,
+    category: "editor.selection",
+    title: "shortcuts.editor.marqueeDeselect",
+    scope: "editor",
+    defaults: [{ key: "MOUSE0", modifiers: ["ALT", "SHIFT"] }],
+    shared: true,
     passive: true,
   },
   {
@@ -279,8 +351,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     category: "editor.selection",
     title: "shortcuts.editor.pageLeft",
     scope: "editor",
-    // Z/X/G/B form a left-hand movement cluster: horizontal on the bottom row,
-    // time on the home/bottom pair. The arrows stay as the familiar binding.
+    // Z/X nudge a selection horizontally; the arrows stay as the familiar binding.
     defaults: [{ key: "Z" }, { key: "LEFTARROW" }],
     enabledFor: (context) => context.hasSelection,
   },
@@ -299,7 +370,9 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     category: "editor.selection",
     title: "shortcuts.editor.pageUp",
     scope: "editor",
-    defaults: [{ key: "G" }, { key: "UPARROW" }],
+    // The arrow pair moves a selection in time. G and B belong to the event
+    // stick commands instead of duplicating the arrows.
+    defaults: [{ key: "UPARROW" }],
     enabledFor: (context) => context.hasSelection,
   },
   {
@@ -308,8 +381,38 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     category: "editor.selection",
     title: "shortcuts.editor.pageDown",
     scope: "editor",
-    defaults: [{ key: "B" }, { key: "DOWNARROW" }],
+    defaults: [{ key: "DOWNARROW" }],
     enabledFor: (context) => context.hasSelection,
+  },
+  {
+    id: "selection.event.stick.next",
+    category: "editor.selection",
+    title: "shortcuts.editor.stickNext",
+    scope: "editor",
+    // G joins the selected events' end values to the next event's start, the
+    // stick direction RPE puts on G.
+    defaults: [{ key: "G" }],
+    enabledFor: (context) => context.hasEventSelection === true,
+  },
+  {
+    id: "selection.event.stick.previous",
+    category: "editor.selection",
+    title: "shortcuts.editor.stickPrevious",
+    scope: "editor",
+    // B joins the selected events' start values to the previous event's end.
+    defaults: [{ key: "B" }],
+    enabledFor: (context) => context.hasEventSelection === true,
+  },
+  {
+    id: "selection.event.toggleHooked",
+    shared: true,
+    category: "editor.selection",
+    title: "shortcuts.editor.toggleHooked",
+    scope: "editor",
+    // F is also the sampler's apply key; the sampler owns it while open.
+    defaults: [{ key: "F" }],
+    enabledFor: (context) =>
+      context.area === "events" && context.hasEventSelection === true && !context.samplingActive,
   },
   {
     id: "selection.scale.narrower",

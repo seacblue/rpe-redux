@@ -2,10 +2,9 @@
  * Pointer interaction for the event field: hit testing, placement, selection,
  * and edge trimming. Gestures become event commands; chart data stays outside.
  */
-import type { TimelineRuntimeSurface } from "../drawing/timelineReceiver.ts";
+import type { TimelineEventInteractionReceiver } from "../drawing/timelineReceiver.ts";
 import {
   selectEventsInRectangle,
-  shiftSelectedEvents,
   timelineEmptyPanPress,
   timelineSweepEnabled,
 } from "../../../../../../core/edit/timeline/selection.ts";
@@ -14,11 +13,7 @@ import {
   eventEdgePointerDelta,
 } from "../../../../../../core/edit/timeline/dragPreview.ts";
 import { dragPrekeyHeld } from "../../../../../../core/edit/timeline/dragPrekey.ts";
-import {
-  beatValue,
-  compareBeats,
-  type Beat,
-} from "../../../../../../core/global/chart/timing/beat.ts";
+import { beatValue, toBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import type { LineEventValue } from "../../../../../../core/global/chart/chart.ts";
 import { eventTypeAt } from "../drawing/tracks.ts";
@@ -28,7 +23,7 @@ import {
   eventListAt,
   eventList,
 } from "../../../../../../core/edit/events/eventTracks.ts";
-import { placeEventAtTarget } from "../../../../../../core/edit/events/eventCommands.ts";
+import { placeEventAtBeatTarget } from "../../../../../../core/edit/events/eventCommands.ts";
 import type { EventInteractionHandle } from "../drawing/canvas.ts";
 import type {
   TimelineEventDrag,
@@ -40,68 +35,22 @@ import {
   type OverlapMenuAction,
 } from "../../../../../overlays/overlap/overlapMenu.ts";
 import { lockSweepArea, timelineSweepMode } from "../selection/sweepSelection.ts";
-import { eventEdgeAt, eventEdgeDragFor, selectEventEdgeTarget } from "./eventEdgeDrag.ts";
+import { SELECTION_SHORTCUT_IDS } from "../../../../../../core/edit/selection/control.ts";
+import { matchesSelectionShortcut } from "../selection/selectionShortcuts.ts";
+import {
+  clearEventSelectionAnchor,
+  reconcileEventSelectionAnchor,
+  rememberEventSelection,
+} from "../../../../../../core/edit/selection/eventSelectionAnchor.ts";
+import {
+  clearEventDragPreview,
+  commitEventEdgeDrag,
+  eventEdgeAt,
+  eventEdgeDragFor,
+  eventEdgePressDrag,
+  syncEventDragPreview,
+} from "./eventEdgeDrag.ts";
 import { drawPendingEvent } from "./eventOverlayDrawing.ts";
-
-type EventTimeline = Pick<
-  TimelineRuntimeSurface,
-  | "appearance"
-  | "cache"
-  | "eventBatch"
-  | "eventsCanvas"
-  | "getSession"
-  | "eventTypes"
-  | "changed"
-  | "finishRectangle"
-  | "rectangleTimes"
-  | "updateSweep"
-> & {
-  gestures: Pick<
-    TimelineRuntimeSurface["gestures"],
-    | "eventRects"
-    | "eventRectsForLine"
-    | "eventCursor"
-    | "layer"
-    | "notify"
-    | "hoverArea"
-    | "clipboardPointer"
-    | "tool"
-    | "previewPick"
-    | "overlapHover"
-    | "overlapMenuOpen"
-    | "isEventOverlapHovered"
-    | "suppressNextContextMenu"
-  >;
-  viewport: Pick<
-    TimelineRuntimeSurface["viewport"],
-    | "eventTypesForLine"
-    | "eventBarWidth"
-    | "factorForLine"
-    | "lineIndexAt"
-    | "panelWidth"
-    | "panelIndex"
-    | "panelStride"
-    | "multiLineViewportOffset"
-    | "panMultiLine"
-    | "eventBeatAt"
-    | "gridCount"
-    | "point"
-    | "panelCount"
-    | "timeAt"
-    | "tempo"
-    | "origin"
-    | "viewHeight"
-    | "judgementOffset"
-    | "scale"
-    | "scaleForArea"
-    | "multiLineScroll"
-    | "eventColumnBounds"
-    | "eventInset"
-    | "verticalForLine"
-    | "eventVertical"
-    | "division"
-  >;
-};
 
 /** Event hit rectangle, matching an element of `timeline.eventRects`. */
 interface EventRect {
@@ -129,14 +78,14 @@ function formatEventValue(value: LineEventValue): string {
 
 /** Pointer interaction for event bars: hit testing, selection, placement, and marquee drags. */
 export class EventInteraction implements EventInteractionHandle {
-  timeline: EventTimeline;
+  timeline: TimelineEventInteractionReceiver;
   canvas: HTMLCanvasElement;
   reportError: (error: unknown) => void;
   drag: TimelineEventDrag | null;
   pending: EventInteractionHandle["pending"];
 
   /** Bind the interaction to the event canvas and its error reporter. */
-  constructor(timeline: EventTimeline, reportError: (error: unknown) => void) {
+  constructor(timeline: TimelineEventInteractionReceiver, reportError: (error: unknown) => void) {
     this.timeline = timeline;
     this.canvas = timeline.eventsCanvas;
     this.reportError = reportError;
@@ -217,7 +166,9 @@ export class EventInteraction implements EventInteractionHandle {
           session.marqueeSelection = null;
           session.selectionMode = "single";
           session.lineIndex = targetLine;
-          session.eventSelection = new Set([eventKey(rectangle.type, rectangle.index)]);
+          const key = eventKey(rectangle.type, rectangle.index);
+          session.eventSelection = new Set([key]);
+          rememberEventSelection(session, targetLine, key);
           session.multiEventSelection.clear();
           session.multiLineEnabled = false;
           session.multiLineIndices = [];
@@ -254,9 +205,15 @@ export class EventInteraction implements EventInteractionHandle {
 
   /**
    * Arm placement of a new event, or commit it when placement is already pending.
-   * Q makes a hook event and R alone a normal one; the span is the preview.
+   * The key used to complete placement decides whether the event is hooked:
+   * Q synchronizes both values and R leaves them independent.
    */
-  place(type?: string | null, beat?: number, easingType?: number | null, inst = false): boolean {
+  place(
+    type?: string | null,
+    beat?: number | Beat,
+    easingType?: number | null,
+    inst = false,
+  ): boolean {
     const session = this.timeline.getSession();
     if (!session.editable || !session.line) {
       return false;
@@ -286,7 +243,11 @@ export class EventInteraction implements EventInteractionHandle {
       return false;
     }
     const at =
-      beat ?? (point ? this.timeline.viewport.eventBeatAt(point.y, eventType, true) : undefined);
+      beat !== undefined
+        ? toBeat(beat)
+        : point
+          ? this.timeline.viewport.eventBeatAtTriple(point.y, eventType)
+          : undefined;
     if (at === undefined) {
       return false;
     }
@@ -296,16 +257,20 @@ export class EventInteraction implements EventInteractionHandle {
       this.pending = { type: eventType, beat: at, lineIndex, inst };
       session.notify();
     } else {
-      const result = placeEventAtTarget(session, {
-        target: {
-          lineIndex: this.pending.lineIndex ?? lineIndex,
+      const pending = this.pending;
+      const result = placeEventAtBeatTarget(
+        session,
+        {
+          lineIndex: pending.lineIndex ?? lineIndex,
           layer: session.eventLayer,
-          eventType: this.pending.type,
-          from: { beat: this.pending.beat, positionX: 0 },
+          eventType: pending.type,
+          from: { beat: pending.beat, positionX: 0 },
           to: { beat: at, positionX: 0 },
         },
-        payload: { easingType: easingType ?? undefined, instant: inst || this.pending.inst },
-      });
+        // The completion key owns the hook state. The pending key only affects
+        // the preview, so Q followed by R must finish as an ordinary event.
+        { easingType: easingType ?? undefined, instant: inst },
+      );
       if (result.status === "rejected") {
         const issue = result.issues?.[0];
         this.timeline.gestures.notify?.(
@@ -324,7 +289,7 @@ export class EventInteraction implements EventInteractionHandle {
 
   /** Handle an event-field press: selection, marquee start, placement, or pan. */
   down(event: PointerEvent): void {
-    if (![0, 1, 2].includes(event.button)) {
+    if (![0, 2].includes(event.button)) {
       return;
     }
     event.preventDefault?.();
@@ -332,13 +297,46 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     const session = this.timeline.getSession();
-    if (event.button === 0 && !event.ctrlKey && !event.shiftKey) {
+    const selectEvent = matchesSelectionShortcut(
+      SELECTION_SHORTCUT_IDS.event,
+      event,
+      "events",
+      "timeline",
+      event.target,
+    );
+    const toggleSelection = matchesSelectionShortcut(
+      SELECTION_SHORTCUT_IDS.toggle,
+      event,
+      "events",
+      "timeline",
+      event.target,
+    );
+    const marqueeSelection = matchesSelectionShortcut(
+      SELECTION_SHORTCUT_IDS.marquee,
+      event,
+      "events",
+      "timeline",
+      event.target,
+    );
+    const marqueeRemove = matchesSelectionShortcut(
+      SELECTION_SHORTCUT_IDS.marqueeRemove,
+      event,
+      "events",
+      "timeline",
+      event.target,
+    );
+    if (selectEvent) {
       session.marqueeSelection = null;
     }
     if (event.button === 0) {
       session.selectionRevision += 1;
     }
     const point = this.timeline.viewport.point(event, this.canvas);
+    this.timeline.gestures.cursorLineIndex = this.timeline.viewport.lineIndexAt(
+      point.x,
+      this.canvas.clientWidth,
+      "events",
+    );
     const rectangle = this.hit(point);
     const dragPrekey = dragPrekeyHeld();
     const multiMode = session.multiLineActive;
@@ -359,24 +357,19 @@ export class EventInteraction implements EventInteractionHandle {
     const sweepMode = timelineSweepEnabled({ multiLineActive: multiMode, panelCount })
       ? timelineSweepMode(session, event, "events")
       : null;
-    // Ctrl or Z + right drag trims the tail; it wins over the right-button sweep.
-    if ((event.ctrlKey || dragPrekey) && event.button === 2 && rectangle) {
-      selectEventEdgeTarget(session, rectangle);
-      const edgeDrag = eventEdgeDragFor(
-        this.timeline,
-        rectangle,
-        point,
-        "endTime",
-        event.pointerId,
-      );
-      if (edgeDrag) {
-        this.drag = edgeDrag;
+    // Z trims the single selected event from anywhere; Ctrl needs a bar press.
+    const pending = Boolean(this.pending);
+    const prekey = dragPrekey;
+    const edgeDrag = eventEdgePressDrag(this.timeline, event, point, rectangle, pending, prekey);
+    if (edgeDrag) {
+      this.drag = edgeDrag;
+      if (event.button === 2) {
         this.timeline.gestures.suppressNextContextMenu();
-        this.canvas.setPointerCapture(event.pointerId);
-        session.notify();
-        this.timeline.changed();
-        return;
       }
+      this.canvas.setPointerCapture(event.pointerId);
+      session.notify();
+      this.timeline.changed();
+      return;
     }
     if (
       sweepMode &&
@@ -407,7 +400,7 @@ export class EventInteraction implements EventInteractionHandle {
     if (event.button === 2) {
       return;
     }
-    if (event.ctrlKey || event.shiftKey || event.button === 1) {
+    if (toggleSelection || marqueeSelection || marqueeRemove) {
       session.multiSelectionIntent = "events";
     } else {
       session.multiSelectionIntent = null;
@@ -415,13 +408,7 @@ export class EventInteraction implements EventInteractionHandle {
     this.timeline.gestures.eventCursor = point;
     this.timeline.gestures.hoverArea = "events";
     this.timeline.gestures.clipboardPointer = point;
-    if (
-      event.button === 0 &&
-      !event.ctrlKey &&
-      !event.shiftKey &&
-      !this.timeline.gestures.tool &&
-      !this.pending
-    ) {
+    if (selectEvent && !this.timeline.gestures.tool && !this.pending) {
       const overlapping = this.hits(point);
       if (overlapping.length > 1) {
         const canvas = this.canvas;
@@ -457,11 +444,12 @@ export class EventInteraction implements EventInteractionHandle {
         ? this.timeline.viewport.lineIndexAt(point.x, this.canvas.clientWidth, "events")
         : session.lineIndex;
     if (
-      event.button === 0 &&
+      selectEvent &&
       this.timeline.gestures.tool &&
       !rectangle &&
-      !event.shiftKey &&
-      !event.ctrlKey
+      !toggleSelection &&
+      !marqueeSelection &&
+      !marqueeRemove
     ) {
       try {
         this.place(null);
@@ -485,13 +473,14 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     session.focus = "events";
-    if (!panBlank && !event.ctrlKey && !event.shiftKey && event.button !== 1) {
+    if (!panBlank && !toggleSelection && !marqueeSelection && !marqueeRemove) {
       session.selection.clear();
       if (session.multiLineActive && session.multiLineMode === "events") {
         session.multiEventSelection.clear();
       }
       if (!rectangle) {
         session.eventSelection.clear();
+        clearEventSelectionAnchor(session);
       }
       session.selectionMode = "none";
     }
@@ -499,7 +488,7 @@ export class EventInteraction implements EventInteractionHandle {
       this.canvas.focus({ preventScroll: true });
     }
     this.canvas.setPointerCapture(event.pointerId);
-    if (multiMode && (event.shiftKey || event.button === 1)) {
+    if (multiMode && (marqueeSelection || marqueeRemove)) {
       const worldX =
         point.x + this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
       this.drag = {
@@ -512,14 +501,11 @@ export class EventInteraction implements EventInteractionHandle {
         currentWorldX: worldX,
         startFactor: this.timeline.viewport.factorForLine(panelLineIndex),
         startSeconds:
-          this.timeline.viewport.tempo.seconds(
-            this.timeline.viewport.origin,
-            this.timeline.viewport.factorForLine(panelLineIndex),
-          ) +
+          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
           (this.timeline.viewport.viewHeight() - this.timeline.viewport.judgementOffset - point.y) /
             this.timeline.viewport.scaleForArea("events"),
         append: true,
-        remove: event.altKey,
+        remove: marqueeRemove,
         historyKey: marqueeHistoryKey(session),
         ...captureEventBaseline(session, true),
       };
@@ -529,9 +515,9 @@ export class EventInteraction implements EventInteractionHandle {
         pointerId: event.pointerId,
         start: point,
         current: point,
-        clearOnClick: !event.ctrlKey && !event.shiftKey,
+        clearOnClick: !toggleSelection && !marqueeSelection && !marqueeRemove,
       };
-    } else if (!multiMode && (event.shiftKey || event.button === 1)) {
+    } else if (!multiMode && (marqueeSelection || marqueeRemove)) {
       this.drag = {
         kind: "rectangle",
         area: "events",
@@ -539,22 +525,17 @@ export class EventInteraction implements EventInteractionHandle {
         start: point,
         startFactor: this.timeline.viewport.factorForLine(session.lineIndex),
         startSeconds:
-          this.timeline.viewport.tempo.seconds(
-            this.timeline.viewport.origin,
-            this.timeline.viewport.factorForLine(session.lineIndex),
-          ) +
+          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
           (this.timeline.viewport.viewHeight() - this.timeline.viewport.judgementOffset - point.y) /
             this.timeline.viewport.scaleForArea("events"),
         current: point,
         append: true,
-        remove: event.altKey,
+        remove: marqueeRemove,
         historyKey: marqueeHistoryKey(session),
         ...captureEventBaseline(session, true),
       };
-    } else if (rectangle && event.button === 0) {
+    } else if (rectangle && (selectEvent || toggleSelection)) {
       const key = eventKey(rectangle.type, rectangle.index);
-      // A Ctrl edge press keeps the selection so the edge drag can commit.
-      const ctrlEdge = event.ctrlKey ? eventEdgeAt(rectangle, point) : null;
       if (
         session.multiLineActive &&
         session.multiLineMode === "events" &&
@@ -563,8 +544,9 @@ export class EventInteraction implements EventInteractionHandle {
         const selected = new Set<string>(
           session.multiEventSelection.get(rectangle.lineIndex ?? session.lineIndex) ?? [],
         );
-        if (event.ctrlKey && !ctrlEdge) {
-          if (selected.has(key)) {
+        const wasSelected = selected.has(key);
+        if (toggleSelection) {
+          if (wasSelected) {
             selected.delete(key);
           } else {
             selected.add(key);
@@ -577,26 +559,38 @@ export class EventInteraction implements EventInteractionHandle {
         if (rectangle.lineIndex === session.lineIndex) {
           session.eventSelection = new Set(selected);
         }
+        if (toggleSelection && wasSelected) {
+          reconcileEventSelectionAnchor(session);
+        } else {
+          rememberEventSelection(session, rectangle.lineIndex ?? session.lineIndex, key);
+        }
       } else {
-        if (event.ctrlKey && !ctrlEdge) {
+        if (toggleSelection) {
           if (session.eventSelection.has(key)) {
             session.eventSelection.delete(key);
           } else {
             session.eventSelection.add(key);
           }
-        } else if (ctrlEdge) {
-          session.eventSelection.add(key);
         } else if (!session.eventSelection.has(key)) {
           session.eventSelection = new Set([key]);
+        }
+        if (toggleSelection && !session.eventSelection.has(key)) {
+          reconcileEventSelectionAnchor(session);
+        } else {
+          rememberEventSelection(session, session.lineIndex, key);
         }
       }
       const hasSelection =
         session.eventSelection.size > 0 ||
         [...session.multiEventSelection.values()].some((selection) => selection.size > 0);
-      session.selectionMode = !hasSelection ? "none" : event.ctrlKey ? "multi" : "single";
-      // Z trims the head from anywhere; Ctrl+left trims the head of an edge
-      // press; a plain press near an edge trims the edge under the pointer.
-      const edgeKind = dragPrekey || ctrlEdge ? "startTime" : eventEdgeAt(rectangle, point);
+      session.selectionMode = !hasSelection ? "none" : toggleSelection ? "multi" : "single";
+      // Z trims the head from anywhere; a plain press near an edge trims the
+      // edge under the pointer. Ctrl+left remains exclusively selection toggle.
+      const edgeKind = toggleSelection
+        ? null
+        : dragPrekey
+          ? "startTime"
+          : eventEdgeAt(rectangle, point);
       if (edgeKind) {
         const edgeDrag = eventEdgeDragFor(
           this.timeline,
@@ -606,6 +600,7 @@ export class EventInteraction implements EventInteractionHandle {
           event.pointerId,
         );
         if (edgeDrag) {
+          edgeDrag.prekey = dragPrekey;
           this.drag = edgeDrag;
         }
       }
@@ -616,6 +611,11 @@ export class EventInteraction implements EventInteractionHandle {
   /** Track the hover cursor and advance the active event drag. */
   move(event: PointerEvent): void {
     const point = this.timeline.viewport.point(event, this.canvas);
+    this.timeline.gestures.cursorLineIndex = this.timeline.viewport.lineIndexAt(
+      point.x,
+      this.canvas.clientWidth,
+      "events",
+    );
     this.timeline.gestures.eventCursor = point;
     this.timeline.gestures.clipboardPointer = point;
     this.timeline.gestures.hoverArea = "events";
@@ -630,11 +630,14 @@ export class EventInteraction implements EventInteractionHandle {
         point.x + this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
       if (drag.startFactor !== undefined) {
         drag.currentSeconds =
-          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin, drag.startFactor) +
+          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
           (this.timeline.viewport.viewHeight() -
             (this.timeline.viewport.judgementOffset ?? 42) -
             drag.current.y) /
             this.timeline.viewport.scaleForArea("events");
+      }
+      if (syncEventDragPreview(this.timeline, drag, this.beatDelta())) {
+        this.timeline.getSession().notify("selection");
       }
       if (drag.kind === "multi-pan") {
         const deltaX = point.x - previous.x;
@@ -711,7 +714,7 @@ export class EventInteraction implements EventInteractionHandle {
       this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
     if (current.startFactor !== undefined) {
       current.currentSeconds =
-        this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin, current.startFactor) +
+        this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
         (this.timeline.viewport.viewHeight() -
           (this.timeline.viewport.judgementOffset ?? 42) -
           current.current.y) /
@@ -743,6 +746,10 @@ export class EventInteraction implements EventInteractionHandle {
             right,
             bottom,
             top,
+            selectionDirection:
+              (drag.currentWorldX ?? drag.current.x) >= (drag.startWorldX ?? drag.start.x)
+                ? "forward"
+                : "reverse",
             append: drag.append,
             remove: drag.remove,
             baseNotes: drag.baselineNotes,
@@ -769,21 +776,14 @@ export class EventInteraction implements EventInteractionHandle {
             },
           },
         );
-      } else if (
-        compareBeats(delta, [0, 0, 1]) !== 0 &&
-        Math.abs(drag.current.y - drag.start.y) > 5
-      ) {
-        shiftSelectedEvents(
-          session,
-          drag.kind,
-          delta,
-          drag.kind === "move"
-            ? t("editorPanels.inspector.eventInteraction.move")
-            : t("editorPanels.inspector.eventInteraction.resize"),
-        );
+      } else {
+        commitEventEdgeDrag(session, drag, delta);
       }
     } catch (error) {
       this.reportError(error);
+    }
+    if (clearEventDragPreview()) {
+      session.notify("selection");
     }
     this.timeline.changed();
   }

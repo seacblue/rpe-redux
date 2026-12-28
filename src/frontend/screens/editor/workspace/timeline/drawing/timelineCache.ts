@@ -42,7 +42,12 @@ import type {
   TimelineEventLayer,
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { TimelinePalette } from "./canvas.ts";
-import { readCanvasPalette, selectionColor } from "../../../canvas/palette.ts";
+import {
+  colorSettingOverride,
+  EVENT_HOOKED_COLOR_KEY,
+  readCanvasPalette,
+  selectionColor,
+} from "../../../canvas/palette.ts";
 import { sizeCanvasBackingStore } from "../../../canvas/canvas2d.ts";
 import { notePaintLayer } from "../../../canvas/noteSpriteGroups.ts";
 
@@ -854,7 +859,7 @@ export class TimelineCache {
     if (cached !== undefined) {
       return cached;
     }
-    const seconds = tempo.seconds(beat, normalizedFactor);
+    const seconds = tempo.seconds(beat);
     // Keep pathological charts from turning this cache into an unbounded store.
     if (byBeat.size >= 131072) {
       byBeat.clear();
@@ -877,6 +882,9 @@ export class TimelineCache {
       selectionColor("selected-event-color", "#00C800"),
       selectionColor("collaboration-selected-note-color", "#FFCC66"),
       selectionColor("collaboration-selected-event-color", "#FFCC66"),
+      // The hooked-event colour is a settings row, so a changed value has to
+      // invalidate the cached palette the same way a theme switch does.
+      colorSettingOverride(EVENT_HOOKED_COLOR_KEY),
     ].join("|");
     if (this.theme !== theme) {
       this.colors = readCanvasPalette();

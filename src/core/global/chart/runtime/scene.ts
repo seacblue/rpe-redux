@@ -28,6 +28,7 @@ import { CONTROL_TRACKS, type ControlTrackProperty } from "../chartTracks.ts";
 import { trajectoryHasRotation } from "../trajectory/curveTrajectory.ts";
 import { beatValue, isOrderedBeatRange } from "../timing/beat.ts";
 import { isPlaceholderLine } from "../streaming/chartDocument.ts";
+import { registeredChartDocument } from "../streaming/chartDocumentRegistry.ts";
 import { noteAlpha } from "../optionalFeatures.ts";
 import { renderDetailedProfileEnabled } from "../../../diagnostics/renderMetrics.ts";
 import { contentFingerprint } from "../chartContentHash.ts";
@@ -48,6 +49,18 @@ export const DEFAULT_LINE_COLOR = [237, 236, 176] as const;
 /** The geometric channels a line samples each frame, in `sampleChannels` order. */
 const CHANNELS = ["moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"] as const;
 const CHANNEL_COUNT = CHANNELS.length;
+
+/**
+ * Read the line's Hold hit-effect rate from `bpmfactor`.
+ *
+ * `bpmfactor` is not a chart time scale. Notes, events, shader effects and the
+ * playhead always follow the global `BPMList`; only a Hold's repeated hit pulse
+ * on this line uses this multiplier. A missing or non-positive value reads as 1.
+ */
+export function holdHitRateOf(line: { bpmfactor?: number } | undefined): number {
+  const value = Number(line?.bpmfactor ?? 1);
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
 
 /** Reusable broad-phase candidates for a line whose spatial query is invariant. */
 interface VisibilityCandidateCache {
@@ -401,7 +414,14 @@ function canCoverActiveHoldsSpatially(speeds: readonly SpeedIntegral[]): boolean
 export class LineRuntime {
   declare line: JudgeLine;
   declare tempo: TempoSource;
-  declare factor: number;
+  /**
+   * Multiplier for this line's Hold hit-effect pulse rate.
+   *
+   * The authored `bpmfactor` only changes how often a Hold on this line emits a
+   * hit pulse. It is not a time scale: notes, events and shader effects always
+   * use the chart's global BPM grid.
+   */
+  declare holdHitRate: number;
   declare tracks: Record<
     "moveXEvents" | "moveYEvents" | "rotateEvents" | "alphaEvents",
     EventTrack[]
@@ -482,8 +502,7 @@ export class LineRuntime {
   ) {
     this.line = line;
     this.tempo = tempo;
-    const factor = line.bpmfactor ?? 1;
-    this.factor = factor;
+    this.holdHitRate = holdHitRateOf(line);
     this.tracks = Object.fromEntries(
       (["moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"] as const).map((type) => [
         type,
@@ -500,7 +519,7 @@ export class LineRuntime {
                   trajectoryAxis: type === "moveYEvents" ? "y" : "rotation",
                 }))
             : [];
-          return new EventTrack([...(layer?.[type] ?? []), ...virtual], tempo, factor, 0);
+          return new EventTrack([...(layer?.[type] ?? []), ...virtual], tempo, 0);
         }),
       ]),
     ) as LineRuntime["tracks"];
@@ -508,7 +527,7 @@ export class LineRuntime {
     this.applyTrackOffsets();
     this.speeds = (line.eventLayers ?? [])
       .slice(0, 5)
-      .map((layer) => new SpeedIntegral(layer?.speedEvents, tempo, factor));
+      .map((layer) => new SpeedIntegral(layer?.speedEvents, tempo));
     this.floorCursor = new LineFloorCursor(this.speeds);
     this.floorIsStatic = this.floorCursor.isStatic;
     this.holdActivationCoveredBySpatial = canCoverActiveHoldsSpatially(this.speeds);
@@ -527,7 +546,7 @@ export class LineRuntime {
     this.extended = Object.fromEntries(
       defaults.map(([type, fallback]) => [
         type,
-        new EventTrack(line.extended?.[type], tempo, factor, fallback),
+        new EventTrack(line.extended?.[type], tempo, fallback),
       ]),
     ) as LineRuntime["extended"];
     this.controls = Object.fromEntries(
@@ -549,8 +568,8 @@ export class LineRuntime {
       if (!isOrderedBeatRange(note.startTime, note.endTime)) {
         return [];
       }
-      const start = tempo.seconds(note.startTime, factor);
-      const end = tempo.seconds(note.endTime, factor);
+      const start = tempo.seconds(note.startTime);
+      const end = tempo.seconds(note.endTime);
       return [
         {
           noteIndex,
@@ -597,7 +616,7 @@ export class LineRuntime {
     const previous = this.line.notes ?? [];
     const next = line.notes ?? [];
     this.line = line;
-    this.factor = line.bpmfactor ?? 1;
+    this.holdHitRate = holdHitRateOf(line);
     let appendedHold = false;
     for (let index = previous.length; index < next.length; index++) {
       const note = next[index];
@@ -607,8 +626,8 @@ export class LineRuntime {
       if (note.type === 2) {
         appendedHold = true;
       }
-      const start = this.tempo.seconds(note.startTime, this.factor);
-      const end = this.tempo.seconds(note.endTime, this.factor);
+      const start = this.tempo.seconds(note.startTime);
+      const end = this.tempo.seconds(note.endTime);
       const startFloor = this.floor(start);
       const endFloor = this.floor(end);
       const offset = note.yOffset ?? 0;
@@ -651,8 +670,7 @@ export class LineRuntime {
     const next = Object.create(LineRuntime.prototype) as LineRuntime;
     Object.assign(next, this);
     next.line = line;
-    const factor = line.bpmfactor ?? 1;
-    next.factor = factor;
+    next.holdHitRate = holdHitRateOf(line);
     const sourceNotes = line.notes ?? [];
     const reusableChanges =
       hint?.kind === "visual" && sourceNotes.length === (this.line.notes ?? []).length
@@ -682,8 +700,8 @@ export class LineRuntime {
       if (!isOrderedBeatRange(note.startTime, note.endTime)) {
         return [];
       }
-      const start = next.tempo.seconds(note.startTime, factor);
-      const end = next.tempo.seconds(note.endTime, factor);
+      const start = next.tempo.seconds(note.startTime);
+      const end = next.tempo.seconds(note.endTime);
       const startFloor = next.floor(start);
       const endFloor = next.floor(end);
       const offset = note.yOffset ?? 0;
@@ -718,7 +736,7 @@ export class LineRuntime {
   withEventLine(line: JudgeLine): LineRuntime | null {
     if (
       line.notes !== this.line.notes ||
-      line.bpmfactor !== this.factor ||
+      line.bpmfactor !== this.line.bpmfactor ||
       line.Texture !== this.line.Texture ||
       line.attachUI !== this.line.attachUI ||
       !sameControlSources(this.line, line) ||
@@ -729,7 +747,7 @@ export class LineRuntime {
     const next = Object.create(LineRuntime.prototype) as LineRuntime;
     Object.assign(next, this);
     next.line = line;
-    next.factor = line.bpmfactor ?? 1;
+    next.holdHitRate = holdHitRateOf(line);
     const newLayers = line.eventLayers ?? [];
     next.tracks = Object.fromEntries(
       (["moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents"] as const).map((type) => [
@@ -748,7 +766,7 @@ export class LineRuntime {
           if (previous) {
             return previous.withSources(sources);
           }
-          return new EventTrack(sources, this.tempo, next.factor, 0);
+          return new EventTrack(sources, this.tempo, 0);
         }),
       ]),
     ) as LineRuntime["tracks"];
@@ -756,8 +774,7 @@ export class LineRuntime {
     next.speeds = newLayers
       .slice(0, 5)
       .map(
-        (layer, index) =>
-          this.speeds[index] ?? new SpeedIntegral(layer?.speedEvents, this.tempo, next.factor),
+        (layer, index) => this.speeds[index] ?? new SpeedIntegral(layer?.speedEvents, this.tempo),
       );
     next.floorCursor = new LineFloorCursor(next.speeds);
     const defaults: [keyof LineRuntime["extended"], LineEventValue][] = [
@@ -881,10 +898,12 @@ export class LineRuntime {
           incline: 0,
           floor: 0,
         } satisfies LineState);
-      result.x = 0;
-      result.y = 0;
-      result.rotation = 0;
-      result.alpha = 0;
+      // Every channel is constant, but a constant need not be the channel's neutral
+      // value: a flat moveX of 40 holds the line at 40 for the whole chart.
+      result.x = this.trackOffsetList[0];
+      result.y = this.trackOffsetList[1];
+      result.rotation = this.trackOffsetList[2];
+      result.alpha = this.trackOffsetList[3];
       result.scaleX = 1;
       result.scaleY = this.staticScaleY;
       result.color = this.staticColor;
@@ -1231,6 +1250,11 @@ function emptyLineState(): SampledLineState {
   return EMPTY_LINE_STATE;
 }
 
+/** Reuse a sampled state only when it is writable; the shared empty state is frozen. */
+function reusableLineState(state: SampledLineState | undefined): SampledLineState | undefined {
+  return state === EMPTY_LINE_STATE ? undefined : state;
+}
+
 /** Compose one line's local state under its parent's world transform. */
 function composeParentState(
   parent: SampledLineState,
@@ -1481,6 +1505,14 @@ function sameLineSources(previous: JudgeLine, next: JudgeLine): boolean {
   );
 }
 
+/** Optional per-pass budget for changed lines a paged document just materialized. */
+export interface SceneCompileOptions {
+  /** Notes plus events one patch pass may compile. */
+  readonly maxObjects?: number;
+  /** Changed lines one patch pass may compile. */
+  readonly maxLines?: number;
+}
+
 /** Compiled chart runtime: line order plus per-line sampling and rebuild caches. */
 export class SceneRuntime {
   declare cache: WeakMap<JudgeLine, LineRuntime>;
@@ -1525,6 +1557,21 @@ export class SceneRuntime {
   private runtimeById = new Map<string, LineRuntime>();
   /** Counters exposed to the preview timing sample without allocating per frame. */
   readonly lastSampleStats: SceneSampleStats = emptySceneSampleStats();
+  /** Changed lines the last patch pass left for the next frame. */
+  private deferredPatchCount = 0;
+  /** A fresh full-chart compile split across calls; finalized only when complete. */
+  private incrementalCompile: {
+    chart: Chart;
+    tempo: TempoSource;
+    color: number[];
+    sourceLines: JudgeLine[];
+    index: number;
+  } | null = null;
+
+  /** True when a patch pass stopped at its budget and needs another frame. */
+  get hasDeferredCompile(): boolean {
+    return this.deferredPatchCount > 0;
+  }
 
   /** Return whether a line's world transform is time-invariant, including its parent chain. */
   isWorldStateStatic(index: number): boolean {
@@ -1569,6 +1616,8 @@ export class SceneRuntime {
     this.lastSampleStats.continuousLineCount = 0;
     this.lastSampleStats.parentComposeCount = 0;
     this.lastSampleStats.stateCopyCount = 0;
+    this.deferredPatchCount = 0;
+    this.incrementalCompile = null;
   }
 
   /** Compile `chart`, reusing or incrementally updating line runtimes where possible. */
@@ -1578,6 +1627,7 @@ export class SceneRuntime {
     defaultLineColor: readonly number[] = this.defaultLineColor,
     changedLineIndexes?: readonly number[],
     noteChangeHints?: readonly NoteChangeHint[],
+    options: SceneCompileOptions = {},
   ): void {
     const nextColor = normalizedColor(defaultLineColor);
     const colorChanged = !colorsEqual(this.defaultLineColor, nextColor);
@@ -1620,6 +1670,7 @@ export class SceneRuntime {
       sameLineCount &&
       patchIndexes.length === 0
     ) {
+      this.deferredPatchCount = 0;
       return;
     }
     const tempoChanged = this.tempo !== tempo;
@@ -1637,6 +1688,13 @@ export class SceneRuntime {
       previousChart !== null &&
       sameLineCount &&
       this.lines.length === sourceLines.length;
+    // A paged batch can add thousands of events to several lines at once. Compile
+    // a bounded slice now and leave the rest for the next frame; the preview
+    // requests that frame while `hasDeferredCompile` stays true.
+    const compileIndexes = canPatch
+      ? this.budgetedPatchIndexes(chart, patchIndexes, options)
+      : patchIndexes;
+    const deferredPatchCount = canPatch ? patchIndexes.length - compileIndexes.length : 0;
     const previousById = this.runtimeById;
     const noteHintsByLine = new Map(
       (noteChangeHints ?? []).map((hint) => [hint.lineIndex, hint] as const),
@@ -1711,7 +1769,7 @@ export class SceneRuntime {
       if (lineLocal) {
         let noteOrderChanged = false;
         let staticnessChanged = false;
-        for (const index of patchIndexes) {
+        for (const index of compileIndexes) {
           const previousLine = previousLines[index];
           const nextLine = sourceLines[index];
           if (!nextLine || previousLine === nextLine) {
@@ -1738,6 +1796,7 @@ export class SceneRuntime {
         if (noteOrderChanged) {
           this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
         }
+        this.deferredPatchCount = deferredPatchCount;
         if (noteOnly) {
           return;
         }
@@ -1751,7 +1810,7 @@ export class SceneRuntime {
         }
         this.sampledSeconds = Number.NaN;
         this.sampledStates = null;
-        for (const index of patchIndexes) {
+        for (const index of compileIndexes) {
           this.localStates[index] = undefined;
           this.localStateVersions[index] = (this.localStateVersions[index] + 1) >>> 0;
           this.worldStateCache[index] = undefined;
@@ -1762,7 +1821,7 @@ export class SceneRuntime {
       this.sampledStates = null;
       refreshParents();
       this.runtimeById = new Map(previousById);
-      for (const index of patchIndexes) {
+      for (const index of compileIndexes) {
         const previousLine = previousLines[index];
         const nextLine = sourceLines[index];
         if (previousLine && previousLine !== nextLine) {
@@ -1775,7 +1834,11 @@ export class SceneRuntime {
           nextLine,
           noteHintsByLine.get(index),
         ) as unknown as LineRuntime;
+        if (nextLine) {
+          this.orderLines[index] = nextLine;
+        }
       }
+      this.deferredPatchCount = deferredPatchCount;
     } else {
       this.sampledSeconds = Number.NaN;
       this.sampledStates = null;
@@ -1784,17 +1847,31 @@ export class SceneRuntime {
       this.lines = sourceLines.map(
         (line, index) => compileLine(line, noteHintsByLine.get(index)) as unknown as LineRuntime,
       );
+      this.deferredPatchCount = 0;
     }
     if (canPatch && this.localStates.length === this.lines.length) {
       // A copy-on-write edit replaces only the listed line runtimes. Keep the
       // reusable local state objects for every untouched line; dropping the
       // whole array makes the next frame allocate one state per dynamic line
       // and turns a one-note CRUD edit into a GC-sized playback hitch.
-      for (const index of patchIndexes) {
+      for (const index of compileIndexes) {
         this.localStates[index] = undefined;
       }
     } else {
       this.localStates = new Array(this.lines.length);
+    }
+    if (this.deferredPatchCount > 0) {
+      // Keep the compiled lines' sample caches coherent, but leave the
+      // `orderLines` snapshot alone for the lines still waiting. The next pass
+      // sees them as changed and resumes from this budget.
+      for (const index of compileIndexes) {
+        this.localStateVersions[index] = (this.localStateVersions[index] + 1) >>> 0;
+        this.worldStateVersions[index] = (this.worldStateVersions[index] + 1) >>> 0;
+        this.worldStateCache[index] = undefined;
+      }
+      this.refreshWorldStaticStates(sourceLines);
+      this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
+      return;
     }
     // A line patch can change an ancestor, inheritance mode, or local transform. The
     // identity checks below make frame reuse safe, while this reset prevents a stale
@@ -1818,6 +1895,147 @@ export class SceneRuntime {
     }
     this.order = this.sortedOrder;
     this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
+  }
+
+  /**
+   * Compile a fresh chart into bounded slices.
+   *
+   * The caller drives the loop and must not sample this runtime until `done`;
+   * a detached scene therefore prepares a new document without disturbing the
+   * preview's last painted frame. Compiling at least one line per call avoids a
+   * budget that can never finish on an oversized line.
+   */
+  compileSlice(
+    chart: Chart,
+    tempo: TempoSource,
+    defaultLineColor: readonly number[] = this.defaultLineColor,
+    options: SceneCompileOptions = {},
+  ): { done: boolean; completedLines: number; totalLines: number } {
+    const color = normalizedColor(defaultLineColor);
+    let state = this.incrementalCompile;
+    if (
+      !state ||
+      state.chart !== chart ||
+      state.tempo !== tempo ||
+      !colorsEqual(state.color, color)
+    ) {
+      this.clear();
+      const sourceLines = chart.judgeLineList ?? [];
+      this.chart = chart;
+      this.tempo = tempo;
+      this.defaultLineColor = color;
+      this.orderLines = [...sourceLines];
+      this.lines = new Array<LineRuntime>(sourceLines.length);
+      this.runtimeById = new Map();
+      this.parentIndexes = Int32Array.from(sourceLines, (line) => {
+        const parent = lineParentIndex(line.father);
+        return Number.isInteger(parent) ? parent : -1;
+      });
+      this.hasParentLines = this.parentIndexes.some((parent) => parent >= 0);
+      state = { chart, tempo, color, sourceLines, index: 0 };
+      this.incrementalCompile = state;
+    }
+    const sourceLines = state.sourceLines;
+    const maxObjects = Math.max(0, options.maxObjects ?? 0);
+    const maxLines = Math.max(0, options.maxLines ?? 0);
+    const summaries = registeredChartDocument(chart)?.index?.lines;
+    let objects = 0;
+    let compiled = 0;
+    while (state.index < sourceLines.length) {
+      const summary = summaries?.[state.index];
+      const cost = summary ? summary.noteCount + summary.eventCount : 1;
+      if (
+        compiled > 0 &&
+        ((maxLines > 0 && compiled >= maxLines) || (maxObjects > 0 && objects + cost > maxObjects))
+      ) {
+        break;
+      }
+      const line = sourceLines[state.index];
+      if (!isPlaceholderLine(line)) {
+        const runtime = new LineRuntime(line, tempo, color);
+        this.lines[state.index] = runtime;
+        if (typeof line.id === "string") {
+          this.runtimeById.set(line.id, runtime);
+        }
+      }
+      objects += cost;
+      compiled += 1;
+      state.index += 1;
+    }
+    const done = state.index >= sourceLines.length;
+    if (done) {
+      this.finishIncrementalCompile(state);
+    }
+    return { done, completedLines: state.index, totalLines: sourceLines.length };
+  }
+
+  /** Publish a fully compiled incremental scene and rebuild its derived orders. */
+  private finishIncrementalCompile(state: {
+    chart: Chart;
+    tempo: TempoSource;
+    color: number[];
+    sourceLines: JudgeLine[];
+    index: number;
+  }): void {
+    const sourceLines = state.sourceLines;
+    this.incrementalCompile = null;
+    this.sampledSeconds = Number.NaN;
+    this.sampledStates = null;
+    this.sampledTempo = null;
+    this.parentOrder = null;
+    this.dynamicSampleOrder = [];
+    this.deferredPatchCount = 0;
+    this.localStates = new Array(this.lines.length);
+    this.worldStateCache = new Array(this.lines.length);
+    this.localStateVersions = new Uint32Array(this.lines.length);
+    this.worldStateVersions = new Uint32Array(this.lines.length);
+    this.refreshWorldStaticStates(sourceLines);
+    this.orderValues = Float64Array.from(sourceLines, (line) => Number(line.zOrder ?? 0));
+    this.sortedOrder = sourceLines
+      .map((_line, index) => index)
+      .sort((left, right) => this.orderValues[left] - this.orderValues[right] || left - right);
+    this.order = this.sortedOrder;
+    this.noteOrder = this.order.filter((index) => (this.lines[index]?.notes.length ?? 0) > 0);
+  }
+
+  /**
+   * Select the changed lines one patch pass may compile.
+   *
+   * A paged document's index already carries each line's object count, so the
+   * budget is charged before a line is compiled. The first line always fits:
+   * splitting one line's runtime would require an in-line compile budget, and
+   * an oversized line must eventually render.
+   */
+  private budgetedPatchIndexes(
+    chart: Chart,
+    indexes: readonly number[],
+    options: SceneCompileOptions,
+  ): number[] {
+    if (indexes.length <= 1) {
+      return [...indexes];
+    }
+    const maxObjects = Math.max(0, options.maxObjects ?? 0);
+    const maxLines = Math.max(0, options.maxLines ?? 0);
+    if (maxObjects === 0 && maxLines === 0) {
+      return [...indexes];
+    }
+    const summaries = registeredChartDocument(chart)?.index?.lines;
+    const selected: number[] = [];
+    let objects = 0;
+    for (const index of indexes) {
+      const summary = summaries?.[index];
+      const cost = summary ? summary.noteCount + summary.eventCount : 1;
+      if (
+        selected.length > 0 &&
+        ((maxLines > 0 && selected.length >= maxLines) ||
+          (maxObjects > 0 && objects + cost > maxObjects))
+      ) {
+        break;
+      }
+      selected.push(index);
+      objects += cost;
+    }
+    return selected;
   }
 
   /**
@@ -2033,13 +2251,17 @@ export class SceneRuntime {
         : Array.from({ length: this.lines.length }, (unused, index) => index);
       for (const index of indexes) {
         const runtime = this.lines[index];
-        if (runtime?.staticState && previous?.[index]) {
+        if (runtime?.staticState && previous?.[index] && previous[index] !== EMPTY_LINE_STATE) {
           this.lastSampleStats.staticLineCacheHits += 1;
           target[index] = previous[index];
         } else if (runtime) {
           this.lastSampleStats.sampledLineCount += 1;
           this.lastSampleStats.continuousLineCount += 1;
-          target[index] = runtime.state(seconds, target[index], includeFloorForEmptyLines);
+          target[index] = runtime.state(
+            seconds,
+            reusableLineState(target[index]),
+            includeFloorForEmptyLines,
+          );
         } else {
           target[index] = emptyLineState();
         }
@@ -2064,7 +2286,11 @@ export class SceneRuntime {
         // A static local line under a static parent has a stable world state too.
         // Reuse the complete sampled object instead of resolving its local tracks and
         // entering the parent composition path on every playback frame.
-        if (this.worldStateStatic[index] === 1 && previous?.[index]) {
+        if (
+          this.worldStateStatic[index] === 1 &&
+          previous?.[index] &&
+          previous[index] !== EMPTY_LINE_STATE
+        ) {
           this.lastSampleStats.staticLineCacheHits += 1;
           target[index] = previous[index];
           continue;

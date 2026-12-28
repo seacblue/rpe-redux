@@ -109,7 +109,7 @@ export const displayValues = {
   historyLimit: display("history-limit", "150"),
   /** Whether wheel scrolling accelerates over a held gesture. */
   scrollAcceleration: settingFlag("scroll-acceleration"),
-  /** Note texture size in preview pixels; 175 is the authored size. */
+  /** Phira note scale for the preview; 1 is the authored width. */
   noteSize: settingDisplay("note-size"),
   /** Note texture size in the timeline's note area; 175 is the authored size. */
   timelineNoteSize: settingDisplay("timeline-note-size"),
@@ -264,7 +264,9 @@ export function readEditorDisplaySettings() {
       defaultLineColor: contributedColor("default-line-color"),
       defaultParticleColor: contributedColor("default-particle-color"),
       selectedLineColor: contributedColor("current-line-color"),
+      multiSelectLineColor: contributedColor("multi-select-line-color"),
       showHitEffects: contributedFlag("particle-effects-enabled"),
+      showHitParticles: contributedFlag("procedural-particle-effects-enabled"),
       lineScale: contributedNumber("default-line-thickness"),
       backgroundAlpha: numberOf(displayValues.backgroundAlpha),
       lineNumbers: contributedFlag("line-numbers"),
@@ -280,7 +282,9 @@ export function readEditorDisplaySettings() {
       exclusiveRatio: Math.max(0, Math.min(1, contributedNumber("timeline-exclusive-width") / 100)),
       noteOpacity: contributedNumber("note-opacity"),
       multiLineNonCurrentOpacity: contributedNumber("preview-non-current-opacity") / 255,
-      overlapThreshold: contributedNumber("note-overlap-threshold"),
+      overlapThreshold: contributedFlag("note-nearby-merge-enabled")
+        ? contributedNumber("note-overlap-threshold")
+        : 0,
       gridCount: numberOf(displayValues.gridCount),
       scale: numberOf(displayValues.scale),
       division: numberOf(displayValues.division),
@@ -293,6 +297,8 @@ export function readEditorDisplaySettings() {
       mouseTrailEnabled: contributedFlag("mouse-trail-enabled"),
       hoverGuidesEnabled: contributedFlag("hover-guides-enabled"),
       nearbyGuidesOnly: contributedFlag("nearby-guides-only-enabled"),
+      clipboardGhostEnabled: contributedFlag("timeline-clipboard-range-bars-enabled"),
+      clipboardGhostOpacity: contributedNumber("timeline-clipboard-ghost-opacity"),
       densityBarsEnabled: contributedFlag("timeline-density-bars-enabled"),
       hoverPreviewEnabled: contributedFlag("timeline-hover-preview-enabled"),
       barWidth: contributedNumber("bar-width"),
@@ -369,7 +375,7 @@ export function persistEditorSettings({
   };
   for (const [key, value] of Object.entries(next)) {
     if (values.byId.get<unknown>(key) !== value) {
-      values.byId.set(key, value);
+      values.byId.setUser(key, value);
     }
   }
 }

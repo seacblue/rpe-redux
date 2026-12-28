@@ -7,6 +7,12 @@
  */
 import { settingsRegistry } from "../settings.ts";
 import type { SettingDefinition } from "../types.ts";
+import { values } from "../../state/values.ts";
+import {
+  PHIRA_NOTE_SCALE_DEFAULT,
+  PHIRA_NOTE_SCALE_MAX,
+  PHIRA_NOTE_SCALE_MIN,
+} from "../../media/noteSkin.ts";
 import type { SettingsNavigation } from "../types.ts";
 import { COVER_BACKGROUND_KEYS } from "./coverBackground.ts";
 
@@ -175,7 +181,7 @@ const AppearanceSettingsSchema: SettingDefinition[] = [
     group: "settings.group.judgeLines",
     label: "settings.field.default-line-thickness.label",
     control: "number",
-    default: 1.4,
+    default: 1,
     min: 0.1,
     max: 10,
     step: 0.1,
@@ -197,6 +203,17 @@ const AppearanceSettingsSchema: SettingDefinition[] = [
     default: "#00C800",
   },
   {
+    key: "multi-select-line-color",
+    navigation: "appearance.lines",
+    group: "settings.group.judgeLines",
+    label: "settings.field.multi-select-line-color.label",
+    description: "settings.field.multi-select-line-color.description",
+    control: "color",
+    default: "#7DC87D",
+    // The current line keeps the current-line colour; this paints the other
+    // selected lines when the selection contains more than one line.
+  },
+  {
     key: "default-particle-color",
     navigation: "appearance.notes",
     group: "settings.group.notes",
@@ -215,15 +232,25 @@ const AppearanceSettingsSchema: SettingDefinition[] = [
     default: true,
   },
   {
+    key: "procedural-particle-effects-enabled",
+    navigation: "appearance.notes",
+    group: "settings.group.notes",
+    label: "settings.field.procedural-particle-effects-enabled.label",
+    description: "settings.field.procedural-particle-effects-enabled.description",
+    control: "toggle",
+    default: true,
+    enabledWhen: { key: "particle-effects-enabled", equals: true },
+  },
+  {
     key: "note-size",
     navigation: "appearance.notes",
     group: "settings.group.notes",
     label: "settings.field.note-size.label",
     control: "number",
-    default: 175,
-    min: 40,
-    max: 400,
-    step: 1,
+    default: PHIRA_NOTE_SCALE_DEFAULT,
+    min: PHIRA_NOTE_SCALE_MIN,
+    max: PHIRA_NOTE_SCALE_MAX,
+    step: 0.005,
   },
   {
     key: "timeline-note-size",
@@ -270,3 +297,16 @@ settingsRegistry.registerNavigations([
   AppearanceNotesNavigation,
 ]);
 settingsRegistry.registerSettings(AppearanceSettingsSchema);
+
+// The preview note size used to be a Recorder pixel width in the 1200-wide
+// authoring box. Phira expresses it as a scale around 1, so convert a stored
+// pixel value once; 175 was the previous default and maps to 1.
+const noteSize = values.getHandle<string>("note-size");
+const storedNoteSize = Number(noteSize.get());
+if (Number.isFinite(storedNoteSize) && storedNoteSize > PHIRA_NOTE_SCALE_MAX) {
+  const scale = Math.min(
+    PHIRA_NOTE_SCALE_MAX,
+    Math.max(PHIRA_NOTE_SCALE_MIN, storedNoteSize / 175),
+  );
+  noteSize.set(String(Number(scale.toFixed(3))));
+}
