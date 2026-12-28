@@ -13,7 +13,7 @@ import {
   chartWithBpmDraft,
   chartWithOffsetDraft,
 } from "../../../../../core/global/chart/editing/drafts.ts";
-import { beatValue, formatBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
+import { formatBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -24,7 +24,7 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { InspectorEmpty } from "../InspectorEmpty.tsx";
 import { BeatField } from "../beat/BeatField.tsx";
 import type { BpmForm } from "./model.ts";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
   useEditorRuntime,
@@ -44,12 +44,18 @@ import {
 import { shouldRunMetronome } from "./metronomeVisibility.ts";
 import { armOffsetAlign } from "./offsetAlign.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
+import { bpmAtBeat, readMetronomeBeat, sortedMetronomeEntries } from "./metronomeTiming.ts";
 
 /** Renders the selected timing point, or the chart offset when `mode` says so. */
 export function BpmPanel({
   showTitle = true,
+  showAttributesTitle = true,
   mode = "point",
-}: { showTitle?: boolean; mode?: "point" | "offset" } = {}) {
+}: {
+  showTitle?: boolean;
+  showAttributesTitle?: boolean;
+  mode?: "point" | "offset";
+} = {}) {
   const bpm = useEditorRuntimeValue((runtime) => runtime.ui.bpmForm, null);
   const activeInspector = useEditorRuntimeValue((runtime) => runtime.ui.activeInspector, "");
   const { t } = useTranslation();
@@ -63,7 +69,11 @@ export function BpmPanel({
         {showTitle && <div className="panel-title">{t("chrome.pane.bpm")}</div>}
         {bpm && bpm.chart.BPMList.length ? (
           <>
-            <BpmAttributes session={bpm.session} chart={bpm.chart} />
+            <BpmAttributes
+              session={bpm.session}
+              chart={bpm.chart}
+              showTitle={showAttributesTitle}
+            />
             <section className="bpm-tool bpm-tool-metronome">
               <h3 className="bpm-tool-title">{t("editorPanels.inspector.metronome.title")}</h3>
               <Metronome chart={bpm.chart} enabled={shouldRunMetronome(activeInspector)} />
@@ -132,19 +142,6 @@ export function TimingDetectFooter({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** The BPM entry in force at a chart beat. */
-function bpmAtBeat(entries: Chart["BPMList"], beat: number): number {
-  let current = entries[0]?.bpm ?? 120;
-  for (const entry of entries) {
-    if (beatValue(entry.startTime) <= beat + 1e-9) {
-      current = entry.bpm;
-    } else {
-      break;
-    }
-  }
-  return current;
-}
-
 /** Formats a BPM readout without trailing zeroes. */
 function metronomeLabel(bpm: number): string {
   return bpm.toFixed(2).replace(/\.?0+$/u, "");
@@ -161,6 +158,8 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
   const pulse = useRef<SVGCircleElement>(null);
   const audio = useRef<AudioContext | null>(null);
   const lastBeat = useRef<number | null>(null);
+  const bpmEntries = chart.BPMList;
+  const entries = useMemo(() => sortedMetronomeEntries(bpmEntries), [bpmEntries]);
   const [bpm, setBpm] = useState(chart.BPMList[0]?.bpm ?? 120);
 
   useEffect(() => {
@@ -168,13 +167,10 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
       return undefined;
     }
     const playback = runtime?.providers.playback;
-    const tempo = runtime?.providers.session.tempo.get();
-    if (!playback || !tempo) {
+    const tempoSource = runtime?.providers.session.tempo;
+    if (!playback || !tempoSource) {
       return;
     }
-    const entries = [...chart.BPMList].sort(
-      (left, right) => beatValue(left.startTime) - beatValue(right.startTime),
-    );
     let frame = 0;
     let disposed = false;
 
@@ -215,7 +211,9 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
       const playing = playback.playback.audio.playing;
       const beat = (() => {
         try {
-          return tempo.beat(playback.chartSeconds());
+          // The source is stable, but its TempoMap is swapped after a commit.
+          // Read it per frame instead of capturing one map for the whole loop.
+          return readMetronomeBeat(tempoSource, playback.chartSeconds());
         } catch {
           return 0;
         }
@@ -254,7 +252,7 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
       audio.current = null;
       lastBeat.current = null;
     };
-  }, [chart, enabled, runtime]);
+  }, [enabled, entries, runtime]);
 
   return (
     <div className="bpm-metronome">
@@ -313,7 +311,11 @@ function beatPulse(node: SVGCircleElement | null): void {
  * The list lives on the left; this panel only edits the current row, which is
  * the same split an osu! timing screen uses. Both fields commit on blur.
  */
-function BpmAttributes({ session, chart }: Pick<BpmForm, "session" | "chart">) {
+function BpmAttributes({
+  session,
+  chart,
+  showTitle,
+}: Pick<BpmForm, "session" | "chart"> & { showTitle: boolean }) {
   const { t } = useTranslation();
   const selected = useSyncExternalStore(
     timingPointSelection.subscribe,
@@ -383,9 +385,11 @@ function BpmAttributes({ session, chart }: Pick<BpmForm, "session" | "chart">) {
   };
   return (
     <div className="bpm-attributes">
-      <div className="bpm-attributes-head">
-        <span>{t("editorPanels.inspector.form.bpm.attributes")}</span>
-      </div>
+      {showTitle && (
+        <div className="bpm-attributes-head">
+          <span>{t("editorPanels.inspector.form.bpm.attributes")}</span>
+        </div>
+      )}
       <FieldRows>
         <FieldRow
           layout="inline"

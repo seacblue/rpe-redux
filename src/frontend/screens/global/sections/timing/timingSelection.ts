@@ -16,6 +16,12 @@ export type TimingInspectorTarget = "point" | "offset";
 /** Inspector face for the selected timing point or for the chart offset. */
 export const timingInspectorTarget = createValue<TimingInspectorTarget>({ initial: "point" });
 
+/** Which face of the timing page is visible; independent of the selected target. */
+export type TimingPageView = "list" | "detail";
+
+/** Keeps list/detail navigation separate from Offset and BPM row highlighting. */
+export const timingPageView = createValue<TimingPageView>({ initial: "list" });
+
 /** Keep the selection inside a list that just shrank or grew. */
 export function clampTimingSelection(count: number): number {
   const index = Math.max(0, Math.min(timingPointSelection.get(), Math.max(0, count - 1)));

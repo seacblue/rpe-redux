@@ -1,9 +1,9 @@
 /**
- * Timing page: the compact Inspector stack and its workspace mode.
+ * Timing page: the compact Inspector list/detail page and its workspace mode.
  *
- * The page registers one split layout and the mode that expands that same page.
- * The expanded task is a geometry the split grows into; it is not a second page
- * component.
+ * The page keeps the split registration because it owns the workspace-mode
+ * expansion contract; `TimingPageLayout` itself owns one `InspectorPage` and
+ * swaps its list and detail faces like the asset library does.
  */
 import {
   registerWorkspaceMode,

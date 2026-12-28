@@ -234,6 +234,7 @@ export default {
 
   "editorPanels.inspector.form.bpm.delete": "删除时值点",
   "editorPanels.inspector.form.bpm.attributes": "时值点属性",
+  "editorPanels.inspector.form.bpm.backToList": "返回 BPM 列表",
   "editorPanels.inspector.form.bpm.milliseconds": "毫秒",
   "editorPanels.inspector.metronome.title": "节拍器",
   "editorPanels.inspector.metronome.hint": "当前 BPM",

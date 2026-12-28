@@ -254,6 +254,7 @@ export default {
   "editorPanels.inspector.form.bpm.value": "BPM",
   "editorPanels.inspector.form.bpm.delete": "Delete timing point",
   "editorPanels.inspector.form.bpm.attributes": "Timing point",
+  "editorPanels.inspector.form.bpm.backToList": "Back to BPM list",
   "editorPanels.inspector.form.bpm.milliseconds": "ms",
 
   "editorPanels.inspector.metronome.title": "Metronome",
