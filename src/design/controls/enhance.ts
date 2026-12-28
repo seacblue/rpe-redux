@@ -3,13 +3,16 @@
  * colour dialog, dismissing design-system popups, and repositioning them on
  * viewport changes. React control wrappers own their local behavior.
  */
-import { getPopup } from "./controlActions.ts";
 import {
   closeControlPopup,
   editableSelect,
+  getPopup,
   repositionControlPopup,
   toggleControlColor,
 } from "./controlActions.ts";
+
+const LABEL_INTERACTIVE_SELECTOR =
+  'a[href], button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"])';
 
 /** The select a target belongs to, resolving through an associated label. */
 function selectFromTarget(target: Element | null): HTMLSelectElement | null {
@@ -21,6 +24,35 @@ function selectFromTarget(target: Element | null): HTMLSelectElement | null {
   return label instanceof HTMLLabelElement && label.control instanceof HTMLSelectElement
     ? label.control
     : null;
+}
+
+/**
+ * The native colour input a target belongs to, resolving through an associated
+ * label while ignoring other interactive descendants nested inside that label.
+ */
+export function colorFromTarget(target: Element | null): HTMLInputElement | null {
+  const direct = target?.closest('input[type="color"]');
+  if (direct instanceof HTMLInputElement) {
+    return direct;
+  }
+  const label = target?.closest("label");
+  if (!(label instanceof HTMLLabelElement)) {
+    return null;
+  }
+  const control = label.control;
+  if (!(control instanceof HTMLInputElement) || control.type !== "color") {
+    return null;
+  }
+  const interactive = target?.closest(LABEL_INTERACTIVE_SELECTOR);
+  if (interactive && interactive !== control && label.contains(interactive)) {
+    return null;
+  }
+  return control;
+}
+
+/** Whether a native colour input can be activated by the user. */
+function editableColor(input: HTMLInputElement): boolean {
+  return !input.disabled && !input.closest("[inert]") && input.matches?.(":disabled") !== true;
 }
 
 /** The flag guarding one-time installation of the document listeners. */
@@ -47,10 +79,10 @@ export function installControls(): () => void {
     if (select && editableSelect(select)) {
       return;
     }
-    const color = target?.closest('input[type="color"]');
-    if (color instanceof HTMLInputElement && !color.disabled) {
-      // Suppress the platform dialog on press; the click handler owns the
-      // open/close decision so a second activation can toggle the React picker.
+    const color = colorFromTarget(target);
+    if (color && editableColor(color) && (event.button ?? 0) === 0) {
+      // Suppress the platform dialog on primary press; the click handler owns
+      // the open/close decision so a second activation can toggle the React picker.
       event.preventDefault();
       return;
     }
@@ -67,11 +99,14 @@ export function installControls(): () => void {
     const color = target?.closest('input[type="color"]');
     if (
       color instanceof HTMLInputElement &&
-      !color.disabled &&
+      editableColor(color) &&
       ["Enter", " "].includes(event.key)
     ) {
       const current = getPopup();
       if (current && (current.kind !== "color" || current.element !== color)) {
+        // Keep the platform colour dialog suppressed even while another popup
+        // owns the keyboard interaction.
+        event.preventDefault();
         return;
       }
       event.preventDefault();
@@ -80,11 +115,15 @@ export function installControls(): () => void {
   };
 
   const onClick = (event: MouseEvent) => {
+    if (event.defaultPrevented || (event.button ?? 0) !== 0) {
+      return;
+    }
     const target = event.target instanceof Element ? event.target : null;
-    const color = target?.closest('input[type="color"]');
-    if (color instanceof HTMLInputElement && !color.disabled) {
+    const color = colorFromTarget(target);
+    if (color && editableColor(color)) {
       // Cancelling mousedown is not sufficient in WebView2: the native color
-      // dialog can still be dispatched by the subsequent click default action.
+      // dialog can still be dispatched by the subsequent click default action,
+      // including synthetic clicks forwarded from an associated label.
       event.preventDefault();
       event.stopPropagation();
       toggleControlColor(color);

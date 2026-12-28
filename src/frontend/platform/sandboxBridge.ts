@@ -617,9 +617,9 @@ export function resolveSandboxApiPath(
 /**
  * Dispatch one `projectDocument.call` RPC against a registered project handle.
  *
- * Enforces both the static method whitelist and the `project.document.current.<method>`
- * registry entry so bridged project handles can never invoke arbitrary host
- * properties.
+ * Enforces both the static method whitelist and the `project.document` registry
+ * entry so bridged project handles can never invoke arbitrary host properties;
+ * per-method capabilities stay enforced by `projectDocumentView`.
  */
 export async function dispatchProjectDocumentBridgeCall(
   table: SandboxProjectDocumentHandleTable,
@@ -629,10 +629,7 @@ export async function dispatchProjectDocumentBridgeCall(
 ): Promise<unknown> {
   const [bridgeId, rawMethod, rawCallArgs] = args;
   const methodName = typeof rawMethod === "string" ? rawMethod : "";
-  if (
-    !LIBRARY_PROJECT_BRIDGE_METHODS.has(methodName) ||
-    !lookupMethod("project", `current.${methodName}`)
-  ) {
+  if (!LIBRARY_PROJECT_BRIDGE_METHODS.has(methodName) || !lookupMethod("project", "document")) {
     throw new ExtensionMethodRegistrationError(`project.document.${methodName || "<invalid>"}`);
   }
   const handle = table.require(bridgeId);

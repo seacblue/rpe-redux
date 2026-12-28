@@ -156,7 +156,7 @@ export class SmokeRunner {
           "startup chart installation",
           () =>
             this.evaluate(
-              "(async () => { const result = await globalThis.window?.redux?.document?.state?.(); const state = result?.value; return result?.ok === true && state?.status === 'open' && Boolean(state?.path || state?.name); })()",
+              "(async () => { const result = await globalThis.window?.redux?.document?.state?.(); const state = result?.value ?? result; return state?.status === 'open' && Boolean(state?.path || state?.name); })()",
             ),
           deadline,
         );

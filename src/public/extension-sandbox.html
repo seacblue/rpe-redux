@@ -463,11 +463,11 @@
           });
         }
 
-        /** Builds the asynchronous proxy for one host LibraryProjectHandle. */
-        function makeLibraryProjectHandle(bridgeId, id) {
+        /** Builds the asynchronous proxy for one host ProjectDocumentHandle. */
+        function makeProjectDocumentHandle(bridgeId, id) {
           const proxy = { id: typeof id === "string" ? id : "" };
           for (const name of LIBRARY_PROJECT_METHODS) {
-            proxy[name] = (...args) => rpc("libraryProject.call", [bridgeId, name, args]);
+            proxy[name] = (...args) => rpc("projectDocument.call", [bridgeId, name, args]);
           }
           return Object.freeze(proxy);
         }
@@ -493,8 +493,8 @@
             if (typeof value.__valueHandle === "string") {
               return makeValueHandle(value.__valueHandle, value.id);
             }
-            if (typeof value.__libraryProjectHandle === "string") {
-              return makeLibraryProjectHandle(value.__libraryProjectHandle, value.id);
+            if (typeof value.__projectDocumentHandle === "string") {
+              return makeProjectDocumentHandle(value.__projectDocumentHandle, value.id);
             }
             if (typeof value.__disposer === "string") {
               return makeDisposer(value.__disposer);
@@ -1153,12 +1153,73 @@
             url: (name) => rpc("extension.assets.url", [String(name)]),
             info: (name) => rpc("extension.assets.info", [String(name)]),
           };
+          const services = {
+            provide(definition) {
+              const localId = `service:${nextId++}`;
+              const methodIds = {};
+              for (const [name, method] of Object.entries(definition.methods ?? {})) {
+                if (typeof method !== "function") {
+                  throw new Error(`Extension service method is not callable: ${name}`);
+                }
+                methodIds[name] = registerCallback(method);
+              }
+              void rpc("extension.services.provide", [
+                localId,
+                { id: definition.id, version: definition.version },
+                methodIds,
+              ]).catch((error) => fail(error, "extension.services.provide"));
+              return makeDisposer(localId);
+            },
+            resolve(id, version) {
+              return rpc("extension.services.resolve", [id, version]);
+            },
+            call(id, method, args) {
+              return rpc("extension.services.call", [id, method, args ?? []]);
+            },
+            onChange(id, listener) {
+              const localId = `service-listener:${nextId++}`;
+              const callbackId = registerCallback(listener);
+              void rpc("extension.services.onChange", [localId, id, callbackId]).catch((error) =>
+                fail(error, "extension.services.onChange"),
+              );
+              return makeDisposer(localId);
+            },
+            provideData(definition) {
+              const localId = `data-provider:${nextId++}`;
+              void rpc("extension.services.provideData", [
+                localId,
+                {
+                  id: definition.id,
+                  version: definition.version,
+                  initial: encode(definition.initial),
+                },
+              ]).catch((error) => fail(error, "extension.services.provideData"));
+              return makeDisposer(localId);
+            },
+            readData(id, version) {
+              return rpc("extension.services.readData", [id, version]);
+            },
+            updateData(id, value) {
+              return rpc("extension.services.updateData", [id, encode(value)]);
+            },
+            onDataChange(id, listener) {
+              const localId = `data-listener:${nextId++}`;
+              const callbackId = registerCallback(listener);
+              void rpc("extension.services.onDataChange", [localId, id, callbackId]).catch(
+                (error) => fail(error, "extension.services.onDataChange"),
+              );
+              return makeDisposer(localId);
+            },
+          };
           const modules = {
             manifest: message.manifest,
             signal: controller.signal,
             i18n,
             ui,
-            assets,
+            extension: {
+              assets,
+              services,
+            },
             events: {
               on(name, callback, priority) {
                 const localId = `event:${nextId++}`;
@@ -1227,64 +1288,6 @@
                 const localId = `style:${nextId++}`;
                 void rpc("styles.add", [localId, cssText]).catch((error) =>
                   fail(error, "styles.add"),
-                );
-                return makeDisposer(localId);
-              },
-            },
-            services: {
-              provide(definition) {
-                const localId = `service:${nextId++}`;
-                const methodIds = {};
-                for (const [name, method] of Object.entries(definition.methods ?? {})) {
-                  if (typeof method !== "function") {
-                    throw new Error(`Extension service method is not callable: ${name}`);
-                  }
-                  methodIds[name] = registerCallback(method);
-                }
-                void rpc("services.provide", [
-                  localId,
-                  { id: definition.id, version: definition.version },
-                  methodIds,
-                ]).catch((error) => fail(error, "services.provide"));
-                return makeDisposer(localId);
-              },
-              resolve(id, version) {
-                return rpc("services.resolve", [id, version]);
-              },
-              call(id, method, args) {
-                return rpc("services.call", [id, method, args ?? []]);
-              },
-              onChange(id, listener) {
-                const localId = `service-listener:${nextId++}`;
-                const callbackId = registerCallback(listener);
-                void rpc("services.onChange", [localId, id, callbackId]).catch((error) =>
-                  fail(error, "services.onChange"),
-                );
-                return makeDisposer(localId);
-              },
-              provideData(definition) {
-                const localId = `data-provider:${nextId++}`;
-                void rpc("services.provideData", [
-                  localId,
-                  {
-                    id: definition.id,
-                    version: definition.version,
-                    initial: encode(definition.initial),
-                  },
-                ]).catch((error) => fail(error, "services.provideData"));
-                return makeDisposer(localId);
-              },
-              readData(id, version) {
-                return rpc("services.readData", [id, version]);
-              },
-              updateData(id, value) {
-                return rpc("services.updateData", [id, encode(value)]);
-              },
-              onDataChange(id, listener) {
-                const localId = `data-listener:${nextId++}`;
-                const callbackId = registerCallback(listener);
-                void rpc("services.onDataChange", [localId, id, callbackId]).catch((error) =>
-                  fail(error, "services.onDataChange"),
                 );
                 return makeDisposer(localId);
               },

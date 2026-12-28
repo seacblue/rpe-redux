@@ -352,6 +352,8 @@ export default {
   "settings.extensions.review.safeMode": "All Extensions are disabled: {value}",
   "settings.extensions.safeMode.query": "the launch URL requested all Extensions to be disabled",
   "settings.extensions.safeMode.flag": "the desktop host requested all Extensions to be disabled",
+  "settings.extensions.safeMode.request":
+    "you requested all Extensions to be disabled from the startup failure screen",
   "settings.extensions.safeMode.interrupted":
     "the previous Extension startup did not finish, so all Extensions were disabled",
   "settings.extensions.safeMode.unknown": "all Extension code was disabled",

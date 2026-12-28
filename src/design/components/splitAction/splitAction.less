@@ -22,6 +22,15 @@
   &:hover {
     border-color: var(--field-border-hover);
   }
+
+  // Paint the shared outlined frame as disabled when neither half can be
+  // activated, suppressing the resting hover border highlight as well.
+  &:not(.redux-split-action-solid):has(.redux-split-action-main:disabled):has(
+      .redux-split-action-toggle:disabled
+    ) {
+    border-color: var(--field-border-disabled);
+    background: var(--field-surface-disabled);
+  }
 }
 
 .redux-split-action-main,
@@ -46,6 +55,8 @@
 
   &:disabled {
     color: var(--field-ink-disabled);
+    --icon-color: var(--field-ink-disabled);
+    background: var(--field-surface-disabled);
     cursor: var(--app-cursor-default);
   }
 }
@@ -69,7 +80,7 @@
   color: var(--field-ink);
   --icon-color: var(--field-ink);
 
-  &[aria-expanded="true"] {
+  &[aria-expanded="true"]:not(:disabled) {
     background: color-mix(in srgb, var(--field-ink) 8%, var(--field-surface));
     color: var(--field-ink);
     --icon-color: var(--field-ink);
@@ -99,6 +110,11 @@
     border-color: var(--accent-hover);
   }
 
+  &:has(.redux-split-action-main:disabled):has(.redux-split-action-toggle:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+  }
+
   .redux-split-action-main {
     font-weight: 500;
 
@@ -120,7 +136,7 @@
     --icon-color: var(--action-foreground-resting, var(--on-accent));
 
     &:hover:not(:disabled),
-    &[aria-expanded="true"] {
+    &[aria-expanded="true"]:not(:disabled) {
       background: var(--accent-hover);
       color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
       --icon-color: var(--action-foreground-hover, var(--on-accent-hover, var(--on-accent)));
@@ -129,6 +145,7 @@
 
   .redux-split-action-main:disabled,
   .redux-split-action-toggle:disabled {
+    background: var(--surface-muted);
     color: var(--action-foreground-disabled, var(--foreground-muted));
     --icon-color: var(--action-foreground-disabled, var(--foreground-muted));
   }

@@ -105,6 +105,37 @@ test("an Extension save ignores a caller-supplied path", async () => {
   }
 });
 
+test("a gated document handle exposes the owner-scoped chart view instead of raw api.chart", async () => {
+  const host = fakeHost();
+  const disconnect = connectDocumentApi(host);
+  const readCalls = [];
+  const rawChart = {
+    read(collection, options) {
+      readCalls.push({ collection, options });
+      return { ok: true, value: { status: "ok", items: [] } };
+    },
+  };
+  try {
+    const gated = gateExtensionApi(
+      { ...fakeApi(documentApi), chart: rawChart },
+      new Set(["document.read", "document.write", "chart.read"]),
+      "policy.owner",
+    );
+    const opened = await gated.document.openBytes(new Uint8Array([123, 125]), {
+      name: "song.json",
+    });
+    assert.equal(opened.ok, true);
+    assert.equal(opened.value.chart, gated.chart);
+    assert.notEqual(opened.value.chart, rawChart);
+    opened.value.chart.read("notes", { requestId: "scan" });
+    assert.deepEqual(readCalls, [
+      { collection: "notes", options: { requestId: "policy.owner:scan" } },
+    ]);
+  } finally {
+    disconnect();
+  }
+});
+
 test("the internal document host still forwards an explicit export path", async () => {
   const host = fakeHost();
   const disconnect = connectDocumentApi(host);

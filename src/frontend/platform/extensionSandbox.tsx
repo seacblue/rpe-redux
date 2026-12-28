@@ -2194,19 +2194,19 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
         projectDocumentHandles.release(args[0]);
         return undefined;
       case "extension.assets.read":
-        requireExtensionCapability(granted, "assets.read", "assets.read");
+        requireExtensionCapability(granted, "assets.read", "extension.assets.read");
         if (!input.assets) {
           throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
         return encodeResult(await input.assets.read(String(args[0])));
       case "extension.assets.url":
-        requireExtensionCapability(granted, "assets.read", "assets.url");
+        requireExtensionCapability(granted, "assets.read", "extension.assets.url");
         if (!input.assets) {
           throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
         return input.assets.url(String(args[0]));
       case "extension.assets.info":
-        requireExtensionCapability(granted, "assets.read", "assets.info");
+        requireExtensionCapability(granted, "assets.read", "extension.assets.info");
         if (!input.assets) {
           throw new ApiProtocolError("invalid_request", "Extension package has no declared assets");
         }
@@ -2731,6 +2731,9 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     }
     if (method === "hooks.register" || method === "hooks.invoke") {
       return "hooks";
+    }
+    if (method.startsWith("extension.assets.")) {
+      return "assets.read";
     }
     if (method.startsWith("extension.services.")) {
       return "services";

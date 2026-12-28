@@ -582,13 +582,14 @@ export async function replacePolicy(runner) {
 export async function apiContract(runner) {
   const shape = await runner.evaluate(`(async () => {
     const redux = window.redux;
+    const documentStateResult = await redux?.document?.state?.();
     return {
       frozen: Object.isFrozen(redux),
       version: redux?.version,
       hasSetShortcut: Object.hasOwn(redux?.values ?? {}, 'set'),
       hasDefine: typeof redux?.values?.define === 'function',
       hasGetHandle: typeof redux?.values?.getHandle === 'function',
-      documentState: (await redux?.document?.state?.())?.value,
+      documentState: documentStateResult?.value ?? documentStateResult,
     };
   })()`);
   runner.assert(shape.frozen, "public redux facade is not frozen");
@@ -629,39 +630,66 @@ export async function apiContract(runner) {
 
   await extensionSandboxBridge(runner);
 
-  // Extension activation is asynchronous: when the profile has any code
-  // package, wait for it and its sandbox iframe before reading the snapshot.
+  // Extension activation is asynchronous: wait for any shipped verified
+  // built-ins and, when any code package is installed, its sandbox iframe
+  // before reading the runtime snapshot.
   await runner.waitFor(
-    "code Extension activation",
+    "Extension runtime and code Extension activation",
     () =>
       runner.evaluate(`(() => {
         const list = window.redux.extensions.list();
+        if (!Array.isArray(list)) {
+          return false;
+        }
+        const builtins = list.filter((entry) => entry.verifiedBuiltin === true);
         const code = list.filter((entry) => entry.content === 'code');
         const frame = document.querySelector('iframe[data-extension-sandbox]');
+        const builtinsReady = builtins.every(
+          (entry) => entry.status === 'enabled' && entry.error === null,
+        );
         const codeReady =
           code.length === 0 ||
           (code.every((entry) => entry.status === 'enabled' || entry.status === 'loaded') &&
             frame !== null);
-        return Array.isArray(list) && codeReady;
+        return Boolean(builtinsReady && codeReady);
       })()`),
     Date.now() + 8_000,
   );
 
   const sandbox = await runner.evaluate(`(() => {
+    const list = window.redux.extensions.list();
     const frames = [...document.querySelectorAll('iframe[data-extension-sandbox]')];
-    const code = window.redux.extensions
-      .list()
+    const code = list
       .filter((entry) => entry.content === 'code')
       .map((entry) => ({ id: entry.manifest.id, status: entry.status, error: entry.error }));
     return {
       risk: window.redux.extensions.riskNotice,
+      safeMode: document.documentElement.dataset.extensionSafeMode ?? null,
       frames: frames.map((frame) => ({
         sandbox: frame.getAttribute('sandbox'),
         src: frame.getAttribute('src'),
       })),
+      builtins: list
+        .filter((entry) => entry.verifiedBuiltin === true)
+        .map((entry) => ({ id: entry.manifest.id, status: entry.status, error: entry.error })),
+      failed: list
+        .filter((entry) => entry.status === 'failed' || entry.error !== null)
+        .map((entry) => ({ id: entry.manifest.id, status: entry.status, error: entry.error })),
       code,
     };
   })()`);
+  runner.assert(
+    sandbox.safeMode === null,
+    `Extensions unexpectedly entered safe mode in the packaged app: ${JSON.stringify(sandbox.safeMode)}`,
+  );
+  runner.assert(
+    sandbox.failed.length === 0,
+    `Extensions failed during startup in the packaged app: ${JSON.stringify(sandbox.failed)}`,
+  );
+  runner.assert(
+    sandbox.builtins.every((entry) => entry.status === "enabled" && entry.error === null),
+    `verified built-in Extensions did not activate cleanly in the packaged app: ${JSON.stringify(sandbox.builtins)}`,
+  );
   runner.assert(
     typeof sandbox.risk === "string" && sandbox.risk.trim().length > 0,
     `Extension risk notice is missing: ${JSON.stringify(sandbox.risk)}`,

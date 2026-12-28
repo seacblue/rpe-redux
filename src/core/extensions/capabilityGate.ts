@@ -257,7 +257,12 @@ export function selectionView(
 }
 
 /** Document handle split into read and write checks. */
-function documentView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi["document"] {
+function documentView(
+  api: ReduxApi,
+  granted: Granted,
+  owner?: string,
+  chart: ReduxApi["chart"] = chartView(api, owner),
+): ReduxApi["document"] {
   const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
     wrapMethod(granted, "document.read", action, method, owner);
   /**
@@ -278,7 +283,7 @@ function documentView(api: ReduxApi, granted: Granted, owner?: string): ReduxApi
       state: read("document.handle.state", source.state),
       get chart() {
         require(granted, "chart.read", "document.handle.chart", owner);
-        return api.chart;
+        return chart;
       },
       transaction: transactionView(api, granted, owner),
     });
@@ -966,8 +971,25 @@ function shortcutsView(
       };
     },
     trigger: (id: string, input?: unknown) => {
-      require(granted, "shortcuts", "shortcuts.trigger", owner);
-      return api.shortcuts.trigger(id, input);
+      if (!granted.has("shortcuts")) {
+        recordExtensionCapability(owner, "shortcuts", "denied");
+        throw new ExtensionCapabilityError("shortcuts", "shortcuts.trigger");
+      }
+      const raw = typeof id === "string" ? id.trim() : "";
+      const target =
+        raw === `extension.${owner}` || raw.startsWith(`extension.${owner}.`)
+          ? raw
+          : raw && !raw.startsWith("extension.") && !raw.startsWith("mod.")
+            ? `extension.${owner}.${raw}`
+            : raw;
+      const isOwnerPrefixed =
+        target === `extension.${owner}` || target.startsWith(`extension.${owner}.`);
+      if (!isOwnerPrefixed || !ownedShortcuts.has(target)) {
+        recordExtensionCapability(owner, "shortcuts", "denied");
+        throw new ExtensionCapabilityError("shortcuts", `shortcuts.trigger.${id}`);
+      }
+      recordExtensionCapability(owner, "shortcuts", "used");
+      return api.shortcuts.trigger(target, input);
     },
   });
 }
@@ -1185,7 +1207,8 @@ export function gateExtensionApi(
     });
   };
 
-  allow("chart", "chart.read", chartView(api, owner));
+  const chart = chartView(api, owner);
+  allow("chart", "chart.read", chart);
   allow("beats", "chart.read", api.beats);
   allow("schema", "chart.read", api.schema);
   allow("transaction", "chart.read", transactionView(api, granted, owner));
@@ -1195,7 +1218,7 @@ export function gateExtensionApi(
     denyHandle("selection", "selection.read");
   }
   if (granted.has("document.read")) {
-    allow("document", "document.read", documentView(api, granted, owner));
+    allow("document", "document.read", documentView(api, granted, owner, chart));
   } else {
     denyHandle("document", "document.read");
   }

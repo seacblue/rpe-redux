@@ -8,9 +8,11 @@ import {
   extensionPreferenceStore,
   hasDisabledExtensionVersion,
   hasPersistedExtensionState,
+  pruneRetiredExtensionPreferences,
   readExtensionBootMarker,
   readExtensionOrder,
   readPersistedExtensionState,
+  RETIRED_BUILTIN_EXTENSION_IDS,
   writePersistedExtensionState,
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
 import {
@@ -129,4 +131,85 @@ test("shortcut bindings move from the legacy mod.* storage key once", () => {
   } finally {
     preferences.write(PREFERENCE_SECTIONS.shortcuts, previous);
   }
+});
+
+test("pruneRetiredExtensionPreferences removes retired built-in keys idempotently", () => {
+  assert.equal(RETIRED_BUILTIN_EXTENSION_IDS.has("builtin.official"), true);
+  const store = new PreferenceStore();
+  store.write(PREFERENCE_SECTIONS.settings, {
+    "extension:builtin.official@1.0.0": { acknowledged: true, enabled: true, fingerprint: "a" },
+    "mod:builtin.official@0.9.0": { acknowledged: true, enabled: false, fingerprint: "b" },
+    "extension:builtin.official:flag": "1",
+    "mod:builtin.official:flag": "0",
+    "extension:builtin.official2@1.0.0": { acknowledged: true, enabled: true, fingerprint: "c" },
+    "extension:demo.keep@1.0.0": { acknowledged: true, enabled: true, fingerprint: "d" },
+    "extension:order": ["builtin.official", "demo.keep"],
+    "mod:order": ["demo.keep", "builtin.official"],
+    "extension:removed": [
+      { id: "builtin.official", identity: "sha1", removedAt: 1 },
+      { id: "demo.keep", identity: "sha2", removedAt: 2 },
+    ],
+  });
+  store.write(PREFERENCE_SECTIONS.values, {
+    "extension:builtin.official:cache": "stale",
+    "mod:builtin.official:cache": "legacy",
+    "extension:demo.keep:cache": "fresh",
+  });
+
+  let writes = 0;
+  const originalWrite = store.write.bind(store);
+  store.write = (section, value) => {
+    writes += 1;
+    originalWrite(section, value);
+  };
+
+  assert.equal(pruneRetiredExtensionPreferences(store), true);
+  assert.equal(writes, 2);
+
+  const settings = store.read(PREFERENCE_SECTIONS.settings, {});
+  assert.equal("extension:builtin.official@1.0.0" in settings, false);
+  assert.equal("mod:builtin.official@0.9.0" in settings, false);
+  assert.equal("extension:builtin.official:flag" in settings, false);
+  assert.equal("mod:builtin.official:flag" in settings, false);
+  assert.equal("extension:builtin.official2@1.0.0" in settings, true);
+  assert.equal("extension:demo.keep@1.0.0" in settings, true);
+  assert.deepEqual(settings["extension:order"], ["demo.keep"]);
+  assert.deepEqual(settings["mod:order"], ["demo.keep"]);
+  assert.deepEqual(settings["extension:removed"], [
+    { id: "demo.keep", identity: "sha2", removedAt: 2 },
+  ]);
+
+  const values = store.read(PREFERENCE_SECTIONS.values, {});
+  assert.equal("extension:builtin.official:cache" in values, false);
+  assert.equal("mod:builtin.official:cache" in values, false);
+  assert.equal(values["extension:demo.keep:cache"], "fresh");
+
+  // Second pass must be a no-op with zero writes.
+  assert.equal(pruneRetiredExtensionPreferences(store), false);
+  assert.equal(writes, 2);
+});
+
+test("pruneRetiredExtensionPreferences drops empty removal list and skips untouched stores", () => {
+  const store = new PreferenceStore();
+  store.write(PREFERENCE_SECTIONS.settings, {
+    "extension:removed": [{ id: "builtin.official", identity: "sha1", removedAt: 1 }],
+  });
+  assert.equal(pruneRetiredExtensionPreferences(store), true);
+  const settings = store.read(PREFERENCE_SECTIONS.settings, {});
+  assert.equal("extension:removed" in settings, false);
+
+  const clean = new PreferenceStore();
+  clean.write(PREFERENCE_SECTIONS.settings, {
+    "mod:order": ["demo.keep"],
+    "extension:demo.keep:key": "ok",
+  });
+  let writes = 0;
+  const originalWrite = clean.write.bind(clean);
+  clean.write = (section, value) => {
+    writes += 1;
+    originalWrite(section, value);
+  };
+  assert.equal(pruneRetiredExtensionPreferences(clean), false);
+  assert.equal(writes, 0);
+  assert.deepEqual(clean.read(PREFERENCE_SECTIONS.settings, {})["mod:order"], ["demo.keep"]);
 });

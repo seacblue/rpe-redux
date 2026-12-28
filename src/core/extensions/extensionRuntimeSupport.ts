@@ -177,9 +177,100 @@ function legacyStateKey(manifest: TrustedExtensionManifest): string {
 
 const EXTENSION_ORDER_KEY = "extension:order";
 const LEGACY_ORDER_KEY = "mod:order";
+const EXTENSION_REMOVED_KEY = "extension:removed";
 const EXTENSION_BOOT_KEY = "extension:boot";
 const LEGACY_BOOT_KEY = "mod:boot";
 const EXTENSION_SAFE_MODE_REQUEST_KEY = "extension:safe-mode-request";
+
+/** Built-in extension ids that shipped in earlier releases and have been retired. */
+export const RETIRED_BUILTIN_EXTENSION_IDS: ReadonlySet<string> = new Set(["builtin.official"]);
+
+/** Whether a preference key belongs to a retired built-in extension. */
+function isRetiredExtensionPreferenceKey(key: string): boolean {
+  for (const id of RETIRED_BUILTIN_EXTENSION_IDS) {
+    if (
+      key.startsWith(`extension:${id}@`) ||
+      key.startsWith(`mod:${id}@`) ||
+      key.startsWith(`extension:${id}:`) ||
+      key.startsWith(`mod:${id}:`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a removal-marker entry refers to a retired built-in extension. */
+function isRetiredRemovedEntry(entry: unknown): boolean {
+  if (typeof entry === "string") {
+    return RETIRED_BUILTIN_EXTENSION_IDS.has(entry);
+  }
+  return (
+    isRecord(entry) && typeof entry.id === "string" && RETIRED_BUILTIN_EXTENSION_IDS.has(entry.id)
+  );
+}
+
+/**
+ * Remove persisted state, values, order entries, and removal markers left
+ * behind by retired built-in extensions.
+ *
+ * Writes each affected preference section at most once and leaves untouched
+ * sections alone so repeated startup passes stay idempotent.
+ */
+export function pruneRetiredExtensionPreferences(store: PreferenceStore): boolean {
+  let changed = false;
+  const sections: readonly PreferenceSection[] = [
+    PREFERENCE_SECTIONS.settings,
+    PREFERENCE_SECTIONS.values,
+  ];
+  for (const section of sections) {
+    const raw = store.read<unknown>(section, null);
+    if (!isRecord(raw)) {
+      continue;
+    }
+    let sectionChanged = false;
+    let next: Record<string, unknown> | null = null;
+    const ensureNext = (): Record<string, unknown> => (next ??= { ...raw });
+    for (const key of Object.keys(raw)) {
+      if (isRetiredExtensionPreferenceKey(key)) {
+        delete ensureNext()[key];
+        sectionChanged = true;
+      }
+    }
+    if (section === PREFERENCE_SECTIONS.settings) {
+      for (const orderKey of [EXTENSION_ORDER_KEY, LEGACY_ORDER_KEY]) {
+        const order = raw[orderKey];
+        if (!Array.isArray(order)) {
+          continue;
+        }
+        const filtered = order.filter(
+          (entry) => !(typeof entry === "string" && RETIRED_BUILTIN_EXTENSION_IDS.has(entry)),
+        );
+        if (filtered.length !== order.length) {
+          ensureNext()[orderKey] = filtered;
+          sectionChanged = true;
+        }
+      }
+      const removed = raw[EXTENSION_REMOVED_KEY];
+      if (Array.isArray(removed)) {
+        const filtered = removed.filter((entry) => !isRetiredRemovedEntry(entry));
+        if (filtered.length !== removed.length) {
+          if (filtered.length === 0) {
+            delete ensureNext()[EXTENSION_REMOVED_KEY];
+          } else {
+            ensureNext()[EXTENSION_REMOVED_KEY] = filtered;
+          }
+          sectionChanged = true;
+        }
+      }
+    }
+    if (sectionChanged && next !== null) {
+      store.write(section, next);
+      changed = true;
+    }
+  }
+  return changed;
+}
 /**
  * Mirror-only copy of the one-shot request.
  *

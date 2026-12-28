@@ -7,6 +7,7 @@
  * and opens the ordinary review dialog with that path pre-filled.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { MessageKey } from "../../../../i18n/index.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { registerSettingsPage, type SettingsPageContext } from "../settingsContributions.ts";
 import {
@@ -14,6 +15,7 @@ import {
   getExtensionStartupState,
   refreshPackagedExtensions,
   subscribeExtensionStartupState,
+  type ExtensionSafeModeReason,
 } from "../../../platform/extensionLoader.ts";
 import { useSurfacePolling } from "../useSurfacePolling.ts";
 import { Button } from "../../../../design/components/button/Button.tsx";
@@ -24,6 +26,22 @@ import {
   subscribePendingLocalPackage,
   takePendingLocalPackage,
 } from "../settingsWindowController.ts";
+
+/** Map the active safe-mode reason onto its localized explanation key. */
+function safeModeReasonKey(reason: ExtensionSafeModeReason): MessageKey {
+  switch (reason) {
+    case "query":
+      return "settings.extensions.safeMode.query";
+    case "flag":
+      return "settings.extensions.safeMode.flag";
+    case "request":
+      return "settings.extensions.safeMode.request";
+    case "interrupted":
+      return "settings.extensions.safeMode.interrupted";
+    default:
+      return "settings.extensions.safeMode.unknown";
+  }
+}
 
 /**
  * The settings page owns the page-level all-extensions-disabled notice, the installed
@@ -111,7 +129,11 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
     <section className="redux-setting-group redux-extension-manager">
       {startup.safeMode && (
         <InlineAlert className="extension-safe-mode">
-          <span>{t("settings.extensions.review.extensionsDisabled")}</span>
+          <span>
+            {t("settings.extensions.review.safeMode", {
+              value: t(safeModeReasonKey(startup.reason)),
+            })}
+          </span>
           {canExitSafeMode && (
             <Button
               variant="outlined"

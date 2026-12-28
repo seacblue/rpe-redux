@@ -301,6 +301,7 @@ export default {
   "settings.extensions.review.safeMode": "所有扩展已关闭：{value}",
   "settings.extensions.safeMode.query": "启动 URL 请求关闭所有扩展",
   "settings.extensions.safeMode.flag": "桌面宿主请求关闭所有扩展",
+  "settings.extensions.safeMode.request": "你从启动失败界面请求了关闭所有扩展",
   "settings.extensions.safeMode.interrupted": "上次扩展启动没有完成，已关闭所有扩展",
   "settings.extensions.safeMode.unknown": "已关闭所有扩展代码",
   "settings.extensions.action.enable": "启用",

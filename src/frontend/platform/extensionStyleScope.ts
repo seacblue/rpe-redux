@@ -12,7 +12,8 @@
  */
 
 /** Constructs a package sheet may not use anywhere in the transformed text. */
-const FORBIDDEN_SHEET = /(?:@import|@namespace|@scope|:root|:host|url\s*\()/i;
+const FORBIDDEN_SHEET =
+  /(?:@import|@namespace|@scope|:root|:host|(?:^|[^\w-])(?:url|(?:-\w+-)?image-set|(?:-\w+-)?cross-fade|src)\s*\()/i;
 
 /** Document-global at-rules whose names escape the owner scope. */
 const FORBIDDEN_GLOBAL_AT_RULE =
@@ -80,6 +81,9 @@ function validateSheet(cssText: string): void {
       bare += " ";
       index += 1;
       continue;
+    }
+    if (character === "\\") {
+      throw new TypeError("Extension style sheet uses a forbidden escape sequence");
     }
     if (character === '"' || character === "'") {
       quote = character;

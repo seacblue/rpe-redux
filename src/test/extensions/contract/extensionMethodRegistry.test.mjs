@@ -19,6 +19,11 @@ import {
   methodKey,
   methodsForCapability,
 } from "../../../core/extensions/methodRegistry.ts";
+import {
+  createSandboxProjectDocumentHandleTable,
+  dispatchProjectDocumentBridgeCall,
+  LIBRARY_PROJECT_BRIDGE_METHODS,
+} from "../../../frontend/platform/sandboxBridge.ts";
 
 const FACADE_HANDLES = [
   "chart",
@@ -262,4 +267,54 @@ test("consentRowsFor keeps only declared capabilities", () => {
     ["chart.read", "document.write"],
   );
   assert.equal(methodsForCapability("shortcuts.read").length, 0);
+});
+
+test("project document bridge dispatches all 13 methods and rejects unknown ones", async () => {
+  let id = 1;
+  const table = createSandboxProjectDocumentHandleTable(() => id++);
+  const called = [];
+  const handle = { id: "doc-1" };
+  for (const methodName of LIBRARY_PROJECT_BRIDGE_METHODS) {
+    handle[methodName] = (...args) => {
+      called.push([methodName, args]);
+      return { ok: true, method: methodName, args };
+    };
+  }
+  const marker = table.encode(handle);
+  assert.equal(marker.id, "doc-1");
+  assert.equal(typeof marker.__projectDocumentHandle, "string");
+
+  assert.equal(LIBRARY_PROJECT_BRIDGE_METHODS.size, 13);
+  for (const methodName of LIBRARY_PROJECT_BRIDGE_METHODS) {
+    const result = await dispatchProjectDocumentBridgeCall(
+      table,
+      [marker.__projectDocumentHandle, methodName, ["arg-1"]],
+      (value) => value,
+      (value) => value,
+    );
+    assert.deepEqual(result, { ok: true, method: methodName, args: ["arg-1"] });
+  }
+  assert.equal(called.length, 13);
+
+  for (const [badMethod, expectedPath] of [
+    ["unknownMethod", "project.document.unknownMethod"],
+    ["", "project.document.<invalid>"],
+    ["constructor", "project.document.constructor"],
+    ["__proto__", "project.document.__proto__"],
+    ["toString", "project.document.toString"],
+  ]) {
+    await assert.rejects(
+      () =>
+        dispatchProjectDocumentBridgeCall(
+          table,
+          [marker.__projectDocumentHandle, badMethod, []],
+          (value) => value,
+          (value) => value,
+        ),
+      (error) =>
+        error instanceof ExtensionMethodRegistrationError &&
+        error.code === "methodNotRegistered" &&
+        error.path === expectedPath,
+    );
+  }
 });
