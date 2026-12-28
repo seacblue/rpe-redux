@@ -9,6 +9,7 @@ const toolbarSource = read("frontend/chrome/toolbar/Toolbar.tsx");
 const controlsSource = read("frontend/chrome/toolbar/ToolbarScrollControls.tsx");
 const sidebarSource = read("frontend/chrome/sidebar/Sidebar.tsx");
 const sidebarScrollSource = read("frontend/chrome/sidebar/SidebarScrollArea.tsx");
+const sidebarStyles = read("frontend/chrome/sidebar/sidebar.less");
 
 test("the toolbar exposes left and right chevrons when it overflows", () => {
   assert.match(toolbarSource, /<ToolbarScrollControls toolbarRef=\{toolbarRef\}/u);
@@ -44,7 +45,10 @@ test("a shorter row is given the longer row's range", () => {
 });
 
 test("rail overflow adds smooth top and bottom chevrons with edge fades", () => {
-  assert.match(sidebarSource, /<SidebarScrollArea contentRef=\{contentRef\}>/u);
+  assert.match(
+    sidebarSource,
+    /<SidebarScrollArea contentRef=\{contentRef\} overlayHost=\{overlayHost\}>/u,
+  );
   assert.match(sidebarScrollSource, /readSidebarOverflowState/u);
   assert.match(sidebarScrollSource, /icon="chevronUp"/u);
   assert.match(sidebarScrollSource, /icon="chevronDown"/u);
@@ -53,4 +57,21 @@ test("rail overflow adds smooth top and bottom chevrons with edge fades", () => 
   assert.match(sidebarScrollSource, /behavior: "smooth"/u);
   assert.match(sidebarScrollSource, /data-sidebar-scroll-start=/u);
   assert.match(sidebarScrollSource, /data-sidebar-scroll-end=/u);
+});
+
+test("rail chevrons belong to the outer sidebar and span its edges", () => {
+  assert.match(sidebarScrollSource, /createPortal\(/u);
+  assert.match(sidebarSource, /overlayHost=\{overlayHost\}/u);
+  const affordanceStart = sidebarStyles.slice(
+    sidebarStyles.indexOf(".redux-app-root .sidebar .redux-sidebar-scroll-affordance {"),
+  );
+  const affordance = affordanceStart.slice(0, affordanceStart.indexOf("}"));
+  assert.match(affordance, /left: 0;/u);
+  assert.match(affordance, /right: 0;/u);
+  assert.match(affordance, /width: 100%;/u);
+  assert.doesNotMatch(affordance, /--sidebar-peek-content-width/u);
+  assert.match(
+    sidebarStyles,
+    /\.sidebar:has\(> \.redux-sidebar-scroll-affordance\.is-end\.is-visible\)[\s\S]*?\.sidebar-audio-volume \{\s*visibility: hidden;/u,
+  );
 });

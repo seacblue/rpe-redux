@@ -13,7 +13,7 @@
  * overflow handling and a trailing audio button whose console stays an anchored
  * popover.
  */
-import { useRef, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { Divider } from "../../../design/components/divider/Divider.tsx";
 import { iconName } from "../../../design/components/icon/Icon.tsx";
 import { ThemeRailItem } from "./ThemeRailItem.tsx";
@@ -125,6 +125,14 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
   const { entries, drawer } = useSidebarNavigation();
   const anchor = onboardingAnchorRef("sidebar");
   const contentRef = useRef<HTMLDivElement>(null);
+  const [overlayHost, setOverlayHost] = useState<HTMLElement | null>(null);
+  const attachSidebar = useCallback(
+    (node: HTMLElement | null) => {
+      anchor(node);
+      setOverlayHost(node);
+    },
+    [anchor],
+  );
   const editing = useSyncExternalStore(
     layoutEditorOpen.subscribe,
     layoutEditorOpen.get,
@@ -158,7 +166,7 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
       isEdited={isEdited}
     />
   ) : (
-    <SidebarScrollArea contentRef={contentRef}>
+    <SidebarScrollArea contentRef={contentRef} overlayHost={overlayHost}>
       <div
         className="sidebar-content"
         ref={contentRef}
@@ -202,7 +210,7 @@ export function Sidebar({ sidebar }: { sidebar: SidebarDescriptor }) {
 
   return (
     <aside
-      ref={anchor}
+      ref={attachSidebar}
       className="sidebar"
       aria-label={t(sidebar.label)}
       data-tip-placement={topBar ? "below" : "left"}

@@ -88,7 +88,7 @@
 
 // Match the toolbar's edge treatment: the content itself fades behind the
 // affordance, and the chevron only appears while more rows are hidden beyond
-// that edge. The rail keeps its native track for direct drag access.
+// that edge. The overlay thumb remains anchored to this scroll viewport.
 .sidebar-scroll-area > .sidebar-content {
   --sidebar-scroll-fade: calc(40px * var(--ui-scale, 1));
 }
@@ -155,8 +155,8 @@
   position: absolute;
   z-index: var(--z-content-overlay);
   left: 0;
-  right: auto;
-  width: var(--sidebar-peek-content-width);
+  right: 0;
+  width: 100%;
   min-width: 0;
   height: calc(30px * var(--ui-scale, 1));
   min-height: 0;
@@ -185,7 +185,7 @@
 }
 
 .redux-app-root .sidebar .redux-icon-button.redux-sidebar-scroll-affordance {
-  width: var(--sidebar-peek-content-width);
+  width: 100%;
   min-width: 0;
   height: calc(30px * var(--ui-scale, 1));
   min-height: 0;
@@ -224,6 +224,16 @@
 .redux-app-root .sidebar .redux-sidebar-scroll-affordance:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+// The scroll controls are direct children of the rail, not of the scroll
+// viewport: they span the full sidebar width and sit on its outer top/bottom
+// edges. The bottom slot is shared with the audio footer, so the footer yields
+// while more rows remain below the viewport and returns once the rail is at end.
+.redux-app-root
+  .sidebar:has(> .redux-sidebar-scroll-affordance.is-end.is-visible)
+  .sidebar-audio-volume {
+  visibility: hidden;
 }
 
 .redux-sidebar-scroll-thumb {
